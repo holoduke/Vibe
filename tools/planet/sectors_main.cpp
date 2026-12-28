@@ -16,6 +16,9 @@
 //                                               how high the land lies round a place (400 m, every 20), over its middle: to lay a road by
 //   vibe_sectors roads <place>                  the roads of a place (its `roads` file: engine/sector_roads.h) made into its files: their model,
 //                                               the ground levelled under them, where nothing grows, the line its cars drive
+//   vibe_sectors way <x> <z> <degrees> <x> <z> <degrees> [<picture.ppm>]
+//                                               how a road over the mountains between them would run (engine/mountain_way.h): out of the first point that way
+//                                               and out of the second that way (0 north, 90 east); a map of it. Nothing is made
 //   vibe_sectors overview <folder>              how the places of a register (every *.sectors file below its root.sectors, in that folder) look from
 //                                               far away: a `<name>.cards` beside each file, and the line that names it (engine/sector_card.h)
 //   vibe_sectors card <place> <picture.ppm>     one place's card as a picture: what is seen from above, its walls, its heights, its lights
@@ -29,6 +32,7 @@
 #include <ws2tcpip.h>
 #endif
 #include "engine/globe.h"
+#include "engine/mountain_way.h"
 #include "engine/place_package.h"
 #include "engine/region_make.h"
 #include "engine/resource.h"
@@ -45,6 +49,7 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -307,6 +312,48 @@ static int card(const std::string& folder, const std::string& picture) {
     std::printf("%s: %d x %d cells of %.1f m, steps of %.2f m; written %s\n", c.id.c_str(), c.nx, c.nz, double(c.cell), double(c.step), picture.c_str());
     return f.good() ? 0 : 1;
 }
+// A map of the land with a line on it: grey by height, lit from the north-west, water blue, a line every 100 m of height.
+static bool way_picture(const std::string& file, const std::function<double(double, double)>& land, const mountain_way::Way& w) {
+    glm::dvec2 lo(1e18), hi(-1e18); for (const glm::dvec2& p : w.p) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
+    lo -= 900.0; hi += 900.0;
+    const double m = std::max((hi.x - lo.x) / 2400.0, (hi.y - lo.y) / 2400.0); const int nx = int((hi.x - lo.x) / m), nz = int((hi.y - lo.y) / m);
+    std::vector<float> h(size_t(nx + 1) * size_t(nz + 1));
+    for (int j = 0; j <= nz; ++j) for (int i = 0; i <= nx; ++i) h[size_t(j) * size_t(nx + 1) + size_t(i)] = float(land(lo.x + i * m, lo.y + j * m));
+    std::string px(size_t(nx) * size_t(nz) * 3, '\0');
+    for (int j = 0; j < nz; ++j) for (int i = 0; i < nx; ++i) {
+        const float a = h[size_t(j) * size_t(nx + 1) + size_t(i)], b = h[size_t(j) * size_t(nx + 1) + size_t(i) + 1], c = h[size_t(j + 1) * size_t(nx + 1) + size_t(i)];
+        const double lit = std::clamp(0.62 + 1.1 * ((double(b) - a) + (double(c) - a)) / m, 0.12, 1.0), up = std::clamp(double(a) / 900.0, 0.0, 1.0);
+        glm::dvec3 q = glm::mix(glm::dvec3(0.42, 0.55, 0.34), glm::dvec3(0.86, 0.80, 0.74), up) * lit;
+        if (a < kWl) q = { 0.20, 0.36, 0.55 }; else if (std::floor(a / 100.0f) != std::floor(b / 100.0f) || std::floor(a / 100.0f) != std::floor(c / 100.0f)) q *= 0.6;
+        for (int k = 0; k < 3; ++k) px[(size_t(j) * size_t(nx) + size_t(i)) * 3 + size_t(k)] = char(uint8_t(255.0 * std::clamp(q[k], 0.0, 1.0)));
+    }
+    for (size_t i = 0; i < w.p.size(); ++i) { const int x = int((w.p[i].x - lo.x) / m), z = int((w.p[i].y - lo.y) / m); for (int b = -1; b <= 1; ++b) for (int a = -1; a <= 1; ++a) if (x + a >= 0 && z + b >= 0 && x + a < nx && z + b < nz) {
+        char* c = &px[(size_t(z + b) * size_t(nx) + size_t(x + a)) * 3]; const bool in = std::any_of(w.tunnels.begin(), w.tunnels.end(), [&](const glm::dvec2& t) { const double u = double(i) * mountain_way::kStep; return u > t.x && u < t.y; });
+        c[0] = char(in ? 250 : 230); c[1] = char(in ? 240 : 30); c[2] = char(in ? 40 : 20); } }
+    std::ofstream f(fs::u8path(file), std::ios::binary); f << "P6\n" << nx << " " << nz << "\n255\n"; f.write(px.data(), std::streamsize(px.size()));
+    std::printf("%s: %d x %d, %.1f m a pixel, from %.0f %.0f\n", file.c_str(), nx, nz, m, lo.x, lo.y);
+    return f.good();
+}
+static int way(double x0, double z0, double t0, double x1, double z1, double t1, const std::string& picture) {
+    const auto out = [](double t) { t *= 0.017453292519943295; return glm::dvec2(std::sin(t), -std::cos(t)); };
+    // (near home the level's own land: its volcano, its roads' beds - as sector_link.cpp has it)
+    const auto land = [](double x, double z) { return std::max(std::abs(x), std::abs(z)) < 9000.0 ? double(world_ground_height(float(x), float(z), kWl, 9)) : double(world_ground_at(globe::to_planet(globe::Chart{}, x, z), kWl, 9)); };
+    mountain_way::Ask q; q.a = { x0, z0 }; q.b = { x1, z1 }; q.da = out(t0); q.db = out(t1); q.height = land; q.water = double(kWl) + 1.2; q.ya = land(x0, z0); q.yb = land(x1, z1);
+    mountain_way::Way w; std::string err;
+    const auto t = std::chrono::steady_clock::now();
+    if (!mountain_way::find(q, w, &err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    std::printf("%.1f km (%.1f as the crow flies), %d hairpins, up %.0f m in all, highest %.0f m, steepest %.1f %%, tightest bend %.0f m, sharpest crest %.0f m, cut up to %.1f m, bank up to %.1f m; found in %.1f s\n", w.metres / 1000.0, glm::distance(q.a, q.b) / 1000.0,
+                w.hairpins, w.up, w.highest, 100.0 * w.steepest, w.tightest, w.crest, w.cut, w.fill, std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count());
+    for (const glm::dvec2& u : w.tunnels) { const glm::dvec2 p = w.p[std::min(size_t(u.x / mountain_way::kStep), w.p.size() - 1)]; std::printf("  a tunnel of %.0f m at %.1f km (%.0f, %.0f)\n", u.y - u.x, u.x / 1000.0, p.x, p.y); }
+    for (const int sign : { 1, -1 }) {
+        double at = 0.0, most = 0.0; int n[4] = {};
+        for (size_t i = 0; i < w.off.size(); ++i) { const double o = w.off[i] * sign; if (o > most) { most = o; at = double(i); } for (int k = 0; k < 4; ++k) if (o > 4.0 * (k + 1)) ++n[k]; }
+        const glm::dvec2 p = w.p[size_t(at)];
+        std::printf("  %s: over 4 m %.0f m of it, over 8 m %.0f, over 12 m %.0f, over 16 m %.0f; the most at %.2f km (%.0f, %.0f)\n", sign > 0 ? "cuttings" : "banks", n[0] * mountain_way::kStep, n[1] * mountain_way::kStep, n[2] * mountain_way::kStep, n[3] * mountain_way::kStep, at * mountain_way::kStep / 1000.0, p.x, p.y);
+    }
+    for (const auto& p : w.tried) std::printf("  over a pass of %.0f m: %s\n", p.top, p.cost < 1e29 ? (std::to_string(int(p.cost)) + " in all").c_str() : "no way for a road");
+    return picture.empty() || way_picture(picture, land, w) ? 0 : 1;
+}
 static int link_two(const std::string& folder, const std::string& a, const std::string& b, const std::string& id) {
     sector_link::Made m; std::string err;
     if (!sector_link::make(folder, a, b, id, kWl, m, &err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
@@ -389,6 +436,7 @@ int main(int n, char** v) {
     if (cmd == "land" && n >= 3) return land(v[2], n > 3 ? std::atof(v[3]) : 400.0, n > 4 ? std::atof(v[4]) : 20.0);
     if (cmd == "roads" && n >= 3) return roads(v[2]);
     if (cmd == "link" && n >= 5) return link_two(v[2], v[3], v[4], n > 5 ? v[5] : "");
+    if (cmd == "way" && n >= 8) return way(std::atof(v[2]), std::atof(v[3]), std::atof(v[4]), std::atof(v[5]), std::atof(v[6]), std::atof(v[7]), n > 8 ? v[8] : "");
     if (cmd == "overview" && n >= 3) return overview(v[2]);
     if (cmd == "card" && n >= 4) return card(v[2], v[3]);
     if (cmd == "check" && n >= 3) return check(v[2]);

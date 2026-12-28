@@ -1,6 +1,7 @@
 // Cars striking cars: the staged crashes of the tests, the blows, shoves, folding and overturning; obstacles told to the traffic.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/sector_tunnel.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/road_walk.h"
@@ -83,7 +84,7 @@ void CarCrashSys::cars_collide(float dt) {
     const float wl = eng.rt_.water_level;
     // (what a car stands on: the ground, or a bridge's deck over it)
     auto surface = [wl](float x, float z) {
-        float h = world_ground_height(x, z, wl, 9), dh = 0.0f;
+        float h = sector_roads::near_tubes().ground(x, z, world_ground_height(x, z, wl, 9)), dh = 0.0f;
         if (highway::deck(x, z, dh)) h = std::max(h, dh);
         return h;
     };

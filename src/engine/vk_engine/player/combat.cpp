@@ -1145,7 +1145,7 @@ void CombatSys::update_projectiles(float dt) {
                 const float gy = world_ground_height(hit_pos.x, hit_pos.z, eng.rt_.water_level, 9);
                 // WHAT WAS STRUCK (2026-12-14, gun_fx): the natural ground is soil / grass / sand - but not the road (the highway's
                 // deck, its shoulders): asphalt is struck like stone (dust, chips, a flash). Anything above the ground keeps hit_mat.
-                const bool on_road = highway::distance(hit_pos.x, hit_pos.z) < 5.7f || sector_road_paved(hit_pos.x, hit_pos.z);
+                const bool on_road = highway::distance(hit_pos.x, hit_pos.z) < 5.7f || sector_road_paved(hit_pos.x, hit_pos.z, hit_pos.y);
                 if (!ground_hit && !was_voxel_hit && hit_mat == impact_sparks::Mat::Stone) {
                     const auto* range = places::home().find("gallery");
                     if (range && range->has_at) hit_mat = gallery_targets::material(hit_pos - range->at, hit_mat);

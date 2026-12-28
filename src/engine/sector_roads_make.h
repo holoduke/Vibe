@@ -1,6 +1,6 @@
 #pragma once
 // A HOSTED PLACE'S ROADS MADE INTO FILES (`vibe_sectors roads <place>`; engine/sector_roads.h): its roads file is read, the land under it,
-// and out of it come roads.mesh, roads.col, roads.ways, the height tiles with the roads' ground in them (what the place had of its
+// and out of it come roads.col, roads.ways (the game makes their model of it), the height tiles with the roads' ground in them (what the place had of its
 // own under them: kept in roads_base/), the roads as claims in its .places file, and their lines in place.pkg. Made again at will.
 #include <string>
 #include <vector>

@@ -30,6 +30,8 @@
 
 namespace vibe::sector_roads {
 
+struct Mouth { glm::vec3 at{0.0f}; glm::vec2 in{0.0f, 1.0f}; float half = 3.25f; };      // a tunnel's portal. at: the road's middle under it; in: the way into the mountain
+
 constexpr int   kRoadsMost = 12, kPointsMost = 200, kCarsMost = 12;
 constexpr float kLengthMost = 4000.0f;                 // m, all of a place's roads together
 constexpr float kLane = 1.9f;                          // a car's middle from the road's (npc_impl.h kLane - keep in step)
@@ -51,6 +53,17 @@ struct Road {
 };
 bool parse(std::string_view text, std::vector<Road>& out, std::string* error = nullptr);
 
+// WHAT STANDS BESIDE A ROAD OVER A MOUNTAIN (sector_link.cpp says where; metres from the line's first point; side: 1 right of the way it runs, -1 left).
+struct Rail  { float side = 1, a = 0, b = 0; bool ends_a = true, ends_b = true; };      // a guard rail; where it ends it goes down into the ground (else the next piece of road has the rest)
+struct Board { float side = 1, at = 0; };                                                // a board with an arrow, on the outside of a sharp bend
+
+// A STRETCH THROUGH THE MOUNTAIN (sector_tunnel.h): from, to; a portal stands at an end that is a mouth (else the next piece of road goes on in it).
+struct Bore {
+    float a = 0, b = 0; bool mouth_a = true, mouth_b = true;
+    float before = 0, beyond = 0;      // m of the same tunnel in the pieces of road before and after this one
+    std::string name;                  // over its portals: A-Z 0-9 - . and spaces
+};
+
 // A road as it lies: its middle line (y: over the place's origin; a loop's last point is its first), half as wide as `w` there.
 struct Line {
     std::string name;
@@ -63,6 +76,12 @@ struct Line {
     float s0 = 0.0f;                             // the metre it starts at: its paint, its patches and its dents go by it
     bool  worn = false;                          // (road_wear.h)
     std::vector<float> calm;                     // ... the metres where other roads meet it: as it was laid there
+    float crown_a = kCrown, crown_b = kCrown;    // how much higher its middle lies than its edges at its two ends (a road of the level's own has more: it is level with that there)
+    std::vector<Rail>  rails;
+    std::vector<Board> boards;
+    std::vector<Bore>  bores;
+    float posts = 0.0f;                          // a white post either side every so many metres (0: none)
+    float crown(float u, float len) const;       // ... at `u` metres of `len`
     float length() const;
 };
 // `land`: the ground's height over the place's origin at (x, z) of its frame, without the roads. `said`: what its maker should know.
@@ -75,6 +94,10 @@ bool        parse_ways(std::string_view text, std::vector<Line>& out, uint64_t* 
 uint64_t    source_of(std::string_view roads_text);
 
 std::string mesh_text(const std::vector<Line>& lines);      // sets s (near), l2 (far); materials r_asphalt r_dirt r_verge r_paint
+// ... and out of a `ways` file: `stream roads <file>.ways` - the game makes the model where it reads it (game/mesh_pack.h), so that a kilometre
+// of road is 15 KB to host and to fetch, not 1.2 MB. kModelMade: counts up when mesh_text makes another model of the same line.
+constexpr int kModelMade = 7;
+std::string mesh_of_ways(const std::string& file);
 std::string col_text(const std::vector<Line>& lines);       // `deck` strips: no grass on it
 
 road_wear::Wear wear_of(const Line& l);                     // how it has settled, and its dents
@@ -82,7 +105,9 @@ road_wear::Wear wear_of(const Line& l);                     // how it has settle
 // WHERE A ROAD IS, quickly: the lines' pieces in cells of 16 m. The floor cars and feet stand on, and the ground made under it.
 class Field {
 public:
-    void clear() { seg_.clear(); wear_.clear(); grid_.clear(); all_ = glm::vec4(1e9f, 1e9f, -1e9f, -1e9f); }
+    bool blend = false;      // several legs of one road lie close: the ground between them goes from the one to the other (y: of them all, the near ones most)
+    std::vector<Mouth> mouths;      // portals: the ground behind one goes up from its wall (ground_delta)
+    void clear() { mouths.clear(); seg_.clear(); wear_.clear(); grid_.clear(); all_ = glm::vec4(1e9f, 1e9f, -1e9f, -1e9f); }
     void add(const Line& l, float reach, const std::function<glm::vec3(glm::vec3)>& to = {});      // (`to`: its frame -> the caller's; none: as it is)
     bool empty() const { return seg_.empty(); }
     // The nearest road within `reach` of its edge: how far outside its edge (negative: on it), its height there.
@@ -93,8 +118,8 @@ public:
     // The surface as it is drawn, its verges too; false: no road there.
     bool floor(float x, float z, float& h, bool* dirt = nullptr) const;
 private:
-    struct Seg { glm::vec2 a, b; float ya, yb, wa, wb; bool dirt; float sa, sb; uint32_t line; };
-    struct Spot { float s = 0, x = 0; uint32_t line = 0; };      // (where on which road: metres along and to the right of its middle)
+    struct Seg { glm::vec2 a, b; float ya, yb, wa, wb; bool dirt; float sa, sb; uint32_t line; bool bore = false; };
+    struct Spot { float s = 0, x = 0; uint32_t line = 0; bool bore = false; };      // (where on which road: metres along and to the right of its middle)
     bool find(float x, float z, float& out, float& y, bool* dirt, Spot* spot) const;
     static uint64_t key(int cx, int cz) { return (uint64_t(uint32_t(cx)) << 32) | uint32_t(cz); }
     std::vector<Seg> seg_;

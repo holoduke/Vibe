@@ -909,6 +909,10 @@ TEST_CASE("Bruna: dead stands fade uphill, skip cliffs and leave the pass open",
     CHECK(snags::eye_height(p+glm::vec3(0,2,0),20.9f)<3.f);
     CHECK(snags::eye_height(p+glm::vec3(0,230,0),20.9f)>225.f);
     CHECK(std::abs(snags::eye_height({0,300,0},20.9f)-219.1f)<.01f);
+    // (on the long range's slopes the land under the eye counts too: 2 m over it is on foot, not in the air)
+    const float slope_h=range::height(-11300,-10225);
+    CHECK(slope_h>200.f);
+    CHECK(snags::eye_height({-11300,20.9f+slope_h+2.f,-10225},20.9f)<3.f);
 }
 
 TEST_CASE("Bruna: the surveyed slopes give patchy stands below the barren rim", "[volcano][forest]") {

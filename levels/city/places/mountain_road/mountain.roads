@@ -1,0 +1,15 @@
+# THE WAY WEST (engine/place_roads.h): two lanes off the ring road, square to it, then in one long bend over the low ridge.
+road west
+  from course
+  reach 60
+  width 6.5
+  chainage 246000
+  leave -1846 42
+  square 7 50
+  search grade 0.30
+  water 2.0 6000
+  via -2140 52
+  arrive -2440 61.0 60
+  mouth 9
+  bends 12 10 straight 20 110
+  profile clear 3.5 smooth 8 5 grade 0.065 pin 30

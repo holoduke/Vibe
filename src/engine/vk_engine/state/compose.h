@@ -27,7 +27,9 @@ struct VulkanEngine::ComposeState {
     VkDescriptorSet        desc_sets[kHistorySlots]{ VK_NULL_HANDLE, VK_NULL_HANDLE };
     VkPipelineLayout       pipeline_layout = VK_NULL_HANDLE;
     VkPipeline             pipeline = VK_NULL_HANDLE;
-    std::future<VkPipeline> shafts, clouds;
+    std::future<VkPipeline> shafts, clouds, tunnel;
+    VkShaderModule         tunnel_module = VK_NULL_HANDLE;      // tunnel_light.frag (places/tunnels.cpp)
+    VkPipeline             tunnel_pipeline = VK_NULL_HANDLE;
     VkShaderModule         frag_module = VK_NULL_HANDLE;
     Texture2D              relief{};      // the planet's land from high up (shaders/planet_relief.glsl)
     Texture2D              mountains{};   // home's own on it (engine/home_mountains.h)

@@ -26,6 +26,12 @@ enum Kind : int {
 };
 constexpr int kFirstBroad = Beech, kFirstBush = DwarfPine;
 inline int species(int k) { return k < kFirstBroad ? 0 : k < kFirstBush ? 1 : 2; }
+// Its name in a place's files (garden.h: `plant dwarf_pine ...`).
+inline const char* name(int k) {
+    static constexpr const char* n[KindCount] = { "silver_fir", "spire_spruce", "scots_pine", "storm_pine", "young_spruce", "young_fir", "young_pine", "juniper_tree", "holly_tree",
+        "beech", "alder", "aspen", "young_aspen", "rowan", "hawthorn", "mountain_birch", "dwarf_pine", "juniper", "gorse", "hawthorn_bush", "holly_bush", "rowan_shoot", "beech_shoot" };
+    return k >= 0 && k < KindCount ? n[k] : "";
+}
 
 // Cells of the foliage atlas' third sheet (tools/foliage/make_leaf_atlas3.py).
 enum Leaf { RowanLeaf = 8, FirLeaf, BeechLeaf, JuniperLeaf, AspenLeaf, GorseLeaf, HawthornLeaf, HollyLeaf, LeafEnd };

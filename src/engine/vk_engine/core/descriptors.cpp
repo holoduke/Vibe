@@ -16,6 +16,7 @@
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/tunnels.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/faces.h"
@@ -1593,6 +1594,7 @@ void VulkanEngine::update_scene_ubo() {
     data.water_body = glm::vec4(player_.position, sys<WaterSys>().water_lens_slope(current_frame_view_.eye_pos));      // (the lilies part round the body, not the camera: scatter.vert)
     sys<WaterSys>().water_sim_fill(data);                                    // (water_sim.cpp: the wind sea's cascades, the ripple field, the water's switches)
     sys<WaterSys>().water_solver_fill(data);                                 // (water_solver.cpp: the shallow-water solver's window and this frame's steps)
+    sys<TunnelsSys>().fill(data);                            // (places/tunnels.cpp: the portals of the nearest tunnels)
     water_wet_fill(data);                                    // (water_wet.cpp: materials at the water, the sea's grid and its switches)
     {   // home's flat formula from this chart, where it applies (engine/globe.h Ring)
         const globe::Ring& rg = globe::ring_now();

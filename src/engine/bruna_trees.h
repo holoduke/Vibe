@@ -2,6 +2,7 @@
 
 #include "engine/forest_stand.h"
 #include "engine/globe.h"
+#include "engine/range.h"
 #include "engine/volcano.h"
 #include "engine/bruna_flows.h"
 #include "../../shaders/bruna_lake.glsl"
@@ -114,7 +115,10 @@ inline float eye_height(glm::vec3 eye, float water) {
         p=globe::home_az(globe::to_planet(chart,eye.x,eye.z));
     const float base=water+60.f;
     const auto s=(chart.home || globe::ring_now().on) ? sample(float(p.x),float(p.y)) : Sample{};
-    const float land=std::clamp(s.ground(base),base,water+top_altitude);
+    float land=std::clamp(s.ground(base),base,water+top_altitude);
+    // (the long range the same way, 2026-12-28: on its slopes, 400 m up, who walked or drove there counted as flying - no bush
+    //  stood near him and no trunk was solid)
+    if (chart.home || globe::ring_now().on) land=std::max(land,water+range::height(p.x,p.y));
     return std::max(eye.y-land,0.f);
 }
 } // namespace vibe::volcano::snags

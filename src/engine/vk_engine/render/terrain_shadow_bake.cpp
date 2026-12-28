@@ -14,6 +14,7 @@
 #include "engine/grass.h"
 #include "engine/skybox.h"
 #include "engine/terrain.h"
+#include "engine/sector_tunnel.h"
 #include "engine/texture.h"
 
 #include <GLFW/glfw3.h>
@@ -515,7 +516,8 @@ float VulkanEngine::sample_terrain_height(float x, float z) const {
     float fz = (z - terrain_data_.origin_z) / terrain_data_.cell;
     // Outside the baked home tile: the wider world's ground, from the same formula the
     // raymarcher draws (it was 0 out there - nothing to stand on).
-    const auto outside = [&]() { return world_ground_height(x, z, rt_.water_level, std::clamp(rt_.terrain_raymarch_octaves, 4, 24)); };
+    // (in a tunnel: its road's bed, for who is in it - engine/sector_tunnel.h)
+    const auto outside = [&]() { return sector_roads::near_tubes().ground(x, z, world_ground_height(x, z, rt_.water_level, std::clamp(rt_.terrain_raymarch_octaves, 4, 24))); };
     // (written so that NaN fails it: `fx < 0` is false for NaN, and int(floor(NaN)) became a huge
     //  index - a NaN position from physics read far outside the height array)
     if (!(fx >= 0.0f && fz >= 0.0f)) return std::isfinite(x) && std::isfinite(z) ? outside() : 0.0f;

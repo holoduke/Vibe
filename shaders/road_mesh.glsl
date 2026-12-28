@@ -62,6 +62,22 @@ float road_plot_rough(float rough, bool plot) {
     return float((q & ~1) | (plot ? 1 : 0)) / 1023.0;
 }
 
+// WINTER ON A PLACE'S OWN ROAD (2026-12-28): ploughed, as the highway the ground draws is (terrain_rm_main_ground.glsl "WINTER ROADS"): the wheel tracks bare
+// and dark, slush left along the edges and down the middle. The lighting pass's snow would lie on all of it: such a pixel tells it so by its roughness, folded into
+// 0.75 .. 0.98, where no road's lies (deferred_lighting.frag `ploughed`). Not under a roof, where the road is clean anyway.
+bool g_road_ploughed = false;
+float road_ploughed_rough(float rough) { return 0.75 + 0.5 * (rough - 0.25); }
+void road_plough(vec2 ruv, float snow, inout vec3 a) {
+    if (snow <= 0.01 || ruv.x < RW_UV) return;
+    g_road_ploughed = true;
+    float x = abs(ruv.y - floor(ruv.y / RW_FLAG + 0.5) * RW_FLAG);
+    vec2  p = vec2(ruv.x - RW_UV, ruv.y) * 1.7;
+    float pn = noise2(p * 0.8 + 4.0) * 0.55 + noise2(p * 2.7 + 11.0) * 0.30 + noise2(p * 9.0) * 0.15;
+    float cov = smoothstep(0.40, 0.56, pn) * (0.10 + 0.75 * smoothstep(2.35, 3.15, x) + 0.40 * (1.0 - smoothstep(0.2, 0.8, x)));
+    cov = max(cov, smoothstep(2.95, 3.35, x + 0.5 * (pn - 0.5)));      // (the plough's bank begins at the edge)
+    a = mix(a * mix(1.0, 0.74, smoothstep(0.05, 0.4, snow)), vec3(0.70, 0.73, 0.78), cov * smoothstep(0.15, 0.6, snow));
+}
+
 // pos: the surface point; ng: the mesh's own normal there (up-facing). Out: n the normal with the scan's
 // relief, gloss as rm_hw_asphalt's. Returns the albedo.
 // ruv: the mesh's coordinates in metres. A PLACE'S OWN ROAD (2026-12-28; src/engine/road_wear.h) has RW_UV and the metres along it in x, the

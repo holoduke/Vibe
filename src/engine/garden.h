@@ -38,6 +38,8 @@ enum Kind : int {
     kKinds
 };
 constexpr int kVariants = 2;     // archetypes per kind
+// ... and the woods' own trees and bushes (wild_trees.h), as a `plant` by their names: kind = kWild + wild::Kind. Outdoors, with the seasons.
+constexpr int kWild = 100;
 
 const char* kind_name(int k);
 int         kind_from_name(const char* s);      // -1: not a kind ("any" too)

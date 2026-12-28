@@ -90,7 +90,8 @@ static_assert(sizeof(PushConstants) == 256, "push constant layout");
 //     +16 (water_tiles: the blocks the water pass is drawn in, 2026-12-26).
 //     +320 (ship_wake, 2026-12-26).
 //     +64 (dune_map[4], 2026-12-27).
-static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + 1024 + (64 + 173 + 18 + 5 + 145 + 4 + 110 + 129 + 1 + 11 + 15 + 1) * 16 + (512 + 64 + 64) * 16 + 20 * 16 + 4 * 16, "scene ubo layout");
+//     +64 (tunnel_mouth[4], 2026-12-28).
+static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + 1024 + (64 + 173 + 18 + 5 + 145 + 4 + 110 + 129 + 1 + 11 + 15 + 1) * 16 + (512 + 64 + 64) * 16 + 20 * 16 + 4 * 16 + 4 * 16, "scene ubo layout");
 const uint32_t kSceneUboBytes = uint32_t(sizeof(SceneUBO));
 static_assert(offsetof(SceneUBO, layout_end) + sizeof(glm::vec4) == sizeof(SceneUBO), "layout_end is the scene block's last member: add new members before it");      // (+ where people stand: people_info, people_blob)
 // was:      // (+ the level's ground shapes, 2026-12-01)

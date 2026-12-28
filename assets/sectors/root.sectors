@@ -13,3 +13,34 @@ road 2-9-254-255 old-mill-brook-farm-2 7 old-mill-brook-farm/2
 road 2-9-254-256 old-mill-brook-farm-3 7 old-mill-brook-farm/3
 road 2-9-254-256 old-mill-brook-farm-4 7 old-mill-brook-farm/4
 # --- to here (old-mill-brook-farm)
+
+# --- city-old-mill: the road from home to old-mill (made by `vibe_sectors link`: change it by making it again)
+road 2-9-255-255 city-old-mill-1 2 city-old-mill/1
+road 2-9-255-255 city-old-mill-2 2 city-old-mill/2
+road 2-9-255-255 city-old-mill-3 2 city-old-mill/3
+road 2-9-255-255 city-old-mill-4 2 city-old-mill/4
+road 2-9-255-255 city-old-mill-5 2 city-old-mill/5
+road 2-9-255-255 city-old-mill-6 2 city-old-mill/6
+road 2-9-255-255 city-old-mill-7 2 city-old-mill/7
+road 2-9-255-255 city-old-mill-8 2 city-old-mill/8
+road 2-9-255-255 city-old-mill-9 2 city-old-mill/9
+road 2-9-255-255 city-old-mill-10 2 city-old-mill/10
+road 2-9-255-255 city-old-mill-11 2 city-old-mill/11
+road 2-9-255-255 city-old-mill-12 2 city-old-mill/12
+road 2-9-255-255 city-old-mill-13 2 city-old-mill/13
+road 2-9-255-255 city-old-mill-14 3 city-old-mill/14
+road 2-9-255-255 city-old-mill-15 3 city-old-mill/15
+road 2-9-255-255 city-old-mill-16 2 city-old-mill/16
+road 2-9-255-255 city-old-mill-17 2 city-old-mill/17
+road 2-9-255-255 city-old-mill-18 2 city-old-mill/18
+road 2-9-255-255 city-old-mill-19 2 city-old-mill/19
+road 2-9-255-255 city-old-mill-20 2 city-old-mill/20
+road 2-9-255-255 city-old-mill-21 2 city-old-mill/21
+road 2-9-255-255 city-old-mill-22 2 city-old-mill/22
+road 2-9-255-255 city-old-mill-23 2 city-old-mill/23
+road 2-9-255-255 city-old-mill-24 2 city-old-mill/24
+road 2-9-255-255 city-old-mill-25 2 city-old-mill/25
+road 2-9-254-255 city-old-mill-26 2 city-old-mill/26
+road 2-9-254-255 city-old-mill-27 2 city-old-mill/27
+road 2-9-254-255 city-old-mill-28 2 city-old-mill/28
+# --- to here (city-old-mill)

@@ -30,9 +30,12 @@ constexpr double kR = 6360000.0;            // m (the atmosphere model's planet)
 constexpr double kFarX = 64000.0;           // a far chart's origin in its local coordinates (x; z = 0)
 constexpr double kHomeReach = 100000.0;     // the home chart is used out to here (m from home)
 constexpr double kHomeBack = 92000.0;       // ... and taken up again from here
-// Near the ground the home chart is used only this near home (its coordinates are home's:
-// 12 km is a millimetre); further out a near chart takes over, back again from kHomeNearBack.
-constexpr double kHomeNear = 12000.0, kHomeNearBack = 9000.0;
+// Near the ground the home chart is used only this near home, along either axis (its coordinates are
+// home's, and a float resolves the same millimetre from 8 192 to 16 384 m); further out a near chart takes
+// over, back again from kHomeNearBack. (Until 2026-12-28 it was 12 km round home: what is drawn in home's
+// chart alone - rock walls, loose stones, the turf - ended before the mountains west of it.)
+constexpr double kHomeNear = 16000.0, kHomeNearBack = 14000.0;
+inline bool near_home(double x, double z, double m = kHomeNear) { return x < m && x > -m && z < m && z > -m; }
 constexpr double kFarReach = 16000.0;       // a far chart is re-anchored this far from its origin
 constexpr double kBlend0 = 40000.0, kBlend1 = 90000.0;      // where the flat formula's land hands over to the sphere's (m from home)
 constexpr int    kOctaves = 12;

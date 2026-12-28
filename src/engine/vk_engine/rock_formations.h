@@ -112,6 +112,10 @@ CliffEnvFor& worker_env();
 bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye);     // true when the slots changed
 void cliff_ground_changed(float x0, float z0, float x1, float z1);   // a height tile came / went there: its cells are made again (chart x, z)
 void cliff_wait();
+// WHAT A PLACE'S SIDECAR BRINGS (`rock` lines: docs/systems/hosting-a-sector.md; home coordinates): its rocks stand in slots of the same list,
+// drawn, traced and collided with as the walls are, until the owner is given an empty list. Main thread, once the kits are in.
+struct Guest { std::string piece; glm::vec3 pos{0.0f}; float yaw = 0.0f, tilt = 0.0f, size = 1.0f; };
+size_t guests_set(const std::string& owner, const std::vector<Guest>& rocks);      // how many of them there is a piece for
 const std::vector<Inst>& cliff_slots();
 const std::vector<uint32_t>& cliff_slot_gen();
 // The shore kit's piece `in.piece` is small enough to have no collider (cobbles s / m, sticks).

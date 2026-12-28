@@ -1138,6 +1138,10 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     float keep = 1.0 - smoothstep(snow_line_start(nz, Nn.z) - 12.0, snow_line_start(nz, Nn.z), h);
     float shelter = home ? 0. : brunaUnderstory(xz,h,G.forest);
     keep=max(keep,.83*shelter);
+    // The long range has a climate of its own (engine/range.h): its green slopes carry the hills' plants - heather, alpine
+    // rose, bilberry, harebells, ferns in the woods - as far up as its bake lets anything grow. (2026-12-28: the mountain
+    // road's slopes stood bare from 138 m on.)
+    if (!home && nf_range()) { keep = 1.0; G.h = min(G.h, 60.0); }
     BrunaGround bg = bruna_ground(xz, h, Nn, G.forest);
     float lee = 0.;
     if (bg.land > 0.) {
@@ -1594,7 +1598,8 @@ void main() {
         if (hkind==0 && h0>65. && xz.x< -360. && xz.y>340.)
             brunaTurf=brunaUnderstory(xz,h0,fl_grid(xz).x);
         if (hkind == 0 && P_CAP.w < 1.5) verge = near_verge(nfa, kept);      // (the turf)
-        grows = smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h0) * (planted || hkind > 0 ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0))) *
+        grows = smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h0) * (planted || hkind > 0 || nf_range() ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0))) *      // (the long range: its bake says where the turf ends)
+               
                 (verge >= 0.0 ? verge_tuft(xz, verge) : smoothstep(0.25, 0.75, nfa)) * fieldw;
     } else {
         if (!home) return;

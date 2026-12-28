@@ -608,7 +608,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                         if (size_t(at) < home_view.size() && home_view[size_t(at)]) {
                             if (!globe::current().home) sys<ChartsSys>().globe_go_home();
                             player_.position = hold_pos; player_.yaw = q[3]; player_.pitch = q[4];
-                            if (std::hypot(double(q[0]), double(q[2])) > globe::kHomeNear) { GlobeChartRef nw; nw.c = globe::near_chart(globe::current(), double(q[0]), double(q[2])); sys<ChartsSys>().globe_enter(nw); }
+                            if (!globe::near_home(double(q[0]), double(q[2]))) { GlobeChartRef nw; nw.c = globe::near_chart(globe::current(), double(q[0]), double(q[2])); sys<ChartsSys>().globe_enter(nw); }
                             hold_pos = player_.position;
                             // (a y under -9000, as below: q[1] + 10000 metres over the ground there)
                             if (q[1] < -9000.0f) player_.position.y = hold_pos.y = std::max(sample_terrain_height(hold_pos.x, hold_pos.z), rt_.water_level) + (q[1] + 10000.0f) - 0.75f;

@@ -651,6 +651,9 @@ void dl_main(ivec2 frag, float z_buf) {
         // terrain: snow / wet-ish rock smoother than soil and grass
         ? mix(0.92, 0.48, smoothstep(0.45, 0.75, dot(g0.rgb, vec3(0.333))))
         : clamp(g1.b, 0.05, 1.0);
+    // (a place's own road in winter: its snow is in its colour already - road_mesh.glsl road_plough)
+    const bool ploughed = material_id == 16 && roughness > 0.73;
+    if (ploughed) roughness = 0.25 + 2.0 * (roughness - 0.75);
     // A SILVERED MIRROR (2026-12-22; finish -8, cube_surface_helpers.glsl): the only solid metal stored under 0.03. It is lit
     // as every surface at the roughness floor; its ray goes through the reflection's filter (the end of main).
     bool mirror_px = material_id == 1 && metallic > 0.5 && g1.b < 0.03;
@@ -713,7 +716,7 @@ void dl_main(ivec2 frag, float z_buf) {
         bool  wet_here = scene.weather.x > 0.01 && !scene_sheltered(world_pos);       // (dry under a listed roof)
         // Winter: snow on what faces up - roofs, wall tops, branches, stones.
         // (not on the player's own arms and gun: they are within a metre of the eye - they came out white)
-        float sc = wx_d < 1.3 ? 0.0 : snow_cover(N, world_pos);
+        float sc = wx_d < 1.3 || ploughed ? 0.0 : snow_cover(N, world_pos);
         // (2026-11-28, the owner: "in winter many inside places are white". Snow kept off only the listed
         //  shelters (scene_sheltered: the station, the airfield); every other roof - the office, the castle's
         //  halls, bridges, the mart's canopy - had snow on the floor under it. One ray straight up: if

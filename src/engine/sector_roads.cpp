@@ -1,8 +1,12 @@
 // A hosted place's own roads: sector_roads.h.
 #include "engine/sector_roads.h"
+#include "engine/sector_roads_text.h"
+#include "engine/sector_tunnel.h"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <cstdio>
 #include <sstream>
 
@@ -89,38 +93,13 @@ std::vector<glm::vec2> across(const Line& l) {
     return v;
 }
 
-struct Text {
-    struct G { std::string name, text; int n = 0; };
-    std::vector<G> g;
-    struct V { glm::vec3 p, n; glm::vec2 uv; };
-    void tri(const char* name, V a, V b, V c) {      // (each corner with its own normal)
-        const glm::vec3 m = glm::cross(b.p - a.p, c.p - a.p);
-        if (glm::length(m) < 1e-6f) return;
-        if (m.y < 0.0f) std::swap(b, c);
-        auto it = std::find_if(g.begin(), g.end(), [&](const G& q) { return q.name == name; });
-        if (it == g.end()) { g.push_back({ name, {}, 0 }); it = g.end() - 1; }
-        char t[200];
-        for (const V& v : { a, b, c }) { std::snprintf(t, sizeof(t), "%.3f %.3f %.3f %.4f %.4f %.4f %.2f %.2f\n", double(v.p.x), double(v.p.y), double(v.p.z), double(v.n.x), double(v.n.y), double(v.n.z), double(v.uv.x), double(v.uv.y)); it->text += t; }
-        ++it->n;
-    }
-    void tri(const char* name, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec2 ua, glm::vec2 ub, glm::vec2 uc) {
-        glm::vec3 m = glm::cross(b - a, c - a); const float l = glm::length(m);
-        if (l < 1e-6f) return;
-        m /= l;
-        if (m.y < 0.0f) { std::swap(b, c); std::swap(ub, uc); m = -m; }
-        auto it = std::find_if(g.begin(), g.end(), [&](const G& q) { return q.name == name; });
-        if (it == g.end()) { g.push_back({ name, {}, 0 }); it = g.end() - 1; }
-        char t[200];
-        const auto one = [&](glm::vec3 p, glm::vec2 u) { std::snprintf(t, sizeof(t), "%.3f %.3f %.3f %.3f %.3f %.3f %.2f %.2f\n", double(p.x), double(p.y), double(p.z), double(m.x), double(m.y), double(m.z), double(u.x), double(u.y)); it->text += t; };
-        one(a, ua); one(b, ub); one(c, uc); ++it->n;
-    }
-    // (a0 a1: across at the first cut, b0 b1: at the second; s0 s1 along, x0 x1 across)
-    void quad(const char* name, glm::vec3 a0, glm::vec3 a1, glm::vec3 b0, glm::vec3 b1, float s0, float s1, glm::vec2 xa, glm::vec2 xb) {
-        tri(name, a0, a1, b1, { s0, xa.x }, { s0, xa.y }, { s1, xb.y }); tri(name, a0, b1, b0, { s0, xa.x }, { s1, xb.y }, { s1, xb.x });
-    }
-};
 }  // namespace
 
+Where::Where(const Line& line) : l(line), m(across(line)), s(line.p.size(), line.s0), W(wear_of(line)) { for (size_t i = 1; i < s.size(); ++i) s[i] = s[i - 1] + glm::distance(l.p[i], l.p[i - 1]); }
+
+float Line::crown(float u, float len) const {
+    return kCrown + (crown_a - kCrown) * (1.0f - smooth(u / 30.0f)) + (crown_b - kCrown) * (1.0f - smooth((len - u) / 30.0f));
+}
 float Line::length() const { float s = 0.0f; for (size_t i = 1; i < p.size(); ++i) s += glm::distance(p[i], p[i - 1]); return s; }
 
 bool parse(std::string_view text, std::vector<Road>& out, std::string* error) {
@@ -292,6 +271,11 @@ std::string ways_text(const std::vector<Line>& lines, uint64_t source) {
         std::snprintf(b, sizeof(b), " half %.2f cars %d limit %.2f%s%s%s%s%s\n", double(l.half), l.cars, double(l.limit), l.dirt ? " dirt" : "", l.loop ? " loop" : "", l.turn ? " turn" : "", l.middle ? " middle" : "", l.edges ? " edges" : "");
         o += "road " + l.name + b;
         if (l.worn) { std::snprintf(b, sizeof(b), "worn %.2f", double(l.s0)); o += b; for (const float c : l.calm) { std::snprintf(b, sizeof(b), " %.2f", double(c)); o += b; } o += "\n"; }
+        if (l.crown_a != kCrown || l.crown_b != kCrown) { std::snprintf(b, sizeof(b), "crown %.3f %.3f\n", double(l.crown_a), double(l.crown_b)); o += b; }
+        for (const Bore& q : l.bores) { std::snprintf(b, sizeof(b), "bore %.2f %.2f %d %d %.1f %.1f", double(q.a), double(q.b), q.mouth_a ? 1 : 0, q.mouth_b ? 1 : 0, double(q.before), double(q.beyond)); o += b; if (!q.name.empty()) o += " " + q.name; o += "\n"; }
+        if (l.posts > 0.0f) { std::snprintf(b, sizeof(b), "posts %.1f\n", double(l.posts)); o += b; }
+        for (const Rail& q : l.rails) { std::snprintf(b, sizeof(b), "rail %d %.1f %.1f %d %d\n", int(q.side), double(q.a), double(q.b), q.ends_a ? 1 : 0, q.ends_b ? 1 : 0); o += b; }
+        for (const Board& q : l.boards) { std::snprintf(b, sizeof(b), "board %d %.1f\n", int(q.side), double(q.at)); o += b; }
         for (const bool e : { false, true }) if (const auto& q = e ? l.after : l.before) { std::snprintf(b, sizeof(b), "%s %.2f %.3f %.2f\n", e ? "after" : "before", double(q->x), double(q->y), double(q->z)); o += b; }
         for (size_t i = 0; i < l.p.size(); ++i) { std::snprintf(b, sizeof(b), "p %.2f %.3f %.2f %.2f\n", double(l.p[i].x), double(l.p[i].y), double(l.p[i].z), double(l.w[i])); o += b; }
     }
@@ -325,6 +309,24 @@ bool parse_ways(std::string_view text, std::vector<Line>& out, uint64_t* source,
             if (v.empty() || !(ls >> v.back().s0) || !(v.back().s0 >= 0.0f && v.back().s0 < 65000.0f)) return fail("worn <its first metre> [<where others meet it> ..]");
             v.back().worn = true;
             for (float c; ls >> c;) { if (!std::isfinite(c) || v.back().calm.size() >= 24) return fail("worn: too much"); v.back().calm.push_back(c); }
+        } else if (kw == "crown") {
+            if (v.empty() || !(ls >> v.back().crown_a >> v.back().crown_b) || !(v.back().crown_a >= 0.0f && v.back().crown_a < 0.4f && v.back().crown_b >= 0.0f && v.back().crown_b < 0.4f)) return fail("crown <m> <m>");
+        } else if (kw == "posts") {
+            if (v.empty() || !(ls >> v.back().posts) || !(v.back().posts >= 10.0f && v.back().posts <= 1000.0f)) return fail("posts <every so many m> (10 .. 1000)");
+        } else if (kw == "rail") {
+            Rail q; int a = 1, b = 1;
+            if (v.empty() || !(ls >> q.side >> q.a >> q.b >> a >> b) || std::abs(q.side) != 1.0f || !(q.a >= -0.1f && q.b > q.a && q.b < 5000.0f) || v.back().rails.size() >= 64) return fail("rail <1|-1> <from> <to> <0|1> <0|1>");
+            q.ends_a = a != 0; q.ends_b = b != 0; v.back().rails.push_back(q);
+        } else if (kw == "bore") {
+            Bore q; int a = 1, b = 1;
+            if (v.empty() || !(ls >> q.a >> q.b >> a >> b) || !(q.a >= -0.1f && q.b > q.a + 1.0f && q.b < 5000.0f) || v.back().bores.size() >= 16 || (!v.back().bores.empty() && q.a < v.back().bores.back().b + 1.0f)) return fail("bore <from> <to> <0|1> <0|1> [<before> <beyond> [<name>]]");
+            q.mouth_a = a != 0; q.mouth_b = b != 0;
+            if (ls >> q.before >> q.beyond) { q.before = std::clamp(q.before, 0.0f, 9000.0f); q.beyond = std::clamp(q.beyond, 0.0f, 9000.0f); std::getline(ls >> std::ws, q.name); while (!q.name.empty() && uint8_t(q.name.back()) <= 32) q.name.pop_back(); if (q.name.size() > 28) q.name.resize(28); } else { q.before = q.beyond = 0.0f; }
+            v.back().bores.push_back(q);
+        } else if (kw == "board") {
+            Board q;
+            if (v.empty() || !(ls >> q.side >> q.at) || std::abs(q.side) != 1.0f || !(q.at >= 0.0f && q.at < 5000.0f) || v.back().boards.size() >= 200) return fail("board <1|-1> <at>");
+            v.back().boards.push_back(q);
         } else if (kw == "before" || kw == "after") {
             glm::vec3 p;
             if (v.empty() || !(ls >> p.x >> p.y >> p.z) || !(std::abs(p.x) < 1600.0f && std::abs(p.z) < 1600.0f && std::abs(p.y) < 2000.0f)) return fail(kw + " <x> <y> <z>");
@@ -379,7 +381,7 @@ std::string mesh_text(const std::vector<Line>& lines) {
             return 0.15f * h * h * h;
         };
         const auto lift = [&](size_t i, float x) { return W.sag(s[i], x); };
-        const auto crown = [&](size_t i, float x) { return kCrown * (1.0f - std::min(std::abs(x) / std::max(l.w[i], 0.1f), 1.0f)); };
+        const auto crown = [&](size_t i, float x) { return l.crown(s[i] - l.s0, s[n - 1] - l.s0) * (1.0f - std::min(std::abs(x) / std::max(l.w[i], 0.1f), 1.0f)); };
         const auto top = [&](size_t i, float x) { return at(i, x, crown(i, x) + lift(i, x)); };
         const auto lean = [&](size_t i, float x) {      // (its normal: along by its neighbours, across by its crown and its settling)
             const size_t a = i ? i - 1 : i, b = std::min(i + 1, n - 1);
@@ -397,18 +399,19 @@ std::string mesh_text(const std::vector<Line>& lines) {
                            { e * (wa + from), e * (wa + to) }, { e * (wb + from), e * (wb + to) });
                 }
             };
-            side(0.0f, kShoulder); side(kShoulder, kVerge);
+            if (!bored(l, 0.5f * (s[a] + s[i]) - l.s0)) { side(0.0f, kShoulder); side(kShoulder, kVerge); }
             if (!worn) {
                 T.quad(near_m, at(a, -wa, lift(a, -wa)), top(a, 0), at(i, -wb, lift(i, -wb)), top(i, 0), s[a], s[i], { -wa, 0 }, { -wb, 0 });
                 T.quad(near_m, top(a, 0), at(a, wa, lift(a, wa)), top(i, 0), at(i, wb, lift(i, wb)), s[a], s[i], { 0, wa }, { 0, wb });
                 continue;
             }
+            const char* const sheet = bored(l, 0.5f * (s[a] + s[i]) - l.s0) ? "s.r_tunnel" : near_m;      // (never rained on, never in the sun: paler, and dry)
             const float flag = road_wear::kFlag * ((dentless(a, i) ? 1.0f : 0.0f) + (plain(a, i) ? 2.0f : 0.0f));
             const auto edge = [&](size_t k, float f) { const float e = f < 0.0f ? -1.0f : 1.0f; return std::abs(f) == 1.0f ? e * (l.w[k] - bite(k, e)) : f * l.w[k]; };
             const auto v = [&](size_t k, float f) { const float x = edge(k, f); return Text::V{ top(k, x), lean(k, x), { road_wear::kUv + s[k], x + flag } }; };
             for (const float f : { -1.0f, -0.5f, 0.0f, 0.5f }) {
                 const Text::V p = v(a, f), q = v(a, f + 0.5f), u = v(i, f), w = v(i, f + 0.5f);
-                T.tri(near_m, p, q, w); T.tri(near_m, p, w, u);
+                T.tri(sheet, p, q, w); T.tri(sheet, p, w, u);
             }
         }
         // its paint, a little over it: a line along each edge (round the turning places too), 3 m of every 9 along the middle
@@ -418,14 +421,22 @@ std::string mesh_text(const std::vector<Line>& lines) {
         };
         if (l.edges) for (size_t i = 1; i < n; ++i) for (const float e : { -1.0f, 1.0f })
             if (l.w[i - 1] > 0.6f && l.w[i] > 0.6f && plain(i - 1, i)) stripe(i - 1, i, e * (l.w[i - 1] - 0.22f), e * (l.w[i] - 0.22f), 0.055f);
+        // (in a tunnel its middle line does not break off: nobody overtakes there)
+        for (size_t i = 1; i < n; ++i) if (bored(l, 0.5f * (s[i - 1] + s[i]) - l.s0)) stripe(i - 1, i, 0.0f, 0.0f, 0.075f);
         if (l.middle && !by_shader) for (size_t i = 1; i < n; ++i) {
-            if (l.w[i] > l.half + 0.3f || l.w[i - 1] > l.half + 0.3f) continue;
+            if (l.turn && (l.w[i] > l.half + 0.3f || l.w[i - 1] > l.half + 0.3f)) continue;
             const float at0 = std::fmod(0.5f * (s[i - 1] + s[i]), 9.0f);
             if (at0 < 3.2f) stripe(i - 1, i, 0.0f, 0.0f, 0.06f);
         }
+        if (l.crown_a > kCrown) {      // (it begins on a road that lies flush with the ground: nothing is seen under its edge)
+            T.quad(near_m, at(0, -l.w[0], 0.0f), at(0, 0.0f, l.crown_a), at(0, -l.w[0], -0.3f), at(0, 0.0f, -0.3f), s[0], s[0] + 0.3f, { -l.w[0], 0 }, { -l.w[0], 0 });
+            T.quad(near_m, at(0, 0.0f, l.crown_a), at(0, l.w[0], 0.0f), at(0, 0.0f, -0.3f), at(0, l.w[0], -0.3f), s[0], s[0] + 0.3f, { 0, l.w[0] }, { 0, l.w[0] });
+        }
+        if (!l.rails.empty() || !l.boards.empty() || l.posts > 0.0f || !l.bores.empty()) { const Where place(l); beside(T, place); draw_tunnels(T, place); }
         // from far: every fourth cut, a hand over the ground (the far ground is coarser than the near)
         for (size_t a = 0; a + 1 < n;) {
             size_t b = std::min(a + (l.w[a] == l.half ? 4 : 2), n - 1);
+            if (bored(l, 0.5f * (s[a] + s[b]) - l.s0)) { a = b; continue; }      // (in the mountain: nobody sees it from afar)
             const float u = worn ? road_wear::kUv : 0.0f, flag = worn ? road_wear::kFlag * (plain(a, b) ? 3.0f : 1.0f) : 0.0f;
             T.quad(far_m, at(a, -l.w[a], 0.10f), at(a, l.w[a], 0.10f), at(b, -l.w[b], 0.10f), at(b, l.w[b], 0.10f), u + s[a], u + s[b], { flag - l.w[a], flag + l.w[a] }, { flag - l.w[b], flag + l.w[b] });
             a = b;
@@ -436,10 +447,16 @@ std::string mesh_text(const std::vector<Line>& lines) {
     return o;
 }
 
+std::string mesh_of_ways(const std::string& file) {
+    std::ifstream f(std::filesystem::path(reinterpret_cast<const char8_t*>(file.c_str())), std::ios::binary); std::ostringstream s; s << f.rdbuf();
+    std::vector<Line> v;
+    return f && parse_ways(s.str(), v) ? mesh_text(v) : std::string();
+}
+
 std::string col_text(const std::vector<Line>& lines) {
     std::string o = "# Made by `vibe_sectors roads`: nothing grows on the roads.\n";
     char b[160];
-    for (const Line& l : lines) for (size_t a = 0; a + 1 < l.p.size();) {
+    for (const Line& whole : lines) for (const Line& l : open_parts(whole, 5.0f)) for (size_t a = 0; a + 1 < l.p.size();) {
         // (as far as one straight strip covers it)
         size_t e = a + 1;
         const bool wide = l.w[a] > l.half + 0.3f;
@@ -453,6 +470,7 @@ std::string col_text(const std::vector<Line>& lines) {
         std::snprintf(b, sizeof(b), "deck %.2f %.2f %.2f %.2f %.2f\n", double(l.p[a].x), double(l.p[a].z), double(l.p[e].x), double(l.p[e].z), double(2.0f * std::max(l.w[a], l.w[e]) + 0.5f)); o += b;
         a = e;
     }
+    for (const Line& l : lines) o += tunnel_col(l);
     return o;
 }
 
@@ -464,7 +482,7 @@ void Field::add(const Line& l, float reach, const std::function<glm::vec3(glm::v
         const glm::vec3 a = to ? to(l.p[i - 1]) : l.p[i - 1], b = to ? to(l.p[i]) : l.p[i];
         const uint32_t k = uint32_t(seg_.size());
         const float s_a = s; s += glm::distance(l.p[i], l.p[i - 1]);
-        seg_.push_back({ flat(a), flat(b), a.y, b.y, l.w[i - 1], l.w[i], l.dirt, s_a, s, line });
+        seg_.push_back({ flat(a), flat(b), a.y, b.y, l.w[i - 1], l.w[i], l.dirt, s_a, s, line, bored(l, 0.5f * (s_a + s) - l.s0) });
         const float r = std::max(l.w[i - 1], l.w[i]) + reach;
         const glm::vec4 bx(std::min(a.x, b.x) - r, std::min(a.z, b.z) - r, std::max(a.x, b.x) + r, std::max(a.z, b.z) + r);
         all_ = { std::min(all_.x, bx.x), std::min(all_.y, bx.y), std::max(all_.z, bx.z), std::max(all_.w, bx.w) };
@@ -476,6 +494,7 @@ bool Field::floor(float x, float z, float& h, bool* dirt) const {
     float d, y; Spot at;
     if (x < all_.x || x > all_.z || z < all_.y || z > all_.w || !find(x, z, d, y, dirt, &at) || d > kVerge) return false;
     const road_wear::Wear& w = wear_[at.line];
+    if (at.bore && d > 0.06f) { h = y + kKerb; return d < kWallOut; }      // (a tunnel's walkway)
     h = y - verge_drop(d) + (!w.on ? 0.0f : d <= 0.0f ? w.height(at.s, at.x) : w.sag(at.s, at.x) * (1.0f - d / kVerge));
     return true;
 }
@@ -488,18 +507,35 @@ bool Field::find(float x, float z, float& out, float& y, bool* dirt, Spot* spot)
         const Seg& s = seg_[k];
         const glm::vec2 d = s.b - s.a;
         const float t = std::clamp(glm::dot(p - s.a, d) / std::max(glm::dot(d, d), 1e-9f), 0.0f, 1.0f), w = s.wa + (s.wb - s.wa) * t, e = glm::distance(p, s.a + d * t) - w;
-        if (e < best) { best = e; if (dirt) *dirt = s.dirt; if (spot) { const glm::vec2 o = p - s.a - d * t; *spot = { s.sa + (s.sb - s.sa) * t, (o.y * d.x - o.x * d.y) / std::max(glm::length(d), 1e-6f), s.line }; } y = s.ya + (s.yb - s.ya) * t + (e < 0.0f && w > 0.01f ? kCrown * std::min(-e / w, 1.0f) : 0.0f); }
+        if (e < best) { best = e; if (dirt) *dirt = s.dirt; if (spot) { const glm::vec2 o = p - s.a - d * t; *spot = { s.sa + (s.sb - s.sa) * t, (o.y * d.x - o.x * d.y) / std::max(glm::length(d), 1e-6f), s.line, s.bore }; } y = s.ya + (s.yb - s.ya) * t + (e < 0.0f && w > 0.01f ? kCrown * std::min(-e / w, 1.0f) : 0.0f); }
     }
     out = best;
+    if (blend && best > 0.0f && best < reach_) {      // (at a road's edge its own height; halfway between two legs the middle of theirs)
+        double sum = 0.0, all = 0.0;
+        for (const uint32_t k : it->second) {
+            const Seg& s = seg_[k];
+            const glm::vec2 d = s.b - s.a;
+            const float t = std::clamp(glm::dot(p - s.a, d) / std::max(glm::dot(d, d), 1e-9f), 0.0f, 1.0f), w = s.wa + (s.wb - s.wa) * t, e = std::max(glm::distance(p, s.a + d * t) - w, 0.02f);
+            const double f = double(glm::length(d)) / (double(e) * e * e * e);
+            sum += f * double(s.ya + (s.yb - s.ya) * t); all += f;
+        }
+        if (all > 0.0) y = float(sum / all);
+    }
     return best < reach_;
 }
 
-float ground_delta(const Field& f, float x, float z, float land) {
-    float d = 0.0f, y = 0.0f;
-    if (!f.near_edge(x, z, d, y)) return 0.0f;
+// What is added to the land `d` metres outside a road's edge that lies at `y`.
+static float bank(const Field& f, float d, float y, float land) {
     const float want = y - kOver - kCrown * std::clamp(-d / 3.0f, 0.0f, 1.0f) - land, flat_to = 1.9f;      // (level past its verge: the samples lie 1.2 m apart)
-    const float over = std::clamp(4.0f + 2.4f * std::abs(want), 5.0f, kGroundReach - flat_to - 1.0f);
+    // (over a mountain steeper: a road there is cut into the slope, a gentle bank would be a bowl of fifty metres)
+    const float over = std::clamp(f.blend ? 3.0f + 1.35f * std::abs(want) : 4.0f + 2.4f * std::abs(want), 5.0f, kGroundReach - flat_to - 1.0f);
     return want * (1.0f - smooth((d - flat_to) / over));
+}
+float ground_delta(const Field& f, float x, float z, float land) {
+    // behind a tunnel's portal the mountain begins again at the top of its wall, and beside that where the cutting's side has come to
+    for (const Mouth& m : f.mouths) if (float most, a; portal_ground(m, x, z, most, a)) return std::min(std::max(bank(f, a - m.half, m.at.y, land), m.at.y + most - land), 0.0f);
+    float d = 0.0f, y = 0.0f;
+    return f.near_edge(x, z, d, y) ? bank(f, d, y, land) : 0.0f;
 }
 
 std::vector<glm::vec3> course(const Line& l) {
@@ -543,6 +579,27 @@ void triangles(const Line& l, const std::function<glm::vec3(glm::vec3)>& to, std
     const auto tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) { const glm::vec3 n = glm::cross(b - a, c - a); if (glm::length(n) < 1e-7f) return; if (n.y < 0.0f) std::swap(b, c); out.push_back(put(a)); out.push_back(put(b)); out.push_back(put(c)); };
     const auto quad = [&](glm::vec3 a0, glm::vec3 a1, glm::vec3 b0, glm::vec3 b1) { tri(a0, a1, b1); tri(a0, b1, b0); };
     float s1 = l.s0;
+    const float all = l.length();
+    tunnel_triangles(l, to, out);
+    // (its guard rails: a wall a hand thick, 80 cm high)
+    for (const Rail& q : l.rails) {
+        const int k = std::max(1, int(std::lround((q.b - q.a) / 5.0f)));
+        const auto spot = [&](float u, float out, float up) {
+            float g = 0.0f; size_t i = 1;
+            for (; i + 1 < l.p.size(); ++i) { const float d = glm::distance(l.p[i], l.p[i - 1]); if (g + d >= u) break; g += d; }
+            const float t = std::clamp((u - g) / std::max(glm::distance(l.p[i], l.p[i - 1]), 1e-5f), 0.0f, 1.0f); const glm::vec3 p = glm::mix(l.p[i - 1], l.p[i], t); const glm::vec2 r = glm::mix(m[i - 1], m[i], t) * q.side;
+            const float x = glm::mix(l.w[i - 1], l.w[i], t) + out; return glm::vec3(p.x + r.x * x, p.y + up, p.z + r.y * x);
+        };
+        const auto wall = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 to_side) {      // (a face that looks to `to_side`)
+            if (glm::dot(glm::cross(b - a, d - a), to_side) < 0.0f) std::swap(b, d);
+            for (const glm::vec3& p : { a, b, c, a, c, d }) out.push_back(put(p));
+        };
+        for (int i = 0; i < k; ++i) {
+            const float u0 = q.a + (q.b - q.a) * float(i) / float(k), u1 = q.a + (q.b - q.a) * float(i + 1) / float(k), h0 = q.ends_a && i == 0 ? 0.05f : 0.80f, h1 = q.ends_b && i + 1 == k ? 0.05f : 0.80f;
+            const glm::vec3 a = spot(u0, 0.54f, -0.3f), b = spot(u1, 0.54f, -0.3f), c = spot(u0, 0.70f, -0.3f), d = spot(u1, 0.70f, -0.3f), v0(0, h0 + 0.3f, 0), v1(0, h1 + 0.3f, 0), in = a - c;
+            wall(a, b, b + v1, a + v0, in); wall(c, d, d + v1, c + v0, -in); wall(a + v0, b + v1, d + v1, c + v0, glm::vec3(0, 1, 0));
+        }
+    }
     std::vector<float> rows, cols;
     for (size_t i = 1; i < l.p.size(); ++i) {
         const float s0 = s1, len = glm::distance(l.p[i], l.p[i - 1]), wa = l.w[i - 1], wb = l.w[i];
@@ -563,7 +620,7 @@ void triangles(const Line& l, const std::function<glm::vec3(glm::vec3)>& to, std
                 cols.push_back(d.x + u * d.rx);
             }
         std::sort(rows.begin(), rows.end());
-        const auto height = [&](float t, float x) { const float w = glm::mix(wa, wb, t); return kCrown * (1.0f - std::min(std::abs(x) / std::max(w, 0.1f), 1.0f)) + W.height(glm::mix(s0, s1, t), x); };
+        const auto height = [&](float t, float x) { const float w = glm::mix(wa, wb, t); return l.crown(glm::mix(s0, s1, t) - l.s0, all) * (1.0f - std::min(std::abs(x) / std::max(w, 0.1f), 1.0f)) + W.height(glm::mix(s0, s1, t), x); };
         const size_t in = cols.size();      // (those of the dents are metres; the others parts of its width)
         for (const float f : { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f }) if (W.on || f == std::round(f)) cols.push_back(f * wa);
         std::vector<float> to_b = cols;

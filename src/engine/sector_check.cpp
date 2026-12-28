@@ -40,7 +40,7 @@ bool folder(const std::string& root, const std::string& id, sector::Id sector, s
             return out(p.places + ": it reshapes land more than " + std::to_string(int(kGroundMost)) + " m from its middle");
     // its own ground: fine tiles that touch the circle it may reshape, and the coarser copies above those
     if (p.heights.size() > kHeightsMost) return out(std::to_string(p.heights.size()) + " height tiles - the most is " + std::to_string(kHeightsMost));
-    const bool only_road = p.plots.empty() && p.models.empty() && p.streams.size() == 1 && p.streams[0].file == "roads.mesh";      // (a piece of road between two places: no models stand on it)
+    const bool only_road = p.plots.empty() && p.models.empty() && p.streams.size() == 1 && p.streams[0].name == "roads";      // (a piece of road between two places: no models stand on it)
     std::vector<sector::Id> fine;
     for (const auto& h : p.heights) if (h.fine) fine.push_back(sector::Id{ h.tile });
     for (const auto& h : p.heights) {

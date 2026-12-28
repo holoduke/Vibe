@@ -21,6 +21,7 @@
 //
 // Drawn through the static-mesh path (CastleMeshGpu with a transform), so it is lit, shadowed
 // and ray traced like everything else. Home's chart only (the course lies within it).
+#include "engine/sector_tunnel.h"
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/resource.h"
 #include "engine/vk_engine/systems/water.h"
@@ -990,7 +991,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             if (on) {
                 const glm::vec3 c(J.st.wheel[w][3]);
                 const glm::vec3 g = c - glm::normalize(glm::vec3(J.st.body[1])) * rolling_radius(J.st,w,J.wheel_radius);
-                const float nat = world_ground_height(g.x, g.z, rt_.water_level, 9);
+                const float nat = sector_roads::near_tubes().ground(g.x, g.z, world_ground_height(g.x, g.z, rt_.water_level, 9));
                 // (a DIRT road - highway::on_dirt, the quarry's haul road - is compacted earth: it grips and rolls as
                 //  rock does, kind 4, and is not "road": dust, no squeal, ruts for skid marks - below)
                 const bool dirt = highway::on_dirt(g.x, g.z);

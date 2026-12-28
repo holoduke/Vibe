@@ -235,6 +235,7 @@ struct Package {
     struct Heights { std::string file; uint64_t tile = 0; bool fine = false; };
     std::vector<Heights> heights;
     bool is_model(std::string_view file) const {
+        if (!file.empty() && file_of("ways") == file) return false;      // (the roads' line, the same file as their model: wanted at once)
         for (const Heights& g : heights) if (g.fine && g.file == file) return true;
         for (const Stream& s : streams) if (s.file == file) return true;
         for (const Design& d : designs) if (d.model == file || d.rooms == file || d.skyline == file) return true;

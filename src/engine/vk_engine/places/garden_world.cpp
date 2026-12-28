@@ -17,6 +17,7 @@
 #include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/state/garden.h"
 #include "engine/world_props.h"
+#include "engine/wild_trees.h"
 #include "engine/log.h"
 
 #include <algorithm>
@@ -50,6 +51,16 @@ bool TownLifeSys::garden_line(const char* line, glm::vec3 base) {
 // One plant as a vegetation instance (what garden_instances does for each of home's; a far package's planting asks it
 // plant by plant: veg_stream.cpp wv_plants_set). False: no archetype of its kind.
 bool TownLifeSys::garden_instance(const garden::Spot& s, VegInstance& vi) const {
+    if (s.kind >= garden::kWild && !std::getenv("VIBE_NO_GARDEN")) {      // (a tree or a bush of the woods, planted by hand: lit, moved and coloured as they are)
+        const int k = s.kind - garden::kWild;
+        for (size_t i = 0; k < wild::KindCount && i < eng.veg_arch_.size(); ++i) if (eng.veg_arch_[i].wild == k) {
+            vi = VegInstance{};
+            vi.pos_scale = glm::vec4(s.pos, s.height / wild::spec(k).height);
+            vi.rot_arch_phase = glm::vec4(s.yaw, float(i), std::fmod(std::abs(s.pos.x * 0.618f + s.pos.z * 0.414f), 1.0f) * 6.0f, 1.0f);
+            return true;
+        }
+        return false;
+    }
     if (s.kind < 0 || s.kind >= garden::kKinds || std::getenv("VIBE_NO_GARDEN")) return false;
     int a = -1, a0 = -1;
     for (size_t i = 0; i < eng.veg_arch_.size(); ++i) {

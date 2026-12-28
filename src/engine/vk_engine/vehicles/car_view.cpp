@@ -1,6 +1,8 @@
 // A car after the physics step: its drawn pose, the camera behind it and in the seat, the lens, the dials.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/sector_tunnel.h"
+#include "engine/vk_engine/systems/tunnels.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_lamps.h"
@@ -548,7 +550,7 @@ void CarSeatsSys::jeep_after_sim(float dt) {
         for (int k = 1; k <= 4; ++k) {
             const float s = float(k) / 4.0f;
             const glm::vec3 q = glm::mix(pivot, want, s);
-            const float g = std::max(world_ground_height(q.x, q.z, wl, 7), wl) + 0.6f;
+            const float g = std::max(sector_roads::near_tubes().ground(q.x, q.z, world_ground_height(q.x, q.z, wl, 7)), wl) + 0.6f;
             if (q.y < g) want.y += (g - q.y) / s;
         }
     }
@@ -562,8 +564,9 @@ void CarSeatsSys::jeep_after_sim(float dt) {
     if (!filmCut) {
         J.cam_pos += J.st.velocity * dt;          // (the body's velocity is its centre of mass's)
         J.cam_pos += (want - J.cam_pos) * (1.0f - std::exp(-dt * glm::mix(14.0f, 3.5f, J.cam_tumble)));
-        const float g = std::max(world_ground_height(J.cam_pos.x, J.cam_pos.z, eng.rt_.water_level, 7), eng.rt_.water_level) + 0.45f;
+        const float g = std::max(sector_roads::near_tubes().ground(J.cam_pos.x, J.cam_pos.z, world_ground_height(J.cam_pos.x, J.cam_pos.z, eng.rt_.water_level, 7)), eng.rt_.water_level) + 0.45f;
         if (J.cam_pos.y < g) J.cam_pos.y = g;
+        eng.sys<TunnelsSys>().keep_view(J.cam_pos, glm::vec3(B[3]));
     }
     if (showcase::active == showcase::Drive) {
         // Terrain clearance can lift a low orbit above the requested rail.

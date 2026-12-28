@@ -25,6 +25,8 @@ add_executable(vibe_tests
     test_settlements.cpp
     test_sector_roads.cpp
     test_sector_link.cpp
+    test_sector_scenery.cpp
+    test_mountain_way.cpp
     test_road_wear.cpp
     test_sector_card.cpp
     test_far_window.cpp
@@ -308,6 +310,14 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/sector_roads.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_roads_make.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_link.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_scenery.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_roads_beside.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel_kit.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel_portal.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel_tube.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel_fine.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/mountain_way.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_card.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/far_window.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/region_make.cpp

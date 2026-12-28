@@ -33,10 +33,12 @@
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/plants.h"
+#include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/systems/cargo_ship.h"
 #include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/doors.h"
+#include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/stream_director.h"
@@ -77,6 +79,7 @@
 #include "engine/place_frame.h"
 #include "engine/place_fetch.h"
 #include "engine/place_plots.h"
+#include "engine/sector_tunnel.h"
 #include "engine/place_poles.h"
 #include "engine/prop_break.h"
 #include "engine/vk_engine/roadside_props.h"
@@ -86,6 +89,7 @@
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/lights.h"      // (light_static_from_mesh: a lit window's, a sign's light at night)
 #include "game/level.h"
+#include "game/mesh_pack.h"
 #include "game/collision.h"
 #include "npc/vehicle_space.h"
 
@@ -429,6 +433,8 @@ void p_make_tiers(const Package& pk, const std::string& file, std::vector<PItem>
         if (!chunks::make_tier(src[i], it.tier, *it.up)) { it.up.reset(); it.tier = 0; }
     }
 }
+// (a road's model is made of its line where it is read: engine/sector_roads.h)
+[[maybe_unused]] const bool g_roads_made = (game::meshpack::made_from(".ways", &sector_roads::mesh_of_ways, sector_roads::kModelMade), true);
 std::vector<PItem> p_read(const Package* pk, std::string file, std::string path, glm::vec3 base, unsigned car_kinds, std::vector<CarBox> boxes, bool joins, float water_level, int octaves, bool glass, PView view, std::vector<place_poles::Pole> poles = {}) {
     std::vector<PItem> out;
     // (a sealed package's model is checked here, by the worker that reads it - not at start-up: place_package.h verify_file)
@@ -537,6 +543,7 @@ struct SideData {
     struct Bed { glm::vec3 a, b; float w; };
     std::vector<Bed> beds;
     std::vector<std::string> garden;        // planter / pot / plant lines, in the package's frame
+    std::vector<rockf::Guest> rocks;        // `rock` lines
     std::vector<cover::Strip> decks;
     std::shared_ptr<const std::vector<sector_roads::Line>> roads;      // (`ways`: a hosted place's roads as they lie - engine/sector_roads.h)
     std::shared_ptr<const std::vector<glm::vec3>> road_floor;             // (... their surfaces as triangles in the place's frame)
@@ -651,6 +658,7 @@ struct VulkanEngine::PackageStreamState {
         std::vector<near_ground::Lawn> mown;
         std::vector<SideData::Bed> beds;
         std::vector<cover::Strip> decks;
+        bool rocks = false;                             // (it brought rocks: RocksSys::rocks_of)
         std::shared_ptr<const std::vector<sector_roads::Line>> roads;      // (`ways`: a hosted place's roads as they lie - engine/sector_roads.h)
         std::shared_ptr<const std::vector<glm::vec3>> road_floor;             // (... their surfaces as triangles in the place's frame)
         bool far_garden = false;                        // (its planting stands in the streamed woods' cells: wv_plants_set)
@@ -771,6 +779,7 @@ struct VulkanEngine::PackageStreamState {
 // its manifest opened if it was not (place_package::open), every line of its sidecars - and of its designs', carried to
 // each plot - as numbers in the world. Nothing of the engine is touched here; pkg_side_apply hands it over.
 namespace {
+constexpr size_t kRocksMost = 600;      // `rock` lines of one place
 SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
     SideData D;
     const Package* pkp = place_package::open(id);
@@ -818,7 +827,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             if (e == std::string_view::npos) e = t.size();
             const std::string ln(t.substr(a, e - a));
             a = e + 1;
-            const char* line = ln.c_str();
+            const char* line = ln.c_str(); char rock_name[24];
             glm::vec3 p, q; float h0 = 0.0f, h1 = 0.0f, yaw = 0.0f, toward = 0.0f, clear = 0.0f; char zn[48] = {};
             if (std::sscanf(line, "zone %47s %f %f %f %f %f %f %f", zn, &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &h0) == 8) D.zones.push_back({ zn, b + glm::min(p, q), b + glm::max(p, q), h0 });
             else if (std::strstr(line, " timber_panel")) { /* garden_panels owns the live collider */ }
@@ -856,6 +865,10 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             else if (std::sscanf(line, "nograss %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) { D.cuts.push_back(glm::vec4(b.x + p.x, b.z + p.z, b.x + q.x, b.z + q.z)); }
             else if (std::sscanf(line, "bay %f %f %f %f %f", &p.x, &p.y, &p.z, &yaw, &toward) == 5) D.bays.push_back({ b + p, yaw, toward });
             else if (!std::strncmp(line, "planter ", 8) || !std::strncmp(line, "pot ", 4) || !std::strncmp(line, "plant ", 6)) D.garden.push_back(ln);        // (trees in islands, planters: handed to garden_world.cpp when it is applied)
+            // rock <piece> <x> <y> <z> <turn> <lean> <size>: a rock of the landscape's kits (rock_formations.h)
+            else if (rockf::Guest g; std::sscanf(line, "rock %23s %f %f %f %f %f %f", rock_name, &g.pos.x, &g.pos.y, &g.pos.z, &g.yaw, &g.tilt, &g.size) == 7) {
+                if (g.size > 0.05f && g.size < 6.0f && D.rocks.size() < kRocksMost) { g.piece = rock_name; g.pos += b; D.rocks.push_back(std::move(g)); }
+            }
             else if (cover::Strip st; cover::parse_line(line, b, st)) D.decks.push_back(st);
         }
     }
@@ -1005,6 +1018,7 @@ bool PackagesSys::pkg_slot_drop(uint32_t slot) {
         std::erase(S.side_in, slot);
         S.lists_dirty = true;
         if (P.far_garden) eng.sys<PlantsSys>().wv_plants_set(P.id, {});
+        if (std::exchange(P.rocks, false)) eng.sys<RocksSys>().rocks_of(P.id, {});
         if (!P.decks.empty()) cover::home().set(P.id, {});
         if (P.logic) eng.sys<SectorsSys>().logic_left(P.id, *P.logic);
         pkg_ground(slot, false);
@@ -1118,11 +1132,11 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     P.roofs = D.roofs; P.pads = D.pads; P.cuts = D.cuts; P.mown = D.mown; P.beds = D.beds; P.decks = D.decks; P.roads = D.roads; P.road_floor = D.road_floor;
     S.side_in.push_back(slot);
     S.lists_dirty = true;
-    // ITS PLANTING. Near home (where home's chart is the ground's: globe::kHomeNear) it is home's vegetation, planted with
+    // ITS PLANTING. Near home (within 12 km of it) it is home's vegetation, planted with
     // it (garden_world.cpp). FURTHER OUT it stands in the streamed woods' cells, which are pieces of the planet and are
     // drawn from every chart (veg_stream.cpp wv_plants_set) - home's planting is drawn in home's chart only.
     int plants = 0;
-    P.far_garden = glm::length(glm::dvec2(b.x, b.z)) > globe::kHomeNear;
+    P.far_garden = glm::length(glm::dvec2(b.x, b.z)) > 12000.0;
     if (P.far_garden) {
         std::vector<garden::Spot> spots;
         for (const std::string& g : D.garden) if (g[0] == 'p' && garden::parse_line(g.c_str(), b, spots)) ++plants;
@@ -1130,6 +1144,7 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     } else {
         for (const std::string& g : D.garden) if (eng.sys<TownLifeSys>().garden_line(g.c_str(), b)) ++plants;     // (trees in islands, planters: garden_world.cpp)
     }
+    if ((P.rocks = !D.rocks.empty())) eng.sys<RocksSys>().rocks_of(pk.id, D.rocks);
     if (!D.decks.empty()) cover::home().set(pk.id, D.decks);          // (in home coordinates: what home's chart asks; another chart's copy is pkg_lists_sync's)
     // A bay (the sidecar's `bay`, a design's `park` on each of its plots): has it a car, and which.
     const bool no_cars = !pk.parked.on || p_no_cars(pk);
@@ -1249,6 +1264,7 @@ void PackagesSys::pkg_lists_sync() {
     if (S.far_decks) { cover::carried().clear(); S.far_decks = false; }
     sector_roads::Field& road_floor = sector_road_floor();
     road_floor.clear(); S.road_tri.clear(); S.road_cars.clear();
+    auto tubes = std::make_shared<sector_roads::Tubes>();
     for (const uint32_t slot : S.side_in) {
         PackageStreamState::Pkg& P = S.pkgs[slot];
         if (!home) {
@@ -1283,6 +1299,9 @@ void PackagesSys::pkg_lists_sync() {
             bool cars = false; float reach_m = 0.0f;
             for (const sector_roads::Line& l : *P.roads) {
                 road_floor.add(l, 8.0f, to);
+                // (its tunnels: engine/sector_tunnel.h)
+                for (const sector_roads::Line& b : sector_roads::bored_parts(l)) tubes->f.add(b, 6.0f, to);
+                for (sector_roads::Mouth m : sector_roads::mouths(l)) { m.in = glm::normalize(glm::vec2(glm::mat3(P.X)[0].x * m.in.x + glm::mat3(P.X)[2].x * m.in.y, glm::mat3(P.X)[0].z * m.in.x + glm::mat3(P.X)[2].z * m.in.y)); m.at = to(m.at); tubes->mouths.push_back(m); }
                 cars = cars || l.cars > 0;
                 if (l.cars > 0) for (const glm::vec3& p : l.p) reach_m = std::max(reach_m, glm::length(glm::vec2(p.x, p.z)));
             }
@@ -1290,6 +1309,7 @@ void PackagesSys::pkg_lists_sync() {
             if (cars && P.arrived) S.road_cars.push_back(glm::dvec3(P.base.x, P.base.z, reach_m));
         }
     }
+    sector_roads::near_tubes().set(std::move(tubes));
     S.blk_n[0] = eng.shelters_.size() - S.blk_at[0]; S.blk_n[1] = eng.drive_pads_.size() - S.blk_at[1];
     S.blk_n[2] = eng.home_grass_cuts_.size() - S.blk_at[2]; S.blk_n[3] = eng.home_grass_mown_.size() - S.blk_at[3];
     ++S.lists_gen;
@@ -1388,6 +1408,7 @@ void PackagesSys::pkg_stream_init() {
 void PackagesSys::pkg_stream_poll() {
     if (!eng.pkgs_) return;
     PackageStreamState& S = *eng.pkgs_;
+    sector_roads::near_tubes().who(eng.jeep_ && eng.jeep_->driving ? eng.jeep_->st.body[3].y + 0.5f : eng.player_.position.y);      // (in a tunnel the ground is its road, over it the mountain)
     for (auto it = S.retired.begin(); it != S.retired.end();) {
         if (--it->first > 0) { ++it; continue; }
         destroy_mesh_parts(it->second);
@@ -2419,6 +2440,8 @@ bool package_whole(const std::string& id) { return whole_now().count(id) != 0; }
 bool PackagesSys::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>& out) const {
     if (!eng.pkgs_) return false;
     if (eng.pfx_) eng.pfx_->day_room_now = 0.0f;
+    static const bool dark = std::getenv("VIBE_TEST_ROOMS_DARK") != nullptr;      // VIBE_TEST_ROOMS_DARK=1: no lamp inside burns - what is still seen in a closed room is light that leaked in
+    if (dark) return false;
     bool any = false;
     const bool spots = light_port_pick_on(eng.rt_.lp_lamp_pick);
     for (const uint32_t k : eng.pkgs_->active) {

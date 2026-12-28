@@ -995,6 +995,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/residential.cpp
     src/engine/vk_engine/places/tier_pool.cpp
     src/engine/vk_engine/places/package_stream.cpp
+    src/engine/vk_engine/places/tunnels.cpp
     src/engine/vk_engine/people/npc_hits.cpp
     src/engine/vk_engine/ui/ui_gamehud.cpp
     src/engine/cpu_prof.cpp
@@ -1058,6 +1059,14 @@ add_library(vibe_engine STATIC
     src/engine/sector_roads.cpp
     src/engine/sector_roads_make.cpp
     src/engine/sector_link.cpp
+    src/engine/sector_scenery.cpp
+    src/engine/sector_roads_beside.cpp
+    src/engine/sector_tunnel.cpp
+    src/engine/sector_tunnel_kit.cpp
+    src/engine/sector_tunnel_portal.cpp
+    src/engine/sector_tunnel_tube.cpp
+    src/engine/sector_tunnel_fine.cpp
+    src/engine/mountain_way.cpp
     src/engine/sector_card.cpp
     src/engine/far_window.cpp
     src/engine/trails.cpp
