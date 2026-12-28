@@ -715,7 +715,8 @@ struct CharacterAnimationInput {
     glm::vec3 hold_hang_way[2]{ glm::vec3(-0.1f, -1.0f, 0.0f), glm::vec3(0.1f, -1.0f, 0.0f) };
     // Blend toward a tucked, forward elbow as a hand comes in to the face.
     float     hold_tuck[2]{};
-    float     hold_halflife = 0.12f;
+    float     hold_halflife = 0.12f;      // (how fast an arm goes to its grip and leaves it)
+    static constexpr float kGripHalflife = 0.05f;      // (how fast a hand that holds follows a grip that moves: engine/car_entry.h shown)
     // hold_lean: radians the trunk leans to its left (+) or right (-) away from a weight carried in one hand (a bag: engine/
     // carry_bag.h) - shared over the three spine joints, the neck taking half of it back (the head stays near level); eased
     // in and out with the holding hands' weight (hold_layer.cpp).

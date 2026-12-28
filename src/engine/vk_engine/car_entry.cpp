@@ -258,7 +258,7 @@ void CarSeatsSys::car_entry_tick(float dt) {
         r.car->door_drive[1 - sd] = -1.0f;
         if (r.guest>=0) {
             const float progress=std::clamp(r.t/std::max(.01f,r.plan.total),0.f,1.f);
-            r.passengerFrame=car_entry::shown(r.passenger,progress*r.passenger.total,0.05f);
+            r.passengerFrame=car_entry::shown(r.passenger,progress*r.passenger.total,anim::CharacterAnimationInput::kGripHalflife);
             r.car->door_drive[1]=r.passengerFrame.door;
         }
     };
@@ -363,7 +363,7 @@ bool CarSeatsSys::car_entry_pose(uint32_t who, anim::CharacterAnimationInput& in
     const glm::mat4& B = J.st.body;
     const car_entry::Plan& P = r.plan;
     constexpr float kHandHalflife = 0.10f;
-    const car_entry::Frame f = car_entry::shown(P, r.t, kHandHalflife);
+    const car_entry::Frame f = car_entry::shown(P, r.t, anim::CharacterAnimationInput::kGripHalflife);
     const anim::IAnimationRuntime& art = *eng.anim_set_.runtime;
     in.held = anim::HeldItem::None;
     in.aiming = false; in.carry = 0.0f; in.crouch = 0.0f; in.wants_jump = false;
@@ -476,7 +476,7 @@ void CarSeatsSys::people_entry(std::vector<npc::View>& views, float dt) {
             P.enter = enter; P.car = J;
             P.plan = enter ? car_entry::plan_enter(g, to_car(B, v.pos), std::remainder(v.yaw - car_yaw(B), 6.2831853f)) : car_entry::plan_exit(g);
         }
-        P.f = car_entry::shown(P.plan, glm::clamp(v.act_t / npc::kActTime[int(v.act)], 0.0f, 1.0f) * P.plan.total, 0.08f);
+        P.f = car_entry::shown(P.plan, glm::clamp(v.act_t / npc::kActTime[int(v.act)], 0.0f, 1.0f) * P.plan.total, anim::CharacterAnimationInput::kGripHalflife);
         P.seen = true;
         J->door_drive[sd] = P.f.door;
         if (P.f.seated) { v.hidden = true; v.act = npc::Act::None; continue; }      // (in the seat: drawn there as anybody in a car)

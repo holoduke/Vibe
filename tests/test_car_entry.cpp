@@ -123,7 +123,30 @@ TEST_CASE("the hand on the door's handle is with the door while it falls shut", 
         }
         INFO("half-life " << halflife << ": " << worst << " m from the handle, " << out << " m outside the sheet");
         CHECK(on);
-        CHECK(worst < 0.14f);      // (0.32 without the head start, and 15 cm out through the sheet)
-        CHECK(out < 0.0f);
+        CHECK(worst < 0.05f);      // (0.32 when told only where the door is, and 15 cm out through the sheet)
+        CHECK(out < -0.10f);
+    }
+}
+
+TEST_CASE("the hand that opens the door from inside never goes through it", "[car_entry]") {
+    const Geom g = saloon();
+    for (const float halflife : { 0.05f, 0.10f }) {
+        const Plan p = plan_exit(g);
+        glm::vec3 hand(0.0f); bool on = false;
+        float worst = 0.0f, out = -1.0f;
+        const float dt = 1.0f / 120.0f, e = 1.0f - std::exp(-dt * 0.6931472f / halflife);
+        for (float t = 0.0f; t <= p.total; t += dt) {
+            const Frame f = shown(p, t, halflife);
+            if ((f.phase != Phase::Pull && f.phase != Phase::Push) || !f.hold[0]) continue;
+            hand = on ? glm::mix(hand, f.grip[0], e) : handle(g, 0.0f, true);
+            on = true;
+            worst = std::max(worst, glm::distance(hand, handle(g, f.door, true)));
+            const float a = g.side * f.door * g.open_rad, dx = hand.x - g.side * g.x_out, dz = hand.z - g.z_hinge;
+            out = std::max(out, g.side * (dx * std::cos(a) - dz * std::sin(a)));
+        }
+        INFO("half-life " << halflife << ": " << worst << " m from the handle, " << out << " m outside the sheet");
+        CHECK(on);
+        CHECK(worst < 0.05f);
+        CHECK(out < -0.10f);
     }
 }

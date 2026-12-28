@@ -209,15 +209,15 @@ Frame at(const Plan& p, float t) {
 
 Frame shown(const Plan& p, float t, float halflife) {
     Frame f = at(p, t);
-    if (!f.hold[0] && !f.hold[1]) return f;
-    const float lag = halflife / 0.6931472f;      // (how far an eased hand is behind one that moves evenly)
-    for (int i = 6; i > 0; --i) {                 // (the furthest on that still holds on to it: nearly shut, he lets go)
-        const Frame l = at(p, t + lag * float(i) / 6.0f);
-        bool all = true;
-        for (int h = 0; h < 2; ++h) all = all && (!f.hold[h] || l.hold[h]);
-        if (!all) continue;
-        for (int h = 0; h < 2; ++h) if (f.hold[h]) f.grip[h] = l.grip[h];
-        break;
+    const float lag = halflife / 0.6931472f, dt = 1.0f / 240.0f;
+    for (int h = 0; h < 2; ++h) {
+        if (!f.hold[h]) continue;
+        // the handle's own speed, within the act (from one act to the next the hand goes to another place: no speed)
+        glm::vec3 v(0.0f);
+        const Frame n = at(p, t + dt), l = at(p, std::max(0.0f, t - dt));
+        if (n.phase == f.phase && n.hold[h]) v = (n.grip[h] - f.grip[h]) / dt;
+        else if (t > dt && l.phase == f.phase && l.hold[h]) v = (f.grip[h] - l.grip[h]) / dt;
+        f.grip[h] += v * lag;
     }
     return f;
 }

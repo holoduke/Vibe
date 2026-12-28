@@ -97,8 +97,9 @@ Plan plan_exit(const Geom& g);
 // The moment t (seconds from the start); t past the end gives the end.
 Frame at(const Plan& p, float t);
 // The same with the hands' places as they are to be asked of an animator that eases a hand to where it is told with this
-// half-life (anim/hold_layer.cpp): that much further on. Behind a door on its way shut the hand came 40 cm late - it stuck out
-// through the sheet metal as the door fell to.
+// half-life (CharacterAnimationInput::kGripHalflife, not hold_halflife): the place + its speed x the lag, which such a hand follows exactly. Without it the hand came
+// 40 cm late behind a door on its way shut and stuck out through the sheet metal; a fixed time further on did the same to a door
+// that only begins to open.
 Frame shown(const Plan& p, float t, float halflife);
 // Where the handle is with the door open by `open` (0 .. 1): outside (inside = false) or the pull inside.
 glm::vec3 handle(const Geom& g, float open, bool inside);

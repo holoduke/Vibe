@@ -656,7 +656,8 @@ In the audit (lower is better): 2 - 7 against 10 - 15, no jump at the seam, arms
 
 **Hands on what they work at.** Three places where the hands were in the air or in the metal:
 - a hand on a door that swings (`car_entry.h shown`): the hold layer eases a hand to where it is told, so behind a closing door it came 32 cm late and stuck out 15 cm through the sheet metal. It is now
-  told where the door is one lag further on. Anything held that moves fast wants the same.
+  told the door's place + its speed x the lag (of `kGripHalflife`, the held grip's own spring; `hold_halflife` is the arm's), which an eased hand follows exactly (a fixed time further on overtakes a door that
+  only begins to open). Anything held that moves fast wants the same.
 - the drivers of the port's machines (`YachtsCity::harbor_seat`): the seat, the wheel or the levers and the floor of that machine, through the car driver's way of sitting (`SeatExtras`), instead of a clip.
 - somebody who sees to a thing (`npc/work_reach.h`): the places in the `.nav` files are 1 - 3 m off the thing, so he worked in thin air. As he gets there he looks once for what is solid ahead (knees,
   belt, chest): up to it first; nothing within 3.2 m - only a look, with empty hands. A place needs no exact distance, only the right way to face.
