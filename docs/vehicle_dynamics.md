@@ -12,6 +12,19 @@ The driven car passes [floor impacts](../src/engine/car_engine_damage.h) through
 
 Use the `car_landing` tests for wheel clearance, triangle winding, floor impacts and sliding. To examine parked cars from below, append a roll angle in radians to `VIBE_TEST_CAR_ROW=x,z,yaw,spacing,first,roll`. With a roll of 1.570796 and zero yaw, the floor faces positive X.
 
+## What a road feels like
+
+2026-12-28. The roads are smooth to the millimetre, and a wheel was a ray without a weight: the springs of a car at 90 km/h moved by 5 mm while its body shuddered 8 to 25 times a second. Four parts now make a ride:
+
+- [The road's own surface](../src/engine/physics_world.h) (`set_road_surface`, filled in `vehicles/car_ground.cpp` from `highway::line_surface`). The ground under a car is a grid of 2 m; over the crown of a road that is a row of ridges up to 11 mm high, others for each wheel. The wheels now follow the road itself. `VIBE_NO_ROAD_SURFACE=1`: the grid.
+- [A road's unevenness](../src/engine/road_ride.h): waves of 2 to 40 m with the power real roads are measured to have (ISO 8608, about class C), good for most of the way and rough for 100 to 200 m now and then. `jeep.cpp` says how much a wheel follows (`WheelFit::rough`): 0.45 in a tunnel, 0.8 on the city's roads, 1.1 on a worn road between places. It fades out below 32 km/h, so that a parked car stands on the road that is drawn, and gets less above 94 km/h, so that the wheels stay down. `VIBE_ROAD_RIDE=0`: none.
+- [The tyre and the wheel's weight](../src/engine/car_suspension.h) (`Rolling`): the wheel's foot swings on its tyre 11 times a second and swallows what is quicker.
+- [The damper's valves](../src/engine/car_suspension.h) (`valve_share`): all of its resistance for the body's slow movements, half of it over a bump, all of it again from 2 m/s on (a kerb, a landing). `VIBE_CAR_RAY_WHEELS=1`: without this and the one before.
+
+The seat view's [neck](../src/engine/driver_head.h) follows the slow bounce and still keeps out what is quicker than four a second. A spring squeezed faster than 0.3 m/s gives a soft thump in the cabin (`car_audio.cpp`).
+
+`VIBE_LOG_DRIVE_ROAD=1` with a `VIBE_TEST_DRIVE` writes every frame of a ride. The `[ride]` tests drive three kinds of car at 36 to 216 km/h: the wheels are down more than 99.5 % of the time (measured: all of it).
+
 ## From the road to the chassis
 
 Each [upright](../src/engine/car_suspension.h) follows two unequal control arms and a steering link. Vertical travel sets the arm arcs. The lateral tyre load and its moment at the upright deflect the bushings. The resulting track position, camber and toe feed the next contact. The model constrains the links to the wheel plane. It does not create a separate rigid body for every arm.

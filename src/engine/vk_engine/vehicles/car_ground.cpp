@@ -214,6 +214,19 @@ void CarGroundSys::jeep_feed_world() {
     const int line = highway::on_line(pos.x,pos.z,pos.y);
     const vehicle_ground::Source want{c,line,eng.rt_.water_level,globe::chart_serial(),
                                       eng.drive_pads_.size(),eng.sys<PackagesSys>().pkg_lists_gen()};
+    // The wheels are on the road itself, not on the grid's facets over its crown (PhysicsWorld::set_road_surface). VIBE_NO_ROAD_SURFACE=1: on the grid.
+    static int road_line = -1; road_line = line;
+    static const bool grid_only = std::getenv("VIBE_NO_ROAD_SURFACE") != nullptr;
+    if (static const PhysicsWorld* told = nullptr; told != eng.physics_.get() && !grid_only) {
+        told = eng.physics_.get();
+        eng.physics_->set_road_surface([](glm::vec3 p, float& h, glm::vec3& n) {
+            float a, b;
+            constexpr float r = 0.30f;
+            if (road_line < 0 || !highway::line_surface(road_line, p.x, p.z, h) || !highway::line_surface(road_line, p.x + r, p.z, a) || !highway::line_surface(road_line, p.x, p.z + r, b)) return false;
+            n = glm::normalize(glm::vec3(h - a, r, h - b));
+            return true;
+        });
+    }
     auto& source = eng.rg_->vehicle;
     source.check_pads(want, eng.drive_pads_);
     auto install = [&](JeepState::Patch P) {

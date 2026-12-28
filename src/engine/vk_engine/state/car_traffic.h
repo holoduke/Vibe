@@ -89,7 +89,7 @@ struct VulkanEngine::CarTrafficState {
     JeepState* own_car = nullptr;
     LiveEngine::Control own_ctl;
     bool     own_ctl_on = false;
-    float    own_susp[4] = {}, own_bump_cool[4] = {};
+    float    own_susp[4] = {}, own_bump_cool[4] = {}, own_susp_t = 0.0f;
     bool     own_susp_has = false;
     float    own_log = 0.0f;
     float    own_wait = 0.0f;                            // (seconds the start has waited for its live engine)

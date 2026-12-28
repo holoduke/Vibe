@@ -476,6 +476,8 @@ public:
         float spoiler_loss=0, arch_rub=0;
         car_lattice::Record impressions{}; // shared body, supplied on the first wheel only
         float loose=0; // 0 paved, 1 deep gravel
+        float rough=0; // the road's own unevenness the wheel follows (road_ride.h): 0 none, 1 a road in fair use
+        bool rolling=false; // the wheel has a tyre's give and a weight of its own (car_suspension.h Rolling, valve_share)
     };
     void     vehicle_set_surface(const float grip[4], const float drag[4], const WheelFit* fit=nullptr);
     bool     vehicle_history(WheelHistory (&out)[4], car_lattice::Record& panels) const;
@@ -569,6 +571,11 @@ public:
     // (a berm is a few centimetres: the wheels carry the car over it). Null: none.
     using GroundRelief = std::function<bool(float x, float z, float& h, glm::vec2& slope)>;
     void     set_ground_relief(GroundRelief f);
+    // THE ROAD'S OWN SURFACE (2026-12-28): the ground under a car is a grid of 2 m, and over the crown of a road that is a row of small
+    // ridges, up to a centimetre every 2 to 3 m, others for each wheel - a shudder nobody's road has. Where a wheel's ray met the ground
+    // (`hit`), the road's surface itself: height and normal; false: no road there. Null: none.
+    using RoadSurface = std::function<bool(glm::vec3 hit, float& h, glm::vec3& n)>;
+    void     set_road_surface(RoadSurface f);
     // The point a wheel's ray met the ground at (from, dir, the distance t, the normal n) with the relief laid on it (both
     // changed; false: none here). Public for the tests (tests/test_soil_ruts.cpp).
     static bool relief_on_hit(const GroundRelief& f, glm::vec3 from, glm::vec3 dir, float& t, glm::vec3& n) {

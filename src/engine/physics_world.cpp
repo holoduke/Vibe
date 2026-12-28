@@ -263,6 +263,7 @@ struct PhysicsWorld::Impl {
                          glm::vec3 linvel, glm::vec3 angvel, float friction, float restitution,
                          JPH::ObjectLayer layer=Layers::MOVING);
     PhysicsWorld::GroundRelief relief;      // [ruts 2026-12-05] the tyre ruts the wheels feel (set_ground_relief)
+    PhysicsWorld::RoadSurface road;         // the road's surface under a wheel (set_road_surface)
     // 32 MB temp scratch — at 100 dyn props with up to 6 collision_steps
     // the constraint solver fits comfortably; previously 16 MB was tight
     // enough to occasionally fall back to the heap allocator.
@@ -2634,6 +2635,15 @@ struct PhysicsWorld::VehicleImpl {
             JPH::BodyLockRead lock(impl->system.GetBodyLockInterfaceNoLock(), hit.mBodyID);
             if (lock.Succeeded()) { const JPH::Vec3 nn = lock.GetBody().GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, at); n = glm::vec3(nn.GetX(), nn.GetY(), nn.GetZ()); }
             else n = glm::vec3(0.0f, 1.0f, 0.0f);
+            if (impl->road && dir.y<-.5f && n.y>.8f) {
+                float h; glm::vec3 rn;
+                const glm::vec3 p=from+dir*t;
+                if (impl->road(p,h,rn)) {
+                    // (all of it within 2 cm of what was hit, none from 5: a kerb or a pad on the road is met as it lies)
+                    const float w=1.f-glm::smoothstep(.02f,.05f,std::abs(h-p.y));
+                    if (w>0.f) { n=glm::normalize(glm::mix(n,rn,w)); t=std::max(t-w*(h-p.y)/std::max(-dir.y,.5f),0.f); }
+                }
+            }
             PhysicsWorld::relief_on_hit(impl->relief, from, dir, t, n);      // ([ruts] the wheel in a rut, over its berm)
             return true;
         }
@@ -2671,6 +2681,7 @@ void PhysicsWorld::VehicleImpl::Extra::OnStep(const JPH::PhysicsStepListenerCont
 // rut's wall then leans the wheel's contact toward the rut's floor: the steering is tugged into the groove, and a berm
 // lifts the wheel as it climbs it.
 void PhysicsWorld::set_ground_relief(GroundRelief f) { impl_->relief = std::move(f); }
+void PhysicsWorld::set_road_surface(RoadSurface f) { impl_->road = std::move(f); }
 namespace {
 // The rigid car's wheels: Jolt's own tester, then the relief on what it found.
 class ReliefTester final : public JPH::VehicleCollisionTester {

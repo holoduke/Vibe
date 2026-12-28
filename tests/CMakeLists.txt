@@ -27,7 +27,7 @@ add_executable(vibe_tests
     test_sector_link.cpp
     test_sector_scenery.cpp
     test_mountain_way.cpp
-    test_road_wear.cpp
+    test_road_wear.cpp test_road_ride.cpp
     test_sector_card.cpp
     test_far_window.cpp
     test_region_tile.cpp
