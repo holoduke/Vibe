@@ -40,7 +40,7 @@ O=$B/pgo; mkdir -p $O
 R=$(bash tools/dev/run_lock_path.sh) || exit 1
 if [ -d build/trshot ]; then
     until mkdir "$R" 2>/dev/null; do
-        if [ -n "$(find "$R" -maxdepth 0 -mmin +12 2>/dev/null)" ]; then rmdir "$R" 2>/dev/null; continue; fi
+        if bash tools/dev/run_lock_stale.sh "$R"; then rmdir "$R" 2>/dev/null; continue; fi
         ping -n 6 127.0.0.1 > /dev/null
     done
     trap 'rmdir "$R" 2>/dev/null' EXIT

@@ -46,13 +46,13 @@ grep -v '^#' ${SHOTS:-tools/video/shots.txt} | while read n x y z yaw pitch afte
   hud=VIBE_SHOT_NO_HUD=1; case "$more" in *HUD=1*) hud=VIBE_SHOT_HUD=1;; esac
   body=VIBE_SHOT_NO_BODY=1; case "$more" in *TPS*|*BODY=1*) body=VIBE_SHOT_BODY=1;; esac
   until mkdir "$R" 2>/dev/null; do
-    if [ -n "$(find "$R" -maxdepth 0 -mmin +12 2>/dev/null)" ]; then rmdir "$R" 2>/dev/null; continue; fi
+    if bash tools/dev/run_lock_stale.sh "$R"; then rmdir "$R" 2>/dev/null; continue; fi
     ping -n 2 127.0.0.1 > /dev/null
   done
   while [ -d $BL ]; do ping -n 6 127.0.0.1 > /dev/null; done
   for try in 1 2 3; do
     touch -c "$R"
-    env VIBE_CFG=$cfg VIBE_NO_NET=1 VIBE_PRESENT_IMMEDIATE=1 VIBE_TEST_SIZE=${VIDEO_SIZE:-1920x1080} VIBE_SHOT_CLOCK=1 VIBE_TEST_CINEMA=1 $hud $body "$@" \
+    env VIBE_CFG=$cfg VIBE_NO_NET=1 VIBE_TEST_SIZE=${VIDEO_SIZE:-1920x1080} VIBE_SHOT_CLOCK=1 VIBE_TEST_CINEMA=1 $hud $body "$@" \
         $EXE --frames $((after + frames + 60)) --screenshot $out/f.mp4 --screenshot-after $after --screenshot-burst $frames \
         --log $W/v_$n.log > /dev/null 2>&1 < /dev/null
     got=$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets -of csv=p=0 $out/f.mp4 2>/dev/null | tr -d '\r'); got=${got:-0}

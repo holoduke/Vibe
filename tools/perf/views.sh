@@ -51,7 +51,7 @@ esac; }
 take_lock() {
     R=$(bash tools/dev/run_lock_path.sh) || exit 1
     until mkdir "$R" 2>/dev/null; do
-      if [ -n "$(find "$R" -maxdepth 0 -mmin +12 2>/dev/null)" ]; then rmdir "$R" 2>/dev/null; continue; fi
+      if bash tools/dev/run_lock_stale.sh "$R"; then rmdir "$R" 2>/dev/null; continue; fi
       ping -n 6 127.0.0.1 > /dev/null
     done
     while [ -d build/trshot/.buildlock${B:+_$B} ]; do ping -n 6 127.0.0.1 > /dev/null; done

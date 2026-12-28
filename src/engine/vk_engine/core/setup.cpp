@@ -686,14 +686,16 @@ void VulkanEngine::init_swapchain(bool preserve_targets) {
     // (built in a loop: right after the frame-generation proxy is torn down the surface can still
     //  be held by its swapchain for a moment - the build then fails once or twice; the reason is
     //  logged, since the frame loop's catch only knows the type)
+    // A run of so many frames (--frames: every test and film) does not wait for the screen. With the screen asleep the
+    // system took 262 ms for each picture: a film of a minute lasted a quarter of an hour, and everybody else's run waited for it.
+    const bool at_once = dlssg_loaded_ || opts_.max_frames >= 0 || std::getenv("VIBE_PRESENT_IMMEDIATE");
     auto build_once = [&]() {
     vkb::SwapchainBuilder sb{ physical_device_, device_, surface_ };
     return sb
         .set_desired_format(want)
         // Streamline treats mailbox as sync interval 1 on Vulkan. Request
         // interval 0 for DLSS-G and retain mailbox as a surface fallback.
-        .set_desired_present_mode((dlssg_loaded_ || std::getenv("VIBE_PRESENT_IMMEDIATE"))
-                                      ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR)
+        .set_desired_present_mode(at_once ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR)
         .add_fallback_present_mode(dlssg_loaded_ ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR)
         .add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR)
         .set_desired_extent(w, h)
