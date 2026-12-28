@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1484 hooks.
+1483 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1076,7 +1076,6 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_SSDM_DEBUG` | `engine/vk_engine/render/ssdm.cpp` |  | Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3") |
 | `VIBE_SSDM_NO_BRUSHES` | `engine/vk_engine/render/ssdm.cpp` |  | Levels of detail and shader builds |
 | `VIBE_SSDM_WHOLE` | `engine/vk_engine/part_lod.h` | VIBE_SSDM_WHOLE=1: displaced parts never take a coarser level (as before 2026-12-04) | World sound and live engines (2026-11-30) |
-| `VIBE_STAIR_MODEL` | `engine/vk_engine/player/mbricks_player.cpp` | VIBE_STAIR_MODEL=1: MotionBricks under the player's feet on a stair, a key pose for every step (to compare) |  |
 | `VIBE_STARTUP_ALL_PIPELINES` | `engine/vk_engine.cpp` | Compare both lighting families, wireframe and both terrain attachment variants. |  |
 | `VIBE_STARTUP_BUILDS_OLD` | `engine/vk_pipelines.cpp` |  | Start-up: the timeline and what was done about it (2026-12-04) |
 | `VIBE_START_AGAIN` | `engine/crash_handler.cpp`, `engine/log.cpp`, `engine/vk_engine/core/setup.cpp` | VIBE_START_AGAIN=<n>: set by the game itself for the copy it starts - how many times in a row it has started again | The second machine (AMD): revalidation and the checklist (2026-12-04) |
