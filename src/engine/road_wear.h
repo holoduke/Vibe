@@ -46,6 +46,21 @@ inline float dent_depth(const Dent& d, float s, float x) {
     return q > 0.0f ? d.deep * q * q : 0.0f;
 }
 
+// THE CITY'S POTHOLES (2026-12-28: they were drawn, and no wheel knew them). Some of a highway's 53 m stretches of a lane have one, in a
+// wheel's track. Written twice, here and in shaders/road_field.glsl (rm_hw_hole): the same integers, the same holes. `side`: the side of the
+// middle (-1, 1), `one`: a road of one lane. The bowl a tyre meets reaches over the broken rim: a tyre is no point, it goes in over 10 cm.
+constexpr float kHoleCell = 53.0f, kHoleMost = 0.045f;
+inline bool hole_in(int cell, int side, bool one, Dent& d) {
+    const uint32_t a = mix(uint32_t(cell) * 2u + (side > 0 ? 1u : 0u) + 5003u), b = mix(a);
+    if (part(a, 0) > 0.28f) return false;
+    const float big = part(b, 0), size = 0.20f + 0.22f * big;
+    d.s = (float(cell) + 0.25f + 0.5f * part(a, 1)) * kHoleCell;
+    d.x = float(side) * (one ? 0.80f : 1.95f + (part(a, 2) > 0.5f ? 0.85f : -0.85f));
+    d.rs = size / 0.7f + 0.17f; d.rx = size + 0.12f;
+    d.deep = 0.022f + 0.023f * big;
+    return true;
+}
+
 // One road's wear: where it has any. It fades out where a road ends or meets another one (they are joined at the heights they were laid at).
 struct Wear {
     bool  on = false, dents = false;

@@ -266,7 +266,9 @@ const anim::BaseOverride* tick(const anim::AnimationSet& set, const anim::Charac
         li.wish_fwd = v.x * f.x + v.z * f.z;
         li.wish_right = v.x * r.x + v.z * r.z;
         // (stairs: only looked for when the table gives them to the model - one ground probe kStairsProbe ahead on the wish, mbricks_policy.h)
-        if (want.ground && glm::length(glm::vec2(v.x, v.z)) > 0.3f && anim::mbricks::uses_model(anim::mbricks::Loco::Stairs, want.mode)) {
+        // (2026-12-28: not where his feet are given the treads, anim/stair_walk.h. With the model under them, a key pose for every step,
+        //  he was filmed beside himself without it: arms up, hands before his face. The captured walk stays)
+        if (!in.footholds.n && want.ground && glm::length(glm::vec2(v.x, v.z)) > 0.3f && anim::mbricks::uses_model(anim::mbricks::Loco::Stairs, want.mode)) {
             // (2026-12-14, "hills2": the ground's profile along the wish - a step pattern or a scramble, not a hill; from the ground under
             //  the feet, not the drawn feet: the controller smooths its steps)
             const glm::vec2 d = glm::normalize(glm::vec2(v.x, v.z));

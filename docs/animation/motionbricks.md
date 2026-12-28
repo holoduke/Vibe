@@ -258,7 +258,8 @@ poses cut from clips, placed where the body must be); what it cannot do is said 
   ("-" for the 100STYLE dir: no capture set - new in cook_main.cpp; both are "played once" in clip_audit.cpp, no loop
   seam), so the game's 39 MB set is not cooked again for two clips. The planner loads it on its worker with the model;
   missing, there is no vault motion and no hard landing (one log line).
-- **Stairs and slopes**: a target stands on the ground under IT (`Planner::ground_at`: followed from the feet in steps of
+- **Stairs and slopes** (since 2026-12-28 slopes only: on a stair the player's feet are given their treads and the captured walk stays under
+  them, movement_review.md "The player's feet on a stair"): a target stands on the ground under IT (`Planner::ground_at`: followed from the feet in steps of
   0.3 m, each at most a riser of 0.45 m over or under the one before - terrain, a box, a tread - so a flight is climbed,
   a wall is not a floor and a ledge is not walked off: offline the model dived head first off a 2.6 m ledge toward a
   target on the ground below before that rule), BUT at most 0.35 m over or under the ground of the call's context

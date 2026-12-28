@@ -31,6 +31,19 @@ TEST_CASE("road wear: dents lie in the wheels' tracks, some every hundred metres
     CHECK(per_100 > 4.0); CHECK(per_100 < 10.0); CHECK(most <= road_wear::kDentMost + 1e-6f);
 }
 
+TEST_CASE("road wear: a city road's potholes lie in the wheels' tracks, clear of the next stretch's, and are shallow bowls", "[wear]") {
+    for (const bool one : { false, true }) {
+        int n = 0; float most = 0.0f;
+        for (int c = -1500; c < 1500; ++c) for (const int k : { -1, 1 }) if (road_wear::Dent d; road_wear::hole_in(c, k, one, d)) {
+            ++n; most = std::max(most, d.deep);
+            CHECK(d.x * float(k) - d.rx > 0.2f); CHECK(std::abs(d.x) + d.rx < (one ? 1.75f : 3.75f));
+            CHECK(d.s - d.rs > float(c) * road_wear::kHoleCell); CHECK(d.s + d.rs < float(c + 1) * road_wear::kHoleCell);
+            CHECK(d.deep > 0.02f); CHECK(4.0f * d.deep / d.rs < 0.40f);      // (nowhere a wall: its steepest is 0.77 of that)
+        }
+        CHECK(n > 6000 * 0.24); CHECK(n < 6000 * 0.32); CHECK(most <= road_wear::kHoleMost + 1e-6f);
+    }
+}
+
 TEST_CASE("road wear: settled by a few cm without a step, as it was laid at its ends and where another road meets it", "[wear]") {
     sr::Line l = straight(0.0f, 1000.0f, 300.0f); l.calm.push_back(800.0f);
     const road_wear::Wear w = sr::wear_of(l);

@@ -166,6 +166,7 @@ void World::Impl::step_car(Agent& c, float dt) {
     }
     if (dt <= 0.25f) c.far_hold = std::max(0.0f, c.far_hold - dt);
     if (c.b_car && beach_car_step(c, dt)) return;      // (THE BEACH GUESTS' CARS, npc_beach.cpp: at home, standing in its bay, taken - the driving is OnPath's, below)
+    if (c.gone > 0.0f && is_through(c)) return;        // (npc_through.cpp has them)
     if (c.gone > 0.0f) { c.gone -= dt; if (c.gone <= 0.0f) { respawn(c); c.hidden = c.gone > 0.0f; } return; }
     if (c.spook > 0.0f) { c.spook -= dt; if (c.spook <= 0.0f && c.v_base > 0.0f) { c.v_want = c.v_base; c.v_base = 0.0f; } }      // (THE CROWD: a shot near - for a while faster on the road)
     const int me = int(&c - agents.data());
@@ -429,6 +430,7 @@ void World::Impl::step_car(Agent& c, float dt) {
             });
             if (room < 1e8f) v = std::min(v, std::sqrt(2.0f * 2.4f * std::max(room - 1.0f, 0.0f)));
         }
+        if (c.thru_off) { through_turn_off(c, v); if (c.cs != Cruise) break; }
         if (c.driverless || c.shaken > 0.0f) v = 0.0f;
         c.shaken = std::max(0.0f, c.shaken - dt);
         c.hard = !c.driverless && v < std::abs(c.speed) - 3.0f;                 // (far too fast for what is ahead: everything the brakes have)
@@ -821,6 +823,7 @@ void World::Impl::step() {
     }
     { cost::Scope cs_(cost::Traffic);
     station_tick(kStep);      // (THE POLICE STATION, npc_station.cpp: whose patrol is over)
+    through_tick(kStep);
     for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (a.kind == Kind::Car && (!a.regional || (a.shaken>0 && a.gone<=0)) && brain.due(aslot[i])) { step_car(a, brain.dt(aslot[i])); vs_publish(a); } }
     }
     { cost::Scope cs_(cost::Commuters); step_commute(); }

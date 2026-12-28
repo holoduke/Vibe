@@ -8,6 +8,7 @@
 #include "engine/water_course.h"
 
 #include "engine/terrain.h"
+#include "engine/road_wear.h"      // (its potholes: pothole)
 #include "engine/road_surface.h"   // (a dirt road's apron: on_dirt)
 #include "engine/cut_track.h"     // (the hill track: its plan, heights and cross-section - build_hill_track, ground_but)
 #include "engine/gate_junction.h" // (the tower's junction and its gate plaza: how wide, where the road ends)
@@ -135,6 +136,12 @@ void resolve(const std::vector<Line>& lines, const glm::vec2 q, const Hit& b, fl
 }  // namespace
 float cross_fall(float ad);
 namespace {
+// What a line's metres are counted from in the field (bake): its own middle, a whole number of dash periods; false: too long for that, it goes by the window.
+bool own_reference(const Line& L, float& ref) {
+    if (L.s.empty() || L.s.back() - L.s.front() >= 16700.0f) return false;
+    ref = std::round(0.5f * (L.s.front() + L.s.back()) / 12.0f) * 12.0f;
+    return true;
+}
 struct Joint { glm::vec2 j{0.0f}; uint32_t line[2] = {}, i0[2] = {}, i1[2] = {}; };       // the road that goes through and the one that leaves it, and the segments of each near J
 std::vector<Joint> g_joints;
 constexpr float kJoinPass = 8.0f, kJoinFull = 30.0f, kJoinEnd = 45.0f;       // (the road's own measure; metres from J)
@@ -1279,8 +1286,8 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
     // the range holds: from the window, as before.)
     auto ref_of = [&](int li) {
         if (li < 0 || size_t(li) >= g_lines.size() || g_lines[size_t(li)].s.empty()) return s_ref;
-        const std::vector<float>& S = g_lines[size_t(li)].s;
-        return S.back() - S.front() < 16700.0f ? std::round(0.5f * (S.front() + S.back()) / 12.0f) * 12.0f : s_ref;
+        float own = s_ref;
+        return own_reference(g_lines[size_t(li)], own) ? own : s_ref;
     };
     // The records (highway.h Junction; scene_ubo.glsl hw_jn): [0] J and the way out, [1] kind, width,
     // the side road's metres at J as the field counts them, the stop line's side; [2], [3] its heights.
@@ -1506,6 +1513,57 @@ bool line_surface(int line, float x, float z, float& h) {
     const float k = g_lines[size_t(line)].k, ad = std::abs(d);
     h = h0 - (std::abs(k - kCutK) < 0.005f ? cut_track::fall(ad * k, k) : cross_fall(ad));
     return true;
+}
+
+// (the metres along and across as the field's texels have them: bake's reference and Line::flip)
+bool pothole(int line, float x, float z, float& deep, glm::vec2& lean) {
+    deep = 0.0f; lean = glm::vec2(0.0f);
+    if (!ready() || line < 0 || size_t(line) >= g_lines.size()) return false;
+    const Line& L = g_lines[size_t(line)];
+    const auto is = [&](float k) { return std::abs(L.k - k) < 0.005f; };
+    float ref = 0.0f;
+    if (L.ramp || is(kDirtK) || is(kCutK) || is(kTrackK) || is(0.98f) || !own_reference(L, ref)) return false;
+    const auto it = g_grid.find(cell_key(int(std::floor(x / kCell)), int(std::floor(z / kCell))));
+    if (it == g_grid.end()) return false;
+    Hit best;
+    for (uint32_t key : it->second) if (int(key >> 20) == line) test_segment(glm::vec2(x, z), key >> 20, key & 0xFFFFFu, best);
+    if (best.d2 > kPaved * kPaved) return false;
+    float d = 0.0f, h = 0.0f, s = 0.0f;
+    resolve(g_lines, glm::vec2(x, z), best, d, h, s);
+    const float turn = L.flip ? -1.0f : 1.0f, across = turn * d * L.k, along = s - ref;
+    road_wear::Dent hole;
+    if (!road_wear::hole_in(int(std::floor(along / road_wear::kHoleCell)), across < 0.0f ? -1 : 1, one_lane(L.k), hole)) return false;
+    const float u = (along - hole.s) / hole.rs, v = (across - hole.x) / hole.rx, q = 1.0f - u * u - v * v;
+    if (q <= 0.0f || in_span_far(uint32_t(line), s)) return false;
+    for (const Junction& J : g_jns) {      // (none where two roads meet: road_field.glsl rm_hw_jn_roads, rm_jn_surf_in)
+        if (!J.on || J.kind == Junction::kBay || J.kind == Junction::kGap || J.kind == Junction::kEnd) continue;
+        const bool square = J.kind == Junction::kDirtMouth || J.kind == Junction::kSideMouth;
+        const glm::vec2 uv = jn_uv(x, z, J);
+        if (uv.x > -8.0f && uv.x < (J.kind == Junction::kMouth ? 12.0f : square ? 22.0f : 43.5f) && std::abs(uv.y) < (square ? 16.0f : 24.0f)) return false;
+    }
+    const glm::vec3 a = L.p[best.i], b = L.p[best.i + 1];
+    const glm::vec2 way = glm::normalize(glm::vec2(b.x - a.x, b.z - a.z)), side = glm::vec2(-way.y, way.x) * turn;
+    deep = hole.deep * q * q;
+    lean = 4.0f * hole.deep * q * (way * (u / hole.rs) + side * (v / hole.rx));
+    return true;
+}
+
+std::vector<Pothole> potholes() {
+    std::vector<Pothole> out;
+    for (int li = 0; li < line_count(); ++li) {
+        const Line& L = g_lines[size_t(li)];
+        float ref = 0.0f;
+        if (!own_reference(L, ref)) continue;
+        for (int c = int(std::floor((L.s.front() - ref) / road_wear::kHoleCell)); float(c) * road_wear::kHoleCell < L.s.back() - ref; ++c)
+            for (const int side : { -1, 1 }) {
+                road_wear::Dent d; Pothole p; glm::vec2 lean;
+                if (!road_wear::hole_in(c, side, one_lane(L.k), d) || !point_on(li, d.s + ref, p.at, p.way)) continue;
+                const float off = d.x * (L.flip ? -1.0f : 1.0f);
+                p.at.x -= p.way.y * off; p.at.z += p.way.x * off; p.line = li; p.s = d.s + ref;
+                if (pothole(li, p.at.x, p.at.z, p.deep, lean) && p.deep > 0.8f * d.deep) out.push_back(p);
+            }
+    }
+    return out;
 }
 
 bool other_paving(int line, float x, float z, float& h) {

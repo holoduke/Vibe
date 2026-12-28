@@ -39,6 +39,7 @@ struct PlayerInput {
     bool  swim = false;
     float water_y = 0.0f;
     float wade_pace = 1.0f;
+    float stair_pace = 1.0f;     // what a stair leaves of it (anim/stair_walk.h: nobody climbs at 4 m/s)
     float wade = 0.0f;           // 0..1, how deep he stands in it (the current's push)
     // What the boxes do not say of the way ahead (game/vault.h): is he indoors, the ground, the people about. Null: only the boxes.
     const VaultWorld* around = nullptr;

@@ -507,7 +507,7 @@ void BodySys::body_drive_local(body_drive::Drive& d) {
         if (eng.last_pin_.ax != 0.0f || eng.last_pin_.ay != 0.0f) w = view_fwd * eng.last_pin_.ay + view_right * eng.last_pin_.ax;
         if (glm::dot(w, w) > 1e-6f && eng.state_ == State::Playing && !eng.fly_mode_)
             d.wish = glm::normalize(w) * game::kPlayerMove.max_walk_speed * game::pace_mult(eng.last_pin_.sprint && !eng.last_pin_.crawl, eng.last_pin_.crawl, eng.last_pin_.aiming)
-                   * std::min(glm::length(w), 1.0f) * eng.last_pin_.wade_pace;
+                   * std::min(glm::length(w), 1.0f) * eng.last_pin_.wade_pace * eng.last_pin_.stair_pace;
     }
     d.wish_on = eng.last_pin_.fwd || eng.last_pin_.back || eng.last_pin_.left || eng.last_pin_.right || glm::length(glm::vec2(eng.last_pin_.ax, eng.last_pin_.ay)) > 0.1f;
     const auto& travel = eng.player_.traversal;

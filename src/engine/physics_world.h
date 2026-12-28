@@ -573,8 +573,9 @@ public:
     void     set_ground_relief(GroundRelief f);
     // THE ROAD'S OWN SURFACE (2026-12-28): the ground under a car is a grid of 2 m, and over the crown of a road that is a row of small
     // ridges, up to a centimetre every 2 to 3 m, others for each wheel - a shudder nobody's road has. Where a wheel's ray met the ground
-    // (`hit`), the road's surface itself: height and normal; false: no road there. Null: none.
-    using RoadSurface = std::function<bool(glm::vec3 hit, float& h, glm::vec3& n)>;
+    // (`hit`), the road's surface itself: height and normal; false: no road there. Null: none. `dip`: how deep a pothole is there (m; `h` is
+    // the sound road's), `lean`: its slope (dh/dx, dh/dz): highway::pothole.
+    using RoadSurface = std::function<bool(glm::vec3 hit, float& h, glm::vec3& n, float& dip, glm::vec2& lean)>;
     void     set_road_surface(RoadSurface f);
     // The point a wheel's ray met the ground at (from, dir, the distance t, the normal n) with the relief laid on it (both
     // changed; false: none here). Public for the tests (tests/test_soil_ruts.cpp).

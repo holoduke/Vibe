@@ -120,6 +120,8 @@ add_executable(vibe_tests
     test_vehicles_all.cpp
     test_taxi.cpp
     test_bus_ride.cpp
+    test_handholds.cpp
+    test_through.cpp
     test_footsteps.cpp
     test_gate.cpp
     test_rock_rule.cpp
@@ -372,6 +374,7 @@ add_executable(vibe_anim_tests
     anim/test_speak_body.cpp
     anim/test_mbricks.cpp
     anim/test_vault_clip.cpp
+    anim/test_footholds.cpp anim/test_stair_walk.cpp
     anim/test_swim_pose.cpp
     anim/test_seat_body.cpp
     anim/test_future.cpp

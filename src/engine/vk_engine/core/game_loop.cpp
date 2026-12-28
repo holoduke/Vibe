@@ -7,6 +7,7 @@
 #include "engine/vk_engine.h"
 #include "engine/sector_tunnel.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/stair_walk.h"
 #include "engine/vk_engine/systems/tunnels.h"
 #include "engine/vk_engine/systems/charts.h"
 #include "engine/vk_engine/systems/smoke.h"
@@ -638,6 +639,8 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 pin.water_y = wl;
                 pin.wade = player_swimming_ ? 0.0f : glm::smoothstep(0.08f, 0.6f, sub);
                 pin.wade_pace = open_w && !player_swimming_ ? game::swim::wade_pace(wl - feet0) : 1.0f;
+                pin.stair_pace = player_.on_ground && !player_swimming_ && !fly_mode_ ? sys<StairStepsSys>().pace(game::kPlayerMove.max_walk_speed *
+                    game::pace_mult(pin.sprint && !pin.crawl, pin.crawl, pin.aiming) * std::min(glm::length(pin.move_axis()), 1.0f)) : 1.0f;
                 // Entering the water: a splash sized by how hard we hit it.
                 const float prev_feet = prev_player_position_.y - 0.9f;
                 (void)prev_feet;

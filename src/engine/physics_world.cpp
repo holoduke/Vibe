@@ -2636,12 +2636,13 @@ struct PhysicsWorld::VehicleImpl {
             if (lock.Succeeded()) { const JPH::Vec3 nn = lock.GetBody().GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, at); n = glm::vec3(nn.GetX(), nn.GetY(), nn.GetZ()); }
             else n = glm::vec3(0.0f, 1.0f, 0.0f);
             if (impl->road && dir.y<-.5f && n.y>.8f) {
-                float h; glm::vec3 rn;
+                float h, dip=0.f; glm::vec3 rn; glm::vec2 lean(0.f);
                 const glm::vec3 p=from+dir*t;
-                if (impl->road(p,h,rn)) {
+                if (impl->road(p,h,rn,dip,lean)) {
                     // (all of it within 2 cm of what was hit, none from 5: a kerb or a pad on the road is met as it lies)
                     const float w=1.f-glm::smoothstep(.02f,.05f,std::abs(h-p.y));
                     if (w>0.f) { n=glm::normalize(glm::mix(n,rn,w)); t=std::max(t-w*(h-p.y)/std::max(-dir.y,.5f),0.f); }
+                    if (w>0.f && dip>0.f) { t+=w*dip/std::max(-dir.y,.5f); n=glm::normalize(glm::vec3(n.x/n.y-w*lean.x,1.f,n.z/n.y-w*lean.y)); }
                 }
             }
             PhysicsWorld::relief_on_hit(impl->relief, from, dir, t, n);      // ([ruts] the wheel in a rut, over its berm)

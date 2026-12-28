@@ -97,6 +97,7 @@ struct Regional {
     // What a foot stands on there: a tread of the stairs or the cabin's
     // deck, `under` where the jet has neither within a step of the foot.
     static constexpr int treads=9;
+    static constexpr float stairPace=.56f;      // over the ground: 1.8 treads a second
     static constexpr float treadAt=.99f, going=.31f, riser=.16f;
     float floor(float x,float z,float footY,float under) const {
         if (!stairs()) return under;
@@ -135,7 +136,7 @@ struct Regional {
     // Seconds into the visit: the first off the jet at its door, the last
     // aboard at its door, the first up from the seat in the shuttle at
     // Operations, the last down on one there. The others follow by `gap`.
-    static constexpr float unloadAt=6.2f, boardAt=195.9f, hallAt=59.f, shuttleAt=138.f, gap=2.1f;
+    static constexpr float unloadAt=6.2f, boardAt=195.5f, hallAt=59.f, shuttleAt=138.f, gap=2.1f;
     using Rider=Passenger;      // (aboard: in the shuttle)
     // FROM SEAT TO SEAT (2026-12-28, the owner: "people stepping in the airplane ... from walking instant at higher position").
     // A passenger gets up, turns, walks the whole way - along the cabin, down the treads, over the apron, up the bus's step and
@@ -171,7 +172,7 @@ struct Regional {
         const glm::vec3 q[]={
             {2.2f,2.65f,0},{1.46f,2.65f,0},{.95f,2.65f,busStep},{.45f,2.65f,busFloor},
             {0,2.40f,busFloor},{0,row,busFloor},{.17f*bus_side(i),row,busFloor}};
-        const float pace[]={1.42f,1.15f,.75f,.75f,.95f,1.0f,.8f};
+        const float pace[]={1.42f,1.15f,.5f,.5f,.9f,1.0f,.8f};
         constexpr int n=int(sizeof(q)/sizeof(q[0]));
         for (int k=0;k<n;++k) {
             const auto& c=q[out ? n-1-k : k];
@@ -206,8 +207,9 @@ struct Regional {
         r.way.begin(p+glm::vec3(side*.244f,deck,-row));
         r.way.to(p+glm::vec3(0,deck,-row),.8f);
         r.way.to(p+glm::vec3(0,deck,-5),1.22f);
-        r.way.to(p+glm::vec3(head,deck,-5),.9f);
-        r.way.to(p+glm::vec3(head+deck*going/riser,0,-5),.56f);
+        r.way.to(p+glm::vec3(head,deck,-5),.75f);
+        r.way.to(p+glm::vec3(head+deck*going/riser,0,-5),stairPace);
+        r.way.to(p+glm::vec3(4.62f,0,-4.9f),.95f);      // (into a stride again, not at once)
         bus_way(r.way,i,false,false);
         return r;
     }

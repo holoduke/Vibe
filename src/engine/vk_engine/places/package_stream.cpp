@@ -74,6 +74,7 @@
 #include "engine/scene_clear.h"
 #include "game/story_seq.h"
 #include "npc/npc.h"
+#include "npc/through.h"
 #include "engine/package_levels.h"
 #include "engine/place_index.h"
 #include "engine/place_frame.h"
@@ -712,6 +713,7 @@ struct VulkanEngine::PackageStreamState {
     // another chart, and a count of every change (pkg_lists_gen: who keeps something made from the lists asks it).
     std::vector<uint32_t> side_in;
     std::vector<glm::vec3> road_tri;      // (the hosted places' roads, triangles in the chart)
+    std::vector<npc::RoadPiece> road_pieces;      // (the middle lines of the roads that are in, in the chart: pkg_road_pieces)
     std::vector<glm::dvec3> road_cars;    // (those with traffic: where, home coordinates, and how far their road goes)
     size_t blk_at[4] = {}, blk_n[4] = {};
     std::vector<Shelter> keep_roofs;
@@ -1263,7 +1265,7 @@ void PackagesSys::pkg_lists_sync() {
     const bool beds_free = eng.sys<RestSys>().sleep_beds_clear();      // (false: somebody lies in one - they stay as they are)
     if (S.far_decks) { cover::carried().clear(); S.far_decks = false; }
     sector_roads::Field& road_floor = sector_road_floor();
-    road_floor.clear(); S.road_tri.clear(); S.road_cars.clear();
+    road_floor.clear(); S.road_tri.clear(); S.road_cars.clear(); S.road_pieces.clear();
     auto tubes = std::make_shared<sector_roads::Tubes>();
     for (const uint32_t slot : S.side_in) {
         PackageStreamState::Pkg& P = S.pkgs[slot];
@@ -1302,8 +1304,15 @@ void PackagesSys::pkg_lists_sync() {
                 // (its tunnels: engine/sector_tunnel.h)
                 for (const sector_roads::Line& b : sector_roads::bored_parts(l)) tubes->f.add(b, 6.0f, to);
                 for (sector_roads::Mouth m : sector_roads::mouths(l)) { m.in = glm::normalize(glm::vec2(glm::mat3(P.X)[0].x * m.in.x + glm::mat3(P.X)[2].x * m.in.y, glm::mat3(P.X)[0].z * m.in.x + glm::mat3(P.X)[2].z * m.in.y)); m.at = to(m.at); tubes->mouths.push_back(m); }
-                cars = cars || l.cars > 0;
-                if (l.cars > 0) for (const glm::vec3& p : l.p) reach_m = std::max(reach_m, glm::length(glm::vec2(p.x, p.z)));
+                // (what the cars between places drive: places/through_traffic.cpp. A piece of a road between places has a neighbour beyond its end)
+                const bool link = l.before || l.after;
+                if (!l.loop && !l.dirt && l.p.size() > 3) {
+                    npc::RoadPiece q; q.turns = l.turn; q.link = link; q.p.reserve(l.p.size());
+                    for (const glm::vec3& p : l.p) q.p.push_back(to(p));
+                    S.road_pieces.push_back(std::move(q));
+                }
+                cars = cars || l.cars > 0 || link;
+                if (l.cars > 0 || link) for (const glm::vec3& p : l.p) reach_m = std::max(reach_m, glm::length(glm::vec2(p.x, p.z)));
             }
             if (P.road_floor) for (const glm::vec3& p : *P.road_floor) S.road_tri.push_back(to(p));
             if (cars && P.arrived) S.road_cars.push_back(glm::dvec3(P.base.x, P.base.z, reach_m));
@@ -1330,6 +1339,7 @@ bool PackagesSys::pkg_traffic_by(double x, double z, double m) const {
     if (eng.pkgs_) for (const glm::dvec3& r : eng.pkgs_->road_cars) if (std::hypot(x - r.x, z - r.y) < r.z + m) return true;
     return false;
 }
+const std::vector<npc::RoadPiece>& PackagesSys::pkg_road_pieces() const { static const std::vector<npc::RoadPiece> none; return eng.pkgs_ ? eng.pkgs_->road_pieces : none; }
 uint64_t PackagesSys::pkg_lists_gen() const { return eng.pkgs_ ? eng.pkgs_->lists_gen : 0u; }
 // A package's frame for what is kept in its model's terms elsewhere (its lit windows: render/lights.cpp; its glass):
 // model -> chart. False: it is not within reach now.

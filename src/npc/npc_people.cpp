@@ -10,6 +10,7 @@
 #include "npc/zebra_walk.h"
 #include "npc/outings.h"
 #include "npc/work_reach.h"
+#include "npc/handholds.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1468,6 +1469,19 @@ float World::Impl::stop_floor(glm::vec2 p, float h) const {
 
 float World::bus_floor(glm::vec2 point, float ground) const {
     return d_->stop_floor(point,ground);
+}
+
+bool World::bus_aid(glm::vec3 pos, float yaw, Aid& out) const {
+    if (d_->is_replica) return false;
+    for (const uint32_t i : d_->open_buses) {
+        if (i >= d_->agents.size()) continue;
+        const Agent& b = d_->agents[i];
+        if (glm::distance(glm::vec2(pos.x, pos.z), glm::vec2(b.pos.x, b.pos.z)) > 5.f || std::abs(pos.y - b.pos.y) > 2.f) continue;
+        if (!handholds::bus(d_->to_bus(b, pos), yaw - b.yaw, d_->bus_kerb(b).road, out)) continue;
+        handholds::put(out, b.pos, b.yaw);
+        return true;
+    }
+    return false;
 }
 
 float World::bus_step(glm::vec2 point, float footY, float under) const {

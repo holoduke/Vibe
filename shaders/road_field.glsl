@@ -299,10 +299,11 @@ float g_hw_apron = -1.0, g_hw_spill = 0.0;
 // across every mouth as a pale band (the airfield's), and on over the mouth's paving and the mesh beyond it: a
 // mouth a sixth brighter than the road it leaves (the launch site's).
 float g_hw_dust = 1.0;
+bool  g_hw_holes = true;      // (false: at a junction, and on a place's own road, which has its potholes in its dents: road_mesh.glsl)
 float g_hw_bay = 0.0;
 void rm_hw_jn_roads(vec2 wp, float t, inout float d, inout float s, inout float wk, out vec2 mk) {
     mk = vec2(1.0, 0.0);
-    g_hw_apron = -1.0; g_hw_spill = 0.0; g_hw_dust = 1.0;
+    g_hw_apron = -1.0; g_hw_spill = 0.0; g_hw_dust = 1.0; g_hw_holes = true;
     for (int r = 0; r < RM_JN_MAX; ++r) {
     int kind = rm_jn_kind(r);
     if (kind == 0) break;
@@ -325,6 +326,7 @@ void rm_hw_jn_roads(vec2 wp, float t, inout float d, inout float s, inout float 
     }
     if (kind == 7) continue;
     if (!rm_jn_surf_in(r, uv)) continue;
+    g_hw_holes = false;      // (no pothole where two roads meet: whose metres count there changes from point to point; highway.cpp pothole)
     float u = uv.x, av = abs(uv.y), k = scene.hw_jn[4 * r + 1].y, side = scene.hw_jn[4 * r + 1].w;
     float xh = rm_jn_xh(r, uv, d);
     float pw = max(t * 0.0022, 0.01);
@@ -414,7 +416,6 @@ void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout floa
 // Returns the colour; gloss: 0 matt .. 1 like tar; lvl: the surface's level as a factor on the
 // asphalt's height for the screen-space displacement (1 the sheet, 0 the bottom of a crack,
 // below 1 in the wheel ruts, above 1 on a patch laid on top).
-bool  g_hw_holes = true;      // (road_mesh.glsl: a place's own road has its potholes in its dents)
 float rm_hw_hash(float x) { return fract(sin(x * 12.9898) * 43758.5453); }
 // Plates: the plane cut into irregular cells (one a unit across). Returns how far p is from the
 // nearest joint between two cells (0 on it), id: a number 0..1 for the cell p is in.
@@ -428,11 +429,28 @@ float rm_hw_plates(vec2 p, out float id) {
     }
     return f2 - f1;
 }
+// A number from integers: the same here and on the CPU, on every card (src/engine/road_wear.h mix, part).
+uint rw_mix(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
+float rw_part(uint h, int k) { return float((h >> (10 * k)) & 1023u) / 1023.0; }
+// THE POTHOLE of these 53 m of a lane, in a wheel's track: some have one. The wheels drop into it (2026-12-28): src/engine/road_wear.h hole_in
+// is the same, number for number. s, x: metres along and across; q: metres from its middle, size: its half width.
+bool rm_hw_hole(float s, float x, bool one, out vec2 q, out float size) {
+    float c = floor(s / 53.0), side = x < 0.0 ? -1.0 : 1.0;
+    uint a = rw_mix(uint(int(c)) * 2u + (side > 0.0 ? 1u : 0u) + 5003u);
+    q = vec2(9.0); size = 0.0;
+    if (rw_part(a, 0) > 0.28) return false;
+    size = 0.20 + 0.22 * rw_part(rw_mix(a), 0);
+    q = vec2(s, x) - vec2((c + 0.25 + 0.5 * rw_part(a, 1)) * 53.0, side * (one ? 0.80 : 1.95 + (rw_part(a, 2) > 0.5 ? 0.85 : -0.85)));
+    return true;
+}
 // `wk`: the road's width (rm_hw_width). A road of one lane (wk < 0.75) has one pair of wheel
 // tracks about its middle, an edge line a hand inside each edge, and no line down the middle.
 // `mk`: a junction's paint (rm_hw_jn_surface): x = how much of the edge line is there, y = paint laid across;
 // x < 0: no paint at all (a mesh's asphalt - road_mesh.glsl: its markings are the mesh's own).
 vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, float wk, vec2 mk, out float gloss, out float lvl) {
+    // 6.5 m wide: two narrow lanes, laid out as the roads between places are (road_mesh.glsl) - the way west goes on as one of them.
+    // (highway.h one_lane: the same rule, for the potholes)
+    if (wk > 0.583 && wk < 0.600) { d *= wk / 0.8; wk = 0.8; }
     float ad = abs(d), lane = d < 0.0 ? -1.0 : 1.0;
     bool  one = wk < 0.75;
     float ar = ad * wk;                                   // metres from the centre line
@@ -539,18 +557,42 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
             lvl *= mix(1.0, mix(0.79, 1.03, id), gate) * (1.0 - 0.65 * cr);
             gloss *= 1.0 - 0.5 * cr;
         }
-        float cell = floor(s / 53.0), r = rm_hw_hash(cell * 4.7 + lane * 17.0);
-        if (r > 0.72 && g_hw_holes) {                       // a pothole, in some 53 m stretches: in a wheel track
-            float r2 = rm_hw_hash(cell * 2.9 + 1.0), r3 = rm_hw_hash(cell * 6.1 + 3.0);
-            float yc = one ? (d < 0.0 ? -0.80 : 0.80) : lane * (1.95 + (r3 > 0.5 ? 0.85 : -0.85));
-            vec2 q = p - vec2((cell + 0.25 + 0.5 * r2) * 53.0, yc);
-            float dist = length(q * vec2(0.7, 1.0)) + (noise2(q * 6.0 + cell) - 0.5) * 0.14 - (0.20 + 0.22 * r3);
-            float in_h = (1.0 - smoothstep(-0.03 - fw, fw, dist)) * cl;
-            float rim = (1.0 - smoothstep(0.0, 0.12, abs(dist))) * cl;
-            a = mix(a, a * 0.70, rim * (1.0 - in_h));       // (the broken rim)
-            a = mix(a, vec3(0.085, 0.078, 0.070) * (0.6 + 0.8 * hgt), in_h);          // the base course: grit
-            gloss = mix(gloss, 0.05, in_h);
-            lvl = mix(lvl, 0.0, in_h);
+        // (a repair does not hide it: it has broken open again. None on the race circuit, 0.98 wide.)
+        vec2 q; float size;
+        if (g_hw_holes && abs(wk - 0.98) > 0.003 && rm_hw_hole(s, p.y, one, q, size) && dot(q, q) < 1.7) {
+            float seen = 1.0 - smoothstep(25.0, 40.0, t), seed = floor(s / 53.0);
+            float dist = length(q * vec2(0.7, 1.0)) + (noise2(q * 6.0 + seed) - 0.5) * 0.14 - size;
+            float rag = noise2(q * 19.0 + seed * 3.1) - 0.5;                    // (the edge breaks off stone by stone)
+            dist += rag * 0.045 * near;
+            float in_h = (1.0 - smoothstep(-0.03 - fw, fw, dist)) * seen;
+            float rim = (1.0 - smoothstep(0.0, 0.12, abs(dist))) * seen;
+            a = mix(a, a * 0.62, rim * (1.0 - in_h));                           // (the broken rim)
+            // chips that lie round it, more of them behind it than before it
+            if (near > 0.01 && dist > 0.0 && dist < 0.42) {
+                float id, e = rm_hw_plates(q * 17.0 + seed, id);
+                float chip = step(0.80 + 0.9 * dist, id) * smoothstep(0.10, 0.34 + 26.0 * fw, e) * near;
+                a = mix(a, vec3(0.055, 0.052, 0.048) * (0.6 + 3.0 * (1.0 - id)), 0.8 * chip);
+                lvl += 0.12 * chip;
+            }
+            if (in_h > 0.001) {
+                // The wearing course has broken off wider than the one under it: a ledge of dark binder, then the base:
+                // stones in grit, darker where the water stands last. Under the edge no sky gets in.
+                float in_b = 1.0 - smoothstep(-0.025 - fw, fw, dist + 0.055 + 0.06 * noise2(q * 9.0 + 4.7 + seed));
+                // (a joint is never sharper than a pixel: two sizes of stone, and the scan's own grain for the grit between them)
+                vec2 bend = vec2(noise2(q * 11.0 + seed), noise2(q * 11.0 + 5.2 + seed)) - 0.5;
+                float id, e = rm_hw_plates(q * 13.0 + 0.7 * bend + 3.3, id), id2, e2 = rm_hw_plates(q * 24.0 + 0.7 * bend, id2);
+                float big = smoothstep(0.42, 0.50, id), fine = 1.0 / (1.0 + 60.0 * fw);
+                float one_s = mix(0.42, 1.0, smoothstep(0.02, 0.24 + 26.0 * fw, e)) * (0.72 + 0.56 * fract(id * 7.3));
+                float two_s = mix(mix(0.80, 0.55, fine), 1.0, smoothstep(0.02, 0.24 + 48.0 * fw, e2)) * mix(0.80, 0.62 + 0.5 * id2, fine);
+                float stone = mix(0.70, mix(two_s, one_s, big), near) * (0.62 + 0.76 * hgt);
+                float damp = smoothstep(0.30, 0.85, -dist / size + 0.45 * (noise2(q * 4.0 + seed + 8.0) - 0.5));
+                vec3 base = vec3(0.092, 0.081, 0.068) * stone * mix(1.0, 0.46, damp);
+                vec3 ledge = vec3(0.024, 0.023, 0.022) * (0.55 + 0.9 * hgt);
+                float under = 1.0 - 0.62 * (1.0 - smoothstep(0.0, 0.075, -dist)) - 0.40 * (1.0 - smoothstep(0.0, 0.05, -dist - 0.07)) * in_b;
+                a = mix(a, mix(ledge, base, in_b) * under, in_h);
+                gloss = mix(gloss, mix(0.10, 0.05 + 0.34 * damp, in_b), in_h);
+                lvl = mix(lvl, mix(0.42, 0.10, in_b), in_h);
+            }
         }
     }
     // Dust and grit toward the edge: it lies in the pores.

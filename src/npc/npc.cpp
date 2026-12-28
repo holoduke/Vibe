@@ -854,6 +854,7 @@ void World::populate(uint32_t seed, int traffic) {
         }
     }
     for (auto& a:w.agents) if (a.kind==Kind::Person) w.town_bind(a);
+    w.through_make();      // (after everybody: nobody's number changes)
     // The commuters (npc/commute.h): their own generator; the rest of the world is step for step what it is without them.
     if (w.commute) w.commute->populate((seed ? seed : 1u) * 2246822519u + 3266489917u, w.n_commuters);
     if (w.commute) w.commute->resume(w.population);
@@ -1820,6 +1821,7 @@ World::Census World::census() const {
             else if (v.pose == Pose::Sit) ++c.sitting;
             else if (v.pose == Pose::Walk) ++c.walking;
         } else {
+            if (v.hidden && d_->thru_n && &v - d_->cur.data() >= d_->thru_first && &v - d_->cur.data() < d_->thru_first + d_->thru_n) continue;      // (nowhere now: npc_through.cpp)
             ++c.cars;
             if (v.pose == Pose::Drive) ++c.cars_moving;
         }

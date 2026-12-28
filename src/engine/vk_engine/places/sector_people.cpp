@@ -8,6 +8,7 @@
 #include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/systems/npcs.h"
 #include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/through_traffic.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/npc_dying.h"
 
@@ -67,6 +68,7 @@ void SectorPeopleSys::begin(const PkgPeople& p) {
             cars = l.cars;
             break;
         }
+        w->set_through_cars(ThroughTrafficSys::kCars);
         w->populate(seed_of(g.id), cars);
         const npc::World::Census c = w->census();
         if (c.people + c.cars > 0) g.w = std::move(w);
@@ -99,6 +101,7 @@ void SectorPeopleSys::enter() {
     home_ = std::move(eng.npc_);
     eng.npc_ = std::move(g_.w);
     on_ = true;
+    if (home_) eng.npc_->take_through(*home_);      // (who drives the road between the two goes on: npc/through.h)
     eng.sys<NpcsSys>().npc_wire(*eng.npc_);
     if (eng.net_) eng.net_->npc_quiet(true);
     log::infof("[people] %s: its people are there", g_.id.c_str());
@@ -110,6 +113,7 @@ void SectorPeopleSys::leave(const char* why) {
     g_.w = std::move(eng.npc_);
     eng.npc_ = std::move(home_);
     on_ = false;
+    if (eng.npc_ && g_.w) eng.npc_->take_through(*g_.w);
     if (eng.net_) eng.net_->npc_quiet(false);
     log::infof("[people] %s: its people are gone (%s)", g_.id.c_str(), why);
 }

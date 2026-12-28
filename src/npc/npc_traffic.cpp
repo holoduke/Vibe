@@ -1112,6 +1112,12 @@ void World::Impl::step_route(Agent& c, float dt) {
             if (nn >= 0 && graph.node(nn).lane > 0.5f && c.along > 12.0f) { c.speed = 0.0f; c.reverse = false; route_back(c); return; }
         }
     }
+    if (c.call_route == kThroughTurn) {                            // (npc_through.cpp: round at a dead end, and back)
+        if (!turn_on(c, c.turn_p, c.turn_d, c.turn_half, dt)) { c.call_route = kThrough; through_next(c); }
+        return;
+    }
+    const bool thru = c.call_route == kThrough;
+    if (thru && c.path_len - c.along < 150.0f) through_next(c);
     const bool rev = c.reverse;
     const glm::vec3 ref = rev ? c.rear : c.pos;
     for (int k = 0; k < 240 && c.along < c.path_len; ++k) {
@@ -1122,7 +1128,7 @@ void World::Impl::step_route(Agent& c, float dt) {
         c.along = std::min(c.along + 0.25f, c.path_len);
     }
     const float left = c.path_len - c.along, sp = std::abs(c.speed);
-    float v = rev ? 2.6f : c.call == 1 ? 19.0f : 13.0f;
+    float v = rev ? 2.6f : c.call == 1 ? 19.0f : thru ? c.v_want : 13.0f;
     if (c.call >= 2 || c.call_route == 3) v = 0.0f;                // (at the scene)
     // (THE POLICE STATION: no hurry home; on the plot at a walk's pace, the last metres into the bay slower still)
     if (c.depot) v = std::min(v, c.depot == 1 ? 13.0f : rev ? 2.0f : (c.depot == 2 && left < 14.0f) ? 2.6f : c.depot == 5 && c.depot_call ? 7.0f : 5.0f);
@@ -1133,7 +1139,7 @@ void World::Impl::step_route(Agent& c, float dt) {
             if (c.along + d > c.path_len || d > 30.0f + sp * sp / 4.4f) break;
             glm::vec3 d1; poly_at(c.path, c.along + d, d1);
             const float turn = std::acos(std::clamp(d0.x * d1.x + d0.z * d1.z, -1.0f, 1.0f));
-            if (turn > 0.03f) v = std::min(v, std::sqrt(3.4f * d / turn + 2.0f * 2.2f * std::max(d - 8.0f, 0.0f)));
+            if (turn > 0.03f) v = std::min(v, std::sqrt((thru ? c.side : 3.4f) * d / turn + 2.0f * 2.2f * std::max(d - 8.0f, 0.0f)));
         }
     }
     v = std::min(v, std::sqrt(2.0f * 2.0f * std::max(left - 0.3f, 0.0f)) + (left > 0.6f ? 0.3f : 0.0f));
@@ -1208,6 +1214,17 @@ void World::Impl::step_route(Agent& c, float dt) {
             return true;
         };
         if (alongside) c.route_lat_to = c.route_lat;
+        else if (thru) {                                           // (past what stands in its lane for good, by the other one, when nobody comes)
+            if ((c.route_pass_t -= dt) <= 0.0f) {
+                c.route_pass_t = 0.5f;
+                const VBox* block = h.hit && h.d < 30.0f ? space->get(h.key) : nullptr;
+                if (c.route_lat_to != 0.0f) { if (!look_along(0.0f, 28.0f).hit) c.route_lat_to = 0.0f; }
+                else if (block && stopped_vehicle(*block) && left > 70.0f && !look_along(-2.0f * kLane, 110.0f).hit) {
+                    c.route_lat_to = -2.0f * kLane;
+                    if (h.d < 8.0f) c.route_back_m = 8.0f - h.d;
+                }
+            }
+        }
         else if (!on_call) c.route_lat_to = 0.0f;
         else if ((c.route_pass_t -= dt) <= 0.0f) {
             c.route_pass_t = 0.5f;
@@ -1269,6 +1286,7 @@ void World::Impl::step_route(Agent& c, float dt) {
         planner.say(b);
     }
     if (c.call_route >= kBusIn) { station_step(c, dt); return; }
+    if (thru) { through_end(c, left); return; }
     const bool there = (left <= 0.7f && std::abs(c.speed) < 0.3f) || c.route_held > 45.0f;
     if (c.depot) {      // (THE POLICE STATION: at the end of its way it is in its bay, or backed out of it - never "at a scene")
         const bool at_end = left <= 0.7f && std::abs(c.speed) < 0.3f;

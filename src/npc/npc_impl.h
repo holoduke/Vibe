@@ -23,6 +23,7 @@
 #include "npc/beach_life.h"
 #include "npc/brain.h"
 #include "npc/bus_ride.h"
+#include "npc/through.h"
 #include "npc/car_show.h"
 #include "npc/car_kinds.h"
 #include "npc/car_slide.h"
@@ -285,6 +286,7 @@ struct Agent {
     // ---- a person put out of a car out on the road: stands there so many seconds more, then is gone
     float leave = 0.0f;
     bool ped = false; glm::vec3 ped_at{0.0f};      // ... somebody on foot near the road at his last step, and where he was then: the traffic brakes for him (step: `peds`)
+    bool thru_off = false;               // a car: it will turn off the course on to the road between places (npc_through.cpp)
     float far_hold = 0.0f;               // a car: seconds it is not carried along FAR (something was on its way - THE BRAIN, cruise_far)
     // ---- THE CROWD (npc/crowd.h): what it is afraid of and how it shows it
     Mood mood = Mood::Calm; uint8_t manner = 0;
@@ -1057,6 +1059,7 @@ struct World::Impl {
     // guard as ever) and is a car of the course again at the plan's end.
     // 1: it waits for its plan or drives it; 2: round; 0: no way to be had (the jam's rule: it turns round).
     static constexpr uint8_t kTrafficDetour = 7;  // OnRoute, back to the course past a stopped vehicle
+    static constexpr uint8_t kThrough = 10, kThroughTurn = 11;      // OnRoute: on the road between places (npc_through.cpp); turning round at its dead end
     static constexpr uint8_t kBusIn = 20, kBusAt = 21, kBusOut = 22;      // OnRoute: a bus on its station's ways (npc_bus_station.cpp)
     bool traffic_detour(Agent& c, const VBox& block);
     static constexpr int kRecoverPass = -2;   // round_key for a temporary standoff, never a road closure
@@ -1092,6 +1095,23 @@ struct World::Impl {
     // The call's own story while the car is off the course (on it: police_on_call).
     void route_call(Agent& c, float dt);
     void step_route(Agent& c, float dt);
+    // THROUGH TRAFFIC (npc/through.h; npc_through.cpp): agents thru_first .. + thru_n; gone > 0: nowhere (their time does not run out:
+    // through_tick). thru_join: where on the course the road's first and last end meet it (-1: they do not).
+    std::shared_ptr<const ThroughRoad> through;
+    int   thru_want = 0, thru_first = 0, thru_n = 0;
+    float thru_join[2] = { -1.0f, -1.0f }, thru_look = 0.0f, thru_wait = 0.0f, thru_u = 0.0f, thru_v = 0.0f;
+    bool  thru_still = false;                // (thru_u is of half a second ago)
+    Rng   thru_rng;
+    bool is_through(const Agent& c) const { const ptrdiff_t i = &c - agents.data(); return i >= thru_first && i < thru_first + thru_n; }
+    void through_make();
+    void through_driver(Agent& c);
+    bool through_clear(const Agent& c, glm::vec3 p, float yaw) const;
+    bool through_put(Agent& c, float u, int way);
+    bool through_next(Agent& c);
+    void through_end(Agent& c, float left);
+    bool through_from_course(Agent& c, int e);
+    void through_turn_off(Agent& c, float& v);
+    void through_tick(float dt);
     // THE POLICE STATION (npc_station.cpp): the plan, who has which bay; a patrol car sent home, its way's plot part added,
     // in its bay, backing out, out to the road; a car that drops all of it (taken, shot, its call given up).
     station::Setup stn; bool stn_on = false; station::Bays stn_bays; int stn_node = -1, stn_beat = -1; float stn_look = 0.0f;

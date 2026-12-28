@@ -438,10 +438,12 @@ void CarStreamSys::npc_cars_place(const std::vector<npc::View>& views, float dt,
                 // of the land and the deck of the line it is on, the one NEARER the car's own height.
                 // VIBE_OLD_LEVEL=1: as before. VIBE_LOG_STUCK=1 says each car the old rule would have put under a deck.
                 static const bool kOldLevel = std::getenv("VIBE_OLD_LEVEL") != nullptr, kLogLevel = std::getenv("VIBE_LOG_STUCK") != nullptr;
+                int  on_road = -1;      // (the road ground_for found last)
                 auto ground_for = [&](float x, float z) {
                     const float g = eng.sys<CarGroundSys>().car_ground(x, z);
                     float dk = 0.0f;
                     const int li = highway::on_line(x, z, v.pos.y);
+                    on_road = li;
                     const bool deck = li >= 0 && highway::deck_of(li, x, z, dk) && std::abs(dk - v.pos.y) <= 2.5f;
                     if (kLogLevel && deck && std::abs(g - v.pos.y) <= 2.5f && dk - g > 0.3f && std::abs(dk - v.pos.y) < std::abs(g - v.pos.y)) {
                         static std::vector<uint64_t> said; if (said.size() < views.size()) said.assign(views.size(), 0);
@@ -457,10 +459,14 @@ void CarStreamSys::npc_cars_place(const std::vector<npc::View>& views, float dt,
                 };
                 float h[4];
                 const bool tele = jump || Rd.agent != c.agent || dh > 5.0f || Rd.frame + 1 != eng.frame_number_;
-                Rd.road.heights(h,v.pos.x,v.pos.z,v.yaw,v.pos.y,glm::distance(v.pos,eye),
+                const float eye_dist = glm::distance(v.pos,eye);
+                Rd.road.heights(h,v.pos.x,v.pos.z,v.yaw,v.pos.y,eye_dist,
                                 dt*sim_rate,tele || Rd.f.air || Rd.r.air,[&](int w) {
                     const glm::vec3 p = glm::vec3(Ry * glm::vec4(J.wheel_pos[w].x, 0.0f, J.wheel_pos[w].z, 0.0f));
-                    return ground_for(v.pos.x + p.x, v.pos.z + p.z);
+                    const float g = ground_for(v.pos.x + p.x, v.pos.z + p.z);
+                    // (near enough to see it, its wheels go through the road's potholes too; half as deep: these bodies lean with their wheels at once)
+                    float deep; glm::vec2 lean;
+                    return eye_dist < 70.f && highway::pothole(on_road, v.pos.x + p.x, v.pos.z + p.z, deep, lean) ? g - .5f*deep : g;
                 });
                 Rd.frame = eng.frame_number_;
                 Rd.agent = c.agent; Rd.cool = std::max(0.0f, Rd.cool - dt);

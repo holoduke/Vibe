@@ -95,6 +95,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
             hold_fingers_[side] = dir(hold_fingers_[side], in.hold_fingers[side]);
             hold_palm_[side] = dir(hold_palm_[side], in.hold_palm[side]);
             hold_curl_[side] += (in.hold_curl[side] - hold_curl_[side]) * g;
+            hold_elbow_[side] = fresh ? in.hold_elbow[side] : glm::mix(hold_elbow_[side], in.hold_elbow[side], g);
             hold_posed_ = in.hold_posed; hold_pointed_[side] = in.hold_point[side]; hold_pose_[side] = in.hold_pose[side]; if (side) hold_on_ = in.hold_on_finger;
         }
         hold_w_[side] += (want - hold_w_[side]) * e;
@@ -185,9 +186,10 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         // The normal outward/back pole becomes parallel to the reach when
         // a bent arm brings a drink to the face. Keep the elbow below
         // the wrist and slightly ahead of the ribs through that arc.
-        const glm::vec3 pole = glm::mix(glm::vec3(sx * .9f, -1.f, .5f),
-                                        glm::vec3(sx * .38f, -1.f, -.53f),
-                                        std::clamp(in.hold_tuck[side], 0.f, 1.f)) + hang * glm::vec3(-sx * .65f, 0.f, .7f);      // (hanging: the elbow back, not out)
+        glm::vec3 pole = glm::mix(glm::vec3(sx * .9f, -1.f, .5f),
+                                  glm::vec3(sx * .38f, -1.f, -.53f),
+                                  std::clamp(in.hold_tuck[side], 0.f, 1.f)) + hang * glm::vec3(-sx * .65f, 0.f, .7f);      // (hanging: the elbow back, not out)
+        if (glm::dot(hold_elbow_[side], hold_elbow_[side]) > .01f) pole = hold_elbow_[side];
         const glm::mat3 F0(H.a0, H.n0, H.b0), F1(a1, n1, glm::cross(a1, n1));
         const glm::quat G = glm::quat_cast(F1 * glm::transpose(F0));
         glm::quat f_was[4][3], t_was[3];

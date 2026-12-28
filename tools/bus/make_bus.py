@@ -599,6 +599,11 @@ def bus(driver=False):
     for (x, y) in poles:
         cyl(CHROME, (x, y, FL), (x, y, 2.80), 0.018, 10)
         cyl(CYAN, (x, y, 1.62), (x, y, 1.66), 0.0195, 10, caps=False)
+    # a grab rail at either side of the doorway, for whoever steps in or out (npc/handholds.h: keep in step)
+    for (y, s) in ((2.10, 1), (3.20, -1)):
+        cyl(CHROME, (1.10, y, 0.78), (1.10, y, 2.02), 0.017, 10)
+        cyl(CYAN, (1.10, y, 1.62), (1.10, y, 1.66), 0.0185, 10, caps=False)
+        for z in (0.80, 2.00): cyl(CHROME, (1.10, y, z), (1.195, y - s * 0.05, z), 0.012, 8, caps=False)
 
 
 def wheel():
