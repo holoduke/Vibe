@@ -557,15 +557,40 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
         }
         // (a repair does not hide it: it has broken open again. None on the race circuit, 0.98 wide.)
         vec2 q; float size;
-        if (g_hw_holes && abs(wk - 0.98) > 0.003 && rm_hw_hole(s, p.y, one, q, size)) {
-            float seen = 1.0 - smoothstep(25.0, 40.0, t);
-            float dist = length(q * vec2(0.7, 1.0)) + (noise2(q * 6.0 + floor(s / 53.0)) - 0.5) * 0.14 - size;
+        if (g_hw_holes && abs(wk - 0.98) > 0.003 && rm_hw_hole(s, p.y, one, q, size) && dot(q, q) < 1.7) {
+            float seen = 1.0 - smoothstep(25.0, 40.0, t), seed = floor(s / 53.0);
+            float dist = length(q * vec2(0.7, 1.0)) + (noise2(q * 6.0 + seed) - 0.5) * 0.14 - size;
+            float rag = noise2(q * 19.0 + seed * 3.1) - 0.5;                    // (the edge breaks off stone by stone)
+            dist += rag * 0.045 * near;
             float in_h = (1.0 - smoothstep(-0.03 - fw, fw, dist)) * seen;
             float rim = (1.0 - smoothstep(0.0, 0.12, abs(dist))) * seen;
-            a = mix(a, a * 0.70, rim * (1.0 - in_h));       // (the broken rim)
-            a = mix(a, vec3(0.085, 0.078, 0.070) * (0.6 + 0.8 * hgt), in_h);          // the base course: grit
-            gloss = mix(gloss, 0.05, in_h);
-            lvl = mix(lvl, 0.0, in_h);
+            a = mix(a, a * 0.62, rim * (1.0 - in_h));                           // (the broken rim)
+            // chips that lie round it, more of them behind it than before it
+            if (near > 0.01 && dist > 0.0 && dist < 0.42) {
+                float id, e = rm_hw_plates(q * 17.0 + seed, id);
+                float chip = step(0.80 + 0.9 * dist, id) * smoothstep(0.10, 0.34 + 26.0 * fw, e) * near;
+                a = mix(a, vec3(0.055, 0.052, 0.048) * (0.6 + 3.0 * (1.0 - id)), 0.8 * chip);
+                lvl += 0.12 * chip;
+            }
+            if (in_h > 0.001) {
+                // The wearing course has broken off wider than the one under it: a ledge of dark binder, then the base:
+                // stones in grit, darker where the water stands last. Under the edge no sky gets in.
+                float in_b = 1.0 - smoothstep(-0.025 - fw, fw, dist + 0.055 + 0.06 * noise2(q * 9.0 + 4.7 + seed));
+                // (a joint is never sharper than a pixel: two sizes of stone, and the scan's own grain for the grit between them)
+                vec2 bend = vec2(noise2(q * 11.0 + seed), noise2(q * 11.0 + 5.2 + seed)) - 0.5;
+                float id, e = rm_hw_plates(q * 13.0 + 0.7 * bend + 3.3, id), id2, e2 = rm_hw_plates(q * 24.0 + 0.7 * bend, id2);
+                float big = smoothstep(0.42, 0.50, id), fine = 1.0 / (1.0 + 60.0 * fw);
+                float one_s = mix(0.42, 1.0, smoothstep(0.02, 0.24 + 26.0 * fw, e)) * (0.72 + 0.56 * fract(id * 7.3));
+                float two_s = mix(mix(0.80, 0.55, fine), 1.0, smoothstep(0.02, 0.24 + 48.0 * fw, e2)) * mix(0.80, 0.62 + 0.5 * id2, fine);
+                float stone = mix(0.70, mix(two_s, one_s, big), near) * (0.62 + 0.76 * hgt);
+                float damp = smoothstep(0.30, 0.85, -dist / size + 0.45 * (noise2(q * 4.0 + seed + 8.0) - 0.5));
+                vec3 base = vec3(0.092, 0.081, 0.068) * stone * mix(1.0, 0.46, damp);
+                vec3 ledge = vec3(0.024, 0.023, 0.022) * (0.55 + 0.9 * hgt);
+                float under = 1.0 - 0.62 * (1.0 - smoothstep(0.0, 0.075, -dist)) - 0.40 * (1.0 - smoothstep(0.0, 0.05, -dist - 0.07)) * in_b;
+                a = mix(a, mix(ledge, base, in_b) * under, in_h);
+                gloss = mix(gloss, mix(0.10, 0.05 + 0.34 * damp, in_b), in_h);
+                lvl = mix(lvl, mix(0.42, 0.10, in_b), in_h);
+            }
         }
     }
     // Dust and grit toward the edge: it lies in the pores.
