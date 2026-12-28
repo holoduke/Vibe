@@ -485,6 +485,16 @@ Each service alternates two groups of four persistent NPCs. Each group uses its 
 
 Two causes made them jump. The feet of everybody are put on what lies under them ([`npc/foot_height.h`](../../src/npc/foot_height.h)), and the world they are looked up in has no solid for a parked jet's stairs or a bus's step: a climber was held on the apron for the first 0.4 m and then put up in one go. `View::mood` now carries `kOwnFloor` for somebody on such a floor (also for the commuters of the road's buses), and his height is the simulation's. And there was no way from the pavement to the seat in the shuttle at all. The soles stand on the treads themselves: `BodySys::anim_ground_height` asks `Regional::floor` and `World::bus_step`, for the player's feet too.
 
+**The buses do the same** (2026-12-28; "proper realistic bus animation with actually people taking a seat somewhere inside. And getting out realistically"). [`npc/bus_ride.h`](../../src/npc/bus_ride.h) has the ways in the bus's own metres, [`npc/npc_bus_ride.cpp`](../../src/npc/npc_bus_ride.cpp) the riders:
+
+- When the bus stands, whoever wants to be there gets up, the front rows first and the aisle before the window, 1.5 s apart at the door. The others wait in line beside the door until the last one is out of the way, then step in one by one.
+- Whoever comes from across the road walks round a standing bus, behind it rather than before it, and gets in if there is time (`round_bus`, `bus_join`).
+- A seat is taken by who else sits there: a pair of one's own while there is one, mostly by the window; then the place beside somebody. One stands before the cushion to sit down on it, facing forward.
+- The bus waits for everybody on his feet (50 s at most at a stop on the road), closes its doors, and then goes. Its doors open once it stands.
+- Before this they walked in straight lines through the seats at one speed, sat down sideways from the aisle, and were turned round in one frame.
+
+The jet's passengers and the riders share the trip from seat to seat ([`npc/seat_trip.h`](../../src/npc/seat_trip.h)). `VIBE_LOG_BUS=1` prints where the buses are and who holds them; tests `[busride]`.
+
 The [airfield tests](../../tests/test_taxi.cpp) check the actual walk up and down the stairs, probe the boarding aperture, and track spacing, seat assignments and animation targets during the turnaround.
 
 ### GH-08 engine sound

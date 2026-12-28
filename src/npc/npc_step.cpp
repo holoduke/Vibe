@@ -739,7 +739,7 @@ void World::Impl::snapshot(std::vector<View>& out) {
         v.mood = a.kind == Kind::Person ? mood_byte(a.mood, a.manner) : 0;
         if (a.kind==Kind::Person && a.convalescent) v.mood|=0x40;
         if (a.kind==Kind::Person && a.own_floor) v.mood|=kOwnFloor;
-        if (a.kind == Kind::Car) v.style = uint8_t((a.cls == Police ? kCarPolice : 0) | (a.siren ? kCarSiren : 0) | (a.ov ? kCarOvertaking : 0) | (a.bus ? kCarBus : 0) | (a.bus && a.bus_wait > 0.0f ? kCarBusDoors : 0) | (a.lights ? kCarLights : 0));
+        if (a.kind == Kind::Car) v.style = uint8_t((a.cls == Police ? kCarPolice : 0) | (a.siren ? kCarSiren : 0) | (a.ov ? kCarOvertaking : 0) | (a.bus ? kCarBus : 0) | (bus_doors(a) ? kCarBusDoors : 0) | (a.lights ? kCarLights : 0));
     }
     // (the commuters: from number kMaxAgents on, the numbers between unused - hidden)
     if (commute && commute->count() > 0) {
@@ -854,7 +854,7 @@ void World::Impl::step() {
         const size_t i=due[j];
         Agent& a=agents[i];
         if (a.regional || let_by(a,brain.dt(aslot[i]))) continue;
-        a.own_floor=false;      // (who is on a bus's step says so again: walk_in_bus)
+        a.own_floor=false;      // (who is getting into a bus or out of it says so again: passenger_put)
         step_person_at(a,brain.dt(aslot[i]));
         people_grid.move(int(i),a.pos);
     }
@@ -862,9 +862,9 @@ void World::Impl::step() {
     step_football();
     // A walker can meet somebody who stood up later in the same step.
     // Whoever is inside a vehicle or on its stairs is not pushed out of it.
-    auto aboard=[](const Agent& a) {
-        return a.own_floor || a.role==Commuter && (a.cm_state==6 || a.cm_state==7);
-    };
+    // And who is on a way by the clock has its own way ahead (passenger_ahead).
+    auto rides=[](const Agent& a) { return a.role==Commuter && (a.cm_state==2 || a.cm_state==6 || a.cm_state==7); };
+    auto aboard=[&](const Agent& a) { return a.own_floor || rides(a); };
     for (size_t j=0;j<count;++j) {
         Agent& a=agents[due[j]];
         if (!a.hidden && a.gone<=0.f && a.pose==Pose::Walk && !aboard(a)) keep_apart(a);
@@ -885,7 +885,7 @@ void World::Impl::step() {
         if (!no_walk.empty() && !a.hidden && a.gone<=0.f && !a.fallen && !aboard(a))
             respect_no_walk(a);
         if (space) vs_publish_person(a);
-        if (!a.regional && (brain.due(aslot[i]) || (a.asleep && i<ahead_set.size() && ahead_set[i]))) publish_ahead(i);      // (a passenger of the jet: set_regional has)
+        if (!a.regional && !rides(a) && (brain.due(aslot[i]) || (a.asleep && i<ahead_set.size() && ahead_set[i]))) publish_ahead(i);      // (a passenger of the jet or a bus: passenger_ahead has)
     }
     ++steps;
 }

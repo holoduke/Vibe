@@ -119,6 +119,7 @@ add_executable(vibe_tests
     test_recovery.cpp
     test_vehicles_all.cpp
     test_taxi.cpp
+    test_bus_ride.cpp
     test_footsteps.cpp
     test_gate.cpp
     test_rock_rule.cpp

@@ -22,6 +22,7 @@
 #include "npc/beach_day.h"
 #include "npc/beach_life.h"
 #include "npc/brain.h"
+#include "npc/bus_ride.h"
 #include "npc/car_show.h"
 #include "npc/car_kinds.h"
 #include "npc/car_slide.h"
@@ -808,13 +809,43 @@ struct World::Impl {
     // down (he is seen through the glass), rides, stands up at the other place, climbs out,
     // walks to his work there (the traffic brakes for him if he must cross), stays a minute or
     // two, and walks to the stop for the way back.
-    static constexpr int kBusSeats = 24;
+    static constexpr int kBusSeats = busride::kSeats;
     glm::vec3 bus_point(const Agent& b, float right, float fwd, float up) const;
-    glm::vec3 bus_seat(const Agent& b, int k) const;      // (tools/bus/make_bus.py: six rows of 2 + 2)
-    // where a rider stands in the aisle to sit down on seat k and gets up to: beside its row, on its side
-    glm::vec3 bus_aisle(const Agent& b, int k) const { return bus_point(b, k % 4 < 2 ? -0.2f : 0.2f, 2.2f - 0.8f * float(k / 4), 0.62f); }
     glm::vec3 bus_door_out(const Agent& b) const { return bus_point(b, 1.85f, 2.65f, 0.0f); }
-    glm::vec3 bus_door_in(const Agent& b) const { return bus_point(b, 0.55f, 2.65f, 0.62f); }
+    // in the bus's own metres, and back; the pavement beside it; the way in or out of somebody; the parts of step_commuter at and in it
+    glm::vec3 to_bus(const Agent& bus, glm::vec3 p) const;
+    glm::vec3 from_bus(const Agent& bus, glm::vec3 p) const;
+    glm::vec3 round_bus(glm::vec3 from, glm::vec3 to) const;
+    busride::Kerb bus_kerb(const Agent& bus) const;
+    busride::Ride bus_ride(const Agent& a, const Agent& bus) const;
+    bool bus_gets_off(const Agent& a, const Agent& bus) const;      // (it stands where he wants to be, and he still sits)
+    bool bus_doors(const Agent& c) const;                           // (open)
+    bool bus_join(Agent& a);                                        // (a bus stands at his stop, with time and room: he makes for it)
+    void step_bus_rider(Agent& a, float dt);
+    // SOMEBODY ON A WAY BY THE CLOCK (npc/seat_trip.h; the jet's passengers, set_regional, and the bus's): put where `r` says, in
+    // the world; and what his body is told of the way ahead: `at(t)` is where he is t seconds from now.
+    void passenger_put(Agent& a, const Passenger& r);
+    template<class At> void passenger_ahead(size_t who, At&& at) {
+        const Agent& a = agents[who];
+        if (ahead_set.size() < agents.size()) ahead_set.resize(agents.size(), 0);
+        if (a.hidden || a.act || a.pose == Pose::Sit) {
+            if (ahead_set[who]) { ahead_slots[who].clear(); ahead_set[who] = 0; }
+            return;
+        }
+        WalkAhead ahead{}; WalkStop end;
+        ahead.n = 6;
+        for (int k = 0; k < 6; ++k) {
+            const Passenger q = at(kWalkAheadT[k]);
+            const glm::vec3 p = q.progress < 1 || q.seat_lift > 0 ? q.feet : q.pos;
+            ahead.t[k] = kWalkAheadT[k];
+            ahead.pos[k] = { p.x, p.z };
+            ahead.dir[k] = { std::sin(q.yaw), -std::cos(q.yaw) };
+            ahead.speed[k] = q.speed;
+        }
+        end.step = uint32_t(steps);
+        ahead_slots[who].write(ahead, end);
+        ahead_set[who] = 1;
+    }
     int bus_stop_of(int place, int dir) const { return place * 2 + (dir > 0 ? 0 : 1); }
     // the stop at `place` whose bus has the short way to the place `other` (2026-12-03: any number of places -
     // a rider goes from where he is to one of the others, cm_to; there were two, and "the other" was 1 - place)
@@ -829,14 +860,14 @@ struct World::Impl {
     // it opens its doors where it stands. Stood anywhere else for kBusStuck seconds with nobody near
     // to see it, it drives on through whatever holds it, slowly (as the commuters' cars do);
     // standing at a stop it is no car in a queue for those behind: they go round it (queued()).
-    static constexpr float kBusDwell = 20.0f, kBusDwellMax = 35.0f, kBusHeldStop = 6.0f, kBusStuck = 40.0f;
+    static constexpr float kBusDwell = 20.0f, kBusDwellMax = 50.0f, kBusDoorsShut = 1.6f, kBusHeldStop = 6.0f, kBusStuck = 40.0f;
     // (a station with bays is where the line keeps its time: a bus stands there kStationDwell s, and longer behind one that is only
     //  just away - so that they come round evenly -, never over kStationHold)
     static constexpr float kStationDwell = 75.0f, kStationHold = 200.0f;
     float bus_dwell_max(const Agent& c) const { return c.bus_at >= 0 && !bus_stops[size_t(c.bus_at)].lines.empty() ? kStationHold + 30.0f : kBusDwellMax; }
     static constexpr float kBusTakenFor = 300.0f;      // a bus taken by a player: this long until a new one joins the road (bus_taken)
     int n_bus_left_behind = 0, n_bus_pushed = 0;
-    bool bus_holder(const Agent& o, int bus) const { return o.role == Commuter && o.cm_bus == bus && o.gone <= 0.0f && (o.cm_state == 1 || o.cm_state == 6 || o.cm_state == 7); }
+    bool bus_holder(const Agent& o, int bus) const { return o.role == Commuter && o.cm_bus == bus && o.gone <= 0.0f && (o.cm_state == 1 || o.cm_state == 6 || o.cm_state == 7 || bus_gets_off(o, agents[size_t(bus)])); }
     // TAKEN BY A PLAYER (2026-12-01, "drive every car"): the bus stands (World::can_take_car), so everybody on it
     // gets off by the door now - at a stop as at the end of his ride (on to his work), elsewhere back on foot to
     // his stop for the next bus; one still walking to the door stays. The bus is gone kBusTakenFor seconds (the
@@ -850,7 +881,6 @@ struct World::Impl {
     // 0.14 m above the ground at the kerb's middle) the feet are on the strip, not the ground under it.
     float stop_floor(glm::vec2 p, float h) const;
     // a step or two inside the standing bus: straight to `to` (its height too - the step up)
-    bool walk_in_bus(Agent& a, glm::vec3 to, float dt);
     int bus_wish(const Agent& a) const;      // the place his day calls him to (npc/outings.h ride_to), -1: no resident
     void commuter_plan(Agent& a);      // (he has arrived at cm_place: where his work is there, and where he waits afterwards)
     void step_commuter(Agent& a, float dt);

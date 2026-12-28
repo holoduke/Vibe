@@ -1,5 +1,5 @@
 #pragma once
-#include "npc/timed_way.h"
+#include "npc/seat_trip.h"
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cmath>
@@ -136,55 +136,11 @@ struct Regional {
     // aboard at its door, the first up from the seat in the shuttle at
     // Operations, the last down on one there. The others follow by `gap`.
     static constexpr float unloadAt=6.2f, boardAt=195.9f, hallAt=59.f, shuttleAt=138.f, gap=2.1f;
-    struct Rider {
-        glm::vec3 pos;
-        float yaw, speed;
-        bool visible;
-        float seat_lift=0, progress=1;
-        bool rising=false;
-        glm::vec3 feet{}, aim{};
-        bool own_floor=false;   // on the stairs, in the cabin or in the bus: `pos` is the floor there, whatever the ground is
-        bool aboard=false;      // in the shuttle: moves with it
-    };
+    using Rider=Passenger;      // (aboard: in the shuttle)
     // FROM SEAT TO SEAT (2026-12-28, the owner: "people stepping in the airplane ... from walking instant at higher position").
     // A passenger gets up, turns, walks the whole way - along the cabin, down the treads, over the apron, up the bus's step and
     // into its aisle - turns again and sits down. Nobody is put anywhere. The other group makes the same way backwards.
-    struct Trip {
-        static constexpr float sit=2.4f, turn=.7f;
-        Rider from, to;
-        TimedWay way;
-        float total() const { return 2*(sit+turn)+way.total(); }
-        // Which moment of the trip passes point k of the way.
-        float passes(int k) const { return sit+turn+way.when[k]; }
-        Rider at(float s, bool back) const {
-            if (s<=0) return from;
-            if (s>=total()) return to;
-            const float walked=s-sit-turn, left=way.total()-walked;
-            const bool first=walked<=0;
-            if (first || left<=0) {
-                const Rider& seat=first ? from : to;
-                const float off=(first ? -walked : -left);      // seconds away from the walk
-                const float heading=way.facing(first ? 0 : way.total())+(back ? pi : 0);
-                Rider r=seat;
-                r.yaw=heading+std::remainder(seat.yaw-heading,2*pi)*ease(off/(turn+.35f*sit));
-                r.feet=first ? way.at[0] : way.at[way.n-1];
-                r.speed=0;
-                if (off<=turn) {
-                    r.pos=r.feet; r.seat_lift=0;
-                    return r;
-                }
-                const float u=std::clamp((off-turn)/sit,0.f,1.f);
-                r.aim=seat.pos+glm::vec3(0,seat.seat_lift,0);
-                r.pos=glm::mix(r.feet,seat.pos,ease(u));
-                r.rising=first!=back;
-                r.progress=r.rising ? 1-u : u;
-                return r;
-            }
-            const auto q=way.step(walked);
-            Rider r{q.pos,way.facing(walked)+(back ? pi : 0),glm::length(q.velocity),true};
-            return r;
-        }
-    };
+    using Trip=SeatTrip;
     // Each manifest has a row in departure_hall.py. On the shorter gate
     // walk both groups can be in the lounge during a turnaround.
     static glm::vec3 pickup(int id) {

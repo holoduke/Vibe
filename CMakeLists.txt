@@ -521,6 +521,7 @@ add_library(vibe_core STATIC
     src/npc/housing.cpp
     src/npc/npc_town.cpp
     src/npc/npc_people.cpp
+    src/npc/npc_bus_ride.cpp
     src/npc/npc_bus_station.cpp
     src/npc/npc_shop.cpp
     src/npc/football.cpp
