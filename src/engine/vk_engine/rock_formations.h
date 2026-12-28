@@ -100,6 +100,7 @@ bool bluff_covers(float x, float z, float r);
 glm::vec3 structure_at(float x, float z);
 bool load_cliff_kit(const char* path);
 int  cliff_base();                          // -1: no cliff kit
+bool cliff_wall_piece(int piece);           // one of that kit's
 // tan of the slope over which the cliff walls own the ground (VIBE_CLIFF_SLOPE degrees, default 55):
 // the formations (rock_formations.cpp) and the scattered rocks (world_props.cpp) keep off it.
 float cliff_steep_tan();

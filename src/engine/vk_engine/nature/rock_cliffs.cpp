@@ -69,7 +69,7 @@ constexpr int kPerCell = 140;
 constexpr int kMargin = 8;                               // samples read round the cell (16 m) so a face across its border is measured whole
 constexpr int kMinFace = 16;                             // a face of fewer steep samples gets no walls
 
-int g_base = -1;
+int g_base = -1, g_end = -1;                             // (the kit's pieces: from .. to, all three files)
 std::vector<int> g_scree[2];                              // the rock kit's large and medium boulders: scree at the foot of a tall face
 struct Shape { int piece = -1; float W = 1.0f, H = 1.0f, D = 1.0f, rel = 1.0f; bool cut = false; };   // D: the block behind the plane
 enum Kind { kVert = 0, kCol = 1, kDipL = 2, kDipR = 3, kMass = 4, kLayer = 5, kCoast, kCut, kKinds };
@@ -596,6 +596,7 @@ bool load_cliff_kit(const char* path) {
     if (cutting_available() && !load_kit(kCuttingKit, true)) {
         log::warnf("[cliffs] invalid road cutting kit, using the mountain walls");
     }
+    g_end = int(kit().size());
     static const char* geos[kKinds] = { "vert", "col", "dipl", "dipr", "mass", "layer", "coast", "cut" };      // (Kind)
     int n = 0;
     for (size_t p = size_t(g_base); p < kit().size(); ++p) {
@@ -630,6 +631,7 @@ bool load_cliff_kit(const char* path) {
 }
 
 int cliff_base() { return g_base; }
+bool cliff_wall_piece(int piece) { return g_base >= 0 && piece >= g_base && piece < g_end; }
 float cliff_steep_tan() { return steep_tan(); }
 
 // THE GROUND CHANGED (2026-12-13, round 2): a height tile came, went or changed (regions.cpp regions_ground_changed) -
