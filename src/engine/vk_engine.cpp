@@ -702,7 +702,7 @@ void VulkanEngine::run() {
     {   // a lost device anywhere (not only in the frame's try block below): dump the GPU's fault
         static VulkanEngine* self = nullptr;
         self = this;
-        g_device_lost_hook = [] { if (self) { self->device_lost_ = true; self->dump_device_fault(); } };
+        on_device_lost([] { if (self) { self->device_lost_ = true; self->dump_device_fault(); } });
     }
     log::infof("run(): max_frames=%d screenshot='%s' after=%d",
                opts_.max_frames, opts_.screenshot_path.c_str(),
@@ -1018,7 +1018,7 @@ void VulkanEngine::run() {
                 sys<StorySys>().story_start("intro");
             }
         }
-        sys<StorySys>().story_input(in, frame_dt);                                    // (story/story.cpp: a story scene takes the keys - Esc / pad B skip it)
+        sys<StorySys>().story_input(in, frame_dt);                                    // (levels/city/code/story.cpp: a story scene takes the keys - Esc / pad B skip it)
         const bool replay=sys<RaceGameSys>().car_replay_tick(frame_dt);
         // A busy swapchain can skip drawing. Never leave the review camera
         // or the recorded transforms installed across a frame boundary.
@@ -1045,7 +1045,7 @@ void VulkanEngine::run() {
         { CPU_SCOPE("up-net"); sys<CarStreamSys>().jeep_net_send(frame_dt); }           // (multiplayer: the cars simulated here, as they are now)
         { CPU_SCOPE("up-pilot-net"); sys<PilotSys>().pilot_net_send(frame_dt); }          // (... and the aircraft flown here: pilot.cpp)
 
-        { CPU_SCOPE("up-story"); sys<StorySys>().story_tick(frame_dt); }            // (story/story.cpp: the scene's clock, actors, cues and camera - before the upkeep: the ear and the streaming follow its camera)
+        { CPU_SCOPE("up-story"); sys<StorySys>().story_tick(frame_dt); }            // (levels/city/code/story.cpp: the scene's clock, actors, cues and camera - before the upkeep: the ear and the streaming follow its camera)
         if (showcase::active == showcase::Island || showcase::active == showcase::Rooms ||
             showcase::active == showcase::Launch || showcase::active == showcase::Descent) {
             auto view = showcase::camera(showcase::elapsed);
@@ -1106,7 +1106,7 @@ void VulkanEngine::run() {
             if (!replay) { CPU_SCOPE("+ui-jeep"); sys<CarSeatsSys>().jeep_hud(); }
             { CPU_SCOPE("+ui-minigame"); sys<RaceGameSys>().minigame_hud(); }                    // (a mini game's label, lights, places and results: levels/city/code/race_game.cpp)
             { CPU_SCOPE("+ui-talk"); sys<TalkSys>().talk_hud(); }                        // (people/talk.cpp: the [E] TALK prompt; in a talk the letterbox, subtitles, choices)
-            { CPU_SCOPE("+ui-story"); sys<StorySys>().story_hud(); }                      // (story/story.cpp: a scene's letterbox, fades, title cards)
+            { CPU_SCOPE("+ui-story"); sys<StorySys>().story_hud(); }                      // (levels/city/code/story.cpp: a scene's letterbox, fades, title cards)
             sys<PilotSys>().world_sound_hud();                 // (F9: the list of the world's sounds)
             sys<SpeedboatsSys>().boat_hud();                        // (a speedboat's knots, or the prompt at one: speedboat.cpp)
             { CPU_SCOPE("+ui-pilot"); sys<PilotSys>().pilot_hud(); }                       // (an aircraft's HUD, or the prompt at one: pilot.cpp)

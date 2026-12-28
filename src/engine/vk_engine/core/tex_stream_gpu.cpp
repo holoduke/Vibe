@@ -46,7 +46,7 @@
 #include "engine/vk_engine/nheight.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/npc_dying.h"
-#include "engine/vk_engine/state/story.h"
+#include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/state/tps.h"
 
 #include <algorithm>
@@ -255,7 +255,7 @@ float VulkanEngine::people_nearest_m(glm::vec3 eye) const {
     else if (body_drawn_) best = std::min(best, 0.35f);          // (his own arms before his eyes)
     for (const NpcDying& c : npc_dying_) one(c.av);
     for (const Corpse& c : corpses_) one(c.av);
-    if (story_) one(story_->body_av);
+    if (const MpAvatar* body = sys<StorySys>().story_body()) one(*body);
     return std::max(best, 0.1f);
 }
 

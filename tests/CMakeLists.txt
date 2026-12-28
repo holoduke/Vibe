@@ -59,6 +59,7 @@ add_executable(vibe_tests
     test_showcase.cpp
     test_dialog.cpp
     test_story.cpp
+    ../levels/city/code/story_lizard.cpp      # (the city's own code: the rules of it that need no engine)
     test_crash_bank.cpp
     test_wildlife.cpp
     test_sailing.cpp
@@ -316,7 +317,7 @@ target_link_libraries(vibe_tests PRIVATE
     Catch2::Catch2WithMain
 )
 
-target_include_directories(vibe_tests PRIVATE ${enet_SOURCE_DIR}/include)
+target_include_directories(vibe_tests PRIVATE ${enet_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/levels/city/code)
 target_compile_definitions(vibe_tests PRIVATE VIBE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 include(Catch)
 # (run from the project root, as bld.sh and the game do: tests read assets/... by relative path - from ctest's default,

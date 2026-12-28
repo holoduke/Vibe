@@ -48,7 +48,7 @@ HudMode HudSys::hud_mode() const {
     static const char* forced = std::getenv("VIBE_TEST_HUD_MODE");
     if (forced) return HudMode(std::clamp(std::atoi(forced), 0, 6));
     if (map_is_open()) return HudMode::FullScreen;        // (the full map: ui_map.cpp)
-    if (eng.sys<StorySys>().story_active()) return HudMode::Cutscene;         // (a story scene: story/story.cpp)
+    if (eng.sys<StorySys>().story_active()) return HudMode::Cutscene;         // (a story scene: levels/city/code/story.cpp)
     if (eng.sys<TalkSys>().talk_active()) return HudMode::Talk;              // (talking to somebody: people/talk.cpp)
     if (eng.rocket_.cam) return HudMode::RocketView;
     if (eng.sys<CarSeatsSys>().car_entry_busy()) return HudMode::Boarding;

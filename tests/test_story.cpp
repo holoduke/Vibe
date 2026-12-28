@@ -1,10 +1,10 @@
-// Story scenes: the sequencer's file and timeline (src/game/story_seq.h) and the lizard (src/game/story_lizard.h).
+// Story scenes: the sequencer's file and timeline (src/game/story_seq.h) and the lizard (levels/city/code/story_lizard.h).
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
-#include "game/story_lizard.h"
+#include "story_lizard.h"      // (levels/city/code)
 #include "game/story_seq.h"
-#include "game/hotel_arrival.h"
+#include "hotel_arrival.h"
 
 #include <fstream>
 #include <sstream>

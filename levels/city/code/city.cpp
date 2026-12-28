@@ -9,11 +9,13 @@
 #include "engine/systems.h"
 #include "engine_stamp.h"
 #include "race_game_city.h"
+#include "story_city.h"
 
 extern "C" __declspec(dllexport) int vibe_level_code(uint64_t game) {
     using namespace vibe;
     if (game != VIBE_ENGINE_STAMP) return 0;
     int n = 0;
     systems::stand_in<RaceGameSys, RaceGameCity>(); ++n;      // the race track: its race, crew, pit and what stands along it
+    systems::stand_in<StorySys, StoryCity>(); ++n;            // the storyline: its scenes, their actors, camera, light and sound
     return n;
 }

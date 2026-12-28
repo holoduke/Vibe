@@ -2,6 +2,25 @@
 
 #include <vector>
 
+namespace vibe {
+namespace { void (*g_device_lost_hook)() = nullptr; }
+void on_device_lost(void (*hook)()) { g_device_lost_hook = hook; }
+
+void vk_failed(VkResult r, const char* what, const char* file, int line) {
+    if (r == VK_ERROR_DEVICE_LOST && g_device_lost_hook) {
+        void (*h)() = g_device_lost_hook;
+        g_device_lost_hook = nullptr;
+        vibe::log::errorf("[vk_check] device lost in %s", what);
+        h();
+    }
+    vibe::log::errorf("[vk_check] %s failed: VkResult=%d at %s:%d",
+                       what, static_cast<int>(r), file, line);
+    throw std::runtime_error(std::string("vulkan error: ") + what +
+                             " (VkResult=" + std::to_string(static_cast<int>(r)) +
+                             ") at " + file + ":" + std::to_string(line));
+}
+} // namespace vibe
+
 namespace vibe::vkinit {
 
 VkCommandPoolCreateInfo command_pool_create_info(uint32_t queue_family,

@@ -147,7 +147,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
                    double(fv.eye_pos.x), double(fv.eye_pos.z), double(fv.eye_pos.y), double(fv.render_pos.y), double(player_.step_smooth_offset), double(body_cam_bob_.y), int(player_.on_ground));
     }
     if (tps_view) fv.eye_pos = in_bed ? bed_eye : on_seat ? seat_eye : sys<BodySys>().tps_camera_pos();
-    // A STORY SCENE's camera (story/story.cpp): its eye, its view and (below) its lens, over everything of the player's.
+    // A STORY SCENE's camera (levels/city/code/story.cpp): its eye, its view and (below) its lens, over everything of the player's.
     glm::vec3 story_eye(0.0f); glm::mat4 story_vw(1.0f); float story_fov = 0.0f;
     const bool story_cam = sys<StorySys>().story_view(story_eye, story_vw, story_fov);
     if (story_cam) { fv.view = story_vw; fv.eye_pos = story_eye; }

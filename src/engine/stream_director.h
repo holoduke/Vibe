@@ -166,7 +166,7 @@ struct Director {
     Room   room;
     glm::vec3 lead{0.0f};      // this frame's
 };
-// The one of this process (main thread only).
-inline Director& the() { static Director d; return d; }
+// The one of this process (main thread only; one_of_each.cpp).
+Director& the();
 
 }  // namespace vibe::director

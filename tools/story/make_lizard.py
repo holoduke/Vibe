@@ -6,7 +6,7 @@
 #    LIZ_VIEWS=<prefix>: the head from the front, from below, raised with the tongue out, three-quarter, from above;
 #    LIZ_QUICK=1: the stone and the ground are left as they are)
 # Writes levels/city/story/lizard/:
-#   <part>.mesh   one file per moving part, each about its own joint (posed in code every frame: game/story_lizard.h,
+#   <part>.mesh   one file per moving part, each about its own joint (posed in code every frame: levels/city/code/story_lizard.h,
 #                 joints kept in step - liz::kS is this file's K):
 #     body          origin on the ground under the middle of the trunk; the trunk, the neck's root, the tail's root
 #     head          origin at the neck joint; the head (its shields, lips, nostrils, ears), eyes in lids
@@ -50,9 +50,9 @@ OUT = os.path.join(ROOT, 'levels', 'city', 'story', 'lizard')
 TEX = os.path.join(OUT, 'tex')
 os.makedirs(TEX, exist_ok=True)
 TAU = 2.0 * math.pi
-K = 0.84            # the whole animal scaled: 24.3 cm snout to tail tip (game/story_lizard.h liz::kS)
+K = 0.84            # the whole animal scaled: 24.3 cm snout to tail tip (levels/city/code/story_lizard.h liz::kS)
 
-# ---- the joints (design units: Blender metres before K). Keep in step with game/story_lizard.h liz:: ----------
+# ---- the joints (design units: Blender metres before K). Keep in step with levels/city/code/story_lizard.h liz:: ----------
 NECK = np.array((0.0, 0.060, 0.0190))
 SNOUT = np.array((0.0, 0.0905, 0.0172))
 TAIL = [np.array(v) for v in ((0.0, -0.026, 0.0118), (0.0, -0.058, 0.0082), (0.0, -0.092, 0.0060), (0.0, -0.126, 0.0047), (0.0, -0.160, 0.0038))]
@@ -411,7 +411,7 @@ RING = 112           # the skin's ring: the same count all along, so that the pa
 
 def skin_part(y0, y1, strip):
     """The skin from y0 down to y1, open at a cut: the next part starts with the very same ring (2026-12-23: ONE SKIN. The game
-    bends it about the joints every frame, story/lizard_skin.cpp; before, each part was stiff and went on under the next as a sleeve)."""
+    bends it about the joints every frame, levels/city/code/lizard_skin.cpp; before, each part was stiff and went on under the next as a sleeve)."""
     Y = ysteps(y0, y1)
     U = np.arange(RING) / RING
     # (a hem: 1.2 mm on past the cut, 0.06 mm under the next part's skin. At world coordinates of a kilometre and more the
@@ -1218,7 +1218,7 @@ def build_blend():
 
 
 def tongue_rel(head_pitch):
-    """The tongue's pitch against the head (radians, + up): game/story_lizard.h liz_tongue_pitch."""
+    """The tongue's pitch against the head (radians, + up): levels/city/code/story_lizard.h liz_tongue_pitch."""
     return min(max(-0.12 - head_pitch, math.radians(-40.0)), 0.0)
 
 
@@ -1312,7 +1312,7 @@ for key in ('fl', 'fr', 'bl', 'br'):
 for side in ('l', 'r'):
     e_, n_, _ = FEAT['eye_' + side]
     part('lid_' + side, lambda side=side: lid(side), e_ - n_ * 0.0007)
-print('JOINTS (game/story_lizard.h liz::)', {k: [tuple(round(float(x), 5) for x in q) for q in v] for k, v in JOINT.items()})
+print('JOINTS (levels/city/code/story_lizard.h liz::)', {k: [tuple(round(float(x), 5) for x in q) for q in v] for k, v in JOINT.items()})
 # (the stone and the ground round it are not the lizard's size: written unscaled - K is undone here)
 K_LIZ = K
 if not QUICK:

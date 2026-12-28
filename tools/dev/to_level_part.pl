@@ -43,7 +43,7 @@ for my $l (@piece) {
     }
     if ($l =~ /^\s*(\/\/.*)?$/) { push @hold, $l; next }
     if ($l =~ /^\s*using SysBase::SysBase;/) { push @base, @hold, $l; @hold = (); next }
-    if ($l =~ /^\s*(?!using|struct|enum|static)([\w:<>,\s\*&]+?[\s\*&])(\w+)\((.*)\)\s*(const)?;(.*)$/) {
+    if ($l =~ /^\s*(?!using|struct|enum|static)([\w:<>,\s\*&]+?[\s\*&])(\w+)\((.*?)\)\s*(const)?;(.*)$/) {
         my ($ret, $fn, $par, $const, $rest) = ($1, $2, $3, $4 ? ' const' : '', $5); $ret =~ s/\s+$//; $ret =~ s/^\s+//;
         my $n = 0; for (values %all) { $n++ while /\b\Q$fn\E\s*\(/g }
         if ($n || $keep{$fn}) {

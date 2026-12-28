@@ -1,14 +1,14 @@
-// THE LIZARD'S SKIN, BENT EVERY FRAME (2026-12-23). The rule is game/story_lizard.h lizard_skin (a vertex follows its station
+// THE LIZARD'S SKIN, BENT EVERY FRAME (2026-12-23). The rule is levels/city/code/story_lizard.h lizard_skin (a vertex follows its station
 // along the animal; near a joint both sides' frames are mixed). Here: the seven skin parts' vertices as the files have them, and
 // kSets sets of buffers for them. A frame writes the next set - in a submit of its own before the frame's, as a dented car's
 // meshes are (car_damage.cpp car_mesh_write) - and draws it at once. The rays follow a frame or two behind: their structure is
 // taken from the newest set whose fence says that it is built (the ray scene may be made on the other queue). The parts keep
 // their own frames, so the motion vectors are the parts' own. Runs while a scene shows the lizard within kNear of the lens.
 #include "engine/vk_engine.h"
-#include "engine/vk_engine/systems/story.h"
+#include "story_city.h"
 #include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/internal.h"
-#include "engine/vk_engine/state/story.h"
+#include "story_state.h"
 #include "engine/cpu_prof.h"
 #include "engine/log.h"
 #include "engine/queue_thread.h"
@@ -28,8 +28,8 @@ struct VulkanEngine::StoryState::LizardSkin {
 
 namespace { constexpr float kNear = 12.0f; }
 
-void StorySys::story_lizard_skin(std::vector<CastleMeshGpu>* parts, const st::LizardPose& pose) {
-    StoryState& S = *eng.story_;
+void StoryCity::story_lizard_skin(std::vector<CastleMeshGpu>* parts, const st::LizardPose& pose) {
+    StoryState& S = *story_;
     if (glm::distance(glm::vec3(pose.part[0][3]), S.eye) > kNear) return;
     CPU_SCOPE("+lizard-skin");
     using Skin = StoryState::LizardSkin;

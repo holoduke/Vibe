@@ -178,11 +178,11 @@ private:
     uint32_t serial_ = 0;
 };
 
-// The home chart's places (home coordinates) and the one site slot's (the site's chart).
-inline Footprints& home() { static Footprints f; return f; }
-inline Footprints& site() { static Footprints f; return f; }
+// The home chart's places (home coordinates) and the one site slot's (the site's chart). (one_of_each.cpp)
+Footprints& home();
+Footprints& site();
 // The place packages' walks carried into a chart that is not home's (2026-12-10; package_stream.cpp pkg_lists_sync
 // writes it again at every change of chart: the chart's own coordinates).
-inline Footprints& carried() { static Footprints f; return f; }
+Footprints& carried();
 
 }  // namespace vibe::cover

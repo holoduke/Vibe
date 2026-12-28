@@ -870,7 +870,7 @@ city one of the things on it. In steps, the game working after each:
    (people, cars, weapons, plants, rocks, sounds) stays in `assets/`. `level <folder>` in `world_sources.txt` or `VIBE_LEVEL=<folder>` starts another.
    A file of the level is asked for by its name under `asset:` (`asset:world/home.places`) and `res::where` says where it is (`engine/resource.h`
    THE LEVEL): read one through `res::`, never by a path of your own - a file opened by hand is not found.
-3. **Its logic in a library of its own**, part by part (the race is in, with its replay; the storyline and the other places follow): `levels/city/code/*.cpp`
+3. **Its logic in a library of its own**, part by part (the race with its replay and the storyline are in; the other places follow): `levels/city/code/*.cpp`
    becomes `<build>/levels/city/city.dll`, named by the line `code city.dll` in `level.txt`. How it works:
    - *The engine keeps the question, the city has the answer.* `src/engine/vk_engine/systems/<part>.h` holds only the functions the engine calls, each
      `virtual .. {}` with what it gives without a city; `levels/city/code/<part>_city.h` inherits from it and has the variables and the rest. `city.cpp`
@@ -881,13 +881,13 @@ city one of the things on it. In steps, the game working after each:
    - *Of the same build or not at all*: the exe and the library carry a number made from the engine's headers (`engine_stamp.h`); another number, and the
      log says so and the city runs on its data alone.
    - *One of everything*: a library has a copy of its own of each `inline` variable and each `static` of an inline function in a header. A list both sides
-     write to belongs in a `.cpp` (`prop_break.cpp` is one that was moved for this). The build writes what is left to `<build>/level_code/city.txt`: read it
+     write to belongs in a `.cpp` (`engine/one_of_each.cpp` has them). The build writes what is left to `<build>/level_code/city.txt`: read it
      after moving a part.
    - *Moving a part*: `perl tools/dev/to_level_part.pl <Name> <files> [--default fn=value]` shows what would change, `--apply` does it.
 4. Roads that come and go, then a swap while the game runs.
 
 **Before and after every step**: `bash tools/dev/city_ref.sh make <name>` (27 fixed views by day and by night with the wind standing still, everything solid, the ground, the roads and people's places, a day of trips, and the frame times of a minute along the coast),
-`city_ref.sh cmp <before> <after> <again>`. A step that changes a picture or costs a frame does not go in.
+`city_ref.sh cmp <before> <after> <again>`. The storyline: `tools/dev/story_ref.sh`, the same two ways (both scenes from start to end, what is seen, said and heard). A step that changes a picture or costs a frame does not go in.
 
 ## Sites: the hand-made places (2026-11-22)
 

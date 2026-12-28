@@ -1,12 +1,12 @@
 #pragma once
-// Story scenes (vk_engine/story/story.cpp): their state. vk_engine.h knows only the name (story_); made on first
-// use. The rules and the file's grammar: game/story_seq.h, game/story_lizard.h; docs/ARCHITECTURE.md "Story and cutscenes".
+// Story scenes (levels/city/code/story.cpp): their state. vk_engine.h knows only the name (story_); made on first
+// use. The rules and the file's grammar: game/story_seq.h, levels/city/code/story_lizard.h; docs/ARCHITECTURE.md "Story and cutscenes".
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "anim/character_animator.h"   // (MpAvatar holds one: the seated player's drawn body)
-#include "game/story_lizard.h"
+#include "story_lizard.h"
 #include "game/story_seq.h"
-#include "game/hotel_arrival.h"
+#include "hotel_arrival.h"
 #include "engine/weather_surface.h"
 #include "engine/carry_bag.h"
 
@@ -81,7 +81,7 @@ struct VulkanEngine::StoryState {
     // the props' models (loaded once)
     bool props_tried = false;
     std::vector<CastleMeshGpu> liz_proto[game::story::liz::kParts];
-    struct LizardSkin; LizardSkin* liz_skin = nullptr;      // the lizard's bending skin (story/lizard_skin.cpp)
+    struct LizardSkin; LizardSkin* liz_skin = nullptr;      // the lizard's bending skin (levels/city/code/lizard_skin.cpp)
     std::vector<CastleMeshGpu> stone_proto;
     struct PropInst { int actor = -1; std::vector<CastleMeshGpu> parts[game::story::liz::kParts]; std::vector<CastleMeshGpu> stone; std::vector<CastleMeshGpu> rigid; bool drawn = false, tongue = false, lids = false; };      // (rigid: a car, a shroud - placed once)
     // (part 2) a parked car - the game's saloon, whole, one part a material - and a covered shape on the ground (made in code)

@@ -279,7 +279,7 @@ const Mat kMats[] = {
     { "g_sig_r",     -1, { 1.0f, 0.10f, 0.06f }, 1.0f, { 5.0f, 0.22f, 0.10f }, true },
     { "g_sig_y",     -1, { 1.0f, 0.70f, 0.10f }, 1.0f, { 4.6f, 2.9f, 0.20f }, true },
     { "g_sig_g",     -1, { 0.10f, 1.0f, 0.55f }, 1.0f, { 0.25f, 4.6f, 2.2f }, true },
-    // the story's lizard, its stone and the ground round it (tools/story/make_lizard.py; story/story.cpp). No texture
+    // the story's lizard, its stone and the ground round it (tools/story/make_lizard.py; levels/city/code/story.cpp). No texture
     // slots: the skin, the stone and the pebbles read the story's own atlas (scene binding 79, story/story_atlas.cpp;
     // shaders/skin_finish.glsl -37 .. -39); the eye is worked out in the shader (-35)
     { "l_skin",      -37, { 1.0f, 1.0f, 1.0f }, 1.0f, {}, false },

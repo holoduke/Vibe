@@ -689,7 +689,7 @@ void BodySys::update_player_body(float dt) {
         g_mh_mode = kMh >= 0 ? kMh : eng.game_.people_mh;
         eng.player_build_ = player_mh_build(kPmh >= 0 ? kPmh : eng.game_.player_mh);
     }
-    // A STORY SCENE'S SEAT (story/story.cpp, actor kind `player`: Ritler in the bus): his own body seated where the scene
+    // A STORY SCENE'S SEAT (levels/city/code/story.cpp, actor kind `player`: Ritler in the bus): his own body seated where the scene
     // puts it - not where the camera is (the player is carried with the scene's camera) - and drawn from outside.
     PlayerSeat story_seat;
     const bool story_sit = eng.sys<StorySys>().story_player_seat(story_seat);
@@ -1394,7 +1394,7 @@ void BodySys::update_player_body(float dt) {
     // the driver stays: there the hands belong to the picture.
     if (static const bool kNoBody = std::getenv("VIBE_SHOT_NO_BODY") != nullptr; kNoBody && !eng.body_seated_) eng.body_drawn_ = false;
     if (!tps && eng.sys<StrongboxSys>().strongbox_look() > .12f) eng.body_drawn_ = false;      // (first person, the camera over the metal box: his body has no head to be seen from there)
-    if (eng.sys<StorySys>().story_active()) {           // (a story scene: the player is carried with its camera, unseen - story/story.cpp; seated in it, he is drawn there)
+    if (eng.sys<StorySys>().story_active()) {           // (a story scene: the player is carried with its camera, unseen - levels/city/code/story.cpp; seated in it, he is drawn there)
         eng.body_drawn_ = false;
         if (story_sit && eng.body_palette_ >= 0) eng.sys<StorySys>().story_body_after_pose(yaw);
     }

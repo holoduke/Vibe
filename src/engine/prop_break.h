@@ -373,7 +373,7 @@ private:
     uint32_t gen_ = 0;
 };
 // The game's one session (the tests make their own).
-Session& session();      // (prop_break.cpp: one for the game and a level's own library, engine/level_code.h)
+Session& session();      // (one_of_each.cpp)
 // What a worker that makes the roadside's meshes reads (highway_furniture.cpp hw_build_async): a copy of the session
 // taken on the main thread, which alone changes it. On any other thread: the game's session.
 void view_session(const Session* copy);      // (this thread reads the copy from here on; nullptr: the game's again)

@@ -1,6 +1,6 @@
 #pragma once
 // THE INTRO'S LIZARD (2026-12-10, second version 2026-12-11; a story prop, not an NPC: game/story_seq.h
-// `actor <name> lizard`, drawn by vk_engine/story/story.cpp). The model is 22 parts made by
+// `actor <name> lizard`, drawn by levels/city/code/story.cpp). The model is 22 parts made by
 // tools/story/make_lizard.py, each about its own joint (levels/city/story/lizard/*.mesh); this header poses them from what
 // the lizard is doing - pure maths, stepped with the scene's clock, no engine types (tests/test_story.cpp [story]).
 // How a lizard moves, and so how this one does: nothing for a while, then something quick. The head SNAPS to a new

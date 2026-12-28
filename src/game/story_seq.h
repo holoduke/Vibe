@@ -1,5 +1,5 @@
 #pragma once
-// STORY SCENES: THE CUTSCENE SEQUENCER (2026-12-10; the engine side is vk_engine/story/story.cpp, the rules are in
+// STORY SCENES: THE CUTSCENE SEQUENCER (2026-12-10; the engine side is levels/city/code/story.cpp, the rules are in
 // docs/ARCHITECTURE.md "Story and cutscenes"). A scene is a plain-text timeline (levels/city/story/<name>.seq) of timed
 // events: camera shots from keyframes, letterbox, fades, text cards, music and sounds, the light and the weather, and
 // actors that act on cue. This header holds the file's grammar and every rule that can be stated without the engine:
