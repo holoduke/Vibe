@@ -126,6 +126,9 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         append_pack((folder + "live_motion.qanim").c_str(), "", "kimodo_live_", false);       // (waiting, talking and listening on one's feet: npc/stand_life.h)
         append_pack((folder + "seat_motion.qanim").c_str(), "", "kimodo_seat_", false);       // (sitting, talking and listening on a chair: npc/seat_life.h)
         append_pack((folder + "bag_motion.qanim").c_str(), "", "kimodo_bag_", false);         // (the intro: off the bus with a heavy bag, walking with it: tools/anim/kimodo_bag.py)
+        append_pack((folder + "car_motion.qanim").c_str(), "", "kimodo_car_", false);         // (into and out of a car: car_entry.cpp)
+        append_pack((folder + "work_motion.qanim").c_str(), "", "kimodo_work_", false);       // (at work, at exercise, round somebody hurt: npc/work_life.h)
+        append_pack((folder + "walk_motion.qanim").c_str(), "", "kimodo_walk_", false);       // (ways of walking: npc/walk_ways.h)
         append_pack((folder + "life_motion.qanim").c_str(), "", "kimodo_life_", false);       // (what people do while they stand about: npc/pastime.h)
         append_pack((folder + "mbricks_targets.qanim").c_str(), "vault", "vault", false, true);     // (its own small motion database is left out; over a wall, a hand on its top: game/vault.h)
     }
@@ -204,22 +207,24 @@ bool AnimationSet::init(const AnimAsset& asset, std::string* why) {
     if (!ys.empty()) { std::nth_element(ys.begin(), ys.begin() + ptrdiff_t(ys.size() / 2), ys.end()); stand_hips = ys[ys.size() / 2]; }
     // Cache one small phase lookup per walk, once per animation set.
     // Mirrored loops use the opposite signed separation.
-    const char* names[]={"walk_brisk","walk_relaxed","walk_pockets","walk_phone"};
     auto context=rt->create_context(1);
     std::vector<Transform> local(s.size());
     std::vector<glm::mat4> model(s.size());
-    for (size_t i=0;i<std::size(walks);++i) {
-        auto& cycle=walks[i];
-        cycle.clip=rt->find_clip(names[i]);
-        if (cycle.clip<0) continue;
-        cycle.duration=rt->clip(cycle.clip).duration;
-        if (!(cycle.duration>.05f)) { cycle.clip=-1; continue; }
+    walks.clear();
+    for (int c=0;c<rt->num_clips();++c) {
+        const std::string& name=rt->clip(c).name;
+        if (!name.starts_with("kimodo_walk_") && name!="walk_brisk" && name!="walk_relaxed" && name!="walk_pockets" && name!="walk_phone") continue;
+        WalkCycle cycle;
+        cycle.clip=c;
+        cycle.duration=rt->clip(c).duration;
+        if (!(cycle.duration>.05f)) continue;
         for (int j=0;j<WalkCycle::count;++j) {
             rt->sample(*context,0,cycle.clip,cycle.duration*j/WalkCycle::count,local);
             local[0]=Transform{};
             rt->local_to_model(*context,local,model);
             cycle.feet[j]=ankle_delta(rt->rig(),model);
         }
+        walks.push_back(cycle);
     }
     runtime = std::move(rt);
     build_masks();
@@ -1325,11 +1330,17 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
         // standing still on the seat as getting up began (2026-12-02).
         if (cut && from_action && warp_had_ && started_) { warp_carry_ = warp_last_ - delta; warp_carry_t_ = 0.0f; }
         else warp_carry_t_ += dt;
+        // (2026-12-28: from anything but an action - the wheel, getting out of a car - the inertialiser has the whole way from the
+        //  pose shown to the clip's own hips, and the warp went on top of it: the way was gone twice, the driver stood a metre
+        //  behind his seat in the first frame of getting out. The warp is taken out of what fades, so it is there when that is gone)
+        const glm::vec3 late = cut && !from_action && started_ && !in.teleported ? delta : glm::vec3(0.0f);
+        if (late != glm::vec3(0.0f)) inert_.add_offset(size_t(hips), glm::inverse(src_[0].r) * -late);
         {
             const float x = warp_carry_t_ * 1.6783f / std::max(calm || rises_ ? stay_half : tuning.inertial_halflife, 1e-3f);
             delta += warp_carry_ * ((1.0f + x) * std::exp(-x));
         }
         warp_last_ = delta; warp_had_ = true;
+        delta -= late;      // (this frame's pose was made before it was taken out)
         const int par = sk.parents[size_t(hips)];
         const glm::mat3 P = par >= 0 ? glm::mat3(model_[size_t(par)]) : glm::mat3(1.0f);
         pose_[size_t(hips)].t += glm::transpose(P) * delta;

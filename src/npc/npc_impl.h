@@ -138,6 +138,8 @@ inline uint8_t dressed(uint8_t look, Role role) {
 enum TaskType : uint8_t { GoNode, GoPoint, Sit, Stand, EnterCar, DoAct };
 struct Task { TaskType type; int a = -1; glm::vec3 p{0.0f}; float yaw = 0.0f; float time = 0.0f; Pose pose = Pose::Stand; uint8_t style = 0; glm::vec3 aim{0.0f}; bool has_aim = false; uint8_t step = 0; };
 
+constexpr uint8_t kUpToIt = 8;      // Task::step of a Stand that begins with a look at what there is to work on (npc/work_reach.h)
+
 enum CarState : uint8_t { Cruise, Approach, OnPath, Waiting, Parked,
                           OnRoute };      // (a police car off the course, on the road graph: THE POLICE OFF THE COURSE)
 enum Cls : uint8_t { Slow, Normal, Fast, Speeder, Police };      // the kinds of driver (make_driver)

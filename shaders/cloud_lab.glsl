@@ -46,7 +46,11 @@ float sat(float v){return clamp(v,0.,1.);}
 vec4 noise3(vec3 p){return textureLod(cells,p+offset,0.);}
 vec3 coord(vec3 p){return (p-origin)/span+.5;}
 vec3 world(vec3 uv){return (uv-.5)*span+origin;}
-float mask(float d){return smoothstep(-.018,.181,d);}
+// How near the eye the place is that is looked at (sample_cloud): x 1 within 400 m .. 0 from 1300, y the wisps right before the
+// nose, 60 to 250 m, gone at 700. For clouds seen from the ground both are 0.
+vec2 g_near = vec2(0.);
+// (a cloud's edge is a ramp of 240 m: a crisp billow from afar, wool when one flies along it. Close by it is half as wide)
+float mask(float d){return smoothstep(mix(-.018,.025,g_near.x),mix(.181,.138,g_near.x),d);}
 float cell(vec4 a){return dot(a.gba,vec3(.64,.265,.095))-.485;}
 vec3 atlasUV(vec3 p) {
     vec3 halfCell = .5/vec3(112,80,112);
@@ -158,6 +162,10 @@ float boundary(vec3 p,float d,float fine){
   if(fine>0.){
     vec4 c=noise3(p*9.5+.052*(b.rab-.5)+scroll*2.96);
     ripple+=fine*(.052*cell(c)+.029*(c.r-.5));
+    if(g_near.y>0.){
+      vec4 e=noise3(p*21.+.07*(c.gbr-.5)+scroll*5.1);
+      ripple+=g_near.y*(.056*cell(e)+.030*(e.r-.5));
+    }
   }
   return d+erosion*ripple*textureStrength();
 }
@@ -259,10 +267,13 @@ float lab_shape(vec2 ho, float hp, float mapCov, float base, vec2 detail) {
 
 // World-space cache around the viewer. Keep all sampling inside the volume
 // so the repeat sampler never brings a shadow in from the opposite edge.
-vec3 lab_extent() { return vec3(24576.,pc.params3.y,24576.); }
+const float lab_width = cloud_light_cell*cloud_light_cells;
+vec3 lab_extent() { return vec3(lab_width,pc.params3.y,lab_width); }
+vec3 lab_middle() { return vec3(cloud_light_middle(pc.eye.x),0.,cloud_light_middle(pc.eye.z)); }
 vec3 lab_uv(vec3 p) {
-    return vec3((p.x-pc.eye.x)/24576.+.5,(altitude(p)-pc.params3.x)/pc.params3.y,
-                (p.z-pc.eye.z)/24576.+.5);
+    vec3 mid=lab_middle();
+    return vec3((p.x-mid.x)/lab_width+.5,(altitude(p)-pc.params3.x)/pc.params3.y,
+                (p.z-mid.z)/lab_width+.5);
 }
 float lab_mass(vec3 uv) {
     if (any(greaterThan(abs(uv-.5),vec3(.5)))) return 0.;
@@ -301,8 +312,10 @@ vec4 lab_fetch(vec3 uv) {
     vec3 aside=lab_round(uv,n);
     return .5*(textureLod(lighting,uv-aside,0.)+textureLod(lighting,uv+aside,0.));
 }
-float lab_weight(vec3 uv) {
-    return 1.-smoothstep(.35,.49,max(abs(uv.x-.5),abs(uv.z-.5)));
+// (by the way from the eye, not from the grid's middle: that one moves a cell at a time, and the blend with it)
+float lab_weight(vec3 p) {
+    vec2 far=abs(p.xz-pc.eye.xz)/lab_width;
+    return 1.-smoothstep(.35,.49,max(far.x,far.y));
 }
 // 0 under the clouds .. 1 from among and above them. Up there one looks at their sunlit side only, all of it brighter than
 // the picture can show: the light is held back a little and what is folded in lies deeper, so the billows keep their form.

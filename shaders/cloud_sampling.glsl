@@ -9,6 +9,7 @@ using glm::min;
 using glm::max;
 using glm::abs;
 using glm::smoothstep;
+using glm::floor;
 #define CLOUD_FN inline
 #else
 #define CLOUD_FN
@@ -33,6 +34,14 @@ CLOUD_FN float cloud_weather_weight(vec2 fromEye) {
 // basis above the layer. The CPU and shader must make the same choice.
 CLOUD_FN bool cloud_above_layer(float eyeHeight, float base, float thickness) {
     return eyeHeight > base + thickness;
+}
+// The clouds' light is worked out on a grid of cells round the eye. The grid stands in the world and goes along a whole cell
+// at a time: one that slid with the eye met another part of every cloud each frame, and in fast flight the light of what was
+// near went up and down - inside a cloud that is the whole picture. The middle of the grid for an eye at `eye` (x or z, m):
+const float cloud_light_cell = 192.f;
+const float cloud_light_cells = 128.f;
+CLOUD_FN float cloud_light_middle(float eye) {
+    return floor(eye / cloud_light_cell + .5f) * cloud_light_cell;
 }
 // A cut segment has its own integration length and jitter interval.
 CLOUD_FN float cloud_segment(float t, float endDistance, float stepLength) {

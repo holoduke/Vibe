@@ -31,6 +31,7 @@
 #include "anim/character_animator.h"
 #include "engine/vk_engine/state/car_entry.h"
 #include "npc/npc.h"
+#include "npc/car_handling.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -53,15 +54,16 @@ bool g_log() { static const bool l = std::getenv("VIBE_LOG_ENTRY") != nullptr; r
 float car_yaw(const glm::mat4& B) { const glm::vec3 f = -glm::vec3(B[2]); return std::atan2(f.x, -f.z); }
 glm::vec3 to_car(const glm::mat4& B, glm::vec3 w) { return glm::vec3(glm::inverse(B) * glm::vec4(w, 1.0f)); }
 
-// THE CLIPS (2026-11-28: made for this by the motion generator, docs/animation/actions.md "Getting in and
-// out, round two"): one each way per variant - a low seat (dropped into, legs swung in after), a high cab
-// (a foot up, a hand above, climbed into), the others; the old car_enter / car_exit when the cooked set
-// has not got them. The NPCs keep car_enter / car_exit.
+// THE CLIPS (2026-12-28: tools/anim/acts_cars.py, made on these cars' own measures; docs/animation/actions.md
+// "Getting in and out, round three"): one each way per variant - the leg nearest the car first, down beside it with
+// the head under the roof, the other leg after; the old car_enter / car_exit when the pack is not there.
 const char* entry_clip_name(int variant, bool enter) {
-    const car_entry::Variant v = car_entry::Variant(variant);
-    if (v == car_entry::Variant::Low) return enter ? "car_in_low" : "car_out_low";
-    if (v == car_entry::Variant::High || v == car_entry::Variant::Climb) return enter ? "car_in_high" : "car_out_high";
-    return enter ? "car_in" : "car_out";
+    switch (car_entry::Variant(variant)) {
+        case car_entry::Variant::Low:   return enter ? "kimodo_car_in_low" : "kimodo_car_out_low";
+        case car_entry::Variant::High:  return enter ? "kimodo_car_in_high" : "kimodo_car_out_high";
+        case car_entry::Variant::Climb: return enter ? "kimodo_car_in_climb" : "kimodo_car_out_climb";
+        default:                        return enter ? "kimodo_car_in" : "kimodo_car_out";
+    }
 }
 anim::ClipId entry_clip(const anim::IAnimationRuntime& art, int variant, bool enter) {
     const anim::ClipId c = art.find_clip(entry_clip_name(variant, enter));
@@ -117,6 +119,7 @@ static car_entry::Geom entry_geom(const JS& J, float side, bool door_gone, bool 
     g.handle_up = J.entry_handle_up > 0.0f ? J.entry_handle_up : 0.55f;
     g.t_in = J.entry_t_in;
     g.slide = slide;
+    if (const auto* kind = npc::car_entry_kind(J.dir.substr(J.dir.find_last_of("/\\") + 1).c_str())) g.open_top = kind->open_top;
     return g;
 }
 
@@ -255,7 +258,7 @@ void CarSeatsSys::car_entry_tick(float dt) {
         r.car->door_drive[1 - sd] = -1.0f;
         if (r.guest>=0) {
             const float progress=std::clamp(r.t/std::max(.01f,r.plan.total),0.f,1.f);
-            r.passengerFrame=car_entry::at(r.passenger,progress*r.passenger.total);
+            r.passengerFrame=car_entry::shown(r.passenger,progress*r.passenger.total,anim::CharacterAnimationInput::kGripHalflife);
             r.car->door_drive[1]=r.passengerFrame.door;
         }
     };
@@ -359,7 +362,8 @@ bool CarSeatsSys::car_entry_pose(uint32_t who, anim::CharacterAnimationInput& in
     const JeepState& J = *r.car;
     const glm::mat4& B = J.st.body;
     const car_entry::Plan& P = r.plan;
-    const car_entry::Frame f = car_entry::at(P, r.t);
+    constexpr float kHandHalflife = 0.10f;
+    const car_entry::Frame f = car_entry::shown(P, r.t, anim::CharacterAnimationInput::kGripHalflife);
     const anim::IAnimationRuntime& art = *eng.anim_set_.runtime;
     in.held = anim::HeldItem::None;
     in.aiming = false; in.carry = 0.0f; in.crouch = 0.0f; in.wants_jump = false;
@@ -414,6 +418,11 @@ bool CarSeatsSys::car_entry_pose(uint32_t who, anim::CharacterAnimationInput& in
     });
     // the hands on what they hold (the hold layer: last, over whatever is below)
     const glm::mat4 inv = glm::inverse(model);
+    // (2026-12-28: from his feet's frame, beside the car, to the seat's, or back: said to the animator - the hips' way from one
+    //  to the other was played as a motion, and for a fifth of a second he was thrown out of the seat through the car)
+    const int framed = f.seated ? 2 : 1;
+    if (r.framed && r.framed != framed) { in.frame_shift_on = true; in.frame_shift = inv * r.last_model; }
+    r.framed = framed; r.last_model = model;
     in.hold_hands = 0;
     for (int h = 0; h < 2; ++h) {
         if (!f.hold[h]) continue;
@@ -429,12 +438,97 @@ bool CarSeatsSys::car_entry_pose(uint32_t who, anim::CharacterAnimationInput& in
         in.hold_palm[h] = h == 0 ? palm : -palm;
         in.hold_curl[h] = 0.85f;
     }
-    in.hold_halflife = 0.10f;
+    in.hold_halflife = kHandHalflife;
     in.has_look_at = true;
     in.look_at = glm::vec3(inv * B * glm::vec4(f.look, 1.0f));
     in.look_weight = 4.0f;
     in.teleported = false;
     return true;
+}
+
+// THE CITY'S PEOPLE AT A CAR'S DOOR (2026-12-28). Until then the clip alone was played where he stood, the door open or
+// shut by the clock. Now the view of somebody whose act is getting in or out of a car that is shown is moved by the plan
+// a player goes by, its time stretched over the act's (npc.h kActTime): to the handle, the door by his hand, round it, in,
+// shut behind him. Close along the car: others stand in the next bays. The simulation knows nothing of it - where he
+// is said to be and where he is drawn part by less than a metre, which is walked off afterwards.
+void CarSeatsSys::people_entry(std::vector<npc::View>& views, float dt) {
+    if (!eng.centry_ || !eng.anim_set_.ok()) return;
+    auto& runs = eng.centry_->people;
+    static const bool off = std::getenv("VIBE_NO_ENTRY") != nullptr;
+    for (npc::View& v : views) {
+        if (v.kind != npc::Kind::Person || (v.act != npc::Act::CarEnter && v.act != npc::Act::CarExit) || v.hidden || v.car == npc::kNoCar || v.seat > 1 || off) continue;
+        JeepState* J = nullptr;
+        for (const NpcCar& c : eng.npc_cars_) if (c.agent == int(v.car) && c.car->posed) { J = c.car; break; }
+        if (!J) continue;
+        const glm::mat4& B = J->st.body;
+        const bool enter = v.act == npc::Act::CarEnter;
+        const int sd = v.seat & 1;
+        auto [it, fresh] = runs.try_emplace(v.id);
+        if (fresh && g_log()) log::infof("[entry] person %d gets %s a car at (%.0f %.0f %.0f), %.0f m off", int(v.id), enter ? "into" : "out of", double(v.pos.x), double(v.pos.y), double(v.pos.z), double(glm::distance(v.pos, eng.player_.position)));
+        CarEntryState::Person& P = it->second;
+        if (fresh || P.enter != enter || P.car != J || !(P.plan.total > 0.0f)) {
+            bool gone = false;
+            if (eng.cdmg_) { const auto d = eng.cdmg_->cars.find(J); gone = d != eng.cdmg_->cars.end() && (d->second->st.lost & (1u << (1 + sd))) != 0; }
+            car_entry::Geom g = entry_geom(*J, sd ? 1.0f : -1.0f, gone, false);
+            car_entry::entry_beside_cars(g);
+            entry_turns(*eng.anim_set_.runtime, g);
+            P = CarEntryState::Person{};
+            P.enter = enter; P.car = J;
+            P.plan = enter ? car_entry::plan_enter(g, to_car(B, v.pos), std::remainder(v.yaw - car_yaw(B), 6.2831853f)) : car_entry::plan_exit(g);
+        }
+        P.f = car_entry::shown(P.plan, glm::clamp(v.act_t / npc::kActTime[int(v.act)], 0.0f, 1.0f) * P.plan.total, anim::CharacterAnimationInput::kGripHalflife);
+        P.seen = true;
+        J->door_drive[sd] = P.f.door;
+        if (P.f.seated) { v.hidden = true; v.act = npc::Act::None; continue; }      // (in the seat: drawn there as anybody in a car)
+        P.at = glm::vec3(B * glm::vec4(P.f.feet, 1.0f)); P.yaw = car_yaw(B) + P.f.yaw;
+        P.at.y = v.pos.y;
+        v.pos = P.at; v.yaw = P.yaw; v.speed = P.f.speed;
+        v.pose = P.f.speed > 0.05f ? npc::Pose::Walk : npc::Pose::Stand;
+        if (P.f.clip) v.act_t = P.f.clip_k * npc::kActTime[int(v.act)]; else v.act = npc::Act::None;
+    }
+    for (auto it = runs.begin(); it != runs.end();) {
+        CarEntryState::Person& P = it->second;
+        if (P.seen) { P.seen = false; ++it; continue; }
+        if (P.car) {                                       // (the act is over: the door left to itself, and he walks off what is left between the two places)
+            P.car->door_drive[0] = P.car->door_drive[1] = -1.0f;
+            P.car = nullptr;
+        }
+        npc::View* v = nullptr;
+        for (npc::View& o : views) if (o.id == it->first && o.kind == npc::Kind::Person) { v = &o; break; }
+        if (P.enter || !v || v->hidden) { it = runs.erase(it); continue; }
+        glm::vec3 d = P.at - v->pos; d.y = 0.0f;
+        const float left = glm::length(d) - dt * std::max(0.35f, 0.6f * std::abs(v->speed)), turn = std::remainder(P.yaw - v->yaw, 6.2831853f) * std::exp(-dt * 5.0f);
+        if (!(left > 0.01f) || left > 2.0f) { it = runs.erase(it); continue; }
+        v->pos += d * (left / glm::length(d)); v->yaw += turn;
+        P.at = v->pos; P.yaw = v->yaw;
+        ++it;
+    }
+}
+
+int CarSeatsSys::people_entering(uint32_t who) const {
+    if (!eng.centry_) return 0;
+    const auto it = eng.centry_->people.find(who);
+    return it == eng.centry_->people.end() || !it->second.car ? 0 : it->second.enter ? 1 : 2;
+}
+
+int CarSeatsSys::people_entry_clip(uint32_t who, bool enter) const {
+    if (!eng.centry_ || !eng.anim_set_.ok()) return -1;
+    const auto it = eng.centry_->people.find(who);
+    if (it != eng.centry_->people.end() && it->second.plan.total > 0.0f) return entry_clip(*eng.anim_set_.runtime, int(it->second.plan.g.variant), enter);
+    const CarEntryState::Run& r = eng.centry_->local;      // (whoever rides with the player)
+    return r.active && r.guest == int(who) ? entry_clip(*eng.anim_set_.runtime, int(r.passenger.g.variant), enter) : -1;
+}
+
+void CarSeatsSys::people_entry_hands(uint32_t who, anim::CharacterAnimationInput& in, const glm::mat4& model) const {
+    if (!eng.centry_) return;
+    const auto it = eng.centry_->people.find(who);
+    if (it == eng.centry_->people.end() || !it->second.car) return;
+    const glm::mat4 local = glm::inverse(model) * it->second.car->st.body;
+    for (int h = 0; h < 2; ++h) if (it->second.f.hold[h]) {
+        in.hold_hands |= uint8_t(1u << h);
+        in.hold_grip[h] = glm::vec3(local * glm::vec4(it->second.f.grip[h], 1.0f));
+        in.hold_curl[h] = 0.6f; in.hold_halflife = 0.08f;
+    }
 }
 
 void CarSeatsSys::car_entry_after_pose(const anim::CharacterAnimator& a, const glm::mat4& model) {

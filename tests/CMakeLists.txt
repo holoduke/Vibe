@@ -45,6 +45,8 @@ add_executable(vibe_tests
     test_range.cpp
     test_pastime.cpp
     test_stand_life.cpp
+    test_work_life.cpp
+    test_walk_ways.cpp
     test_seat_life.cpp
     test_hand_life.cpp
     test_box_grid.cpp

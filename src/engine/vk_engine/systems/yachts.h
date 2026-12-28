@@ -1,6 +1,7 @@
 #pragma once
 // What the engine asks of a level's own code here, and what it gets without one: the city's is levels/city/code/yachts_city.h
 // (how it gets here: engine/level_code.h). What only that code needs goes there, not in this file.
+#include "anim/seat_extras.h"
 #include "engine/vk_engine.h"
 
 namespace vibe {
@@ -20,6 +21,8 @@ template<> struct VulkanEngine::Sys<YachtsSysTag> : SysBase {
     // THE HARBOUR'S OWN LIFE (levels/city/code/harbor_life.cpp): the sounds of its crane, forklifts, ship and trades, the welder's sparks.
     virtual void harbor_life_tick(float) {}
     virtual void harbor_people_views(std::vector<npc::View>&) const {}      // (npc_world.cpp) the forklifts' drivers and the crane's operator, after the story's
+    // Where one of them sits and has his hands and feet (the seat, the wheel or the levers of that machine), as CarStreamSys::npc_car_seat; false: not one of them.
+    virtual bool harbor_seat(const npc::View&, glm::mat4& /*hip*/, glm::vec3& /*hand_l*/, glm::vec3& /*hand_r*/, anim::SeatExtras&) const { return false; }
 };
 
 } // namespace vibe

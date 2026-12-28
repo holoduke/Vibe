@@ -89,6 +89,7 @@ struct CarEntryKind {
     int   variant;
     float door_deg, handle_up, t_in;
     float lean_deg, lean_out;
+    bool  open_top = false;      // no roof over the seats: no hand up there
 };
 inline constexpr CarEntryKind kCarEntry[] = {
     //  dir          variant door  handle  t_in   lean   out
@@ -96,9 +97,9 @@ inline constexpr CarEntryKind kCarEntry[] = {
     { "faro",        2,     65.0f, 0.59f,  1.26f, 37.0f, 0.24f },
     { "quill",       2,     64.0f, 0.60f,  1.30f, 40.0f, 0.25f },
     { "mesa",        3,     68.0f, 0.54f,  1.49f, 37.0f, 0.24f },
-    { "luma",        1,     61.0f, 0.66f,  1.40f, 23.0f, 0.15f },
+    { "luma",        1,     61.0f, 0.66f,  1.55f, 23.0f, 0.15f, true },
     { "jeep",        0,      0.0f, 0.00f,  1.10f, 18.0f, 0.12f },
-    { "sportscar",   1,     62.0f, 0.62f,  1.55f, 30.0f, 0.20f },
+    { "sportscar",   1,     62.0f, 0.62f,  1.60f, 30.0f, 0.20f, true },
     { "apex8",       1,      0.0f, 0.00f,  1.55f, 10.0f, 0.00f },
     { "comet27",     1,     61.0f, 0.66f,  1.55f, 18.0f, 0.10f },
     { "saloon",      2,     64.0f, 0.58f,  1.30f, 40.0f, 0.25f },
@@ -112,7 +113,7 @@ inline constexpr CarEntryKind kCarEntry[] = {
     { "storm",       3,     68.0f, 0.57f,  1.55f, 34.0f, 0.27f },
     { "van",         3,     70.0f, 0.55f,  1.45f, 34.0f, 0.25f },
     { "ambulance",   3,     70.0f, 0.55f,  1.45f, 34.0f, 0.25f },
-    { "roadster",    1,     60.0f, 0.65f,  1.45f, 24.0f, 0.15f },
+    { "roadster",    1,     60.0f, 0.65f,  1.55f, 24.0f, 0.15f, true },
     { "truck",       4,     72.0f, 0.50f,  1.80f, 34.0f, 0.28f },
     { "tipper",      4,     72.0f, 0.50f,  1.90f, 34.0f, 0.28f },      // (the climb up into the lorry's cab)
     { "bus",         3,      0.0f, 0.55f,  1.60f, 30.0f, 0.20f },      // (no door of its own beside the driver: up the step into the seat)

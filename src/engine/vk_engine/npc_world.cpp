@@ -111,6 +111,8 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/state/works.h"
 #include "npc/pastime.h"
 #include "npc/stand_life.h"
+#include "npc/work_life.h"
+#include "npc/walk_ways.h"
 #include "npc/seat_life.h"
 #include "npc/armed.h"
 #include "npc/cost.h"
@@ -1299,6 +1301,7 @@ void NpcsSys::npc_tick(float dt) {
             }
         }
     }
+    eng.sys<CarSeatsSys>().people_entry(eng.npc_views_, dt);
     {
         const npc::View* performer=nullptr;
         static const bool muted=std::getenv("VIBE_NO_STREET_MUSIC") || std::getenv("VIBE_NO_BEACH_DANCE");
@@ -1845,6 +1848,7 @@ void NpcsSys::npc_tick(float dt) {
                 !v.hidden && eng.npc_injury_[held].person(v.id,v.look)) return true;
             if (woman && (v.kind != npc::Kind::Person || !people_look(((uint32_t(v.id)) << 8 | uint32_t(v.look)) + 1u, uint8_t(npc::dress_of(v.look))).female)) return false;
             if (heavy && (v.kind != npc::Kind::Person || eng.sys<BodySys>().people_body_build(((uint32_t(v.id)) << 8 | uint32_t(v.look)) + 1u, uint8_t(npc::dress_of(v.look))) != 2)) return false;
+            if (w == "carin" || w == "carout") return v.kind == npc::Kind::Person && eng.sys<CarSeatsSys>().people_entering(v.id) == (w == "carin" ? 1 : 2) && glm::distance(v.pos, eng.player_.position) < 250.0f;      // (somebody getting into or out of a car: the eye stands beside that car)
             if (v.kind == npc::Kind::Car && w == "bus") return (v.style & npc::kCarBus) != 0 && !v.hidden;     // (the shuttle bus, moving or at a stop)
             // (the car the eye is with stays the one, also once its driver was shot and it rolls to a stop)
             if (v.kind==npc::Kind::Car && (w=="mp" || w=="armour"))
@@ -1947,6 +1951,12 @@ void NpcsSys::npc_tick(float dt) {
             const float a = v.yaw + glm::radians(ang);
             glm::vec3 eye = feet + glm::vec3(std::sin(a) * dist, up, -std::cos(a) * dist);
             glm::vec3 d = glm::normalize(feet + glm::vec3(0.0f, aim > 0.0f ? aim : (sits ? 0.95f : 1.05f), 0.0f) - eye);
+            if (std::strncmp(who, "car", 3) == 0 && (who[3] == 'i' || who[3] == 'o'))      // (carin, carout)
+                for (const NpcCar& c : eng.npc_cars_) if (c.agent == int(v.car) && c.car->posed) {
+                    const float out = (v.seat & 1) ? 1.0f : -1.0f;
+                    eye = glm::vec3(c.car->st.body * glm::vec4(out * dist, up, dist * 0.75f, 1.0f));
+                    d = glm::normalize(glm::vec3(c.car->st.body * glm::vec4(out * 0.9f, 0.8f, -0.1f, 1.0f)) - eye);
+                }
             // VIBE_FACE_CAM=<metres>[,<degrees>[,<up>]] (with VIBE_NPC_CAM choosing who): the eye in front of that person's FACE as it
             // is drawn - from the head's pose, not the agent's yaw - looking at the point between the eyes and the mouth; no
             // collision (fly mode). <degrees>: round the head, + to the person's left; <up>: metres above that point. Face close-ups.
@@ -2397,11 +2407,10 @@ void NpcsSys::npc_pose(float dt) {
         // restlessness of its own. All from the body's number: the same person every time.
         const uint32_t who_id = a.id * 7919u;
         const anim::PersonStyle who = anim::person_style(who_id);
-        // Keep the four authored loops, including both occupied-hand poses.
-        // Ordinary walkers and the former second relaxed slot use the matcher.
-        static const char* kWalkClip[8] = { nullptr, "walk_brisk", "walk_relaxed", "walk_pockets",
-                                            "walk_phone", nullptr, nullptr, nullptr };
-        const char* walk_loop = kWalkClip[v.look % 8];
+        // A way of walking of his own (npc/walk_ways.h), or none: the matcher's plain walk.
+        const npc::walkways::Way walk_way = npc::walkways::way_of(who_id, v.look % 8, v.look % 8 && people_look(a.person, a.dress).female, a.build == 2,
+                                                                 npc::dress_of(v.look) == npc::Dress::Soldier || npc::dress_of(v.look) == npc::Dress::Garrison);
+        const char* walk_loop = walk_way.clip && rtm0.find_clip(walk_way.clip) >= 0 ? walk_way.clip : walk_way.old;
         // A second clip over part of the body (the animator's clip layer), and which hands are
         // free for a fidget (1 left, 2 right).
         const char* layer_nm = nullptr;
@@ -2460,6 +2469,9 @@ void NpcsSys::npc_pose(float dt) {
         // of his own, by this machine's clock (the network says "at a desk", not which).
         int desk_do = -1, desk_peer = -1;
         const bool at_desk = near_[k].car < 0 && v.act == npc::Act::None && v.pose == npc::Pose::Sit && v.style == 4;
+        // At the controls of one of the port's machines: that machine's own seat, wheel or levers (a car driver's way of sitting).
+        glm::mat4 machine_hip; glm::vec3 machine_hand[2]; anim::SeatExtras machine;
+        const bool at_machine = v.style == npc::kStyleOperator && v.pose == npc::Pose::Sit && eng.sys<YachtsSys>().harbor_seat(v, machine_hip, machine_hand[0], machine_hand[1], machine);
         vibe::fn_part([&] {
         if (at_desk) {
             uint32_t hs = uint32_t((life_now + double(v.id) * 5.3) / 13.0) * 2654435761u ^ (uint32_t(v.id) * 40503u);
@@ -2493,12 +2505,14 @@ void NpcsSys::npc_pose(float dt) {
             static const char* kEat[3] = { "table_eat", "table_drink", "table_eat" };
             static const char* kTalk[3] = { "table_talk", "table_idle", "table_drink" };
             static const char* kTill[3] = { "cashier", "cashier_take", "cashier_idle" };
-            static const char* kLook[5][2] = { { nullptr, nullptr }, { "look_crossed", "look_around" }, { "look_hips", "look_hips" }, { "look_phone", "look_watch" }, { "look_far", "look_far" } };
+            static const char* kLook[5][2] = { { nullptr, nullptr }, { "look_crossed", npc::worklife::kLookAbout }, { "look_hips", "look_hips" }, { "look_phone", "look_watch" }, { npc::worklife::kLookAbout, "look_hips" } };      // (looking far: was look_far, a hand over the eyes that jumped 116 degrees at every round)
             auto have = [&](const char* nm) { return nm && rtm0.find_clip(nm) >= 0; };
+            namespace wl = npc::worklife;                                    // (npc/work_life.h; the names after them: what a set without its pack has)
+            auto either = [&](const char* nm, const char* old) { return have(nm) ? nm : have(old) ? old : nullptr; };
             vibe::fn_part([&] {
             if (v.pose == npc::Pose::Sit) {
                 loop_nm = v.style == 1 ? kBar[turn(3, 17.0)] : v.style == 2 ? kEat[turn(3, 15.0)] : v.style == 3 ? kTalk[turn(3, 16.0)] : nullptr;
-                if (v.style == npc::kStyleOperator) loop_nm = "drive";      // (the port's machines: the hands at the wheel or the levers)
+                if (v.style == npc::kStyleOperator && !at_machine) loop_nm = "drive";      // (a yacht's helm; the port's machines: harbor_seat, below)
                 if (!have(loop_nm)) loop_nm = v.style == 1 ? "bar_sit" : v.style == 2 ? "table_eat" : v.style == 3 ? "table_talk" : nullptr;      // (a set cooked before these were made)
                 // HOW PEOPLE SIT, TALK AND LISTEN (npc/seat_life.h): a plain chair or bench, and a table's talkers. Who eats puts the
                 // fork down while he has the word. VIBE_OLD_SEAT=1: as before (to compare)
@@ -2529,12 +2543,13 @@ void NpcsSys::npc_pose(float dt) {
                     static const char* kSee[] = { "till", "wk_plant", "wk_hang_picture", "wk_slice", "wk_mix", "wk_pickup", "till", "wk_chalkboard", "wk_paint" };
                     const uint32_t ws = uint32_t((life_clock + double(v.id) * 2.9) / 11.0);
                     const char* nm = kSee[(uint32_t(v.id) * 3u + ws * 5u) % (sizeof(kSee) / sizeof(kSee[0]))];
+                    if (have(wl::kSweep)) nm = wl::seeing_to(uint32_t(v.id), life_clock);
                     if (have(nm)) loop_nm = nm;
                 }
                 // (the harbour's trades: npc.h kWorkWeld ... - down on a knee at the seam, hammering, painting)
-                if (v.style == npc::kWorkWeld && have("wk_plant")) loop_nm = "wk_plant";
-                if (v.style == npc::kWorkFit && have("wk_hang_picture")) loop_nm = "wk_hang_picture";
-                if (v.style == npc::kWorkPaint && have("wk_paint")) loop_nm = "wk_paint";
+                if (v.style == npc::kWorkWeld) loop_nm = either(wl::kWeld, "wk_plant");
+                if (v.style == npc::kWorkFit) loop_nm = either(wl::kFit, "wk_hang_picture");
+                if (v.style == npc::kWorkPaint) loop_nm = either(wl::kPaint, "wk_paint");
                 if (!have(loop_nm) && v.style == 1) loop_nm = "cashier";
             } else if (v.pose == npc::Pose::Stand) {
                 // (5 points at something, 6 talks in a group, 7 looks at something - the pavilion's and
@@ -2547,18 +2562,18 @@ void NpcsSys::npc_pose(float dt) {
                 // Physical training (style 8, the "drill" spots): the whole squad does the same
                 // exercise - warming up, jumping jacks, stretches, lifting - and changes together
                 // every 40 s (the world's clock, not the person's).
-                if (v.style == 9) loop_nm = have("wk_sweep_b") ? "wk_sweep_b" : nullptr;
-                if (v.style == 10) loop_nm = have("wk_rake") ? "wk_rake" : nullptr;
-                if (v.style == 11) loop_nm = have("st_signals") ? "st_signals" : nullptr;
+                if (v.style == 9) loop_nm = either(wl::kSweep, "wk_sweep_b");
+                if (v.style == 10) loop_nm = either(wl::kRake, "wk_rake");
+                if (v.style == 11) loop_nm = either(wl::kSignal, "st_signals");
                 if (v.style == 12) {          // (the beach bar's bartender: mixing, slicing fruit, at the till - by turns)
                     static const char* kBar12[] = { "wk_mix", "wk_slice", "till", "wk_mix" };
-                    const char* nm = kBar12[uint32_t((life_clock + double(v.id) * 2.9) / 9.0) % 4u];
+                    const char* nm = have(wl::kSweep) ? wl::tending_bar(uint32_t(v.id), life_clock) : kBar12[uint32_t((life_clock + double(v.id) * 2.9) / 9.0) % 4u];
                     loop_nm = have(nm) ? nm : nullptr;
                 }
                 if (v.style == 13 || v.style == 14) loop_nm = nullptr;      // (THE BEACH'S EVENING: a dancer, the DJ - no clip: the beat moves them, below)
                 if (v.style == 8) {
                     static const char* kDrill[] = { "ex_warmup", "ex_jacks", "ex_stretch", "ex_lift", "st_flex" };
-                    const char* nm = kDrill[uint32_t(life_clock / 40.0) % (sizeof(kDrill) / sizeof(kDrill[0]))];
+                    const char* nm = have(wl::kSweep) ? wl::drill(life_clock) : kDrill[uint32_t(life_clock / 40.0) % (sizeof(kDrill) / sizeof(kDrill[0]))];
                     loop_nm = have(nm) ? nm : nullptr;
                 }
                 // MORE TO DO (2026-11-29; clips of tools: hy-motion vibe_prompts/lively.txt). Somebody
@@ -2651,13 +2666,13 @@ void NpcsSys::npc_pose(float dt) {
                 // (below), the scared clip over the upper body - the hands to the head; round a body: looking,
                 // at a phone, down on a knee (wk_plant: one knee to the ground), shaken (st_upset).
                 switch (npc::mood_of(v.mood)) {
-                case npc::Mood::Alert: loop_nm = npc::manner_of(v.mood) == 1 && have("st_scared") ? "st_scared" : nullptr; break;      // (the look layer turns the head to the sound; no hand over the eyes)
-                case npc::Mood::Hide: loop_nm = nullptr; break;
+                case npc::Mood::Alert: loop_nm = npc::manner_of(v.mood) == 1 ? either(wl::kDuck, "st_scared") : nullptr; break;      // (the look layer turns the head to the sound; no hand over the eyes)
+                case npc::Mood::Hide: loop_nm = npc::armed::armed_now(v) ? nullptr : either(wl::kDuck, nullptr); break;
                 case npc::Mood::Gather: {
                     const uint8_t mn = npc::manner_of(v.mood);
-                    if (mn == npc::kRingKneel) loop_nm = have("wk_plant") ? "wk_plant" : nullptr;
-                    else if (mn == npc::kRingUpset) loop_nm = have("st_upset") ? "st_upset" : have("st_sad") ? "st_sad" : nullptr;
-                    else if (mn == npc::kRingPhone) loop_nm = have("st_phone_dial") ? "st_phone_dial" : "look_phone";
+                    if (mn == npc::kRingKneel) loop_nm = either(wl::kTend, "wk_plant");
+                    else if (mn == npc::kRingUpset) loop_nm = either(wl::kShaken, "st_upset");
+                    else if (mn == npc::kRingPhone) loop_nm = either(wl::kCall, "look_phone");
                     else if (mn == npc::kRingWatch) loop_nm = nullptr;      // (looking at the body on the ground: the look layer - was look_far, a hand over the eyes at 3 m)
                     else loop_nm = nullptr;          // (pointing: the arm is the life layers', at View::aim)
                     break; }
@@ -2730,7 +2745,7 @@ void NpcsSys::npc_pose(float dt) {
                 //  a raised hand, a laugh, elbows to the knees, a doze - every 16 s, laid over the seat pose that puts his hands on
                 //  his thighs: the clip pulled the arms up and the hand targets pulled them back, at a stretch's pace. Riding, the hands
                 //  rest on the thighs (the plain seat's places, below) and only the small shifts move them.
-                else if (v.style == npc::kStyleRider) { fidgets = 0.25f; }
+                else if (v.style == npc::kStyleRider || at_machine) { fidgets = 0.25f; }
                 else if (live_seat) { fidgets = 0.0f; layer_nm = seat_over; }      // (the clips have their own small habits)
                 else if (!loop_nm) {
                     // (2026-11-29, the owner: "many soldiers that are sitting are holding their hand in front of
@@ -2764,13 +2779,12 @@ void NpcsSys::npc_pose(float dt) {
                 if (v.style == 12) fidgets = 0.0f;      // (the bartender's hands are at work - 2026-12-07: a head scratch / neck rub over the shaker put the forearm through her head)
                 if (v.style == npc::kStyleGuard) { fidgets = 0.0f; free_hands = 0; layer_nm = nullptr; }      // (a guard: both hands on the rifle, no clip over the arms - ARMED GUARDS)
                 if (npc::mood_of(v.mood) != npc::Mood::Calm) { fidgets = 0.0f; layer_nm = nullptr; }
-                if (npc::mood_of(v.mood) == npc::Mood::Hide && !npc::armed::armed_now(v)) { layer_nm = "st_scared"; layer_mask = anim::LayerMask::UpperBody; free_hands = 0; }
+                if (npc::mood_of(v.mood) == npc::Mood::Hide && !npc::armed::armed_now(v) && !have(wl::kDuck)) { layer_nm = "st_scared"; layer_mask = anim::LayerMask::UpperBody; free_hands = 0; }
             } else if (v.pose == npc::Pose::Walk && std::abs(v.speed) > 0.3f) {
                 // (walking, the head is the walk's own, and glances about by the look layer. Until
                 //  2026-11-26 a third of the time the head of "look_around" was laid over the walk: a
                 //  head turning on a clock of its own over a body that walks on.)
-                if (is("walk_phone")) free_hands = 1;
-                if (is("walk_pockets")) free_hands = 0;
+                if (loop_walk) free_hands = walk_way.free;
             }
             });
             if (!have(layer_nm)) layer_nm = nullptr;
@@ -3121,6 +3135,9 @@ void NpcsSys::npc_pose(float dt) {
             in.take_seat(more, glm::inverse(rf.model));      // (the wheel's frame, the feet's places, the backrest: this car's own)
             if (static const bool lg = std::getenv("VIBE_LOG_NPC") != nullptr; lg && eng.frame_number_ % 300 == 0)
                 log::infof("[npc]   in car %d seat %d: body %u (last frame: level %d, palette %d, drawn %d, mesh %d) at %.1f %.1f %.1f, %.0f m from the eye", near_[k].car, near_[k].seat, a.id, a.lod, a.palette_prev, int(a.drawn), a.mesh_lod, rf.eye.x, rf.eye.y, rf.eye.z, double(near_[k].d));
+        } else if (at_machine) {
+            sit(machine_hip, machine_hand[0], machine_hand[1], 0.0f);
+            in.take_seat(machine, glm::inverse(rf.model));
         } else if (at_desk) { vibe::fn_part([&] {
             // AT A DESK: the seat pose (the body fitted to this chair and this desk by rule, not a
             // clip - no clip's keyboard is where this one is), the hips on the front half of the
@@ -3213,7 +3230,9 @@ void NpcsSys::npc_pose(float dt) {
         static const char* kActClip[5] = { "", "sit_down", "stand_up", "car_enter", "car_exit" };
         const anim::IAnimationRuntime& rtm = *eng.anim_set_.runtime;
         if (near_[k].car < 0 && v.act != npc::Act::None && v.act <= npc::Act::CarExit) {      // (PutDown / PickUp: no clip - the hands, below)
-            const anim::ClipId clip = rtm.find_clip(kActClip[int(v.act)]);
+            const bool at_car = v.act == npc::Act::CarEnter || v.act == npc::Act::CarExit;
+            const int own = at_car ? eng.sys<CarSeatsSys>().people_entry_clip(v.id, v.act == npc::Act::CarEnter) : -1;      // (the clip that kind of car wants)
+            const anim::ClipId clip = own >= 0 ? anim::ClipId(own) : rtm.find_clip(kActClip[int(v.act)]);
             vibe::fn_part([&] {
             if (clip >= 0) {
                 in.action_clip = clip;
@@ -3228,6 +3247,7 @@ void NpcsSys::npc_pose(float dt) {
                         have=true; hips_at=v.aim; in.action_mirror=true;
                     }
                 }
+                if (own >= 0 && v.car != npc::kNoCar && (v.seat & 1)) in.action_mirror = true;      // (by the right door: left for right)
                 in.action_warp = have;
                 in.action_hips = glm::vec3(glm::inverse(rf.model) * glm::vec4(hips_at, 1.0f));
                 in.action_warp_from_start = v.act == npc::Act::StandUp || v.act == npc::Act::CarExit;
@@ -3262,7 +3282,7 @@ void NpcsSys::npc_pose(float dt) {
             in.action_time = a.npc_phase;
             {
                 const std::string nm(loop_nm);
-                const bool sided = nm.rfind("cashier", 0) == 0 || nm == "fuel" || nm == "till";      // (the till, the pump are on one side)
+                const bool sided = nm.rfind("cashier", 0) == 0 || nm == "fuel" || nm == "till" || (loop_walk && walk_way.sided);      // (the till, the pump are on one side; the phone in the right hand)
                 in.action_mirror = who.mirror && !sided && !kNoLife;
                 if (bc_group) in.action_mirror = false;      // (a glass, a handshake: the right hand)
                 if (beach_at && (bc_time >= 0.0f || v.style == npc::beachlife::kRing || v.style == npc::beachlife::kCastle)) in.action_mirror = false;
@@ -3315,8 +3335,9 @@ void NpcsSys::npc_pose(float dt) {
             {   // (a tool goes with the clip: the broom with the sweeping, the wands with the signals)
                 const std::string ln = loop_nm ? loop_nm : "";
                 const uint8_t tool = (near_[k].car >= 0 || v.act != npc::Act::None) ? uint8_t(0)
+                                   : npc::worklife::shaft(ln) ? npc::worklife::shaft(ln)
                                    : (ln == "wk_sweep_b" || ln == "wk_sweep" || ln == "wk_push_broom" || ln == "wk_mop") ? uint8_t(1)
-                                   : ln == "wk_rake" ? uint8_t(2) : ln == "st_signals" && v.style == 11 ? uint8_t(3)
+                                   : ln == "wk_rake" ? uint8_t(2) : (ln == "st_signals" || ln == npc::worklife::kSignal) && v.style == 11 ? uint8_t(3)
                                    : v.pose == npc::Pose::Work && v.style >= npc::kWorkWeld && v.style <= npc::kWorkPaint ? uint8_t(1 + v.style) : uint8_t(0);
                 if (tool != sh.tool) sh.tool_ok = false;
                 sh.tool = tool;
@@ -3327,7 +3348,7 @@ void NpcsSys::npc_pose(float dt) {
             if (static const bool kToastTest = std::getenv("VIBE_TEST_BAR_TOAST") != nullptr; kToastTest && !item && bc_role[k].group >= 0) item = uint8_t(npc::Item::Cup);      // (VIBE_TEST_BAR_TOAST: a glass for everybody in a group)
             // (the ways of walking and standing that are at a phone: the phone)
             const bool phone_clip = v.act == npc::Act::None && ((v.pose == npc::Pose::Walk && v.look % 8 == 4) || (v.pose == npc::Pose::Stand && v.style == 3));
-            if (!item && near_[k].car < 0 && phone_clip) item = uint8_t(npc::Item::Phone);
+            if (!item && near_[k].car < 0 && phone_clip) item = v.pose == npc::Pose::Walk && walk_way.phone == npc::walkways::AtEar ? carry::kPhoneAtEar : uint8_t(npc::Item::Phone);
             if (!item && pastime && near_[k].car < 0)
                 item = npc::pastime::smoking(int(pastime)) ? carry::kCigaretteItem : pastime == npc::pastime::Phone ? carry::kPhoneAtEar : pastime == npc::pastime::Photo ? carry::kPhoneCamera : uint8_t(0);
             // A wounded walker switches briefly to a run as they recoil.
@@ -3360,6 +3381,7 @@ void NpcsSys::npc_pose(float dt) {
                     sh.draw = ph > 2.5f && ph < 4.0f; sh.breathes = ph > 4.7f && ph < 6.2f;
                 }
                 if (item == carry::kPhoneAtEar) look = glm::smoothstep(0.3f, 1.2f, a.pastime_t) * (1.0f - glm::smoothstep(npc::pastime::kTakes[npc::pastime::Phone] - 1.1f, npc::pastime::kTakes[npc::pastime::Phone] - 0.2f, a.pastime_t));
+                if (item == carry::kPhoneAtEar && phone_clip) look = 1.0f;
                 if (item == carry::kPhoneCamera) look = glm::smoothstep(1.0f, 2.0f, a.pastime_t) * (1.0f - glm::smoothstep(4.4f, 5.3f, a.pastime_t));
                 // THE BAR'S CROWD: a sip while listening (from the turn's start); a toast - the glass up toward the group's
                 // middle, a touch of the glasses, then a drink (bar_crowd.h kToastS)
@@ -4140,6 +4162,7 @@ void NpcsSys::npc_pose(float dt) {
             }
         }
         });
+        eng.sys<CarSeatsSys>().people_entry_hands(v.id, in, rf.model);
         in.lod = a.lod;
         // Nearby pedestrians put weight on the support leg and lead a
         // change of course with the torso. Leave scripted poses alone.

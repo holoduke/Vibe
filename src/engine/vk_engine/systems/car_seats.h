@@ -45,6 +45,10 @@ template<> struct VulkanEngine::Sys<CarSeatsSysTag> : SysBase {
     void      car_entry_tick(float dt);      // (jeep_after_sim) the runs on, the doors, the camera, the ends
     bool      car_entry_pose(uint32_t who, anim::CharacterAnimationInput& in, glm::mat4& model);      // 0: the local player; else a remote player id
     void      car_entry_after_pose(const anim::CharacterAnimator& a, const glm::mat4& model);      // the head, for the camera
+    void      people_entry(std::vector<npc::View>& views, float dt);      // the city's people at a car's door: where they are and what they do, by the same plan (npc_tick)
+    int       people_entering(uint32_t who) const;      // 1: getting into a car just now, 2: out of one, 0: neither
+    int       people_entry_clip(uint32_t who, bool enter) const;      // the clip that car wants (-1: he is at none), and what his hands hold
+    void      people_entry_hands(uint32_t who, anim::CharacterAnimationInput& in, const glm::mat4& model) const;
     void      car_entry_event(const net::Event& e);
     void      police_init();      // the light bars' meshes
     void      police_place(float dt);      // ... where they are and whether they flash; the traffic's log

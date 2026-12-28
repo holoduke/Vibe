@@ -30,6 +30,10 @@
 const int HIZ_PREV = 2;      // last frame's pyramid (layer 0) may be used: not a camera cut
 const int HIZ_TERR = 4;      // this frame's terrain pyramid (layer 1) is there
 
+// The greatest standard depth the ground is stored with (dz_cap in the terrain's shaders; tests/test_renderer_budget.cpp
+// holds the two together).
+const float HIZ_GROUND_END = 0.999989;
+
 // Depth terms of a view-projection m: the buffer's depth z/w = k + c / w (w = view depth).
 // (Rows 2 and 3 of a perspective view-projection: row2 = k * row3 + c * (0,0,0,1); the
 //  sub-pixel offset of the temporal upscaler is in rows 0 and 1 only.)
@@ -100,7 +104,10 @@ bool hiz_box_hidden(sampler2DArray hiz, int mode, vec3 bmin, vec3 bmax, mat4 pre
                 vec2 kc = hiz_zterms(prev_vp);
                 // (the margin: 0.3 % of the distance; then two float steps of standard depth - the
                 //  pyramid holds 1 - d of a reversed buffer, rounded to 6e-8)
-                float zhi = hiz_std_at(kc, wmin / 1.003) - 1.2e-7;
+                // (and no further than the depth the ground is stored with at most, dz_cap: 4.5 km. From there on the stored
+                //  depth says "that far or further" - a piece of land at 5 km was hidden behind its own last picture, a hole of
+                //  a square kilometre for most of a second on the way down; 2026-12-28)
+                float zhi = min(hiz_std_at(kc, wmin / 1.003), HIZ_GROUND_END) - 1.2e-7;
                 float zlo = hiz_std_at(kc, 1.0);
                 if (hiz_rect_all(hiz, 0, lo, hi, zlo, zhi, 0.5)) return true;
             }

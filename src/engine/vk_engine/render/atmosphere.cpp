@@ -343,6 +343,7 @@ void VulkanEngine::init_clouds() {
     volume(cloud_->cells, VK_FORMAT_R8G8B8A8_UNORM, 96, 96, 96, "cloud cells");
     volume(cloud_->field, VK_FORMAT_R16_SFLOAT, 160, 112, 160, "cloud erosion");
     volume(cloud_->advection, VK_FORMAT_R16G16B16A16_SFLOAT, 112, 80, 112, "cloud advection");
+    static_assert(cloud_sampling::cloud_light_cells == 128.f);
     volume(cloud_->density, VK_FORMAT_R16_SFLOAT, 128, 40, 128, "cloud density");
     volume(cloud_->lighting, VK_FORMAT_R16G16B16A16_SFLOAT, 128, 40, 128, "cloud light");
     VkBuffer staging{};
@@ -683,8 +684,9 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
     } else {
 
         imports = Shape | Detail | Field | Shadow | Advection | Weather | Planet | Window;
-        // The local light cache may be one frame old only in slow motion.
-        if (volume_active && update.light) {
+        // The local light cache may be one frame old only in slow motion, and only while its grid stands where it stood.
+        const auto middle = [](const glm::vec4& eye) { return glm::vec2(cloud_sampling::cloud_light_middle(eye.x), cloud_sampling::cloud_light_middle(eye.z)); };
+        if (volume_active && (update.light || middle(pc.eye) != middle(cloud_->last_eye))) {
             graph.add({"cloud_density",Shape|Field|Advection|Weather|Window,Density,5});
             graph.add({"cloud_light",Density,Light,6});
         } else imports |= Light;
@@ -716,7 +718,12 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
             if (update.partial_shadow) pc.params2.x += 64.f;
             if (!continuous) pc.params2.x += 128.f;       // (the wide map whole, not an eighth of it)
             run(3,64,64,1); break;
-        case 10: run(10,lx,ly,1); break;
+        case 10: {      // (its eye.w: the eye's way since last frame, m)
+            const float travel = pc.eye.w;
+            pc.eye.w = movement;
+            run(10,lx,ly,1);
+            pc.eye.w = travel;
+        } break;
         case 4: run(4,20,14,160); break;
         case 8: run(8,14,10,112); break;
         case 9: run(9,kWeatherN/8,kWeatherN/8,1); break;

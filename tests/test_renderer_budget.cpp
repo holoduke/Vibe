@@ -16,6 +16,9 @@
 #include "engine/render_graph.h"
 #include "engine/render_plan.h"
 #include "engine/shader_schedule.h"
+#include <filesystem>
+#include <fstream>
+#include <regex>
 #include <set>
 #include <sstream>
 #include "engine/terrain_acceleration.h"
@@ -548,6 +551,49 @@ TEST_CASE("Wind, cuts and altitude invalidate cloud history", "[renderer]") {
     REQUIRE_FALSE(cloud_update(true,true,0,300,.5f,3).partial_shadow);
     REQUIRE_FALSE(cloud_update(true,true,0,500,0,3).partial_shadow);
     REQUIRE(cloud_update(false,true,0,500,.5f,3).light);
+}
+// In flight the light of the clouds near the eye may not change because the eye moves: the grid it is worked out on stands
+// still in the world, and moves on by whole cells.
+TEST_CASE("The clouds' light grid stands still in the world", "[renderer]") {
+    using namespace cloud_sampling;
+    float last = cloud_light_middle(-5000.f);
+    int moved = 0;
+    for (float eye = -5000.f; eye < 5000.f; eye += 6.7f) {
+        const float mid = cloud_light_middle(eye);
+        CHECK(std::abs(eye - mid) <= .5f * cloud_light_cell + .01f);
+        const float step = (mid - last) / cloud_light_cell;
+        CHECK((step == 0.f || step == 1.f));
+        moved += step != 0.f;
+        last = mid;
+    }
+    CHECK(moved > 50);
+}
+// Ground further off than some kilometres is stored with one depth, "that far or further". The occlusion test has to know that
+// number: with another one a piece of land at 5 km was hidden behind its own last picture, a hole in the landscape (2026-12-28).
+TEST_CASE("The occlusion test knows how far the ground's depth goes", "[renderer]") {
+    const auto text = [](const std::filesystem::path& p) {
+        std::ifstream f(p, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+    const std::filesystem::path dir = VIBE_SOURCE_DIR "/shaders";
+    const std::string hiz = text(dir / "hiz_test.glsl");
+    std::smatch m;
+    REQUIRE(std::regex_search(hiz, m, std::regex(R"(HIZ_GROUND_END = ([0-9.]+);)")));
+    const std::string end = m[1];
+    CHECK(hiz.find("min(hiz_std_at(kc, wmin / 1.003), HIZ_GROUND_END)") != std::string::npos);
+    int caps = 0;
+    const std::regex cap(R"(gl_FragDepth = dz_cap\(.*, ([0-9.]+)\);)");
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+        const auto ext = e.path().extension();
+        if (ext != ".glsl" && ext != ".frag") continue;
+        const std::string s = text(e.path());
+        if (s.find("dz_cap(") == std::string::npos) continue;
+        for (std::sregex_iterator it(s.begin(), s.end(), cap), none; it != none; ++it, ++caps) {
+            INFO(e.path().filename().string());
+            CHECK((*it)[1].str() == end);
+        }
+    }
+    CHECK(caps >= 5);
 }
 TEST_CASE("Adaptive canopy retains nearby and large crowns", "[renderer]") {
     using render::canopy_level;

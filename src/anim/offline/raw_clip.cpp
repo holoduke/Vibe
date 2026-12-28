@@ -844,7 +844,7 @@ float fix_climb(const SkeletonDef& s, RawClip& c, bool down, float max_height) {
         low = std::min({ low, pos[size_t(feet[0])].y - s.rest_pos[size_t(feet[0])].y, pos[size_t(feet[1])].y - s.rest_pos[size_t(feet[1])].y });
     }
     for (int f = 0; f < n; ++f) c.at(f, hips).t.y -= low;
-    if (!down) return -low;
+    if (!down || max_height <= 0.0f) return -low;
     // getting down: the hips' height made again - from at most max_height over where they end, down to it, by the
     // curve the animator's own warp has (smooth01 of the clip's share): warped to a seat, the hips go from the seat's
     // height to standing on one smooth path

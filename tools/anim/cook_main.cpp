@@ -130,6 +130,10 @@ static int kimodo_main(int argc, char** argv) {
         if (src.name.starts_with("kimodo_party_tech_") || src.name.starts_with("kimodo_live_") || src.name=="kimodo_bag_walk" || src.name.starts_with("kimodo_seat_")) src.close_loop = true;
         // (tennis: two fists on one handle are no crossed arms, and a blow that lasts three frames is no spike)
         if (src.name.starts_with("kimodo_tennis_")) { src.close_loop = src.plant_toes = true; src.separate_arms = src.despike = src.clean_skate = false; }
+        // (into and out of a car: once each; the ground is where he stands before he gets in, or when he is out)
+        if (src.name.starts_with("kimodo_car_")) src.climb = src.name.starts_with("kimodo_car_in") ? 1 : -2;
+        if (src.name.starts_with("kimodo_work_")) src.close_loop = true;
+        if (src.name.starts_with("kimodo_walk_")) { src.close_loop = src.plant_toes = true; src.separate_arms = false; }      // (kimodo_walks.py cut it at a whole stride; a hand in a pocket is no arm in the body)
         src.settle_feet = src.name.starts_with("kimodo_bag_");      // (the bag is in his left hand)
         src.free_arm = src.settle_feet ? 1 : -1;
         sources.push_back(src);

@@ -48,7 +48,7 @@ struct TakeSource {
     float       stride_scale = 1.0f;  // != 1: the take's steps made this much longer at its own cadence (stretch_stride, raw_clip.h)
     bool        close_loop = false;   // played as a loop by the game: the seam closed (close_loop_seam, raw_clip.h; 2026-12-08)
     bool        despike = false;      // one- and two-frame flicks of a joint taken out (remove_spikes, raw_clip.h; 2026-12-08)
-    int         climb = 0;            // +1 a climb up, -1 down: its ground and height put right (fix_climb, raw_clip.h; 2026-12-09)
+    int         climb = 0;            // +1 a climb up, -1 down: its ground and height put right (fix_climb, raw_clip.h; 2026-12-09); -2 down, the ground only
     bool        separate_arms = false; // forearms / hands of the two arms out of each other (separate_arms, raw_clip.h; 2026-12-08)
     bool        ease_knees = false;   // a knee that snaps in the swing bent and stretched evenly (ease_knees, raw_clip.h; 2026-12-25)
     bool        plant_toes = false;   // a loop whose stances are held by the ball of the foot, on the floor (plant_toes, raw_clip.h; 2026-12-25)
