@@ -327,6 +327,15 @@ The owner: "more photorealistic terrain and plants ... specially the places near
 **Cost** (2560 x 1300, four views, medians): the frame 12.50 -> 12.48, 10.85 -> 10.89, 12.39 -> 12.43, 12.12 -> 12.24 ms; the plants' pass 0.10 - 0.16 less, the ground's hit up to 0.25 more, as lower turf hides less of it. Engine memory on the card + 8 MB. Flicker (`tools/perf/flicker.sh`): 7.18 -> 7.28 and 16.3 -> 14.9.
 
 **Slats on steep banks** (2026-12-28). The road's field has a texel every 4 m, and the card's bilinear weights have 8 bits: the distance to the road goes in steps of 1.6 cm. Where a shelf meets land twenty metres higher or lower that made risers of 2 cm along the road, and the bank was drawn in slats, its scanned rock cut to strips. Within 40 m of the eye and between 7.5 and 36 of the road's measure `rm_hw_dh` (`road_field.glsl`) now blends the four texels itself. The same can show wherever a height comes from a coarse picture read by the card: read it by `texelFetch` close by, as `nf_height_lin` does.
+- **No ledge between two roads that join (2026-12-28).** The land beside a road lies at the NEAREST road's height, so where a
+  side road leaves a highway that climbs, the ground had a ledge of 0.3 - 1 m along the line where the one is as near as the
+  other, and the highway's edge stood 10 - 45 cm over the mouth. The road field has a texel every 4 m and drew a slope there:
+  wheels, feet and the models' pavements met a ledge nobody saw. `highway.cpp` `joined_height`: round a mouth's record
+  (`kSideMouth`, `kDirtMouth`) the height is one smooth function of how far a point lies outside each road's asphalt - none of
+  the side road's at the highway's edge, all of it 8 m on, half and half between the two. The highway's own asphalt never
+  changes. The field's texels and the ground's answer use the same function, so no shader changed. Test `[joined]`.
+  A model that stands on the ground at a mouth takes its heights from `vibe_roadbake --at`: build it again after a change here
+  (the shopping centre: `tools/mall/make_mall.py`, then `vibe_navbake`).
 
 `VIBE_NO_KEPT_GROUND=1`: open country everywhere again, for a before / after picture. `VIBE_TEST_FLORA=7` or `8` forces the two communities.
 

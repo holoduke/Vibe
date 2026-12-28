@@ -133,7 +133,7 @@ def air_gates():
         for x in range(int(SLAB_E) + 9, int(FENCE_X), 3):
             cyl(GALV, (x, y, 0.1), (x, y, TOP + KERB + 1.05), 0.03, 8)
         for h in (0.55, 1.05): cyl(GALV, (int(SLAB_E) + 9, y, TOP + KERB + h), (int(FENCE_X) - 2, y, TOP + KERB + h), 0.025, 8)
-        lamp_mast(122.0, s * (half(122.0) + 1.9), s); lamp_mast(140.5, s * (half(140.5) + 1.9), s)
+        lamp_mast(122.0, s * (half(122.0) + 1.9), s); xl = 140.5 if s > 0.0 else 150.0; lamp_mast(xl, s * (half(xl) + 1.9), s)      # (the way out's stands behind the direction sign at X 146, not before it)
         barrier(133.0, 144.5, s * (HALF + 3.6), s)
     # the board beside the way in, and the flags on the other side
     bx, by = 137.5, HALF + 5.4
