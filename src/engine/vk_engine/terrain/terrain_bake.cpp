@@ -339,7 +339,10 @@ void TerrainDataSys::terrain_bake_signature(const SceneUBO& d) {
     group();
     addv(d.stream_info); for (const glm::vec4& f : d.stream_pts) addv(f); for (const glm::vec4& f : d.stream_cdepth) addv(f);      // (the stream's channel is cut into the ground: engine/water_course.h)
     group();
-    const float q[] = { d.water_params.x, d.water_params.y, std::floor(d.ripple_info.z), d.globe_info.x, d.globe_info.w,
+    // (the profiling sweep's "shadows off" bits - 4, 8, 16, 32 - are the light's, not the ground's: with them in the key
+    //  such a step measured the cache being made again)
+    const float skip_bits = float(int(d.globe_info.w) & ~(4 | 8 | 16 | 32));
+    const float q[] = { d.water_params.x, d.water_params.y, std::floor(d.ripple_info.z), d.globe_info.x, skip_bits,
                         std::round(d.season.x * 64.0f), std::round(d.season.y * 64.0f), std::round(d.season.z * 64.0f), std::round(d.season.w * 64.0f),
                         d.viewport.w, d.rm_perf.normal_px,
                         float(eng.rt_.terrain_raymarch_octaves), float(eng.rt_.terrain_raymarch_normal_octaves),

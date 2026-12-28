@@ -14,6 +14,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/shadow_map_format.h"
 #include "engine/vk_engine/state/clutter_shadow.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/vk_engine/state/plant_gpu.h"      // (pg_->flora_room)
@@ -235,7 +236,7 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
     const uint32_t kQ = kClutterDim / 2;
     const glm::vec3 view_cam = cam;
     for (int layer = 0; layer < 4; ++layer) {
-        if ((layer == 2 && !flash_pass) || (layer == 3 && !lamp_pass)) continue;
+        if ((layer == 2 && !flash_pass) || (layer == 3 && !lamp_pass) || (layer <= 1 && env_->shade <= 0.0f)) continue;      // (the sun's two: not read without its light)
         const glm::vec3 cam = layer == 3 ? lamp_pos : view_cam;      // centre of this pass
         const float half = layer == 0 ? kClutterHalf : layer == 1 ? kClutterHalf / kClutterNearScale
                          : layer == 2 ? 26.0f : 10.3f;

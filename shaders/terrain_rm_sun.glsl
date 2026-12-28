@@ -186,7 +186,10 @@ vec2 rm_rt_sun_shadow(vec3 pos, float facing, vec3 sunDir, float self_shadow) {
     // Gate on shadow_strength too — if the user dialled it to 0,
     // dyn_shadow gets multiplied by 0 at line ~2082 anyway, so the
     // 4 blocker rays + N_s shadow rays were burning BVH for nothing.
-    bool rt_want = scene.rt_flags.x != 0 && do_rt && scene.rt_params.w > 1e-3 && !g_rm_dead;
+    // (Nor where the hill itself, the grass or the plants' map shade the ground in full (2026-12-28): the two are joined by
+    //  maximum, and the sky such a shadow takes counts only where the ground's own is under 0.98 - terrain_rm_main_light.glsl
+    //  rm_canopy. Two rays a pixel over every shaded slope, for nothing. The far ray below has the same rule.)
+    bool rt_want = scene.rt_flags.x != 0 && do_rt && scene.rt_params.w > 1e-3 && !g_rm_dead && self_shadow < 0.995;
     // [forest 2026-12-05] Quad sharing (rm_quad_share_on): the whole 2 x 2 quad comes in together, a pixel that
     // wants no rays only lends its lane (its quarter is then traced by the others themselves).
     if (!g_rm_dead) g_rm_sun_reach = max(100.0,tower_sun_reach(pos,sunDir));

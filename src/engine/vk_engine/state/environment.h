@@ -56,6 +56,7 @@ struct VulkanEngine::EnvState {
     float sky_pitch = 0.0f, sky_yaw = 0.0f, sky_ease = 1.0f;
     bool  moon_light = false;     // the night sky model in use: moon (true) or the glow of the sun under the horizon
     float amb_k = 1.0f;          // night fill-light factor (1 by day and on a clear full-moon night)
+    float shade = 1.0f;          // how much of a shadow the sun or the moon still casts: 0 on a night without one (sky_light::shade_share)
     float overcast = 0.0f;       // the closed deck, 0..1, as the light sees it (core/descriptors.cpp "ONE SKY LIGHT")
     weather::Forecast forecast;  // the weather that changes by itself (weather_forecast.h)
     double live_day = 0.0;       // turns of the clock the showers go by, without the day clock

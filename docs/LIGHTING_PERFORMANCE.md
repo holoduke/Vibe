@@ -298,3 +298,30 @@ A card works on 32 threads at a time. Neighbouring pixels of a glossy floor send
 Next, in the order of what is to be won (each only if it measures and the picture stays):
 1. **The bounce light's rays** where the light cache has no answer yet (after a cut, in fast motion): the same way, sorted like the reflections. It evens out the worst frames more than the mean.
 2. **Cards that do not sort by themselves**: the hits written to a list and counted into bins by a compute pass. Costs a pass and memory; only if the AMD test PC shows the reflections high in its list.
+
+## The shadow round of 28 December 2026
+RTX 4080, the owner's settings, 1280 x 720 at full scale (about the pixels the game traces at the owner's resolution); ms of the whole GPU frame. Same rule: the picture must not change and must not get noisier.
+
+**What shadows cost.** The sweep (`VIBE_PROF_SWEEP=80 VIBE_PROF_SWEEP_ONLY=shade`, `gfx_quality.cpp prof_sweep_tick`) takes one shadow at a time out of a held view. Every ray to the sun gone: 0 to 0.6 of about 10 ms by day. The ground's own shadow march 0.2 to 0.5, bounce light 0.2 to 0.5, the lamps' rays 0.3 to 0.4, the corner shade 0.1 to 0.3; the grass blades' and small plants' shadows at most 0.15, on the water nothing to speak of. There is no single dear shadow by day.
+
+**No light in the sky, no shadows.** On a night without a moon (`moon_brightness` 0, a new moon, the moon under the horizon) the full set of rays, maps and marches went to a light at 0.0003 of noon. `sky_light::shade_share` ([sky_light.h](../src/engine/sky_light.h)) says how much of a shadow what is left of the light still casts: 0 at that floor, all of it from 0.002 of noon (a full moon gives 0.045), smooth between, so nothing jumps as the dusk ends. It goes into `scene.rt_params.w`, which every sun shadow asks already; with 0 the sun's two small-plant maps are not drawn either, the ground does not march, and a bounce hit or the fog asks for no ray (`SUN_BOUNCES`, `scene_ubo.glsl`). Lamps, torches and head lamps cast as before.
+
+**The ground's own shadow first.** Where a hill already shades the ground fully, no ray, plant map or blade is asked as well (`terrain_rm_sun.glsl`, `terrain_rm_main_light.glsl`): they are joined by the darker of the two.
+
+| view | before | after |
+|---|---:|---:|
+| the river, 23:00 | 10.49 | 9.46 |
+| junction in the hills, 0:43 | 10.79 | 9.09 |
+| road under the trees, 2:00 | 10.59 | 9.49 |
+| service station, 22:00 | 12.88 | 11.78 |
+| home street, 22:00 | 10.40 | 9.66 |
+| the owner's saved spot, 0:43 | 8.53 | 8.14 |
+| road under the trees, 18:00 | 10.73 | 10.20 |
+| the river, 7:00 | 10.13 | 10.02 |
+| home street 17:30, the river and the junction 13:00 | 10.35 / 10.16 / 8.80 | 10.38 / 10.09 / 8.74 |
+
+Two runs of one build differ by up to 0.07 ms, so by day only the road under the trees gained. With a full moon the river at 22:00 and the junction at 2:00 went 10.61 -> 10.53 and 10.88 -> 10.79 (the moon keeps its shadows). Without one the river at 19:18, 19:42 and 20:06 is unchanged; at 20:30 the last glow is gone: 10.46 -> 9.35.
+
+The pictures: mean difference per pixel, of 255, old against new 0.06 to 0.8; two runs of the old build differ by 0.01 to 0.6. The darkest night views come out up to 0.08 lighter. Moonlit and dusk views: 0.03 to 0.2.
+
+**Tried and left out: no shadow ray for a lamp too faint to see by day** (one that adds less than a 250th to what the sun and the sky already give a dull surface). Every lamp's ray gone at 14:00 would save 0.6 to 0.8 ms; this rule saved 0.18 and 0.24 in the home street, 0.08 at the service station, nothing in the open. Too little for a rule that drops light.

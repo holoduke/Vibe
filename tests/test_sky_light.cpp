@@ -104,6 +104,20 @@ TEST_CASE("the land's bounce: the land's colour lit by the sun's height and the 
     CHECK(n.g == Approx(0.04f).margin(1e-4f));
 }
 
+TEST_CASE("without a sun or a moon nothing casts a shadow", "[sky_light]") {
+    CHECK(sky_light::shade_share(1.0f) == 1.0f);          // noon
+    CHECK(sky_light::shade_share(0.045f) == 1.0f);        // a full moon
+    CHECK(sky_light::shade_share(0.0045f) == 1.0f);       // a tenth of one
+    CHECK(sky_light::shade_share(0.0003f) == 0.0f);       // the floor: a night without a moon
+    float last = 0.0f;
+    for (float d = 0.0003f; d < 0.003f; d += 0.00002f) {      // (as the dusk goes: no step)
+        const float s = sky_light::shade_share(d);
+        CHECK(s >= last);
+        CHECK(s - last < 0.02f);
+        last = s;
+    }
+}
+
 TEST_CASE("the sky's colour can be thinned without changing its brightness", "[sky_light]") {
     const sky_light::SH9 clear = sky_light::project_clear(sun_at(42.0f));
     const sky_light::SH9 d = sky_light::desaturated(clear, 0.6f);

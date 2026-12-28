@@ -25,7 +25,9 @@
     float self_shadow = 1.0;
     // (gated by the LANDSCAPE facing the sun, not by `dif`: the fine relief's cosine shades through `dif`
     //  itself; a sub-texel bump turned from the sun is not a shadow - part 3)
-    if (dif_macro > -0.03 && !RMDBG(4)) self_shadow = lo_ok ? lo_sh.x : rm_self_shadow_base(pos, nor, sunDir);
+    // (and only while there is light to shade - scene.rt_params.w 0: a night without a moon -, else it stays in full shade and every
+    //  step below has nothing to do)
+    if (dif_macro > -0.03 && scene.rt_params.w > 1e-3 && !RMDBG(4)) self_shadow = lo_ok ? lo_sh.x : rm_self_shadow_base(pos, nor, sunDir);
     float dbg_sh_self = self_shadow;      // (the sun-term debug views, terrain_rm_main_gi.glsl)
 
 
@@ -49,7 +51,7 @@
 #ifndef VIBE_WATER
     // Flowers / ferns / clutter rocks: dedicated small-caster depth map
     // around the camera (same test as deferred_lighting.frag).
-    if (scene.clutter_vp[3].w > 0.5 && dif > 0.0 && !RMDBG(16)) {
+    if (scene.clutter_vp[3].w > 0.5 && dif > 0.0 && self_shadow < 0.995 && !RMDBG(16)) {
         vec4 lc = scene.clutter_vp * vec4(pos, 1.0);
         vec2 luv = lc.xy * 0.5 + 0.5;
         if (all(greaterThan(luv, vec2(0.002))) && all(lessThan(luv, vec2(0.998))) &&
@@ -76,7 +78,7 @@
     // (a pixel that read the baked ground has no cover of its own: the season's, off the steep walls)
     if (rm_baked) g_snow_lie = g_snow * smoothstep(0.45, 0.70, n_macro.y);
     float gr_bare = 1.0 - smoothstep(0.45, 0.90, g_snow_lie);
-    if (scene.grass_rm_params2.y > 0.5 && dif > 0.0 && gr_bare > 0.01 && !RMDBG(8) &&
+    if (scene.grass_rm_params2.y > 0.5 && dif > 0.0 && gr_bare > 0.01 && self_shadow < 0.995 && !RMDBG(8) &&
         !(scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 0.05)) {
         float gp = grassEligibility(pos.xz, pos.y);
         // Bare ground beside a grass patch is shaded by the blades that stand
