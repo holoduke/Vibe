@@ -1532,7 +1532,7 @@ bool pothole(int line, float x, float z, float& deep, glm::vec2& lean) {
     resolve(g_lines, glm::vec2(x, z), best, d, h, s);
     const float turn = L.flip ? -1.0f : 1.0f, across = turn * d * L.k, along = s - ref;
     road_wear::Dent hole;
-    if (!road_wear::hole_in(int(std::floor(along / road_wear::kHoleCell)), across < 0.0f ? -1 : 1, L.k < 0.75f, hole)) return false;
+    if (!road_wear::hole_in(int(std::floor(along / road_wear::kHoleCell)), across < 0.0f ? -1 : 1, one_lane(L.k), hole)) return false;
     const float u = (along - hole.s) / hole.rs, v = (across - hole.x) / hole.rx, q = 1.0f - u * u - v * v;
     if (q <= 0.0f || in_span_far(uint32_t(line), s)) return false;
     for (const Junction& J : g_jns) {      // (none where two roads meet: road_field.glsl rm_hw_jn_roads, rm_jn_surf_in)
@@ -1557,7 +1557,7 @@ std::vector<Pothole> potholes() {
         for (int c = int(std::floor((L.s.front() - ref) / road_wear::kHoleCell)); float(c) * road_wear::kHoleCell < L.s.back() - ref; ++c)
             for (const int side : { -1, 1 }) {
                 road_wear::Dent d; Pothole p; glm::vec2 lean;
-                if (!road_wear::hole_in(c, side, L.k < 0.75f, d) || !point_on(li, d.s + ref, p.at, p.way)) continue;
+                if (!road_wear::hole_in(c, side, one_lane(L.k), d) || !point_on(li, d.s + ref, p.at, p.way)) continue;
                 const float off = d.x * (L.flip ? -1.0f : 1.0f);
                 p.at.x -= p.way.y * off; p.at.z += p.way.x * off; p.line = li; p.s = d.s + ref;
                 if (pothole(li, p.at.x, p.at.z, p.deep, lean) && p.deep > 0.8f * d.deep) out.push_back(p);

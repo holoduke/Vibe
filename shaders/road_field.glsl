@@ -449,6 +449,9 @@ bool rm_hw_hole(float s, float x, bool one, out vec2 q, out float size) {
 // `mk`: a junction's paint (rm_hw_jn_surface): x = how much of the edge line is there, y = paint laid across;
 // x < 0: no paint at all (a mesh's asphalt - road_mesh.glsl: its markings are the mesh's own).
 vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, float wk, vec2 mk, out float gloss, out float lvl) {
+    // 6.5 m wide: two narrow lanes, laid out as the roads between places are (road_mesh.glsl) - the way west goes on as one of them.
+    // (highway.h one_lane: the same rule, for the potholes)
+    if (wk > 0.583 && wk < 0.600) { d *= wk / 0.8; wk = 0.8; }
     float ad = abs(d), lane = d < 0.0 ? -1.0 : 1.0;
     bool  one = wk < 0.75;
     float ar = ad * wk;                                   // metres from the centre line

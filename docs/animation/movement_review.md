@@ -447,6 +447,12 @@ one place after another on it: every tread at a walk, every second one at a run.
 | feet that stand on an edge | 23 of 115 | 0 |
 | a sole off its tread, at most | 14 - 18 cm | 2.4 cm (running down 3.7) |
 
+**MotionBricks under it: tried, turned down (2026-12-28).** The model got a target pose for the next step that lands (hips from `footholds::hips`,
+legs bent to their treads), and the feet went to the treads on top of it as they do now. Filmed three times over on the beach stairway - as it
+was, with the treads, with the treads and the model: with the model his arms were up at a walk, his trunk turned aside and on the way down his
+hands were before his face; the feet were the same. So the captured walk stays under the treads, for him and for the passengers, and
+there is nothing to work out beforehand for them: a passenger's treads cost 1 - 3 us a frame.
+
 `VIBE_NO_STAIR_FEET=1` leaves it out, `VIBE_LOG_STAIR_FEET=1` logs each step and what the looking costs. Tests: `[stair_walk]`
 in `vibe_anim_tests`.
 

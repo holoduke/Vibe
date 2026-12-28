@@ -107,7 +107,9 @@ the processor, so a wheel drops into the hole that is drawn. `highway::pothole` 
 the eye goes through at half the depth (`traffic_cars.cpp`).
 
 There are none within the box of a junction, on bridges and ramps, on dirt roads and on the race
-circuit. Keep `rm_hw_jn_roads` and `highway::pothole` in step on that. A road's metres are counted
+circuit. Keep `rm_hw_jn_roads` and `highway::pothole` in step on that. On a road of one lane a hole is 0.8 m from the middle, on two lanes 1.1 or 2.8 m (`highway::one_lane`,
+the same rule in `rm_hw_asphalt`: under 8.25 m wide is one lane, but 6.5 m is two narrow ones, painted as the
+roads between places are, so that the way west and the mountain road are one road). A road's metres are counted
 from its own middle (`own_reference`). A line of 16.7 km or more has no such fixed point, so its
 potholes would be drawn and not felt. `VIBE_NO_POTHOLES=1` leaves them out under the player's wheels. `VIBE_LOG_POTHOLES=1`
 logs where every one of them is (`highway::potholes`).

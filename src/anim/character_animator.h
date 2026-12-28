@@ -940,9 +940,6 @@ private:
     void hold_look(const CharacterAnimationInput& in, float dt);      // the held look (head_look_*): life_layers.cpp
     void footholds_layer(const CharacterAnimationInput& in, float dt);  // one foot to a tread (footholds_layer.cpp)
     struct { bool on = false, left[2] = { false, false }; int even = 0; float t = 0.f, shift = 0.f, shift_v = 0.f, climb = 0.f, climb_v = 0.f, arm = 0.f, arm_v = 0.f; glm::vec3 from[2]{}; Footholds last; } treads_;
-  public:
-    int  tread_even() const { return treads_.even; }                    // on a stair: the foot that takes the even places (0 left, 1 right)
-  private:
     void hold_layer(const CharacterAnimationInput& in, float dt);       // hands on what is carried (hold_layer.cpp)
     void rest_layer(const CharacterAnimationInput& in);                 // forearms on a counter (hold_layer.cpp)
     void impact_layer(const CharacterAnimationInput& in, float dt);     // a bullet's push on the bones it reaches (character_animator.cpp)
