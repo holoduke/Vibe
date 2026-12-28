@@ -319,6 +319,7 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel_kit.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel_portal.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_bridge.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel_tube.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_tunnel_fine.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/mountain_way.cpp

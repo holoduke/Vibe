@@ -1,8 +1,10 @@
 // A road from one sector to another: sector_link.h.
 #include "engine/sector_link.h"
 
+#include "engine/sector_bridge.h"
 #include "engine/highway.h"
 #include "engine/mountain_way.h"
+#include "engine/water_course.h"
 #include "engine/place_package.h"
 #include "engine/region_make.h"
 #include "engine/sector_register.h"
@@ -286,6 +288,7 @@ bool make(const std::string& folder, const std::string& from, const std::string&
         const glm::dvec2 h = globe::home_az(q);
         // (near home the level's own land: its volcano, its roads' beds)
         double y = std::max(std::abs(h.x), std::abs(h.y)) < 9000.0 ? double(world_ground_height(float(h.x), float(h.y), wl, 9)) : double(world_ground_at(q, wl, 9));
+        if (std::max(std::abs(h.x), std::abs(h.y)) < 9000.0) y = double(wc::carve(wc::rivers(), float(y), glm::vec2(h)));      // (and its rivers' valleys: they are cut when a game begins)
         for (const Side& s : S) if (!s.level && globe::ground_distance(q, s.W.G) < 3000.0) y = double(s.W.R.ground(float(y), float(h.x), float(h.y)));
         for (const Side& s : S) if (globe::ground_distance(q, s.W.G) < 3000.0) y += s.W.own.at(q);
         return y;
@@ -361,6 +364,11 @@ bool make(const std::string& folder, const std::string& from, const std::string&
         const glm::dvec2 h = globe::home_az(M.point(x, z));      // (the level's other roads, and its volcano's lava)
         return (S[0].level || S[1].level) && std::max(std::abs(h.x), std::abs(h.y)) < 9000.0 && (highway::distance(float(h.x), float(h.y)) < 45.0f || volcano::sample(float(h.x), float(h.y)).road < 45.0f || volcano::touches_lava(float(h.x), float(h.y), 14.0f));
     };
+    // the level's rivers: how high their water stands at a point, its wet bank with it; -1e9: none there
+    const auto river = [&](double x, double z) {
+        const glm::dvec2 h = globe::home_az(M.point(x, z)); if (std::max(std::abs(h.x), std::abs(h.y)) > 9000.0) return -1e9;
+        const wc::At A = wc::at(wc::rivers(), glm::vec2(h)); return A.on && A.dist < wc::wet_reach(A) + 1.5f ? double(A.surf) : -1e9;
+    };
     // does the land between them rise more than a road goes over as it lies? Then a mountain road (mountain_way.h)
     double rise = 0.0;
     for (int i = 1; i < 200; ++i) { const glm::dvec2 p = glm::mix(e[0], e[1], i / 200.0); rise = std::max(rise, land(p.x, p.y) - std::max(land(e[0].x, e[0].y), land(e[1].x, e[1].y))); }
@@ -368,8 +376,9 @@ bool make(const std::string& folder, const std::string& from, const std::string&
     std::vector<glm::dvec2> way;
     mountain_way::Way over;
     double edge_y[2] = {};
+    if (!mountain) { const auto shut = ask.shut; ask.shut = [&river, shut](double x, double z) { return shut(x, z) || river(x, z) > -1e8; }; }      // (find_way builds no bridges)
     if (mountain) {
-        mountain_way::Ask q; q.a = e[0]; q.b = e[1]; q.da = d[0]; q.db = d[1]; q.height = land; q.shut = ask.shut; q.water = ask.water;
+        mountain_way::Ask q; q.a = e[0]; q.b = e[1]; q.da = d[0]; q.db = d[1]; q.height = land; q.shut = ask.shut; q.water = ask.water; q.river = river;
         for (int k = 0; k < 2; ++k) {      // (its middle, at the height of the road it goes on from)
             const Line& o = S[k].roads[size_t(S[k].road)];
             float dist = 0.0f, y = 0.0f;
@@ -380,6 +389,7 @@ bool make(const std::string& folder, const std::string& from, const std::string&
         if (!mountain_way::find(q, over, &err)) return no(err);
         char b[300]; std::snprintf(b, sizeof(b), "over the mountains: a pass of %.0f m, %.0f m up in all, steepest %.1f %%, %d hairpins, tightest bend %.0f m (%.0f m by its tunnels), cut up to %.1f m, banks up to %.1f m", over.highest, over.up, 100.0 * over.steepest, over.hairpins, over.tightest, std::min(over.mouths, 9999.0), over.cut, over.fill);
         out.said.push_back(b);
+        for (size_t i = 0; i < over.bridges.size(); ++i) { std::snprintf(b, sizeof(b), "a bridge of %.0f m at %.0f m, the water at %.1f m", over.bridges[i].y - over.bridges[i].x, over.bridges[i].x, over.waters[i]); out.said.push_back(b); }
     } else if (!find_way(ask, way, &err)) return no(err);
 
     // ---- the road along it, at the two roads' heights where it meets them
@@ -438,7 +448,8 @@ bool make(const std::string& folder, const std::string& from, const std::string&
     // one to the other, whichever pieces they are of
     // (not where it goes through the mountain: nothing is dug there, and behind a portal the land begins again at the top of its wall)
     if (mountain) for (const glm::dvec2& t : over.tunnels) L.bores.push_back({ float(t.x + s[S[0].level ? 0 : 1]), float(t.y + s[S[0].level ? 0 : 1]), true, true, 0.0f, 0.0f, tunnel_name(S[1].level ? S[0].name : S[1].name) });
-    Field whole; whole.blend = mountain; for (const Line& o : sector_roads::open_parts(L, sector_roads::kPortalBack)) whole.add(o, sector_roads::kGroundReach);
+    if (mountain) for (size_t i = 0; i < over.bridges.size(); ++i) { const double from = s[S[0].level ? 0 : 1]; L.bridges.push_back({ float(over.bridges[i].x + from), float(over.bridges[i].y + from), float(over.waters[i]) }); }
+    Field whole; whole.blend = mountain; for (const Line& o : sector_roads::ground_parts(L, sector_roads::kPortalBack)) whole.add(o, sector_roads::kGroundReach);
     whole.mouths = sector_roads::mouths(L);
     // Earth over the tube: where the slope behind a portal is lower than the tube's back - the road turns along it in there - it is heaped up
     // (the ground's own turf hung through the vault). How high it has to be at a point, 0: no matter.
@@ -473,7 +484,9 @@ bool make(const std::string& folder, const std::string& from, const std::string&
             const bool outside = R[j] < 60.0 && bend(j) * side < 0.0;      // (where a car that goes too fast ends up)
             const float u = float(s[j + shift]);
             if (std::any_of(L.bores.begin(), L.bores.end(), [&](const sector_roads::Bore& t) { return u > t.a - 12.0f && u < t.b + 12.0f; })) { need[e][j] = 0; continue; }
-            need[e][j] = a > 1.5 || b > 2.4 || c > 4.0 || (outside && b > 1.1) ? 1 : 0;
+            if (sector_roads::bridged(L, u)) { need[e][j] = 0; continue; }
+            if (std::any_of(L.bridges.begin(), L.bridges.end(), [&](const sector_roads::Bridge& t) { return u > t.a - 26.0f && u < t.b + 26.0f; })) { need[e][j] = 1; continue; }      // (up to its walls)
+            need[e][j] = a > 1.9 || b > 3.2 || c > 5.2 || (outside && b > 1.1) ? 1 : 0;
         } };
         { std::vector<std::future<void>> all; for (size_t k = 0; k < 8; ++k) all.push_back(std::async(std::launch::async, look, 2 * k)); for (auto& q : all) q.get(); }
         const auto at_m = [&](size_t i) { return float(s[i + shift]); };
@@ -483,8 +496,10 @@ bool make(const std::string& folder, const std::string& from, const std::string&
             for (size_t i = 0; i < m;) {
                 if (!v[i]) { ++i; continue; }
                 size_t j = i; while (j + 1 < m && v[j + 1]) ++j;
-                const float a = at_m(i) - 10.0f, b = at_m(j) + 10.0f;
-                if (b - a > 34.0f && a > 25.0f && b < float(s.back()) - 25.0f) L.rails.push_back({ e ? 1.0f : -1.0f, a, b, true, true });
+                float a = at_m(i) - 10.0f, b = at_m(j) + 10.0f; bool ends_a = true, ends_b = true;
+                for (const sector_roads::Bridge& t : L.bridges) { if (a < t.b && b > t.b) { a = t.b + 0.1f; ends_a = false; } else if (b > t.a && a < t.a) { b = t.a - 0.1f; ends_b = false; } }
+                if (b - a > (ends_a && ends_b ? 34.0f : 12.0f) && a > 25.0f && b < float(s.back()) - 25.0f) L.rails.push_back({ e ? 1.0f : -1.0f, a, b, ends_a, ends_b });
+
                 i = j + 1;
             }
         }
@@ -508,6 +523,7 @@ bool make(const std::string& folder, const std::string& from, const std::string&
         q->a = k ? P.back()->b : 0;
         double cut = s.back() * double(k + 1) / double(n);      // (not at a tunnel's mouth: the portal and its sign are one piece's)
         for (const auto& t : L.bores) for (const double at : { double(t.a), double(t.b) }) if (std::abs(cut - at) < 60.0) cut = at + (cut < at ? -60.0 : 60.0);
+        for (const auto& t : L.bridges) if (cut > double(t.a) - 40.0 && cut < double(t.b) + 40.0) cut = double(t.a) - 40.0;      // (a bridge is one piece's)
         q->b = k + 1 == n ? s.size() - 1 : size_t(std::lower_bound(s.begin(), s.end(), cut) - s.begin());
         Line m = L; m.p.assign(L.p.begin() + ptrdiff_t(q->a), L.p.begin() + ptrdiff_t(q->b) + 1); m.w.assign(L.w.begin() + ptrdiff_t(q->a), L.w.begin() + ptrdiff_t(q->b) + 1);
         q->f.add(m, sector_roads::kGroundReach);
@@ -527,7 +543,8 @@ bool make(const std::string& folder, const std::string& from, const std::string&
         if (k && off != kRound * std::floor(float(s[P.back()->a]) / kRound)) { q->l.calm.push_back(q->l.s0); P.back()->l.calm.push_back(P.back()->l.s0 + float(s[P.back()->b] - s[P.back()->a])); }
         if (k) q->l.crown_a = sector_roads::kCrown;
         if (k + 1 < n) q->l.crown_b = sector_roads::kCrown;
-        q->l.rails.clear(); q->l.boards.clear(); q->l.bores.clear();
+        q->l.rails.clear(); q->l.boards.clear(); q->l.bores.clear(); q->l.bridges.clear();
+        for (const auto& w : L.bridges) if (w.a >= from && w.b <= to) q->l.bridges.push_back({ w.a - from, w.b - from, float(double(w.water) - q->W.at.y) });
         for (const auto& w : L.bores) if (w.b > from + 0.5f && w.a < to - 0.5f) q->l.bores.push_back({ std::max(w.a - from, 0.0f), std::min(w.b, to) - from, w.a >= from, w.b <= to, std::max(from - w.a, 0.0f), std::max(w.b - to, 0.0f), w.name });
         for (const auto& w : L.rails) if (w.b > from + 0.5f && w.a < to - 0.5f) q->l.rails.push_back({ w.side, std::max(w.a - from, 0.0f), std::min(w.b, to) - from, w.a >= from, w.b <= to });
         for (const auto& w : L.boards) if (w.at >= from && w.at < to) q->l.boards.push_back({ w.side, w.at - from });
@@ -626,7 +643,7 @@ bool make(const std::string& folder, const std::string& from, const std::string&
         for (const glm::vec3& p : q.l.p) box = { std::min(box.x, p.x), std::min(box.y, p.z), std::max(box.z, p.x), std::max(box.w, p.z) };
         std::snprintf(b, sizeof(b), "box plot %.1f %.1f %.1f %.1f\n", double(box.x - q.l.half), double(box.y - q.l.half), double(box.z + q.l.half), double(box.w + q.l.half));
         pkg += b;
-        pkg += std::string(sector_roads::kManifestLines) + "level near in 640 out 720 draw roads:s\nlevel far draw roads:l2\n" + (q.l.bores.empty() ? "" : sector_roads::kTunnelLines);
+        pkg += std::string(sector_roads::kManifestLines) + "level near in 640 out 720 draw roads:s\nlevel far draw roads:l2\n" + (q.l.bores.empty() ? "" : sector_roads::kTunnelLines) + (q.l.bridges.empty() ? "" : sector_roads::kBridgeLines);
         place_package::Package t;
         if (!place_package::parse(pkg, t, &err)) return no(pid + ": its place.pkg is not understood: " + err);
         if (!sector_roads::write(dir + "/roads.col", col) || !sector_roads::write(dir + "/roads.ways", ways) || !sector_roads::write(dir + "/road.places", pl) || !sector_roads::write(dir + "/place.pkg", pkg)) return no("could not write into " + dir);
@@ -636,7 +653,9 @@ bool make(const std::string& folder, const std::string& from, const std::string&
         lines += "road " + sector::name(sector::cell_at(q.W.G, settlements::kLevel)) + " " + pid + " " + std::to_string(version) + " " + id + "/" + std::to_string(k + 1) + "\n";
     }
     out.pieces = n;
-    sector_roads::say_gap(sector_roads::gap_under(sector_roads::open_parts(L, -1.5f), as_made), out.said);
+    // (what an earlier, longer one of the same name left)
+    for (int k = n + 1; ; ++k) { std::error_code ec; const fs::path old = fs::u8path(folder + "/" + id + "/" + std::to_string(k)); if (!fs::exists(old / "roads.ways", ec)) break; fs::remove_all(old, ec); }
+    sector_roads::say_gap(sector_roads::gap_under(sector_roads::ground_parts(L, -1.5f), as_made), out.said);
     // ---- its lines in the register (what an earlier one of the same name left there goes)
     std::string o; bool in = false;
     for (const std::string& l : sector_roads::lines_of(text)) {

@@ -1,16 +1,15 @@
-# city-old-mill: the road from home to old-mill, piece 13 of 28. Made by `vibe_sectors link`.
+# city-old-mill: the road from home to old-mill, piece 13 of 26. Made by `vibe_sectors link`.
 vibe-place 2
 id city-old-mill-13
-version 3
+version 4
 places road.places
 heights ground/h_2-10-510-510.vht
-heights ground/h_2-10-510-511.vht
 heights ground/h_2-12-2043-2043.vht
-heights ground/h_2-12-2043-2044.vht
+heights ground/h_2-14-8173-8174.vht
+heights ground/h_2-14-8173-8175.vht
+heights ground/h_2-14-8174-8174.vht
 heights ground/h_2-14-8174-8175.vht
-heights ground/h_2-14-8175-8175.vht
-heights ground/h_2-14-8175-8176.vht
-box plot -534.2 -218.4 9.0 168.8
+box plot -593.2 -54.4 529.3 144.0
 stream roads roads.ways read 5400 free 6200
 col roads.col
 ways roads.ways
@@ -25,3 +24,52 @@ material r_red     -6 0.60 0.045 0.035
 material r_glint   -6 0.95 0.80 0.45
 level near in 640 out 720 draw roads:s
 level far draw roads:l2
+roomlights 1300 1500
+material t_stone    -91 0.430 0.422 0.408 clean
+material t_stone2   -91 0.355 0.350 0.342 clean
+material t_stone3   -91 0.500 0.488 0.468 clean
+material t_dressed  -91 0.500 0.490 0.472 clean
+material t_mortar   -91 0.330 0.318 0.296 clean
+material t_pipe     -14 0.085 0.050 0.032 clean
+material t_gravel   7 0.42 0.41 0.39 tile 1.6 clean
+material t_bronze   -14 0.055 0.045 0.035 clean
+material t_vault    -89 0.56 0.55 0.525 own 0.034 0.033 0.031 clean
+material t_base     24 1.25 1.26 1.28 tile 2.4 own 0.012 0.012 0.011 clean
+material t_kerb     -90 0.42 0.415 0.40 own 0.012 0.012 0.011 clean
+material t_walk     -90 0.34 0.337 0.325 own 0.012 0.012 0.011 clean
+material t_panel    -88 0.78 0.78 0.74 own 0.045 0.044 0.041 clean
+material t_panel_low -88 0.74 0.735 0.69 own 0.040 0.039 0.036 clean
+material t_green    -14 0.02 0.27 0.12 own 0.004 0.030 0.014 clean
+material t_niche    -14 0.82 0.82 0.80 own 0.10 0.10 0.095 clean
+material t_joint    -1 0.06 0.06 0.06 clean
+material t_dark     -1 0.025 0.025 0.027 clean
+material t_steel    -72 0.50 0.51 0.52 clean
+material t_alu      -3 0.68 0.69 0.70 clean
+material t_cable    -14 0.025 0.025 0.028 clean
+material t_lampbody -14 0.30 0.31 0.32
+material t_fan      -14 0.52 0.54 0.55 clean
+material t_door     -14 0.02 0.20 0.09 clean
+material t_orange   -14 0.72 0.17 0.015 clean
+material t_red      -14 0.52 0.015 0.010 clean
+material t_white    -14 0.86 0.86 0.84 own 0.16 0.16 0.155 clean
+material t_blue     -14 0.015 0.075 0.34 clean
+material t_red_off  -14 0.16 0.012 0.010 clean
+material t_amber_off -14 0.22 0.11 0.010 clean
+material t_lamp     -1 1.0 0.97 0.90 glow 5.6 5.3 4.7 day
+material t_lamp_hi  -1 1.0 0.98 0.93 glow 8.0 7.7 7.0 day
+material t_led      -1 1.0 1.0 1.0 glow 3.4 3.4 3.3 day
+material t_exit     -1 0.02 0.42 0.17 glow 0.02 0.75 0.30 day
+material t_blue_lit -1 0.02 0.10 0.50 glow 0.03 0.22 1.15 day
+material t_go       -1 0.1 1.0 0.35 glow 0.25 4.2 1.3 day
+material t_stop     -1 1.0 0.1 0.05 glow 4.4 0.22 0.10 day
+material r_tunnel   38 2.30 2.28 2.24 tile 3.0 clean
+material t_edge     -14 0.55 0.55 0.53 clean
+material t_yellow   -14 0.85 0.55 0.02 clean
+material t_red_lit  -1 0.55 0.02 0.01 glow 1.5 0.05 0.03 day
+material t_white_lit -1 0.9 0.9 0.88 glow 1.35 1.35 1.28 day
+material f_steel    -72 0.50 0.51 0.52 near 60 clean
+material f_dark     -1 0.022 0.022 0.024 near 60 clean
+material f_iron     -14 0.105 0.103 0.100 near 60 clean
+material f_paint    -1 0.055 0.055 0.06 near 60 clean
+material t_far      -1 0.34 0.335 0.32 own 0.075 0.073 0.067 clean
+material t_farwall  -1 0.70 0.69 0.65 own 0.17 0.165 0.15 clean

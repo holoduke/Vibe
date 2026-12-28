@@ -52,6 +52,21 @@ struct Map {
         return (h(i, j) * (1.0 - u) + h(i + 1, j) * u) * (1.0 - v) + (h(i, j + 1) * (1.0 - u) + h(i + 1, j + 1) * u) * v;
     }
 };
+
+// A line pulled straight like a spring steel rule: each point is held to where it was (`hold`), and the rule bends as little as it can.
+// `stiff`: the length (in points) under which a wiggle disappears. (I + stiff^4 D2'D2) x = p, solved as the band matrix it is.
+void stretch(std::vector<glm::dvec2>& p, const std::vector<double>& hold, const std::vector<double>& stiff) {
+    const size_t n = p.size(); if (n < 5) return;
+    std::vector<double> a = hold, b(n, 0.0), c(n, 0.0), D(n), e(n, 0.0), f(n, 0.0);
+    for (size_t k = 1; k + 1 < n; ++k) { const double l = stiff[k] * stiff[k] * stiff[k] * stiff[k]; a[k - 1] += l; a[k] += 4.0 * l; a[k + 1] += l; b[k - 1] -= 2.0 * l; b[k] -= 2.0 * l; c[k - 1] += l; }
+    std::vector<glm::dvec2> z(n);
+    for (size_t i = 0; i < n; ++i) {
+        D[i] = a[i] - (i ? e[i - 1] * e[i - 1] * D[i - 1] : 0.0) - (i > 1 ? f[i - 2] * f[i - 2] * D[i - 2] : 0.0);
+        e[i] = (b[i] - (i ? f[i - 1] * D[i - 1] * e[i - 1] : 0.0)) / D[i]; f[i] = c[i] / D[i];
+        z[i] = p[i] * hold[i] - (i ? e[i - 1] * z[i - 1] : glm::dvec2(0.0)) - (i > 1 ? f[i - 2] * z[i - 2] : glm::dvec2(0.0));
+    }
+    for (size_t i = n; i-- > 0;) p[i] = z[i] / D[i] - (i + 1 < n ? e[i] * p[i + 1] : glm::dvec2(0.0)) - (i + 2 < n ? f[i] * p[i + 2] : glm::dvec2(0.0));
+}
 }  // namespace
 
 std::vector<double> radii(const std::vector<glm::dvec2>& p, int reach) {
@@ -76,11 +91,11 @@ bool find(const Ask& q, Way& out, std::string* error) {
     const auto at = [&](int i, int j) { return lo + glm::dvec2(double(i), double(j)) * G; };
     const auto id = [&](int i, int j) { return size_t(j) * size_t(nx) + size_t(i); };
     const auto cell = [&](glm::dvec2 p) { return glm::ivec2(std::clamp(int(std::lround((p.x - lo.x) / G)), 0, nx - 1), std::clamp(int(std::lround((p.y - lo.y) / G)), 0, nz - 1)); };
-    std::vector<float> H(n); std::vector<uint8_t> bar(n, 0);
+    std::vector<float> H(n); std::vector<uint8_t> bar(n, 0), wet(n, 0);
     const auto rows = [&](int from) { for (int j = from; j < nz; j += 8) for (int i = 0; i < nx; ++i) {
         const glm::dvec2 p = at(i, j); double s = 0.0, least = 1e9;
         for (const glm::dvec2 o : { glm::dvec2(0, 0), glm::dvec2(18, 12), glm::dvec2(-12, 18), glm::dvec2(-6, -22) }) { const double h = q.height(p.x + o.x, p.y + o.y); s += h; least = std::min(least, h); }
-        H[id(i, j)] = float(s / 4.0); bar[id(i, j)] = least < q.water || (q.shut && q.shut(p.x, p.y)) ? 1 : 0;
+        H[id(i, j)] = float(s / 4.0); bar[id(i, j)] = least < q.water || (q.shut && q.shut(p.x, p.y)) ? 1 : 0; wet[id(i, j)] = q.river && q.river(p.x, p.y) > -1e8 ? 1 : 0;
     } };
     { std::vector<std::future<void>> all; for (int k = 0; k < 8; ++k) all.push_back(std::async(std::launch::async, rows, k)); for (auto& f : all) f.get(); }
     static constexpr int kStep16[16][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }, { 1, 2 }, { 2, 1 }, { -1, 2 }, { -2, 1 }, { 1, -2 }, { 2, -1 }, { -1, -2 }, { -2, -1 } };
@@ -88,6 +103,24 @@ bool find(const Ask& q, Way& out, std::string* error) {
         const double x = (H[id(std::min(i + 1, nx - 1), j)] - H[id(std::max(i - 1, 0), j)]) / (2.0 * G), z = (H[id(i, std::min(j + 1, nz - 1))] - H[id(i, std::max(j - 1, 0))]) / (2.0 * G);
         return std::sqrt(x * x + z * z);
     };
+    // THE COUNTRY IT RUNS THROUGH: 0 rolling land, 1 a mountain - by how steep it lies over some 300 m round, not by one hill's side;
+    // and a slope that goes on, one way, for more than a road can climb is one too, however even it is
+    std::vector<float> wild(n, 0.0f);
+    {
+        const int r = std::max(1, int(std::lround(150.0 / G))), R = std::max(2, int(std::lround(260.0 / G)));
+        for (int j = 0; j < nz; ++j) for (int i = 0; i < nx; ++i) {
+            double s = 0.0; int m = 0; for (int v = std::max(j - r, 0); v <= std::min(j + r, nz - 1); ++v) for (int u = std::max(i - r, 0); u <= std::min(i + r, nx - 1); ++u) { s += tilt(u, v); ++m; }
+            const int a = std::max(i - R, 0), b = std::min(i + R, nx - 1), c = std::max(j - R, 0), d = std::min(j + R, nz - 1);
+            double gx = 0.0, gz = 0.0; for (int v = c; v <= d; ++v) gx += H[id(b, v)] - H[id(a, v)]; for (int u = a; u <= b; ++u) gz += H[id(u, d)] - H[id(u, c)];
+            const double on = glm::length(glm::dvec2(gx / ((d - c + 1) * (b - a) * G), gz / ((b - a + 1) * (d - c) * G)));
+            wild[id(i, j)] = float(std::max(smooth((s / m - kRolling) / (kSteepLand - kRolling)), smooth((on - kGoesOn) / (kGoesOnUp - kGoesOn))));
+        }
+    }
+    const auto wild_at = [&](glm::dvec2 p) {
+        const double x = std::clamp((p.x - lo.x) / G, 0.0, double(nx) - 1.001), z = std::clamp((p.y - lo.y) / G, 0.0, double(nz) - 1.001); const int i = int(x), j = int(z); const double u = x - i, v = z - j;
+        return (double(wild[id(i, j)]) * (1 - u) + double(wild[id(i + 1, j)]) * u) * (1 - v) + (double(wild[id(i, j + 1)]) * (1 - u) + double(wild[id(i + 1, j + 1)]) * u) * v;
+    };
+    const auto river = [&](glm::dvec2 p) { return q.river ? q.river(p.x, p.y) : -1e9; };
     // (what is left to go from anywhere to b; `dear`: how many times over a cell costs)
     struct Coarse { std::vector<float> left; std::vector<uint32_t> next; };      // (next: the cell after it on the way to b)
     const auto coarse = [&](const std::vector<float>& dear) {
@@ -107,7 +140,7 @@ bool find(const Ask& q, Way& out, std::string* error) {
                 const int u = i + d[0], v = j + d[1];
                 if (u < 0 || v < 0 || u >= nx || v >= nz || done[id(u, v)] || bar[id(u, v)]) continue;
                 const double len = G * std::sqrt(double(d[0] * d[0] + d[1] * d[1])), dh = std::abs(double(H[id(u, v)]) - double(H[k])), t = tilt(u, v) / 0.5;
-                const float c = left[k] + float(std::max(len, dh / kGrade) * (1.0 + 0.7 * std::min(t * t, 6.0)) * double(dear[id(u, v)]));
+                const float c = left[k] + float(std::max(len, dh / kGrade) * (1.0 + 0.7 * std::min(t * t, 6.0)) * double(dear[id(u, v)])) + (wet[id(u, v)] && !wet[k] ? float(kBridgeOnce) : 0.0f);
                 if (c < left[id(u, v)]) { left[id(u, v)] = c; out_c.next[id(u, v)] = k; open.push({ c, uint32_t(id(u, v)) }); }
             }
             // (through the mountain: the land rises before it, and comes down to where it comes out)
@@ -218,11 +251,13 @@ bool find(const Ask& q, Way& out, std::string* error) {
         int been = 0; glm::dvec2 trail[40];
         for (int32_t u = c.from, k1 = 0; u >= 0 && been < 40; u = N[size_t(u)].from) if (++k1 >= 4) trail[been++] = { N[size_t(u)].x, N[size_t(u)].z };
         const bool out_of_a = glm::distance(p, q.a) < 140.0, into_b = glm::distance(p, q.b) < 140.0;
+        const double tame = 1.0 - wild_at(p);
         for (int a = -(kA - 1); a < kA; ++a) {
             const double bend = bend_of(a), len = kArcs[std::abs(a)].len, r = a ? kArcs[std::abs(a)].r : 1e9;
             const glm::dvec2 e = along(p, th, bend, len); const double t1 = th + bend * len;
             const int64_t s = state(e.x, e.y, t1);
             if (s < 0 || s == k || N[size_t(s)].done) continue;
+            if (r < kTightLow && !out_of_a && !into_b && tame > 0.5) continue;      // (no hairpin in a meadow)
             { bool close = false; const glm::dvec2 mid = along(p, th, bend, 0.5 * len); for (int u = 0; u < been && !close; ++u) { const glm::dvec2 a1 = trail[u] - e, a2 = trail[u] - mid; close = glm::dot(a1, a1) < kApart * kApart || glm::dot(a2, a2) < kApart * kApart; } if (close) continue; }
             const double raw = M.sample<false>(e);
             if (raw < q.water || M.sample<false>(along(p, th, bend, 0.5 * len)) < q.water || (q.shut && !out_of_a && !into_b && q.shut(e.x, e.y))) continue;
@@ -231,12 +266,30 @@ bool find(const Ask& q, Way& out, std::string* error) {
             if (off > kDeepest) continue;
             const glm::dvec2 m = along(p, th, bend, 0.5 * len), dir(std::cos(th + 0.5 * bend * len), std::sin(th + 0.5 * bend * len)), side(-dir.y, dir.x);
             const double across = (M.sample<false>(m + side * 14.0) - M.sample<false>(m - side * 14.0)) / 28.0, t = std::abs(across) / 0.45, lump = std::abs(raw - h1) / 4.0;
-            const double v = std::min(kFast, std::sqrt(2.6 * r)), swing = std::abs(bend - k0);
-            double w = len * (kFast / v) * (1.0 + 0.35 * g * g + 0.8 * std::min(t * t, 9.0) + 0.35 * std::min(lump * lump, 6.0) + off * off / 5.0);
-            w += 380.0 * swing + (r < 40.0 ? kTurnBack : 0.0) + (bend * k0 < 0.0 ? 5.0 : 0.0);      // (from one bend straight into another: no road is laid so where it need not)
+            if (river(e) > -1e8 || river(m) > -1e8) continue;      // (not in the river: a bridge, below)
+            const double v = std::min(kFast, std::sqrt(2.6 * r)), swing = std::abs(bend - k0), dig = std::max(off - 2.5 * tame, 0.0);      // (in rolling land it goes through a small rise, not round it)
+            double w = len * (kFast / v) * (1.0 + 0.35 * g * g + 0.8 * std::min(t * t, 9.0) + 0.35 * std::min(lump * lump, 6.0) + dig * dig / 5.0);
+            w += kTurn * tame * std::abs(bend) * len + 380.0 * swing + (r < 40.0 ? kTurnBack : 0.0) + (bend * k0 < 0.0 ? 5.0 : 0.0);      // (from one bend straight into another: no road is laid so where it need not)
             const float f = c.cost + float(w);
             Node& o = N[size_t(s)];
             if (f < o.cost) { o.bore = 0.0f; o.bores = c.bores; o.cost = f; o.x = float(e.x); o.z = float(e.y); o.th = float(std::remainder(t1, 2.0 * kPi)); o.y = float(y1); o.from = int32_t(k); o.arc = int8_t(a); open.push({ f + float(0.95 * togo(e)), s }); }
+        }
+        // OVER A RIVER: straight across, from firm land to firm land, some metres over the water
+        if (q.river && !out_of_a && !into_b) {
+            const glm::dvec2 on(std::cos(th), std::sin(th)); double in = -1.0, to = -1.0, level = -1e9;
+            for (double d = 5.0; d < kBridgeLongest + 80.0; d += 5.0) {
+                const double w = river(p + on * d);
+                if (w > -1e8) { if (in < 0.0) in = d; to = d; level = std::max(level, w); } else if (in < 0.0 ? d > 55.0 : d > to + 20.0) break;
+            }
+            if (in >= 15.0 && to - in <= kBridgeLongest) {
+                const double len = to + 30.0; const glm::dvec2 e = p + on * len; const int64_t s = state(e.x, e.y, th); const double h1 = M.sample<true>(e), y1 = std::max(std::clamp(h1, y0 - 0.05 * len, y0 + 0.05 * len), level + kOverWater - 1.5);
+                if (s >= 0 && s != k && !N[size_t(s)].done && river(e) < -1e8 && std::abs(h1 - y1) < kDeepest && !(q.shut && q.shut(e.x, e.y))) {
+                    const double up = std::max(level + kOverWater - y0, 0.0), off = std::abs(h1 - y1);
+                    const float f = c.cost + float(kBridgeOnce + kBridge * (to - in) + len + 8.0 * up * up + 4.0 * off * off + 380.0 * std::abs(k0));
+                    Node& o = N[size_t(s)];
+                    if (f < o.cost) { o.cost = f; o.x = float(e.x); o.z = float(e.y); o.th = float(std::remainder(th, 2.0 * kPi)); o.y = float(y1); o.from = int32_t(k); o.arc = 0; o.bore = float(len); o.bores = c.bores; o.bore_k = 0.0f; open.push({ f + float(0.95 * togo(e)), s }); }
+                }
+            }
         }
         // INTO THE MOUNTAIN: the land rises before it by more than a cutting is deep
         const glm::dvec2 ahead(std::cos(th), std::sin(th));
@@ -303,10 +356,18 @@ bool find(const Ask& q, Way& out, std::string* error) {
     std::vector<glm::dvec3> planned = lay(way, 4.0);
     for (int pass = 0; pass < 7; ++pass) { std::vector<glm::dvec3>& p = planned; std::vector<glm::dvec3> t = p; for (size_t i = 2; i + 2 < p.size(); ++i) t[i] = 0.25 * p[i - 1] + 0.5 * p[i] + 0.25 * p[i + 1]; p = std::move(t); }
     planned = lay(planned, kStep);
-    std::vector<glm::dvec2> p; std::vector<double> s, land, y, most, R; size_t m = 0;
+    std::vector<glm::dvec2> p; std::vector<double> s, land, y, most, R, water; size_t m = 0;
     for (int round = 0; round <= kAside; ++round) {
     if (round) {
-        // MOVED SIDEWAYS: to where the land lies at the road's height, a little at a time; not in its tunnel, not at its ends, and no bend gets sharper than a hairpin
+        // MOVED SIDEWAYS: to where the land lies at the road's height, a little at a time; not in its tunnel, not at its ends, and no bend gets sharper than a hairpin.
+        // AND PULLED STRAIGHT (2026-12-29, the owner: "the road is making bends which are too much for a road like this ... only at steep mountains"): as
+        // straight as its cuttings and banks allow. In rolling land a rise of a few metres is dug through; on a mountain's side the same metres are soon
+        // reached, and there it goes on following the slope. A hairpin stays as it is.
+        std::vector<double> tame(m), clear2(m, 1e9), turn(m, 0.0), band(m);
+        for (size_t i = 0; i < m; ++i) { tame[i] = 1.0 - wild_at(p[i]); band[i] = glm::mix(kBandHigh, kBandLow, tame[i]); }
+        for (size_t i = 0; i < m;) { if (water[i] < -1e8) { ++i; continue; } size_t j = i; while (j + 1 < m && water[j + 1] > -1e8) ++j; for (size_t k = 0; k < m; ++k) clear2[k] = std::min(clear2[k], std::max({ 0.0, s[i] - s[k], s[k] - s[j] })); i = j + 1; }
+        { std::vector<double> sum(m + 1, 0.0); for (size_t i = 0; i < m; ++i) { double t = 0.0; if (i && i + 1 < m) { const glm::dvec2 a = p[i] - p[i - 1], b = p[i + 1] - p[i]; t = std::atan2(a.x * b.y - a.y * b.x, glm::dot(a, b)); } sum[i + 1] = sum[i] + t; }
+          const size_t w = size_t(35.0 / kStep); for (size_t i = 0; i < m; ++i) turn[i] = std::abs(sum[std::min(i + w, m)] - sum[i >= w ? i - w : 0]); }
         std::vector<double> by(m, 0.0);
         // (nor before its mouths: a road goes straight at its tunnel and straight in. `clear`: metres to the nearest one)
         std::vector<double> clear(m, 1e9);
@@ -318,25 +379,48 @@ bool find(const Ask& q, Way& out, std::string* error) {
         }
         for (size_t i = 0; i < m; ++i) {
             const double off = land[i] - y[i], end = std::min(s[i], s[m - 1] - s[i]);
-            if (std::abs(off) < 1.5 || off > kCover + 6.0 || end < 70.0) continue;
+            if (std::abs(off) < band[i] || (off > kCover + 6.0 && clear[i] <= 0.0) || end < 70.0) continue;
             const glm::dvec2 d = glm::normalize(p[std::min(i + 1, m - 1)] - p[i ? i - 1 : 0]), side(-d.y, d.x);
             const double g = (q.height(p[i].x + side.x * 10.0, p[i].y + side.y * 10.0) - q.height(p[i].x - side.x * 10.0, p[i].y - side.y * 10.0)) / 20.0;
-            if (std::abs(g) > 0.10) by[i] = std::clamp(-off / g * 0.35, -4.0, 4.0) * (R[i] < 30.0 ? 0.4 : 1.0) * smooth((clear[i] - kStraightIn) / 70.0);
+            if (std::abs(g) > 0.10 - 0.07 * tame[i]) { const double much = 4.0 + 5.0 * tame[i]; by[i] = std::clamp(-(off - std::copysign(0.7 * band[i], off)) / g * 0.35, -much, much) * (R[i] < 30.0 ? 0.4 : 1.0) * smooth((clear[i] - kStraightIn) / 70.0) * smooth((clear2[i] - 20.0) / 70.0); }
         }
-        for (int pass = 0; pass < 30; ++pass) { std::vector<double> t = by; for (size_t i = 1; i + 1 < m; ++i) t[i] = 0.25 * by[i - 1] + 0.5 * by[i] + 0.25 * by[i + 1]; by = std::move(t); }
+        const auto even = [&](std::vector<double>& v, int passes) { for (int pass = 0; pass < passes; ++pass) { std::vector<double> t = v; for (size_t i = 1; i + 1 < m; ++i) t[i] = 0.25 * v[i - 1] + 0.5 * v[i] + 0.25 * v[i + 1]; v = std::move(t); } };
+        even(by, 30);
+        { std::vector<double> wide = by; even(wide, 900); for (size_t i = 0; i < m; ++i) by[i] = glm::mix(by[i], wide[i], tame[i]); }      // (in rolling land a long stretch of it moves at once: no kink)
         std::vector<glm::dvec3> n3(m);
         for (size_t i = 0; i < m; ++i) {
             const glm::dvec2 d = glm::normalize(p[std::min(i + 1, m - 1)] - p[i ? i - 1 : 0]), side(-d.y, d.x), at2 = p[i] + side * by[i] * 1.6;
             const bool shut = std::abs(by[i]) > 0.05 && q.shut && q.shut(at2.x, at2.y) && !q.shut(p[i].x, p[i].y);
             n3[i] = glm::dvec3(shut ? p[i] : at2, y[i]);
         }
+        {
+            std::vector<double> deep(m, 0.0), hold(m, 1.0), stiff(m); std::vector<glm::dvec2> rule(m);
+            const size_t w = size_t(60.0 / kStep);
+            for (size_t i = 0; i < m; ++i) if (const double over = std::abs(land[i] - y[i]) - band[i]; over > 0.0 && clear[i] > 0.0 && clear2[i] > 25.0) for (size_t j = i >= w ? i - w : 0; j <= std::min(i + w, m - 1); ++j) deep[j] = std::max(deep[j], over);
+            for (size_t i = 0; i < m; ++i) {
+                const double loose = glm::mix(1.0, glm::mix(0.12, 0.40, tame[i]), smooth(deep[i] / glm::mix(3.0, 4.0, tame[i])));
+                stiff[i] = std::max(2.0, glm::mix(kStiffHigh, kStiffLow, tame[i]) * loose * glm::mix(1.0, 0.2, (1.0 - tame[i]) * smooth((turn[i] - 1.3) / 0.8)) / kStep);
+                if (clear2[i] < 90.0) stiff[i] = std::max(stiff[i], 110.0 / kStep);      // (a bridge is straight)
+                if (clear2[i] < 18.0) hold[i] = 1e5;                                      // (and stays where it crosses: it was laid square to the river there)
+                if (clear[i] <= 0.0) hold[i] = 30.0;                                       // (a tunnel stays where it is)
+                if (i < 12 || i + 12 >= m) hold[i] = 1e7;
+                rule[i] = glm::dvec2(n3[i]);
+            }
+            for (int pass = 0; pass < 60; ++pass) { std::vector<double> t = stiff; for (size_t i = 1; i + 1 < m; ++i) t[i] = 0.25 * stiff[i - 1] + 0.5 * stiff[i] + 0.25 * stiff[i + 1]; stiff = std::move(t); }
+            stretch(rule, hold, stiff);
+            for (size_t i = 0; i < m; ++i) n3[i] = glm::dvec3(rule[i], y[i]);
+        }
         for (int pass = 0; pass < 3; ++pass) { std::vector<glm::dvec3> t = n3; for (size_t i = 2; i + 2 < m; ++i) if (R[i] > 26.0) t[i] = 0.25 * n3[i - 1] + 0.5 * n3[i] + 0.25 * n3[i + 1]; n3 = std::move(t); }
-        // (where that made a bend too sharp, and thereabouts, it stays as it was; looked at again until there is none)
+        // (where that made a bend too sharp, or brought it onto somebody's land or into a river, it stays as it was there and thereabouts; looked at again until there is none)
+        const auto astray = [&](size_t i, glm::dvec2 to) {
+            if (glm::distance(to, p[i]) < 0.02) return false;
+            return (q.shut && q.shut(to.x, to.y) && !q.shut(p[i].x, p[i].y)) || (clear2[i] > 25.0 && river(to) > -1e8 && water[i] < -1e8) || (q.height(to.x, to.y) < q.water && land[i] > q.water);
+        };
         std::vector<double> keep(m, 0.0); std::vector<glm::dvec3> moved = n3; std::vector<glm::dvec2> flat2(m);
         for (const int wide : { 14, 20, 28, 40, 60, 90, 130 }) {
             for (size_t i = 0; i < m; ++i) { n3[i] = glm::mix(moved[i], glm::dvec3(p[i], y[i]), keep[i]); flat2[i] = glm::dvec2(n3[i]); }
             const std::vector<double> R2 = radii(flat2, 3); bool any = false;
-            for (size_t i = 0; i < m; ++i) if (R2[i] < kTightest - 0.3 && R2[i] < R[i] - 0.05) { any = true; for (size_t j = i >= size_t(wide) ? i - size_t(wide) : 0; j <= std::min(i + size_t(wide), m - 1); ++j) keep[j] = std::max(keep[j], 1.0 - smooth((std::abs(double(j) - double(i)) / double(wide) - 0.35) / 0.65)); }
+            for (size_t i = 0; i < m; ++i) if ((R2[i] < kTightest - 0.3 && R2[i] < R[i] - 0.05) || (keep[i] < 0.999 && (i % 4) == 0 && astray(i, flat2[i]))) { any = true; for (size_t j = i >= size_t(wide) ? i - size_t(wide) : 0; j <= std::min(i + size_t(wide), m - 1); ++j) keep[j] = std::max(keep[j], 1.0 - smooth((std::abs(double(j) - double(i)) / double(wide) - 0.35) / 0.65)); }
             if (!any) break;
         }
         planned = lay(n3, kStep);
@@ -351,12 +435,13 @@ bool find(const Ask& q, Way& out, std::string* error) {
 
     // ---- 3. its heights
     m = p.size();
-    s.assign(m, 0.0); land.assign(m, 0.0); y.assign(m, 0.0); most.assign(m, kSteep);
+    s.assign(m, 0.0); land.assign(m, 0.0); y.assign(m, 0.0); most.assign(m, kSteep); water.assign(m, -1e9);
     for (size_t i = 1; i < m; ++i) s[i] = s[i - 1] + glm::distance(p[i], p[i - 1]);
     R = radii(p, 3);
     for (size_t i = 0; i < m; ++i) {
         const glm::dvec2 d = glm::normalize(p[std::min(i + 1, m - 1)] - p[i ? i - 1 : 0]), side(-d.y, d.x);
         land[i] = (q.height(p[i].x, p[i].y) + q.height(p[i].x + side.x * q.half, p[i].y + side.y * q.half) + q.height(p[i].x - side.x * q.half, p[i].y - side.y * q.half)) / 3.0;
+        water[i] = river(p[i]);
         if (R[i] < 35.0) for (size_t j = i >= 5 ? i - 5 : 0; j <= std::min(i + 5, m - 1); ++j) most[j] = kSteepBend;
     }
     const auto blur = [&](std::vector<double>& v, double sigma) {      // (the ends are held by who asks)
@@ -371,17 +456,32 @@ bool find(const Ask& q, Way& out, std::string* error) {
         for (size_t i = m - 1; i-- > 0;) b[i] = b[i + 1] + (s[m - 1] - s[i] <= flat_for ? 0.0 : most[i] * smooth((s[m - 1] - s[i] - flat_for) / 40.0 + 0.1) * (s[i + 1] - s[i]));
         for (size_t i = 0; i < m; ++i) v[i] = std::clamp(std::clamp(v[i], q.ya - a[i], q.ya + a[i]), q.yb - b[i], q.yb + b[i]);
     };
+    // (so high over a river that a bridge fits, and up to that no steeper than 4 in 100)
+    std::vector<double> least(m, -1e9);
+    for (size_t i = 0; i < m; ++i) if (water[i] > -1e8) for (size_t j = i >= 100 ? i - 100 : 0; j <= std::min(i + 100, m - 1); ++j) least[j] = std::max(least[j], water[i] + kOverWater - 0.04 * std::max(std::abs(s[j] - s[i]) - 12.0, 0.0));
     // (what the search had it at, or the land where that is about the same: through the mountain the land says nothing)
-    for (size_t i = 0; i < m; ++i) y[i] = land[i] - planned[i].z > kCover ? planned[i].z : planned[i].z + std::clamp(land[i] - planned[i].z, -4.0, 4.0);
+    const auto heights = [&] {
+    for (size_t i = 0; i < m; ++i) y[i] = water[i] > -1e8 ? std::max(planned[i].z, least[i]) : land[i] - planned[i].z > kCover ? planned[i].z : planned[i].z + std::clamp(land[i] - planned[i].z, -4.0, 4.0);
     blur(y, 22.0);
     for (int pass = 0; pass < 24; ++pass) {
         std::vector<double> l = y, h = y;
         for (size_t i = 1; i < m; ++i) { const double d = most[i] * (s[i] - s[i - 1]); l[i] = std::min(l[i], l[i - 1] + d); h[i] = std::max(h[i], h[i - 1] - d); }
         for (size_t i = m - 1; i-- > 0;) { const double d = most[i + 1] * (s[i + 1] - s[i]); l[i] = std::min(l[i], l[i + 1] + d); h[i] = std::max(h[i], h[i + 1] - d); }
-        for (size_t i = 0; i < m; ++i) y[i] = 0.5 * (l[i] + h[i]);
-        ends(y); blur(y, pass < 23 ? 16.0 : 9.0);
+        for (size_t i = 0; i < m; ++i) y[i] = std::max(0.5 * (l[i] + h[i]), least[i]);
+        ends(y); blur(y, pass < 23 ? 12.0 : 9.0);
     }
     ends(y);
+    };
+    heights();
+    // (no tunnel through a hillock: it goes over that, in a cutting - so much higher there, and up to it no steeper than 8 in 100)
+    bool hillock = false;
+    for (size_t i = 0; i < m;) {
+        if (land[i] - y[i] <= kCover - 1.5) { ++i; continue; }
+        size_t j = i; double over = 0.0; for (size_t k = i; k < m && k <= j + size_t(24.0 / kStep); ++k) if (land[k] - y[k] > kCover - 1.5) { j = k; over = std::max(over, land[k] - y[k]); }
+        if (s[j] - s[i] < kHillock && over < kHillockHigh) for (size_t c = i; c <= j; ++c) { hillock = true; const double up = land[c] - kDeepest; for (size_t k = c >= 120 ? c - 120 : 0; k <= std::min(c + 120, m - 1); ++k) least[k] = std::max(least[k], up - 0.085 * std::abs(s[k] - s[c])); }
+        i = j + 1;
+    }
+    if (hillock) heights();
     }
 
     out = Way{}; out.tried = tried;
@@ -398,11 +498,17 @@ bool find(const Ask& q, Way& out, std::string* error) {
         if (s[j] - s[i] >= kShortest) out.tunnels.push_back({ s[i], s[j] });
         i = j + 1;
     }
+    // where it goes over water: from a little before the bank to a little past the other
+    std::vector<glm::dvec2> over;
+    for (size_t i = 0; i < m; ++i) if (water[i] > -1e8) { if (!over.empty() && s[i] - over.back().y < 24.0) over.back().y = s[i] + kOnLand; else over.push_back({ s[i] - kOnLand, s[i] + kOnLand }); }
+    for (const glm::dvec2& t : over) if (t.x > 20.0 && t.y < s.back() - 20.0) { out.bridges.push_back(t); double w = -1e9; for (size_t i = 0; i < m; ++i) if (s[i] > t.x && s[i] < t.y) w = std::max(w, water[i]); out.waters.push_back(w); }
+    const auto spanned = [&](double u) { return std::any_of(out.bridges.begin(), out.bridges.end(), [&](const glm::dvec2& t) { return u > t.x && u < t.y; }); };
     const auto bored = [&](double u) { return std::any_of(out.tunnels.begin(), out.tunnels.end(), [&](const glm::dvec2& t) { return u > t.x - 0.01 && u < t.y + 0.01; }); };
     out.metres = s.back(); out.highest = *std::max_element(y.begin(), y.end());
     for (size_t i = 0; i < m; ++i) {
-        out.off.push_back(bored(s[i]) ? 0.0 : land[i] - y[i]);
-        if (!bored(s[i])) out.cut = std::max(out.cut, land[i] - y[i]); out.fill = std::max(out.fill, y[i] - land[i]); out.tightest = std::min(out.tightest, R[i]);
+        out.off.push_back(bored(s[i]) || spanned(s[i]) ? 0.0 : land[i] - y[i]);
+        if (!bored(s[i])) out.cut = std::max(out.cut, land[i] - y[i]);
+        if (!spanned(s[i])) out.fill = std::max(out.fill, y[i] - land[i]); out.tightest = std::min(out.tightest, R[i]);
         for (const glm::dvec2& t : out.tunnels) if (s[i] > t.x - 40.0 && s[i] < t.y + 40.0) out.mouths = std::min(out.mouths, R[i]);
         if (i) { out.up += std::max(0.0, y[i] - y[i - 1]); out.steepest = std::max(out.steepest, std::abs(y[i] - y[i - 1]) / (s[i] - s[i - 1])); }
         if (i >= 4 && i + 4 < m) { const double c = std::abs(y[i + 4] - 2.0 * y[i] + y[i - 4]) / (16.0 * kStep * kStep); if (c > 1e-9) out.crest = std::min(out.crest, 1.0 / c); }
@@ -419,7 +525,7 @@ bool find(const Ask& q, Way& out, std::string* error) {
         put(p[i], y[i], off[i]); metre[i] = u;
         if (i && i + 2 < m && std::min(R[i], R[i + 1]) < 150.0) put((9.0 * (p[i] + p[i + 1]) - p[i - 1] - p[i + 2]) / 16.0, (9.0 * (y[i] + y[i + 1]) - y[i - 1] - y[i + 2]) / 16.0, 0.5 * (off[i] + off[i + 1]));
     }
-    for (glm::dvec2& t : out.tunnels) for (double* v : { &t.x, &t.y }) *v = metre[size_t(std::min(ptrdiff_t(m) - 1, std::lower_bound(s.begin(), s.end(), *v - 1e-6) - s.begin()))];
+    for (std::vector<glm::dvec2>* w : { &out.tunnels, &out.bridges }) for (glm::dvec2& t : *w) for (double* v : { &t.x, &t.y }) *v = metre[size_t(std::min(ptrdiff_t(m) - 1, std::lower_bound(s.begin(), s.end(), *v - 1e-6) - s.begin()))];
     out.metres = u;
     return true;
 }

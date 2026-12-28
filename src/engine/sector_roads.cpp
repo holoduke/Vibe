@@ -1,5 +1,6 @@
 // A hosted place's own roads: sector_roads.h.
 #include "engine/sector_roads.h"
+#include "engine/sector_bridge.h"
 #include "engine/sector_roads_text.h"
 #include "engine/sector_tunnel.h"
 
@@ -273,6 +274,7 @@ std::string ways_text(const std::vector<Line>& lines, uint64_t source) {
         if (l.worn) { std::snprintf(b, sizeof(b), "worn %.2f", double(l.s0)); o += b; for (const float c : l.calm) { std::snprintf(b, sizeof(b), " %.2f", double(c)); o += b; } o += "\n"; }
         if (l.crown_a != kCrown || l.crown_b != kCrown) { std::snprintf(b, sizeof(b), "crown %.3f %.3f\n", double(l.crown_a), double(l.crown_b)); o += b; }
         for (const Bore& q : l.bores) { std::snprintf(b, sizeof(b), "bore %.2f %.2f %d %d %.1f %.1f", double(q.a), double(q.b), q.mouth_a ? 1 : 0, q.mouth_b ? 1 : 0, double(q.before), double(q.beyond)); o += b; if (!q.name.empty()) o += " " + q.name; o += "\n"; }
+        for (const Bridge& q : l.bridges) { std::snprintf(b, sizeof(b), "bridge %.2f %.2f %.3f\n", double(q.a), double(q.b), double(q.water)); o += b; }
         if (l.posts > 0.0f) { std::snprintf(b, sizeof(b), "posts %.1f\n", double(l.posts)); o += b; }
         for (const Rail& q : l.rails) { std::snprintf(b, sizeof(b), "rail %d %.1f %.1f %d %d\n", int(q.side), double(q.a), double(q.b), q.ends_a ? 1 : 0, q.ends_b ? 1 : 0); o += b; }
         for (const Board& q : l.boards) { std::snprintf(b, sizeof(b), "board %d %.1f\n", int(q.side), double(q.at)); o += b; }
@@ -323,6 +325,10 @@ bool parse_ways(std::string_view text, std::vector<Line>& out, uint64_t* source,
             q.mouth_a = a != 0; q.mouth_b = b != 0;
             if (ls >> q.before >> q.beyond) { q.before = std::clamp(q.before, 0.0f, 9000.0f); q.beyond = std::clamp(q.beyond, 0.0f, 9000.0f); std::getline(ls >> std::ws, q.name); while (!q.name.empty() && uint8_t(q.name.back()) <= 32) q.name.pop_back(); if (q.name.size() > 28) q.name.resize(28); } else { q.before = q.beyond = 0.0f; }
             v.back().bores.push_back(q);
+        } else if (kw == "bridge") {
+            Bridge q;
+            if (v.empty() || !(ls >> q.a >> q.b >> q.water) || !(q.a >= 0.0f && q.b > q.a + 12.0f && q.b < 5000.0f && std::abs(q.water) < 2000.0f) || v.back().bridges.size() >= 8 || (!v.back().bridges.empty() && q.a < v.back().bridges.back().b + 1.0f)) return fail("bridge <from> <to> <the water's height>");
+            v.back().bridges.push_back(q);
         } else if (kw == "board") {
             Board q;
             if (v.empty() || !(ls >> q.side >> q.at) || std::abs(q.side) != 1.0f || !(q.at >= 0.0f && q.at < 5000.0f) || v.back().boards.size() >= 200) return fail("board <1|-1> <at>");
@@ -377,7 +383,7 @@ std::string mesh_text(const std::vector<Line>& lines) {
             return false;
         };
         const auto bite = [&](size_t i, float side) {      // (its edge has crumbled here and there)
-            if (!worn || !i || i + 1 == n || W.amount(s[i]) < 0.999f) return 0.0f;
+            if (!worn || !i || i + 1 == n || W.amount(s[i]) < 0.999f || bridged(l, s[i] - l.s0)) return 0.0f;
             const float h = road_wear::part(road_wear::mix(uint32_t(int(s[i] * 4.0f)) * 2u + (side > 0.0f ? 1u : 0u)), 0);
             return 0.15f * h * h * h;
         };
@@ -400,7 +406,7 @@ std::string mesh_text(const std::vector<Line>& lines) {
                            { e * (wa + from), e * (wa + to) }, { e * (wb + from), e * (wb + to) });
                 }
             };
-            if (!bored(l, 0.5f * (s[a] + s[i]) - l.s0)) { side(0.0f, kShoulder); side(kShoulder, kVerge); }
+            if (!bored(l, 0.5f * (s[a] + s[i]) - l.s0) && !bridged(l, 0.5f * (s[a] + s[i]) - l.s0)) { side(0.0f, kShoulder); side(kShoulder, kVerge); }
             if (!worn) {
                 T.quad(near_m, at(a, -wa, lift(a, -wa)), top(a, 0), at(i, -wb, lift(i, -wb)), top(i, 0), s[a], s[i], { -wa, 0 }, { -wb, 0 });
                 T.quad(near_m, top(a, 0), at(a, wa, lift(a, wa)), top(i, 0), at(i, wb, lift(i, wb)), s[a], s[i], { 0, wa }, { 0, wb });
@@ -433,7 +439,7 @@ std::string mesh_text(const std::vector<Line>& lines) {
             T.quad(near_m, at(0, -l.w[0], 0.0f), at(0, 0.0f, l.crown_a), at(0, -l.w[0], -0.3f), at(0, 0.0f, -0.3f), s[0], s[0] + 0.3f, { -l.w[0], 0 }, { -l.w[0], 0 });
             T.quad(near_m, at(0, 0.0f, l.crown_a), at(0, l.w[0], 0.0f), at(0, 0.0f, -0.3f), at(0, l.w[0], -0.3f), s[0], s[0] + 0.3f, { 0, l.w[0] }, { 0, l.w[0] });
         }
-        if (!l.rails.empty() || !l.boards.empty() || l.posts > 0.0f || !l.bores.empty()) { const Where place(l); beside(T, place); draw_tunnels(T, place); }
+        if (!l.rails.empty() || !l.boards.empty() || l.posts > 0.0f || !l.bores.empty() || !l.bridges.empty()) { const Where place(l); beside(T, place); draw_tunnels(T, place); draw_bridges(T, place); }
         // from far: every fourth cut, a hand over the ground (the far ground is coarser than the near)
         for (size_t a = 0; a + 1 < n;) {
             size_t b = std::min(a + (l.w[a] == l.half ? 4 : 2), n - 1);
@@ -483,7 +489,7 @@ void Field::add(const Line& l, float reach, const std::function<glm::vec3(glm::v
         const glm::vec3 a = to ? to(l.p[i - 1]) : l.p[i - 1], b = to ? to(l.p[i]) : l.p[i];
         const uint32_t k = uint32_t(seg_.size());
         const float s_a = s; s += glm::distance(l.p[i], l.p[i - 1]);
-        seg_.push_back({ flat(a), flat(b), a.y, b.y, l.w[i - 1], l.w[i], l.dirt, s_a, s, line, bored(l, 0.5f * (s_a + s) - l.s0) });
+        seg_.push_back({ flat(a), flat(b), a.y, b.y, l.w[i - 1], l.w[i], l.dirt, s_a, s, line, bored(l, 0.5f * (s_a + s) - l.s0), bridged(l, 0.5f * (s_a + s) - l.s0) });
         const float r = std::max(l.w[i - 1], l.w[i]) + reach;
         const glm::vec4 bx(std::min(a.x, b.x) - r, std::min(a.z, b.z) - r, std::max(a.x, b.x) + r, std::max(a.z, b.z) + r);
         all_ = { std::min(all_.x, bx.x), std::min(all_.y, bx.y), std::max(all_.z, bx.z), std::max(all_.w, bx.w) };
@@ -493,9 +499,11 @@ void Field::add(const Line& l, float reach, const std::function<glm::vec3(glm::v
 }
 bool Field::floor(float x, float z, float& h, bool* dirt) const {
     float d, y; Spot at;
-    if (x < all_.x || x > all_.z || z < all_.y || z > all_.w || !find(x, z, d, y, dirt, &at) || d > kVerge) return false;
+    if (x < all_.x || x > all_.z || z < all_.y || z > all_.w || !find(x, z, d, y, dirt, &at) || d > (at.bridge ? kBridgeOut : kVerge)) return false;
     const road_wear::Wear& w = wear_[at.line];
     if (at.bore && d > 0.06f) { h = y + kKerb; return d < kWallOut; }      // (a tunnel's walkway)
+    if (at.bridge && bridge_who().load(std::memory_order_relaxed) < y - 2.0f) return false;      // (who is in the river under it)
+    if (at.bridge && d > 0.03f) { h = y + kKerb; return d < kBridgeOut; }
     h = y - verge_drop(d) + (!w.on ? 0.0f : d <= 0.0f ? w.height(at.s, at.x) : w.sag(at.s, at.x) * (1.0f - d / kVerge));
     return true;
 }
@@ -508,7 +516,7 @@ bool Field::find(float x, float z, float& out, float& y, bool* dirt, Spot* spot)
         const Seg& s = seg_[k];
         const glm::vec2 d = s.b - s.a;
         const float t = std::clamp(glm::dot(p - s.a, d) / std::max(glm::dot(d, d), 1e-9f), 0.0f, 1.0f), w = s.wa + (s.wb - s.wa) * t, e = glm::distance(p, s.a + d * t) - w;
-        if (e < best) { best = e; if (dirt) *dirt = s.dirt; if (spot) { const glm::vec2 o = p - s.a - d * t; *spot = { s.sa + (s.sb - s.sa) * t, (o.y * d.x - o.x * d.y) / std::max(glm::length(d), 1e-6f), s.line, s.bore }; } y = s.ya + (s.yb - s.ya) * t + (e < 0.0f && w > 0.01f ? kCrown * std::min(-e / w, 1.0f) : 0.0f); }
+        if (e < best) { best = e; if (dirt) *dirt = s.dirt; if (spot) { const glm::vec2 o = p - s.a - d * t; *spot = { s.sa + (s.sb - s.sa) * t, (o.y * d.x - o.x * d.y) / std::max(glm::length(d), 1e-6f), s.line, s.bore, s.bridge }; } y = s.ya + (s.yb - s.ya) * t + (e < 0.0f && w > 0.01f ? kCrown * std::min(-e / w, 1.0f) : 0.0f); }
     }
     out = best;
     if (blend && best > 0.0f && best < reach_) {      // (at a road's edge its own height; halfway between two legs the middle of theirs)
@@ -582,6 +590,7 @@ void triangles(const Line& l, const std::function<glm::vec3(glm::vec3)>& to, std
     float s1 = l.s0;
     const float all = l.length();
     tunnel_triangles(l, to, out);
+    bridge_triangles(l, to, out);
     // (its guard rails: a wall a hand thick, 80 cm high)
     for (const Rail& q : l.rails) {
         const int k = std::max(1, int(std::lround((q.b - q.a) / 5.0f)));
@@ -607,7 +616,7 @@ void triangles(const Line& l, const std::function<glm::vec3(glm::vec3)>& to, std
         s1 += len;
         // a point so far (0..1) along this piece, x metres across; `h`: over or under the middle line there
         const auto at = [&](float t, float x, float h) { const glm::vec3 p = glm::mix(l.p[i - 1], l.p[i], t); const glm::vec2 r = glm::mix(m[i - 1], m[i], t); return glm::vec3(p.x + r.x * x, p.y + h, p.z + r.y * x); };
-        for (const float e : { -1.0f, 1.0f }) {
+        if (!bridged(l, 0.5f * (s0 + s1) - l.s0)) for (const float e : { -1.0f, 1.0f }) {
             const float ua = W.sag(s0, e * wa), ub = W.sag(s1, e * wb);
             const float d[3] = { 0.0f, kShoulder, kVerge };
             for (int k = 0; k < 2; ++k) quad(at(0, e * (wa + d[k]), ua * (1.0f - d[k] / kVerge) - verge_drop(d[k])), at(0, e * (wa + d[k + 1]), ua * (1.0f - d[k + 1] / kVerge) - verge_drop(d[k + 1])),

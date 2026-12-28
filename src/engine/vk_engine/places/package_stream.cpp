@@ -81,6 +81,7 @@
 #include "engine/place_fetch.h"
 #include "engine/place_plots.h"
 #include "engine/sector_tunnel.h"
+#include "engine/sector_bridge.h"
 #include "engine/place_poles.h"
 #include "engine/prop_break.h"
 #include "engine/vk_engine/roadside_props.h"
@@ -1419,6 +1420,7 @@ void PackagesSys::pkg_stream_poll() {
     if (!eng.pkgs_) return;
     PackageStreamState& S = *eng.pkgs_;
     sector_roads::near_tubes().who(eng.jeep_ && eng.jeep_->driving ? eng.jeep_->st.body[3].y + 0.5f : eng.player_.position.y);      // (in a tunnel the ground is its road, over it the mountain)
+    sector_roads::bridge_who().store(eng.jeep_ && eng.jeep_->driving ? eng.jeep_->st.body[3].y + 0.5f : eng.player_.position.y, std::memory_order_relaxed);
     for (auto it = S.retired.begin(); it != S.retired.end();) {
         if (--it->first > 0) { ++it; continue; }
         destroy_mesh_parts(it->second);

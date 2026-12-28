@@ -941,10 +941,27 @@ the road it takes to climb it), then the line (a search over positions and headi
 sixteen rounds of moving it a few metres up or down the slope wherever that saves digging, and its heights worked out again. The city is one side of such a link by a road
 of its own (`home:<package>/<road>`; `levels/city/places/mountain_road/`): nothing of the link is in the city's package, nor the other way round. The link begins with that
 road's cross-section (`Line::crown_a`) and goes over into its own.
+- *How it bends* (2026-12-29, the owner: "the road is making bends which are too much for a road like this. Avoid that. Only at steep mountains"). The finder knows what
+  country it is in: `wild`, 0 rolling land, 1 a mountain. A mountain is steep all round (`kRolling`..`kSteepLand`, the mean slope over some 300 m) or goes on up one way
+  (`kGoesOn`..`kGoesOnUp`); a hill's one side is neither. In rolling land the search has no bend under `kTightLow`, pays for turning, and digs through a small rise for
+  nothing. Then, in every round of the sideways moves, the line is pulled straight like a rule on springs (`stretch`): stiff in rolling land, loose on a mountain, looser
+  where the cuttings and banks get deeper than `kBandLow`/`kBandHigh`. It went from 100-325 degrees of turning per 500 m on level land to 5-30.
+- *Over small rises, not under them*: what is shorter than `kHillock` and lower than `kHillockHigh` is gone over in a cutting; a tunnel is for a mountain.
+- *A river is crossed by a bridge* (the owner: "there is no bridge over de river"). `Ask::river` gives the water's level; `find` steps over it straight and square, at most
+  `kBridgeLongest` of water, the road at least `kOverWater` over it with approaches of 4 in 100, and that stretch stays where it is in the rounds after. The road maker's land
+  has the rivers' beds in it (`wc::carve`): the ground tiles it writes come after the game's own carve, and without it they had filled the river in.
 - *What stands beside it* is in the same `ways` file (`rail`, `board`, `posts`) and drawn by `sector_roads_beside.cpp`; a rail is a wall for the physics.
 - *Its model is not a file*: `stream roads roads.ways` makes it where the game reads it, on the loading worker (`game/mesh_pack.h made_from`, `sector_roads::mesh_of_ways`).
   A kilometre of road is some 15 KB to host. `kModelMade` counts up when the same line gets another model.
 - *Its ground*: where two legs of a hairpin lie close, the slope between them goes from the one to the other (`Field::blend`).
+
+**A road's bridge** (2026-12-29; `engine/sector_bridge.h`). A stretch of a line stands on arches: `bridge <from> <to> <the water's height>` in its `ways` file, as a `bore` is.
+- *Drawn* with the line, in the portals' granite (`shaders/tunnel_stone.glsl`; a negative count in its uv says that it is a bridge: no soot, no rust, damp and algae over the
+  water): arches of some 16 m on piers with noses, rings of wedge stones with a keystone, level courses, a band at the road's height, a kerb and a walkway on either side,
+  a wall 1.18 m high with a coping, a pillar at each end where the guard rails stop. From afar one shell (`l2.b_stone`), which is also the physics' (`shell`).
+- *No ground is made for it* (`ground_parts`): the river's bed and banks stay the land's. A bridge is one piece of road's: no piece is cut within 40 m of it.
+- *Stood on and gone under*: `Field::floor` gives the deck and the walkways, and nothing to who is more than 2 m under the deck (`bridge_who`, set by
+  `package_stream.cpp` with the tunnels' `who`): a boat or a swimmer goes through.
 
 **A road's tunnel** (2026-12-28, the owner: "maybe also add a tunnel instead of a deep carve"; `engine/sector_tunnel.h`). A stretch of a line is bored (`bore <from> <to>`):
 - *Its asphalt* is paler than the road outside (dust, no rain); it gets so over the first ten metres (`tunnel_depth`, `shaders/tunnel_finish.glsl`). All at once at the portal, it left

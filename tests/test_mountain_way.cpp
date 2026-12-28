@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/mountain_way.h"
+#include "engine/sector_bridge.h"
 #include "engine/sector_roads.h"
 #include "engine/sector_tunnel.h"
 
@@ -126,4 +127,71 @@ TEST_CASE("tunnel: its model, its lamps and its walls", "[link][tunnel]") {
         if (c.y > 15.0f && u.y < -0.5f) ++roof;
     }
     CHECK(left >= 20); CHECK(right >= 20); CHECK(roof >= 20);
+}
+
+// (2026-12-29, the owner: "the road is making bends which are too much for a road like this. Avoid that. Only at steep mountains.")
+TEST_CASE("mountain way: through rolling land it runs in long bends, not round every hill", "[link][mountain]") {
+    mw::Ask q;
+    q.height = [](double x, double z) { return 60.0 + 9.0 * std::sin(x / 85.0 + 0.4) * std::cos(z / 95.0) + 5.0 * std::sin(z / 60.0); };
+    q.a = { 0.0, 0.0 }; q.b = { 5000.0, 1400.0 }; q.da = { 1.0, 0.0 }; q.db = { -1.0, 0.0 }; q.ya = q.height(0.0, 0.0); q.yb = q.height(5000.0, 1400.0);
+    mw::Way w; std::string err;
+    REQUIRE(mw::find(q, w, &err));
+    const std::vector<double> R = mw::radii(w.p, 3);
+    double s = 0.0, turned = 0.0, tight = 1e9;
+    for (size_t i = 1; i < w.p.size(); ++i) { const double d = glm::distance(w.p[i], w.p[i - 1]); s += d; if (s > 200.0 && s < w.metres - 200.0) { tight = std::min(tight, R[i]); turned += d / R[i]; } }
+    CHECK(tight > 110.0);
+    CHECK(turned / (w.metres / 1000.0) < 0.9);      // (radians a kilometre)
+    CHECK(w.metres < 1.06 * glm::distance(q.a, q.b));
+    CHECK(w.cut < 14.0); CHECK(w.fill < 14.0);
+    CHECK(w.bridges.empty()); CHECK(w.tunnels.empty());
+}
+
+TEST_CASE("mountain way: over a river goes a bridge, from bank to bank and high enough", "[link][mountain]") {
+    mw::Ask q; const auto off = [](double x, double z) { return std::abs(x - 2000.0 - 60.0 * std::sin(z / 300.0)); };
+    q.height = [&](double x, double z) { const double d = off(x, z); return d < 22.0 ? 47.0 : d < 40.0 ? 47.0 + (d - 22.0) * 0.4 : 54.2 + 4.0 * std::sin(x / 130.0); };
+    q.river = [&](double x, double z) { return off(x, z) < 27.0 ? 49.0 : -1e9; };
+    q.a = { 0.0, 0.0 }; q.b = { 4000.0, 900.0 }; q.da = { 1.0, 0.0 }; q.db = { -1.0, 0.0 }; q.ya = q.height(0.0, 0.0); q.yb = q.height(4000.0, 900.0);
+    mw::Way w; std::string err;
+    REQUIRE(mw::find(q, w, &err));
+    REQUIRE(w.bridges.size() == 1); REQUIRE(w.waters.size() == 1);
+    CHECK(w.waters[0] == 49.0); CHECK(w.bridges[0].y - w.bridges[0].x < mw::kBridgeLongest + 20.0);
+    double s = 0.0;
+    for (size_t i = 1; i < w.p.size(); ++i) {
+        s += glm::distance(w.p[i], w.p[i - 1]);
+        const bool on = s > w.bridges[0].x && s < w.bridges[0].y;
+        if (q.river(w.p[i].x, w.p[i].y) > -1e8) { CAPTURE(s); CHECK(on); CHECK(w.y[i] > 49.0 + 5.2); }
+    }
+    CHECK(steepest(w) < mw::kSteep + 0.01);
+}
+
+TEST_CASE("bridge: a line with one is written and read, stood on, and nobody's ceiling", "[link][bridge]") {
+    sr::Line l; l.name = "t"; l.half = 3.25f; l.worn = true;
+    for (float z = 0.0f; z <= 200.01f; z += 2.5f) { l.p.push_back({ 0.0f, 10.0f, z }); l.w.push_back(3.25f); }
+    l.bridges.push_back({ 70.0f, 130.0f, 3.5f });
+    std::vector<sr::Line> v; std::string err;
+    REQUIRE(sr::parse_ways(sr::ways_text({ l }, 7), v, nullptr, &err));
+    REQUIRE(v[0].bridges.size() == 1); CHECK(std::abs(v[0].bridges[0].water - 3.5f) < 0.01f);
+    // no ground is made for it
+    const std::vector<sr::Line> g = sr::ground_parts(l);
+    REQUIRE(g.size() == 2); CHECK(std::abs(g[0].length() - 70.0f) < 0.1f); CHECK(std::abs(g[1].length() - 70.0f) < 0.1f);
+    CHECK(sr::bridged(l, 100.0f)); CHECK_FALSE(sr::bridged(l, 60.0f));
+    // its deck, its walkway, and beside it nothing
+    sr::Field f; f.add(l, 8.0f); float h = 0.0f;
+    REQUIRE(f.floor(0.0f, 100.0f, h)); CHECK(std::abs(h - 10.0f) < 0.15f);
+    REQUIRE(f.floor(3.25f + 0.5f, 100.0f, h)); CHECK(h > 10.1f); CHECK(h < 10.3f);
+    CHECK_FALSE(f.floor(3.25f + 1.6f, 100.0f, h));
+    sr::bridge_who().store(4.0f); CHECK_FALSE(f.floor(0.0f, 100.0f, h)); CHECK(f.floor(0.0f, 30.0f, h)); sr::bridge_who().store(1e9f);      // (in the river under it; beside the river)
+    // a wall on both sides, and room for a boat
+    std::vector<glm::vec3> tri; sr::triangles(l, {}, tri);
+    int left = 0, right = 0; bool clear = true;
+    for (size_t i = 0; i + 2 < tri.size(); i += 3) {
+        const glm::vec3 c = (tri[i] + tri[i + 1] + tri[i + 2]) / 3.0f, n = glm::cross(tri[i + 1] - tri[i], tri[i + 2] - tri[i]); if (glm::length(n) < 1e-6f) continue;
+        const glm::vec3 u = glm::normalize(n);
+        if (c.z > 72.0f && c.z < 128.0f && c.y > 10.4f && c.y < 11.2f) { if (c.x > 3.9f && u.x < -0.9f) ++right; if (c.x < -3.9f && u.x > 0.9f) ++left; }
+        for (int k = 0; k < 3; ++k) if (std::abs(tri[i + size_t(k)].z - 100.0f) < 5.0f && tri[i + size_t(k)].y > -0.4f && tri[i + size_t(k)].y < 6.5f) clear = false;
+    }
+    CHECK(left >= 8); CHECK(right >= 8); CHECK(clear);
+    const std::string mesh = sr::mesh_text({ l });
+    for (const char* part : { "s.b_stone", "s.b_dressed", "s.b_walk", "l2.b_stone" }) { CAPTURE(part); CHECK(mesh.find(part) != std::string::npos); }
+    CHECK(mesh.find("nan") == std::string::npos); CHECK(mesh.find("inf") == std::string::npos);
 }

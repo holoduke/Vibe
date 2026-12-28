@@ -41,7 +41,7 @@ std::vector<Mouth> mouths(const Line& l) {
 
 namespace {
 Line cut(const Line& l, float a, float b) {      // (the piece between two metres: its own numbers go on)
-    Line o = l; o.p.clear(); o.w.clear(); o.bores.clear(); o.rails.clear(); o.boards.clear(); o.before.reset(); o.after.reset();
+    Line o = l; o.p.clear(); o.w.clear(); o.bores.clear(); o.bridges.clear(); o.rails.clear(); o.boards.clear(); o.before.reset(); o.after.reset();
     float s = 0.0f;
     const auto at = [&](size_t i, float t) { o.p.push_back(glm::mix(l.p[i - 1], l.p[i], t)); o.w.push_back(glm::mix(l.w[i - 1], l.w[i], t)); };
     for (size_t i = 1; i < l.p.size(); ++i) {
