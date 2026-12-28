@@ -209,15 +209,24 @@ void main() {
         hx = (1.0 - x * x * x * x) * (0.10 + 0.62 * pow(vnoise(vec3(x * 4.6, sd, 2.0)), 1.6) + 0.42 * pow(vnoise(vec3(x * 12.0, sd + 5.0, 2.0)), 2.0));
         float top = hx * smoothstep(0.0, 0.3, k) * (1.0 - 0.45 * smoothstep(0.45, 1.0, k));
         float body = 1.0 - smoothstep(top - 0.18, top + 0.02, y);
-        float n = vnoise(vec3(x * 7.0, y * 6.0 - k * 3.0, sd)) * 0.6 + vnoise(vec3(x * 17.0, y * 14.0 - k * 6.0, sd + 4.0)) * 0.4;
+        // (2026-12-28: off a wave the spouts stood straight up side by side, a comb. They lean apart from the foot now, bend, and are
+        //  torn into beads as small upward as across)
+        float bx = x;
+        if (surf) {
+            bx = x / (0.50 + 0.62 * y) + 0.42 * (vnoise(vec3(x * 2.3, y * 2.6 - k, sd + 3.0)) - 0.5);
+            hx = (1.0 - smoothstep(0.30, 1.0, abs(bx))) * (0.16 + 0.62 * vnoise(vec3(bx * 2.4, sd, 2.0)) + 0.34 * pow(vnoise(vec3(bx * 6.5, sd + 5.0, 2.0)), 1.5));
+            top = hx * smoothstep(0.0, 0.3, k) * (1.0 - 0.45 * smoothstep(0.45, 1.0, k));
+            body = 1.0 - smoothstep(top - 0.42, top + 0.06, y);
+        }
+        float n = vnoise(vec3(bx * 7.0, y * 6.0 - k * 3.0, sd)) * 0.6 + vnoise(vec3(bx * 17.0, y * 14.0 - k * 6.0, sd + 4.0)) * 0.4;
         float keep = 0.75 - 0.55 * smoothstep(0.25, 1.0, k) - 0.25 * y / max(top, 0.05);      // (whole at the base, in drops higher and later)
         // (2026-12-22: at a fall's foot too - its crowns were smooth arches side by side, a strip of cotton wool under
         //  every fall. Spouts of every height now, torn to drops at their tops, the water seen between them)
         float a;
         {      // (finer drops, thin at the top, and no hard foot where it leaves the foam)
-            float dr = vnoise(vec3(x * 34.0, y * 20.0 - k * 5.0, sd + 9.0));
+            float dr = surf ? 0.5 * vnoise(vec3(bx * 22.0, y * 20.0 - k * 7.0, sd + 9.0)) + 0.5 * vnoise(vec3(bx * 47.0, y * 43.0 - k * 15.0, sd + 9.0)) : vnoise(vec3(x * 34.0, y * 20.0 - k * 5.0, sd + 9.0));
             a = body * smoothstep(0.34, 0.66, 0.55 * n + 0.45 * dr + 0.30 * keep) * (1.0 - smoothstep(0.45, 1.0, k)) * (1.0 - smoothstep(0.6, 1.0, abs(x)))
-              * (1.0 - 0.55 * y / max(top, 0.05)) * smoothstep(0.0, 0.10, y);
+              * (1.0 - 0.55 * y / max(top, 0.05)) * smoothstep(0.0, surf ? 0.24 : 0.10, y);
         }
         {
             float zs = dz_std(texelFetch(u_scene_depth, ivec2(gl_FragCoord.xy), 0).r);

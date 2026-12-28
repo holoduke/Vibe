@@ -872,6 +872,7 @@
                 float B = clamp(clamp(N.y * N.y, 0.0, 1.0) * clamp((0.3 - 1.0 + N.y) / 0.3, 0.0, 1.0) + rb.w * upr, 0.0, 1.0);
                 // (where the soil thins out it breaks up: tongues and patches, no line along the edge)
                 B = clamp(B + 1.7 * B * (1.0 - B) * (tnoise(vWorldPos.xz * 1.9) + 0.5 * tnoise(vWorldPos.xz * 6.1) - 0.95), 0.0, 1.0);
+                if (int(vTexParams.y - 0.5) == -10) B *= smoothstep(2.0, 5.0, vWorldPos.y - sw_sea_level_mean());      // (what the sea washes over holds no soil)
                 if (rf_sand) B *= 0.35;                           // (slickrock and caprock are mostly bare: a little sand in the hollows of the tops only)
                 if (B > 0.004) {
                     vec3  tg_col, tg_n; float tg_h;

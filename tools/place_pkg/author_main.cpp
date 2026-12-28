@@ -70,7 +70,7 @@ namespace vibe {
 void dress_group(game::LevelMesh& m, const std::string& name);
 void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);
 float frand_range(uint32_t& s, float a, float b);      // (vk_engine/core/helpers.cpp: the placement code's numbers)
-void track_piece_dress(game::LevelMesh& m, const std::string& mat);      // (levels/city/code/race_track.cpp: the track's own materials, then the yards')
+void track_piece_dress(game::LevelMesh& m, const std::string& mat);      // (places/place_materials.cpp: the track's own materials, then the yards')
 }  // namespace vibe
 
 using namespace vibe;

@@ -1,5 +1,5 @@
 #pragma once
-// nature/rock_bake.cpp, nature/rock_scans.cpp, nature/rock_formations_gpu.cpp, nature/scree_stream.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
+// nature/rock_bake.cpp, nature/rock_scans.cpp, nature/sea_rocks.cpp, nature/rock_formations_gpu.cpp, nature/scree_stream.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
 
 namespace vibe {
@@ -25,6 +25,11 @@ template<> struct VulkanEngine::Sys<RocksSysTag> : SysBase {
     void init_rock_scans(int first, int n);  // the scanned cliff walls' photographs (rock_scans.cpp)
     void destroy_rock_scans();
     glm::vec4 rock_scan_block() const;       // (gfx.scan)
+    void init_sea_rocks();                   // how far the nearest rock is, for the sea's wash (sea_rocks.cpp)
+    void sea_rocks_draw(float sea);
+    void sea_rocks_poll();
+    float sea_rock_gap(float x, float z) const;      // metres to the nearest rock out of the water there (8: none near; the sea cliffs' coast only)
+    void destroy_sea_rocks();
     glm::vec4 rock_bake_block() const;      // what the shaders may read of it (gfx.rock)
     // The formations' tops from above, round the camera (rock_bake.cpp / rock_formations_gpu.cpp): what the
     // grass placement stands blades on (tuft_place.comp binding 10).

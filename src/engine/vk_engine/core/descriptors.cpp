@@ -499,8 +499,8 @@ void VulkanEngine::init_descriptors() {
         all_bindings.push_back(x);
     }
     // Bindings 85 + 86 (nature/rock_scans.cpp; shaders/rock_breaker.glsl rk_scan): the scanned cliff walls' photographs and
-    // fine normals. Written in init_rock_scans.
-    for (uint32_t slot : {85u, 86u}) {
+    // fine normals. Written in init_rock_scans. Binding 87 (nature/sea_rocks.cpp): how far the nearest rock is, for the sea's wash.
+    for (uint32_t slot : {85u, 86u, 87u}) {
         VkDescriptorSetLayoutBinding x{};
         x.binding = slot;
         x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;

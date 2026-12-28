@@ -142,6 +142,7 @@ RkBake rk_bake(vec2 uv, float piece, mat3 m, vec3 Nv) {
 // caller has the place's), n: the normal in the world, fp: texels of the photograph a pixel.
 layout(set = 0, binding = 85) uniform sampler2DArray u_scan_col;
 layout(set = 0, binding = 86) uniform sampler2DArray u_scan_nrm;
+const float kRkBlocks = 4.0, kRkStacks = 3.0;       // (engine/cliff_assets.h kScanBlocks, kScanStacks)
 struct RkScan { vec3 c; vec3 n; float fp; };
 bool rk_is_scan(float piece) { float k = floor(piece + 0.5) - gfx.scan.x; return k > -0.5 && k < gfx.scan.y - 0.5; }
 RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv) {
@@ -161,8 +162,9 @@ RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv) {
     vec2 e = (textureGrad(u_scan_nrm, vec3(uv, layer), dx, dy).rg * 2.0 - 1.0) / 0.75;
     float s = dot(e, e);
     vec3 t = vec3(2.0 * e, 1.0 - s) / (1.0 + s);
-    t = vec3(t.x, 0.90631 * t.y + 0.42262 * t.z, 0.90631 * t.z - 0.42262 * t.y);
-    if (abs(k - gfx.scan.z + 1.0) < 0.5) {               // (the sea stack, the last with a picture of its own: u goes round it - make_scan_cliffs.py drum_unwrap)
+    if (k > gfx.scan.y - kRkBlocks - 0.5) t = t.xzy;     // (broken rock lying about, the last pieces of the kit: told as seen from above)
+    else t = vec3(t.x, 0.90631 * t.y + 0.42262 * t.z, 0.90631 * t.z - 0.42262 * t.y);
+    if (abs(k - gfx.scan.z + 0.5 * kRkStacks + 0.5) < 0.5 * kRkStacks) {      // (the sea stack and the crags, the last with a picture of their own: u goes round it - make_scan_cliffs.py drum_unwrap)
         float a = (uv.x * 2.0 - 1.0) * 3.14159265, ca = cos(a), sa = sin(a);
         t = vec3(t.x * ca + t.z * sa, t.y, t.z * ca - t.x * sa);
     }

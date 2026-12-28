@@ -173,7 +173,7 @@ TEST_CASE("the scanned cliff walls: meshes, bake and photographs ship together",
         CAPTURE(name);
         REQUIRE(name.starts_with("scan_"));
         order += name[5];
-        const bool stack = name == rockf::kScanStack;
+        const bool free = name[5] == 'k' || name[5] == 'b';      // (it lies or stands by itself: no slope's plane)
         REQUIRE(word(mesh) == 3);
         float peak = 0.f;
         uint32_t prev = 1000000;
@@ -194,7 +194,7 @@ TEST_CASE("the scanned cliff walls: meshes, bake and photographs ship together",
                 outward = std::max(outward, .42261826f * vertices[j + 1] + .90630779f * vertices[j + 2]);
             CAPTURE(l, outward);
             CHECK(outward > .5f);
-            if (!stack) CHECK(outward < 1.1f + .22f * std::min(bounds[4], bounds[3] - bounds[0]));
+            if (!free) CHECK(outward < 1.1f + .22f * std::min(bounds[4], bounds[3] - bounds[0]));
             if (l == 0) peak = outward;
             else CHECK(std::abs(outward - peak) < .1f);
             mesh.seekg(4LL * ni, std::ios::cur);
@@ -206,9 +206,12 @@ TEST_CASE("the scanned cliff walls: meshes, bake and photographs ship together",
     }
     REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(root + rockf::kScanKit)));
     // large, medium, the stack, small: what the picture a piece takes is counted by
-    CHECK(order == "llllmmmmmkssss");
+    CHECK(order == "llllmmmmmkkkssssbbbb");
     CHECK(std::count(order.begin(), order.end(), 'k') == rockf::kScanStacks);
     CHECK(std::count(order.begin(), order.end(), 's') == rockf::kScanSmall);
+    CHECK(std::count(order.begin(), order.end(), 'b') == rockf::kScanBlocks);
+    { std::ifstream in(root + "shaders/rock_breaker.glsl"); std::stringstream ss; ss << in.rdbuf(); CHECK(ss.str().find("kRkBlocks = " + std::to_string(rockf::kScanBlocks) + ".0, kRkStacks = " + std::to_string(rockf::kScanStacks) + ".0;") != std::string::npos); }
+    constexpr uint32_t shared = uint32_t(rockf::kScanSmall + rockf::kScanBlocks);
 
     REQUIRE(starts(bake, "RKB1"));
     const auto dim = word(bake), layers = word(bake), mips = word(bake);
@@ -223,8 +226,8 @@ TEST_CASE("the scanned cliff walls: meshes, bake and photographs ship together",
     REQUIRE(starts(photo, "RKP1"));
     const auto size = word(photo), pm = word(photo), pl = word(photo);
     REQUIRE(word(photo) == count);
-    REQUIRE(word(photo) == count - uint32_t(rockf::kScanSmall));
-    REQUIRE(pl == count - uint32_t(rockf::kScanSmall) + uint32_t(rockf::kScanSmall + 3) / 4);
+    REQUIRE(word(photo) == count - shared);
+    REQUIRE(pl == count - shared + (shared + 3) / 4);
     bytes = 24;
     for (uint32_t m = 0; m < pm; ++m) bytes += uint64_t(pl) * ((size >> m) / 4) * ((size >> m) / 4) * 24;      // (colour 8 bytes a block, normal 16)
     REQUIRE(std::filesystem::file_size(root + rockf::kScanPhoto) == bytes);

@@ -60,33 +60,6 @@ namespace vibe {
 namespace {
 bool t_log() { static const bool on = std::getenv("VIBE_LOG_TRACK") != nullptr; return on; }      // VIBE_LOG_TRACK=1: the race track's pieces and tiles in the log
 
-// The track's own materials (the rest are the yards': quarry.cpp kQMats).
-struct TMat { const char* name; glm::vec3 tint; };
-const TMat kTMats[] = {
-    { "t_hay",   { 0.80f, 0.64f, 0.30f } },
-    { "t_twine", { 0.10f, 0.25f, 0.60f } },
-    { "t_orange", { 0.90f, 0.27f, 0.03f } },      // (cones, a marshal's board)
-    { "t_loo",    { 0.05f, 0.30f, 0.40f } },
-    { "t_canvas", { 0.84f, 0.82f, 0.74f } },
-    { "t_rust",   { 0.15f, 0.07f, 0.04f } },
-};
-void t_dress(game::LevelMesh& m, const std::string& mat) {
-    for (const TMat& k : kTMats) {
-        if (mat != k.name) continue;
-        m.tex_albedo = m.tex_normal = -1;
-        m.tint = k.tint; m.fallback = k.tint;
-        m.emissive = glm::vec3(0.0f); m.full_emissive = false; m.lit_by_day = false; m.relief = 0.0f;
-        m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-        for (auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-        return;
-    }
-    quarry_dress(m, mat, glm::vec3(0.0f));
-}
-
-}  // namespace
-// (the author's tool - tools/place_pkg/author_main.cpp - dresses the kit's pieces as the game does)
-void track_piece_dress(game::LevelMesh& m, const std::string& mat) { t_dress(m, mat); }
-namespace {
 // A piece of the kit: its groups by material.
 struct Piece { std::vector<std::pair<std::string, const game::LevelMesh*>> mats; glm::vec3 lo{1e9f}, hi{-1e9f}; };
 
@@ -112,7 +85,7 @@ void RaceGameCity::place_race_track() {
         const size_t bar = g.name.find('|');
         if (bar == std::string::npos) continue;
         const std::string piece = g.name.substr(0, bar), mat = g.name.substr(bar + 1);
-        t_dress(g.mesh, mat);
+        track_piece_dress(g.mesh, mat);
         Piece& P = kit[piece];
         P.mats.push_back({ mat, &g.mesh });
         P.lo = glm::min(P.lo, g.mesh.bmin); P.hi = glm::max(P.hi, g.mesh.bmax);

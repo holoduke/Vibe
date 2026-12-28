@@ -12,4 +12,5 @@ void dress_group(game::LevelMesh& m, const std::string& group, glm::vec3 base); 
 void dress_group(game::LevelMesh& m, const std::string& group);
 void power_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);       // the power station and the lines' towers (p_*)
 void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);      // the yards, the race track, the tyre walls (q_*)
+void track_piece_dress(game::LevelMesh& m, const std::string& mat);      // the race track's own materials (t_*), then the yards'
 } // namespace vibe

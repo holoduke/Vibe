@@ -898,8 +898,10 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
 #endif
             float hw = pos.y - scene.water_params.y;
             float sn = tile_noise2(pos.xz, 0.21, vec2(41.0));
-            vec3  sand = mix(vec3(0.60, 0.49, 0.33), vec3(0.68, 0.57, 0.40), sn);
-            sand = mix(sand, sand * vec3(0.66, 0.62, 0.58), 1.0 - smoothstep(-0.1, 0.45, hw));      // wet at the waterline and under it
+            // (2026-12-28: under black rock it lay as strips of cream: dark grit now, under the water as pale as it was)
+            vec3  sand = mix(vec3(0.34, 0.295, 0.23), vec3(0.42, 0.37, 0.29), sn);
+            sand = mix(sand, sand * vec3(1.10, 1.02, 0.86), 1.0 - smoothstep(-0.1, 0.45, hw));      // wet at the waterline and under it
+            sand = mix(vec3(0.13, 0.135, 0.13), sand, smoothstep(-5.0, -1.5, hw + 1.4 * sn));      // (out on the shelf bare rock: pale down its outer slope it glowed)
             float beach = 1.0 - smoothstep(1.6, 3.2, hw + 0.8 * sn);
             col = mix(col, sand, sz * beach * (1.0 - stp));
         }

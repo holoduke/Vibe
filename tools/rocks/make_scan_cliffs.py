@@ -10,7 +10,7 @@
 #                       out, creases darkened by what the rock itself keeps from the sky; the game tints it for the place
 #   <piece>_normal.png  the scan's own fine normal (its normal map on its own surface), seen from the front of the wall:
 #                       stereographic, x along the wall, y up it (rock_breaker.glsl rk_scan has the way back)
-import os, sys, time
+import glob, os, sys, time
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 sys.argv = sys.argv[:sys.argv.index("--")]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,11 +25,13 @@ SCANS_DIR, WORK = ARGS[0], ARGS[1]
 SIZE = int(ARGS[ARGS.index("--size") + 1]) if "--size" in ARGS else 2048
 ONLY = ARGS[ARGS.index("--only") + 1].split(",") if "--only" in ARGS else None
 PREVIEW = "--preview" in ARGS
-SCANS = ["coastal_cliff_01", "coastal_cliff_02", "namaqualand_cliff_02", "mountainside", "rock_face_01"]   # (as in scan_cliffs_compose.py)
-LODS = {"l": (52000, 12000, 2200), "m": (24000, 5600, 1050), "s": (9000, 2300, 480), "k": (40000, 9500, 1800)}      # (k: a sea stack, free on all sides)
+SCANS = ["coastal_cliff_01", "coastal_cliff_02", "namaqualand_cliff_02", "mountainside", "rock_face_01",
+         "namaqualand_boulder_02", "namaqualand_boulder_03", "namaqualand_boulder_04", "namaqualand_boulder_05", "boulder_01"]   # (as in scan_cliffs_compose.py)
+LODS = {"l": (52000, 12000, 2200), "m": (24000, 5600, 1050), "s": (9000, 2300, 480), "k": (40000, 9500, 1800), "b": (14000, 3500, 700)}      # (k: a sea stack, b: broken rock, both free on all sides)
 TL = mf.CLIFF_TL
 N0 = np.array([0.0, -np.cos(np.arctan(TL)), np.sin(np.arctan(TL))])        # (out of the wall, Blender axes)
 UP = np.array([0.0, np.sin(np.arctan(TL)), np.cos(np.arctan(TL))])         # (up the wall)
+UNWRAP = mf.unwrap
 STEREO = 0.75                                                              # (rock_breaker.glsl has the same number)
 
 
@@ -55,21 +57,23 @@ def picture(path, colour):
     return im
 
 
+def scan_file(name, kind): return glob.glob(os.path.join(SCANS_DIR, name, "textures", "%s_%s_*.jpg" % (name, kind)))[0]
+
+
 def scan_material(name, kind):
     """kind 'colour': emits the photograph x the vertex's gain; 'normal': the scan's normal map on a plain surface."""
     m = bpy.data.materials.new(name + "_" + kind); m.use_nodes = True
     nt = m.node_tree; nt.nodes.clear(); out = nt.nodes.new("ShaderNodeOutputMaterial")
     uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "scan"
     t = nt.nodes.new("ShaderNodeTexImage"); nt.links.new(uv.outputs[0], t.inputs[0])
-    base = os.path.join(SCANS_DIR, name, "textures", name)
     if kind == "colour":
-        t.image = picture(base + "_diff_8k.jpg", True)
+        t.image = picture(scan_file(name, "diff"), True)
         g = nt.nodes.new("ShaderNodeAttribute"); g.attribute_name = "gain"
         x = nt.nodes.new("ShaderNodeVectorMath"); x.operation = "MULTIPLY"
         nt.links.new(t.outputs[0], x.inputs[0]); nt.links.new(g.outputs["Vector"], x.inputs[1])
         e = nt.nodes.new("ShaderNodeEmission"); nt.links.new(x.outputs[0], e.inputs[0]); nt.links.new(e.outputs[0], out.inputs[0])
     else:
-        t.image = picture(base + "_nor_gl_8k.jpg", False)
+        t.image = picture(scan_file(name, "nor_gl"), False)
         n = nt.nodes.new("ShaderNodeNormalMap"); n.uv_map = "scan"; nt.links.new(t.outputs[0], n.inputs["Color"])
         d = nt.nodes.new("ShaderNodeBsdfDiffuse"); nt.links.new(n.outputs[0], d.inputs["Normal"]); nt.links.new(d.outputs[0], out.inputs[0])
     return m
@@ -81,7 +85,7 @@ def gains(z, size):
     P, T, U, M = z["P"], z["T"], z["U"], z["M"]
     c = np.zeros((len(T), 3))
     for s in np.unique(M):
-        im = picture(os.path.join(SCANS_DIR, SCANS[s], "textures", SCANS[s] + "_diff_8k.jpg"), True)
+        im = picture(scan_file(SCANS[s], "diff"), True)
         k = bpy.data.images.new("small", 8, 8); bpy.data.images.remove(k)
         w, h = im.size; a = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(h, w, 4)[:, :, :3]
         a = a[:h // 8 * 8, :w // 8 * 8].reshape(h // 8, 8, w // 8, 8, 3).mean((1, 3))      # (sRGB bytes as 0..1: averaged, then made linear)
@@ -296,8 +300,15 @@ def drum_unwrap(ob):
     return fr
 
 
+def charts(ob, P):
+    """Broken rock: seen from every side, so cut into charts as every other formation is. Returns a copy to bake on."""
+    UNWRAP(ob, P); ob.data.uv_layers.active.name = "bake"
+    fr = ob.copy(); fr.data = ob.data.copy(); fr.name = "front"; bpy.context.scene.collection.objects.link(fr)
+    return fr
+
+
 def outside(ob):
-    """The largest part alone (a fused body can hold closed hollows)."""
+    """Without the closed hollows a fused body can hold (their walls look inward: a volume below nothing)."""
     me = ob.data; T = tri_faces(me) if len(me.loops) == 3 * len(me.polygons) else None
     bm = bmesh.new(); bm.from_mesh(me); seen = set(); parts = []
     for f in bm.verts:
@@ -309,10 +320,11 @@ def outside(ob):
                 y = e.other_vert(x)
                 if y.index not in seen: seen.add(y.index); st.append(y)
         parts.append(part)
-    parts.sort(key=len)
-    bmesh.ops.delete(bm, geom=[v for p in parts[:-1] for v in p], context="VERTS")
+    def volume(part): return sum(f.calc_center_median().dot(f.normal) * f.calc_area() for f in {f for v in part for f in v.link_faces}) / 3.0
+    big = max(len(p) for p in parts); drop = [p for p in parts if len(p) < 0.002 * big or volume(p) <= 0.0]
+    bmesh.ops.delete(bm, geom=[v for p in drop for v in p], context="VERTS")
     bm.to_mesh(me); bm.free(); me.update()
-    if len(parts) > 1: log("  %d closed hollows taken out" % (len(parts) - 1))
+    if drop: log("  %d closed hollows taken out, %d parts left" % (len(drop), len(parts) - len(drop)))
 
 
 def bake_scan(low, high, mats, extr, extr2):
@@ -351,11 +363,11 @@ def piece(name):
     z = dict(np.load(os.path.join(WORK, name + ".npz")))
     W, H, back = z["size"]; tier = name.split("_")[1][0]
     big = max(W, H)
-    P = dict(style="cliff", geo="scan", W=W, H=H, lods=LODS[tier])
+    P = dict(style="blocks" if tier == "b" else "cliff", geo="scan", W=W, H=H, lods=LODS[tier])
     # the game mesh: the closed bodies fused, and cut down
     body = mesh_from(name, z["CP"], z["CT"])
     mf.remesh(body, float(big / (330.0 if tier == "l" else 260.0)))
-    if tier == "k": outside(body)
+    if tier in "kb": outside(body)
     nb = len(body.data.loops) - 2 * len(body.data.polygons)
     log("%s: fused body %d triangles" % (name, nb))
     high = mesh_from(name + "_scan", z["P"], z["T"], z["U"], None, gains(z, big))
@@ -372,7 +384,7 @@ def piece(name):
             bvh = BVHTree.FromPolygons([v.co.copy() for v in lod.data.vertices], [tuple(p.vertices) for p in lod.data.polygons]); src = lod
             mf.BAKE = 512
             clean(lod)
-            front = drum_unwrap(lod) if tier == "k" else front_unwrap(lod, 0.55 + 0.022 * W)
+            front = drum_unwrap(lod) if tier == "k" else charts(lod, P) if tier == "b" else front_unwrap(lod, 0.55 + 0.022 * W)
             mf.unwrap = lambda ob, P: None                           # (it has one)
             lod.hide_render = high.hide_render = True                # (what stands in the same place would take the light from the occlusion's rays)
             layers, hr = mf.bake_piece(front, body, name, P)           # (the small bake every formation has: from the fused body)
@@ -391,6 +403,7 @@ def piece(name):
         t = ((np.arange(S) + 0.5) / S * 2.0 - 1.0) * np.pi; ct, st = np.cos(t)[None], np.sin(t)[None]
         n = np.stack([n[:, :, 0] * ct + n[:, :, 1] * st, n[:, :, 1] * ct - n[:, :, 0] * st, n[:, :, 2]], 2)
     d = n @ N0; q = np.stack([n[:, :, 0], n @ UP], 2) / np.maximum(1.0 + d, 0.05)[:, :, None]
+    if tier == "b": q = np.stack([n[:, :, 0], -n[:, :, 1]], 2) / np.maximum(1.0 + n[:, :, 2], 0.05)[:, :, None]      # (broken rock: as seen from above)
     r = np.linalg.norm(q, axis=2, keepdims=True); q = q * np.minimum(1.0, 0.999 / STEREO / np.maximum(r, 1e-6)) * STEREO
     maps = [col[:, :, 0], col[:, :, 1], col[:, :, 2]]
     (r_, g_, b_), full = mf.spread(maps, ~cm, 20)
@@ -434,12 +447,12 @@ def look(ob, name, colour):
 
 
 def pack(texpack):
-    """All pieces into the game's three files (engine/cliff_assets.h): large, medium, stack, small - the small ones four to a picture."""
+    """All pieces into the game's three files (engine/cliff_assets.h): large, medium, stack, small, broken rock - the last two four to a picture."""
     import struct, subprocess
     names = [f[:-10] for f in os.listdir(WORK) if f.endswith(".piece.npz")]
-    names.sort(key=lambda n: ("lmks".index(n.split("_")[1][0]), n))
-    small = [n for n in names if n.split("_")[1][0] == "s"]; own = names[:len(names) - len(small)]
-    assert len(small) == 4 and own[-1] == "scan_k1", "engine/cliff_assets.h kScanSmall, kScanStacks"
+    names.sort(key=lambda n: ("lmksb".index(n.split("_")[1][0]), n))
+    small = [n for n in names if n.split("_")[1][0] in "sb"]; own = names[:len(names) - len(small)]
+    assert len(small) == 8 and small[-4][5] == "b" and [n[5] for n in own].count("k") == 3 == len([n for n in own[-3:] if n[5] == "k"]), "engine/cliff_assets.h kScanSmall, kScanStacks, kScanBlocks"
     out = os.path.join(mf.ROOT, "assets", "cliffs")
     # the meshes (RKF2) and the small bake (RKB1), as make_formations.py main() writes them
     blob = bytearray(b"RKF2" + struct.pack("<I", len(names))); bake = []; ranges = []

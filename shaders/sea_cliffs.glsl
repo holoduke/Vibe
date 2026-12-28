@@ -8,6 +8,7 @@
 const float kSclWater = 20.9, kSclZ0 = -2400.0;
 const vec4  kSclBox = vec4(1200.0, -2420.0, 1760.0, -1380.0);
 const vec3  kSclCoveZ = vec3(-2140.0, -1905.0, -1715.0);
+const vec4  kSclRockMap = vec4(1560.0, -2420.0, 200.0, 1040.0);      // (the sea with the rocks in it: nature/sea_rocks.cpp)
 // THE LINE: the natural waterline at z - a fifth-degree fit (within 5 m) of the formula's waterline read every 50 m
 // (a table was tried first: the terrain shader then ran out of the compiler's ids) - and its slope dx/dz.
 float scl_line_x(float z) {
@@ -37,6 +38,11 @@ float scl_off(float z) {
 float scl_inland(vec2 p) {
     float m = scl_line_m(p.y);
     return (scl_line_x(p.y) + scl_off(p.y) - p.x) / sqrt(1.0 + m * m);
+}
+// (how much of the surf there is: sea_cliffs.h surf_weight)
+float scl_surf(vec2 p) {
+    if (p.x < 1500.0 || p.x > kSclBox.z + 100.0 || p.y < kSclBox.y || p.y > kSclBox.w) return 1.0;
+    return 1.0 - smoothstep(27.0, 40.0, -8.0 - scl_inland(p)) * smoothstep(0.0, 0.15, scl_along_w(p.y));
 }
 float scl_zone(vec2 p) {
     if (p.x < kSclBox.x - 200.0 || p.x > kSclBox.z + 300.0 || p.y < kSclBox.y - 100.0 || p.y > kSclBox.w + 100.0) return 0.0;

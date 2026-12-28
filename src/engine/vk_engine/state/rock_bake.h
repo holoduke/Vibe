@@ -25,6 +25,11 @@ struct VulkanEngine::RockBakeState {
     VkImageView    scan_view[2] = {};
     VkSampler      scan_sampler = VK_NULL_HANDLE;
     glm::vec4      scan{0.0f};                                      // x their first piece, y how many (0: none), z how many have a picture of their own, w its size
+    // How far the nearest rock is from each place in the sea by the cliffs (sea_rocks.cpp): scene binding 87
+    VkImage        sea_image = VK_NULL_HANDLE;
+    VmaAllocation  sea_alloc = nullptr;
+    VkImageView    sea_view = VK_NULL_HANDLE;
+    VkSampler      sea_sampler = VK_NULL_HANDLE;
     std::vector<float> range;                                       // per piece: the height's range (m)
     int            switches = 0;                                    // what is on: rock_breaker.glsl RK_*
     // The formations' tops from above (RG32F: world height, flag 1 = ground lies on it / 0.5 = bare rock / 0 = none)

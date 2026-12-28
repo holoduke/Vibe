@@ -306,7 +306,7 @@ void place_lanes(const Env& env) {
 constexpr float kFaceW = 30.0f, kFaceH = 45.0f;
 
 // A formation at a given height (a piece of a run, a sea stack).
-bool add_fixed(const Env& env, int piece, glm::vec2 c, float y, float yaw, float scale, int why, int look, bool keep_clear = true) {
+bool add_fixed(const Env& env, int piece, glm::vec2 c, float y, float yaw, float scale, int why, int look, bool keep_clear = true, float tilt = 0.0f) {
     if (piece < 0) return false;
     const Piece& P = g_kit[size_t(piece)];
     const glm::vec2 ax(std::cos(yaw), -std::sin(yaw)), az(std::sin(yaw), std::cos(yaw));
@@ -325,7 +325,7 @@ bool add_fixed(const Env& env, int piece, glm::vec2 c, float y, float yaw, float
     }
     Inst in;
     in.piece = piece; in.yaw = yaw; in.scale = scale; in.why = why; in.look = look;
-    in.pos = glm::vec3(c.x, y, c.y);
+    in.pos = glm::vec3(c.x, y, c.y); in.tilt = tilt;
     const glm::mat4 M = transform(in);
     in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
     for (int k = 0; k < 8; ++k) {
@@ -335,6 +335,7 @@ bool add_fixed(const Env& env, int piece, glm::vec2 c, float y, float yaw, float
     }
     // (what is tall is seen from far: its levels of detail are held further out)
     in.reach = glm::clamp((in.hi.y - in.lo.y) / 18.0f, 1.0f, 3.0f);
+    if (cliff_wall_piece(piece) && scale < 1.0f) in.reach *= std::max(scale, 0.3f);      // (a scan laid small has the triangles of a large one: its fine levels stay as near as it is small)
     if (!clear_of_roads(in)) return false;
     g_inst.push_back(in);
     ++g_why[why];
@@ -345,51 +346,133 @@ bool add_fixed(const Env& env, int piece, glm::vec2 c, float y, float yaw, float
 // raises the coast south-east of home into sandstone faces 20 - 56 m high with the clifftop behind them, and the
 // cliff walls (rock_cliffs.cpp) dress its steep ground. Until then this placed a row of white face meshes on a
 // 40-degree slope: their tops stood over the land behind them (a wall with nothing behind it). What is left here is
-// what the ground cannot be: SEA STACKS and an ARCH on the wave-cut platform off the face (remnants of the cliff,
-// about as tall as the cliff there) and FALLEN BLOCKS at its foot - every one by a hash of its place along the coast
-// (the same on every PC), in the sea cliff's look (look 1: rock_form.glsl rf_chalk_colour, the sandstone of
-// sea_cliffs.glsl).
+// what the ground cannot be, all of scanned rock (engine/cliff_assets.h) and in the sea cliff's look (look 1), the same on every PC:
+//   SEA STACKS and an ARCH on the shelf off the face, remnants of the cliff, each with a stump beside it and what broke off it round its foot;
+//   LEDGES: cliff walls laid almost flat - the worn beds of the shelf, that rise out of the shallows here and there;
+//   ROCKFALLS: a heap against the cliff, burst blocks before it, the greatest ones rolled furthest, into the water;
+//   single blocks between;
+//   and the RIM: crags along the cliff's edge that jut out over the drop.
 void place_coast(const Env& env) {
-    const int scan = find(kScanStack), stack = scan >= 0 ? scan : find("seastack"), arch = find("arch");      // (of a scanned cliff, 2026-12-28; the generated one without that kit)
-    const int blocks[4] = { find("pile"), find("outcrop"), find("sea_boulder1"), find("sea_boulder3") };
-    const float wl = env.water;
+    const int stack = find(kScanStack), arch = find("arch");
+    const int heap = find("scan_b1"), great = find("scan_b2"), burst = find("scan_b3"), worn = find("scan_b4");
+    const int ledge[4] = { find("scan_m1"), find("scan_m3"), find("scan_m4"), find("scan_m5") };
+    if (stack < 0 || heap < 0 || great < 0 || burst < 0 || worn < 0) return;
     auto at = [&](float z, float u, glm::vec2& p, float& yaw) {      // (a point u metres inland of the face's foot at z; yaw facing the sea)
-        const float x = sea_cliffs::line_x(z) + sea_cliffs::off(z) - u;
-        const float m = sea_cliffs::line_m(z);
-        p = glm::vec2(x, z);
+        const float m = sea_cliffs::line_m(z), k = std::sqrt(1.0f + m * m);
+        p = glm::vec2(sea_cliffs::line_x(z) + sea_cliffs::off(z) - u * k, z);
         yaw = yaw_of(glm::normalize(glm::vec2(1.0f, -m)));
     };
-    auto height_of = [&](int piece) { return piece >= 0 ? std::max(g_kit[size_t(piece)].bmax.y - g_kit[size_t(piece)].bmin.y, 1.0f) : 1.0f; };
-    int n_stack = 0, n_block = 0;
-    // 1. stacks and an arch: one in every 140 - 220 m of coast, on the platform 14 - 24 m off the face
-    float z = -2330.0f + 60.0f * float(hash_u(0x5EAu, 1u, 7u) % 100u) / 100.0f;
-    for (int k = 0; z < -1470.0f; ++k) {
+    auto tall = [&](int piece) { return std::max(g_kit[size_t(piece)].bmax.y - g_kit[size_t(piece)].bmin.y, 1.0f); };
+    // (the rule again: the same if its tiles are in, and right if they are not yet - this runs at start-up)
+    auto bed = [&](glm::vec2 p) { return sea_cliffs::ground(env.ground(p.x, p.y), p.x, p.y); };
+    Rng r(0xC0A57u);
+    int n_stack = 0, n_ledge = 0, n_block = 0;
+    // broken rock lies sunk by a quarter of its height (its zero: scan_cliffs_compose.py)
+    auto lay = [&](int piece, glm::vec2 p, float size) {
+        const float g = bed(p);
+        if (g < sea_cliffs::kWater - 5.0f) return;                    // (past the shelf's edge)
+        if (add_fixed(env, piece, p, g - 0.05f * size * tall(piece), r.in(-3.14f, 3.14f), size, 6, 1)) ++n_block;
+    };
+    auto block = [&]() { const float k = r(); return k < 0.40f ? great : k < 0.75f ? worn : burst; };
+    glm::vec2 p; float yaw;
+    // 1. the stacks: one in every 140 - 220 m of coast, 20 - 32 m off the face
+    float z = -2330.0f + 60.0f * r();
+    for (int k = 0; z < -1470.0f; ++k, z += r.in(140.0f, 220.0f)) {
         const float H = sea_cliffs::height(z);
-        const uint32_t hz = hash_u(uint32_t(int(z) + 65536), 0x57ACu, 3u);
-        if (H > 14.0f && sea_cliffs::cove(z) < 0.3f) {
-            const int piece = (k == 2 && arch >= 0) ? arch : stack;
-            glm::vec2 p; float yaw;
-            at(z, -(14.0f + 10.0f * float(hz % 97u) / 97.0f), p, yaw);
-            const float sc = (piece == arch ? 0.55f : 0.62f + 0.3f * float((hz >> 8) % 89u) / 89.0f) * H / height_of(piece);
-            if (sea_cliffs::ground(env.ground(p.x, p.y), p.x, p.y) < wl - 0.2f && add_fixed(env, piece, p, wl - 1.4f - 0.1f * sc * height_of(piece), yaw + float(int(hz % 7u) - 3) * 0.25f, sc, 6, 1)) ++n_stack;
+        if (H < 14.0f || sea_cliffs::cove(z) > 0.3f) continue;
+        const int piece = (k == 2 && arch >= 0) ? arch : stack;
+        at(z, -r.in(20.0f, 32.0f), p, yaw);
+        const float sc = (piece == arch ? 0.55f : r.in(0.46f, 0.80f)) * H / tall(piece), h = sc * tall(piece);
+        if (!add_fixed(env, piece, p, bed(p) - 0.09f * h, yaw + r.in(-0.7f, 0.7f), sc, 6, 1, true, piece == stack ? r.in(-0.07f, 0.07f) : 0.0f)) continue;
+        ++n_stack;
+        const Piece& S = g_kit[size_t(piece)];
+        const float R = 0.23f * sc * (S.bmax.x - S.bmin.x + S.bmax.z - S.bmin.z);
+        for (int j = 0; j < 13; ++j) {
+            const float a = 6.2831853f * (float(j) + r.in(-0.35f, 0.35f)) / 13.0f;
+            const int b = j % 4 == 0 ? heap : block();
+            lay(b, p + glm::vec2(std::cos(a), std::sin(a)) * (R * r.in(0.95f, 1.12f) + r.in(0.0f, 4.0f)), b == heap ? r.in(0.6f, 1.0f) : r.in(0.35f, 1.05f));
         }
-        z += 140.0f + 80.0f * float((hz >> 16) % 101u) / 101.0f;
+        // (what is left of the next one)
+        const float side = r() < 0.5f ? -1.0f : 1.0f;
+        glm::vec2 q; float yq;
+        at(z + side * (R + r.in(8.0f, 15.0f)), -r.in(22.0f, 36.0f), q, yq);
+        const float ss = r.in(0.34f, 0.50f) * sc;
+        if (add_fixed(env, stack, q, bed(q) - 0.22f * ss * tall(stack), r.in(-3.14f, 3.14f), ss, 6, 1, true, r.in(0.10f, 0.26f))) ++n_stack;
+        for (int j = 0; j < 4; ++j) { const float a = r.in(0.0f, 6.28f); lay(block(), q + glm::vec2(std::cos(a), std::sin(a)) * r.in(5.0f, 9.0f), r.in(0.35f, 0.8f)); }
     }
-    // 2. fallen blocks at the foot: one in every 10 - 24 m, 2 - 9 m off the face, about a fifth of the cliff
-    for (float zb = -2340.0f; zb < -1460.0f;) {
-        const uint32_t hb = hash_u(uint32_t(int(zb) + 65536), 0xB10Cu, 5u);
-        const float H = sea_cliffs::height(zb);
-        const int piece = blocks[hb % 4u];
-        if (H > 8.0f && piece >= 0) {
-            glm::vec2 p; float yaw;
-            at(zb, -(2.0f + 7.0f * float((hb >> 4) % 61u) / 61.0f), p, yaw);
-            const float sc = (0.10f + 0.12f * float((hb >> 10) % 53u) / 53.0f) * H / height_of(piece) * 2.0f;
-            const float g = sea_cliffs::ground(env.ground(p.x, p.y), p.x, p.y);      // (the rule again: the same if its tiles are in, and right if they are not yet - this runs at start-up)
-            if (add_fixed(env, piece, p, std::min(g, wl) - 0.25f * sc * height_of(piece), float(hb % 628u) * 0.01f, sc, 6, 1)) ++n_block;
+    // 2. the ledges: a wall leans back 25 degrees; laid down until it lies along the bed there, its rim - where its rock goes into the
+    //    slope it was made for - under the bed all round, its relief standing out of it
+    for (z = -2345.0f; z < -1455.0f; z += r.in(17.0f, 32.0f)) {
+        const int piece = ledge[size_t(r() * 4.0f) % 4];
+        const float sc = r.in(0.75f, 1.25f), u = -r.in(20.0f, 42.0f), turn = r.in(-0.4f, 0.4f), dip = r.in(0.0f, 0.05f);
+        if (piece < 0 || sea_cliffs::height(z) < 8.0f) continue;
+        at(z, u, p, yaw);
+        const Piece& P = g_kit[size_t(piece)];
+        const float run = sc * P.bmax.y / 0.906f;                                             // (up its slope, foot to top)
+        const glm::vec2 out(std::sin(yaw + turn), std::cos(yaw + turn)), across(out.y, -out.x);
+        const float rise = std::atan2(bed(p - out * run) - bed(p), run) + dip;
+        float y = 1e9f;
+        for (int j = 0; j <= 4; ++j) for (int i = 0; i <= 4; ++i) {                           // (the rim's points: over the bed by the least of them)
+            if (i % 4 && j % 4) continue;
+            const float v = run * float(j) * 0.25f;
+            y = std::min(y, bed(p + across * (sc * glm::mix(P.bmin.x, P.bmax.x, float(i) * 0.25f)) - out * (v * std::cos(rise))) - v * std::sin(rise));
         }
-        zb += 10.0f + 14.0f * float((hb >> 20) % 97u) / 97.0f;
+        if (add_fixed(env, piece, p, y - 0.1f, yaw + turn, sc, 6, 1, true, rise - glm::radians(65.0f))) ++n_ledge;
     }
-    log::infof("[rocks] sea cliff (the ground's: engine/sea_cliffs.h): %d stacks / arches off the face, %d fallen blocks at its foot", n_stack, n_block);
+    // 3. the rockfalls
+    for (z = -2335.0f; z < -1465.0f; z += r.in(34.0f, 72.0f)) {
+        const float H = sea_cliffs::height(z);
+        if (H < 12.0f || sea_cliffs::cove(z) > 0.5f) continue;
+        const float k = glm::clamp(H / 40.0f, 0.55f, 1.2f) * r.in(0.8f, 1.2f), w = 6.0f + 6.0f * k;
+        const auto some = [&](int n, int piece, float wide, float u0, float u1, float s0, float s1) {
+            for (int j = 0; j < n; ++j) { at(z + w * wide * r.in(-1.0f, 1.0f), -r.in(u0, u1), p, yaw); lay(piece >= 0 ? piece : block(), p, r.in(s0, s1)); }
+        };
+        some(r() < 0.5f ? 1 : 2, heap, 0.5f, 0.5f, 4.0f, 0.75f * k, 1.1f * k);
+        some(2, burst, 0.8f, 5.0f, 13.0f, 0.7f * k, 1.1f * k);
+        some(1, heap, 0.7f, 11.0f, 18.0f, 0.55f * k, 0.9f * k);
+        some(2, great, 1.0f, 13.0f, 28.0f, 0.8f * k, 1.35f * k);
+        some(1, worn, 1.0f, 16.0f, 32.0f, 0.8f * k, 1.3f * k);
+        some(7, -1, 1.3f, 2.0f, 34.0f, 0.22f, 0.50f);
+    }
+    // 4. single blocks between them
+    for (z = -2345.0f; z < -1455.0f; z += r.in(7.0f, 15.0f)) {
+        const float u = -r.in(1.0f, 36.0f), size = r.in(0.22f, 0.70f);
+        if (sea_cliffs::height(z) < 6.0f) continue;
+        at(z, u, p, yaw); lay(block(), p, size);
+    }
+    // 5. THE RIM (2026-12-28, "a bit of overhang would be cool at some parts, near the outlook"): the cliff's edge is a broken row of crags - a
+    //    hard bed standing out over the softer one under it, turf on top. The ground is a heightfield and rounds off into the drop; until
+    //    then the walls stopped short of it and a smooth dome was the cliff's top. Small ones side by side, a great one now and then
+    //    where the cliff is high, and three at Raven Point's terrace.
+    const int crag[2] = { find("scan_k2"), find("scan_k3") };
+    constexpr float kCragTop = 13.1f, kCragOut[2] = { 8.0f, 6.6f }, kCragWide[2] = { 1.45f, 0.95f };      // (scan_cliffs_compose.py CRAGS, CRAG_TOP)
+    int n_rim = 0;
+    if (crag[0] >= 0 && crag[1] >= 0) {
+        Rng q(0xC4A6u);
+        const auto edge = [&](float at_z, float in) { glm::vec2 e; float y; at(at_z, sea_cliffs::face_run(sea_cliffs::height(at_z)) + in, e, y); return e; };
+        const auto rim = [&](float at_z, int k, float sc, float out, float over) {      // (out: how much of it stands out past the edge; over: its top over the ground there)
+            const glm::vec2 along = glm::normalize(edge(at_z + 5.0f, 0.0f) - edge(at_z - 5.0f, 0.0f)), sea(along.y, -along.x);
+            const float R = sc * kCragOut[k];
+            const glm::vec2 c = edge(at_z, 0.0f) - sea * (R * (1.0f - out));
+            const bool raven = russet_point::on_terrace(at_z);
+            if (add_fixed(env, crag[k], c, bed(c - sea * (0.4f * R)) + over - sc * kCragTop, yaw_of(sea) + q.in(-0.22f, 0.22f), sc, 6, 1, !raven)) ++n_rim;
+        };
+        for (z = -2350.0f; z < -1450.0f;) {
+            const float H = sea_cliffs::height(z);
+            if (H < 13.0f || sea_cliffs::cove(z) > 0.45f || russet_point::on_terrace(z)) { z += 4.0f; continue; }
+            const int k = q() < 0.55f ? 0 : 1;
+            const bool great = H > 27.0f && q() < 0.24f;
+            const float sc = std::min(great ? q.in(0.85f, 1.15f) : q.in(0.42f, 0.72f), 0.045f * H);
+            const float half = 0.5f * sc * kCragOut[k] * 2.0f * kCragWide[k];
+            z += 0.72f * half;
+            rim(z, k, sc, great ? q.in(0.60f, 0.74f) : q.in(0.40f, 0.62f), q.in(-0.25f, 0.12f));      // (their tops as high as the turf behind)
+            z += 0.72f * half + (q() < 0.18f ? q.in(3.0f, 9.0f) : 0.0f);
+        }
+        rim(russet_point::kZ - 14.0f, 1, 1.00f, 0.66f, -0.45f);
+        rim(russet_point::kZ + 1.0f, 0, 1.12f, 0.66f, -0.45f);
+        rim(russet_point::kZ + 17.0f, 1, 0.95f, 0.62f, -0.45f);
+    }
+    log::infof("[rocks] sea cliff: %d stacks, stumps and arches on the shelf, %d ledges, %d blocks and heaps, %d crags along the edge", n_stack, n_ledge, n_block, n_rim);
 }
 
 // A CRAG BAND on an inland cliff: three face pieces in the dark rock along the contour at the

@@ -4,7 +4,7 @@
 // and tops rock_bake.cpp's; these two are what makes the wall a photograph from a few metres on.
 //
 // The file (kScanPhoto): "RKP1", then size, mips, layers, pieces, pieces with a layer of their own (u32), then every layer's colour,
-// mip by mip, then every layer's normal. The last kScanSmall pieces lie four to a layer.
+// mip by mip, then every layer's normal. The last kScanSmall + kScanBlocks pieces lie four to a layer.
 // Without the file, or without the formats, gfx.scan says there are none and the walls wear the tiling rock scan.
 //   VIBE_NO_ROCK_SCANS=1   without them, to compare
 #include "engine/vk_engine.h"

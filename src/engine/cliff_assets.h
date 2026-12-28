@@ -11,9 +11,11 @@ namespace vibe::rockf {
 constexpr auto kScanKit   = "assets/cliffs/scans.rockf";
 constexpr auto kScanBake  = "assets/cliffs/scans_bake.bin";
 constexpr auto kScanPhoto = "assets/cliffs/scans_photo.bin";
-// The pieces come large, medium, the sea stack, small; each of the small ones has a quarter of a picture (four share one), the
-// others one of their own. The stack stands free: its fine normal is told from the side its u stands for (rk_scan).
+// The pieces come large, medium, the sea stack and the crags, small, broken rock; each of the last two kinds has a quarter of a picture (four share
+// one), the others one of their own. Stack and crags go all round: their fine normal is told from the side its u stands for, the broken
+// rock's as seen from above (rk_scan has these numbers too).
 constexpr int kScanSmall = 4;
-constexpr int kScanStacks = 1;
+constexpr int kScanStacks = 3;                             // the sea stack, and the two crags that jut out over a cliff's edge
+constexpr int kScanBlocks = 4;                             // a heap, one great block, a burst one, a worn one: scan_b1 .. b4
 constexpr auto kScanStack = "scan_k1";
 } // namespace vibe::rockf

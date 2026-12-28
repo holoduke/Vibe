@@ -391,6 +391,7 @@ void RocksSys::init_rock_bake() {
     w.dstBinding = 76; w.pImageInfo = &hi;
     vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
     init_rock_scans(ok ? scan_first : 0, ok ? scan_n : 0);
+    init_sea_rocks();
     if (ok) log::infof("[rocks] bake: %d pieces + the breaker pattern, %d layers of %d x %d with %d mips (%.1f MB), %d layers of %u x %u for the half-size kits (%.1f MB), switches %d",
                        B.pieces, B.layers, B.size, B.size, B.mips, double(data.size()) / (1024.0 * 1024.0), B.half_pieces * 3, hsize, hsize, double(hdata.size()) / (1024.0 * 1024.0), B.switches);
 }
@@ -447,6 +448,7 @@ void RocksSys::destroy_rock_bake() {
     if (!eng.rock_bake_) return;
     RockBakeState& B = *eng.rock_bake_;
     destroy_rock_scans();
+    destroy_sea_rocks();
     if (B.tops_sampler) vkDestroySampler(eng.device_, B.tops_sampler, nullptr);
     if (B.tops_view) vkDestroyImageView(eng.device_, B.tops_view, nullptr);
     if (B.tops_image) vmaDestroyImage(eng.allocator_, B.tops_image, B.tops_alloc);
