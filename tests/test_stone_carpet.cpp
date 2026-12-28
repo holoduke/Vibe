@@ -175,6 +175,19 @@ TEST_CASE("stone carpet: the meshes are closed stones, 1 m across, four levels o
     }
 }
 
+// (2026-12-28: the shapes are measured from scans, a ray a point: one that missed would be a pit or a spike)
+TEST_CASE("stone carpet: the scanned shapes have no pit and no spike", "[stone_carpet]") {
+    for (int k = 0; k < scarpet::kShapes; ++k)
+        for (int f = 0; f < 6; ++f)
+            for (int j = 1; j < 8; ++j)
+                for (int i = 1; i < 8; ++i) {
+                    const auto r = [&](int jj, int ii) { return float(scarpet::kStoneRadius[k][f * 81 + jj * 9 + ii]); };
+                    const float mean = 0.25f * (r(j - 1, i) + r(j + 1, i) + r(j, i - 1) + r(j, i + 1));
+                    INFO("shape " << k << " face " << f << " point " << i << ", " << j);
+                    CHECK(r(j, i) > 0.7f * mean); CHECK(r(j, i) < 1.6f * mean);
+                }
+}
+
 TEST_CASE("stone carpet: the height under a stone is never over the drawn ground at a kink (round 2: floating pebbles)", "[stone_carpet]") {
     // a cut's or a fill's toe, a ditch, a terrace's foot: flat, then rising 1:1.5 from k (the samples are 1 m apart)
     for (int s = 0; s < 2; ++s)

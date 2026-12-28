@@ -343,7 +343,7 @@ void main() {
             }
         }
     }
-    vUv = carpet ? vec2(40.0, sc_h) : inUv;
+    vUv = carpet ? vec2(inUv.x, sc_h) : inUv;
 
     gl_Position = pc.mvp * vec4(world, 1.0);
     vPrevClip   = pc.prev_mvp * vec4(world, 1.0);

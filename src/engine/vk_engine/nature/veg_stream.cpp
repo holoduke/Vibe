@@ -38,6 +38,7 @@
 #include "engine/trails.h"
 #include "engine/camps.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/story.h"
@@ -864,6 +865,7 @@ void PlantsSys::wv_plants_set(const std::string& owner, const std::vector<garden
 // went or was edited): the woods' cells there are made again, and whatever a generator has
 // under way is not used.
 void PlantsSys::wv_ground_changed(glm::vec2 c, float radius) {
+    eng.sys<GroundSys>().fine_ground_changed(c, radius);
     if (!eng.wv_) return;
     eng.wv_->ground_serial.fetch_add(1);
     eng.wv_->ground_changed.push_back(glm::vec3(c.x, c.y, radius));

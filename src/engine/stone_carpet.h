@@ -161,139 +161,59 @@ inline Stone decide(int cx, int cz, uint32_t cand, uint32_t kind, float x, float
     return s;
 }
 
-// ---- THE MESHES: field stones made by rule (2026-12-13). A cube-sphere pushed out to the stone's surface: an ellipsoid
-// (flattened, a little long), broken by 6 - 11 planes (the faces of a stone split from rock - soft-cornered on the
-// rounded ones, sharp on the angular ones), roughened by a little 3D noise; then scaled to 1 m across, its middle on
-// the origin. half_h: half its height (the shader sinks it by its `bury` share of the height). The first three
-// levels have 768 / 192 / 48 triangles. The distant shell samples the same shape in eleven directions.
+// ---- THE MESHES: real stones (2026-12-28; before that made by rule: ellipsoids cut by planes). Eight photo-scanned stones, hand-
+// sized ones (tools/rocks/make_stones.py), told as the distance of the surface from the middle in the directions of a cube-sphere's
+// points: 1 m across, the box's middle on the origin. half_h: half its height (the shader sinks it by its `bury` share of the
+// height). 768 / 192 / 48 triangles, each level every second point of the one before, and a distant shell of eleven points. Shapes 3
+// and 7 are worn round (river stones). Their colour and fine normal are one picture for all levels: shaders/stone_scan.glsl.
 struct StoneMesh { std::vector<glm::vec3> p, n; std::vector<uint32_t> idx; float half_h = 0.0f; };
-
-struct StoneShape {
-    glm::vec3 axes{ 1.0f };
-    int planes = 0;
-    glm::vec3 pn[13]; float po[13];
-    float round_k = 0.02f;           // the corners' soft minimum (m at radius 1)
-    float rough = 0.02f;             // the noise's height
-    uint32_t seed = 0;
-};
-inline float srnd(uint32_t& s) { s = s * 1664525u + 1013904223u; return float(s >> 8) * (1.0f / 16777216.0f); }
-inline StoneShape shape_of(int k) {
-    StoneShape S;
-    uint32_t s = 0x51ED0000u + uint32_t(k) * 7919u;
-    for (int i = 0; i < 3; ++i) srnd(s);
-    S.seed = s;
-    const bool angular = k != 3 && k != 7;      // six sharp-edged (split stone), two rounded (weathered)
-    S.axes = glm::vec3(1.0f, 0.42f + 0.33f * srnd(s), 0.66f + 0.30f * srnd(s));
-    if (k == 3 || k == 6) S.axes.y *= 0.72f;    // (two slabby ones)
-    S.planes = angular ? 9 + int(srnd(s) * 3.99f) : 6 + int(srnd(s) * 2.99f);
-    for (int i = 0; i < S.planes; ++i) {
-        // (the planes' normals spread over the sphere; the first two roughly level - a top and a bottom bed)
-        glm::vec3 d;
-        if (i < 2) d = glm::vec3(srnd(s) - 0.5f, i == 0 ? 2.5f : -2.5f, srnd(s) - 0.5f);
-        else { const float a = 6.2831853f * srnd(s), y = srnd(s) * 1.6f - 0.8f; d = glm::vec3(std::cos(a), y, std::sin(a)); }
-        S.pn[i] = glm::normalize(d);
-        S.po[i] = angular ? 0.40f + 0.26f * srnd(s) : 0.58f + 0.28f * srnd(s);
-    }
-    S.round_k = angular ? 0.006f : 0.08f;
-    S.rough = angular ? 0.018f : 0.012f;
-    return S;
-}
-inline float vnoise3(glm::vec3 p, uint32_t seed) {
-    const glm::vec3 i = glm::floor(p), f = p - i, u = f * f * (3.0f - 2.0f * f);
-    auto h = [seed](float x, float y, float z) { return float(pcg(uint32_t(int(x)) * 73856093u ^ uint32_t(int(y)) * 19349663u ^ uint32_t(int(z)) * 83492791u ^ seed) >> 8) * (1.0f / 16777216.0f); };
-    const float a = h(i.x, i.y, i.z), b = h(i.x + 1, i.y, i.z), c = h(i.x, i.y + 1, i.z), d = h(i.x + 1, i.y + 1, i.z);
-    const float e = h(i.x, i.y, i.z + 1), f2 = h(i.x + 1, i.y, i.z + 1), g = h(i.x, i.y + 1, i.z + 1), hh = h(i.x + 1, i.y + 1, i.z + 1);
-    const float x0 = a + (b - a) * u.x, x1 = c + (d - c) * u.x, x2 = e + (f2 - e) * u.x, x3 = g + (hh - g) * u.x;
-    const float y0 = x0 + (x1 - x0) * u.y, y1 = x2 + (x3 - x2) * u.y;
-    return y0 + (y1 - y0) * u.z;
-}
-// The surface's distance from the middle along the unit direction d.
-inline float radius(const StoneShape& S, glm::vec3 d) {
-    const glm::vec3 q = d / S.axes;
-    float r = 1.0f / std::sqrt(glm::dot(q, q));
-    for (int i = 0; i < S.planes; ++i) {
-        // (the plane in the ellipsoid's own frame: its offset scaled by the ellipsoid's reach along its normal)
-        const float reach = glm::length(S.axes * S.pn[i]);
-        const float dn = glm::dot(d, S.pn[i]);
-        if (dn <= 1e-4f) continue;
-        const float c = S.po[i] * reach / dn;
-        // (soft minimum: the corner rounded over round_k)
-        const float k = S.round_k;
-        const float hh = std::fmax(k - std::fabs(r - c), 0.0f) / k;
-        r = std::fmin(r, c) - hh * hh * k * 0.25f;
-    }
-    const glm::vec3 p = d * 3.1f;
-    r *= 1.0f + S.rough * (vnoise3(p, S.seed) * 2.0f - 1.0f) + 0.5f * S.rough * (vnoise3(p * 2.3f, S.seed ^ 0x9E37u) * 2.0f - 1.0f);
-    return r;
-}
+#include "stone_shapes.inl"
 inline StoneMesh make_stone(int k, int level) {
-    const StoneShape S = shape_of(k);
-    const int Q = level <= 0 ? 8 : level == 1 ? 4 : 2;
-    StoneMesh M;
-    auto surf = [&](glm::vec3 d) { d = glm::normalize(d); return d * radius(S, d); };
-    // (the six faces: a grid each; the shared edges' points are the same directions, so no cracks)
+    // (the six faces: a 9 x 9 grid each; the shared edges' points are the same directions, so no cracks)
     static const glm::vec3 F[6][3] = {      // normal, u, v
         { { 1, 0, 0 }, { 0, 0, -1 }, { 0, 1, 0 } }, { { -1, 0, 0 }, { 0, 0, 1 }, { 0, 1, 0 } },
         { { 0, 1, 0 }, { 1, 0, 0 }, { 0, 0, -1 } }, { { 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 } },
         { { 0, 0, 1 }, { 1, 0, 0 }, { 0, 1, 0 } }, { { 0, 0, -1 }, { -1, 0, 0 }, { 0, 1, 0 } } };
+    const auto at = [&](int f, int i, int j) {
+        // (an equal-angle grid on the face: the cube-sphere's quads are more even)
+        const float a = std::tan((float(i) / 8.0f * 2.0f - 1.0f) * 0.7853982f), b = std::tan((float(j) / 8.0f * 2.0f - 1.0f) * 0.7853982f);
+        return glm::normalize(F[f][0] + F[f][1] * a + F[f][2] * b) * (float(kStoneRadius[k][f * 81 + j * 9 + i]) * 1e-4f);
+    };
+    StoneMesh M;
     if (level == 3) {
-        // Six points along the widest part, three on the shoulder and two
-        // poles. Smooth the normals over each facet to limit distant glints.
-        auto add = [&](float angle, float y) {
-            const glm::vec3 dir = S.axes * glm::vec3(std::cos(angle), y, std::sin(angle));
-            M.p.push_back(surf(dir));
-        };
-        for (int i = 0; i < 6; ++i) add(float(i) * 1.04719755f, -0.10f);
-        for (int i = 0; i < 3; ++i) add(float(2*i+1) * 1.04719755f, 1.0f);
-        M.p.push_back(surf({0, 1, 0}));
-        M.p.push_back(surf({0,-1, 0}));
+        // Six points along the widest part, three on the shoulder and two poles.
+        for (int i = 0; i < 11; ++i) M.p.push_back(glm::vec3(kStoneFar[k][3 * i], kStoneFar[k][3 * i + 1], kStoneFar[k][3 * i + 2]) * 1e-4f);
         for (uint32_t i = 0; i < 3; ++i) {
             const uint32_t a = 2*i, b = a+1, c = (a+2)%6, u = 6+i, v = 6+(i+1)%3;
             M.idx.insert(M.idx.end(), {10,a,b, 10,b,c, a,b,u, b,c,u, u,c,v, u,v,9});
         }
-        for (const auto& p : M.p) M.n.push_back(glm::normalize(p / (S.axes * S.axes)));
     } else for (int f = 0; f < 6; ++f) {
+        const int step = level <= 0 ? 1 : level == 1 ? 2 : 4, Q = 8 / step;
         const uint32_t base = uint32_t(M.p.size());
-        for (int j = 0; j <= Q; ++j)
-            for (int i = 0; i <= Q; ++i) {
-                // (an equal-angle grid on the face: the cube-sphere's quads are more even)
-                const float a = std::tan((float(i) / float(Q) * 2.0f - 1.0f) * 0.7853982f), b = std::tan((float(j) / float(Q) * 2.0f - 1.0f) * 0.7853982f);
-                const glm::vec3 d = glm::normalize(F[f][0] + F[f][1] * a + F[f][2] * b);
-                M.p.push_back(surf(d));
-                // (the normal from two near directions on the sphere - the surface's, not the grid's; a coarser level
-                //  takes it over a wider step: its light is the smoothed stone's)
-                const float e = level <= 0 ? 0.02f : level == 1 ? 0.06f : 0.14f;
-                const glm::vec3 t1 = glm::normalize(glm::cross(d, std::fabs(d.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
-                const glm::vec3 t2 = glm::cross(d, t1);
-                const glm::vec3 p0 = surf(d), p1 = surf(d + t1 * e) - surf(d - t1 * e), p2 = surf(d + t2 * e) - surf(d - t2 * e);
-                glm::vec3 n = glm::cross(p1, p2);
-                if (glm::dot(n, p0) < 0.0f) n = -n;
-                M.n.push_back(glm::normalize(n));
-            }
+        for (int j = 0; j <= Q; ++j) for (int i = 0; i <= Q; ++i) M.p.push_back(at(f, i * step, j * step));
         for (int j = 0; j < Q; ++j)
             for (int i = 0; i < Q; ++i) {
                 const uint32_t a = base + uint32_t(j * (Q + 1) + i), b = a + 1, c = a + uint32_t(Q + 1), d = c + 1;
                 M.idx.insert(M.idx.end(), { a, b, d, a, d, c });
             }
     }
-    // (outward winding: flip any triangle whose normal points in)
+    // outward winding: flip any triangle whose normal points in; the points' normals are the mean of the faces round them
+    M.n.assign(M.p.size(), glm::vec3(0.0f));
     for (size_t t = 0; t + 2 < M.idx.size(); t += 3) {
         const glm::vec3 &A = M.p[M.idx[t]], &B = M.p[M.idx[t + 1]], &C = M.p[M.idx[t + 2]];
-        if (glm::dot(glm::cross(B - A, C - A), A + B + C) < 0.0f) std::swap(M.idx[t + 1], M.idx[t + 2]);
+        glm::vec3 n = glm::cross(B - A, C - A);
+        if (glm::dot(n, A + B + C) < 0.0f) { std::swap(M.idx[t + 1], M.idx[t + 2]); n = -n; }
+        for (int i = 0; i < 3; ++i) M.n[M.idx[t + size_t(i)]] += n;
     }
-    // 1 m across (the wider of x / z), the box's middle on the origin; the same factor for every level (the level-0 box)
+    std::vector<glm::vec3> sum = M.n;
+    for (size_t i = 0; i < M.p.size(); ++i) {      // (the points two faces of the cube share)
+        for (size_t j = 0; j < M.p.size(); ++j) if (j != i && glm::dot(M.p[i] - M.p[j], M.p[i] - M.p[j]) < 1e-8f) sum[i] += M.n[j];
+        sum[i] = glm::normalize(sum[i]);
+    }
+    M.n = std::move(sum);
+    // exactly 1 m across (the wider of x / z), the box's middle on the origin; the same for every level (the finest one's box)
     glm::vec3 lo(1e9f), hi(-1e9f);
-    if (level > 0) {
-        // (the level-0 stone's box, unscaled: its own points before the scaling below)
-        const int Q0 = 8;
-        for (int f = 0; f < 6; ++f)
-            for (int j = 0; j <= Q0; ++j)
-                for (int i = 0; i <= Q0; ++i) {
-                    const float a = std::tan((float(i) / float(Q0) * 2.0f - 1.0f) * 0.7853982f), b = std::tan((float(j) / float(Q0) * 2.0f - 1.0f) * 0.7853982f);
-                    const glm::vec3 p = surf(F[f][0] + F[f][1] * a + F[f][2] * b);
-                    lo = glm::min(lo, p); hi = glm::max(hi, p);
-                }
-    } else for (const glm::vec3& p : M.p) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
+    for (int f = 0; f < 6; ++f) for (int j = 0; j <= 8; ++j) for (int i = 0; i <= 8; ++i) { const glm::vec3 p = at(f, i, j); lo = glm::min(lo, p); hi = glm::max(hi, p); }
     const float sc = 1.0f / std::fmax(std::fmax(hi.x - lo.x, hi.z - lo.z), 1e-3f);
     const glm::vec3 mid = 0.5f * (lo + hi);
     for (glm::vec3& p : M.p) p = (p - mid) * sc;

@@ -11,6 +11,8 @@ namespace vibe::rockf {
 constexpr auto kScanKit   = "assets/cliffs/scans.rockf";
 constexpr auto kScanBake  = "assets/cliffs/scans_bake.bin";
 constexpr auto kScanPhoto = "assets/cliffs/scans_photo.bin";
+// (the small stones' picture, 4 x 4 of them, is the layer after the walls': tools/rocks/make_stones.py, shaders/stone_scan.glsl)
+constexpr auto kStonePhoto = "assets/rocks/stones_photo.bin";
 // The pieces come large, medium, the sea stack and the crags, small, broken rock; each of the last two kinds has a quarter of a picture (four share
 // one), the others one of their own. Stack and crags go all round: their fine normal is told from the side its u stands for, the broken
 // rock's as seen from above (rk_scan has these numbers too).

@@ -1703,6 +1703,45 @@ Use `VIBE_LOG_GRASS=1` for per-level counts, full lists and the `c_place_stones`
 check use `VIBE_TEST_VIEWS=145:-463,95.3,427,-1.57,-.19/-466,104,424,-1.57,-.25/-475,112,426,-1.57,-.32`.
 For a cell boundary, compare x = -468.01 and -467.99 at y = 96.6, z = 424, yaw = -1.57 and pitch = -0.195.
 
+### Small stones on every bare patch, on the ground as drawn (2026-12-28)
+
+The owner: "Put more smaller stones in the areas with no grass."
+
+- **Where** (`tuft_place.comp` `carpet_place`): stones under some 7 cm are 1.6 times as many wherever the carpet lies, half of
+  that also in its bare stretches; and the open ground's own bare spots - dried mud (`grc_dry`) and worn earth (`grc_worn_at`) -
+  are stony now at full weight for the small, a quarter for the large. Not on trails, heath, shore, or anything paved or built
+  (the hard-ground rules above).
+- **Why most of them could not be seen**: the placement knew the ground at points 1 m apart, without the land formula's fine
+  octaves. The ground is drawn with them: on rough hills 13 cm higher on average, 0 - 30 cm at one place, so nine pebbles in ten
+  lay under it, and no fixed lift could help (half would have hung in the air).
+- **The fine heights** (`vk_engine/terrain/fine_ground.cpp`, binding 85 of the plants' set): within 32 m the ground is a mesh with a
+  vertex every 25 cm. At those same vertices, 80 x 80 m round the eye, a background thread works out how much the drawn ground lies
+  over the line between the 1 m points (`world_drawn_ground_height`, all octaves; 0.2 - 1.1 us a point). After 7 m of
+  walking only the strip that came in is new. 0.4 MB. More than 32 m over the ground nothing is worked out.
+  `carpet_fine_ground` adds it, and goes over into the old guess (`carpet_ground`) 24 - 31 m from the eye, where only stones of a
+  hand's size are left. `VIBE_NO_FINE_GROUND=1`: without it, to compare.
+- **On the raised relief** (`carpet_raised`): what the ground's photograph raises (up to 20 cm, by screen-space displacement) stands in
+  the baked ground's alpha. The placement reads it under the stone (five points over its width, halfway from the mean to the lowest), at the
+  level and with the fades `ssdm_displace.glsl` has. Round the eye the ground comes forward along the LINE OF SIGHT only: seen flat that
+  covers little of a stone, so there the lift is the rise times the cosine between the ground and the view.
+  Its numbers travel in the grass's row 15 (`P_PICK`): row 12 is the sea's (`sea_at`).
+- **It lies on its own foot**: the lean is taken from the four sides of the stone's foot, not from the slope a metre round, and it is let
+  down by what would still be under its edge.
+- **"Did I see stones hovering?"** `VIBE_TEST_STONE_CARPET=3` paints how far below its ground line a stone is seen: green, orange, red (down to
+  its underside). On the worst slope, (-705, -500), red went from 0.58 % of the stones' pixels to 0.02 %. The black blocks that looked like
+  bowls hanging on the quarry's hill were the lava boulders of the stony stretches (`places/objects.cpp`): none in the sandstone country now.
+- **Real stones** ("make it photorealistic"; `tools/rocks/make_stones.py`): the eight shapes are photo-scanned stones. `engine/stone_shapes.inl`
+  holds how far each reaches in the directions of the meshes' points (all four levels from the same table);
+  `assets/rocks/stones_photo.bin` their colour and fine normal, seen from above all round (Lambert's equal-area projection, no seam), and a second
+  stone's skin for each shape: 16 looks. It is one more layer of the cliffs' photo arrays (8 MB). `shaders/stone_scan.glsl` reads it: two reads
+  where the old three-way rock texture took seven. The packer brings a normal to length 1: give it all three parts.
+- **Blending**: drawn AFTER the ground's relief is raised (`world_render.cpp draw_stone_carpet`; the other small plants stay before the
+  ground). Before that the raised soil met only the outline of a stone cut by the flat ground, and a dashed line of soil ran across every
+  larger stone. The soil on a stone's foot follows the drawn clods (`gp_height`), moss lies in soft patches.
+- **Cost** (GPU, whole frame, 1920 x 1080, old / new): 14.88 / 14.85, 7.71 / 7.77, 7.63 / 7.59, 9.33 / 9.26 ms at four stony places.
+- **Snow on the sculpted boulders** (`cube.frag`, rock branch): laid on wherever the carving faced up, also down an upright side, and whiter than
+  on any other rock: a boulder on bare ground at 95 m looked like chrome. Now the stone itself has to face up, and the start and the tone are the scree's.
+
 
 ## Terrain leftovers: the flyover's foot, the deck's ends, a sign's far card (2026-12-12, agent "terr3", second round)
 

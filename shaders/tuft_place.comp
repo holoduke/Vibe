@@ -68,6 +68,12 @@ layout(set = 0, binding = 6) uniform sampler2D u_height;                        
 layout(set = 0, binding = 7) uniform sampler2D u_lawn;                             // the lawn's mask: r = grass, g = slope
 layout(set = 0, binding = 8) uniform sampler2D u_near;                             // beyond the home tile: the ground round the camera (veg_stream.cpp wv_nf_poll)
 layout(set = 0, binding = 10) uniform sampler2D u_tops;                            // the rock formations' tops from above round the camera: r height, g 1 = the ground lies on it / 0.5 = bare rock (rock_formations_gpu.cpp rockf_tops_poll; row 0 = its header)
+// The drawn ground's fine heights round the eye (terrain/fine_ground.cpp): x, z of the window's corner, 1 = filled, -; then every
+// 25 cm - the drawn ground's own vertices - how much it lies over the straight line between the 1 m samples (m).
+layout(std430, set = 0, binding = 85) readonly buffer FineGround { vec4 fg_org; float fg_h[]; };
+// The baked ground round the eye (terrain_rm_bake.glsl): its colour with the height it is raised by in alpha; where it is whole.
+layout(set = 0, binding = 86) uniform sampler2DArray u_gbake_a;
+layout(set = 0, binding = 87) uniform sampler2DArray u_gbake_m;
 layout(set = 0, binding = 9) uniform sampler2D u_shade;                            // the home tile: how much vegetation stands over the ground (r; albedo slot 22) - the debris
 
 layout(push_constant) uniform PC {
@@ -598,6 +604,55 @@ float carpet_ground(vec2 xz) {
     }
     return carpet_kink(r[0], r[1], r[2], r[3], f.y);
 }
+// THE GROUND AS DRAWN, FINE OCTAVES AND ALL (2026-12-28): round the eye the height is known at the drawn mesh's own vertices,
+// and nothing has to be guessed. Toward the window's edge and 24 - 31 m from the eye it goes over into carpet_ground: farther
+// out the mesh is coarser, and only stones of a hand's size and more are left.
+const int kFineSide = 321;      // (terrain/fine_ground.cpp kSide: keep in step)
+float carpet_fine_ground(vec2 xz, float dd) {
+    float h = carpet_ground(xz);
+    if (fg_org.z < 0.5 || pc.misc.y < 0.5 || dd > 31.0) return h;
+    vec2  g = (xz - fg_org.xy) * 4.0, m = min(g, vec2(float(kFineSide - 1)) - g);
+    float k = clamp(min(m.x, m.y) / 8.0, 0.0, 1.0) * (1.0 - smoothstep(24.0, 31.0, dd));
+    if (k <= 0.0) return h;
+    ivec2 i = ivec2(floor(g));
+    vec2  f = g - vec2(i);
+    int   a = i.y * kFineSide + i.x;
+    float fine = mix(mix(fg_h[a], fg_h[a + 1], f.x), mix(fg_h[a + kFineSide], fg_h[a + kFineSide + 1], f.x), f.y);
+    bool  home_map = !(max(abs(xz.x), abs(xz.y)) > kSide * 0.5 && g_nf_ok);
+    g = home_map ? (xz / kSide + 0.5) * float(textureSize(u_height, 0).x - 1) : xz - g_nf_org;
+    i = ivec2(floor(g)); f = g - vec2(i);
+    float line = mix(mix(carpet_texel_h(i, home_map), carpet_texel_h(i + ivec2(1, 0), home_map), f.x),
+                     mix(carpet_texel_h(i + ivec2(0, 1), home_map), carpet_texel_h(i + ivec2(1, 1), home_map), f.x), f.y);
+    return mix(h, line + fine, k);
+}
+// THE RELIEF THE GROUND'S PHOTOGRAPH RAISES (2026-12-28): the soil's clods, the rock's ledges, the scree's own stones stand up to
+// 20 cm out of the mesh (the screen-space displacement: ssdm_ground.frag, ssdm_displace.glsl). Its height is in the baked ground,
+// a few millimetres a texel: a stone stands on that very surface, whatever it is made of. Read at the level the ground is
+// drawn with at this distance, over the stone's own width; grown with distance and turned down near the eye as the
+// displacement is. < 0: not baked here (yet).
+float carpet_raised(uint PB, vec2 xz, float dd, float sz, vec3 Nn, vec3 to_eye) {
+    vec4 B = P_PICK;                 // (the grass's row, for this kind the baked ground: plant_gpu.cpp)
+    if (B.x <= 0.0 || B.z < 0.5 || dd > 47.0) return -1.0;
+    float l = floor(max(log2(max(dd / B.x, 1.0)), B.y));
+    float out_m = max(abs(xz.x - pc.cam.x), abs(xz.y - pc.cam.z));
+    l = max(l, ceil(log2(max(out_m, 0.01) / (0.45 * 15.36))));
+    if (l > 6.0) return -1.0;
+    float span = 15.36 * exp2(l);                      // (kBakeSize x kBakeTexel0: terrain_rm_bake.glsl)
+    if (textureLod(u_gbake_m, vec3(xz / span, l), 0.0).a < 0.98) return -1.0;
+    float r = 0.28 * sz, h = 0.0, low = 1.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 o = i == 0 ? vec2(0.0) : (i < 3 ? vec2(i == 1 ? r : -r, 0.0) : vec2(0.0, i == 3 ? r : -r));
+        float a = textureLod(u_gbake_a, vec3((xz + o) / span, l), 0.0).a;
+        h += 0.2 * a; low = min(low, a);
+    }
+    // (between the middle and the lowest under it: on the mean alone a stone stood out over the dips - never in the air)
+    h = max(0.5 * (h + low) - 0.006, 0.0) * 0.20 * (1.0 + 0.04 * dd) * (1.0 - smoothstep(36.0, 47.0, dd));      // (kGndSsdmMax; ssdm_displace.glsl amp)
+    // Round the eye the ground comes forward along the LINE OF SIGHT, not up (ssdm_ground.frag, its s): what that hides of a
+    // stone standing on the plane below is the rise times the cosine to it - little at a flat view.
+    float near_r = 6.0 * dd / (P_PIX.x * 0.20 * (1.0 + 0.04 * dd));                 // (ssdm_ground.frag kMaxPx)
+    float s = clamp(near_r, 0.0, 1.0) * smoothstep(0.10, 0.30, near_r);
+    return h * mix(clamp(dot(Nn, to_eye), 0.05, 1.0), 1.0, s);
+}
 // How much of the formula's close relief the drawn ground has here (terrain_rm_heightfield.glsl rm_ground_detail): none on
 // what the near-field bake cuts out - a highway's asphalt and verge, paving, a building -, half of it on a highway's graded
 // shelf within ~15 m of that, and none under the service station's paving and the castle lane's car park (the same
@@ -793,8 +848,10 @@ void carpet_place(uint PB, uint idx) {
     w = max(w * (1.0 - smoothstep(0.15, 0.6, trl.x)), 0.55 * trl.z);
     if (trl.x > 0.3 && sz > 0.20) return;                    // (a block in the way was rolled aside long ago)
     w *= 1.0 - 0.7 * (1.0 - smoothstep(0.0, 6.0, length(max(max(vec2(-590.0, 400.0) - xz, xz - vec2(-480.0, 470.0)), vec2(0.0)))));
-    // (bare stretches between the stony ones: a 7 m patch noise - no even scatter over the whole slope)
-    w *= scp_bare(xz);
+    // (bare stretches between the stony ones: a 7 m patch noise - no even scatter over the whole slope. Of the small stones,
+    //  under 5 - 10 cm, there are more everywhere and half lie in those stretches too: 2026-12-28)
+    float small = 1.0 - smoothstep(0.045, 0.10, sz), stretch = scp_bare(xz);
+    w *= mix(stretch, 1.6 * max(stretch, 0.5), small);
     // (round an outcrop of the open ground: a ring of stones at its foot, none on the rock - ground_relief_cells.glsl)
     if (pc.misc.y > 2.5) {
         vec2 oc; vec3 orr; float oa, oH;
@@ -810,6 +867,15 @@ void carpet_place(uint PB, uint idx) {
         float out_m = max(abs(xz.x), abs(xz.y));
         if (out_m > 180.0) w = max(w, 0.60 * smoothstep(180.0, 300.0, out_m) * (1.0 - smoothstep(0.05, 0.30, textureLod(u_lawn, xz / kSide + 0.5, 0.0).r))
                                       * (1.0 - smoothstep(0.10, 0.40, textureLod(u_shade, xz / kSide + 0.5, 0.0).r)) * smoothstep(0.28, 0.45, Nn.y) * scp_bare(xz));
+    }
+    // THE OPEN GROUND'S BARE SPOTS (2026-12-28, the owner: "put more smaller stones in the areas with no grass"): its dried mud and
+    // its worn earth (ground_relief_cells.glsl) lie full of small stones, a few up to a fist or a head, thicker in clumps.
+    float bare_w = 0.0;
+    if (pc.misc.y > 2.5 && Nn.y > 0.5 && h > wl + 1.5) {
+        float dry = grc_dry(xz, Nn.y);
+        bare_w = max(dry, grc_worn_at(xz, grc_worn(xz) * (1.0 - dry)));
+        if (bare_w > 0.02) bare_w *= (1.0 - smoothstep(0.05, 0.4, heath_open(xz))) * (1.0 - smoothstep(0.02, 0.35, trl.x)) * smoothstep(0.5, 0.65, Nn.y);
+        w = max(w, bare_w * mix(1.0, 0.28, smoothstep(0.04, 0.17, sz)));
     }
     w = max(w, P_OBJ.z);                                          // (VIBE_TEST_STONE_CARPET: every ground)
     // THE STONY STREAM BANKS (2026-12-14; river_bank.glsl): river stones along a stream - many, in the band's clumps, rounder,
@@ -850,7 +916,7 @@ void carpet_place(uint PB, uint idx) {
     }
     w = max(w, hole * hole);
     if (w <= 0.01) return;
-    float clump = max(scp_clump(xz), hole);
+    float clump = max(max(scp_clump(xz), hole), 0.45 * bare_w);
     if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, mix(clump, max(clump, 0.6 + 0.35 * smoothstep(0.9, 1.0, rbk.x)), rbk.x))) return;
     // (round 3: paved and built ground - car parks, roads, floors. Up to 96 tests against the frame's hard list, so asked
     //  last, of the few candidates that become stones - it stood before the weight and the keep share, which turn nearly
@@ -914,7 +980,22 @@ void carpet_place(uint PB, uint idx) {
     // scree round 1's 3 cm stay: there the drawn ground IS higher round the eye (the scans' relief is marched within 9 m:
     // rk_march_begin) - without them the pebbles went under it.
     const bool r1 = P_OBJ.y > 0.5;      // (VIBE_STONE_CARPET_R1: round 1's height, to compare)
-    if (!r1) h = carpet_ground(xz);
+    if (!r1) h = carpet_fine_ground(xz, dd);
+    // IT LIES ON THE GROUND UNDER IT, not on the slope a metre round (2026-12-28, the owner: "did I see stones hovering?"): that bends
+    // within half a metre, and the lower edge of the larger ones stood in the air. The four sides of its own foot give the lean,
+    // and what is still under its edge then it is let down by. (Past the fine heights the four are on one line: nothing changes.)
+    if (!r1 && sz > 0.05 && dd < 30.0) {
+        float r = 0.42 * sz;
+        float hx0 = carpet_fine_ground(xz - vec2(r, 0.0), dd), hx1 = carpet_fine_ground(xz + vec2(r, 0.0), dd);
+        float hz0 = carpet_fine_ground(xz - vec2(0.0, r), dd), hz1 = carpet_fine_ground(xz + vec2(0.0, r), dd);
+        float near_k = 1.0 - smoothstep(22.0, 30.0, dd);
+        vec3  Nf = normalize(vec3(hx0 - hx1, 2.0 * r, hz0 - hz1));
+        up = normalize(mix(Nn, Nf, 0.85 * near_k) + vec3(tj.x, 0.0, tj.y));
+        up.y = max(up.y, 0.1); up = normalize(up);
+        vec2  gr = -up.xz / up.y * r;                           // (the rise of its own plane over that distance)
+        float over = max(max(h - gr.x - hx0, h + gr.x - hx1), max(h - gr.y - hz0, h + gr.y - hz1));
+        h -= clamp(over, 0.0, 0.30 * sz) * near_k;
+    }
     // scatter.vert has faded out the close relief by 26 m.
     float rel_h = 0.0;
     if (pc.misc.y > 0.5 && dd < 27.0)
@@ -931,8 +1012,12 @@ void carpet_place(uint PB, uint idx) {
     // Bruna's ground is not marched (terrain_rm_heightfield.glsl rm_patch_hit).
     float rock_lift = mix(0.03, 0.01, cone) * (1.0 - smoothstep(0.62, 0.85, Nn.y)) * (1.0 - smoothstep(9.0, 26.0, dd));
     // (2026-12-24: bare SOIL stands higher as drawn as well - its scan is raised by the screen-space displacement, up to some
-    //  7 cm (terrain_rm_main_ground.glsl): nine stones in ten lay under it. A share of a stone's size, so a pebble cannot hang)
-    rock_lift = max(rock_lift, min(0.30 * sz, 0.055) * smoothstep(0.15, 0.55, w) * smoothstep(0.62, 0.85, Nn.y) * (1.0 - cone) * (1.0 - hole) * (1.0 - rbk.x));
+    //  7 cm (terrain_rm_main_ground.glsl): nine stones in ten lay under it. A share of a stone's size and, since 2026-12-28, the
+    //  soil's middle height, 1.7 cm: most of the small ones were still under it - and slopes to 50 degrees, whose earth is raised as much)
+    rock_lift = max(rock_lift, min(0.017 + 0.30 * sz, 0.055) * smoothstep(0.15, 0.55, w) * smoothstep(0.50, 0.68, Nn.y) * (1.0 - cone) * (1.0 - hole) * (1.0 - rbk.x));
+    // (since then the raised height itself is known where the ground is baked: carpet_raised. The allowances stay for the rest)
+    float raised = carpet_raised(PB, xz, dd, sz, Nn, normalize(pc.cam.xyz - vec3(xz.x, h, xz.y)));
+    if (raised >= 0.0) rock_lift = raised;
     vec3 pos = vec3(xz.x, h + min(rel_h, 0.0) + rock_lift, xz.y);
     float d3 = distance(pos, pc.cam.xyz);
     // culling: the frustum and last frame's depth

@@ -22,6 +22,12 @@ template<> struct VulkanEngine::Sys<GroundSysTag> : SysBase {
     void init_trails();      // the walking trails' words: scene binding 84 (terrain/trails_gpu.cpp)
     void destroy_trails();
     VkBuffer trails_buffer() const;
+    // The drawn ground's fine heights round the eye, for the small stones (terrain/fine_ground.cpp).
+    void init_fine_ground();
+    void destroy_fine_ground();
+    void fine_ground_frame(VkCommandBuffer cmd, glm::vec3 eye);
+    void fine_ground_changed(glm::vec2 c, float radius);      // the ground there is another now: worked out again
+    VkBuffer fine_ground_buffer() const;
     void record_ground_shapes_upload(VkCommandBuffer cmd, uint32_t fslot);
     void flush_pending_craters(VkCommandBuffer cmd);
     void collect_retired_buffers(bool all);
