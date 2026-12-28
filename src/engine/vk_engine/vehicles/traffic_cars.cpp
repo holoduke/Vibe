@@ -2,12 +2,12 @@
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/town_bus.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/car_crash.h"
-#include "engine/vk_engine/systems/rocket.h"
 
 namespace vibe {
 namespace {
@@ -122,9 +122,9 @@ void CarStreamSys::npc_cars_place(const std::vector<npc::View>& views, float dt,
     if (eng.sys<StorySys>().story_active()) {                  // (a story scene's bus on rails: one more bus view - levels/city/code/story.cpp)
         std::vector<npc::View> with = views;
         eng.sys<StorySys>().story_bus_views(with);
-        eng.sys<RocketSys>().bus_place(with, dt);
+        eng.sys<TownBusSys>().bus_place(with, dt);
     } else
-    eng.sys<RocketSys>().bus_place(views, dt);
+    eng.sys<TownBusSys>().bus_place(views, dt);
     if (eng.npc_cars_.empty()) return;
     const glm::vec3 eye = eng.player_.eye_position();
     constexpr float kReach = 700.0f;

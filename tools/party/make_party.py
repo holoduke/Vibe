@@ -6,7 +6,7 @@
 # Output (levels/city/places/afterglow; place.pkg, .places and .roads are written by hand):
 #   afterglow.mesh      sets s (the shell), p (what stands outside), m (what the lit rooms look like from far)
 #   afterglow_in.mesh   sets l (lobby, arcade, pool), b (bowling), t (top floor)       afterglow_club.mesh   set c
-#   afterglow_dyn.mesh  what the game moves (places/party_centre.cpp): pins, balls, the show's lamps, the lit floor
+#   afterglow_dyn.mesh  what the game moves (levels/city/code/party_centre.cpp): pins, balls, the show's lamps, the lit floor
 #   afterglow.col .doors .paint .rig    engine/party_centre.h explains the rig's lines
 # THE PLOT: 140 (x) by 120 m, the origin in its middle on the ground. X east, Y north, Z up; the game: x = X, y = Z, z = -Y.
 import os, sys

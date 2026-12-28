@@ -19,6 +19,8 @@
 #include "balloons_city.h"
 #include "airfield_city.h"
 #include "power_station_city.h"
+#include "party_city.h"
+#include "rocket_city.h"
 
 extern "C" __declspec(dllexport) int vibe_level_code(uint64_t game) {
     using namespace vibe;
@@ -35,5 +37,7 @@ extern "C" __declspec(dllexport) int vibe_level_code(uint64_t game) {
     systems::stand_in<BalloonsSys, BalloonsCity>(); ++n;      // balloons over the land, kites at the beach
     systems::stand_in<AirfieldSys, AirfieldCity>(); ++n;      // its lamps, the aircraft drawn as parts, their gear, flames and heat, the gliders
     systems::stand_in<PowerStationSys, PowerStationCity>(); ++n;      // its steam and lights, the quarry's lorries and crusher, the diner's jukebox
+    systems::stand_in<PartySys, PartyCity>(); ++n;      // the party centre: its evening, guests, show, music and games
+    systems::stand_in<RocketSys, RocketCity>(); ++n;      // the space base: the launch, the flight, its camera, fire, smoke and alarm
     return n;
 }

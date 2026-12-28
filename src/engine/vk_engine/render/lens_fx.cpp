@@ -20,10 +20,10 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_crash.h"
-#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/settings_types.h"
@@ -344,7 +344,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
     if (rt_.water_enabled && eye.y < rt_.water_level + 0.05f && sys<WaterSys>().water_at(eye.x, eye.z)) open = false;
     if (open) {
         std::vector<Shelter> roofs;
-        sys<RocketSys>().shelters_near(eye, 4.0f, roofs, 4);
+        sys<OutdoorSys>().shelters_near(eye, 4.0f, roofs, 4);
         for (const Shelter& s : roofs)
             if (eye.x > s.lo.x && eye.x < s.hi.x && eye.z > s.lo.y && eye.z < s.hi.y && eye.y < s.top) { open = false; break; }
     }

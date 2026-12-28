@@ -52,7 +52,7 @@
 //   traffic <file>               who drives here, when, and the ways round its car park (engine/place_traffic.h)
 //   logic <file>                 what happens there: rules that wait for events and ask things of the game (engine/sector_logic.h)
 //   shelf <file>                 where a shop's goods stand (places/shop_goods.cpp)
-//   lights <file>                the lights the place's own code lights (the launch site's: places/rocket.cpp)
+//   lights <file>                the lights the place's own code lights (the launch site's: levels/city/code/rocket.cpp)
 //                                (2026-12-13: a place's side files are the package's, named here - no path in code. The format
 //                                 number stays 2: these are further (kind, file) pairs like `nav`.)
 //

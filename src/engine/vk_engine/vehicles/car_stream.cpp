@@ -328,7 +328,7 @@ void CarStreamSys::show_car_miniatures(std::vector<uint8_t>& instead) {
         return true;
     };
     const auto model = [&](const JeepState& J) {
-        if (J.shuttle_slot >= 0 && !J.shuttle_hit) return;      // (a bus as it left the works: places/rocket.cpp draws it, this is only its body for the physics)
+        if (J.shuttle_slot >= 0 && !J.shuttle_hit) return;      // (a bus as it left the works: levels/city/code/rocket.cpp draws it, this is only its body for the physics)
         if (J.st.body[3].y < -5000.0f || J.draw_first >= eng.jeep_draw_.size()) return;
         const float d2 = near2(glm::vec3(J.st.body[3])) * nearer;
         const uintptr_t key = reinterpret_cast<uintptr_t>(&J);
@@ -356,7 +356,7 @@ void CarStreamSys::show_car_miniatures(std::vector<uint8_t>& instead) {
     }
     if (!off) for (size_t i = 0; i < eng.npc_views_.size(); ++i) {
         const npc::View& v = eng.npc_views_[i];
-        if (v.kind != npc::Kind::Car || v.hidden || lent[i] || (v.style & npc::kCarBus)) continue;      // (a bus has its own model at any distance: places/rocket.cpp)
+        if (v.kind != npc::Kind::Car || v.hidden || lent[i] || (v.style & npc::kCarBus)) continue;      // (a bus has its own model at any distance: levels/city/code/rocket.cpp)
         const float d2 = near2(v.pos);
         if (vehicle_stream::within(d2, vehicle_stream::kBare, 1.0f) || !vehicle_stream::mini_shown(d2, zoom)) continue;
         int finish = -6;

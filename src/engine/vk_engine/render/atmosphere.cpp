@@ -11,7 +11,7 @@
 // storage targets here and sampled textures in compose.frag.
 
 #include "engine/vk_engine/internal.h"
-#include "engine/vk_engine/state/party.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/scene_ubo.h"
@@ -511,7 +511,7 @@ void VulkanEngine::destroy_clouds() {
 
 void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
     if (!cloud_->pipeline || !depth_view_) return;
-    if (party_sealed() && (!early || cloud_->noise_ready)) return;      // (no sky from a cellar, and no cloud's shadow in it; the noise is made once wherever the game starts)
+    if (sys<PartySys>().party_sealed() && (!early || cloud_->noise_ready)) return;      // (no sky from a cellar, and no cloud's shadow in it; the noise is made once wherever the game starts)
     if (cloud_->depth_bound != depth_view_) {   // depth view changes only on resize
         wait_gpu_frames_idle();
         cloud_->depth_bound = depth_view_;

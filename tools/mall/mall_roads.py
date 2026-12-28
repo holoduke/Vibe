@@ -621,7 +621,7 @@ def coast_walk(road, d0r):
     for (ss, oo, w) in ((sj - 3.4, 2.75, 1), (sj + 3.4, -2.75, -1)):
         (px, pz), (ux, uz) = C.at(ss, oo)
         mark('stopline', px, pz, yaw_of(w * ux, w * uz), '5.10', 'coast:busstop')
-    for w in (1, -1):                                     # the two stops: the kerb's middle, the way the bus drives (vk_engine/places/rocket.cpp, npc.cpp)
+    for w in (1, -1):                                     # the two stops: the kerb's middle, the way the bus drives (levels/city/code/rocket.cpp, npc.cpp)
         (px, pz), (ux, uz) = C.at(sj - 12.0 * w, w * 8.5)
         mark('busstop', px, pz, yaw_of(w * ux, w * uz), 'coast:' + ('with' if w > 0 else 'against'))
     # THE WAY TO THE DOORS (in order): from the zebra's end on the centre's side along the pavement's middle ...

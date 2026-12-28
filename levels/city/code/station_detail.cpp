@@ -28,6 +28,7 @@
 #include "engine/stream_director.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/place_materials.h"
 #include "power_station_city.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/jobs.h"
@@ -61,7 +62,6 @@
 
 namespace vibe {
 
-void dress_group(game::LevelMesh& m, const std::string& name);       // (rocket.cpp: a g_* material's look)
 
 namespace sm = station_music;
 

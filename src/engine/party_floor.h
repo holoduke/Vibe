@@ -1,6 +1,6 @@
 #pragma once
 // THE DANCE FLOOR'S LIFE (2026-12-22, the owner: "much more variation in dancing people - rotating, walking, looking at each other,
-// smiling; not robots", "show people in groups too"). Plain logic; places/party_centre.cpp steps it while the eye is in the club and
+// smiling; not robots", "show people in groups too"). Plain logic; levels/city/code/party_centre.cpp steps it while the eye is in the club and
 // makes the views from it. Tests: tests/test_party_floor.cpp [party][floor]. All in the plot's plan (x, z), metres.
 //
 //   THE GROUPS   the rig's `dance` people are dealt into twos, threes, fours, fives and a few on their own; each group has a middle and

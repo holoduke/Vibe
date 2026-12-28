@@ -20,6 +20,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/outdoor.h"
+#include "engine/vk_engine/systems/sites.h"
 #include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/descriptor_layout.h"
 #include "engine/shelter_refresh.h"
@@ -211,5 +212,23 @@ void OutdoorSys::weather_shelter_dispatch(VkCommandBuffer cmd) {
     if (lg && refresh.whole && (n++ % 30) == 0)
         log::infof("[weather] shelter map traced whole at corner (%.0f, %.0f), base %.0f m", double(corner.x), double(corner.y), double(base));
 }
+
+// The shelters within `reach` of the eye, nearest first, at most max_n.
+void OutdoorSys::shelters_near(glm::vec3 eye, float reach, std::vector<Shelter>& out, size_t max_n) const {
+    out.clear();
+    std::vector<std::pair<float, const Shelter*>> order;
+    auto take = [&](const std::vector<Shelter>& list) {
+        for (const Shelter& s : list) {
+            const glm::vec2 c = glm::clamp(glm::vec2(eye.x, eye.z), s.lo, s.hi);
+            const float d = glm::distance(c, glm::vec2(eye.x, eye.z));
+            if (d < reach) order.push_back({ d, &s });
+        }
+    };
+    take(eng.shelters_);                  // (the chart's: home's own and the place packages' - package_stream.cpp pkg_lists_sync)
+    if (eng.sys<SitesSys>().site_here()) take(eng.site_shelters_);
+    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (size_t i = 0; i < order.size() && i < max_n; ++i) out.push_back(*order[i].second);
+}
+
 
 }  // namespace vibe

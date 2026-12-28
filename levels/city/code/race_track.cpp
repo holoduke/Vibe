@@ -23,6 +23,7 @@
 // Hooks: VIBE_NO_TRACK=1 (no track at all: engine/race_track.cpp home), VIBE_LOG_TRACK=1 (what was handed over).
 #include "engine/vk_engine.h"
 #include "race_game_city.h"
+#include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/roadside_props.h"
@@ -55,7 +56,6 @@
 
 namespace vibe {
 
-void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);      // (quarry.cpp: the yards' shared materials, q_*)
 
 namespace {
 bool t_log() { static const bool on = std::getenv("VIBE_LOG_TRACK") != nullptr; return on; }      // VIBE_LOG_TRACK=1: the race track's pieces and tiles in the log

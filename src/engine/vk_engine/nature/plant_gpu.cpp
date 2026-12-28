@@ -13,11 +13,11 @@
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/veg_lod.h"
 #include "engine/world_places.h"
 #include "engine/grass_dispatch.h"
@@ -472,7 +472,7 @@ void PlantsSys::destroy_plant_gpu() {
 // Each frame, after cull_vegetation (it decides whether the depth pyramid may be used).
 void PlantsSys::cull_plants(VkCommandBuffer cmd) {
     eng.pg_->drawn = false;
-    if (party_sealed()) return;      // (no plant to be seen from a cellar)
+    if (eng.sys<PartySys>().party_sealed()) return;      // (no plant to be seen from a cellar)
     if (!eng.pg_->pipeline || !eng.pg_->hiz_bound || (eng.pg_->total == 0 && !eng.pg_->tuft_pipeline) || !eng.pg_->spec_buf) return;
     static const bool log_lists = std::getenv("VIBE_LOG_PLANT_LISTS") != nullptr;
     // ---- THE LISTS' ROOM (plant_lists_check): the command buffer of an earlier frame, read back (its slot's fence

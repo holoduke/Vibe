@@ -17,11 +17,11 @@
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/world_textures.h"
 #include "engine/vk_engine/systems/town_life.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/branch_shadows.h"
@@ -746,7 +746,7 @@ bool PlantsSys::veg_flat_cards_ready() const {
 static float previous_wind = 0.f;
 
 void PlantsSys::cull_vegetation(VkCommandBuffer cmd) {
-    if (!eng.veg_cull_pipeline_ || eng.veg_count_ == 0 || party_sealed()) return;
+    if (!eng.veg_cull_pipeline_ || eng.veg_count_ == 0 || eng.sys<PartySys>().party_sealed()) return;
     if (!eng.veg_groups_async_) prepare_veg_groups(cmd);
     // The command template and instances were uploaded together at frame start.
     VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -950,7 +950,7 @@ float PlantsSys::veg_lod_res_scale() const {
 }
 
 void PlantsSys::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
-    if (eng.veg_count_ == 0 || party_sealed()) return;
+    if (eng.veg_count_ == 0 || eng.sys<PartySys>().party_sealed()) return;
     const FrameView& fv = eng.current_frame_view_;
     VkPipeline p = depth_only ? eng.veg_depth_pipeline_
                  : (eng.deferred_owns_lighting() && eng.veg_gbuf_pipeline_) ? eng.veg_gbuf_pipeline_

@@ -14,11 +14,11 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/story.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/cargo_ship.h"
 #include "engine/vk_engine/systems/strongbox.h"
 #include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/systems/packages.h"
-#include "engine/vk_engine/state/party.h"
 #include "game/launch_alarm.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -453,7 +453,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
         });
     }
     const float alarm=launch_alarm::pulse(rocket_.stage,rocket_.countdown,rocket_.sim.t,rocket_.clearance_hold,anim_time_);
-    party_lights_add_all(eye, night);      // (the party centre: places/party_centre.cpp; by day too - a cellar knows no day)
+    sys<PartySys>().party_lights_add_all(eye, night);      // (the party centre: levels/city/code/party_centre.cpp; by day too - a cellar knows no day)
     sys<CargoShipSys>().cargo_ship_lamps(eye, night);          // (the cargo ship's rooms by day too: levels/city/code/cargo_ship.cpp)
     sys<OutdoorSys>().outdoor_lamps(eye, night);             // (the yachts' lights: places/outdoor.cpp)
     if (night <= 0.01f && alarm==0.f) return;

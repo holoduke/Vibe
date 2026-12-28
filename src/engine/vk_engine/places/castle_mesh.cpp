@@ -11,6 +11,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/town_bus.h"
 #include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/faces.h"
@@ -22,7 +23,6 @@
 #include "engine/vk_engine/systems/bus_boards.h"
 #include "engine/vk_engine/systems/strongbox.h"
 #include "engine/vk_engine/systems/sites.h"
-#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/systems/props.h"
 #include "engine/vk_engine/systems/power_station.h"
@@ -62,7 +62,6 @@
 #include <cstring>
 
 namespace vibe {
-float party_cellar_lamps(const glm::vec3& at);    // (places/party_centre.cpp: 1 anywhere but in the club's hall, where the bar's shelves, the neon and the globes go down with the light show)
 float beach_bar_lamps(const glm::vec3& at);       // (places/beach.cpp: 1 anywhere but at the beach's bar after closing)
 
 static_assert(sizeof(game::LevelVertex) == sizeof(Vertex),
@@ -468,7 +467,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& PackagesSys::mesh_parts_n
     src("signals");
     eng.sys<RoadFurnitureSys>().rbreak_parts(eng.mesh_parts_now_);                                                              // (signs, lamps, posts that broke loose: roadside_break.cpp)
     src("broken roadside");
-    eng.sys<RocketSys>().bus_parts(eng.mesh_parts_now_);                                                              // (the shuttle bus and its stops: rocket.cpp)                                                                            // (the cockpit, from the pilot's eye: pilot.cpp)              // (jeep.cpp)       // (a highway's roadside objects: highway_furniture.cpp)
+    eng.sys<TownBusSys>().bus_parts(eng.mesh_parts_now_);                                                              // (the shuttle bus and its stops: rocket.cpp)                                                                            // (the cockpit, from the pilot's eye: pilot.cpp)              // (jeep.cpp)       // (a highway's roadside objects: highway_furniture.cpp)
     eng.sys<StorySys>().story_parts(eng.mesh_parts_now_);                                                            // (a story scene's props: the lizard, its stone - levels/city/code/story.cpp)
     src("bus and stops");
     // The ones that can move - the aircraft, the cars, the cockpit, the bus (and its stops, with it):
@@ -666,7 +665,7 @@ void PackagesSys::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
         emissive = glm::vec4(glm::vec3(g.emissive) * glm::mix(0.12f, 1.0f, night), g.emissive.a);
         color = glm::vec4(glm::vec3(color) * glm::mix(0.45f, 1.0f, night), color.a);
     }
-    if (g.emissive.a > 0.5f && g.emissive.a < 2.5f) emissive = glm::vec4(glm::vec3(emissive) * (beach_bar_lamps(g.bmin) * party_cellar_lamps(g.bmin)), emissive.a);      // (the beach bar's bulbs, lanterns and fridges go out when it closes: places/beach.cpp)
+    if (g.emissive.a > 0.5f && g.emissive.a < 2.5f) emissive = glm::vec4(glm::vec3(emissive) * (beach_bar_lamps(g.bmin) * eng.sys<PartySys>().party_cellar_lamps(g.bmin)), emissive.a);      // (the beach bar's bulbs, lanterns and fridges go out when it closes: places/beach.cpp)
     // A LAMP UNDER A PIXEL (2026-12-01, the owner: "the red lights at the launch pad glow too much,
     // also far away"): a lit lamp head a few decimetres across is under a render pixel from a hundred
     // metres on, and a surface that small is hit by the pixel's sample in some frames and not in

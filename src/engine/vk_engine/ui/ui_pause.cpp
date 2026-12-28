@@ -23,6 +23,7 @@
 #include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/charts.h"
 #include "engine/vk_engine/systems/combat.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/story.h"
@@ -32,7 +33,6 @@
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/car_crash.h"
-#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/first_run.h"
 #include "engine/vk_engine/settings_types.h"
@@ -276,7 +276,7 @@ void HudSys::game_restart() {
                : (", " + std::to_string(cars) + " cars as new in their bays").c_str());
     if (!G.spots.empty()) G.go.start(0);
     else {
-        eng.sys<RocketSys>().globe_go_home();
+        eng.sys<ChartsSys>().globe_go_home();
         eng.player_.position = glm::vec3(30.741f, 27.9f, 118.9f); eng.player_.yaw = 0.6f; eng.player_.pitch = 0.0f;
         eng.prev_player_position_ = eng.player_.position;
     }
@@ -293,7 +293,7 @@ void HudSys::menu_travel_move(int spot) {
     if (eng.jeep_ && (eng.jeep_driving() || eng.sys<CarSeatsSys>().car_entry_busy() || eng.jeep_ride_ >= 0)) eng.jeep_use(true);
     if (eng.jeep_ride_ >= 0) eng.jeep_use(true);
     eng.fly_mode_ = false;
-    eng.sys<RocketSys>().globe_go_home();
+    eng.sys<ChartsSys>().globe_go_home();
     const float gy = eng.sys<CarGroundSys>().people_ground(S.xz.x, S.xz.y);
     eng.player_.position = glm::vec3(S.xz.x, gy + game::Player::kHalfExtents.y + 0.3f, S.xz.y);
     eng.player_.velocity = glm::vec3(0.0f);

@@ -1,5 +1,5 @@
 #pragma once
-// THE PARTY CENTRE'S PEOPLE AS THEY ARE DRAWN (engine/party_centre.h says who and when; places/party_centre.cpp makes their
+// THE PARTY CENTRE'S PEOPLE AS THEY ARE DRAWN (engine/party_centre.h says who and when; levels/city/code/party_centre.cpp makes their
 // views): the clip of assets/character/party_motion.qanim somebody plays and where in it, and what the hands hold - a bowling
 // ball on its swing, a cue. Everything follows View::act_t and the club's beat; nothing is remembered here.
 #include "engine/party_centre.h"

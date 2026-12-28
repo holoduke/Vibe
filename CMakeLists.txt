@@ -891,7 +891,9 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/nature/veg_impostor.cpp
     src/engine/vk_engine/render/clutter_shadow.cpp
     src/engine/vk_engine/vehicles/aa.cpp
-    src/engine/vk_engine/places/rocket.cpp
+    src/engine/vk_engine/places/charts.cpp
+    src/engine/vk_engine/places/paved_colliders.cpp
+    src/engine/vk_engine/vehicles/town_bus.cpp
     src/engine/vk_engine/places/signals.cpp
     src/engine/vk_engine/places/crossings.cpp
     src/engine/vk_engine/places/gates.cpp
@@ -1024,7 +1026,6 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/vehicles/speedboat.cpp
     src/engine/vk_engine/places/outdoor.cpp
     src/engine/vk_engine/places/insects.cpp
-    src/engine/vk_engine/places/party_centre.cpp
     src/engine/vk_engine/vehicles/air_combat.cpp
     src/engine/vk_engine/render/deferred_lighting.cpp
     src/engine/voxel/voxel_world.cpp

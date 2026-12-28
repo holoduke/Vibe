@@ -21,8 +21,8 @@
 // VIBE_TEST_WIND=<power>: a vortex of that power 6 m in front of the camera (test shots).
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/car_stream.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
 #include "npc/npc.h"
@@ -205,7 +205,7 @@ void GroundSys::destroy_wind_fluid() {
 
 // Once a frame, before anything that reads the wind field is drawn.
 void GroundSys::wind_fluid_update(VkCommandBuffer cmd) {
-    if (!g_wf.pipeline || party_sealed()) return;      // (no plant to be seen from a cellar)
+    if (!g_wf.pipeline || eng.sys<PartySys>().party_sealed()) return;      // (no plant to be seen from a cellar)
     static const bool off = std::getenv("VIBE_NO_WIND_FLUID") != nullptr;
     const float dt = std::clamp(eng.anim_time_ - g_wf.time, 0.0f, 0.1f);
     g_wf.time = eng.anim_time_;

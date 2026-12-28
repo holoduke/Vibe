@@ -23,13 +23,14 @@
 #include "engine/vk_engine/state/people.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/town_bus.h"
+#include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/systems/body.h"
 #include "story_city.h"
 #include "engine/vk_engine/systems/talk.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/tower.h"
-#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/props.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
@@ -72,7 +73,6 @@
 namespace vibe {
 void story_read_jeep(std::vector<std::pair<std::string, game::LevelMesh>>& out);
 
-void dress_group(game::LevelMesh& m, const std::string& name);       // rocket.cpp: a model part's material
 void resi_read_car_parts(int kind, std::vector<std::pair<std::string, game::LevelMesh>>& out);      // residential.cpp: a car kind whole in its own frame (0 the saloon), one dressed mesh a material
 
 namespace st = game::story;
@@ -424,7 +424,7 @@ void StoryCity::story_actors(float dt) {
             L.pos = r.p; if (L.kind == 1) L.pos.y = eng.sys<CarGroundSys>().car_ground(r.p.x, r.p.z); L.yaw = st::rail_heading(L.path, dist, 3.8f, r.yaw);
             if (static const bool seg = std::getenv("VIBE_STORY_SEG_YAW") != nullptr; seg) L.yaw = r.yaw;      // VIBE_STORY_SEG_YAW=1: the old stepped heading (a comparison)
             L.speed = (dist > 0.0f && dist < total) ? run.speed : 0.0f;
-            if (L.kind == 1) L.frame = eng.sys<RocketSys>().bus_body_frame(L.pos, L.yaw, true);
+            if (L.kind == 1) L.frame = eng.sys<TownBusSys>().bus_body_frame(L.pos, L.yaw, true);
             // (past its rails' end it leaves the scene: a second bus on another stretch is a cut in the journey; and it is
             //  not there before its `start` - 2026-12-13: a later stretch's bus stood on its road from the scene's first second)
             L.gone = dist > total + 0.5f || S.t < A.start;

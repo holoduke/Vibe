@@ -28,6 +28,8 @@
 #include "engine/vk_engine.h"
 #include "engine/code_hot.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/jets.h"
+#include "engine/vk_engine/systems/charts.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/ground.h"
@@ -604,7 +606,7 @@ void VulkanEngine::init(const RunOptions& opts) {
     mem_mark("water");
     loader::stage(loader::kModels);
     sys<PropsSys>().init_viewmodel(); tm("init_viewmodel");
-    sys<RocketSys>().init_spacejet(); tm("init_spacejet");
+    sys<JetsSys>().init_spacejet(); tm("init_spacejet");
     sys<SmokeSys>().init_fx(); tm("init_fx");
     sys<SmokeSys>().init_flags(); tm("init_flags");
     sys<PlantsSys>().init_vegetation_pipelines(); tm("init_vegetation_pipelines");
@@ -756,7 +758,7 @@ void VulkanEngine::run() {
             // at that spot; globe_update then has to take up the site's chart, or not)
             const globe::Chart sc = globe::current();
             GlobeChartRef w; w.c = globe::near_chart(sc, double(player_.position.x), double(player_.position.z));
-            sys<RocketSys>().globe_enter(w);
+            sys<ChartsSys>().globe_enter(w);
         }
         player_.yaw = yaw; player_.pitch = pitch;
         prev_player_position_ = player_.position;
@@ -1078,7 +1080,7 @@ void VulkanEngine::run() {
             float rem = sim_dt;
             for (int n = 0; n < 8; ++n) {
                 const float step = std::min(rem, 0.05f);
-                { CPU_SCOPE("jets"); sys<RocketSys>().tick_spacejet(step); }
+                { CPU_SCOPE("jets"); sys<JetsSys>().tick_spacejet(step); }
                 { CPU_SCOPE("fx"); sys<SmokeSys>().tick_fx(step); }
                 rem -= step;
                 if (rem <= 1e-5f) break;
@@ -1087,7 +1089,7 @@ void VulkanEngine::run() {
         { CPU_SCOPE("pilot-after"); sys<PilotSys>().pilot_after(frame_dt); }             // (pilot.cpp: the view from the aircraft as it is after this frame's steps, the cockpit placed)
         { CPU_SCOPE("water-fx"); sys<WaterSys>().tick_water_fx(sim_dt); }
         { CPU_SCOPE("aa"); sys<AirDefenceSys>().tick_aa(sim_dt); }
-        { CPU_SCOPE("globe"); sys<RocketSys>().globe_update(); }
+        { CPU_SCOPE("globe"); sys<ChartsSys>().globe_update(); }
         { CPU_SCOPE("rocket"); sys<RocketSys>().tick_rocket(sim_dt); }
         if (!replay) { CPU_SCOPE("autosave"); maybe_autosave_settings(frame_dt); }
         hz_ms[1] = hz_mark(hz_t);
@@ -1517,7 +1519,7 @@ void VulkanEngine::shutdown() {
     guarded("destroy_imgui",  [&]{ sys<HudSys>().destroy_imgui(); });
     guarded("destroy_loader_bg", [&]{ destroy_loader_bg_(); });
     guarded("destroy_viewmodel", [&]{ sys<PropsSys>().destroy_viewmodel(); });
-    guarded("destroy_spacejet",  [&]{ sys<RocketSys>().destroy_spacejet(); });
+    guarded("destroy_spacejet",  [&]{ sys<JetsSys>().destroy_spacejet(); });
     guarded("destroy_fx",        [&]{ sys<SmokeSys>().destroy_fx(); });
     // Reverse of init order: compose first (samples bloom + TAA history),
     // then bloom (samples scene), then TAA (owns linear_sampler_ + history).

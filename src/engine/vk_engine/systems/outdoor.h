@@ -27,6 +27,7 @@ template<> struct VulkanEngine::Sys<OutdoorSysTag> : SysBase {
     const char* outdoor_test(const char* kind, const char* own) const;      // (which test place is set for that kind in this frame)
     bool      outdoor_seen(glm::vec3 at, float radius) const;
     bool      outdoor_out(bool& on, bool& set, bool want, glm::vec3 at, float radius, float speck) const;
+    void      shelters_near(glm::vec3 eye, float reach, std::vector<Shelter>& out, size_t max_n) const;      // (places/weather_shelter.cpp) the roofs within `reach` of the eye, nearest first
 };
 
 } // namespace vibe

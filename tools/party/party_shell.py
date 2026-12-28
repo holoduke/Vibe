@@ -250,7 +250,7 @@ def shell():
 
 
 def moving():
-    """What the game moves or lights by the beat: each group round its own origin (places/party_centre.cpp)."""
+    """What the game moves or lights by the beat: each group round its own origin (levels/city/code/party_centre.cpp)."""
     with zone('d'):
         W.add('pin', pin_mesh(18)); W.add('pin_r', pin_stripes(18))
         for k, g in enumerate(('ball_a', 'ball_b', 'ball_c', 'ball_d')): ball_with_holes(W, g)

@@ -23,7 +23,6 @@
 #include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/systems/air_defence.h"
 #include "engine/vk_engine/systems/sites.h"
-#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/systems/power_station.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -1614,7 +1613,7 @@ void VulkanEngine::update_scene_ubo() {
     }
     {   // what is roofed near the camera (no rain, wet or snow inside: scene_ubo.glsl scene_sheltered)
         std::vector<Shelter> sh;
-        sys<RocketSys>().shelters_near(player_.eye_position(), 400.0f, sh, 4);
+        sys<OutdoorSys>().shelters_near(player_.eye_position(), 400.0f, sh, 4);
         for (int i = 0; i < 4; ++i) {
             const bool on = size_t(i) < sh.size();
             data.shelter_a[i] = on ? glm::vec4(sh[size_t(i)].lo, sh[size_t(i)].hi) : glm::vec4(0.0f);

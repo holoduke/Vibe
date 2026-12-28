@@ -36,10 +36,10 @@
 // VIBE_TEST_TRAIL_R=<m>: the player's disc that wide (test shots with a standing camera).
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/packages.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_engine/state/post_fx.h"
@@ -195,7 +195,7 @@ glm::vec4 GroundSys::grass_trail_window() const {
 // Once a frame, before anything that reads the trail is drawn.
 void GroundSys::grass_trail_update(VkCommandBuffer cmd) {
     if (eng.grass_trail_pipeline_ == VK_NULL_HANDLE || g_th.pipeline == VK_NULL_HANDLE) return;
-    if (party_sealed()) return;      // (no plant to be seen from a cellar)
+    if (eng.sys<PartySys>().party_sealed()) return;      // (no plant to be seen from a cellar)
     const float dt = std::clamp(eng.anim_time_ - eng.grass_trail_time_, 0.0f, 0.25f);
     eng.grass_trail_time_ = eng.anim_time_;
 

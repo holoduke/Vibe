@@ -10,7 +10,7 @@
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/pilot.h"
-#include "engine/vk_engine/systems/rocket.h"
+#include "engine/vk_engine/systems/jets.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -42,7 +42,7 @@
 
 namespace vibe {
 
-void RocketSys::init_spacejet() {
+void JetsSys::init_spacejet() {
     GltfModel gltf = load_gltf("assets/spacejet/scene.gltf");
     if (gltf.primitives.empty()) {
         log::info("spacejet: no asset at assets/spacejet/scene.gltf вЂ” skipping");
@@ -77,7 +77,7 @@ void RocketSys::init_spacejet() {
     eng.spacejet_->breakup_source=std::move(gltf);
 }
 
-void RocketSys::prepare_jet_breakup() {
+void JetsSys::prepare_jet_breakup() {
     auto& gltf=eng.spacejet_->breakup_source;
     if (gltf.primitives.empty()) return;
     const glm::vec3 center=-eng.spacejet_->centre_offset;
@@ -126,7 +126,7 @@ void RocketSys::prepare_jet_breakup() {
     }
 }
 
-void RocketSys::destroy_spacejet() {
+void JetsSys::destroy_spacejet() {
     for (auto& sm : eng.spacejet_->meshes) destroy_mesh(eng.allocator_, sm.mesh);
     destroy_mesh(eng.allocator_, eng.spacejet_->breakup_indices);
     eng.spacejet_->breakup_source={};
@@ -181,7 +181,7 @@ glm::vec3 rotate_axis(const glm::vec3& v, const glm::vec3& axis, float a) {
 }
 }  // namespace
 
-void RocketSys::tick_spacejet(float dt) {
+void JetsSys::tick_spacejet(float dt) {
     if (res::no_level()) return;      // (the airfield's, the castle's and the city's air traffic: none of it without them)
     // Test hook: VIBE_TEST_BLAST=x,z,frame fires a crash-sized ground blast.
     {
@@ -1086,7 +1086,7 @@ void RocketSys::tick_spacejet(float dt) {
 // exactly where it sat on the airframe (same rotation, its own centroid),
 // with the jet's velocity plus an outward blast kick and a random tumble;
 // plus a spray of small burning fragments.
-void RocketSys::spawn_jet_breakup(const SpacejetFlight& f) {
+void JetsSys::spawn_jet_breakup(const SpacejetFlight& f) {
     prepare_jet_breakup();
     auto& R = eng.spacejet_->rng_state;
     const glm::vec3 z = -glm::normalize(f.fwd);
@@ -1135,7 +1135,7 @@ void RocketSys::spawn_jet_breakup(const SpacejetFlight& f) {
     log::infof("[jets] id %u broke up in the air at %.0f m/s: %zu pieces falling", f.id, glm::length(f.crash_vel), eng.jet_debris_.size());
 }
 
-void RocketSys::tick_jet_debris(float dt) {
+void JetsSys::tick_jet_debris(float dt) {
     if (eng.jet_debris_.empty()) return;
     auto& R = eng.spacejet_->rng_state;
     // Impacts are deferred: spawn_explosion -> blast_vegetation appends
@@ -1170,7 +1170,7 @@ void RocketSys::tick_jet_debris(float dt) {
     for (const Impact& i : impacts) eng.sys<SmokeSys>().spawn_explosion(i.pos, i.size, true);
 }
 
-void RocketSys::tick_jet_audio(float dt) {
+void JetsSys::tick_jet_audio(float dt) {
     if (!eng.audio_) return;
     struct ClipInfo { ClipID id; float peak_s, w_ref_s, len_s, gain; };
     static const ClipInfo kClips[3] = {

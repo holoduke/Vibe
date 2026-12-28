@@ -26,12 +26,16 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/sites.h"
+#include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/globe.h"
 #include "engine/ground_cover.h"
+#include "engine/log.h"
+#include "engine/place_package.h"
+#include "engine/resource.h"
 #include "engine/road.h"
 #include "engine/terrain.h"
 #include "engine/window.h"
@@ -193,7 +197,7 @@ bool SitesSys::load_site(int k) {
             game::append_outpost_tower(lv, at(o.x, o.z), glm::clamp(int(o.a + 0.5f), 0, 3), o.seed ? o.seed : 0x5EA7000u + uint32_t(towers) * 977u);
             ++towers;
         } else if (o.kind == "house") {
-            eng.sys<RocketSys>().place_house(lv, at(o.x, o.z) + glm::vec3(0.0f, -0.05f, 0.0f));
+            place_house(lv, at(o.x, o.z) + glm::vec3(0.0f, -0.05f, 0.0f));
             ++houses;
         } else if (o.kind == "chapel") {
             if (game::append_church(lv, at(o.x, o.z))) { graves += game::append_graveyard(lv, at(o.x, o.z), ground); ++chapels; }
@@ -384,5 +388,30 @@ glm::vec4 SitesSys::site_uniform(glm::vec4* shape) const {
     const glm::dvec2 at = c.site == eng.site_near_ ? s.at : globe::to_chart(c, s.G);
     return glm::vec4(float(at.x), float(at.y), 1.0f, float(eng.site_near_));
 }
+
+// One small stone house on a site of ANOTHER PLANET (the second site's cottages - sites.cpp), its floor's underside at
+// `hp`: the model and the sidecar of the place package `control_house` (levels/city/places/control_house: house.mesh,
+// house.col - its colliders and roof were typed in here until 2026-12-13), stood on that site's ground. At home the
+// control house is that package itself, placed and streamed by the one loader (package_stream.cpp).
+void SitesSys::place_house(game::Level& lv, glm::vec3 hp) {
+    const place_package::Package* pk = place_package::open("control_house");
+    const res::Blob col = pk ? res::read(pk->uri("house.col")) : res::Blob{};
+    const std::string model = pk ? res::resolve(pk->uri("house.mesh")) : std::string();
+    if (model.empty() || !col.ok) { log::warnf("[house] the package control_house (house.mesh, house.col) is not there - a site without its house"); return; }
+    auto house = game::load_mesh_groups(model.c_str());
+    for (auto& g : house) { dress_group(g.mesh, g.name, hp); lv.meshes.push_back(std::move(g.mesh)); }
+    const std::string_view t = col.text();
+    for (size_t a = 0; a < t.size();) {
+        size_t e = t.find('\n', a);
+        if (e == std::string_view::npos) e = t.size();
+        const std::string ln(t.substr(a, e - a));
+        a = e + 1;
+        glm::vec3 p, q; float top = 0.0f;
+        if (std::sscanf(ln.c_str(), "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) lv.aabbs.push_back({ hp + glm::min(p, q), hp + glm::max(p, q) });
+        else if (std::sscanf(ln.c_str(), "shelter %f %f %f %f %f", &p.x, &p.z, &q.x, &q.z, &top) == 5)
+            (&lv == &eng.world_ ? eng.shelters_ : eng.site_shelters_).push_back({ glm::vec2(hp.x + p.x, hp.z + p.z), glm::vec2(hp.x + q.x, hp.z + q.z), hp.y + top });
+    }
+}
+
 
 } // namespace vibe

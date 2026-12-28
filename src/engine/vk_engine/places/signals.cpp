@@ -22,6 +22,7 @@
 #include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/systems/tower.h"
 #include "engine/vk_engine/systems/bus_boards.h"
 #include "engine/vk_engine/systems/party.h"
@@ -59,7 +60,6 @@
 
 namespace vibe {
 
-void dress_group(game::LevelMesh& m, const std::string& name);       // rocket.cpp: a model part's material
 std::vector<place_marks::Mark> place_marks_read(const char* uri, glm::vec3 base);      // places/crossings.cpp
 std::vector<place_marks::Mark> depot_arm_marks();                                       // places/crossings.cpp
 void crossings_setup();
@@ -746,7 +746,7 @@ void RoadFurnitureSys::signals_parts(std::vector<const CastleMeshGpu*>& out) con
     const glm::vec3 eye = eng.player_.eye_position();
     eng.sys<DoorsSys>().gates_parts(out);
     eng.sys<TownLifeSys>().beach_party_parts(out);      // (the beach bar's rig: places/beach.cpp)
-    eng.sys<PartySys>().party_parts(out);            // (the party centre: pins, balls, the show - places/party_centre.cpp)
+    eng.sys<PartySys>().party_parts(out);            // (the party centre: pins, balls, the show - levels/city/code/party_centre.cpp)
     eng.sys<BusBoardsSys>().parts(out);              // (the bus station's boards: levels/city/code/bus_boards.cpp)
     eng.sys<TowerSys>().tower_parts(out);            // (the tower lifts' floor indicators: levels/city/code/tower.cpp)
     for (const CastleMeshGpu& g : eng.sig_dress_) if (glm::distance(0.5f * (g.bmin + g.bmax), eye) < 1200.0f) out.push_back(&g);      // (the gate, the stop lines)

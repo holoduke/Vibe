@@ -21,6 +21,7 @@
 #include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/sound_env.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/combat.h"
@@ -40,7 +41,6 @@
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/systems/airfield.h"
-#include "engine/vk_engine/state/party.h"
 #include "game/launch_alarm.h"
 #include "engine/vk_engine/state/tps.h"
 #include "engine/bruna_vent.h"
@@ -1119,8 +1119,8 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
     // The beach bar's evening (places/beach.cpp "THE EVENING"): beams of its lamps, flames, glints
     beach_party_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });
-    party_centre_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
-                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });      // (the party centre: places/party_centre.cpp)
+    eng.sys<PartySys>().party_centre_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
+                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });      // (the party centre: levels/city/code/party_centre.cpp)
     eng.sys<OutdoorSys>().outdoor_glows(eye, eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, eng.rt_.sun_pitch_deg),
                   [&](glm::vec3 p, float rw, float px, float far_m, glm::vec3 tint) { point_glow(p, rw, px, far_m, tint); });      // (the yachts' lights: places/outdoor.cpp)
     // The power station's steam and aviation lights, the power lines' wires (levels/city/code/power_station.cpp power_fx,
@@ -1979,7 +1979,7 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
             if (force) in = force[0] == '1' ? 1.0f : 0.0f;
             else {
                 std::vector<Shelter> roofs;
-                eng.sys<RocketSys>().shelters_near(ge, 2.0f, roofs, 4);
+                eng.sys<OutdoorSys>().shelters_near(ge, 2.0f, roofs, 4);
                 for (const Shelter& s : roofs)
                     if (ge.x > s.lo.x && ge.x < s.hi.x && ge.z > s.lo.y && ge.z < s.hi.y && ge.y < s.top) { in = 1.0f; break; }
             }

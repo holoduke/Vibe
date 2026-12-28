@@ -1,7 +1,7 @@
 // vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_track] [race_pit] [castle_grounds] [castle_outposts] [sea_cliffs] [--water <m>] [--out <levels/city/places>] [--ground <home ground dump>]
 //
 // THE PLACES THAT WERE BUILT IN CODE AT START-UP, WRITTEN ONCE AS PACKAGES (2026-12-13, agent "pkg2"; the owner: "make
-// all objects go through our loading system"; docs/ARCHITECTURE.md "Step P"). Until now vk_engine/places/rocket.cpp
+// all objects go through our loading system"; docs/ARCHITECTURE.md "Step P"). Until now levels/city/code/rocket.cpp
 // built the control house's path, the launch site's car park, access road, fence and gate, and the castle's car park,
 // and levels/city/code/race_game.cpp the mini game's ring and pit, box by box at every start - on the ground as the road
 // builder and the land's formula give it. This tool is that code, moved to the author's desk: it runs the game's own
@@ -66,7 +66,7 @@
 #include <vector>
 
 namespace vibe {
-// (the level's and the yards' material tables: vk_engine/places/rocket.cpp kMats, quarry.cpp kQMats)
+// (the level's and the yards' material tables: levels/city/code/rocket.cpp kMats, quarry.cpp kQMats)
 void dress_group(game::LevelMesh& m, const std::string& name);
 void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);
 float frand_range(uint32_t& s, float a, float b);      // (vk_engine/core/helpers.cpp: the placement code's numbers)

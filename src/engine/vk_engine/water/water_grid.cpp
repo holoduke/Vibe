@@ -26,7 +26,7 @@
 // cycle. With the clock held (VIBE_TEST_ANIM_TIME) the two draw the same picture (0.2 - 0.4 of 255).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/water.h"
-#include "engine/vk_engine/state/party.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/environment.h"
@@ -167,7 +167,7 @@ void WaterSys::water_grid_prepare() {
     // (the sea has height only with wind or the cascades on; from below the surface the march does it)
     const glm::vec3 eye = eng.current_frame_view_.eye_pos;
     const bool waves = eng.env_->water_wind.w > 1e-4f || water_fft_bound() > 0.0f;
-    G.active = waves && !party_sealed() && eye.y > eng.rt_.water_level - 0.5f && eye.y < eng.rt_.water_level + 3000.0f;
+    G.active = waves && !eng.sys<PartySys>().party_sealed() && eye.y > eng.rt_.water_level - 0.5f && eye.y < eng.rt_.water_level + 3000.0f;
     water_grid_set_active(G.active);
 }
 

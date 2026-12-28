@@ -4,13 +4,13 @@
 // (game_loop.cpp has the rest: keys, weapons, simulation, upkeep).
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/charts.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/sites.h"
-#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/animlab.h"   // (animlab_active: the lab moves the player itself)
@@ -606,9 +606,9 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                             if (e[2] >= 0.0f) { rt_.weather_enabled = true; rt_.weather_preset = int(e[2]); }
                         }
                         if (size_t(at) < home_view.size() && home_view[size_t(at)]) {
-                            if (!globe::current().home) sys<RocketSys>().globe_go_home();
+                            if (!globe::current().home) sys<ChartsSys>().globe_go_home();
                             player_.position = hold_pos; player_.yaw = q[3]; player_.pitch = q[4];
-                            if (std::hypot(double(q[0]), double(q[2])) > globe::kHomeNear) { GlobeChartRef nw; nw.c = globe::near_chart(globe::current(), double(q[0]), double(q[2])); sys<RocketSys>().globe_enter(nw); }
+                            if (std::hypot(double(q[0]), double(q[2])) > globe::kHomeNear) { GlobeChartRef nw; nw.c = globe::near_chart(globe::current(), double(q[0]), double(q[2])); sys<ChartsSys>().globe_enter(nw); }
                             hold_pos = player_.position;
                             // (a y under -9000, as below: q[1] + 10000 metres over the ground there)
                             if (q[1] < -9000.0f) player_.position.y = hold_pos.y = std::max(sample_terrain_height(hold_pos.x, hold_pos.z), rt_.water_level) + (q[1] + 10000.0f) - 0.75f;

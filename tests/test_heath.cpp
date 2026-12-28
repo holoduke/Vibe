@@ -75,7 +75,7 @@ TEST_CASE("heath: scattered stands leave open land between them, have dense inte
             const glm::vec2 offset = glm::abs(s.centre - (cell + 0.5f) * side);
             REQUIRE(std::max(offset.x, offset.y) + s.reach < 0.5f * side);
             REQUIRE(hh::box_distance(s.centre.x, s.centre.y) > s.reach);
-            // The three flower fields in places/rocket.cpp and the golden coastal grass.
+            // The three flower fields in levels/city/code/rocket.cpp and the golden coastal grass.
             REQUIRE(glm::distance(s.centre, glm::vec2(1213, 727)) > 196.0f + s.reach);
             REQUIRE(glm::distance(s.centre, glm::vec2(1280, -2560)) > 314.0f + s.reach);
             REQUIRE(glm::distance(s.centre, glm::vec2(1400, -3450)) > 278.0f + s.reach);

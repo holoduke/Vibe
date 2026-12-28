@@ -1,5 +1,5 @@
 # UNDERTOW'S LIGHT SHOW: the lamps one sees and what the black light makes glow. The game moves nothing here; it only lights the groups
-# `strobeN` (a strobe's face), `uvt` (black light tubes) and `uva` .. `uvc` (fluorescent cord, tape and paint) - places/party_centre.cpp.
+# `strobeN` (a strobe's face), `uvt` (black light tubes) and `uva` .. `uvc` (fluorescent cord, tape and paint) - levels/city/code/party_centre.cpp.
 def club_show():
     F = LOW; UV = ('uva', 'uvb', 'uvc')
     # strobes: long bars under the trusses, a frame with a reflector's cells behind the glass

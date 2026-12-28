@@ -1,7 +1,7 @@
 #pragma once
 // AFTERGLOW'S CLUB: ITS RECORDS AND ITS LIGHT SHOW (2026-12-22; the owner: "good techno ... super realistic lighting down the club, do
 // variations, like stroboscope, uv lamp, colour, red, blue flashes, lasers, a bit of smoke"). Plain logic; tests/test_party_show.cpp [party].
-// The engine side (lamps, beams, smoke, what glows) is vk_engine/places/party_centre.cpp.
+// The engine side (lamps, beams, smoke, what glows) is levels/city/code/party_centre.cpp.
 //
 //   THE RECORDS  each begins on its first beat and is a whole number of bars; a techno record says where its breakdown, the build into the
 //                drop and the drop itself are (tools/party/techno_cut.py cuts them there and prints them).

@@ -5,6 +5,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/multiplayer.h"
@@ -21,7 +22,6 @@
 #include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/systems/props.h"
 #include "engine/vk_engine/systems/road_furniture.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/height_maps.h"
@@ -634,7 +634,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
         rt_.grass_enabled || rt_.grass_raymarch_enabled ||
         (rt_.water_enabled && rt_.water_shadows_enabled) ||
         scatter_.instance_count > 0;   // scatter.vert samples it every frame
-    if (sun_shadow_needed && (frame_number_ & 1) == 0 && !party_sealed()) {       // (every other frame: see update_sun_shadow_light_vp's call)
+    if (sun_shadow_needed && (frame_number_ & 1) == 0 && !sys<PartySys>().party_sealed()) {       // (every other frame: see update_sun_shadow_light_vp's call)
         prims::prim_switch(frame.command_buffer, prims::kSunMap);
         { CPU_SCOPE("+rec-sunmap"); render_sun_shadow_pass(frame.command_buffer); }
         prims::prim_stop(frame.command_buffer);

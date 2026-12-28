@@ -32,10 +32,10 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/state/terrain_patches.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 
@@ -520,7 +520,7 @@ void GroundSys::render_terrain_patch_depth(VkCommandBuffer cmd) {
     TerrainPatchState& S = *eng.tp_;
     S.drawn = true;
     // (from a cellar no ground is to be seen: the picture says "nothing anywhere", and the GPU is not asked about a single patch)
-    const bool sealed = party_sealed();
+    const bool sealed = eng.sys<PartySys>().party_sealed();
     // Occlusion (VIBE_NO_PATCH_OCCL=1: off): the patches hidden behind last frame's depth are
     // left out of the list on the GPU, and the list is drawn with one indirect draw. On a camera
     // cut only the current frustum is used. The mesh path passes a nine-tile mask per patch.
@@ -676,7 +676,7 @@ void GroundSys::terrain_patches_early(VkCommandBuffer cmd) {
     eng.wm_cache_bake(cmd);
     render_terrain_patch_depth(cmd);
     eng.tp_->drawn_early = true;
-    if (!party_sealed()) eng.sys<PlantsSys>().build_terrain_hiz(cmd);      // (no ground drawn: nothing it could hide)
+    if (!eng.sys<PartySys>().party_sealed()) eng.sys<PlantsSys>().build_terrain_hiz(cmd);      // (no ground drawn: nothing it could hide)
 }
 
 bool GroundSys::terrain_patches_active() const { return eng.tp_ && eng.tp_->active && eng.tp_->count > 0; }

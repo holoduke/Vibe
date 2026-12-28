@@ -4,6 +4,7 @@
 #include "engine/ground_cover.h"
 #include "engine/platform_carry.h"
 #include "engine/prop_break.h"
+#include "engine/smoke_volume.h"
 #include "engine/solstice.h"
 #include "engine/stream_director.h"
 
@@ -31,3 +32,13 @@ Pending& pending() { static Pending p; return p; }
 namespace vibe::solstice {
 Room& room() { static Room r; return r; }
 } // namespace vibe::solstice
+
+namespace vibe::smokevol {
+Inputs& inputs() { static Inputs in; return in; }
+glm::vec4& outer_corner() { static glm::vec4 c(0.0f); return c; }
+glm::vec4& field_corner() { static glm::vec4 c(0.0f); return c; }
+} // namespace vibe::smokevol
+
+namespace vibe::lights {
+float& black_light() { static float k = 0.0f; return k; }      // (state/lights.h)
+} // namespace vibe::lights

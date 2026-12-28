@@ -4,6 +4,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/multiplayer.h"
 #include "engine/vk_engine/systems/combat.h"
 #include "engine/vk_engine/systems/water.h"
@@ -14,7 +15,6 @@
 #include "engine/vk_engine/systems/tower.h"
 #include "engine/vk_engine/systems/voxel.h"
 #include "engine/vk_engine/systems/road_furniture.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/solstice.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -248,7 +248,7 @@ void CombatSys::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifl
     const float mass = std::max(0.1f,eng.game_.bullet_mass) * (shotgun ? .18f : 1.f);
     // THE CROWD (npc/crowd.h): a shot is heard by the people round - the host's world decides (a replica ignores it)
     const bool range = eng.sys<SectorsSys>().on_range(origin);      // (a shot from a range's firing line is what people there came for)
-    if (!range) { solstice::room().frighten(origin); party_frighten(origin); }
+    if (!range) { solstice::room().frighten(origin); eng.sys<PartySys>().party_frighten(origin); }
     if (eng.npc_ && !range) eng.npc_->threat(npc::Threat{ origin, rifle ? npc::crowd::kShotDb : npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot });
     if (!wanted_npc_firing() && !range) eng.sys<CustodySys>().security_report(2, origin, rifle ? 0.45f : 0.35f, 0.0f);      // (shots fired: the security centre - security_world.cpp; not an armed NPC's own: wanted_world.cpp)
     if (!eng.mp_->remote_shot) eng.sys<CustodySys>().wanted_shot(eng.net_ ? eng.net_->id() : 0u, origin, direction);      // (WANTED: this machine's player fired - a client's shots come to the host as Fire events: multiplayer.cpp)

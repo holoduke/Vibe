@@ -22,9 +22,10 @@
 // the log (VIBE_LOG_SOUND_SPACE=1), not by ear.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/sound_env.h"
+#include "engine/vk_engine/systems/party.h"
+#include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/car_crash.h"
-#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/sound_env.h"
 
@@ -42,7 +43,6 @@
 #include "engine/globe.h"
 #include "engine/highway.h"
 #include "engine/vk_engine/state/environment.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/car_damage.h"
@@ -209,7 +209,7 @@ sound_occl::Result SoundEnvSys::sound_occlusion(glm::vec3 ear, glm::vec3 source)
     // THE ENCLOSURES. A room: a roof over the place and walls on most sides (as the listener's is found).
     auto room_at = [&](glm::vec3 p, glm::vec2& lo, glm::vec2& hi) {
         std::vector<Shelter> sh;
-        eng.sys<RocketSys>().shelters_near(p, 1.0f, sh, 4);
+        eng.sys<OutdoorSys>().shelters_near(p, 1.0f, sh, 4);
         bool roof = false;
         for (const Shelter& r : sh)
             if (p.x > r.lo.x && p.x < r.hi.x && p.z > r.lo.y && p.z < r.hi.y && p.y < r.top) { roof = true; lo = r.lo; hi = r.hi; break; }
@@ -532,7 +532,7 @@ void SoundEnvSys::sound_env_tick(float dt, bool cabin) {
         //  within 45 m is indoors too, and the party centre says so itself. Under the ground nothing of the outside is heard, and
         //  through walls no cricket: 4 kHz does not get through them.)
         const bool hall = !E.room && E.roof && !cabin && !driver && E.hall;
-        const bool building = E.room || hall || party_indoors();
+        const bool building = E.room || hall || eng.sys<PartySys>().party_indoors();
         const bool inside_now = cabin || driver || building;
         const float buried = cabin || driver ? 0.0f : glm::smoothstep(0.8f, 2.0f, eng.sample_terrain_height(ear.x, ear.z) - ear.y) * (building ? 1.0f : 0.0f);
         float in_gain = inside_now ? 0.25f * (1.0f - buried) : 1.0f, in_hz = inside_now ? 1200.0f : 14000.0f;
@@ -832,7 +832,7 @@ void SoundEnvSys::sound_env_tick(float dt, bool cabin) {
     bool roof = false;
     {
         std::vector<Shelter> sh;
-        eng.sys<RocketSys>().shelters_near(ear, 1.0f, sh, 4);
+        eng.sys<OutdoorSys>().shelters_near(ear, 1.0f, sh, 4);
         for (const Shelter& r : sh)
             if (ear.x > r.lo.x && ear.x < r.hi.x && ear.z > r.lo.y && ear.z < r.hi.y && ear.y < r.top) { roof = true; E.room_lo = r.lo; E.room_hi = r.hi; }
     }

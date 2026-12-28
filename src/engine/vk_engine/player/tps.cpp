@@ -25,6 +25,7 @@
 // VIBE_LOG_HEIGHTS=1 (the player's eye and the nearest drawn person's head, every 2 s).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/talk.h"
 #include "engine/vk_engine/systems/injury.h"
@@ -40,7 +41,6 @@
 #include "engine/fp_body.h"
 #include "engine/vk_engine/hud_mode.h"
 #include "engine/vk_engine/state/tps.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/physics_world.h"
@@ -80,7 +80,7 @@ void BodySys::tps_destroy() { delete eng.tps_; eng.tps_ = nullptr; }
 bool BodySys::tps_active() const {
     // (a talk - people/talk.cpp - shows the body too: its film camera stands round the two, over the player's shoulder)
     if (eng.sys<TalkSys>().talk_active() && eng.body_animator_ && !eng.body_bones_.empty()) return true;
-    return (eng.game_.third_person || party_dancing() || (eng.tps_ && eng.tps_->chute.active)) && eng.body_animator_ && !eng.body_bones_.empty() && !eng.fly_mode_ && !eng.sys<PilotSys>().pilot_flying() &&
+    return (eng.game_.third_person || eng.sys<PartySys>().party_dancing() || (eng.tps_ && eng.tps_->chute.active)) && eng.body_animator_ && !eng.body_bones_.empty() && !eng.fly_mode_ && !eng.sys<PilotSys>().pilot_flying() &&
            eng.sys<HudSys>().hud_mode() == HudMode::OnFoot;
 }
 
@@ -520,7 +520,7 @@ void BodySys::body_drive_local(body_drive::Drive& d) {
     // (third_person_strafe: always on the aim - the hips follow the view, the body walks sideways and backwards. Off by
     //  default since 2026-12-12, "gait2": not aiming, the body turns to its travel; facing the view plain walking was a
     //  strafe or a back-pedal on legs warped up to 83 degrees, and the mouse's jitter was in the hips)
-    d.face_view = eng.game_.third_person_strafe || party_player_bowl().on || std::getenv("VIBE_TEST_FIRE") != nullptr;
+    d.face_view = eng.game_.third_person_strafe || eng.sys<PartySys>().party_player_bowl().on || std::getenv("VIBE_TEST_FIRE") != nullptr;
     d.grounded = eng.player_.on_ground;
     d.swimming = eng.player_swimming_;
     d.jump = eng.last_pin_.jump;

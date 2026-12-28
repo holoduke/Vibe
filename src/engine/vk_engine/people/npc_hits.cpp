@@ -4,12 +4,12 @@
 // the people and their cars (npc_event), and the blood (spawn_blood, blood_update).
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/custody.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/car_crash.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -180,7 +180,7 @@ void InjurySys::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual, b
     const uint32_t id = phantom ? hotel_cast::driverBase + uint32_t(v.id) : uint32_t(v.id) + 1u;
     auto& injury = crew >= 0 ? eng.medic_->crew[crew].injury :
         hotel ? solstice::room().cast.at(agent).injury : eng.npc_injury_[agent];
-    if (hotel) { if (agent >= hotel_cast::party) party_frighten(hit); else solstice::room().frighten(hit); }
+    if (hotel) { if (agent >= hotel_cast::party) eng.sys<PartySys>().party_frighten(hit); else solstice::room().frighten(hit); }
     const bool uniformed = npc::armed::armed_now(v) || npc::is_police(phantom ? npc::driver_look(v.look, v.style) : v.look);
     if (gradual) body_hit_sound(hit, site, uniformed);
     // Scripted deaths and destroyed vehicles bypass accumulated injury.

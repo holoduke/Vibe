@@ -22,14 +22,13 @@
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/town_work.h"
-#include "engine/vk_engine/systems/party.h"
+#include "party_city.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/people/party_play.h"
 #include "engine/vk_engine/state/lights.h"
 #include "engine/vk_engine/state/package_whole.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -233,13 +232,13 @@ void club_smoke(Centre& P, float dt) {
 }
 }  // namespace
 
-double party_beats() { return S().beats; }
-party::dj::Now party_dj_now() { const Centre& P = S(); return party::dj::now(P.beats, energy_of(P) == party::Energy::Drop, P.desk); }
-bool party_dancing() { return S().dances; }
+double PartyCity::party_beats() const { return S().beats; }
+party::dj::Now PartyCity::party_dj_now() const { const Centre& P = S(); return party::dj::now(P.beats, energy_of(P) == party::Energy::Drop, P.desk); }
+bool PartyCity::party_dancing() const { return S().dances; }
 // THE PLAYER BOWLS: the guests' own throw (partyplay::bowler, their clip). While he aims the ball lies at the chest in both hands; E starts
 // the swing kSwingS before the ball leaves.
 constexpr float kSwingS = 1.5f;
-PlayerBowl party_player_bowl() {
+PlayerBowl PartyCity::party_player_bowl() const {
     const Game& G = S().game; PlayerBowl b;
     if (!G.by || (G.at != Game::At::Aim && G.at != Game::At::Swing && G.at != Game::At::Rolls)) return b;
     b.on = true; b.t = G.at == Game::At::Aim ? -1.6f : G.at == Game::At::Swing ? G.t - kSwingS : G.t;
@@ -252,29 +251,29 @@ static glm::vec3 player_ball(glm::vec3 feet, float yaw, bool first_person, float
     return feet + glm::mat3(glm::rotate(glm::mat4(1.0f), -yaw, glm::vec3(0.0f, 1.0f, 0.0f))) * h.ball;
 }
 constexpr int kDanceOrder[] = { 29, 27, 31, 33, 35, 37, 4, 6, 11, 14, 12, 8, 5, 15, 9, 16, 13, 10, 18, 22 }, kDances = int(sizeof(kDanceOrder) / sizeof(kDanceOrder[0]));      // (party_floor.h kMoves: a groove first, the wilder ones as he asks for the next)
-uint8_t party_dance_net() { const Centre& P = S(); return P.dances ? uint8_t(1 + P.dance_n % kDances) : uint8_t(0); }
-PlayerDance party_dance_of(uint8_t dance, uint32_t who) {
+uint8_t PartyCity::party_dance_net() const { const Centre& P = S(); return P.dances ? uint8_t(1 + P.dance_n % kDances) : uint8_t(0); }
+PlayerDance PartyCity::party_dance_of(uint8_t dance, uint32_t who) const {
     if (!dance || dance > kDances) return {};
     const int m = kDanceOrder[dance - 1]; return { party::kMoves[m].clip, party::move_share(m, who, S().beats) };
 }
-PlayerDance party_player_dance() { return party_dance_of(party_dance_net(), 7u); }
+PlayerDance PartyCity::party_player_dance() const { return party_dance_of(party_dance_net(), 7u); }
 // (2026-12-24: who came to go out - the club, the restaurant, the queue at the door; not those who work there)
-bool party_dressed(int id) {
+bool PartyCity::party_dressed(int id) const {
     const Centre& P = S(); const int i = id - hotel_cast::party;
     if (i < 0 || i >= int(P.rig.cast.size()) || i >= hotel_cast::partySize) return false;
     const party::Cast& c = P.rig.cast[size_t(i)];
     return (!party::staff(c.role) || c.role == Role::Dj) && c.role != Role::Bouncer && (c.zone == Zone::Club || c.zone == Zone::Top || c.role == Role::Queue);
 }
-bool party_indoors() { const Centre& P = S(); return P.there && P.indoors; }
+bool PartyCity::party_indoors() const { const Centre& P = S(); return P.there && P.indoors; }
 // (east of x 21.5 is the foot of the stair up to the street doors: from there the outside may show)
-bool party_sealed() { static const bool no = std::getenv("VIBE_NO_CELLAR_SKIP") != nullptr; const Centre& P = S(); return !no && P.there && P.whole && P.eye == Zone::Club && P.eyep.y - P.at.y < -1.5f && P.eyep.x - P.at.x < 21.5f; }      // VIBE_NO_CELLAR_SKIP=1: the outside is drawn round the club's cellar as before 2026-12-23 (to compare)
-float party_cellar_lamps(const glm::vec3& at) {
+bool PartyCity::party_sealed() const { static const bool no = std::getenv("VIBE_NO_CELLAR_SKIP") != nullptr; const Centre& P = S(); return !no && P.there && P.whole && P.eye == Zone::Club && P.eyep.y - P.at.y < -1.5f && P.eyep.x - P.at.x < 21.5f; }      // VIBE_NO_CELLAR_SKIP=1: the outside is drawn round the club's cellar as before 2026-12-23 (to compare)
+float PartyCity::party_cellar_lamps(const glm::vec3& at) const {
     const Centre& P = S(); const glm::vec3 p = at - P.at;
     if (!P.there || P.club < 0.02f || p.y > -0.6f || p.y < -7.0f || p.x < -10.6f || p.x > 18.0f || p.z > -17.6f || p.z < -49.8f) return 1.0f;
     return glm::mix(1.0f, 0.07f + 0.93f * P.now.still, P.show);      // (a dark look is dark: the shelves of the bar were as bright in it as in any other)
 }
-bool party_crowd() { const Centre& P = S(); return P.there && (P.eye == Zone::Club || (P.eye == Zone::Top && P.indoors)); }
-void party_frighten(glm::vec3 at) {
+bool PartyCity::party_crowd() const { const Centre& P = S(); return P.there && (P.eye == Zone::Club || (P.eye == Zone::Top && P.indoors)); }
+void PartyCity::party_frighten(glm::vec3 at) {
     Centre& P = S();
     if (!P.there || P.alarm >= 0.0f) return;
     const glm::vec3 d = at - P.at;
@@ -282,7 +281,7 @@ void party_frighten(glm::vec3 at) {
     P.alarm = 0.0f; P.scared = party::zone_of(d.y - 1.0f);
 }
 
-void PartySys::party_people_views(std::vector<npc::View>& views, float dt) {
+void PartyCity::party_people_views(std::vector<npc::View>& views, float dt) {
     Centre& P = S();
     if (!P.there || off() || views.empty()) return;
     hotel_cast::pad(views, hotel_cast::party);
@@ -433,7 +432,7 @@ void PartySys::party_people_views(std::vector<npc::View>& views, float dt) {
     if (P.alarm >= 0.0f && (P.alarm += dt) > 75.0f && glm::distance(eye, glm::vec3(0.0f, 0.0f, -25.0f)) > 60.0f) { P.alarm = -1.0f; P.flight = {}; }      // (calm again, once nobody looks)
 }
 
-void PartySys::party_tick(float dt) {
+void PartyCity::party_tick(float dt) {
     Centre& P = S();
     if (!P.read) {
         P.read = true;
@@ -778,13 +777,13 @@ void PartySys::party_tick(float dt) {
     });
 }
 
-void PartySys::party_parts(std::vector<const CastleMeshGpu*>& out) const {
+void PartyCity::party_parts(std::vector<const CastleMeshGpu*>& out) const {
     const Centre& P = S();
     if (!P.there || !P.parts) return;
     for (const CastleMeshGpu& p : *static_cast<const std::vector<CastleMeshGpu>*>(P.parts)) if (p.show_m >= 0.0f) out.push_back(&p);
 }
 
-void PartySys::party_destroy() {
+void PartyCity::party_destroy() {
     Centre& P = S();
     using Parts = std::vector<CastleMeshGpu>;
     if (eng.world_sound_) P.music.stop(*eng.world_sound_);
@@ -794,7 +793,7 @@ void PartySys::party_destroy() {
 
 // THE SHOW'S REAL LAMPS: from the cellar only (nobody else sees them) - the moving heads, the washes and the strobes, each with
 // a shadow ray (what only fills the room - the light the walls throw back, the floor's glow - has none), the mirror ball's specks, the floor's and the LED wall's own light - and the terrace's fires.
-void party_lights_add_all(glm::vec3 eye, float night) {
+void PartyCity::party_lights_add_all(glm::vec3 eye, float night) const {
     const Centre& P = S();
     if (!P.there) return;
     LightIn L;
@@ -877,7 +876,7 @@ void party_lights_add_all(glm::vec3 eye, float night) {
         for (size_t i = 0; i < P.rig.fires.size(); ++i) { L = LightIn{}; L.pos = P.at + P.rig.fires[i] + glm::vec3(0.0f, 0.45f, 0.0f); L.reach = 8.0f; L.falloff = -1.8f; L.size = 0.2f; L.col = glm::vec3(1.0f, 0.46f, 0.14f) * ((2.0f + 5.0f * night) * P.hall * beachparty::flicker(200u + uint32_t(i), P.t * 0.8)); L.flags = kVlSprite; light_list_add(L); }
 }
 
-void party_centre_fx(glm::vec3 eye, const std::function<void(glm::vec3, glm::vec3, float, float, float, float, glm::vec3)>& beam, const std::function<void(glm::vec3, float, glm::vec3)>& blob) {
+void PartyCity::party_centre_fx(glm::vec3 eye, const std::function<void(glm::vec3, glm::vec3, float, float, float, float, glm::vec3)>& beam, const std::function<void(glm::vec3, float, glm::vec3)>& blob) const {
     const Centre& P = S();
     if (!P.there) return;
     if (P.eye == Zone::Club && P.show > 0.02f) {
@@ -932,7 +931,7 @@ int lane_near(const Centre& P, glm::vec3 p) {      // a lane nobody bowls on, fr
 }  // namespace
 
 static bool on_dance_floor(const Centre& P, glm::vec3 p) { const glm::vec3 d = p - P.at; return P.club > 0.5f && P.alarm < 0.0f && d.y < -2.0f && d.x > -1.6f && d.x < 9.6f && d.z < -28.0f && d.z > -39.2f; }
-bool PartySys::party_use() {
+bool PartyCity::party_use() {
     Centre& P = S(); Game& G = P.game;
     if (!P.there || (eng.jeep_ && eng.jeep_->driving)) return false;
     if (on_dance_floor(P, eng.player_.position)) { if (P.dances) ++P.dance_n; P.dances = true; P.dance_still = 0.0f; return true; }      // (dance; again: the next move)
@@ -951,7 +950,7 @@ bool PartySys::party_use() {
     return true;
 }
 
-void PartySys::party_hud() {
+void PartyCity::party_hud() {
     Centre& P = S(); const Game& G = P.game;
     if (eng.state_ != State::Playing || !P.there || (eng.jeep_ && eng.jeep_->driving)) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList(); const ImVec2 D = ImGui::GetIO().DisplaySize; const float s = hud::scale(D.y);

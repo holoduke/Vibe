@@ -15,13 +15,13 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/body_rt_kinds.h"
 #include "engine/vk_engine/state/people.h"
-#include "engine/vk_engine/state/party.h"
 
 #include "engine/log.h"
 #include "engine/vk_pipelines.h"
@@ -294,7 +294,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     }
     if (nc == 0) return;
     std::sort(cand, cand + nc, [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
-    const bool crowd = party_crowd();
+    const bool crowd = sys<PartySys>().party_crowd();
     const uint32_t n = uint32_t(std::min(nc, crowd ? int(kRtBodies) : kRtBodiesOut));
     const uint32_t slot = frame_number_ % kFrameOverlap;
     static const float kInset = std::getenv("VIBE_BODY_RT_INSET") ? float(std::atof(std::getenv("VIBE_BODY_RT_INSET"))) : 0.012f;

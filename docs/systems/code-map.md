@@ -344,7 +344,7 @@ The owner's wish: future work stays fast and safe. Nothing here changes what the
 **The survey (numbers of 2026-12-04, tracked files).** 486 source files, 200,000 lines; 212 shader files, 45,800 lines.
 - *Largest sources*: `vk_engine/jeep.cpp` 5384, `npc/npc.cpp` 4551, `engine/vk_engine.h` 4000, `npc/commute.cpp` 2966,
   `engine/physics_world.cpp` 2705, `vk_engine/npc_world.cpp` 2490, `anim/character_animator.cpp` 2118,
-  `vk_engine/places/rocket.cpp` 2049, `engine/highway.cpp` 2024, `vk_engine/core/pipelines_setup.cpp` 1991. 36 sources are over the
+  `levels/city/code/rocket.cpp` 2049, `engine/highway.cpp` 2024, `vk_engine/core/pipelines_setup.cpp` 1991. 36 sources are over the
   1200-line mark of "Conventions". Largest shaders: `terrain_rm_main_water.glsl` 2887, `deferred_lighting.frag` 2796,
   `compose.frag` 1928, `terrain_raymarch.frag` 1822.
 - *Headers that rebuild the most* (files that include them directly): `vk_engine/internal.h` 125, `engine/log.h` 121,

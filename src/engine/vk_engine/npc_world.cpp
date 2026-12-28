@@ -37,7 +37,6 @@
 #include "engine/vk_engine/systems/doors.h"
 #include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/systems/yachts.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/race_seat.h"
 #include "engine/vk_engine/state/airfield.h"
 #include "engine/vk_engine/settings_types.h"
@@ -1230,7 +1229,7 @@ void NpcsSys::npc_tick(float dt) {
     for (float& t : eng.npc_nodriver_) t = std::max(0.0f, t - dt);
     { CPU_SCOPE("+npc-sim-wait"); jobs::wait(traffic.group); }
     eng.sys<TownLifeSys>().beach_party_tick(dt);
-    { CPU_SCOPE("+party"); eng.sys<PartySys>().party_tick(dt); }      // (the party centre: places/party_centre.cpp)
+    { CPU_SCOPE("+party"); eng.sys<PartySys>().party_tick(dt); }      // (the party centre: levels/city/code/party_centre.cpp)
     // VIBE_LOG_COMMUTE=1: the commuters' routes as they are planned, cars stuck, and every 600 frames a census
     if (static const bool lc = std::getenv("VIBE_LOG_COMMUTE") != nullptr; !eng.npc_->replica()) {
         const std::string cl = eng.npc_->commute_log();       // (taken every frame, logged or not)
@@ -2045,7 +2044,7 @@ void NpcsSys::npc_pose(float dt) {
     if (static const bool none = std::getenv("VIBE_NPC_NO_RIDERS") != nullptr; none)
         near_.erase(std::remove_if(near_.begin(), near_.end(), [](const Who& w) { return w.car >= 0; }), near_.end());
     std::sort(near_.begin(), near_.end(), [](const Who& a, const Who& b) { return a.d < b.d; });
-    if (const size_t most = party_crowd() ? size_t(kNpcBodies) : kNpcBodiesOut; near_.size() > most) near_.resize(most);
+    if (const size_t most = eng.sys<PartySys>().party_crowd() ? size_t(kNpcBodies) : kNpcBodiesOut; near_.size() > most) near_.resize(most);
     // ---- a body each: the one it had last frame, or a free one (which starts afresh)
     static std::vector<int> body_of;
     body_of.assign(near_.size(), -1);
@@ -2255,7 +2254,7 @@ void NpcsSys::npc_pose(float dt) {
                 if (v.kind==npc::Kind::Person && npc::football::playing(v.style))
                     a.dress=kDressPitch|(v.seat&3);
                 if (v.kind==npc::Kind::Person && hotel_cast::guest(v.id)) a.dress |= kDressHotel;
-                if (v.kind==npc::Kind::Person && party_dressed(v.id)) a.dress |= kDressClub;
+                if (v.kind==npc::Kind::Person && eng.sys<PartySys>().party_dressed(v.id)) a.dress |= kDressClub;
                 if (scene_active && v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.look == 71)
                     a.dress |= kDressGeneral;
                 if (scene_active && v.id >= npc::kMaxViews && v.escort_time >= 0.f)
@@ -2691,7 +2690,7 @@ void NpcsSys::npc_pose(float dt) {
             }
             // THE PARTY CENTRE (people/party_play.h): dances on the club's beat, a throw on its lane's clock
             if (partyplay::at_it(v) && !tp) {
-                const partyplay::Clip pc = partyplay::clip(v, party_beats());
+                const partyplay::Clip pc = partyplay::clip(v, eng.sys<PartySys>().party_beats());
                 if (have(pc.name)) { party_at = true; loop_nm = pc.name; bc_time = pc.t; party_share = pc.share; party_mirror = pc.mirror; layer_nm = nullptr; }
             }
             // (a second turn with a period of its own, so the two do not change together):
@@ -3947,15 +3946,15 @@ void NpcsSys::npc_pose(float dt) {
             in.gesture = anim::Gesture::None;
             const bool dances = v.style == partyplay::kDance || v.style == partyplay::kSway || v.style == partyplay::kDj;
             if (!dances) { in.has_look_at = true; in.look_at = local(v.style <= partyplay::kCheer ? v.aim - glm::vec3(0.0f, 1.0f, 14.0f) : v.aim); in.look_weight = 3.0f; in.look_id = 41000u + v.style; }
-            if (v.style == partyplay::kDance) { in.has_look_at = true; in.look_at = local(v.aim); in.look_weight = 2.6f; in.look_id = 42000u + uint32_t(party_beats() / 8.0 + 0.37 * double(v.id)) % 512u; in.head_nod = 0.6f * party::dj::head_nod(party_beats() + 8.0 * double(v.id % 37), false); }      // (whom he dances with)
+            if (v.style == partyplay::kDance) { in.has_look_at = true; in.look_at = local(v.aim); in.look_weight = 2.6f; in.look_id = 42000u + uint32_t(eng.sys<PartySys>().party_beats() / 8.0 + 0.37 * double(v.id)) % 512u; in.head_nod = 0.6f * party::dj::head_nod(eng.sys<PartySys>().party_beats() + 8.0 * double(v.id % 37), false); }      // (whom he dances with)
             if (v.style == partyplay::kDance || v.style == partyplay::kSway) {      // (the fingers and the wrists: engine/party_hands.h)
                 const party::Kind kind = v.style == partyplay::kSway ? party::Kind::Calm : party::kMoves[party::packed_move(v.act_t)].kind;
                 in.free_hands = true;
-                for (int h = 0; h < 2; ++h) { const party::hands::Hand f = party::hands::dancing(v.id, h, kind, party_beats()); in.free_hand[h] = f.pose; in.free_flex[h] = f.flex; in.free_aside[h] = f.aside; }
+                for (int h = 0; h < 2; ++h) { const party::hands::Hand f = party::hands::dancing(v.id, h, kind, eng.sys<PartySys>().party_beats()); in.free_hand[h] = f.pose; in.free_flex[h] = f.flex; in.free_aside[h] = f.aside; }
             }
             if (v.style == partyplay::kDj) {      // (both hands on the desk's controls: engine/party_dj.h)
-                const party::dj::Now d = party_dj_now(); g_dj_id = a.id;
-                // (told in metres of the desk's frame at his feet - places/party_centre.cpp dj_stands; his own body is drawn smaller than that: taken as they are his hands stopped a palm short of the controls and under the desk's top)
+                const party::dj::Now d = eng.sys<PartySys>().party_dj_now(); g_dj_id = a.id;
+                // (told in metres of the desk's frame at his feet - levels/city/code/party_centre.cpp dj_stands; his own body is drawn smaller than that: taken as they are his hands stopped a palm short of the controls and under the desk's top)
                 const glm::mat4 desk = glm::translate(glm::mat4(1.0f), v.pos) * glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f)); const PersonLook L = people_look(a.person, a.dress); const glm::vec3 own = eng.people_ && eng.people_->ok ? glm::vec3(L.width, L.height, L.width) : glm::vec3(1.0f);      // (his height and breadth: what draws him scales the pose by them)
                 g_dj_desk = desk; const auto on = [&](glm::vec3 p) { return local(glm::vec3(desk * glm::vec4(p, 1.0f))) / own; };
                 const auto way = [&](glm::vec3 q) { return glm::normalize(glm::mat3(inv) * glm::mat3(desk) * q); };
@@ -3965,7 +3964,7 @@ void NpcsSys::npc_pose(float dt) {
             }
             auto& prop = g_carry_shown[size_t(body_of[k])];
             vibe::fn_part([&] {
-            if (v.style <= partyplay::kThrowBad) {      // (the ball: held, swung, let go - the ball itself is places/party_centre.cpp's, from the same numbers)
+            if (v.style <= partyplay::kThrowBad) {      // (the ball: held, swung, let go - the ball itself is levels/city/code/party_centre.cpp's, from the same numbers)
                 const partyplay::Hand h = partyplay::bowler(v.act_t);
                 if (h.weight > 0.02f) {
                     in.hold_hands = h.both ? 3 : 2; in.hold_halflife = 0.035f; in.hold_curl[1] = 0.35f; in.hold_grip[1] = h.grip; in.hold_fingers[1] = h.fingers; in.hold_palm[1] = h.palm;
@@ -3978,7 +3977,7 @@ void NpcsSys::npc_pose(float dt) {
                 in.hold_fingers[0] = glm::vec3(0.1f, -0.05f, -1.0f); in.hold_palm[0] = glm::vec3(0.0f, -1.0f, 0.0f);
                 in.hold_fingers[1] = v.style == partyplay::kCue ? glm::vec3(-0.2f, 0.0f, -1.0f) : glm::vec3(-0.2f, -1.0f, 0.0f); in.hold_palm[1] = glm::vec3(-1.0f, 0.0f, 0.0f);
                 prop.cue = 2; prop.cue_M = c.M;
-            } else if (v.style == partyplay::kShake || v.style == partyplay::kTap || v.style == partyplay::kServe) {      // (the shaker and the glass: drawn by places/party_centre.cpp from the same numbers)
+            } else if (v.style == partyplay::kShake || v.style == partyplay::kTap || v.style == partyplay::kServe) {      // (the shaker and the glass: drawn by levels/city/code/party_centre.cpp from the same numbers)
                 const partyplay::BarNow b = partyplay::bar(v.style, v.act_t);
                 in.hold_hands = b.hands; in.hold_halflife = 0.05f;
                 for (int h = 0; h < 2; ++h) { in.hold_curl[h] = 0.55f; in.hold_grip[h] = b.grip[h]; in.hold_fingers[h] = b.fingers[h]; in.hold_palm[h] = b.palm[h]; }
@@ -5056,7 +5055,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             // VIBE_LOG_PARTY=1: how far each drawn index fingertip (its last joint: some 2 cm short of the tip) is from what it should be on, twice a second
             static const bool kLog = std::getenv("VIBE_LOG_PARTY") != nullptr; static float next = 0.0f;
             if (kLog && std::abs(eng.anim_time_ - next) > 0.5f) {
-                next = eng.anim_time_; static const int kTip[2] = { eng.sys<BodySys>().body_bone("LeftHandIndex3"), eng.sys<BodySys>().body_bone("RightHandIndex3") }; const party::dj::Now d = party_dj_now(); float off[2]{ -1.0f, -1.0f }; glm::vec3 at[2]{};
+                next = eng.anim_time_; static const int kTip[2] = { eng.sys<BodySys>().body_bone("LeftHandIndex3"), eng.sys<BodySys>().body_bone("RightHandIndex3") }; const party::dj::Now d = eng.sys<PartySys>().party_dj_now(); float off[2]{ -1.0f, -1.0f }; glm::vec3 at[2]{};
                 const glm::mat4 desk = glm::inverse(g_dj_desk); { const glm::vec3 b = glm::vec3(desk * a.model[3]); log::infof("[dj] body at %.3f %.3f %.3f, scale %.3f, look %.3f %.3f, build %d", b.x, b.y, b.z, glm::length(glm::vec3(a.model[1])), L.width, L.height, int(a.build)); }
                 for (int h = 0; h < 2; ++h) if (kTip[h] >= 0) {
                     const glm::vec4* q = &a.pose_rows[size_t(kTip[h]) * 3]; const glm::mat4 J = desk * M * glm::transpose(glm::mat4(q[0], q[1], q[2], glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)));

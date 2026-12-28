@@ -108,7 +108,7 @@ def dj_booth(F):
 def vip_deck(F):
     """BEHIND THE DJ (2026-12-23, the owner: "put VIP people behind the DJ"): two sofas before the wall of light, low tables with champagne on ice,
     a brass rail with a rope to each side; six on the sofas, five standing with a glass. (Cast lines with a group number from 40 on are guests of
-    the house: engine/party_centre.h there, places/party_centre.cpp gives them evening clothes.)"""
+    the house: engine/party_centre.h there, levels/city/code/party_centre.cpp gives them evening clothes.)"""
     z = F + .55; W.r('carpet_r', -.9, 47.35, z, 8.9, 48.95, z + .012, .004)
     for s, x in enumerate((1.15, 6.85)):
         q = Fr(x, 48.50, z); stamp(q, t_sofa('velvet', 2.5)); q.solid(-1.25, -.42, 0, 1.25, .46, .78); q.r('neon_a', -1.2, -.425, .05, 1.2, -.415, .062, .002)

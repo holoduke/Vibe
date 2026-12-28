@@ -181,7 +181,7 @@ void HudSys::build_hud_ui() {
     eng.sys<RestSys>().seat_hud();                         // a free seat within reach: the key; seated: get up (player/seat.cpp)
     eng.sys<PowerStationSys>().stdet_hud();                        // the jukebox: the key for the next record, what plays (station_detail.cpp)
     eng.sys<TownLifeSys>().spot_hud();                         // the spotters' caravan: the key to buy, what was bought (spotting.cpp)
-    eng.sys<PartySys>().party_hud();                        // the party centre: the bowling lane's key, sheet and meter (places/party_centre.cpp)
+    eng.sys<PartySys>().party_hud();                        // the party centre: the bowling lane's key, sheet and meter (levels/city/code/party_centre.cpp)
 
     // EDIT MODE banner — centered top, bright orange, impossible to
     // miss. Earlier issue: user pressed E by accident (next to D walk

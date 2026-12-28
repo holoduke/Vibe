@@ -27,7 +27,10 @@
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/sites.h"
-#include "engine/vk_engine/systems/rocket.h"
+#include "rocket_city.h"
+#include "engine/vk_engine/systems/charts.h"
+#include "engine/vk_engine/systems/town_bus.h"
+#include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/systems/race_game.h"
 #include "engine/vk_engine/systems/power_station.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -83,245 +86,6 @@ constexpr float kMountTop = 20.0f;                       // the mount's table ab
 constexpr float kRocketLen = 76.0f;
 }  // namespace
 
-// A PAVED PLACE IS SOLID (2026-12-01, the owner: "in the parking lot of the hospital I am walking inside
-// the concrete"). The tower's and the hospital's plots are levelled 45 cm under their paving
-// (terrain.h kTowerGround) and the paving is a drawn slab from 0.7 m down to its top (asphalt +0.06,
-// pavers +0.16 / +0.20: make_tower.py / make_hospital.py DEEP, ASPH, WALK). Its `pad` lines told the
-// cars (car_ground), the people and the ragdolls (people_ground) where it lies - but the player and
-// the physics world stand only on the terrain and the colliders, and the slabs had none: the player
-// walked on the terrain 51 - 65 cm under the drawn top, a crate or a bolt fell through to it. So
-// every level pad is a solid box as well: from kPaveDeep under the place's origin up to its top, cut
-// into tiles of at most 32 m (a box goes to the physics cell of its middle - static_cells.h - and a
-// body on it asks for the cells within 24 m of it), into world_.aabbs: the player's colliders and the
-// static cells. A sloping pad (h0 != h1) is a ramp, not a box: left as it was. The car's obstacle set
-// leaves such floors out (jeep.cpp jeep_feed_world), its wheels have the pad in the ground patch.
-// The same for the service station, the officers' houses and the airfield (its slabs lie on a dip of
-// 0.4 m: airfield.h kDip; into its own streamed colliders, airfield_colliders). `deep`: the box's
-// foot under `base` (the drawn slabs reach 0.7 m down; the station's terrain is at its level).
-int paved_colliders(std::vector<collision::AABB>& out, glm::vec3 base, float x0, float z0, float x1, float z1, float h0, float h1, float deep) {
-    if (std::abs(h1 - h0) > 1e-3f || x1 - x0 < 0.5f || z1 - z0 < 0.5f) return 0;
-    const int nx = int(std::ceil((x1 - x0) / 32.0f)), nz = int(std::ceil((z1 - z0) / 32.0f));
-    for (int j = 0; j < nz; ++j)
-        for (int i = 0; i < nx; ++i) {
-            const float ax = x0 + (x1 - x0) * float(i) / float(nx), bx = x0 + (x1 - x0) * float(i + 1) / float(nx);
-            const float az = z0 + (z1 - z0) * float(j) / float(nz), bz = z0 + (z1 - z0) * float(j + 1) / float(nz);
-            out.push_back({ base + glm::vec3(ax, deep, az), base + glm::vec3(bx, h0, bz) });
-        }
-    return nx * nz;
-}
-namespace {
-
-struct Mat {
-    const char* name;
-    int tex;                 // albedo / normal slot; -1 = painted, -2 = bare steel (cube_surface_helpers.glsl)
-    glm::vec3 tint;
-    float tile;              // metres per texture repeat
-    glm::vec3 emissive;
-    bool full_emissive;
-};
-// Slots: 5 = Tiles130, 23 = hull steel, 24 = concrete; 25..29 = the pavilion's (weathering
-// steel, oak boards, polished concrete, board-marked concrete, woven fabric).
-const Mat kMats[] = {
-    { "hull",        23, { 1.18f, 1.18f, 1.20f }, 3.6f, {}, false },
-    { "dark",        -1, { 0.030f, 0.030f, 0.034f }, 1.0f, {}, false },
-    { "vent",        -1, { 0.008f, 0.008f, 0.008f }, 1.0f, {}, false },
-    { "fin",         -2, { 0.46f, 0.47f, 0.49f }, 1.0f, {}, false },
-    { "engine",      -2, { 0.30f, 0.26f, 0.23f }, 1.0f, {}, false },
-    { "engine_in",   -1, { 0.050f, 0.040f, 0.036f }, 1.0f, {}, false },
-    { "text",        -1, { 0.020f, 0.020f, 0.022f }, 1.0f, {}, false },
-    { "concrete",    24, { 1.00f, 1.00f, 1.00f }, 4.0f, {}, false },
-    { "concrete_w",  24, { 0.96f, 0.95f, 0.93f }, 2.0f, {}, false },
-    { "steel_plate", -2, { 0.16f, 0.15f, 0.15f }, 1.0f, {}, false },
-    { "steel_grey",  -1, { 0.40f, 0.42f, 0.45f }, 1.0f, {}, false },
-    { "steel_dark",  -1, { 0.060f, 0.064f, 0.072f }, 1.0f, {}, false },
-    { "pipe",        -1, { 0.42f, 0.13f, 0.08f }, 1.0f, {}, false },
-    { "white",       -1, { 0.84f, 0.85f, 0.86f }, 1.0f, {}, false },
-    { "hazard",      -1, { 0.80f, 0.56f, 0.04f }, 1.0f, {}, false },
-    { "paint",       -1, { 0.78f, 0.78f, 0.75f }, 1.0f, {}, false },
-    { "lamp",        -1, { 1.0f, 0.96f, 0.86f }, 1.0f, { 3.4f, 3.2f, 2.7f }, true },
-    { "lamp_in",     -1, { 1.0f, 0.96f, 0.88f }, 1.0f, { 5.0f, 4.7f, 4.0f }, true },
-    { "lamp_red",    -1, { 1.0f, 0.10f, 0.06f }, 1.0f, { 3.4f, 0.22f, 0.14f }, true },
-    { "wall_in",     -1, { 0.62f, 0.62f, 0.58f }, 1.0f, { 0.10f, 0.10f, 0.09f }, false },      // (a little of its own light: the room has no window to the sun)
-    { "floor",        5, { 0.62f, 0.62f, 0.60f }, 2.0f, { 0.05f, 0.05f, 0.045f }, false },
-    { "glass",       -1, { 0.035f, 0.055f, 0.070f }, 1.0f, {}, false },
-    { "door",        -1, { 0.16f, 0.22f, 0.20f }, 1.0f, {}, false },
-    { "roof",        24, { 0.42f, 0.42f, 0.42f }, 2.0f, {}, false },
-    { "console",     -1, { 0.42f, 0.44f, 0.46f }, 1.0f, { 0.06f, 0.065f, 0.07f }, false },
-    { "console_top", -1, { 0.06f, 0.06f, 0.07f }, 1.0f, {}, false },
-    { "screen",      -1, { 0.10f, 0.60f, 0.35f }, 1.0f, { 0.5f, 2.6f, 1.5f }, true },
-    { "button",      -1, { 0.85f, 0.04f, 0.03f }, 1.0f, { 3.6f, 0.10f, 0.06f }, true },
-    // The launch site's ground equipment (tools/rocket/pad_kit.py). -24 / -25: a storage vessel's metal jacket and
-    // its glossy paint, -21 .. -23 brushed steel (shaders/metal_finish.glsl).
-    { "tank_clad",  -24, { 0.74f, 0.75f, 0.76f }, 1.0f, {}, false },
-    { "tank_white", -25, { 0.84f, 0.85f, 0.85f }, 1.0f, {}, false },
-    // The instruments and fittings (tools/rocket/gse_kit.py; shaders/gse_kit.glsl): -26 the kit's atlas (uv = the place
-    // in it), -27 painted steel with chips and run-off (the tint is the paint), -28 zinc-plated fasteners, -29 castings.
-    { "gse_kit",    -26, { 1.00f, 1.00f, 1.00f }, 1.0f, {}, false },
-    { "gse_p_grey", -27, { 0.36f, 0.39f, 0.41f }, 1.0f, {}, false },
-    { "gse_p_blue", -27, { 0.05f, 0.18f, 0.46f }, 1.0f, {}, false },
-    { "gse_p_red",  -27, { 0.52f, 0.045f, 0.03f }, 1.0f, {}, false },
-    { "gse_p_yel",  -27, { 0.70f, 0.50f, 0.04f }, 1.0f, {}, false },
-    { "gse_p_black", -27, { 0.035f, 0.035f, 0.04f }, 1.0f, {}, false },
-    { "gse_zinc",   -28, { 0.62f, 0.63f, 0.66f }, 1.0f, {}, false },
-    { "gse_cast",   -29, { 0.30f, 0.32f, 0.33f }, 1.0f, {}, false },
-    { "gse_brass",   -4, { 0.78f, 0.57f, 0.22f }, 1.0f, {}, false },
-    { "gse_rubber",  -1, { 0.022f, 0.022f, 0.024f }, 1.0f, {}, false },
-    { "gse_lcd",     -1, { 0.25f, 1.0f, 0.45f }, 1.0f, { 0.5f, 2.4f, 0.9f }, true },
-    { "gse_steel",   -5, { 0.40f, 0.42f, 0.44f }, 1.0f, {}, false },
-    { "gse_blue",    -1, { 0.04f, 0.17f, 0.50f }, 1.0f, {}, false },
-    { "gse_cab",     -1, { 0.58f, 0.60f, 0.58f }, 1.0f, {}, false },
-    { "frost",       -1, { 0.90f, 0.93f, 0.96f }, 1.0f, {}, false },
-    { "gravel",       0, { 1.05f, 1.02f, 0.98f }, 1.6f, {}, false },
-    { "grate",       -5, { 0.16f, 0.17f, 0.18f }, 1.0f, {}, false },
-    { "copper",      -2, { 0.78f, 0.42f, 0.24f }, 1.0f, {}, false },
-    // The launch operations pavilion (levels/city/office/office.mesh, tools/office/make_office.py).
-    // -3 = glass: see-through (cube.frag), casts no shadow, lets the sun in (rt.cpp).
-    { "o_concrete",  28, { 1.12f, 1.10f, 1.07f }, 3.6f, {}, false },
-    { "o_joint",     -1, { 0.17f, 0.17f, 0.165f }, 1.0f, {}, false },
-    { "o_floor",     27, { 1.02f, 1.02f, 1.03f }, 4.5f, { 0.085f, 0.085f, 0.088f }, false },
-    { "o_soffit",    -1, { 0.80f, 0.80f, 0.78f }, 1.0f, { 0.20f, 0.195f, 0.18f }, false },
-    { "o_steel",     -1, { 0.045f, 0.047f, 0.052f }, 1.0f, {}, false },
-    { "o_metal",     -2, { 0.50f, 0.52f, 0.54f }, 1.0f, {}, false },
-    { "o_roof",      -2, { 0.20f, 0.21f, 0.23f }, 1.0f, {}, false },
-    { "o_corten",    25, { 0.80f, 0.66f, 0.60f }, 2.8f, {}, false },
-    { "o_wall",      48, { 0.766f, 0.754f, 0.719f }, 2.0f, { 0.19f, 0.185f, 0.17f }, false },       // (a little light of its own: a room's walls are never as dark as the sky's share of them)
-    { "o_ceiling",   26, { 1.04f, 1.00f, 0.95f }, 2.6f, { 0.30f, 0.245f, 0.17f }, false },
-    { "o_wood",      26, { 1.00f, 0.97f, 0.92f }, 2.0f, { 0.07f, 0.055f, 0.036f }, false },
-    { "o_glass",     -3, { 0.055f, 0.085f, 0.095f }, 1.0f, {}, false },
-    { "o_white",     -1, { 0.84f, 0.84f, 0.82f }, 1.0f, {}, false },
-    { "o_black",     -1, { 0.016f, 0.016f, 0.018f }, 1.0f, {}, false },
-    { "o_fabric",    29, { 0.26f, 0.44f, 0.52f }, 0.45f, {}, false },
-    { "o_orange",    -1, { 0.80f, 0.27f, 0.045f }, 1.0f, {}, false },
-    { "o_rug",       29, { 0.95f, 0.88f, 0.80f }, 0.9f, {}, false },
-    { "o_soil",      -1, { 0.050f, 0.038f, 0.028f }, 1.0f, {}, false },
-    { "o_bark",      -1, { 0.16f, 0.11f, 0.07f }, 1.0f, {}, false },
-    { "o_plant",     -1, { 0.075f, 0.23f, 0.060f }, 1.0f, {}, false },
-    { "o_plant_d",   -1, { 0.040f, 0.135f, 0.045f }, 1.0f, {}, false },
-    { "o_light",     -1, { 1.0f, 0.95f, 0.84f }, 1.0f, { 2.8f, 2.55f, 2.1f }, true },
-    { "o_screen",    36, { 1.25f, 1.25f, 1.25f }, 1.0f, { 0.0f, 0.0f, 0.0f }, true },        // (pictures: slot 36, an atlas - cube.frag)
-    { "o_screen_b",  -1, { 1.0f, 0.62f, 0.20f }, 1.0f, { 0.95f, 0.50f, 0.10f }, true },
-    // The service station (tools/gasstation/make_gasstation.py). Texture slots 37..42.
-    { "g_poster",    36, { 0.62f, 0.62f, 0.62f }, 1.0f, { 0.0f, 0.0f, 0.0f }, true },        // (the diner's posters: the lower part of the same atlas, uv = the cell itself, v + 2)
-    { "g_brick",     37, { 1.05f, 1.00f, 0.97f }, 1.6f, {}, false },
-    { "g_asphalt",   38, { 0.85f, 0.85f, 0.87f }, 3.0f, {}, false },
-    { "g_checker",   39, { 1.05f, 1.05f, 1.05f }, 2.4f, { 0.05f, 0.05f, 0.05f }, false },
-    { "g_clad",      40, { 1.05f, 1.04f, 1.00f }, 2.0f, {}, false },
-    { "g_paver",     41, { 0.52f, 0.55f, 0.58f }, 1.8f, {}, false },
-    { "g_subway",    42, { 1.05f, 1.05f, 1.05f }, 1.2f, { 0.10f, 0.10f, 0.10f }, false },
-    { "g_kerb",      -1, { 0.29f, 0.29f, 0.28f }, 1.0f, {}, false },     // (2026-12-05: concrete is ~0.40 - at 0.52 the kerb in a car's head lamps burnt out white at night)
-    { "g_conc",      -1, { 0.40f, 0.40f, 0.385f }, 1.0f, {}, false },     // (2026-12-05: concrete, ~0.40)
-    { "g_line",      -1, { 0.82f, 0.82f, 0.80f }, 1.0f, {}, false },
-    { "g_steel",     -1, { 0.050f, 0.052f, 0.058f }, 1.0f, {}, false },
-    { "g_metal",     -2, { 0.52f, 0.54f, 0.56f }, 1.0f, {}, false },
-    { "g_chrome",    -2, { 0.82f, 0.83f, 0.85f }, 1.0f, {}, false },
-    { "g_brushed",  -21, { 0.60f, 0.61f, 0.62f }, 1.0f, {}, false },       // brushed stainless steel: the brush along the piece on level faces (uv v), level on upright ones
-    { "g_brushed_u", -22, { 0.60f, 0.61f, 0.62f }, 1.0f, {}, false },      // ... along uv u everywhere
-    { "g_brushed_c", -23, { 0.62f, 0.63f, 0.64f }, 1.0f, {}, false },      // ... turned: circles on level faces (uv from the centre)
-    { "g_roof",      -2, { 0.22f, 0.23f, 0.25f }, 1.0f, {}, false },
-    { "g_white",     -1, { 0.86f, 0.86f, 0.84f }, 1.0f, {}, false },
-    { "g_black",     -1, { 0.018f, 0.018f, 0.020f }, 1.0f, {}, false },
-    { "g_red",       -1, { 0.62f, 0.035f, 0.030f }, 1.0f, {}, false },
-    { "g_yellow",    -1, { 0.86f, 0.62f, 0.03f }, 1.0f, {}, false },
-    { "g_wall",      48, { 0.86f, 0.85f, 0.81f }, 2.0f, { 0.20f, 0.195f, 0.18f }, false },
-    { "g_ceiling",   48, { 0.17f, 0.18f, 0.20f }, 2.0f, { 0.035f, 0.036f, 0.04f }, false },      // (a dark painted deck with the services under it: make_gasstation.py services())
-    { "g_door",      -1, { 0.16f, 0.20f, 0.24f }, 1.0f, {}, false },
-    { "g_table",     -1, { 0.78f, 0.76f, 0.70f }, 1.0f, { 0.04f, 0.04f, 0.035f }, false },
-    { "g_seat",      50, { 0.92f, 0.07f, 0.06f }, 0.5f, { 0.035f, 0.003f, 0.003f }, false },
-    { "g_wood",      26, { 0.95f, 0.90f, 0.82f }, 1.6f, {}, false },
-    { "g_soil",      -1, { 0.050f, 0.038f, 0.028f }, 1.0f, {}, false },
-    { "g_plant",     -1, { 0.075f, 0.23f, 0.060f }, 1.0f, {}, false },
-    { "g_plant_d",   -1, { 0.040f, 0.135f, 0.045f }, 1.0f, {}, false },
-    { "g_bun",       -1, { 0.62f, 0.40f, 0.16f }, 1.0f, {}, false },
-    { "g_glass",     -3, { 0.055f, 0.085f, 0.095f }, 1.0f, {}, false },
-    // The tower's (tools/tower/make_tower.py). g_t_window is -7: a pane whose room is drawn by the shader
-    // (cube.frag interior_window: the room behind every window, from the pane's uv = bay, floor).
-    { "g_t_window",  -7, { 0.10f, 0.14f, 0.17f }, 1.0f, {}, false },
-    { "g_t_spandrel", -2, { 0.060f, 0.075f, 0.095f }, 1.0f, {}, false },
-    { "g_t_frame",   -2, { 0.26f, 0.21f, 0.15f }, 1.0f, {}, false },
-    { "g_t_brass",   -2, { 0.95f, 0.70f, 0.28f }, 1.0f, {}, false },
-    { "g_t_marble",  27, { 1.30f, 1.26f, 1.18f }, 3.2f, { 0.07f, 0.068f, 0.062f }, false },
-    { "g_t_stone",   27, { 0.26f, 0.25f, 0.24f }, 2.4f, { 0.012f, 0.012f, 0.012f }, false },
-    { "g_t_onyx",    -1, { 1.0f, 0.62f, 0.28f }, 1.0f, { 1.5f, 0.86f, 0.36f }, true },
-    { "g_t_crown",   -1, { 1.0f, 0.92f, 0.78f }, 1.0f, { 2.2f, 2.0f, 1.6f }, true },
-    { "g_t_rug",     29, { 0.30f, 0.07f, 0.06f }, 1.2f, { 0.012f, 0.003f, 0.003f }, false },
-    { "g_t_leather", -1, { 0.085f, 0.050f, 0.030f }, 1.0f, { 0.006f, 0.004f, 0.002f }, false },
-    { "g_glass_t",   -3, { 0.012f, 0.020f, 0.024f }, 1.0f, {}, false },     // tinted (privacy) glass: the bus's (glass_shade)
-    { "g_p_red",     -1, { 0.66f, 0.05f, 0.04f }, 1.0f, { 0.02f, 0.0f, 0.0f }, false },
-    { "g_p_yellow",  -1, { 0.88f, 0.70f, 0.06f }, 1.0f, { 0.02f, 0.016f, 0.0f }, false },
-    { "g_p_blue",    -1, { 0.05f, 0.18f, 0.58f }, 1.0f, { 0.0f, 0.004f, 0.016f }, false },
-    { "g_p_green",   -1, { 0.06f, 0.42f, 0.12f }, 1.0f, { 0.0f, 0.01f, 0.002f }, false },
-    { "g_p_orange",  -1, { 0.86f, 0.32f, 0.04f }, 1.0f, { 0.02f, 0.008f, 0.0f }, false },
-    { "g_p_purple",  -1, { 0.34f, 0.10f, 0.46f }, 1.0f, { 0.008f, 0.002f, 0.012f }, false },
-    { "g_p_brown",   -1, { 0.20f, 0.10f, 0.045f }, 1.0f, {}, false },
-    { "g_light",     -1, { 1.0f, 0.97f, 0.90f }, 1.0f, { 2.6f, 2.5f, 2.25f }, true },
-    { "g_fridge",    -1, { 0.92f, 0.95f, 1.0f }, 1.0f, { 0.55f, 0.60f, 0.66f }, false },
-    { "g_light_c",   -1, { 0.9f, 0.97f, 1.0f }, 1.0f, { 1.9f, 2.1f, 2.3f }, true },
-    { "g_lcd",       -1, { 0.5f, 0.8f, 1.0f }, 1.0f, { 0.28f, 0.55f, 0.75f }, true },
-    { "g_neon_r",    -1, { 1.0f, 0.12f, 0.08f }, 1.0f, { 3.2f, 0.22f, 0.12f }, true },
-    { "g_neon_w",    -1, { 1.0f, 0.98f, 0.94f }, 1.0f, { 2.4f, 2.35f, 2.2f }, true },
-    { "g_neon_b",    -1, { 0.2f, 0.5f, 1.0f }, 1.0f, { 0.25f, 0.9f, 3.0f }, true },
-    { "g_neon_g",    -1, { 0.2f, 1.0f, 0.3f }, 1.0f, { 0.2f, 2.6f, 0.4f }, true },
-    { "g_neon_y",    -1, { 1.0f, 0.85f, 0.2f }, 1.0f, { 2.8f, 2.1f, 0.2f }, true },
-    // (the station's fine detail, tools/gasstation/make_station_detail.py: a diner's colours, printed paper, a pink tube)
-    { "g_c_cream",   -1, { 0.88f, 0.80f, 0.62f }, 1.0f, {}, false },
-    { "g_c_teal",    -1, { 0.07f, 0.36f, 0.37f }, 1.0f, {}, false },
-    { "g_c_mint",    -1, { 0.46f, 0.74f, 0.64f }, 1.0f, {}, false },
-    { "g_c_pink",    -1, { 0.84f, 0.33f, 0.44f }, 1.0f, {}, false },
-    { "g_c_navy",    -1, { 0.025f, 0.05f, 0.17f }, 1.0f, {}, false },
-    { "g_c_grey",    -1, { 0.28f, 0.29f, 0.31f }, 1.0f, {}, false },
-    { "g_c_paper",   -1, { 0.90f, 0.89f, 0.84f }, 1.0f, { 0.03f, 0.03f, 0.028f }, false },
-    { "g_neon_p",    -1, { 1.0f, 0.25f, 0.65f }, 1.0f, { 3.0f, 0.30f, 1.5f }, true },
-    // traffic lights (tools/signal/make_signal.py): the dark lens, and the three lit ones
-    { "g_sign_b",    -1, { 0.03f, 0.16f, 0.62f }, 1.0f, { 0.03f, 0.14f, 0.55f }, true },      // (a lit sign: the parking sign's blue, its white letter)
-    { "g_sign_w",    -1, { 0.95f, 0.95f, 0.95f }, 1.0f, { 0.85f, 0.85f, 0.85f }, true },
-    { "g_scan",      -1, { 0.10f, 0.85f, 1.0f }, 1.0f, { 0.25f, 3.2f, 4.4f }, true },       // (the airbase's scanner: its light)
-    { "g_sig_off",   -1, { 0.035f, 0.035f, 0.04f }, 1.0f, {}, false },
-    { "g_sig_r",     -1, { 1.0f, 0.10f, 0.06f }, 1.0f, { 5.0f, 0.22f, 0.10f }, true },
-    { "g_sig_y",     -1, { 1.0f, 0.70f, 0.10f }, 1.0f, { 4.6f, 2.9f, 0.20f }, true },
-    { "g_sig_g",     -1, { 0.10f, 1.0f, 0.55f }, 1.0f, { 0.25f, 4.6f, 2.2f }, true },
-    // the story's lizard, its stone and the ground round it (tools/story/make_lizard.py; levels/city/code/story.cpp). No texture
-    // slots: the skin, the stone and the pebbles read the story's own atlas (scene binding 79, story/story_atlas.cpp;
-    // shaders/skin_finish.glsl -37 .. -39); the eye is worked out in the shader (-35)
-    { "l_skin",      -37, { 1.0f, 1.0f, 1.0f }, 1.0f, {}, false },
-    { "l_eye",       -35, { 1.0f, 1.0f, 1.0f }, 1.0f, {}, false },
-    { "l_claw",      -1, { 0.040f, 0.032f, 0.026f }, 1.0f, {}, false },
-    { "l_mouth",     -1, { 0.05f, 0.04f, 0.033f }, 1.0f, {}, false },
-    { "l_tongue",    -1, { 0.40f, 0.11f, 0.13f }, 1.0f, {}, false },
-    { "l_stone",     -38, { 1.08f, 1.05f, 1.0f }, 1.0f, {}, false },
-    { "l_peb",       -39, { 0.95f, 0.90f, 0.84f }, 1.0f, {}, false },
-    { "l_grav",      -39, { 0.85f, 0.80f, 0.74f }, 1.0f, {}, false },
-    { "l_soil",      -39, { 0.78f, 0.60f, 0.44f }, 1.0f, {}, false },      // (the close ground round the stone: the scan as dry earth, story.cpp)
-    { "l_grass",     -1, { 0.16f, 0.22f, 0.07f }, 1.0f, {}, false },
-    { "l_grass_d",   -1, { 0.42f, 0.36f, 0.21f }, 1.0f, {}, false },
-};
-const Mat* find_mat(const std::string& n) {
-    for (const auto& m : kMats) if (n == m.name) return &m;
-    return nullptr;
-}
-// Dresses a loaded group: material, uv tile, and its place in the world.
-void dress(game::LevelMesh& m, const std::string& group, glm::vec3 base) {
-    // (a group is a material, or `<zone>.<material>`; a zone d<metres>_<name> is fine detail, drawn within that distance)
-    const size_t dot = group.find('.');
-    const std::string name = dot == std::string::npos ? group : group.substr(dot + 1);
-    const Mat* mt = find_mat(name);
-    if (dot != std::string::npos && group.size() > 2 && group[0] == 'd' && group[1] >= '0' && group[1] <= '9') m.show_m = float(std::atof(group.c_str() + 1));
-    static const Mat kDefault{ "", -1, { 0.5f, 0.5f, 0.5f }, 1.0f, {}, false };
-    if (!mt) mt = &kDefault;
-    m.tex_albedo = m.tex_normal = mt->tex;
-    m.tint = mt->tint; m.fallback = mt->tex >= 0 ? mt->tint * 0.5f : mt->tint;
-    m.emissive = mt->emissive; m.full_emissive = mt->full_emissive;
-    if (name == "lamp_red") m.point_lamp = 0.4f;          // (the obstruction lights: fx.cpp draws their glow sprites - castle_mesh.cpp)
-    m.lit_by_day = mt->full_emissive && (name.rfind("o_", 0) == 0 || name.rfind("g_", 0) == 0);       // (the pavilion's and the station's screens, signs and room lights)
-    m.relief = 0.0f;
-    m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-    for (auto& v : m.verts) {
-        v.p += base; v.u /= mt->tile; v.v /= mt->tile;
-        m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p);
-    }
-}
-}  // namespace
-// (signals.cpp: a part of a model that is not loaded here)
-void dress_group(game::LevelMesh& m, const std::string& name) { dress(m, name, glm::vec3(0.0f)); }
 namespace {
 const char* phase_name(int p) {
     switch (p) {
@@ -339,31 +103,7 @@ float hash1(float n) { return glm::fract(std::sin(n * 127.1f) * 43758.5453f); }
 }  // namespace
 
 // ------------------------------------------------------------------ the site
-// One small stone house on a site of ANOTHER PLANET (the second site's cottages - sites.cpp), its floor's underside at
-// `hp`: the model and the sidecar of the place package `control_house` (levels/city/places/control_house: house.mesh,
-// house.col - its colliders and roof were typed in here until 2026-12-13), stood on that site's ground. At home the
-// control house is that package itself, placed and streamed by the one loader (package_stream.cpp).
-void RocketSys::place_house(game::Level& lv, glm::vec3 hp) {
-    const place_package::Package* pk = place_package::open("control_house");
-    const res::Blob col = pk ? res::read(pk->uri("house.col")) : res::Blob{};
-    const std::string model = pk ? res::resolve(pk->uri("house.mesh")) : std::string();
-    if (model.empty() || !col.ok) { log::warnf("[house] the package control_house (house.mesh, house.col) is not there - a site without its house"); return; }
-    auto house = game::load_mesh_groups(model.c_str());
-    for (auto& g : house) { dress(g.mesh, g.name, hp); lv.meshes.push_back(std::move(g.mesh)); }
-    const std::string_view t = col.text();
-    for (size_t a = 0; a < t.size();) {
-        size_t e = t.find('\n', a);
-        if (e == std::string_view::npos) e = t.size();
-        const std::string ln(t.substr(a, e - a));
-        a = e + 1;
-        glm::vec3 p, q; float top = 0.0f;
-        if (std::sscanf(ln.c_str(), "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) lv.aabbs.push_back({ hp + glm::min(p, q), hp + glm::max(p, q) });
-        else if (std::sscanf(ln.c_str(), "shelter %f %f %f %f %f", &p.x, &p.z, &q.x, &q.z, &top) == 5)
-            (&lv == &eng.world_ ? eng.shelters_ : eng.site_shelters_).push_back({ glm::vec2(hp.x + p.x, hp.z + p.z), glm::vec2(hp.x + q.x, hp.z + q.z), hp.y + top });
-    }
-}
-
-void RocketSys::place_launch_site() {
+void RocketCity::place_launch_site() {
     const glm::vec3 pad = places::home().origin("launch_site");      // (levels/city/world/home.places: where the package launch_site stands)
     // THE SITE ITSELF - the pad, its tower, the tank farm, the ground equipment, their colliders - is the place package
     // `launch_site` (levels/city/places/launch_site, streamed: package_stream.cpp; 2026-12-10). What stays here is behaviour:
@@ -441,27 +181,10 @@ void RocketSys::place_launch_site() {
 // The launch operations pavilion: the office north of the pad, its glass front to the rocket.
 // Modelled in Blender (tools/office/make_office.py -> levels/city/office/): office.mesh, one group
 // per material, and office.col - what the player bumps into and where its lights hang.
-// The shelters within `reach` of the eye, nearest first, at most max_n.
-void RocketSys::shelters_near(glm::vec3 eye, float reach, std::vector<Shelter>& out, size_t max_n) const {
-    out.clear();
-    std::vector<std::pair<float, const Shelter*>> order;
-    auto take = [&](const std::vector<Shelter>& list) {
-        for (const Shelter& s : list) {
-            const glm::vec2 c = glm::clamp(glm::vec2(eye.x, eye.z), s.lo, s.hi);
-            const float d = glm::distance(c, glm::vec2(eye.x, eye.z));
-            if (d < reach) order.push_back({ d, &s });
-        }
-    };
-    take(eng.shelters_);                  // (the chart's: home's own and the place packages' - package_stream.cpp pkg_lists_sync)
-    if (eng.sys<SitesSys>().site_here()) take(eng.site_shelters_);
-    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (size_t i = 0; i < order.size() && i < max_n; ++i) out.push_back(*order[i].second);
-}
-
 // (THE LAUNCH SITE'S CAR PARK, ITS ACCESS ROAD, FENCE AND GATE, and THE CASTLE'S CAR PARK were built here box by box at
 //  every start - place_parking, place_castle_parking - until 2026-12-13. They are place packages now, written once by
 //  tools/place_pkg/author_main.cpp, which is that code: docs/ARCHITECTURE.md "Step P".)
-void RocketSys::place_office() {
+void RocketCity::place_office() {
     // The pavilion's model, colliders, lamps, roof and grass cut are the place package `office` (levels/city/places/office,
     // streamed: package_stream.cpp; 2026-12-10). What its behaviour needs is where it stands.
     eng.office_pos_ = places::home().origin("office");       // (levels/city/world/home.places)
@@ -473,259 +196,7 @@ void RocketSys::place_office() {
 // THE SENIOR OFFICERS' HOUSES (2026-11-29; tools/houses/make_houses.py): four villas on the launch terrace - the place
 // package `houses` since 2026-12-10 (levels/city/places/houses; nothing of theirs is code).
 
-// THE SHUTTLE BUS AND ITS STOPS (2026-11-29; tools/bus/make_bus.py; the NPC world drives it and
-// lays out the stops: npc.cpp "THE BUS"). Mesh parts with a transform of their own, as the
-// aircraft's: one set a bus, one a stop, placed every frame from the NPC world's views.
-// The shuttle bus's frame as drawn (its model: x right, y up, -z forward). ON ITS FOUR WHEELS (2026-11-30, the owner: "when
-// the bus is going down hill its front or back is inside the concrete and the other side above"): it was set level at
-// the height of the lane's centre line. Within reach of the eye (`on_wheels`) it lies on the plane through the ground
-// under its four wheels (car_ground, what the cars stand on): height, pitch and roll. Also a story scene's frame for what
-// rides in it (story.cpp: the camera inside, the seated people) - the same numbers, so nothing inside moves against it.
-glm::mat4 RocketSys::bus_body_frame(glm::vec3 pos, float yaw, bool on_wheels) const {
-    constexpr float kBusAxle = 3.8f, kBusTrack = 1.04f;      // (tools/bus/make_bus.py AXLE; the wheels' middles from the centre line)
-    const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw)), right(std::cos(yaw), 0.0f, std::sin(yaw));
-    glm::mat4 M(glm::vec4(right, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fwd, 0.0f), glm::vec4(pos, 1.0f));
-    if (!on_wheels) return M;
-    float h[4];         // front right, front left, rear right, rear left (the front is the model's -z)
-    for (int k = 0; k < 4; ++k) {
-        const glm::vec3 p = pos + right * (k % 2 ? -kBusTrack : kBusTrack) + fwd * (k < 2 ? kBusAxle : -kBusAxle);
-        h[k] = eng.sys<CarGroundSys>().car_ground(p.x, p.z);
-    }
-    const float pitch = std::atan2(0.5f * (h[0] + h[1]) - 0.5f * (h[2] + h[3]), 2.0f * kBusAxle);
-    const float roll = std::atan2(0.5f * (h[0] + h[2]) - 0.5f * (h[1] + h[3]), 2.0f * kBusTrack);
-    M[3].y = 0.25f * (h[0] + h[1] + h[2] + h[3]);
-    return M * glm::rotate(glm::mat4(1.0f), pitch, glm::vec3(1.0f, 0.0f, 0.0f)) * glm::rotate(glm::mat4(1.0f), roll, glm::vec3(0.0f, 0.0f, 1.0f));
-}
-
-void RocketSys::bus_place(const std::vector<npc::View>& views, float dt) {
-    constexpr int kBusWheels = 4;          // (BusLive has room for six: the first bus had twin rear wheels)
-    constexpr float kBusAxle = 3.8f, kBusTrack = 1.04f;      // (tools/bus/make_bus.py AXLE; the wheels' middles from the centre line)
-    if (!eng.bus_tried_) {
-        eng.bus_tried_ = true;
-        eng.cars_x_->shuttle_lamps.clear();
-        roadside::stops::reset();
-        auto load = [&](const char* file, std::vector<CastleMeshGpu>& out) {
-            for (auto& g : game::load_mesh_groups(file)) {
-                auto part = stop_damage::Base;
-                if (&out==&eng.stop_proto_) {
-                    if (const auto sep=g.name.find("__"); sep!=std::string::npos) {
-                        part = stop_damage::named(g.name.substr(sep+2));
-                        g.name.resize(sep);
-                    }
-                }
-                const auto lamp=car_lamps::section_of(g.name);
-                if (&out==&eng.bus_proto_ && (lamp==car_lamps::Tail || lamp==car_lamps::Brake || lamp==car_lamps::Rev)) {
-                    eng.cars_x_->shuttle_lamps.push_back({out.size(),lamp});
-                    dress(g.mesh,lamp==car_lamps::Rev ? "g_roof" : "g_red",glm::vec3(0));
-                } else dress(g.mesh, g.name, glm::vec3(0.0f));
-                game::LevelMesh& m = g.mesh;
-                // (2026-12-12, the story's shots inside the bus: its aisle lines, pole rings and screens are guide lights, not the
-                //  station's signs whose materials they share - at a sign's strength they stood out neon blue in the cabin by day)
-                if (g.name == "g_neon_b" || g.name == "g_lcd") m.emissive *= 0.3f;
-                m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-                for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-                if (&out==&eng.stop_proto_) roadside::stops::remember(part,m,g.name);
-                std::vector<CastleMeshGpu> one{ eng.sys<PackagesSys>().make_mesh_part(m) };
-                eng.sys<PackagesSys>().build_mesh_part_blas(one);
-                out.push_back(one[0]);
-            }
-        };
-        load("assets/bus/bus.mesh", eng.bus_proto_);
-        if (!eng.bus_proto_.empty()) {
-            const auto mounts = car_plate::mounts("bus");
-            std::vector<CastleMeshGpu> pair;
-            for (auto at : {mounts.front, mounts.rear}) {
-                auto plate = car_plate::make(at);
-                pair.push_back(eng.sys<PackagesSys>().make_mesh_part(plate.mesh));
-            }
-            eng.sys<PackagesSys>().build_mesh_part_blas(pair);
-            eng.bus_proto_.insert(eng.bus_proto_.end(), pair.begin(), pair.end());
-        }
-        load("assets/bus/stop.mesh", eng.stop_proto_);
-        load("assets/bus/wheel.mesh", eng.wheel_proto_);
-        load("assets/bus/door_open.mesh", eng.door_open_proto_);
-        load("assets/bus/door_shut.mesh", eng.door_shut_proto_);
-        load("assets/bus/door_leaf0.mesh", eng.door_leaf_proto_[0]);      // (2026-12-14, story2: the two leaves apart, shut - they slide: kLeafSlide)
-        load("assets/bus/door_leaf1.mesh", eng.door_leaf_proto_[1]);
-        log::infof("[bus] the shuttle bus: %zu parts, its stop: %zu parts", eng.bus_proto_.size(), eng.stop_proto_.size());
-    }
-    if (eng.bus_proto_.empty() || !eng.npc_) return;
-    // the stops: once, where the NPC world laid them out (the road toward the model's +z)
-    if (eng.stop_inst_.empty() && !eng.stop_proto_.empty()) {
-        glm::vec3 kerb; float yaw = 0.0f; bool station = false;
-        for (int i = 0; eng.npc_->bus_stop(i, kerb, yaw, &station); ++i) {
-            if (station) continue;      // (it has a platform of its own: engine/bus_station.h)
-            const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw)), right(std::cos(yaw), 0.0f, std::sin(yaw));
-            const glm::mat4 M(glm::vec4(-fwd, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-right, 0.0f), glm::vec4(kerb, 1.0f));
-            eng.stop_inst_.push_back(eng.stop_proto_);
-            for (CastleMeshGpu& g : eng.stop_inst_.back()) { g.xf = g.xf_prev = M; g.bmin = kerb - glm::vec3(6.0f); g.bmax = kerb + glm::vec3(6.0f); }
-            roadside::stops::place(unsigned(eng.stop_inst_.size()-1), M);
-            log::infof("[bus] stop %d at (%.3f, %.3f, %.3f), yaw %.6f", i, kerb.x, kerb.y, kerb.z, yaw);
-        }
-        // ... and the stops of the packages' bus places (highway::bus_places - a roads file's `busstop`) that the NPC world
-        // does not serve (yet): the same model at the same rule's kerb (npc.cpp: 12 m before the place as each bus comes,
-        // 5.3 m right of the centre line, a bay's depth further with a lay-by), so the stop stands there either way.
-        const size_t served = eng.stop_inst_.size();
-        for (const highway::BusPlace& P : highway::bus_places()) {
-            float d = 0.0f, h = 0.0f, s = 0.0f; int li = -1;
-            if (!highway::nearest(P.at.x, P.at.y, 6.0f, d, h, s, li) || li != P.line) continue;
-            for (float dir : { 1.0f, -1.0f }) {
-                glm::vec3 p; glm::vec2 dv;
-                if (!highway::point_on(P.line, s - highway::kBayStopOff * dir, p, dv)) continue;
-                const glm::vec2 f = dv * dir;
-                glm::vec3 k = p + glm::vec3(-f.y, 0.0f, f.x) * (5.3f + (P.bay ? highway::kBayDepth + 0.2f : 0.0f));
-                bool have = false;
-                for (size_t q = 0; q < served && !have; ++q) have = glm::distance(glm::vec3(eng.stop_inst_[q].front().xf[3]), k) < 10.0f;
-                if (have) continue;
-                k.y = world_ground_height(k.x, k.z, eng.rt_.water_level, 9);
-                const float yw = std::atan2(f.x, -f.y);
-                const glm::vec3 fwd(std::sin(yw), 0.0f, -std::cos(yw)), right(std::cos(yw), 0.0f, std::sin(yw));
-                const glm::mat4 M(glm::vec4(-fwd, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-right, 0.0f), glm::vec4(k, 1.0f));
-                eng.stop_inst_.push_back(eng.stop_proto_);
-                for (CastleMeshGpu& g : eng.stop_inst_.back()) { g.xf = g.xf_prev = M; g.bmin = k - glm::vec3(6.0f); g.bmax = k + glm::vec3(6.0f); }
-                roadside::stops::place(unsigned(eng.stop_inst_.size()-1), M);
-                log::infof("[bus] stop of %s (not served by a bus yet) at (%.0f, %.1f, %.0f), yaw %.3f", P.id.c_str(), k.x, k.y, k.z, yw);
-            }
-        }
-    }
-    // Keep power local to each fixture, including damage received on join.
-    for (size_t k=0;k<eng.stop_proto_.size();++k) {
-        const auto light=eng.stop_proto_[k].emissive;
-        if (light.w==0.f) continue;
-        const auto part=roadside::stops::groups[k];
-        for (size_t i=0;i<eng.stop_inst_.size();++i)
-            eng.stop_inst_[i][k].emissive=prop_break::session().dark(stop_damage::id(unsigned(i),part)) ? glm::vec4(0) : light;
-    }
-    const glm::vec3 eye = eng.player_.eye_position();
-    size_t n = 0;
-    for (const npc::View& v : views) {
-        if (v.kind != npc::Kind::Car || !(v.style & npc::kCarBus)) continue;
-        if (eng.bus_inst_.size() <= n) {
-            eng.bus_inst_.push_back(eng.bus_proto_); eng.bus_shown_.push_back(0);
-            BusLive L; for (int k = 0; k < kBusWheels; ++k) L.wheel[k] = eng.wheel_proto_;      // (slots past kBusWheels stay empty)
-            L.door_open = eng.door_open_proto_; L.door_shut = eng.door_shut_proto_;
-            L.leaf[0] = eng.door_leaf_proto_[0]; L.leaf[1] = eng.door_leaf_proto_[1];
-            eng.bus_live_.push_back(std::move(L));
-        }
-        const glm::vec3 fwd(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
-        const glm::mat4 M = bus_body_frame(v.pos, v.yaw, glm::distance(v.pos, eye) < 400.0f);
-        const bool was = eng.bus_shown_[n] != 0;
-        eng.bus_shown_[n] = !v.hidden && glm::distance(v.pos, eye) < 1200.0f;
-        for (CastleMeshGpu& g : eng.bus_inst_[n]) {
-            if (g.tex_normal == car_plate::material)
-                g.uv_scale = float(car_plate::serial(uint16_t(&v - views.data()), true));
-            g.xf_prev = was ? g.xf : M; g.xf = M;
-            g.bmin = v.pos - glm::vec3(6.0f); g.bmax = v.pos + glm::vec3(6.0f);
-        }
-        {
-            // its wheels (tools/bus/make_bus.py: four single wheels, the axles 3.8 m ahead of and
-            // behind the middle; 0.47 m radius) turned by the way gone, and its door
-            BusLive& L = eng.bus_live_[n];
-            L.speed_prev = L.speed; L.speed = v.speed; L.pos = v.pos; L.fwd = fwd;
-            L.spin = std::fmod(L.spin + v.speed * dt / 0.47f, 6.2831853f);
-            L.doors = (v.style & npc::kCarBusDoors) != 0;
-            auto& brakes=eng.cars_x_->shuttle_brakes;
-            if (brakes.size()<=n) brakes.resize(n+1);
-            if (!was) brakes[n]={};
-            const auto state=car_lamps::shuttle_state(brakes[n],was ? L.speed_prev : L.speed,L.speed,L.doors,dt);
-            for (const auto& lamp : eng.cars_x_->shuttle_lamps) {
-                const auto rgb=car_lamps::level(lamp.section,state);
-                eng.bus_inst_[n][lamp.part].emissive=glm::vec4(rgb.r,rgb.g,rgb.b,rgb.r>0.f ? 2.f : 0.f);
-            }
-            // (2026-12-14, the owner: "The door of the bus opens instantly. Also weird.") THE DOORS SLIDE: their open amount goes to
-            // the doors' state over kDoorTime, eased (smoothstep); each leaf moves by it along its own slide (make_bus.py door():
-            // leaf 0 0.045 out and 0.60 back, leaf 1 twice that - slid fully they are door_open.mesh). Story and NPC buses alike
-            // (the state is the view's kCarBusDoors, on a LAN client too: it moves there the same way).
-            constexpr float kDoorTime = 1.2f;
-            L.door_u = std::clamp(L.door_u + (L.doors ? 1.0f : -1.0f) * dt / kDoorTime, 0.0f, 1.0f);
-            const float du = L.door_u * L.door_u * (3.0f - 2.0f * L.door_u);
-            static const glm::vec3 kLeafSlide[2] = { { 0.045f, 0.0f, 0.60f }, { 0.09f, 0.0f, 1.20f } };
-            for (int k = 0; k < 2; ++k) {
-                const glm::mat4 D = M * glm::translate(glm::mat4(1.0f), kLeafSlide[k] * du);
-                for (CastleMeshGpu& g : L.leaf[k]) { g.xf_prev = was ? g.xf : D; g.xf = D; g.bmin = v.pos - glm::vec3(6.0f); g.bmax = v.pos + glm::vec3(6.0f); }
-            }
-            // (1.04 m out: the tyre's face 5 cm inside the skin - at 1.09 it stood flush, and past
-            //  the body where the nose rounds in, so it looked cut into the bodywork; 2026-11-30)
-            static const glm::vec3 kW[kBusWheels] = { { kBusTrack, 0.47f, -kBusAxle }, { -kBusTrack, 0.47f, -kBusAxle }, { kBusTrack, 0.47f, kBusAxle }, { -kBusTrack, 0.47f, kBusAxle } };
-            for (int k = 0; k < kBusWheels; ++k) {
-                glm::mat4 W = M * glm::translate(glm::mat4(1.0f), kW[k]) * glm::rotate(glm::mat4(1.0f), -L.spin, glm::vec3(1.0f, 0.0f, 0.0f));
-                if (kW[k].x < 0.0f) W = W * glm::rotate(glm::mat4(1.0f), 3.14159265f, glm::vec3(0.0f, 1.0f, 0.0f));
-                for (CastleMeshGpu& g : L.wheel[k]) { g.xf_prev = was ? g.xf : W; g.xf = W; g.bmin = v.pos - glm::vec3(6.0f); g.bmax = v.pos + glm::vec3(6.0f); }
-            }
-            for (auto* d : { &L.door_open, &L.door_shut })
-                for (CastleMeshGpu& g : *d) { g.xf_prev = was ? g.xf : M; g.xf = M; g.bmin = v.pos - glm::vec3(6.0f); g.bmax = v.pos + glm::vec3(6.0f); }
-        }
-        ++n;
-    }
-    for (size_t i = n; i < eng.bus_shown_.size(); ++i) eng.bus_shown_[i] = 0;
-    // ITS ENGINE: one voice, the nearest bus within 220 m (the truck's engine set: a diesel) - idling
-    // at a stop, pulling away under load.
-    if (eng.audio_) {
-        int near_b = -1; float nd = 220.0f;
-        for (size_t i = 0; i < n; ++i) { const float d = glm::distance(eng.bus_live_[i].pos, eye); if (eng.bus_shown_[i] && d < nd) { nd = d; near_b = int(i); } }
-        if (near_b >= 0 && globe::current().home) {
-            if (eng.bus_snd_set_ == -2) eng.bus_snd_set_ = eng.world_sound_->engine_set_load("assets/sounds/engines/bus.txt");
-            if (!eng.bus_voice_ && eng.bus_snd_set_ >= 0) { eng.bus_voice_ = eng.world_sound_->engine_start(eng.bus_snd_set_); log::infof("[bus] engine voice %u (set %d)", eng.bus_voice_, eng.bus_snd_set_); }
-            if (eng.bus_voice_) {
-                const BusLive& L = eng.bus_live_[size_t(near_b)];
-                const float acc = (L.speed - L.speed_prev) / std::max(dt, 1e-3f);
-                // (its own engine: a straight six baked with the engine simulator at 600 - 2800 rpm - tools/bus/vibe_bus.mr;
-                //  four gears of 4.5 m/s each: the revs climb through a gear and fall back into the next; 650 standing)
-                const float sp = std::abs(L.speed);
-                const int   gear = std::min(int(sp / 4.5f), 3);
-                const float bus_rpm = sp < 0.3f ? 650.0f : (gear < 3 ? 1000.0f + 1500.0f * (sp - 4.5f * float(gear)) / 4.5f : 1250.0f + 160.0f * (sp - 13.5f));
-                eng.world_sound_->engine_update(eng.bus_voice_, L.pos + glm::vec3(0.0f, 1.0f, 0.0f) - L.fwd * 3.0f, L.fwd * L.speed,
-                                      bus_rpm, glm::clamp(0.25f + 0.35f * acc, 0.1f, 1.0f), 0.85f, 0.0f, false, nd < 140.0f);       // (near: simulated as it sounds, if an engine is to be had - world_sound.h)
-            }
-        } else if (eng.bus_voice_) { eng.world_sound_->engine_stop(eng.bus_voice_); eng.bus_voice_ = 0; }
-    }
-    if (static const bool lg = std::getenv("VIBE_LOG_BUS") != nullptr; lg && eng.frame_number_ % 120 == 0) {
-        for (size_t k = 0; k < views.size(); ++k) {
-            const npc::View& v = views[k];
-            if (v.kind == npc::Kind::Car && (v.style & npc::kCarBus)) log::infof("[bus] agent %zu at (%.0f, %.1f, %.0f) yaw %.2f speed %.1f", k, v.pos.x, v.pos.y, v.pos.z, v.yaw, v.speed);
-        }
-        if (eng.frame_number_ % 600 == 0) log::infof("%s", eng.npc_->bus_census().c_str());      // (why each stands: npc.h bus_census)
-    }
-}
-
-void RocketSys::bus_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!globe::current().home) return;
-    for (size_t i = 0; i < eng.bus_inst_.size(); ++i) {
-        if (!eng.bus_shown_[i]) continue;
-        for (const CastleMeshGpu& g : eng.bus_inst_[i]) out.push_back(&g);
-        const BusLive& L = eng.bus_live_[i];
-        for (const auto& w : L.wheel) for (const CastleMeshGpu& g : w) out.push_back(&g);
-        if (!L.leaf[0].empty() && !L.leaf[1].empty()) { for (int k = 0; k < 2; ++k) for (const CastleMeshGpu& g : L.leaf[k]) out.push_back(&g); }      // (the sliding leaves)
-        else for (const CastleMeshGpu& g : (L.doors ? L.door_open : L.door_shut)) out.push_back(&g);      // (no leaves: the two states)
-    }
-    const glm::vec3 eye = eng.player_.eye_position();
-    for (size_t i=0; i<eng.stop_inst_.size(); ++i) {
-        const auto& st = eng.stop_inst_[i];
-        if (st.empty() || glm::distance(glm::vec3(st[0].xf[3]), eye) >= 1200.f) continue;
-        for (size_t k=0; k<st.size(); ++k) {
-            const auto part = roadside::stops::groups[k];
-            if (part==stop_damage::Base || roadside::stops::standing(stop_damage::id(unsigned(i),part)))
-                out.push_back(&st[k]);
-        }
-    }
-}
-
-// After dusk a bus lights the road ahead of it: a glow light 7 m in front, for the two nearest
-// within 250 m (descriptors.cpp, with the aircraft's: pairs of (position, reach), (colour, 0)).
-void RocketSys::bus_lights(std::vector<glm::vec4>& out) const {
-    if (!eng.sys<CarLampsSys>().cars_need_lights()) return;
-    const glm::vec3 eye = eng.player_.eye_position();
-    int given = 0;
-    for (size_t i = 0; i < eng.bus_live_.size() && given < 2; ++i) {
-        if (i >= eng.bus_shown_.size() || !eng.bus_shown_[i] || glm::distance(eng.bus_live_[i].pos, eye) > 250.0f) continue;
-        const BusLive& L = eng.bus_live_[i];
-        out.push_back(glm::vec4(L.pos + L.fwd * 9.0f + glm::vec3(0.0f, 1.2f, 0.0f), 16.0f));
-        out.push_back(glm::vec4(glm::vec3(1.0f, 0.95f, 0.85f) * 1.6f, 0.0f));
-        ++given;
-    }
-}
-
-void RocketSys::place_gasstation() {
+void RocketCity::place_gasstation() {
     // THE SERVICE STATION, THE TOWER AND THE HOSPITAL are place packages since 2026-12-10 (levels/city/places/service_station,
     // tower, hospital: models, colliders, lamps, roofs, pads, grass cuts, planting - streamed by package_stream.cpp, read
     // when the eye comes near). What stays here is behaviour that needs a place's position or its own lines:
@@ -752,12 +223,12 @@ void RocketSys::place_gasstation() {
     log::infof("[station] the service station at (%.0f, %.1f, %.0f) (its model: the package service_station)", eng.station_pos_.x, eng.station_pos_.y, eng.station_pos_.z);
 }
 
-void RocketSys::init_rocket_meshes() {
+void RocketCity::init_rocket_meshes() {
     if (!eng.launch_site_placed_) return;
     auto groups = game::load_mesh_groups("assets/rocket/rocket.mesh");
     size_t tris = 0;
     for (auto& g : groups) {
-        dress(g.mesh, g.name, glm::vec3(0.0f));
+        dress_group(g.mesh, g.name, glm::vec3(0.0f));
         const game::LevelMesh& lm = g.mesh;
         if (lm.idx.empty()) continue;
         CastleMeshGpu p{};
@@ -790,7 +261,7 @@ void RocketSys::init_rocket_meshes() {
     }
 }
 
-void RocketSys::destroy_rocket() {
+void RocketCity::destroy_rocket() {
     for (auto& g : eng.rocket_parts_) {
         partblas::destroy(eng.device_, eng.allocator_, g.blas_id, g.blas, g.blas_buf, g.blas_alloc);      // (and its compacted copy, if it has one: state/part_blas.h)
         if (g.mesh.vertex_buffer) destroy_mesh(eng.allocator_, g.mesh);
@@ -800,7 +271,7 @@ void RocketSys::destroy_rocket() {
 }
 
 // ------------------------------------------------------------------ the button
-bool RocketSys::rocket_button_in_reach() const {
+bool RocketCity::rocket_button_in_reach() const {
     if (!eng.launch_site_placed_) return false;
     const glm::vec3 eye = eng.player_.eye_position();
     const glm::vec3 to = eng.launch_button_ - eye;
@@ -810,7 +281,7 @@ bool RocketSys::rocket_button_in_reach() const {
     return d < 0.6f || glm::dot(to / d, fwd) > 0.55f;
 }
 
-bool RocketSys::rocket_press_button() {
+bool RocketCity::rocket_press_button() {
     if (!rocket_button_in_reach()) return false;
     if (eng.rocket_.stage == 0 && (eng.rocket_.sim.phase == RocketSim::Pad || eng.rocket_.sim.phase == RocketSim::Landed)) {
         eng.rocket_.stage = 1;
@@ -825,128 +296,8 @@ bool RocketSys::rocket_press_button() {
     return true;       // (the key was meant for the button either way)
 }
 
-// ------------------------------------------------------------------ the globe: charts
-// (engine/globe.h) The engine's coordinates are a flat chart of part of the planet. Home's
-// chart reaches 300 km; beyond it the player is given a chart of their own, re-anchored
-// under them every 40 km, and home's is taken up again on the way back.
-glm::dvec3 RocketSys::globe_planet_pos(glm::vec3 p) const {
-    return globe::to_planet(globe::current(), double(p.x), double(p.z)) * (globe::kR + double(p.y));
-}
-
-// A re-centre by whole tiles is not a movement: the last frame's view (what motion vectors and
-// every history are reprojected with), the Hi-Z view the vegetation is culled against, the
-// footprints and the ripples are carried into the new coordinates. s: old = new + s.
-void RocketSys::globe_shift_history(glm::dvec2 s) {
-    const glm::mat4 T = glm::translate(glm::mat4(1.0f), glm::vec3(float(s.x), 0.0f, float(s.y)));
-    eng.prev_view_proj_ = eng.prev_view_proj_ * T;
-    eng.last_view_proj_ = eng.last_view_proj_ * T;
-    eng.veg_prev_vp_ = eng.veg_prev_vp_ * T;
-    eng.veg_cull_prev_vp_ = eng.veg_cull_prev_vp_ * T;
-    for (glm::vec4& f : eng.footprints_) { f.x -= float(s.x); f.y -= float(s.y); }
-    for (auto& r : eng.water_ripples_) { r.xz.x -= float(s.x); r.xz.y -= float(s.y); }
-    eng.sys<RoadFurnitureSys>().hw_shift(s);
-    eng.sys<RoadFurnitureSys>().hw_objects_shift(s);
-    eng.gpu_decals_shift(s);
-}
-
-void RocketSys::globe_enter(const GlobeChartRef& ref) {
-    const globe::Chart old = globe::current();
-    const globe::Chart* old_ptr = &globe::current();
-    const globe::Chart& nw = ref.c;
-    const glm::dvec3 G = globe::to_planet(old, double(eng.player_.position.x), double(eng.player_.position.z));
-    const glm::dmat3 fo = globe::frame_at(old, double(eng.player_.position.x), double(eng.player_.position.z));
-    const glm::dvec2 np = globe::to_chart(nw, G);
-    const glm::dmat3 fn = globe::frame_at(nw, np.x, np.y);
-    // the way the player faces, kept on the planet
-    const glm::dvec3 fwd = fo[0] * double(std::sin(eng.player_.yaw)) - fo[2] * double(std::cos(eng.player_.yaw));
-    eng.player_.yaw = float(std::atan2(glm::dot(fwd, fn[0]), -glm::dot(fwd, fn[2])));
-    const glm::dvec3 vel = fo[0] * double(eng.player_.velocity.x) + fo[2] * double(eng.player_.velocity.z);
-    eng.player_.velocity.x = float(glm::dot(vel, fn[0])); eng.player_.velocity.z = float(glm::dot(vel, fn[2]));
-    eng.player_.position.x = float(np.x); eng.player_.position.z = float(np.y);
-    eng.prev_player_position_ = eng.player_.position;
-    globe::set_current(nw);
-    eng.globe_moved_player_ = true;
-    if (eng.env_) eng.env_->shelter.valid = false;  // the same local XZ can now be a different world cell
-    eng.sys<PlantsSys>().wv_rechart(old, nw, old_ptr);                        // the streamed woods: the same trees, in the new chart's coordinates
-    eng.sys<PackagesSys>().pkg_lists_sync();                                    // the place packages' roofs, pads, grass cuts, beds, walks: carried into the new chart (package_stream.cpp)
-    {
-        auto tiled = [](const globe::Chart& c) { return c.home || (!c.high && c.site <= 0); };
-        if (tiled(old) && tiled(nw)) globe_shift_history(glm::dvec2(nw.tile - old.tile) * globe::kTile);
-        else eng.prev_view_proj_valid_ = false;              // (another place in other coordinates: no history)
-    }
-
-    eng.near_static_src_[0] = SIZE_MAX;                      // the player's colliders: taken again (a site's exist only in its chart)
-    eng.rocket_.cam_yaw = eng.player_.yaw;
-    const glm::dvec2 hz = globe::home_az(G);
-    if (nw.home != old.home) log::infof("[globe] %s chart, %.0f km from home (%.0f km east, %.0f km south), frame %llu", nw.home ? "home" : "far",
-               glm::length(hz) * 0.001, hz.x * 0.001, hz.y * 0.001, static_cast<unsigned long long>(eng.frame_number_));
-    else if (std::getenv("VIBE_LOG_HIGHWAY")) log::infof("[globe] re-centred: tile (%d, %d), frame %llu", nw.tile.x, nw.tile.y, static_cast<unsigned long long>(eng.frame_number_));
-}
-
-void RocketSys::globe_go_home() {
-    if (globe::current().home) return;
-    GlobeChartRef h;
-    globe_enter(h);
-}
-
-void RocketSys::globe_update() {
-    eng.sys<SitesSys>().update_sites();                 // which sites are near, and the one whose content is loaded (sites.cpp)
-    const globe::Chart& c = globe::current();
-    const double up = double(eng.player_.position.y) - double(eng.rt_.water_level);       // (height over the water: which kind of wandering chart)
-    const double x = double(eng.player_.position.x), z = double(eng.player_.position.z);
-    double rh;                      // metres from home
-    if (c.home) {
-        rh = std::hypot(x, z);
-        // Home's chart: always near home; further out only high above the ground, where its
-        // large coordinates do no harm (engine/globe.h, "Small coordinates").
-        // VIBE_TEST_NEAR_CHART=1: leave home's chart 3 km out already (the same place in both kinds of chart, for comparing).
-        static const bool test_near = std::getenv("VIBE_TEST_NEAR_CHART") != nullptr;
-        // (and at the wheel: the jeep's physics is in home's coordinates - jeep.cpp)
-        if (rh < (test_near ? 3000.0 : globe::kHomeNear) || ((up > globe::kHighDown || eng.jeep_driving()) && rh < globe::kHomeReach)) return;
-        // AT AN AIRCRAFT'S CONTROLS: home's chart, however far and however low (2026-12-01, the owner
-        // flying: "trees suddenly disappearing and appearing again ... multiple times"). The aircraft
-        // is flown in home's coordinates and is not carried into another chart (pilot.cpp) - under
-        // 900 m, 12 km out, the player was put into a near chart and pulled back by the aircraft
-        // the next frame: a change of chart EVERY frame (1 600 in a few seconds of a test flight),
-        // each one dropping what the woods' generators had under way - no trees at all out there,
-        // and everything that follows the chart laid out again each time.
-        if (eng.sys<PilotSys>().pilot_flying()) return;
-    } else {
-        const glm::dvec3 G = globe::to_planet(c, x, z);
-        rh = glm::length(globe::home_az(G));
-        static const bool test_near2 = std::getenv("VIBE_TEST_NEAR_CHART") != nullptr;
-        if (rh < (test_near2 ? 2500.0 : globe::kHomeNearBack) || (rh < globe::kHomeBack && up > globe::kHighUp)) { globe_go_home(); return; }
-        // A site's own chart (engine/globe.h): taken up near the site, kept until well away.
-        if (c.site > 0 && globe::ground_distance(G, globe::site(c.site).G) < globe::kSiteLeave) return;     // (fixed: never re-anchored)
-        if (eng.site_near_ > 0 && eng.site_near_ != c.site && eng.site_near_dist_ < globe::kSiteReach) {
-            GlobeChartRef sc; sc.c = globe::site(eng.site_near_).chart;
-            globe_enter(sc);
-            log::infof("[globe] %s: its chart, %.1f km away", globe::site(eng.site_near_).name.c_str(), eng.site_near_dist_ * 0.001);
-            return;
-        }
-        if (c.site <= 0) {
-            // A wandering chart is kept while the player is near its anchor and at the height
-            // its kind is for (engine/globe.h, "Small coordinates").
-            if (c.high) {
-                const double lx = x - c.org.x, lz = z - c.org.y;
-                if (lx * lx + lz * lz < globe::kFarReach * globe::kFarReach && up > globe::kHighDown) return;
-            } else {
-                const double lz = z - globe::kNearOffZ;
-                if (std::max(std::abs(x), std::abs(lz)) < globe::kNearReach && up < globe::kHighUp) return;
-            }
-        }
-        // (otherwise: a site was left, or the chart has been outrun or outclimbed - a new one under the player)
-    }
-    GlobeChartRef nw;
-    // (near the ground the small-coordinate kind; with some margin either way, so that a chart
-    // is not taken up only to be dropped at the next step)
-    const bool want_high = up > 0.5 * (globe::kHighUp + globe::kHighDown) && rh >= globe::kHomeBack;      // (high above the ground near home: home's chart, above)
-    nw.c = want_high ? globe::high_chart(c, x, z) : globe::near_chart(c, x, z);
-    globe_enter(nw);
-}
-
 // ------------------------------------------------------------------ the rocket camera
-void RocketSys::rocket_toggle_camera() {
+void RocketCity::rocket_toggle_camera() {
     if (!eng.launch_site_placed_) return;
     Rocket& R = eng.rocket_;
     if (!R.cam) {
@@ -958,7 +309,7 @@ void RocketSys::rocket_toggle_camera() {
         R.first = true;
     } else {
         R.cam = false;
-        { GlobeChartRef back; back.c = R.saved_chart; globe_enter(back); }
+        { GlobeChartRef back; back.c = R.saved_chart; eng.sys<ChartsSys>().globe_enter(back); }
         eng.player_.position = R.saved_pos; eng.prev_player_position_ = eng.player_.position; eng.player_.yaw = R.saved_yaw; eng.player_.pitch = R.saved_pitch;
         eng.player_.velocity = glm::vec3(0.0f);
         eng.fly_mode_ = R.saved_fly;
@@ -967,7 +318,7 @@ void RocketSys::rocket_toggle_camera() {
 }
 
 // ------------------------------------------------------------------ flight
-void RocketSys::tick_rocket(float dt) {
+void RocketCity::tick_rocket(float dt) {
     if (!eng.launch_site_placed_) return;
     Rocket& R = eng.rocket_;
     RocketSim& S = R.sim;
@@ -1099,7 +450,7 @@ void RocketSys::tick_rocket(float dt) {
         eng.prev_player_position_ = eng.player_.position;        // (the view is drawn between the last two physics positions)
         eng.player_.yaw = std::atan2(look.x, -look.z);
         eng.player_.pitch = std::asin(glm::clamp(look.y, -1.0f, 1.0f));
-        globe_update();
+        eng.sys<ChartsSys>().globe_update();
         R.cam_yaw = eng.player_.yaw; R.cam_pitch = eng.player_.pitch;
         if (R.stage != 1 && R.stage != 2 && now - R.landed_t > 12.0f) rocket_toggle_camera();      // the flight is over: back to the player
     }
@@ -1235,7 +586,7 @@ void RocketSys::tick_rocket(float dt) {
 // Another machine starts its count there, or - joined late, or behind / ahead by more than the
 // link explains - brings its own simulation to that moment (stepped forward; from lift-off
 // again if it is ahead). VIBE_LOG_ROCKET_NET=1 logs every word sent and received.
-void RocketSys::rocket_net_send() {
+void RocketCity::rocket_net_send() {
     Rocket& R = eng.rocket_;
     R.net_sync_t = 2.0f;
     if (!eng.net_ || !R.net_owner || (R.stage != 1 && R.stage != 2)) return;
@@ -1250,7 +601,7 @@ void RocketSys::rocket_net_send() {
     if (lg) log::infof("[rocket] net: sent stage %d, %.2f s, warp %.1f", R.stage, double(e.a[1]), double(e.a[2]));
 }
 
-void RocketSys::rocket_net_event(const net::Event& e) {
+void RocketCity::rocket_net_event(const net::Event& e) {
     if (!eng.launch_site_placed_) return;
     Rocket& R = eng.rocket_;
     RocketSim& S = R.sim;
@@ -1301,7 +652,7 @@ void RocketSys::rocket_net_event(const net::Event& e) {
 }
 
 // The rocket as the camera sees it: its transform, or `false` when it is out of sight.
-bool RocketSys::rocket_view(glm::dvec3 pos, glm::vec3 axis, glm::vec3 eye, glm::mat4& model, float& scale, glm::vec3* rel_out) const {
+bool RocketCity::rocket_view(glm::dvec3 pos, glm::vec3 axis, glm::vec3 eye, glm::mat4& model, float& scale, glm::vec3* rel_out) const {
     const glm::dvec3 rel = pos - glm::dvec3(eye);
     const double d = glm::length(rel);
     scale = 1.0f;
@@ -1327,7 +678,7 @@ bool RocketSys::rocket_view(glm::dvec3 pos, glm::vec3 axis, glm::vec3 eye, glm::
     return true;
 }
 
-void RocketSys::draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp,
+void RocketCity::draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp,
                                bool depth_only, VkPipelineLayout shadow_layout) {
     if (eng.rocket_parts_.empty() || eng.rocket_.stage == 3) return;
     const Rocket& R = eng.rocket_;
@@ -1394,7 +745,7 @@ void RocketSys::draw_rocket(VkCommandBuffer cmd, const glm::mat4& vp, const glm:
 }
 
 // Exhaust, smoke and glow, as ribbons for the FX pass (fx.cpp render_fx).
-void RocketSys::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<RocketFxStrip>& strips,
+void RocketCity::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<RocketFxStrip>& strips,
                                    std::vector<RocketFxFlash>& flashes) const {
     if (!eng.launch_site_placed_) return;
     const Rocket& R = eng.rocket_;
@@ -1531,7 +882,7 @@ void RocketSys::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<RocketF
 }
 
 // ------------------------------------------------------------------ HUD
-void RocketSys::draw_rocket_hud() {
+void RocketCity::draw_rocket_hud() {
     if (!eng.launch_site_placed_) return;
     const Rocket& R = eng.rocket_;
     const RocketSim& S = R.sim;

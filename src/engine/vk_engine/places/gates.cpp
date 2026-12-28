@@ -17,6 +17,7 @@
 // VIBE_NO_GATES=1: no booms (the gates stand open, as before). VIBE_LOG_GATES=1: every change.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/doors.h"
 #include "engine/vk_engine/internal.h"
@@ -48,7 +49,6 @@
 
 namespace vibe {
 
-void dress_group(game::LevelMesh& m, const std::string& name);       // rocket.cpp: a model part's material
 
 
 namespace {

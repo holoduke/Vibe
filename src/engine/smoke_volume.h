@@ -233,7 +233,7 @@ inline Source jet_source(glm::vec3 mouth, glm::vec3 way, float u0, float r0, flo
     q.throw_vel = way * u0; q.fire_flow = glm::vec4(head, 0.0f, 0.0f, -1.0f); return q;
 }
 
-// SMOKE IN A ROOM (2026-12-22, the club's fog machines: places/party_centre.cpp): no wind, no sun, no sky; the march is lit by these lamps.
+// SMOKE IN A ROOM (2026-12-22, the club's fog machines: levels/city/code/party_centre.cpp): no wind, no sun, no sky; the march is lit by these lamps.
 constexpr int kRoomLamps = 20;
 struct RoomLamp { glm::vec3 at{0.0f}; float reach = 12.0f; glm::vec3 dir{0.0f, -1.0f, 0.0f}; float cos_outer = 0.0f; glm::vec3 col{0.0f}; float cos_inner = 1.0f; };
 struct Room { bool on = false; int n = 0; RoomLamp lamp[kRoomLamps]; glm::vec3 ambient{0.0f}; float haze = 0.0f, share = 1.0f; };      // haze: what hangs everywhere in the room (1/m); share: all of it, faded in and out
@@ -258,11 +258,11 @@ struct Inputs {
     std::vector<Lamp> lamps;
     glm::vec3 dust_col{0.0f};                 // the dust's albedo: the ground it came off (car_smoke.h ground_dust; 0: KindTune's)
 };
-inline Inputs& inputs() { static Inputs in; return in; }
+Inputs& inputs();      // (the game's one: one_of_each.cpp)
 // (what smoke_volume.cpp tells the particles: xyz the outer grid's corner, w 1 = the volume is drawn - a tyre-smoke particle of the smoking car hides inside it)
-inline glm::vec4& outer_corner() { static glm::vec4 c(0.0f); return c; }
+glm::vec4& outer_corner();
 // (... and car_smoke.cpp: xyz the FIELD's corner, w 1 = it is live and drawn - smoke made inside it needs no particles at all)
-inline glm::vec4& field_corner() { static glm::vec4 c(0.0f); return c; }
+glm::vec4& field_corner();
 // WHEEL DUST FROM OUTSIDE car_smoke.cpp (2026-12-05: the quarry's lorries): a source of dust into the volume this frame, as a car's
 // wheel gives it (car_smoke.h dust_step / dust_throw). False only where the volume does not take it (off, VIBE_DUST_SPRITES, outside
 // the field): the caller then makes particles. A full budget is no reason any more (budget_pick). `key`: what it belongs to (one per

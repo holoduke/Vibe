@@ -34,6 +34,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/roadside_break.h"
@@ -74,7 +75,6 @@
 
 namespace vibe {
 
-void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);      // (quarry.cpp: the yards' materials - the buckles' steel)
 
 namespace {
 

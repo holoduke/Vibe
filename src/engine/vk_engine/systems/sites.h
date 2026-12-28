@@ -30,6 +30,7 @@ template<> struct VulkanEngine::Sys<SitesSysTag> : SysBase {
     void      works_init();
     void      works_parts(std::vector<const CastleMeshGpu*>& out) const;
     void      works_destroy();
+    void      place_house(game::Level& lv, glm::vec3 hp);      // (sites.cpp) one small stone house on a site of another planet
 };
 
 } // namespace vibe

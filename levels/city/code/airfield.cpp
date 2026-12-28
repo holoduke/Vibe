@@ -19,8 +19,9 @@
 // departure after 3 s), VIBE_AIRFIELD_SEARCH=1 (where the field could go: below).
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/town_bus.h"
+#include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/systems/car_lamps.h"
-#include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "airfield_city.h"
 #include "engine/vk_engine/settings_types.h"
@@ -55,7 +56,6 @@
 #include <vector>
 
 namespace vibe {
-void dress_group(game::LevelMesh&, const std::string&);
 
 // VIBE_AIRFIELD_SEARCH=1 (world.cpp, with the home tile's heights at hand): where an east-west
 // runway of 1.3 - 1.5 km fits west of the coast road north of the river - every candidate's
@@ -1127,7 +1127,7 @@ void AirfieldCity::airfield_jet_fx(const std::function<void(glm::vec3, glm::vec3
 void AirfieldCity::airfield_exhaust_lights(std::vector<glm::vec4>& out) const {
     if (!eng.spacejet_) return;
     eng.sys<CarLampsSys>().pilot_nav_lights(out);          // (the flown aircraft's navigation lights, L: jeep.cpp)
-    eng.sys<RocketSys>().bus_lights(out);                // (the shuttle bus's head lights after dusk: rocket.cpp)
+    eng.sys<TownBusSys>().bus_lights(out);                // (the shuttle bus's head lights after dusk: rocket.cpp)
     eng.sys<TownWorkSys>().taxi_glow_lights(out);          // (the lights of the aircraft that taxi: taxi_world.cpp)
     const glm::vec3 eye = eng.player_.eye_position();
     for (const auto& f : eng.spacejet_->flights) {

@@ -1,7 +1,7 @@
 #pragma once
 // AFTERGLOW, THE PARTY CENTRE ON THE COAST ROAD (2026-12-22; levels/city/places/afterglow, tools/party/make_party.py): the part that
 // is plain logic - the rig file, the opening hours, who is there, a bowling lane's game and its pins. No engine types; tests:
-// tests/test_party_centre.cpp [party]. The engine side (people, lamps, music, what moves) is places/party_centre.cpp.
+// tests/test_party_centre.cpp [party]. The engine side (people, lamps, music, what moves) is levels/city/code/party_centre.cpp.
 //
 //   THE RIG     afterglow.rig, a line a thing, metres from the plot's middle: `cast <role> x y z yaw aimx aimy aimz [a b]`,
 //               `lane x y z` (the foul line's middle; the lane runs to -z), `head`, `par` (with its way), `ball`, `speaker x y z

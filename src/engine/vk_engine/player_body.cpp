@@ -10,6 +10,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/rocks.h"
@@ -31,7 +32,6 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/rel_view.h"
-#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/people/party_play.h"
 #include "engine/road_walk.h"
 #include "engine/vk_engine/ground_close.h"
@@ -1073,15 +1073,15 @@ void BodySys::update_player_body(float dt) {
         seat_r = seat_body::apply(pseat, srt, hips_rest, seat_loop, dt, mbricks_player::drives_seat(pseat, eng.player_build_ >= kBuildMh), eng.body_model_, in);
         if (seat_r.posed) { in.held = anim::HeldItem::None; in.aiming = false; in.first_person = false; in.teleported = false; }
     }
-    // DANCING in the club (places/party_centre.cpp: E on the floor): a dance of the floor's, on the record's beat, empty hands
-    if (const PlayerDance pd = party_player_dance(); pd.clip && !entering && !eng.body_seated_ && !lying && !pseat.active) {
+    // DANCING in the club (levels/city/code/party_centre.cpp: E on the floor): a dance of the floor's, on the record's beat, empty hands
+    if (const PlayerDance pd = eng.sys<PartySys>().party_player_dance(); pd.clip && !entering && !eng.body_seated_ && !lying && !pseat.active) {
         if (const anim::ClipId id = eng.anim_set_.runtime->find_clip(pd.clip); id >= 0) {
             in.action_clip = id; in.action_time = pd.share * eng.anim_set_.runtime->clip(id).duration; in.action_mirror = false; in.action_in_place = true;
             in.velocity = in.desired_velocity = glm::vec3(0.0f); in.held = anim::HeldItem::None; in.aiming = false; in.first_person = false; in.has_look_at = false;
         }
     }
-    // BOWLING (places/party_centre.cpp): empty hands, the ball in them, and on E the guests' throw
-    if (const PlayerBowl pb = party_player_bowl(); pb.on && !entering && !eng.body_seated_ && !lying && !pseat.active) {
+    // BOWLING (levels/city/code/party_centre.cpp): empty hands, the ball in them, and on E the guests' throw
+    if (const PlayerBowl pb = eng.sys<PartySys>().party_player_bowl(); pb.on && !entering && !eng.body_seated_ && !lying && !pseat.active) {
         in.held = anim::HeldItem::None; in.aiming = false;
         if (const anim::ClipId id = pb.throws && !in.first_person ? eng.anim_set_.runtime->find_clip("kimodo_party_bowl_throw_b") : anim::ClipId(-1); id >= 0) {
             in.action_clip = id; in.action_time = std::clamp(pb.t + partyplay::kClipRelease, 0.0f, eng.anim_set_.runtime->clip(id).duration); in.action_mirror = true; in.action_in_place = true;

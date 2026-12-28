@@ -4726,7 +4726,7 @@ batch 1 of 6, the loose files. **The package format's number stays 2** - three m
   not a package. (The control house's was the other for a few hours: the package `control_house` since "Step P",
   its door `control_house #0`.)
 - **Shelves** (`places/shop_goods.cpp`): the mart's and the shopping centre's shelf files by `file_of("shelf")`.
-  **Lights** (`places/rocket.cpp`): the pad's by `file_of("lights")`.
+  **Lights** (`levels/city/code/rocket.cpp`): the pad's by `file_of("lights")`.
 - **People** (`npc_world.cpp`, `people/nav_glue.cpp`, `people/ragdoll.cpp` - the other session's files): only the path
   strings of the five moved `.nav` files changed. The sites are still added by name and in a fixed order in
   `npc_world.cpp` (a site's people are numbered in the order the sites are added); reading them from the manifests'
@@ -5035,7 +5035,7 @@ own scheme), and every caller of the traffic, police, towing, medics, works and 
 `people/security_world.cpp`, `people/works_world.cpp`, `people/vehicle_space_world.cpp`, `people/npc_hits.cpp`,
 `places/gates.cpp`, `levels/city/code/tow_yard.cpp`, `levels/city/code/quarry.cpp`, `ui/ui_map.cpp`, `nature/rock_formations.cpp`,
 `places/lane_edge.cpp`, `terrain/terrain_textures.cpp`, `terrain/grass_trail.cpp`, `places/power_lines.cpp`,
-`places/rocket.cpp`, `levels/city/code/airfield.cpp`, `car_smoke.cpp`, `render/blood_fluid_gpu.cpp`. Most iterate every line
+`levels/city/code/rocket.cpp`, `levels/city/code/airfield.cpp`, `car_smoke.cpp`, `render/blood_fluid_gpu.cpp`. Most iterate every line
 (`line_count` / `line_points`) - geometry, where a number is an index and harmless; the ones that pick ONE road by a
 named function (`tower_road_line`, `quarry_road_line`, `ramp_line`, `track_lines` ..) are the ones to move first.
 
@@ -5800,7 +5800,7 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `levels/
 - **Texture slots** 73 - 79 (`kTexParty`): lane boards, carpet, glazed tile, velvet, wall paintings, and a sheet of 25 cells (posters, arcade screens, food), 79 the wall pictures (eight upright 2:3, two wide 2:1).
 - **The rules** are `engine/party_centre.h` (no engine types, `tests/test_party_centre.cpp` [party]): the rig file, opening hours (hall and restaurant
   11:00 - 02:00, club 20:00 - 04:00, its door staff from 19:30), how many of the guests are there at an hour, the pins, the score, the dances.
-- **What lives** is `vk_engine/places/party_centre.cpp`. Up to 288 people at `hotel_cast::party` on (their line of the rig is their number), hidden when
+- **What lives** is `levels/city/code/party_centre.cpp`. Up to 288 people at `hotel_cast::party` on (their line of the rig is their number), hidden when
   they are not there at that hour or cannot be seen from the eye's floor; the nearest 64 are drawn (40 anywhere else in the world: `party_crowd`). Poses: `people/party_play.h`, clips
   `party_motion.qanim`. A shot sends that floor's people out through the doors along the navmesh.
 - **Who works a bar** (role `shake`; five in the club, four at the restaurant's island, one on the terrace) goes a round of 30 s on his stretch: shakes, walks to the tap,

@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 # THE CASTLE CAR PARK'S CARS (2026-12-10; the owner: "the car parks at the power station, the castle and the hospital
-# are empty"). The car park itself - slab, bay lines, kerbs, lamps - is made in code (vk_engine/places/rocket.cpp
+# are empty"). The car park itself - slab, bay lines, kerbs, lamps - is made in code (levels/city/code/rocket.cpp
 # place_castle_parking; its rectangle: engine/terrain.h kCastlePark). This writes the place package
 # levels/city/places/castle_car_park/ that stands parked cars in it the way every package does (engine/place_package.h
 # `parked`): its sidecar castle_car_park.col with the bays a car may stand in (`bay x y z yaw toward`) and a small

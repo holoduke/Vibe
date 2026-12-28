@@ -1,7 +1,7 @@
 #pragma once
 // THE DJ AT WORK (2026-12-22, the owner: "the DJ actually controls the knobs on the table"). Plain logic, tests/test_party_floor.cpp [party][dj]:
 // which control each hand is on, where the hand is, and where every knob, fader and platter stands because of it. The desk is
-// tools/party/party_dj.py (the same numbers); people/party_play.h puts his hands there, places/party_centre.cpp turns the parts.
+// tools/party/party_dj.py (the same numbers); people/party_play.h puts his hands there, levels/city/code/party_centre.cpp turns the parts.
 //
 // HIS FRAME: the feet at 0, x to his right, y up, z behind him (the desk is at -z). In front of him a mixer of four channels - each
 // three knobs and a fader, and the cross-fader nearest him -, a TURNTABLE to each side of it (0 left, 1 right) and a media player

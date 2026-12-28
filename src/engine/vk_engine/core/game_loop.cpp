@@ -6,6 +6,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/charts.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/multiplayer.h"
@@ -297,7 +298,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     // facing the castle, on foot.
     if (in.home_key && !prev_home_key_ && state_ == State::Playing) {
         fly_mode_ = false;
-        sys<RocketSys>().globe_go_home();
+        sys<ChartsSys>().globe_go_home();
         if (airfield_) airfield_->regional.passenger=false;
         chute = {};
         player_.position = glm::vec3(30.741f, 27.9f, 118.9f);

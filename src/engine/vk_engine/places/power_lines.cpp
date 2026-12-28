@@ -21,6 +21,7 @@
 #include "engine/resource.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/props.h"
+#include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/settings_types.h"
@@ -49,7 +50,6 @@
 
 namespace vibe {
 
-void power_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);      // (power_station.cpp)
 
 namespace {
 constexpr float kSilFrom = 450.0f;          // a tower's lattice within, its silhouette beyond (x the tower's scale)
