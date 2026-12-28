@@ -3,5 +3,13 @@ vibe-sectors 1
 # What the statements are: src/engine/sector_register.h; how to host a sector of your own: docs/systems/hosting-a-sector.md.
 # Everything not named here is left to the planet's own rule (src/engine/settlements.h).
 
-place 2-9-254-255 old-mill 3 old-mill name "Old Mill"
+place 2-9-254-255 old-mill 4 old-mill name "Old Mill"
 overview root.cards
+place 2-12-2038-2049 brook-farm 1 brook-farm name "Brook Farm"
+
+# --- old-mill-brook-farm: the road from old-mill to brook-farm (made by `vibe_sectors link`: change it by making it again)
+road 2-9-254-255 old-mill-brook-farm-1 7 old-mill-brook-farm/1
+road 2-9-254-255 old-mill-brook-farm-2 7 old-mill-brook-farm/2
+road 2-9-254-256 old-mill-brook-farm-3 7 old-mill-brook-farm/3
+road 2-9-254-256 old-mill-brook-farm-4 7 old-mill-brook-farm/4
+# --- to here (old-mill-brook-farm)

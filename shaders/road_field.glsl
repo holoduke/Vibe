@@ -415,6 +415,7 @@ void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout floa
 // Returns the colour; gloss: 0 matt .. 1 like tar; lvl: the surface's level as a factor on the
 // asphalt's height for the screen-space displacement (1 the sheet, 0 the bottom of a crack,
 // below 1 in the wheel ruts, above 1 on a patch laid on top).
+bool  g_hw_holes = true;      // (road_mesh.glsl: a place's own road has its potholes in its dents)
 float rm_hw_hash(float x) { return fract(sin(x * 12.9898) * 43758.5453); }
 // Plates: the plane cut into irregular cells (one a unit across). Returns how far p is from the
 // nearest joint between two cells (0 on it), id: a number 0..1 for the cell p is in.
@@ -540,7 +541,7 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
             gloss *= 1.0 - 0.5 * cr;
         }
         float cell = floor(s / 53.0), r = rm_hw_hash(cell * 4.7 + lane * 17.0);
-        if (r > 0.72) {                                     // a pothole, in some 53 m stretches: in a wheel track
+        if (r > 0.72 && g_hw_holes) {                       // a pothole, in some 53 m stretches: in a wheel track
             float r2 = rm_hw_hash(cell * 2.9 + 1.0), r3 = rm_hw_hash(cell * 6.1 + 3.0);
             float yc = one ? (d < 0.0 ? -0.80 : 0.80) : lane * (1.95 + (r3 > 0.5 ? 0.85 : -0.85));
             vec2 q = p - vec2((cell + 0.25 + 0.5 * r2) * 53.0, yc);

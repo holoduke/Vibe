@@ -1,0 +1,7 @@
+# BROOK FARM'S ROAD (what these lines are: docs/systems/hosting-a-sector.md "Its roads"). Metres from the middle of the village:
+# x east, z south. Made into a road by `vibe_sectors roads assets/sectors/brook-farm`.
+
+# the farm lane: on from the west end of the village street, over the top and down its north side to where the road to the old mill takes it up
+road lane
+  via -70 0   -90 -5   -106 -24   -112 -54   -107 -100   -104 -150   -112 -200   -126 -250   -142 -300
+  width 6.5

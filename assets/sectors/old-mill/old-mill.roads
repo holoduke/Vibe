@@ -6,7 +6,7 @@ road lane
   via 0 44   -8 84   -2 122   24 152   66 164   108 152   146 126
   via 196 98   252 74   306 34   352 -16   396 -58
   cars 3 limit 45
-  marks edges
+  width 6.5
 
 # the track in at the gate
 road track

@@ -18,8 +18,11 @@
 // Pure: text and numbers in, text and numbers out. tests/test_sector_roads.cpp.
 #include <glm/glm.hpp>
 
+#include "engine/road_wear.h"
+
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -32,7 +35,7 @@ constexpr float kLengthMost = 4000.0f;                 // m, all of a place's ro
 constexpr float kLane = 1.9f;                          // a car's middle from the road's (npc_impl.h kLane - keep in step)
 constexpr float kTurnR = 6.0f, kTurnIn = 14.0f;        // the turning place: the course's circle, and how far before it the road widens
 constexpr float kTurnOut = kTurnR + kLane + 1.6f;      // ... its edge
-constexpr float kOver = 0.25f, kCrown = 0.03f;         // m: the surface over the bed made for it (the land has small bumps of its own, up to 20 cm: they came through a road 10 cm over it); its middle over its edges
+constexpr float kOver = 0.32f, kCrown = 0.03f;         // m: the surface over the bed made for it (the land has small bumps of its own, up to 20 cm: they came through a road 10 cm over it; and it settles by up to 10 cm); its middle over its edges
 constexpr float kShoulder = 0.45f, kShoulderDrop = 0.05f;      // the gravel beside it ...
 constexpr float kVerge = 1.2f, kVergeDrop = 0.50f;     // ... and from there the slope down into the ground, to this far from its edge
 inline float verge_drop(float d) { return d <= 0.0f ? 0.0f : d < kShoulder ? kShoulderDrop * d / kShoulder : kShoulderDrop + (kVergeDrop - kShoulderDrop) * (d - kShoulder) / (kVerge - kShoulder); }
@@ -43,6 +46,7 @@ struct Road {
     float width = 6.0f, limit = 40.0f / 3.6f;
     bool  dirt = false, loop = false, turn = false, middle = true, edges = true;
     int   cars = 0;
+    bool  worn = true;                      // patched, cracked, settled and dented (road_wear.h); `wear none`: as new
     std::vector<glm::vec2> via;
 };
 bool parse(std::string_view text, std::vector<Road>& out, std::string* error = nullptr);
@@ -55,10 +59,15 @@ struct Line {
     float limit = 11.0f, half = 3.0f;
     std::vector<glm::vec3> p;
     std::vector<float>     w;
+    std::optional<glm::vec3> before, after;      // (a piece of a longer road, sector_link.h: the next point beyond its ends, so that the two cuts at a joint are one)
+    float s0 = 0.0f;                             // the metre it starts at: its paint, its patches and its dents go by it
+    bool  worn = false;                          // (road_wear.h)
+    std::vector<float> calm;                     // ... the metres where other roads meet it: as it was laid there
     float length() const;
 };
 // `land`: the ground's height over the place's origin at (x, z) of its frame, without the roads. `said`: what its maker should know.
-bool build(const std::vector<Road>& roads, const std::function<float(glm::vec2)>& land, std::vector<Line>& out, std::vector<std::string>& said, std::string* error = nullptr);
+bool build(const std::vector<Road>& roads, const std::function<float(glm::vec2)>& land, std::vector<Line>& out, std::vector<std::string>& said, std::string* error = nullptr,
+           const std::vector<Line>* laid = nullptr);      // `laid`: roads that lie there already, met at their heights
 
 // What the game reads (`ways <file>`): `source` the number of the text it was made of (source_of).
 std::string ways_text(const std::vector<Line>& lines, uint64_t source);
@@ -68,29 +77,28 @@ uint64_t    source_of(std::string_view roads_text);
 std::string mesh_text(const std::vector<Line>& lines);      // sets s (near), l2 (far); materials r_asphalt r_dirt r_verge r_paint
 std::string col_text(const std::vector<Line>& lines);       // `deck` strips: no grass on it
 
+road_wear::Wear wear_of(const Line& l);                     // how it has settled, and its dents
+
 // WHERE A ROAD IS, quickly: the lines' pieces in cells of 16 m. The floor cars and feet stand on, and the ground made under it.
 class Field {
 public:
-    void clear() { seg_.clear(); grid_.clear(); all_ = glm::vec4(1e9f, 1e9f, -1e9f, -1e9f); }
+    void clear() { seg_.clear(); wear_.clear(); grid_.clear(); all_ = glm::vec4(1e9f, 1e9f, -1e9f, -1e9f); }
     void add(const Line& l, float reach, const std::function<glm::vec3(glm::vec3)>& to = {});      // (`to`: its frame -> the caller's; none: as it is)
     bool empty() const { return seg_.empty(); }
     // The nearest road within `reach` of its edge: how far outside its edge (negative: on it), its height there.
     bool near_edge(float x, float z, float& out, float& y) const {
         if (x < all_.x || x > all_.z || z < all_.y || z > all_.w) return false;
-        return find(x, z, out, y, nullptr);
+        return find(x, z, out, y, nullptr, nullptr);
     }
     // The surface as it is drawn, its verges too; false: no road there.
-    bool floor(float x, float z, float& h, bool* dirt = nullptr) const {
-        float d, y;
-        if (x < all_.x || x > all_.z || z < all_.y || z > all_.w || !find(x, z, d, y, dirt) || d > kVerge) return false;
-        h = y - verge_drop(d);
-        return true;
-    }
+    bool floor(float x, float z, float& h, bool* dirt = nullptr) const;
 private:
-    struct Seg { glm::vec2 a, b; float ya, yb, wa, wb; bool dirt; };
-    bool find(float x, float z, float& out, float& y, bool* dirt) const;
+    struct Seg { glm::vec2 a, b; float ya, yb, wa, wb; bool dirt; float sa, sb; uint32_t line; };
+    struct Spot { float s = 0, x = 0; uint32_t line = 0; };      // (where on which road: metres along and to the right of its middle)
+    bool find(float x, float z, float& out, float& y, bool* dirt, Spot* spot) const;
     static uint64_t key(int cx, int cz) { return (uint64_t(uint32_t(cx)) << 32) | uint32_t(cz); }
     std::vector<Seg> seg_;
+    std::vector<road_wear::Wear> wear_;      // a road each
     std::unordered_map<uint64_t, std::vector<uint32_t>> grid_;
     float reach_ = 0.0f;
     glm::vec4 all_{1e9f, 1e9f, -1e9f, -1e9f};

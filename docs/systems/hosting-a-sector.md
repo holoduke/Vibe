@@ -43,6 +43,7 @@ overview root.cards
 | Line | What it says |
 |---|---|
 | `place <sector> <id> <version> <address> [reach <m>] [name ".."]` | A place stands there. The address is a folder: beside this file, or a full address on any server. |
+| `road <sector> <id> <version> <address>` | A piece of a road between two places: `vibe_sectors link` writes these. |
 | `village <sector> [kind oasis\|coast\|farm\|mountain] [houses n] [name ".."]` | The planet's own village, to your wishes. |
 | `empty <sector>` | Leave this land alone. |
 | `branch <sector> [<address>]` | The register for that part of the planet goes on in another file (`<sector>.sectors`), here or at an address - somebody else's. |
@@ -233,6 +234,7 @@ grass off it, and writes all that into your place as ordinary files. Nothing of 
 | `width <m>` | 2.5 to 12 (6). With cars at least 6 |
 | `surface asphalt\|dirt` | |
 | `marks none\|middle\|edges\|both` | the paint |
+| `wear used\|none` | `used` without a word: patches, cracks, potholes, a little settled and dented, as a road that has been driven on for years. `none`: new and flat |
 | `turn` | a turning place at each end, 9.5 m round its last point |
 | `cars <n> [limit <km/h>]` | traffic, 12 cars at most, on one road of a place. A road with two ends gets its turning places by itself: they drive there, round, and back |
 
@@ -242,6 +244,25 @@ All roads of a place together are 4 km at most and lie on its own ground: within
 
 Its cars are cars like all others: they brake for you, can be stopped, struck and taken. They drive as far as the player's own do,
 100 km round the city; a place further out has its roads without traffic.
+
+## A road to another place
+
+Two places of one register, each with a road (above), and one command:
+
+```
+vibe_sectors link my-world brook-farm old-harbour            # the two road ends that lie nearest each other
+vibe_sectors link my-world brook-farm:lane:last old-harbour  # ... or the end you name: the last point of the road `lane`
+vibe_sectors overview my-world                               # so that it is seen from far away too
+```
+
+The tool looks for a way over the land between the two: level ground, no water, round villages and other places. It lays one road along it that
+leaves the one road and runs into the other at their own heights, and cuts it into pieces of 1.3 km. A piece is a package like a place, with
+nothing in it but a road; a line `road <sector> <id> <version> <address>` of the register names it. So a road of any length costs a player
+the few pieces near him. Neither place is changed by it, and nothing else that stands in those sectors is.
+
+The two may lie 60 km apart at most. A place kept on somebody else's server: put a copy of its folder in the register while the road is made
+(the road needs its ground and where its road ends), and its address again afterwards. Make the road anew when one of the two ends moves;
+remove its lines and its folder, and it is gone.
 
 ## What a place cannot do
 
@@ -262,5 +283,6 @@ It cannot slow the game down, and it can touch nothing but itself. That is held 
 - In multiplayer each player's own machine runs the rules: a door one player opens stands open for that player.
 - In multiplayer each machine also has its own people and cars at your place: two players there see the same mill and lane, but not
   the same miller in the same spot.
-- A place's roads are its own: they join no road of the city or of another place, and have no crossings with right of way.
+- Roads of places join each other, but not yet the city's, and have no crossings with right of way. The cars of a place stay on its own road:
+  a road between two places is empty until you drive on it.
 - Only `http://`, `https://` and folders; no passwords.

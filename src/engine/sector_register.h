@@ -13,6 +13,8 @@
 //                                                 a place package (engine/place_package.h) stands in that sector; its folder is at the
 //                                                 address (`mill` / `../x/mill`: from this file's own folder; a path; file://, http://
 //                                                 with its port, https://). `reach`: how far off its stand-in is asked for (6000)
+//   road    <sector> <id> <version> <address>    a piece of a road between two places (engine/sector_link.h; `vibe_sectors link` writes
+//                                                 them): a package like a place's, but it settles nothing - what else stands in the sector stays
 //   village <sector> [kind oasis|coast|farm|mountain] [houses <n>] [name "<words>"]
 //                                                 the world's own village there, to these wishes (engine/settlements.h)
 //   empty   <sector>                              nothing: leave this land alone
@@ -52,7 +54,7 @@ constexpr double kFresh = 900.0;                 // seconds a file read from a s
 constexpr float  kReach = 6000.0f, kReachMost = 12000.0f;
 
 struct Entry {
-    enum What : uint8_t { Place, Village, Empty };
+    enum What : uint8_t { Place, Village, Empty, Road };
     What        what = Place;
     sector::Id  sector;
     std::string id;                              // of the package
@@ -61,6 +63,7 @@ struct Entry {
     float       reach = kReach;
     std::string name;
     settlements::Wish wish;
+    bool        package() const { return what == Place || what == Road; }
     bool        hosted() const { return from.find("://") != std::string::npos; }
 };
 struct Branch { sector::Id sector; std::string file; };      // (the address of the file itself)

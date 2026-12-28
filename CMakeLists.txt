@@ -1057,6 +1057,7 @@ add_library(vibe_engine STATIC
     src/engine/settlement_people.cpp
     src/engine/sector_roads.cpp
     src/engine/sector_roads_make.cpp
+    src/engine/sector_link.cpp
     src/engine/sector_card.cpp
     src/engine/far_window.cpp
     src/engine/trails.cpp

@@ -80,7 +80,7 @@ bool parse(std::string_view text, const std::string& file, sector::Id within, No
             continue;
         }
         sector::Id id;
-        if (kw != "branch" && kw != "place" && kw != "village" && kw != "empty") { bad("`" + kw + "` is not branch, place, village, empty or overview"); continue; }
+        if (kw != "branch" && kw != "place" && kw != "road" && kw != "village" && kw != "empty") { bad("`" + kw + "` is not branch, place, road, village, empty or overview"); continue; }
         if (!(ls >> s) || !sector::parse(s, id)) { bad(kw + " <sector>, such as 2-9-263-255"); continue; }
         if (within.v && !sector::contains(within, id)) { bad(s + " lies outside " + sector::name(within) + ", which this file speaks for"); continue; }
         if (kw == "branch") {
@@ -93,11 +93,11 @@ bool parse(std::string_view text, const std::string& file, sector::Id within, No
             continue;
         }
         Entry e; e.sector = id;
-        if (kw == "place") {
-            e.what = Entry::Place;
+        if (kw == "place" || kw == "road") {
+            e.what = kw == "road" ? Entry::Road : Entry::Place;
             std::string from;
-            if (!(ls >> e.id >> e.version >> from) || !id_ok(e.id) || e.version < 0) { bad("place <sector> <id> <version> <address>"); continue; }
-            if (id.level() < 6) { bad("a place stands in a sector of level 6 or deeper"); continue; }
+            if (!(ls >> e.id >> e.version >> from) || !id_ok(e.id) || e.version < 0) { bad(kw + " <sector> <id> <version> <address>"); continue; }
+            if (id.level() < 6) { bad("a " + kw + " stands in a sector of level 6 or deeper"); continue; }
             e.from = join(file, from);
             if (e.from.empty()) { bad("no address this register may give"); continue; }
             while (e.from.size() > 1 && e.from.back() == '/') e.from.pop_back();
@@ -105,7 +105,7 @@ bool parse(std::string_view text, const std::string& file, sector::Id within, No
         bool ok = true;
         while (ok && ls >> s) {
             if (s == "name") { e.name = words(ls); ok = !e.name.empty(); }
-            else if (s == "reach" && e.what == Entry::Place) { ok = bool(ls >> e.reach) && e.reach > 0.0f; e.reach = std::min(e.reach, kReachMost); }
+            else if (s == "reach" && e.package()) { ok = bool(ls >> e.reach) && e.reach > 0.0f; e.reach = std::min(e.reach, kReachMost); }
             else if (s == "kind" && e.what == Entry::Village) { ok = bool(ls >> s) && (e.wish.kind = settlements::kind_of(s)) != settlements::Kind::None; }
             else if (s == "houses" && e.what == Entry::Village) ok = bool(ls >> e.wish.houses) && e.wish.houses > 0 && e.wish.houses <= 24;
             else ok = false;
@@ -152,7 +152,7 @@ void Register::walk(const std::string& file, sector::Id within, int depth, const
     // (a copy: what is read below may move the table)
     std::vector<Branch> down;
     Overview o;
-    for (const Entry& e : h.node.entries) if (reaches(e.sector, G, radius)) { out.push_back(e); if (e.what == Entry::Place) o.places.push_back(e); }
+    for (const Entry& e : h.node.entries) if (reaches(e.sector, G, radius)) { out.push_back(e); if (e.package()) o.places.push_back(e); }
     if (far_out && !h.node.overview.empty() && !o.places.empty()) { o.address = h.node.overview; far_out->push_back(std::move(o)); }
     for (const Branch& b : h.node.branches) if (reaches(b.sector, G, radius)) down.push_back(b);
     if (depth + 1 < kDepthMost) for (const Branch& b : down) walk(b.file, b.sector, depth + 1, G, radius, now, out, far_out);
@@ -171,7 +171,7 @@ const Entry* of_sector(const std::vector<Entry>& all, sector::Id cell) {
     // (later sources and deeper files stand later in the list; a deeper sector inside the cell speaks for its place all the same)
     const Entry* e = nullptr;
     for (const Entry& q : all) if (sector::contains(q.sector, cell) || sector::contains(cell, q.sector)) {
-        if (q.what == Entry::Village && !(q.sector == cell)) continue;
+        if (q.what == Entry::Road || (q.what == Entry::Village && !(q.sector == cell))) continue;      // (a road passes through)
         e = &q;
     }
     return e;

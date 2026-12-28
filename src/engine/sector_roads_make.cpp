@@ -8,6 +8,7 @@
 #include "engine/resource.h"
 #include "engine/sector_check.h"
 #include "engine/sector_roads.h"
+#include "engine/sector_roads_land.h"
 #include "engine/terrain.h"
 #include "engine/world_places.h"
 
@@ -20,40 +21,6 @@
 
 namespace vibe::sector_roads {
 namespace fs = std::filesystem;
-namespace {
-constexpr const char* kFrom = "# --- the roads (made by `vibe_sectors roads`: change the roads file and make them again)";
-constexpr const char* kTo = "# --- to here";
-
-std::vector<std::string> lines_of(const std::string& t) {
-    std::vector<std::string> v; std::istringstream in(t); std::string l;
-    while (std::getline(in, l)) { if (!l.empty() && l.back() == '\r') l.pop_back(); v.push_back(l); }
-    return v;
-}
-bool write(const std::string& file, const std::string& t) { std::ofstream f(fs::u8path(file), std::ios::binary | std::ios::trunc); f << t; return f.good(); }
-
-// The place's own height tiles, read once.
-struct Tiles {
-    std::vector<region::Tile> t;
-    double at(const glm::dvec3& G) const {
-        for (const region::Tile& q : t) if (glm::dvec2 f; sector::cell_at(G, region::kTileLevel, &f) == q.id) return double(region::sample_raw(q, float(f.x), float(f.y)));
-        return 0.0;
-    }
-};
-// The land a place lies on: the formula's, as its .places file levels it, with its own tiles over it.
-struct Land {
-    places::Registry R; Tiles own;
-    glm::dvec3 at{0.0}, G{0.0}; glm::dmat3 F{1.0}; float wl = 0.0f;
-    void stand(const glm::dvec3& a, float w) { at = a; wl = w; G = globe::to_planet(globe::Chart{}, at.x, at.z); F = globe::frame_at(globe::Chart{}, at.x, at.z); }
-    glm::dvec3 point(double x, double z) const { return glm::normalize(G + (F[0] * x + F[2] * z) / globe::kR); }
-    double height(double x, double z) const {      // (over the place's middle)
-        const glm::dvec3 q = point(x, z);
-        const glm::dvec2 h = globe::home_az(q);
-        return double(R.ground(world_ground_at(q, wl, 9), float(h.x), float(h.y))) + own.at(q) - at.y;
-    }
-};
-bool read_tile(const std::string& file, region::Tile& t) { const res::Blob b = res::read("file:" + file); return b.ok && region::decode(b.bytes.data(), b.bytes.size(), t); }
-}  // namespace
-
 bool land_text(const std::string& folder, float wl, double across, double step, std::string& out, std::string* error) {
     std::string err;
     const auto no = [&](const std::string& s) { if (error) *error = s; return false; };
@@ -174,9 +141,14 @@ bool make(const std::string& folder, float wl, Made& out, std::string* error) {
         const double was = own.at(point(x, z));
         float d, y;
         if (!field.near_edge(float(x), float(z), d, y)) return float(was);
-        return float(was) + ground_delta(field, float(x), float(z), float(land(x, z)));
+        return float(was) + ground_delta(field, float(x), float(z), float(crest(field, land, x, z)));
     }, &err);
     if (tiles.empty()) return no(err);
+    {
+        Land now; now.R = R; now.stand(at, wl);
+        for (const std::string& f : tiles) { region::Tile t; if (read_tile(folder + "/" + f, t) && t.id.level() == region::kTileLevel) now.own.t.push_back(std::move(t)); }
+        say_gap(gap_under(v, [&](double x, double z) { return now.height(x, z); }), out.said);
+    }
     out.tiles = int(tiles.size());
 
     // ---- its files
@@ -186,29 +158,13 @@ bool make(const std::string& folder, float wl, Made& out, std::string* error) {
     for (const std::string& f : tiles) out.bytes += size_t(fs::file_size(fs::u8path(folder + "/" + f), ec));
     std::string pl = places_was;
     pl += std::string(kFrom) + "\n";
-    char b[96];
-    for (const Line& l : v) {
-        std::snprintf(b, sizeof(b), "  road %.1f", double(l.half) + (l.turn ? 0.0 : 0.3)); std::string row = b; int n = 0;
-        for (size_t i = 0; i < l.p.size(); i = i + 1 == l.p.size() ? i + 1 : std::min(i + 4, l.p.size() - 1)) {
-            const glm::dvec2 h = globe::home_az(point(l.p[i].x, l.p[i].z));
-            std::snprintf(b, sizeof(b), " %.1f %.1f", h.x, h.y); row += b;
-            if (++n == 24 && i + 1 < l.p.size()) { pl += row + "\n"; std::snprintf(b, sizeof(b), "  road %.1f %.1f %.1f", double(l.half) + (l.turn ? 0.0 : 0.3), h.x, h.y); row = b; n = 1; }
-        }
-        if (n > 1) pl += row + "\n";
-        if (l.turn) for (const bool e : { false, true }) {      // (a turning place: a short wide piece)
-            const size_t k = e ? l.p.size() - 1 : 0; const glm::vec3 a = l.p[k], c = l.p[e ? k - 6 : 6];
-            const glm::vec2 d = glm::normalize(glm::vec2(c.x - a.x, c.z - a.z)), q = glm::vec2(a.x, a.z) + d * kTurnOut;
-            const glm::dvec2 h = globe::home_az(point(q.x, q.y)), h2 = globe::home_az(point(q.x + d.x, q.y + d.y));
-            std::snprintf(b, sizeof(b), "  road %.1f %.1f %.1f %.1f %.1f\n", double(kTurnOut) - 1.0, h.x, h.y, h2.x, h2.y); pl += b;
-        }
-    }
+    pl += claims(v, point);
     pl += std::string(kTo) + "\n";
     if (!R.parse(pl, &err)) return no("its own .places line is not understood: " + err);
     // the manifest: the tiles after `places`, the rest at the end, the roads into every `level`
     std::vector<std::string> L = lines_of(pkg); size_t last = 0;
     for (size_t i = 0; i < L.size(); ++i) if (L[i].rfind("level ", 0) == 0) last = i;
-    const std::string block = std::string(kFrom) + "\nstream roads roads.mesh read 5400 free 6200\ncol roads.col\nways roads.ways\n"
-         "material r_asphalt 38 0.85 0.85 0.87 tile 3.0\nmaterial r_dirt    9  0.98 0.88 0.74 tile 2.2\nmaterial r_verge   9  0.74 0.71 0.66 tile 1.6\nmaterial r_paint   -1 0.66 0.66 0.62\n" + kTo + "\n";
+    const std::string block = std::string(kFrom) + "\n" + kManifestLines + kTo + "\n";
     std::string o; bool put = false;
     for (size_t i = 0; i < L.size(); ++i) {
         if (L[i].rfind("heights ", 0) == 0) continue;

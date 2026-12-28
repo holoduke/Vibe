@@ -539,6 +539,7 @@ struct SideData {
     std::vector<std::string> garden;        // planter / pot / plant lines, in the package's frame
     std::vector<cover::Strip> decks;
     std::shared_ptr<const std::vector<sector_roads::Line>> roads;      // (`ways`: a hosted place's roads as they lie - engine/sector_roads.h)
+    std::shared_ptr<const std::vector<glm::vec3>> road_floor;             // (... their surfaces as triangles in the place's frame)
     struct Bay { glm::vec3 pos; float yaw, toward; };
     std::vector<Bay> bays;                  // the sidecar's, then each plot's `park`
     struct Plot { plots::Placement pl; glm::vec3 lo{0.0f}, hi{0.0f}, rlo{0.0f}, rhi{0.0f}; };
@@ -651,6 +652,7 @@ struct VulkanEngine::PackageStreamState {
         std::vector<SideData::Bed> beds;
         std::vector<cover::Strip> decks;
         std::shared_ptr<const std::vector<sector_roads::Line>> roads;      // (`ways`: a hosted place's roads as they lie - engine/sector_roads.h)
+        std::shared_ptr<const std::vector<glm::vec3>> road_floor;             // (... their surfaces as triangles in the place's frame)
         bool far_garden = false;                        // (its planting stands in the streamed woods' cells: wv_plants_set)
         int slot = 0;
         std::vector<PlotSt> plots;
@@ -798,7 +800,11 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
         const res::Blob blob = res::read(pk.uri(wf));
         auto L = std::make_shared<std::vector<sector_roads::Line>>();
         std::string err = blob.ok ? std::string() : blob.error;
-        if (blob.ok && sector_roads::parse_ways(blob.text(), *L, nullptr, &err)) D.roads = std::move(L);
+        if (blob.ok && sector_roads::parse_ways(blob.text(), *L, nullptr, &err)) {
+            auto tri = std::make_shared<std::vector<glm::vec3>>();      // (the physics' floor, its dents too, made here on the worker)
+            for (const sector_roads::Line& l : *L) sector_roads::triangles(l, {}, *tri);
+            D.road_floor = std::move(tri); D.roads = std::move(L);
+        }
         else log::warnf("[roads] %s: %s is not used - %s", pk.id.c_str(), wf.c_str(), err.c_str());
     }
     for (const std::string& c : pk.cols) {
@@ -1109,7 +1115,7 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     for (const SideData::Plot& q : D.plots) { PackageStreamState::PlotSt Q; Q.pl = q.pl; Q.lo = q.lo; Q.hi = q.hi; Q.rlo = q.rlo; Q.rhi = q.rhi; P.plots.push_back(Q); }
     // ITS ROOFS, PADS, GRASS CUTS, LAWNS, BEDS AND WALKS are kept here in its own terms and go into the engine's lists
     // through pkg_lists_sync - carried into the chart the engine is in (2026-12-10: a package far out has them too).
-    P.roofs = D.roofs; P.pads = D.pads; P.cuts = D.cuts; P.mown = D.mown; P.beds = D.beds; P.decks = D.decks; P.roads = D.roads;
+    P.roofs = D.roofs; P.pads = D.pads; P.cuts = D.cuts; P.mown = D.mown; P.beds = D.beds; P.decks = D.decks; P.roads = D.roads; P.road_floor = D.road_floor;
     S.side_in.push_back(slot);
     S.lists_dirty = true;
     // ITS PLANTING. Near home (where home's chart is the ground's: globe::kHomeNear) it is home's vegetation, planted with
@@ -1276,10 +1282,11 @@ void PackagesSys::pkg_lists_sync() {
             const auto to = [&](glm::vec3 p) { return glm::vec3(P.X * glm::vec4(p, 1.0f)); };
             bool cars = false; float reach_m = 0.0f;
             for (const sector_roads::Line& l : *P.roads) {
-                road_floor.add(l, 8.0f, to); sector_roads::triangles(l, to, S.road_tri);
+                road_floor.add(l, 8.0f, to);
                 cars = cars || l.cars > 0;
                 if (l.cars > 0) for (const glm::vec3& p : l.p) reach_m = std::max(reach_m, glm::length(glm::vec2(p.x, p.z)));
             }
+            if (P.road_floor) for (const glm::vec3& p : *P.road_floor) S.road_tri.push_back(to(p));
             if (cars && P.arrived) S.road_cars.push_back(glm::dvec3(P.base.x, P.base.z, reach_m));
         }
     }

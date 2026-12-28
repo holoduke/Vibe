@@ -24,6 +24,8 @@ add_executable(vibe_tests
     test_sector_register.cpp
     test_settlements.cpp
     test_sector_roads.cpp
+    test_sector_link.cpp
+    test_road_wear.cpp
     test_sector_card.cpp
     test_far_window.cpp
     test_region_tile.cpp
@@ -305,6 +307,7 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/settlement_people.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_roads.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_roads_make.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_link.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/sector_card.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/far_window.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/region_make.cpp

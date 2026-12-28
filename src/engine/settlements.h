@@ -78,6 +78,10 @@ struct Wish { Kind kind = Kind::None; std::string name; int houses = 0; bool mus
 // The village of a sector. False: none. About a millisecond of land read (a worker's call).
 bool find(sector::Id cell, float water_level, const Kit& kit, Village& out, const Wish& wish = {});
 
+// ... and one where its maker wants it (`vibe_sectors new <folder> <x> <z>`), whatever stands near: `home` its middle, `turns` quarter turns of its
+// front. False: water there, or a kind that has to find its own spot (a coast).
+bool find_at(glm::dvec2 home, Kind kind, int turns, float water_level, const Kit& kit, Village& out, const Wish& wish = {});
+
 // The point of the planet at (x, z) of a village's frame.
 glm::dvec3 at(const Village& v, glm::vec2 p);
 

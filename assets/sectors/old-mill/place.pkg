@@ -3,7 +3,7 @@
 # docs/systems/hosting-a-sector.md goes through it line by line. The model: tools/planet/make_mill_sector.py.
 vibe-place 2
 id old-mill
-version 3
+version 4
 places old-mill.places
 heights ground/h_2-10-509-511.vht
 heights ground/h_2-12-2038-2046.vht

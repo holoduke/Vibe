@@ -40,6 +40,7 @@ bool folder(const std::string& root, const std::string& id, sector::Id sector, s
             return out(p.places + ": it reshapes land more than " + std::to_string(int(kGroundMost)) + " m from its middle");
     // its own ground: fine tiles that touch the circle it may reshape, and the coarser copies above those
     if (p.heights.size() > kHeightsMost) return out(std::to_string(p.heights.size()) + " height tiles - the most is " + std::to_string(kHeightsMost));
+    const bool only_road = p.plots.empty() && p.models.empty() && p.streams.size() == 1 && p.streams[0].file == "roads.mesh";      // (a piece of road between two places: no models stand on it)
     std::vector<sector::Id> fine;
     for (const auto& h : p.heights) if (h.fine) fine.push_back(sector::Id{ h.tile });
     for (const auto& h : p.heights) {
@@ -54,7 +55,7 @@ bool folder(const std::string& root, const std::string& id, sector::Id sector, s
         if (!b.ok || !region::decode(b.bytes.data(), b.bytes.size(), tile) || tile.id != t) return out(h.file + " is no height tile, or a damaged one");
         double fa = 0.0, fb = 0.0;
         if (glm::dvec2 q; h.fine && sector::cell_at(G, t.level(), &q) == t) { fa = q.x; fb = q.y;
-            if (const float up = region::sample_raw(tile, float(fa), float(fb)); std::abs(up) > 0.05f) problems.push_back(h.file + ": it moves the ground under the place's middle by " + std::to_string(up).substr(0, 5) + " m - its models stand where the `.places` file levels the land, not on this"); }
+            if (const float up = region::sample_raw(tile, float(fa), float(fb)); std::abs(up) > 0.05f && !only_road) problems.push_back(h.file + ": it moves the ground under the place's middle by " + std::to_string(up).substr(0, 5) + " m - its models stand where the `.places` file levels the land, not on this"); }
     }
     // for its maker: what is missing or not understood
     std::error_code ec;

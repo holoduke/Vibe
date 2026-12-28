@@ -37,8 +37,7 @@ void main() {
     if ((q.x >> 24) == 0u) return;
 
     vec4  top = fs_top(q);
-    // (a cell more than half full is drawn whole: a runway or a long roof is one surface, not a row of tiles)
-    float cell = pc.origin.w, half_ = 0.5 * cell * mix(sqrt(clamp(top.a, 0.02, 1.0)), 1.001, smoothstep(0.30, 0.60, top.a));
+    float cell = pc.origin.w;
     vec2  m = pc.grid.xy + (vec2(c) + 0.5) * cell;
     vec2  ax = pc.axes.xy, az = pc.axes.zw;
     vec3  mid = pc.origin.xyz + vec3(ax.x * m.x + az.x * m.y, 0.0, ax.y * m.x + az.y * m.y);
@@ -48,7 +47,12 @@ void main() {
     near *= 1.0 - smoothstep(0.80, 0.95, d / pc.far.x);
     if (near <= 0.0) return;
     float px = d * pc.grid.w, high = fs_high(q) * pc.grid.z;
-    float fill = near;
+    // (a cell more than half full is drawn whole: a runway or a long roof is one surface, not a row of tiles. A few pixels wide, one a third
+    //  full is as well, and lets the land through instead)
+    float a0 = clamp(top.a, 0.02, 1.0), from = mix(0.14, 0.30, smoothstep(6.0, 18.0, cell / px));
+    float g = mix(sqrt(a0), 1.001, smoothstep(from, 2.0 * from, a0));
+    float half_ = 0.5 * cell * g;
+    float fill = near * pow(min(a0 / (g * g), 1.0), 0.6);
     // (a roof smaller than a pixel: more of the pixel than its share - as the eye finds a light spot on dark land long before it is a
     //  pixel wide. By its share alone a village of twenty houses was nowhere to be seen from 6 km)
     float wide = max(half_, 0.5 * px);  fill *= pow(half_ / wide, 0.45);

@@ -95,7 +95,7 @@ TEST_CASE("place roads: smooth, not too steep, on the ground made for them, and 
         }
     }
     INFO("the road is " << over << " .. " << under << " m over its ground; steepest step " << step);
-    CHECK(over > 0.19f); CHECK(under < 0.31f); CHECK(step < 1.3f);
+    CHECK(over > sr::kOver - road_wear::kSagDown - road_wear::kDentMost - 0.01f); CHECK(under < sr::kOver + sr::kCrown + road_wear::kSagUp + 0.01f); CHECK(step < 1.3f);
     CHECK(sr::ground_delta(f, 1000.0f, 0.0f, 3.0f) == 0.0f);
     // as the game reads it
     std::vector<sr::Line> w; uint64_t of = 0;

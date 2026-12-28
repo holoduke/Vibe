@@ -904,6 +904,27 @@ rocks, and `roads.ways`: the line. The game reads that alone: `pkg_lists_sync` p
 (`sector_road_floor()`: feet, wheels, tyres' and steps' sound), and their triangles into the physics' paving. With no such road near the field is empty
 and a question to it is one comparison.
 
+**A road from one place to another** (`engine/sector_link.h`; for makers: hosting-a-sector.md "A road to another place"). `vibe_sectors link <register> <place> <place>`
+finds a way over the land between two road ends (`find_way`: the cheapest over a grid of 20 to 60 m, where slope along and across the road costs, and
+water, villages and other places are shut), lays one road along it with the same maker, held to the heights of the roads it meets
+(`sector_roads::build`'s `laid`), and cuts it into pieces of 1.3 km. **A piece is an ordinary place package with only a road in it**, so the game
+needed nothing new to load, draw, drive and drop it: the two or three near the player are there. The register names a piece with a `road` line, which
+settles nothing: a village or a place in the same sector stands as before. At a joint both pieces know the point beyond it (`before`, `after` in
+`roads.ways`), so that their edges are cut at the same angle and the paint runs on (`s0`). The ground under it is shared out sample by sample, each to the
+piece whose road lies nearest, since the height tiles of all loaded packages are added up.
+
+**The roads are worn** (2026-12-28, the owner: "nice with random patches and random dents, so it's not completely flat"; `engine/road_wear.h`, `shaders/road_wear.glsl`).
+- *Its shape*: it has settled by a few cm over 7 to 20 m, its two sides not alike (`Wear::sag`), and there are dents in the wheels' tracks, 2 to 6.5 cm deep,
+  six or so every hundred metres; one in three has broken open into a pothole (`dent_in`). The model has the settling, with a normal at every corner; the floor
+  (`Field::floor`: feet, placed cars) and the physics' triangles (`sector_roads::triangles`: closer lines through a dent only, made on the loading worker) have both.
+  It is as it was laid at its ends, on a turning place and where another road meets it (`Line::calm`).
+- *Its look*: `road_mesh.glsl` asks for it with the city's own function (`rm_hw_asphalt`: wheel tracks, oil, sealed cracks, worn paint) and lays `rw_mend` over it: a sheet gone grey,
+  stretches laid anew, small patches with tar in the joint. The model's texture coordinates say where on the road a point lies (metres along + `kUv`; the metres
+  across, with `kFlag` for "no dents" and "no paint"). A road of 6.5 m with both marks has its paint from the shader, any other from the model.
+- *One road for everybody*: it all hangs on whole-number hashes of the metres along the road, written twice (`dent_in`, `rw_dent`: change both), so the car drops into the dent
+  that is drawn. A road starts counting at a number of its own (`Line::s0`, from its name); a link's pieces count on. `roads.ways` keeps it in its `worn` line; a road without one is as new.
+- A test car over it: `VIBE_TEST_JEEP=<share of 108 km/h>,9 VIBE_TEST_DRIVE=file:<m/s>:<points x y z, home coordinates> VIBE_LOG_CAR_RIDE=1`. Tests: `[wear]`.
+
 **Traffic**: the guest world drives its road (`npc::road_along`) as the city's drives the highway. A road with two ends is one closed course there,
 round the turning place, back and round again (`sector_roads::course`), driven one way. Cars are drawn, lit, heard and struck in home's
 coordinates only, so round a place with traffic the player keeps home's chart, as at the wheel (`charts.cpp`; to 100 km).
