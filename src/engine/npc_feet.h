@@ -44,6 +44,13 @@ public:
                 const auto [i, distance] = active[j];
                 auto& p = views[i].pos;
                 auto& h = history_[i];
+                // (on a stair or in a bus: 0.4 m of the way up he was held on the ground under it, then put up at once)
+                if (views[i].mood & npc::kOwnFloor) {
+                    h.x = h.z = h.distance = 1e9f;
+                    h.relief = npc::kNoSolid;
+                    p.y = h.shown = npc::foot_follow(h.shown, p.y, dt);
+                    continue;
+                }
                 const float floor = solid(p);
                 const float g = ground(p.x, p.z);
                 if (!use_relief || distance >= 60.f) {

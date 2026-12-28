@@ -37,6 +37,7 @@
 #include "engine/vk_engine/ground_close.h"
 #include "anim/character_animator.h"
 #include "anim/rook_hold.h"
+#include "engine/vk_engine/state/airfield.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/fp_body.h"
@@ -532,7 +533,10 @@ float BodySys::anim_ground_height(float x, float z, float feet_y, float box_top)
     if (eng.npc_) {
         const float stop = eng.npc_->bus_floor({x,z},g);
         if (stop <= feet_y + .6f) g = stop;
+        g = eng.npc_->bus_step({x,z},feet_y,g);
     }
+    // (the treads and the deck of the jet at the stand: no solid of the scenery, props.cpp gives them to the walker alone)
+    if (eng.airfield_ && globe::current().home) g = eng.airfield_->regional.floor(x,z,feet_y,g);
     for (const collision::AABB& a : eng.near_static_) {
         if (x < a.min.x || x > a.max.x || z < a.min.z || z > a.max.z) continue;
         if (a.max.y > feet_y + 0.6f || a.max.y > box_top) continue;               // above the knees: a wall, not a floor

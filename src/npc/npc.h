@@ -418,6 +418,8 @@ public:
     bool bus_stop(int i, glm::vec3& kerb, float& yaw, bool* station = nullptr) const;      // (station: it stands in a yard of its own - set_bus_station)
     // Surface shared by commuters and the animator's individual foot probes.
     float bus_floor(glm::vec2 point, float ground) const;
+    // The step and the floor of a bus that stands with its doors open, for a foot at height footY; `under` anywhere else.
+    float bus_step(glm::vec2 point, float footY, float under) const;
     // VIBE_LOG_BUS: one line a bus - where, how fast, the stop it stands at and for how long yet,
     // what is in front of it, who it waits for.
     std::string bus_census() const;

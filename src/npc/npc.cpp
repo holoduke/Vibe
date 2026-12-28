@@ -921,30 +921,38 @@ void World::set_regional(const Regional& f) {
     // Rejoining it during a slide pulls a struck bus back through the car.
     if (bus.gone<=0 && bus.shaken<=0) {
         bus.hidden=false; bus.pos=f.shuttle(); bus.yaw=Regional::pi-f.shuttle_angle();
-        bus.bus_wait=f.doors()?1.f:0.f;
-        const float u=std::clamp((f.t-(f.t<100 ? 34 : 143))/19,0.f,1.f);
-        bus.speed=f.phase==Regional::Stand ? 13*Regional::pi*6*u*(1-u)/19 : 0;
+        bus.bus_wait=f.doors() ? 1.f : 0.f;
+        bus.speed=f.shuttle_speed();
     }
+    // Aboard a shuttle that something has moved, they are where it is now.
+    const glm::vec3 stop=f.shuttle();
+    const float turned=bus.yaw-(Regional::pi-f.shuttle_angle());
+    const auto carried=[&](glm::vec3 p) {
+        const glm::vec3 d=p-stop;
+        const float s=std::sin(turned), c=std::cos(turned);
+        return bus.pos+glm::vec3(d.x*c-d.z*s,d.y,d.x*s+d.z*c);
+    };
+    const bool noBus=bus.hidden || bus.gone>0;
     for (int i=0;i<Regional::passengers;i++) {
-        Agent& a=w.agents[size_t(w.shuttle+1+i)];
-        if (a.gone>0) continue;
-        const auto r=f.rider(i);
-        a.act=uint8_t(Act::None); a.act_t=0;
-        a.style=0;
-        a.hidden=!r.visible;
-        if (f.riding(i) && !bus.hidden && bus.gone<=0) {
-            a.pos=w.bus_seat(bus,4+i%Regional::seats); a.yaw=bus.yaw; a.speed=0;
-            a.pose=Pose::Sit; a.style=kStyleRider; a.hidden=false;
-        } else if (!a.hidden) {
-            a.pos=r.pos; a.yaw=r.yaw; a.speed=r.speed;
-            if (r.progress<1) {
-                a.pos=r.feet; a.aim=r.aim; a.pose=Pose::Stand;
-                a.act=uint8_t(r.rising ? Act::StandUp : Act::SitDown);
-                a.act_t=kActTime[a.act]*r.progress;
-            } else if (r.seat_lift>0) {
-                a.pos.y+=r.seat_lift; a.pose=Pose::Sit; a.style=kStyleRider;
-            } else a.pose=a.speed>0 ? Pose::Walk : Pose::Stand;
+        const size_t who=size_t(w.shuttle+1+i);
+        Agent& a=w.agents[who];
+        if (a.gone>0) { a.own_floor=false; continue; }
+        const bool visiting=f.phase==Regional::Stand;
+        Regional::Itinerary way;
+        if (visiting) way=f.itinerary(i);
+        const auto r=visiting ? f.rider(way,i,f.t) : f.rider(i);
+        a.hidden=!r.visible || (r.aboard && noBus);
+        if (a.hidden) {
+            a.act=uint8_t(Act::None); a.act_t=0; a.style=0; a.own_floor=false;
+            w.passenger_ahead(who,[&](float) { return r; });
+            continue;
         }
+        const auto world=[&](Passenger q) {
+            if (q.aboard) { q.pos=carried(q.pos); q.feet=carried(q.feet); q.aim=carried(q.aim); q.yaw+=turned; }
+            return q;
+        };
+        w.passenger_put(a,world(r));
+        w.passenger_ahead(who,[&](float t) { return world(visiting ? f.rider(way,i,f.t+t) : r); });
     }
 }
 

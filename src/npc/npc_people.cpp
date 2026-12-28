@@ -1303,11 +1303,6 @@ glm::vec3 World::Impl::bus_point(const Agent& b, float right, float fwd, float u
     return b.pos + r * right + f * fwd + glm::vec3(0.0f, up, 0.0f);
 }
 
-glm::vec3 World::Impl::bus_seat(const Agent& b, int k) const {      // (tools/bus/make_bus.py: six rows of 2 + 2)
-    static const float kX[4] = { -0.85f, -0.40f, 0.40f, 0.85f };
-    return bus_point(b, kX[k % 4], 2.2f - 0.8f * float(k / 4), 1.06f);
-}
-
 int World::Impl::bus_stop_to_leave(int place, int other) const {
     float best = 1e18f; int at = bus_stop_of(place, 1);
     for (int dir : { 1, -1 }) {
@@ -1321,10 +1316,10 @@ void World::Impl::bus_taken(Agent& c) {
     const int me = int(&c - agents.data());
     for (Agent& a : agents) {
         if (a.role != Commuter || a.cm_bus != me || a.gone > 0.0f) continue;
-        if (a.cm_state != 1) {
+        if (a.cm_state != 1) {      // (all at once: he takes the wheel now)
             const glm::vec3 d = bus_door_out(c);
             a.pos = glm::vec3(d.x, ground_h ? ground_h(d.x, d.z) : c.pos.y, d.z);
-            a.act = uint8_t(Act::None); a.act_t = 0.0f; a.pose = Pose::Stand; a.hidden = false;
+            a.act = uint8_t(Act::None); a.act_t = 0.0f; a.pose = Pose::Stand; a.style = 0; a.hidden = false;
         }
         const bool at_stop = c.bus_at >= 0 && a.cm_state != 1;
         if (at_stop) a.cm_place = bus_stops[size_t(c.bus_at)].place;
@@ -1340,10 +1335,9 @@ void World::Impl::bus_depart(Agent& c) {
         if (!bus_holder(a, me)) continue;
         if (a.cm_state == 1) {                                  // (not at the door yet: he stays, and waits for the next)
             c.bus_seats &= ~(1u << a.cm_seat); a.cm_bus = -1; a.cm_seat = -1; a.cm_state = 5; ++n_bus_left_behind;
-        } else if (a.cm_state == 7) {                           // (on the step: in, and in his seat)
-            a.cm_leg = 0; a.cm_state = 2; a.cm_t = 0.0f; a.act = uint8_t(Act::None); a.act_t = 0.0f;
-            a.pos = bus_seat(c, a.cm_seat); a.yaw = c.yaw; a.pose = Pose::Sit;
-        } else {                                                // (on his way out: out, by the door)
+        } else if (a.cm_state == 7) {                           // (still on his way to his seat: on it)
+            a.cm_leg = 0; a.cm_state = 2; a.cm_t = 0.0f;
+        } else if (a.cm_state == 6) {                                                // (on his way out: out, by the door)
             const glm::vec3 d = bus_door_out(c);
             a.pos = glm::vec3(d.x, ground_h ? ground_h(d.x, d.z) : c.pos.y, d.z);
             a.act = uint8_t(Act::None); a.act_t = 0.0f; a.pose = Pose::Stand;
@@ -1358,8 +1352,9 @@ void World::Impl::bus_depart(Agent& c) {
 
 bool World::Impl::bus_stands(Agent& c, float dt) {
     c.bus_wait -= dt; c.bus_dwell += dt;
-    if (c.bus_wait <= 0.0f && c.bus_dwell < bus_dwell_max(c))
-        for (const Agent& o : agents) if (bus_holder(o, int(&c - agents.data()))) { c.bus_wait = 1.0f; break; }
+    // (the doors stay open while somebody is on his way in or out; then they close, and only then it goes)
+    if (c.bus_wait <= kBusDoorsShut && c.bus_dwell < bus_dwell_max(c))
+        for (const Agent& o : agents) if (bus_holder(o, int(&c - agents.data()))) { c.bus_wait = kBusDoorsShut + 0.5f; break; }
     return c.bus_wait > 0.0f;
 }
 
@@ -1426,12 +1421,15 @@ float World::Impl::bus_speed(Agent& c, float v, float dt, float& lat_want) {
     return std::min(v, std::sqrt(2.0f * 1.1f * std::max(to - 0.6f, 0.0f)) + 0.35f);
 }
 
-bool World::Impl::walk_ground(Agent& a, glm::vec3 to, float dt, float v) {
+bool World::Impl::walk_ground(Agent& a, glm::vec3 goal, float dt, float v) {
     glm::vec2 p(a.pos.x, a.pos.z);
+    const glm::vec3 to = round_bus(a.pos, goal);
+    const bool there = to == goal;
     const glm::vec2 d = glm::vec2(to.x, to.z) - p;
     const float dl = glm::length(d);
-    if (dl < 0.25f) { a.speed = 0.0f; a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
-    a.walk_v += std::clamp(std::min(v, 0.4f + dl * 1.5f) - a.walk_v, -3.0f * dt, 2.2f * dt);
+    if (dl < 0.25f && there) { a.speed = 0.0f; a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
+    if (dl < 1e-3f) return false;
+    a.walk_v += std::clamp(std::min(v, 0.4f + (there ? dl : dl + 2.0f) * 1.5f) - a.walk_v, -3.0f * dt, 2.2f * dt);
     if (crossings && crossings->on_road(a.pos)) a.walk_v = std::max(a.walk_v, std::min(kCxWalk, 0.4f + dl * 1.5f));
     a.walk_v = a.foot_speed(a.walk_v);
     float step=a.walk_v*dt;
@@ -1472,15 +1470,20 @@ float World::bus_floor(glm::vec2 point, float ground) const {
     return d_->stop_floor(point,ground);
 }
 
-bool World::Impl::walk_in_bus(Agent& a, glm::vec3 to, float dt) {
-    const glm::vec3 d = to - a.pos;
-    const float dl = glm::length(d);
-    if (dl < 0.08f) { a.pos = to; a.speed = 0.0f; return true; }
-    const float st = std::min(a.foot_speed(.85f) * dt, dl);
-    a.pos += d / dl * st;
-    if (glm::length(glm::vec2(d.x, d.z)) > 0.05f) a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(glm::vec2(d.x, d.z)) - a.yaw), -4.0f * dt, 4.0f * dt));
-    a.speed = a.foot_speed(.85f); a.pose = Pose::Walk; a.style = 0;
-    return false;
+float World::bus_step(glm::vec2 point, float footY, float under) const {
+    if (d_->is_replica) return under;      // (a client steps nobody: its list is not kept)
+    for (const uint32_t i : d_->open_buses) {
+        if (i >= d_->agents.size()) continue;
+        const Agent& b = d_->agents[i];
+        const glm::vec2 q = point - glm::vec2(b.pos.x, b.pos.z);
+        if (glm::dot(q, q) > 4.6f * 4.6f) continue;
+        const float right = q.x * std::cos(b.yaw) + q.y * std::sin(b.yaw), ahead = q.x * std::sin(b.yaw) - q.y * std::cos(b.yaw);
+        if (right < -1.2f || right > 1.21f || std::abs(ahead) > 4.38f) continue;
+        const bool at_door = right > 0.70f && ahead > 2.05f && ahead < 3.25f;
+        const float y = b.pos.y + (at_door ? 0.40f : 0.62f);      // (tools/bus/make_bus.py: the door's step, the floor)
+        return y > under && y < footY + 0.6f ? y : under;
+    }
+    return under;
 }
 
 // The way of a place that begins nearest a stop of it (bus_routes), and walking it: point after point, forward (to where he
@@ -1564,77 +1567,9 @@ void World::Impl::step_commuter(Agent& a, float dt) {
     case 0: {       // waiting: looking up the road the bus comes down
         a.pose = Pose::Stand; a.speed = 0.0f; a.walk_v = 0.0f; a.style = 0;
         a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(-st.fwd + glm::vec2(-st.fwd.y, st.fwd.x) * -0.5f) - a.yaw), -2.0f * dt, 2.0f * dt));
-        for (size_t b = 0; b < agents.size(); ++b) {
-            Agent& bus = agents[b];
-            if (!bus.bus || bus.bus_at != a.cm_stop || bus.gone > 0.0f) continue;
-            // (not when it is about to go. At a station: with the time to walk to its bay, and only to one on this platform)
-            if (st.lines.empty() ? bus.bus_wait < 4.0f || bus.bus_dwell > kBusDwellMax - 12.0f
-                                 : bus.bus_wait < 4.0f + glm::distance(bus.pos, a.pos) / 1.1f || !station_line(bus)->home) continue;
-            for (int k = 0; k < kBusSeats; ++k) {
-                if (k % 4 >= 2 && k / 4 == 0) continue;                 // (the door's place has no seats)
-                if (bus.bus_seats & (1u << k)) continue;
-                bus.bus_seats |= 1u << k; a.cm_bus = int(b); a.cm_seat = k; a.cm_state = 1; a.cm_t = 0.9f * float(me % 7);
-                break;
-            }
-            break;
-        }
+        bus_join(a);
         break; }
-    case 1: {       // to the door (each a moment after the last)
-        Agent& bus = agents[size_t(a.cm_bus)];
-        if (!bus.bus || bus.bus_at != a.cm_stop) { bus.bus_seats &= ~(1u << a.cm_seat); a.cm_state = 5; a.cm_bus = -1; break; }      // (it left without him)
-        { a.ped = true; a.ped_at = a.pos; }
-        if (a.cm_t > 0.0f) { a.cm_t -= dt; break; }
-        // (at the door is within 0.9 m of it: several make for the same point there and keep_apart
-        //  holds them a body's width from each other - "within 0.25 m" left some circling it for
-        //  good, and the bus waited for them, and the buses behind it)
-        {
-            const glm::vec3 door = bus_door_out(bus);
-            if (glm::distance(glm::vec2(a.pos.x, a.pos.z), glm::vec2(door.x, door.z)) < 0.9f || walk_ground(a, door, dt)) { a.cm_state = 7; a.cm_leg = 0; }
-        }
-        break; }
-    case 7: {       // up the step and in, along the aisle to his row, then down on the seat
-        Agent& bus = agents[size_t(a.cm_bus)];
-        const glm::vec3 row = bus_aisle(bus, a.cm_seat);
-        if (a.cm_leg == 0) { if (walk_in_bus(a, bus_door_in(bus), dt)) a.cm_leg = 1; }
-        else if (a.cm_leg == 1) { if (walk_in_bus(a, row, dt)) { a.cm_leg = 0; a.cm_state = 2; a.cm_t = 0.0f; a.act = uint8_t(Act::SitDown); a.act_t = 0.0f; a.pos = bus_aisle(bus, a.cm_seat); a.aim = bus_seat(bus, a.cm_seat); a.yaw = bus.yaw; a.pose = Pose::Stand; } }
-        break; }
-    case 2: {       // riding: in his seat, carried
-        Agent& bus = agents[size_t(a.cm_bus)];
-        a.yaw = bus.yaw; a.style = 0; a.speed = 0.0f; a.walk_v = 0.0f;
-        // (sitting down as at the station - 2026-12-02: the act was played with the body already ON the seat in the
-        //  seat pose and View::aim stale, so the renderer showed the seat pose at once - the body put 0.4 - 0.85 m
-        //  sideways into the seat in one frame - and warped the clip to wherever aim pointed: standing in the aisle
-        //  beside the row, the seat aimed at, then on it)
-        if (a.act == uint8_t(Act::SitDown)) {
-            a.pos = bus_aisle(bus, a.cm_seat); a.aim = bus_seat(bus, a.cm_seat); a.pose = Pose::Stand;
-            a.act_t += dt;
-            if (a.act_t >= kActTime[int(Act::SitDown)]) { a.act = uint8_t(Act::None); a.act_t = 0.0f; a.pose = Pose::Sit; a.pos = a.aim; }
-            break;
-        }
-        a.pos = bus_seat(bus, a.cm_seat); a.pose = Pose::Sit;
-        if (bus.bus_at >= 0 && bus_stops[size_t(bus.bus_at)].place == a.cm_to) {
-            a.cm_t += dt;
-            if (a.cm_t > 0.6f + 1.1f * float(a.cm_seat / 4)) { a.cm_state = 6; a.cm_leg = 0; a.act = uint8_t(Act::StandUp); a.act_t = 0.0f; a.aim = a.pos; a.pos = bus_aisle(bus, a.cm_seat); a.pose = Pose::Stand; }       // (the front rows first)
-        } else a.cm_t = 0.0f;
-        break; }
-    case 6: {       // up from the seat, along the aisle, down the step and out
-        Agent& bus = agents[size_t(a.cm_bus)];
-        if (a.act == uint8_t(Act::StandUp)) {
-            a.pos = bus_aisle(bus, a.cm_seat); a.aim = bus_seat(bus, a.cm_seat); a.yaw = bus.yaw; a.pose = Pose::Stand;
-            a.act_t += dt;
-            if (a.act_t >= kActTime[int(Act::StandUp)]) { a.act = uint8_t(Act::None); a.act_t = 0.0f; }
-            break;
-        }
-        if (a.cm_leg == 0) { if (walk_in_bus(a, bus_door_in(bus), dt)) a.cm_leg = 1; }
-        else if (walk_in_bus(a, bus_door_out(bus) + glm::vec3(0.0f, (ground_h ? ground_h(bus_door_out(bus).x, bus_door_out(bus).z) : bus.pos.y) - bus.pos.y, 0.0f), dt)) {
-            bus.bus_seats &= ~(1u << a.cm_seat);
-            a.cm_place = bus_stops[size_t(bus.bus_at >= 0 ? bus.bus_at : a.cm_stop)].place;
-            a.cm_from = bus.bus_at >= 0 ? bus.bus_at : a.cm_stop;
-            if (!bus_stops[size_t(a.cm_from)].lines.empty() && !station_line(bus)->home) a.cm_from ^= 1;      // (it stands at the platform of the other way round)
-            a.cm_bus = -1; a.cm_seat = -1; a.cm_leg = 0; a.cm_state = 3;
-            commuter_plan(a);
-        }
-        break; }
+    case 1: case 7: case 2: case 6: step_bus_rider(a, dt); break;      // (the line at the door, in, his seat, out: npc_bus_ride.cpp)
     case 3:         // to his work at this end
         { a.ped = true; a.ped_at = a.pos; }
         // (a place with a way of its own - the shopping centre: along the pavement and over the zebras to its doors, and in)
@@ -1666,6 +1601,8 @@ void World::Impl::step_commuter(Agent& a, float dt) {
             if (!walk_route(a, *R, false, dt)) break;
             a.cm_leg = -1;      // (off the way's end: the last steps to his place at the stop)
         }
+        // (his bus stands there already: straight to it)
+        if (glm::distance(glm::vec2(a.pos.x, a.pos.z), glm::vec2(st.kerb.x, st.kerb.z)) < 16.0f && bus_join(a)) break;
         if (walk_ground(a, a.cm_spot, dt)) { a.cm_state = 0; a.cm_leg = 0; }
         break;
     }
