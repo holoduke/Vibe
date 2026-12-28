@@ -35,6 +35,39 @@ inline float sink_share(float h, float sink_k) { return std::min(0.72f, (0.30f +
 // The same on a slope: `drop` is how far the lowest ground under its rim lies below its middle's, as a share of its height. The
 // base goes a twentieth under that, and never more than nine tenths of the rock.
 inline float slope_sink(float sink, float drop) { return std::clamp(std::max(sink, drop + 0.05f), sink, std::max(sink, 0.90f)); }
+// THE BELLY (2026-12-28, the owner: "really make sure we have no floating stones. See a few"). A round boulder let in by a share of its
+// height still showed its underside turning in under it: an egg stood on its end, from below as if it hung. The height over a shape's
+// origin at which its outline has come out to nine tenths of its widest, the mean of twelve directions: up to there it goes into the ground.
+// n points, at(i) one with .x .y .z.
+template <class At> float belly(size_t n, const At& at) {
+    constexpr int D = 12, B = 20;
+    float lo = 1e9f, hi = -1e9f, x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    for (size_t i = 0; i < n; ++i) {
+        const auto p = at(i);
+        lo = std::min(lo, p.y); hi = std::max(hi, p.y); x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); z0 = std::min(z0, p.z); z1 = std::max(z1, p.z);
+    }
+    if (n == 0 || hi - lo < 1e-4f) return 0.0f;
+    float R[D][B] = {};
+    for (size_t i = 0; i < n; ++i) {
+        const auto p = at(i);
+        const float x = p.x - 0.5f * (x0 + x1), z = p.z - 0.5f * (z0 + z1);
+        const int d = std::min(D - 1, int((std::atan2(z, x) + 3.14159265f) / 6.2831853f * float(D))), b = std::min(B - 1, int((p.y - lo) / (hi - lo) * float(B)));
+        R[d][b] = std::max(R[d][b], std::sqrt(x * x + z * z));
+    }
+    float sum = 0.0f;
+    for (int d = 0; d < D; ++d) {
+        const float wide = *std::max_element(R[d], R[d] + B);
+        int b = 0;
+        while (b < B - 1 && R[d][b] < 0.9f * wide) ++b;
+        sum += float(b) / float(B);
+    }
+    return lo + (hi - lo) * std::min(sum / float(D), 0.6f);
+}
+// The height of a boulder's origin, never over `y` (where its own rule puts it): its belly down to the lowest ground under its rim, as
+// long as a fifth of what is over the belly still shows over the ground at its middle. belly, top: metres over its origin.
+inline float belly_seat(float y, float low, float centre, float belly, float top) {
+    return std::min(y, std::max(low - belly, centre - top + 0.2f * (top - belly)));
+}
 // A rock's tilt from the region's dip (radians; h: its own number).
 inline float tilt(float dip, float h) { return std::min(dip * (0.15f + 0.55f * std::clamp(h, 0.0f, 1.0f)), kMaxTilt); }
 // How much lower a member is squashed (a factor on its height).

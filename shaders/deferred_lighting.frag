@@ -506,6 +506,13 @@ float plant_pcf(vec2 uv, int layer, float receiver) {
     return sum;
 }
 
+// How far inside the small casters' map a point is, as a share of its width: the nearest side, or the nearest end of its depth (120 m
+// to the width's 64: clutter_shadow.cpp) - a shadow that ends where the map ends has faded out by then, whichever way that is.
+float plant_map_edge(vec2 uv, float z) {
+    vec2 a = min(uv, 1.0 - uv);
+    return min(min(a.x, a.y), min(z, 1.0 - z) * 1.875);
+}
+
 float plant_cascades(vec3 lc, vec2 bias) {
     vec2 n = lc.xy * 4.0;
     float r = max(abs(n.x),abs(n.y));
@@ -921,8 +928,8 @@ void dl_main(ivec2 frag, float z_buf) {
                 lc.z > 0.0 && lc.z < 1.0) {
                 float occ = plant_cascades(lc.xyz, vec2(0.00025, 0.0004));
                 // Fade out toward the map edge.
-                float edge = min(min(luv.x, luv.y), min(1.0 - luv.x, 1.0 - luv.y));
-                occ *= smoothstep(0.0, 0.08, edge) * clamp(scene.rt_params.w, 0.0, 1.0);
+                float edge = plant_map_edge(luv, lc.z);
+                occ *= smoothstep(0.0, 0.14, edge) * clamp(scene.rt_params.w, 0.0, 1.0);
                 // (2026-12-11, THE LOW SUN: under ~4 degrees the small casters' map is faded out, gone at 2.6 - the rule the ground's
                 //  own blade shadows keep (grass_blade_shadow: none under L.y 0.05). A turf blade's shadow then runs 20 times its
                 //  height along the ground, far past what a 16 m map of centimetre blades resolves: the intro's road at a 2.6
@@ -946,8 +953,8 @@ void dl_main(ivec2 frag, float z_buf) {
             if (all(greaterThan(luv, vec2(0.002))) && all(lessThan(luv, vec2(0.998))) &&
                 lc.z > 0.0 && lc.z < 1.0) {
                 float occ = plant_cascades(lc.xyz, vec2(0.0005, 0.0010));
-                float edge = min(min(luv.x, luv.y), min(1.0 - luv.x, 1.0 - luv.y));
-                occ *= smoothstep(0.0, 0.08, edge) * clamp(scene.rt_params.w, 0.0, 1.0) * smoothstep(0.045, 0.075, L.y);      // (the low sun: above)
+                float edge = plant_map_edge(luv, lc.z);
+                occ *= smoothstep(0.0, 0.14, edge) * clamp(scene.rt_params.w, 0.0, 1.0) * smoothstep(0.045, 0.075, L.y);      // (the low sun: above)
                 shadow = max(shadow, occ * 0.85);
             }
         }
@@ -1027,7 +1034,7 @@ void dl_main(ivec2 frag, float z_buf) {
     if (material_id == 3 && cam_dist < 30.0 && (scene.rm_perf.flags & 131072) == 0) {
         float gca = mix(ground_contact_ao(world_pos, N, uv), 1.0, smoothstep(20.0, 30.0, cam_dist));
         ao *= gca;
-        albedo *= mix(1.0, gca, (scene.rm_perf.flags & 262144) == 0 ? 0.75 : 0.5);      // (stoneblend round 2: 0.75 - the soil at the foot darker, damp)
+        albedo *= mix(1.0, gca, 0.35);      // (the soil at the foot a little darker, damp)
     }
     // THE GROUND UNDER A CAR (dl_vis.glsl dl_near_occ; its rays go with the visibility pass's, a quarter of the pixels a
     // frame): near_occ darkens the sky's, the bounce's and the flat ambient light only - never the sun (a mesh road's
@@ -2110,6 +2117,12 @@ void dl_main(ivec2 frag, float z_buf) {
             cs_occ = people_contact(mix(cs_p, close_p, detail), L, cs_len, pj,
                                     detail, people_contact_count(detail), cs_uv);
         } else cs_occ = contact_shadow(u_depth, cs_p, L, cs_len, cs_j, cs_uv);
+        // (the ground between pebbles: the march above steps 20 cm at a time, over their heads)
+        if (material_id == 3 && cs_occ < 1.0 && cam_dist < 14.0) {
+            vec2  st_uv;
+            float st = stone_sun(u_depth, world_pos + Ng * (0.002 + 0.0004 * cam_dist), L, cam_dist, st_uv) * (1.0 - smoothstep(9.0, 14.0, cam_dist));
+            if (st > cs_occ) { cs_occ = st; cs_uv = st_uv; }
+        }
         if (cs_occ > 0.0) {
             vec4 cs_g1 = textureLod(u_gbuffer1, cs_uv, 0.0);
             bool cs_leaf = cs_g1.a > 0.83;

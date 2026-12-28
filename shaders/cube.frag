@@ -618,7 +618,7 @@ void main() {
         vec4 fallback = vec4(0.0);
         bool have_soil = false;
         if (ground.above < 1.70 * band + lift && cam_d < kClayReach) {
-            have_soil = gp_bake(wposr, gp_stone_dist(cam_d, 0.25, smoothstep(0.1, 0.8, (ground.above - lift) / band) * (1.0 - smoothstep(0.6, 0.9, no.y))),
+            have_soil = gp_bake(wposr, gp_stone_dist(cam_d, 0.25, smoothstep(-0.05, 0.15, (ground.above - lift) / band) * (1.0 - smoothstep(0.6, 0.9, no.y))),
                                 near_k > 0.0, true, col, h, n, land);
             if (have_soil) bare = grass_ground_dead(col) * grc_clay_fade(cam_d);
             else {

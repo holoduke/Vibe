@@ -598,9 +598,7 @@ trees: `VIBE_LOG_VEG=1` logs `[vegpos] dense cell at ...` - (-120, 408), (-120, 
   frame; one ray is the estimator a settled cell is fed with anyway, so the value does not shift when it settles. A new
   cell shows the coarse value for up to 17 frames instead of 5 - while the camera moves. Without the store nothing
   settles and the pass is 50 ms (that is what the cache saves).
-- **Fix 3 - scree chunks at most 1.5 ms a frame** (`scree_stream.cpp scree_poll`): up to six 40 m chunks were placed in
-  one frame, ~2 ms each on a rocky slope - a 13 ms frame in low fast flight. Now the next chunk waits for the next frame
-  once 1.5 ms are spent (the first always runs; one a frame keeps ahead of 80 m/s).
+- **Fix 3 - scree chunks at most 1.5 ms a frame** (since 2026-12-28 there are none: loose stones are placed on the GPU, `terrain.md`).
 - **Fix 4 - the near-field ground texture made at start-up** (`veg_stream.cpp wv_nf_poll`): it was made when the first
   bake landed, with a wait for the whole GPU, the first time the camera came within 260 m of the home tile's edge - a
   22 ms frame in fast flight. Now a blank one (no bake mark) is made at the first call, during loading, and every bake
@@ -701,7 +699,7 @@ Tools: `build/trshot/forest3_view.sh <name> <view> own|rr|fsr` (`RS=0.5` sets th
 - **Fix 1 - the small plants are drawn BEFORE the ground is shaded** (`state/plants_first.h`; `frame.cpp` "Pass 0.1";
   `world_render.cpp` `draw_small_plants`, the old block as a lambda; `VIBE_PLANTS_FIRST=0/1`). The ground's shading is the
   dearest thing a pixel can show and in a wood most of its pixels end under grass, ferns and flowers that were drawn after it.
-  Now: depth pre-pass -> the small plants (stones, scree, plants, GPU grass) into the world pass's own four targets, in a pass
+  Now: depth pre-pass -> the small plants (plants, GPU grass) into the world pass's own four targets, in a pass
   of their own -> their depth copied to **scene binding 75, the stop depth** (`u_stop_depth`; `setup.cpp` makes it beside the
   pre-pass copy, `state/plants_first_gpu.h`) -> the terrain's hit pass stops at it -> the world pass LOADS the colour targets
   and draws the rest. Where the stop depth is nearer than the pre-pass a small plant is in front: the ground is looked for

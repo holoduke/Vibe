@@ -44,7 +44,7 @@
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/state/cargo_ship.h"
-#include "engine/vk_engine/state/scree.h"
+#include "engine/vk_engine/state/rock_fall.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
@@ -558,7 +558,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
     auto step_world = [&] {
         if (!physics_) return;
         { CPU_SCOPE("+physics"); physics_->step(kFixedDt); }
-        if (scree_) scree_->tick_fall(*this, kFixedDt);
+        if (rock_fall_) rock_fall_->tick_fall(*this, kFixedDt);
     };
     // Fixed-timestep physics: accumulate frame dt, drain in fixed ticks.
     last_physics_ticks_ = 0;
@@ -1197,7 +1197,6 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     { CPU_SCOPE("tower"); sys<TowerSys>().tower_tick(frame_dt); }                      // (the tower's lifts, the apartment as home: levels/city/code/tower.cpp)
     { CPU_SCOPE("sleep"); sys<RestSys>().sleep_tick(frame_dt); }                      // (a bed: lying down, the night, getting up - player/sleep.cpp)
     { CPU_SCOPE("station-detail"); sys<PowerStationSys>().stdet_poll(); }                    // (the service station's fine detail by zone, its jukebox and radio: station_detail.cpp)
-    { CPU_SCOPE("scree"); sys<RocksSys>().scree_poll(); }                            // (scree round the camera: scree_stream.cpp)
     { CPU_SCOPE("+uk-river"); river_stream::poll(allocator_, player_.eye_position(), globe::current().home, rt_.water_level, std::clamp(rt_.terrain_raymarch_octaves, 4, 24)); }   // (the river's plants beyond the home tile)
     if (veg_job_active_ && veg_job_.valid() &&
         veg_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {

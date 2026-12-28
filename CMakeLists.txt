@@ -834,7 +834,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/garden_world.cpp
     src/engine/vk_engine/nature/rock_cliffs.cpp
     src/engine/vk_engine/nature/rock_sandstone.cpp
-    src/engine/vk_engine/nature/scree_stream.cpp
+    src/engine/vk_engine/nature/rock_fall.cpp
     src/engine/vk_engine/nature/rock_bake.cpp
     src/engine/vk_engine/nature/rock_scans.cpp
     src/engine/vk_engine/nature/sea_rocks.cpp

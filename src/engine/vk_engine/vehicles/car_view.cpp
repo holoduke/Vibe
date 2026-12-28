@@ -201,7 +201,7 @@ void CarSeatsSys::jeep_after_sim(float dt) {
     jeep_ride_place();
     eng.sys<CarLampsSys>().cars_snow_tick(dt);
     eng.sys<CarCrashSys>().car_damage_tick(dt);                    // (blows and scrapes of this step, fallen pieces, bent meshes: car_damage.cpp)
-    if (eng.scree_) eng.scree_->dust_fall(eng, dt);      // (a rockfall's dust goes into the same smoke)
+    if (eng.rock_fall_) eng.rock_fall_->dust_fall(eng, dt);      // (a rockfall's dust goes into the same smoke)
     eng.sys<CarCrashSys>().car_smoke_tick(dt);                     // (exhaust puffs, NPC cars' locked wheels, the vortons smoke rolls with: car_smoke.cpp)
     car_entry_tick(dt);                     // (getting in or out: the body's plan, the door, the camera - car_entry.cpp)
     // A DAMAGED ENGINE SMOKES (car_damage.cpp car_engine_health): from its deck, below 75 % - thin and pale

@@ -2388,10 +2388,9 @@ private:
     struct StoryState;
     std::vector<std::vector<CastleMeshGpu>> gate_parts_;               // (per barrier: boom, red lamp, green lamp; then a scanner's ring, red, green)
     bool      pilot_cockpit_tried_ = false;
-    // Scree streamed round the camera (vk_engine/scree_stream.cpp, state/scree.h; the rule is
-    // scatter.cpp scree_place): generated in cells near the eye, freed out of sight.
-    struct ScreeState;
-    ScreeState* scree_ = nullptr;
+    // The rockfalls of Mount Bruna (nature/rock_fall.cpp, state/rock_fall.h).
+    struct RockFall;
+    RockFall* rock_fall_ = nullptr;
     // The jeep (jeep.cpp): a vehicle to drive.
     bool      body_seated_ = false;              // the player's body is in a car's seat this frame
     JeepState* jeep_ = nullptr;                  // the car that is simulated (the one last got into)
@@ -2693,7 +2692,6 @@ private:
     // Small-plant species draw distance for scatter.vert / clutter_shadow.vert
     // (`max_d`: the shader fades plants out by 0.85 x max_d).
     float plant_max_d(int species) const;
-    VkPipeline     scatter_pipeline_    = VK_NULL_HANDLE;
     VkPipeline     scatter_plant_pipeline_ = VK_NULL_HANDLE;
     VkShaderModule scatter_vert_module_ = VK_NULL_HANDLE;
     VkShaderModule scatter_frag_module_ = VK_NULL_HANDLE;

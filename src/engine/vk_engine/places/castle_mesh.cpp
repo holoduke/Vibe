@@ -602,7 +602,7 @@ void PackagesSys::destroy_castle_meshes() {
     eng.sys<PowerStationSys>().stdet_destroy();
     eng.sys<TowerSys>().tower_destroy(); eng.sys<PartySys>().party_destroy(); eng.sys<BusBoardsSys>().destroy();
     eng.sys<PropsSys>().objects_destroy();
-    eng.sys<RocksSys>().scree_destroy();
+    eng.sys<RocksSys>().rock_fall_destroy();
     river_stream::destroy(eng.allocator_);
     eng.sys<CarStreamSys>().destroy_jeep();
     PlaceStreamState::destroy(eng);

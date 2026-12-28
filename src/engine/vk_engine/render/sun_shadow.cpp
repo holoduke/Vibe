@@ -13,7 +13,7 @@
 #include "engine/vk_engine/systems/air_defence.h"
 #include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/packages.h"
-#include "engine/vk_engine/state/scree.h"
+#include "engine/vk_engine/state/rock_fall.h"
 #include "engine/shadow_map_format.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/sun_shadow.h"
@@ -544,7 +544,7 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
                 push_shadow(dr.model);
                 vkCmdDrawIndexed(cmd, cube_mesh_.index_count, 1, 0, 0, 0);
             }
-            if (scree_) scree_->draw_fall(cmd, cube_mesh_, [&](const auto& r, uint32_t n) {
+            if (rock_fall_) rock_fall_->draw_fall(cmd, cube_mesh_, [&](const auto& r, uint32_t n) {
                 const glm::vec3 centre(r.model[3]);
                 rect_of(centre - 1.f, centre + 1.f);
                 push_shadow(r.model);

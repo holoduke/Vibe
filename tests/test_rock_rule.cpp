@@ -1,5 +1,6 @@
 // The rule for rocks that stand in groups (engine/rock_rule.h): few, apart, unlike, low, not tipped far.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include "engine/rock_rule.h"
 #include "engine/rock_lod.h"
@@ -117,6 +118,25 @@ TEST_CASE("rock blend thresholds follow the shared mesh picker across budgets an
                     REQUIRE(std::abs(reference - (b.fine + b.coarse_share)) < .035f);
                 }
     }
+}
+
+TEST_CASE("a rock's shadow grows in as one walks up to it", "[rock_rule]") {
+    using namespace vibe::rock_lod;
+    for (float r : { 0.12f, 0.3f, 0.6f, 0.9f, 1.5f, 3.0f })
+        for (float least : { kTracedLook, 0.02f, 0.05f }) {
+            const auto share = [&](float d) { return r / d > least || d < kTracedNear ? traced_share(r / d, d, least) : 0.0f; };
+            float was = 0.0f, most = 0.0f;
+            for (float d = 320.0f; d > 1.0f; d -= kTracedStep) {      // (the list is made again every kTracedStep metres)
+                const float s = share(d);
+                CHECK(s >= was - 1e-4f);
+                most = std::max(most, s - was);
+                was = s;
+            }
+            INFO("radius " << r << " m, least look " << least << ": the largest step " << most);
+            CHECK(was == 1.0f);
+            CHECK(most < 0.36f);
+        }
+    CHECK(traced_share(0.0182f, 200.0f, kTracedLook) == 1.0f);      // (whole where it used to come in)
 }
 
 TEST_CASE("streamed rock silhouettes arrive gradually before the cell boundary", "[rock_rule]") {
@@ -406,4 +426,30 @@ TEST_CASE("rock rule: on a slope a boulder goes under the lowest ground beneath 
     CHECK(rockrule::slope_sink(0.4f, 0.7f) > 0.7f);             // the downhill rim in the ground
     CHECK(rockrule::slope_sink(0.4f, 3.0f) == 0.90f);           // a tenth of it still shows
     CHECK(rockrule::slope_sink(0.95f, 0.0f) == 0.95f);
+}
+
+TEST_CASE("rock rule: a round boulder lies in the ground up to its belly", "[rock_rule]") {
+    struct P { float x, y, z; };
+    const auto points = [](float squash, float lift) {
+        std::vector<P> v;
+        for (int i = 0; i <= 40; ++i) for (int j = 0; j < 48; ++j) {
+            const float a = 3.14159265f * float(i) / 40.0f, b = 6.2831853f * float(j) / 48.0f;
+            v.push_back({ std::sin(a) * std::cos(b), lift + squash * std::cos(a), std::sin(a) * std::sin(b) });
+        }
+        return v;
+    };
+    const auto of = [](const std::vector<P>& v) { return rockrule::belly(v.size(), [&](size_t i) { return v[i]; }); };
+    // a ball round its origin comes out to nine tenths of its width 0.44 under its middle; the same shape higher or flatter, the same share
+    const float ball = of(points(1.0f, 0.0f));
+    CHECK(ball < -0.30f); CHECK(ball > -0.55f);
+    CHECK(std::abs(of(points(1.0f, 3.0f)) - (ball + 3.0f)) < 1e-3f);
+    CHECK(std::abs(of(points(0.5f, 0.0f)) - 0.5f * ball) < 1e-3f);
+    // a block with upright sides has none: its belly is its bed
+    std::vector<P> box;
+    for (int k = 0; k <= 10; ++k) for (int i = -5; i <= 5; ++i) for (int j = -5; j <= 5; ++j) box.push_back({ 0.2f * float(i), 0.1f * float(k), 0.2f * float(j) });
+    CHECK(of(box) < 0.06f);
+    // seated: on level ground its belly is on the ground; never higher than its own rule puts it; on a slope a part always shows
+    CHECK(rockrule::belly_seat(10.0f, 10.0f, 10.0f, 0.4f, 1.4f) == Catch::Approx(9.6f));
+    CHECK(rockrule::belly_seat(9.0f, 10.0f, 10.0f, 0.4f, 1.4f) == 9.0f);
+    for (float drop = 0.0f; drop < 3.0f; drop += 0.1f) CHECK(rockrule::belly_seat(10.0f, 10.0f - drop, 10.0f, 0.4f, 1.4f) + 1.4f >= 10.199f);
 }

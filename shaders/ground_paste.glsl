@@ -227,6 +227,9 @@ float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, f
     // Measure across the hillside so a steep bank gets the same width as level ground.
     float above = (g.above - foot * gp_rock_relief(dist, slope.y, zone)) *
                   mix(1.0, max(0.60, slope.y), foot) / scale;
+    // Soil gathers against a rock's sides. On its flat top it lies in the seam only: a knee-high rock wore a blurred patch of soil
+    // on top with its own rim pale round it, like a bowl (2026-12-28).
+    if (self_rock) above *= mix(1.0, 2.8, near_k * smoothstep(0.55, 0.85, N.y) * smoothstep(0.02, 0.10, above));
     float t = clamp(above / zone, 0.0, 1.0);
     float wg = (1.0 - t) * (1.0 + t * (patchiness * (1.0 - near_k) + 0.25 * (1.0 - slope.y)));
     bool detail = wg > 0.0;

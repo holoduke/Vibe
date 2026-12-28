@@ -15,7 +15,6 @@ layout(location = 4) in vec4 inRotTint;    // .x rotY, .yzw tint
 
 #include "scene_ubo.glsl"
 #include "bruna_lake.glsl"
-#include "rock_sdf.glsl"
 #include "strand_place.glsl"
 
 layout(push_constant) uniform PC {
@@ -170,19 +169,13 @@ void main() {
     // relief (whole turns of `rot` = lift in 4 mm steps, scatter.cpp),
     // faded over the same 10 - 26 m as terrain_raymarch.frag.
     if (pc.grass_params.y > 0.5 && pc.grass_params.w > 0.5)
-        base.y += floor(rot / 6.2831853) * 0.004 * (1.0 - smoothstep(10.0, 26.0, dist));
+        base.y += max(floor(rot / 6.2831853), 0.0) * 0.004 * (1.0 - smoothstep(10.0, 26.0, dist));
     float max_d = max(pc.grass_params.x, 10.0);
     // Smooth shrink over the last 25% so the cull never pops; small
     // pebbles fade earlier than boulders (they're sub-pixel sooner).
     // Capped tighter than grass: a 0.5 m rock at 120 m is a 2-px dark
     // dot — pepper, not detail.
     float reach = max_d * clamp(scale * 2.2 + 0.22, 0.22, 0.85);
-    // Scree (scatter.cpp: two whole turns added to its rotation): seen to the full range, and
-    // larger with distance while fewer are left - the reference's rule for its loose rocks.
-    if (pc.grass_params.y < 0.5 && rot > 12.5) {
-        reach = max_d * 0.85;
-        scale *= 1.0 + 0.5 * clamp(dist / max_d, 0.0, 1.0);
-    }
     float fade = 1.0 - smoothstep(reach * 0.75, reach, dist);
     // Plants thin out with distance instead of all vanishing at the range
     // limit: from 35 % of the reach a growing share (up to 70 %) shrinks
@@ -206,41 +199,12 @@ void main() {
 
     float c = cos(rot), s = sin(rot);
     mat3 R = mat3(vec3(c, 0, s), vec3(0, 1, 0), vec3(-s, 0, c));
-    // Stones: the unit icosphere is pushed out to the stone's own shape
-    // (rock_sdf.glsl stone_radius: a block broken along random planes, per-
-    // stone seed). Real geometry with a real normal - the fragment shader
-    // only adds fine detail (no ray march, no discard).
     vec3 lpos = inPos;
     vRotSeed = vec2(rot, tuft ? dissolve : fract(sin(dot(base.xz, vec2(41.3, 17.9))) * 951.135) * 40.0);
-    vec3 squash = vec3(1.0);
-    vec3 stone_n = vec3(0.0, 1.0, 0.0);
-    if (pc.grass_params.y < 0.5 && rot > 25.0) {
-        // Streamed scree (four whole turns: scatter.cpp scree_place): an angular mesh of its
-        // own with flat faces, drawn as it is.
-        lpos = inPos;
-        stone_n = normalize(inNormal);
-    } else if (pc.grass_params.y < 0.5) {
-        float seed = vRotSeed.y;
-        float sv = fract(seed * 0.618);
-        vec3 d = normalize(inPos);
-        // Surface point and two neighbours on the sphere -> analytic normal.
-        vec3 t1 = normalize(cross(d, abs(d.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-        vec3 t2 = cross(d, t1);
-        const float e = 0.06;
-        vec3 d1 = normalize(d + t1 * e), d2 = normalize(d + t2 * e);
-        vec3 p0 = d * stone_radius(d, seed), p1 = d1 * stone_radius(d1, seed), p2 = d2 * stone_radius(d2, seed);
-        // Stone-local: centre 0.30 above the base (the lower part sits in
-        // the ground). Flat pieces (sv < 0.22) are squashed.
-        if (sv < 0.22) squash = vec3(1.0, 0.45, 1.0);
-        lpos = vec3(0.0, 0.30, 0.0) + p0;
-        vec3 nn = cross(p1 - p0, p2 - p0);
-        if (dot(nn, d) < 0.0) nn = -nn;
-        stone_n = normalize(nn / squash);
-    }
     vObj = lpos;
-    vStoneN = stone_n;
+    vStoneN = vec3(0.0, 1.0, 0.0);
     vInst = vec4(base, scale * fade);
-    vec3 world = R * (lpos * squash * scale * fade) + base;
+    vec3 world = R * (lpos * scale * fade) + base;
     // Grass tufts: their own model (tuft_cd.glsl).
     vec3 wnormal = R * inNormal;
     if (debris) {
@@ -259,10 +223,11 @@ void main() {
         vec2  oe = vec2(floor(q / 2048.0), mod(q, 2048.0)) / 2047.0 * 2.0 - 1.0;
         vec3  up = normalize(vec3(oe.x, max(1.0 - abs(oe.x) - abs(oe.y), 0.05), oe.y));
         float bw = inRotTint.w;
-        float bury = mod(bw, 256.0) / 255.0 * 1.05;
+        float bury = stone_bury(bw, rot, dist);
+        vec3  build = stone_build(base.xz);
         // Winter's snow lies deeper than most of these stand out of the ground: only a stone well over it is there. (One that
         // just broke the surface was a bright flat chip on the snow, its foot cut off by a sheet with no trace of it.)
-        if (2.0 * inUv.y * scale * (1.0 - bury) < scene_snow() * 0.42) {
+        if (2.0 * inUv.y * build.y * scale * (1.0 - bury) < scene_snow() * 0.42) {
             vCullKill = 1.0;
             gl_Position = vec4(2.0, 2.0, dz_buf(2.0), 1.0);
             vPrevClip   = gl_Position;
@@ -273,15 +238,19 @@ void main() {
         }
         vec3  lp = inPos;
         lp.y += inUv.y * (1.0 - 2.0 * bury);
+        lp *= build;
         vec3 gt = normalize(cross(up, vec3(0.0, 0.0, 1.0)));
         mat3 G = mat3(gt, up, cross(gt, up));
         world = G * (R * (lp * scale)) + base;
-        wnormal = G * (R * inNormal);
+        wnormal = G * (R * normalize(inNormal / build));
         sc_h = lp.y * scale;                                   // (metres over the ground line)
+        // A finger's width toward the eye, on its line of sight: the soil's raised grains no longer cut a flat stone in pieces.
+        vec3 to_eye = scene.camera_pos.xyz - world;
+        world += to_eye * (min(0.05 * scale, 0.014) / max(length(to_eye), 0.5));
         float cw = inRotTint.z;
         tint = vec3(floor(cw / 65536.0), mod(floor(cw / 256.0), 256.0), mod(cw, 256.0)) / 128.0;
         vStoneN = up;
-        vGround = vec4(mod(floor(bw / 256.0), 256.0) / 255.0, bury, inUv.y * scale, floor(bw / 65536.0) / 255.0);      // (moss, buried share, half the height in metres, the sandstone country)
+        vGround = vec4(mod(floor(bw / 256.0), 256.0) / 255.0, bury, inUv.y * build.y * scale, floor(bw / 65536.0) / 255.0);      // (moss, buried share, half the height in metres, the sandstone country)
     }
     if (sea) {
         // (pc.grass_params.z: the animation clock - VIBE_TEST_ANIM_TIME holds it)

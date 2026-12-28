@@ -23,7 +23,10 @@ SHAPES = [("moon_rock_03", 0, 0), ("namaqualand_stones_01", 2, 0), ("moon_rock_0
           ("namaqualand_stones_01", 1, 0), ("namaqualand_rocks_01", 3, 0), ("namaqualand_rocks_01", 1, 0), ("namaqualand_stones_01", 4, 1)]
 # the second look of each shape: another stone's colour and grain on it
 SKINS = [("rock_09", 0), ("namaqualand_rocks_01", 1), ("stone_01", 0), ("namaqualand_stones_01", 0),
-         ("namaqualand_rocks_01", 2), ("moon_rock_07", 0), ("namaqualand_stones_01", 3), ("stone_01", 0)]
+         ("namaqualand_rocks_01", 2), ("rock_07", 0), ("namaqualand_stones_01", 3), ("stone_01", 0)]
+# the moon rocks are plain as clay from near by: another stone's grain on them
+GRAIN = {0: ("namaqualand_rocks_01", 1), 2: ("rock_09", 0), 3: ("namaqualand_stones_01", 0)}
+N = 16                                                    # a face's grid: N x N quads (stone_carpet.h kGrid)
 F = np.array([[[1, 0, 0], [0, 0, -1], [0, 1, 0]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [1, 0, 0], [0, 0, -1]],
               [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [-1, 0, 0], [0, 1, 0]]], float)      # (stone_carpet.h make_stone)
 
@@ -32,8 +35,8 @@ def unit(a): return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e
 
 
 def grid_dirs():
-    t = np.tan((np.arange(9) / 8 * 2 - 1) * 0.7853982)
-    return unit(np.array([F[f][0] + F[f][1] * t[i] + F[f][2] * t[j] for f in range(6) for j in range(9) for i in range(9)]))
+    t = np.tan((np.arange(N + 1) / N * 2 - 1) * 0.7853982)
+    return unit(np.array([F[f][0] + F[f][1] * t[i] + F[f][2] * t[j] for f in range(6) for j in range(N + 1) for i in range(N + 1)]))
 
 
 def far_dirs(ax):
@@ -157,8 +160,17 @@ def scans():
     return out
 
 
-def even(c, r):
-    """A photograph's colour round a mean of 0.22: its wide light and dark evened out, half its own hue, the pits darker."""
+def grain_of(c):
+    """The fine light and dark of a photograph (natural log), and how strong it is over the stone's upper side."""
+    g = np.log(np.maximum(c.mean(-1), 1e-3)); g = g - blur(g, 14.0); d = tile_dirs(len(g))
+    return g, g[d[..., 1] > -0.2].std()
+
+
+def even(c, r, other=None):
+    """A photograph's colour round a mean of 0.22: its wide light and dark evened out, half its own hue, the pits darker, and its grain
+    as strong as every other stone's (other: a photograph that lends its own)."""
+    if other is not None: g, s = grain_of(other); c = c * np.exp(g * 0.22 / s)[..., None]
+    g, s = grain_of(c); c = c * np.exp(g * (np.clip(0.26 / s, 0.75, 2.2) - 1))[..., None]
     g = c.mean(-1); wide = blur(g, 45.0); c = c * (g.mean() / np.maximum(wide, 1e-3))[..., None] ** 0.75
     c = c / c.reshape(-1, 3).mean(0); g = c.mean(-1, keepdims=True); c = g + (c - g) * 0.6
     pit = (r - blur(r, 7.0)) / 0.012; c = np.clip(c, 0.25, 2.6) * (1 + 0.28 * np.clip(pit, -1.6, 0.9))[..., None]
@@ -168,7 +180,10 @@ def even(c, r):
 def run():
     os.makedirs(WORK, exist_ok=True); S = scans(); baked = {}
     def bake(k):
-        if k not in baked: baked[k] = S[k].bake()
+        if k not in baked:
+            keep = os.path.join(WORK, "bake_%s_%d.npz" % k)      # (minutes of rays: kept, so that a change of the colours alone is quick)
+            if not os.path.exists(keep): np.savez(keep, *S[k].bake())
+            with np.load(keep) as z: baked[k] = [z[f] for f in z.files]
         return baked[k]
     radius, far, tiles = [], [], [None] * 16; d = tile_dirs(T)
     for k, (name, i, worn) in enumerate(SHAPES):
@@ -181,16 +196,18 @@ def run():
             wide = sphere_mean(r, d, d.reshape(-1, 3)[:: 1].reshape(-1, 3)[np.arange(T * T).reshape(T, T)[::8, ::8].reshape(-1)], 17.0).reshape(T // 8, T // 8)
             wide = blur(np.kron(wide, np.ones((8, 8))), 8.0); rr = wide * (1 + 0.12 * (r / blur(r, 12.0) - 1))
             n = tilt_of(blur(rr, 1.5)) + 0.35 * (n - blur(n, 5.0)); r = rr
-        radius.append(g); far.append(fd * dist(fd)[:, None]); tiles[k] = (even(c, r), n)
+        o = bake(GRAIN[k]) if k in GRAIN else None
+        if o: n = n + 0.6 * (o[2] - blur(o[2], 5.0))
+        radius.append(g); far.append(fd * dist(fd)[:, None]); tiles[k] = (even(c, r, o and o[1]), n)
         sk = SKINS[k]; r2, c2, n2 = bake(sk); fine = (0.45 if worn else 1.0) * (n2 - blur(n2, 5.0))
         tiles[8 + k] = (even(c2, 0.5 * r + 0.5 * r2 if not worn else r), blur(n, 2.5) + fine)
         print("STONE", k, name, "half height %.3f" % ax[1], flush=True)
     with open(os.path.join(ROOT, "src", "engine", "stone_shapes.inl"), "w", newline="\n") as f:
         f.write("// WRITTEN BY tools/rocks/make_stones.py from photo-scanned stones - do not edit. Per shape: the surface's distance from the\n"
-                "// middle (1/10000 of the width) at the 9 x 9 points of each of the six faces of make_stone's grid; the distant shell's points.\n")
-        f.write("inline constexpr uint16_t kStoneRadius[8][486] = {\n")
+                "// middle (1/10000 of the width) at the 17 x 17 points of each of the six faces of make_stone's grid; the distant shell's points.\n")
+        f.write("inline constexpr uint16_t kStoneRadius[8][1734] = {\n")
         for g in radius:
-            v = np.round(g * 10000).astype(int); f.write("{\n" + "".join(",".join(map(str, v[i:i + 27])) + ",\n" for i in range(0, 486, 27)) + "},\n")
+            v = np.round(g * 10000).astype(int); f.write("{\n" + "".join(",".join(map(str, v[i:i + 34])) + ",\n" for i in range(0, 1734, 34)) + "},\n")
         f.write("};\ninline constexpr int16_t kStoneFar[8][33] = {\n")
         for p in far: f.write("{" + ",".join(map(str, np.round(p.reshape(-1) * 10000).astype(int))) + "},\n")
         f.write("};\n")

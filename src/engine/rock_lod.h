@@ -53,6 +53,19 @@ inline float rock_coverage(float d, float radius, float limit, float px, float c
     return distance * projected * arrival;
 }
 
+// How much of a rock's shape the ray scene holds (2026-12-28, "make sure indeed we have no popping in"): a rock came into it whole
+// at the moment it looked big enough, and its shadow stood on the ground from one frame to the next. Now the shape grows from its foot,
+// inside the drawn rock, and the shadow with it. look: radius / distance; least: the look from which it is held (the budget's last one
+// when there are too many); everything within 25 m is, whatever its size. Whole at the look it used to come in at.
+constexpr float kTracedLook = .0125f, kTracedWhole = 1.45f, kTracedNear = 25.f, kTracedStep = 2.f;
+inline float traced_share(float look, float d, float least) {
+    auto smooth = [](float t) {
+        t = std::clamp(t, 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
+    };
+    return (std::max)(smooth((look / least - 1.f) / (kTracedWhole - 1.f)), 1.f - smooth((d - .6f * kTracedNear) / (.4f * kTracedNear)));
+}
+
 // Integrate the screen-error picker across a short approach to the eye.
 // Each crossed threshold contributes one smooth step. Even if several
 // thresholds coincide only the two neighbouring meshes need drawing.

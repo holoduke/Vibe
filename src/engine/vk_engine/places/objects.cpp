@@ -30,6 +30,7 @@
 // barrel, boulder, post), out to VIBE_TEST_OBJECTS_R metres (default 1500). VIBE_LOG_OBJECTS=1:
 // every 2 s what is loaded, what was drawn and what it cost. VIBE_NO_OBJECTS=1: none.
 
+#include "engine/rock_rule.h"      // (belly_seat: no boulder on its end)
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/props.h"
@@ -110,6 +111,7 @@ struct VulkanEngine::ObjectsState {
     uint64_t draw_frame = ~0ull;
     std::vector<ObjDraw> near_rt;                 // the ray-traced ones (objects_poll)
     glm::vec3 near_eye{1e9f};
+    uint32_t near_rev = 0;                        // near_rt was made anew (rt.cpp: the ray scene is built again)
     uint64_t changed = 0, near_changed = ~0ull;   // the fields' contents changed / what the near lists were made from
     // VIBE_LOG_OBJECTS
     double vis_us = 0.0;
@@ -416,7 +418,7 @@ void PropsSys::objects_poll() {
         O.outcrops_tried = true;
         static const bool off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr || std::getenv("VIBE_NO_OUTCROP_ROCKS") != nullptr;      // VIBE_NO_OUTCROP_ROCKS=1: the open ground's outcrops without their rock meshes (the earth collars, the grass's gaps and the stone rings stay)
         if (!off && eng.rt_.terrain_raymarch_enabled && eng.rt_.textures_enabled) {
-            struct OcKind { int kind; float rxz, top, lo, reach; };
+            struct OcKind { int kind; float rxz, top, lo, reach, belly; };
             std::vector<OcKind> fam[3];
             static const char* kNames[3][4] = { { "boulder_s1", "boulder_s2", "boulder_s3", "boulder_s4" },
                                                 { "boulder_m1", "boulder_m2", "boulder_m3", "boulder_m4" },
@@ -436,7 +438,9 @@ void PropsSys::objects_poll() {
                         float reach=0.f;
                         for (const auto& v : nearest.verts)
                             reach=std::max(reach,v.p.x*v.p.x+v.p.z*v.p.z);
-                        fam[f].push_back({ k, 0.5f * std::max(hi.x - lo.x, hi.z - lo.z), hi.y, lo.y, std::sqrt(reach) });
+                        fam[f].push_back({ k, 0.5f * std::max(hi.x - lo.x, hi.z - lo.z), hi.y, lo.y, std::sqrt(reach),
+                                           rockrule::belly(nearest.verts.size(), [&](size_t i) { return nearest.verts[i].p; }) });
+                        if (kLog) log::infof("[objects] %s: belly at %.2f of %.2f .. %.2f m", nm, double(fam[f].back().belly), double(lo.y), double(hi.y));
                         break;
                     }
                 }
@@ -500,7 +504,7 @@ void PropsSys::objects_poll() {
                             const auto& F = b.r < 0.45f ? fam0 : (b.r < 0.85f ? fam1 : fam2);
                             const OcKind& K = F[std::min(size_t(b.pick * float(F.size())), F.size() - 1)];
                             const float scale = b.r / std::max(K.rxz, 0.05f);
-                            out.push_back({ glm::vec3(b.p.x, h - K.top * scale * b.bury, b.p.y), b.yaw, scale, uint32_t(K.kind) });
+                            out.push_back({ glm::vec3(b.p.x, rockrule::belly_seat(h - K.top * scale * b.bury, h, ground(b.p.x, b.p.y), K.belly * scale, K.top * scale), b.p.y), b.yaw, scale, uint32_t(K.kind) });
                         }
                     }
                 });
@@ -687,15 +691,15 @@ void PropsSys::objects_poll() {
                         const float h=surface(b.x,b.z);
                         if (h<wl+2.6f) return;
                         float low=h,high=h;
-                        for (int k=0;k<4;++k) {
-                            const float a=b.yaw+k*1.5707963f;
-                            const float g=surface(b.x+.8f*b.radius*std::cos(a),b.z+.8f*b.radius*std::sin(a));
+                        for (int k=0;k<6;++k) {
+                            const float a=b.yaw+k*1.0471976f;
+                            const float g=surface(b.x+.95f*b.radius*std::cos(a),b.z+.95f*b.radius*std::sin(a));
                             low=std::min(low,g);
                             high=std::max(high,g);
                         }
                         if (high-low>2.25f*b.radius) return;
                         const float top=kind.top*scale;
-                        const float y=volcano::lava::base(h,low,top,kind.lo*scale,b.burial);
+                        const float y=rockrule::belly_seat(volcano::lava::base(h,low,top,kind.lo*scale,b.burial),low,h,kind.belly*scale,top);
                         if (y+top<h+.08f*b.radius) return;
                         out.push_back({glm::vec3(b.x,y,b.z),b.yaw,scale,uint32_t(kind.kind)});
                     };
@@ -732,10 +736,11 @@ void PropsSys::objects_poll() {
                             if (volcano::touches_lava(oc.cx,oc.cz,1.f+oc.r)) continue;
                             if (road_clear::on_road(oc.cx, oc.cz, oc.r) || places::home().blocked(rocks_layer, oc.cx, oc.cz, oc.r) || built(oc.cx, oc.cz, oc.r) || kept_here(oc.cx, oc.cz)) continue;
                             // (stood on the lowest ground under it, so no edge hangs in the air on a slope)
-                            float gy = ground(oc.cx, oc.cz);
-                            for (int k = 0; k < 4; ++k) {
-                                const float a = 1.5708f * float(k) + oc.yaw;
-                                gy = std::min(gy, ground(oc.cx + 0.8f * oc.r * std::cos(a), oc.cz + 0.8f * oc.r * std::sin(a)));
+                            const float mid = ground(oc.cx, oc.cz);
+                            float gy = mid;
+                            for (int k = 0; k < 6; ++k) {
+                                const float a = 1.0471976f * float(k) + oc.yaw;
+                                gy = std::min(gy, ground(oc.cx + 0.95f * oc.r * std::cos(a), oc.cz + 0.95f * oc.r * std::sin(a)));
                             }
                             if (gy < wl + 2.6f) continue;
                             const std::vector<OcKind>& F = oc.r < 0.75f ? fam0 : (oc.r < 1.15f ? fam1 : fam2);
@@ -743,7 +748,7 @@ void PropsSys::objects_poll() {
                             objf::Inst I;
                             I.scale = oc.r / std::max(K.rxz, 0.05f);
                             const float sink = K.top * I.scale * (0.25f + 0.25f * oc.rr[2]);       // (a quarter to a half of it in the ground)
-                            I.pos = glm::vec3(oc.cx, gy - sink, oc.cz);
+                            I.pos = glm::vec3(oc.cx, rockrule::belly_seat(gy - sink, gy, mid, K.belly * I.scale, K.top * I.scale), oc.cz);
                             I.yaw = oc.yaw;
                             I.kind = uint32_t(K.kind);
                             out.push_back(I);
@@ -809,14 +814,14 @@ void PropsSys::objects_poll() {
             }
         }
     }
-    // The near lists, when the eye has moved 6 m or the cells changed: the ray-traced set by how big
-    // each looks (radius / distance), the solid ones' boxes within 60 m.
-    if (O.near_changed == O.changed && glm::distance(eye, O.near_eye) < 6.0f) return;
+    // The near lists, when the eye has moved 2 m or the cells changed: the ray-traced set by how big
+    // each looks (radius / distance), each growing in (rock_lod.h traced_share), the solid ones' boxes within 60 m.
+    if (O.near_changed == O.changed && glm::distance(eye, O.near_eye) < rock_lod::kTracedStep) return;
     O.near_changed = O.changed;
     O.near_eye = eye;
-    constexpr float kRtReach = 320.0f, kRtLook = 0.018f, kColReach = 60.0f;
+    constexpr float kRtReach = 320.0f, kColReach = 60.0f;
     constexpr size_t kRtMax = 3000;
-    struct Cand { float pr; const objf::Inst* I; };
+    struct Cand { float pr, d; const objf::Inst* I; };
     static std::vector<Cand> cand;
     cand.clear();
     eng.obj_cols_.clear();
@@ -828,7 +833,7 @@ void PropsSys::objects_poll() {
                 const objf::Kind& K = O.kinfo[I.kind];
                 const float d = std::max(glm::distance(eye, I.pos + K.centre * I.scale), 1.0f);
                 const float pr = K.radius * I.scale / d;
-                if (pr > kRtLook || d < 25.0f) cand.push_back({ pr, &I });
+                if (pr > rock_lod::kTracedLook || d < rock_lod::kTracedNear) cand.push_back({ pr, d, &I });
                 if (d < kColReach && O.kinds[I.kind].collide) {
                     collision::AABB a;
                     inst_box(I, O.kinds[I.kind].lo, O.kinds[I.kind].hi, a.min, a.max);
@@ -836,26 +841,35 @@ void PropsSys::objects_poll() {
                 }
             }
         }
+    float least = 1.0f;      // (the smallest look that is held)
     if (cand.size() > kRtMax) {
         std::nth_element(cand.begin(), cand.begin() + ptrdiff_t(kRtMax), cand.end(), [](const Cand& a, const Cand& b) { return a.pr > b.pr; });
         cand.resize(kRtMax);
-    }
+        for (const Cand& c : cand) if (c.d >= rock_lod::kTracedNear) least = std::min(least, c.pr);
+    } else least = rock_lod::kTracedLook;
     O.near_rt.clear();
+    ++O.near_rev;
     for (const Cand& c : cand) {
         const ObjectsState::Kind& K = O.kinds[c.I->kind];
-        const glm::mat4 xf = inst_matrix(*c.I);
+        const float share = rock_lod::traced_share(c.pr, c.d, least);
+        if (share < 0.02f) continue;
+        objf::Inst grown = *c.I;
+        grown.scale *= share;
+        const glm::mat4 xf = inst_matrix(grown);
         for (size_t p = 0; p < K.parts.size(); ++p) {
             if (K.parts[p].show_m < 0.0f) continue;       // (a far shape is not what casts the shadow near)
             ObjDraw d;
             d.proto = &K.parts[p];
             d.consts = nullptr;
             d.xf = xf;
-            inst_box(*c.I, K.info[p].lo, K.info[p].hi, d.lo, d.hi);
+            inst_box(grown, K.info[p].lo, K.info[p].hi, d.lo, d.hi);
             d.lod = -1;
             O.near_rt.push_back(d);
         }
     }
 }
+
+uint32_t PropsSys::objects_rt_revision() const { return eng.objects_ ? eng.objects_->near_rev : 0u; }
 
 const std::vector<VulkanEngine::ObjDraw>& PropsSys::objects_near_rt() const {
     static const std::vector<ObjDraw> none;

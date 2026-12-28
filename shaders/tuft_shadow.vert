@@ -34,6 +34,17 @@ layout(set = 0, binding = 45) uniform sampler3D u_wind;
 #include "tuft_cd.glsl"
 #include "strand_place.glsl"
 
+// Past what this map shows. The sun's two maps (model[1].x = 1): by the map's own square, seen from the sun - on the ground it reaches
+// further along the sun's way than a circle round the eye, and a caster cut at that circle threw its whole shadow from one frame to the
+// next (clutter_shadow.cpp in_box). The torch's and the lanterns': a circle. d: from the map's centre, in plan.
+bool outside(vec3 base, vec2 d) {
+    if (pc.model[1].x > 0.5) {
+        vec2 c = abs((pc.mvp * vec4(base, 1.0)).xy);
+        return max(c.x, c.y) > 1.0 + 2.8 / pc.model[0].w;      // (+ 2 m: the caster's own size)
+    }
+    return dot(d, d) > pc.model[0].w * pc.model[0].w;
+}
+
 void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vec3  base = inPosScale.xyz;
@@ -43,24 +54,25 @@ void main() {
     // THE STONE CARPET (part 40, 2026-12-13): tilted onto the slope and sunk as scatter.vert draws it
     if (inPosScale.w < 0.0 && int(inUv.x + 0.5) == 40) {
         vec2 dd = base.xz - pc.model[0].xz;
-        if (dot(dd, dd) > pc.model[0].w * pc.model[0].w) return;
+        if (outside(base, dd)) return;
         if (-inPosScale.w < pc.model[0].w * 0.0017) return;      // (under 2.5 texels of this map: 2 cm in the near one, 8 cm in the 64 m one)
         float q = inRotTint.y;
         vec2  oe = vec2(floor(q / 2048.0), mod(q, 2048.0)) / 2047.0 * 2.0 - 1.0;
         vec3  up = normalize(vec3(oe.x, max(1.0 - abs(oe.x) - abs(oe.y), 0.05), oe.y));
-        float bury = mod(inRotTint.w, 256.0) / 255.0 * 1.05;
+        float bury = stone_bury(inRotTint.w, inRotTint.x, distance(base, scene.camera_pos.xyz));
         vec3  lp = inPos;
         lp.y += inUv.y * (1.0 - 2.0 * bury);
+        lp *= stone_build(base.xz);
         float c = cos(inRotTint.x), s = sin(inRotTint.x);
         vec3  gt = normalize(cross(up, vec3(0.0, 0.0, 1.0)));
         vec3  w = mat3(gt, up, cross(gt, up)) * (vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z) * -inPosScale.w) + base;
-        if (pc.grass_params.w > 0.5) w.y += floor(inRotTint.x / 6.2831853) * 0.004 * (1.0 - smoothstep(10.0, 26.0, distance(base, scene.camera_pos.xyz)));
+        if (pc.grass_params.w > 0.5) w.y += max(floor(inRotTint.x / 6.2831853), 0.0) * 0.004 * (1.0 - smoothstep(10.0, 26.0, distance(base, scene.camera_pos.xyz)));
         gl_Position = pc.mvp * vec4(w, 1.0);
         return;
     }
     if (inPosScale.w < 0.0 && int(inUv.x + 0.5) >= 20) {
         vec2 dd = base.xz - pc.model[0].xz;
-        if (dot(dd, dd) > pc.model[0].w * pc.model[0].w) return;
+        if (outside(base, dd)) return;
         float c = cos(inRotTint.x), s = sin(inRotTint.x);
         vec3 lp = inPos * -inPosScale.w;
         vec3 w = base + vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z);
@@ -76,7 +88,7 @@ void main() {
     // no sway in the shadow (a few centimetres; the colour pass sways it).
     if (inPosScale.w < 0.0 && int(inUv.x + 0.5) < 8) {
         vec2 dd = base.xz - pc.model[0].xz;
-        if (dot(dd, dd) > pc.model[0].w * pc.model[0].w) return;
+        if (outside(base, dd)) return;
         float sz = -inPosScale.w * (255.0 - floor(inRotTint.y)) / 255.0;
         if (sz < pc.model[0].w * 0.002) return;
         float c = cos(inRotTint.x), s = sin(inRotTint.x);
@@ -90,7 +102,7 @@ void main() {
     if (inPosScale.w >= 0.0 || (int(inUv.x + 0.5) != 8 && int(inUv.x + 0.5) != 10 && int(inUv.x + 0.5) != 12)) return;
     float size = -inPosScale.w;
     vec2  d = base.xz - pc.model[0].xz;
-    if (dot(d, d) > pc.model[0].w * pc.model[0].w || size < 0.05) return;
+    if (outside(base, d) || size < 0.05) return;
     float dist = distance(base, scene.camera_pos.xyz);
     float rot  = inRotTint.x;
     if (pc.grass_params.w > 0.5)

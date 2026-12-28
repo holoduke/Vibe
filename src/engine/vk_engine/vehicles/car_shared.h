@@ -46,7 +46,7 @@
 #include "engine/car_crashfx.h"
 #include "engine/car_engine.h"
 #include "engine/vk_engine/state/jeep.h"
-#include "engine/vk_engine/state/scree.h"
+#include "engine/vk_engine/state/rock_fall.h"
 #include "engine/car_hub.h"
 #include "engine/car_plate.h"
 #include "engine/platform_carry.h"

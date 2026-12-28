@@ -195,7 +195,7 @@ void VulkanEngine::update_clutter_shadow_vp() {
     // is on - its shadows move with the hand.
     clutter_->shadow_skip = (frame_number_ & 1) == 0 && !flashlight_on_ && clutter_->shadow_vp[3][3] > 0.5f;
     if (clutter_->shadow_skip) return;
-    if (!clutter_->shadow_pipeline || scatter_.instance_count == 0 || kNoClutter) {
+    if (!clutter_->shadow_pipeline || !scatter_.plant_buffer || kNoClutter) {
         clutter_->shadow_vp = glm::mat4(0.0f);
         return;
     }
@@ -263,7 +263,7 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, clutter_->shadow_pipeline);
         // p: .x wind time, .y plant (sway) flag, .z colour-pass draw distance -
         // the same fade / sway as scatter.vert so shadows match what is drawn.
-        struct { glm::mat4 vp; glm::vec4 cam; glm::vec4 p; glm::vec4 lamp; } pc{ cvp, glm::vec4(cam, half * 1.42f),
+        struct { glm::mat4 vp; glm::vec4 cam; glm::vec4 p; glm::vec4 lamp; } pc{ cvp, glm::vec4(cam, layer <= 1 ? 1.0e4f : half * 1.42f),      // (the sun's maps: by the map itself, in_box below)
             glm::vec4(anim_time_, 0.0f,
                       std::max(60.0f, rt_.grass_distance * 1.6f), 0.0f),
             layer == 3 ? glm::vec4(lamp_pos, 14.0f) : glm::vec4(0.0f) };
@@ -284,25 +284,23 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
         vkCmdPushConstants(cmd, clutter_->shadow_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
         VkDeviceSize offs[2] = { 0, 0 };
         // Only cells overlapping this cascade's box around the camera (XZ).
+        // THE SUN'S TWO MAPS (2026-12-28, "make sure indeed we have no popping in"): the box is a square seen from the sun, so on the
+        // ground it reaches half / sin(elevation) along the sun's way. The casters were cut at a circle of half x 1.42 round the eye:
+        // under a sun below 45 degrees, or from a height, a stone's shadow came on at once, full, in the middle of the map (at 11 m in
+        // the near one). Now by the map itself: the cells by their box in the light's axes, the rest by the clip; the ground has faded
+        // the shadow out by the map's edge.
+        const bool sun_map = layer <= 1;
         const float box_r = half * 1.42f;
+        const glm::vec3 lx(cvp[0][0], cvp[1][0], cvp[2][0]), ly(cvp[0][1], cvp[1][1], cvp[2][1]);
         auto in_box = [&](const ScatterCell& c) {
+            if (sun_map) {
+                const glm::vec3 m = 0.5f * (c.mn + c.mx), e = 0.5f * (c.mx - c.mn) + glm::vec3(1.0f);      // (+ 1 m: a plant's own size)
+                const glm::vec4 p = cvp * glm::vec4(m, 1.0f);
+                return std::abs(p.x) < 1.0f + glm::dot(glm::abs(lx), e) && std::abs(p.y) < 1.0f + glm::dot(glm::abs(ly), e);
+            }
             float qx = std::clamp(cam.x, c.mn.x, c.mx.x), qz = std::clamp(cam.z, c.mn.z, c.mx.z);
             return (qx - cam.x) * (qx - cam.x) + (qz - cam.z) * (qz - cam.z) < box_r * box_r;
         };
-        // (VIBE_CLUTTER_NO_STILL=1: the still casters - scatter stones, scree - left out, to measure their
-        //  share: everything else in these maps sways or moves, see the note at render_clutter_shadow's end)
-        static const bool kNoStill = std::getenv("VIBE_CLUTTER_NO_STILL") != nullptr;
-        if (!kNoStill) {
-            VkBuffer b[2] = { scatter_.rock_mesh.vertex_buffer, scatter_.instance_buffer };
-            vkCmdBindVertexBuffers(cmd, 0, 2, b, offs);
-            vkCmdBindIndexBuffer(cmd, scatter_.rock_mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
-            scatter_draw_cells(cmd, scatter_.rock_mesh.index_count, scatter_.rock_cells, in_box);
-            if (cut_on) {       // (the scree's own meshes: size not known here - no cut)
-                pc.lamp = glm::vec4(0.0f);
-                vkCmdPushConstants(cmd, clutter_->shadow_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
-            }
-            sys<RocksSys>().scree_draw(cmd, in_box);           // (the streamed scree: scree_stream.cpp)
-        }
         if (scatter_.plant_buffer) {
             pc.p.y = 1.0f;
             pc.p.w = rt_.terrain_raymarch_enabled ? 1.0f : 0.0f;
@@ -344,6 +342,7 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             PushConstants gpc{};
             gpc.mvp = cvp;
             gpc.model[0] = glm::vec4(cam, half * 1.42f);
+            gpc.model[1] = glm::vec4(sun_map ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);      // (.x: cut by the map, not by the circle)
             gpc.grass_params = glm::vec4(0.0f, 1.0f, anim_time_, rt_.terrain_raymarch_enabled ? 1.0f : 0.0f);
             gpc.emissive = sys<GroundSys>().grass_trail_window();
             gpc.color = glm::vec4(0.871f, 0.490f, glm::clamp(rt_.grass_wind * 12.5f, 0.0f, 1.0f), 0.0f);   // (as world_render.cpp)
@@ -374,7 +373,10 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             // on the screen), in the near map and the 64 m map (tuft_shadow.vert: tilted and sunk as scatter.vert draws them;
             // in each map only the stones over 2.5 of its texels)
             if (layer <= 1 && rt_.ground_debris)
+                {
                 for (int sp = ScatterSet::kStoneSpecies0; sp <= ScatterSet::kStoneSpecies1; ++sp) sys<PlantsSys>().draw_plants_gpu(cmd, sp);
+                scatter_draw_boulders(cmd, scatter_, cam, in_box);
+                }
         }
         // The soldiers: in the sun's two maps, and in the flashlight's (not the one holding it).
         if (layer <= 2) draw_skinned_shadows(cmd, cvp, layer != 2);

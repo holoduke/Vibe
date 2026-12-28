@@ -26,10 +26,15 @@ constexpr int   kSpecies0 = 37;         // = ScatterSet::kStoneSpecies0
 constexpr float kRange = 132.0f;
 constexpr float kCandidates = 300.0f;
 constexpr float kCell = 6.0f;
-constexpr uint32_t kPerCell = uint32_t(kCandidates * kCell * kCell);
+// BLOCKS (2026-12-28; until then the cliffs' loose rocks were a second system, on the CPU, and the home tile's a third): the first
+// kBlocks ranks of a cell are 30 cm .. 1.15 m, by a law of their own. They lie where rock breaks off - at the foot of faces, on
+// steep stony slopes, in the rich stony country - and one here and there anywhere.
+constexpr uint32_t kBlocks = 12u;
+constexpr float kBlockMax = 1.15f, kBlockAlpha = 2.6f, kBlockRange = 230.0f;
+constexpr uint32_t kPerCell = uint32_t(kCandidates * kCell * kCell) + kBlocks;
 constexpr float kSizeMin = 0.02f, kSizeMax = 0.30f, kSizeAlpha = 2.2f;     // across (m); p(s) ~ s^-alpha
 constexpr float kMinPx = 1.15f;
-constexpr float kLod0Px = 40.0f, kLod1Px = 12.0f, kLod2Px = 5.8f;
+constexpr float kLod0Px = 64.0f, kLod1Px = 20.0f, kLod2Px = 5.8f;
 constexpr uint32_t kRoom = 9000u;
 constexpr uint32_t kDistantRoom = 22000u;    // separate from the three close lists
 constexpr uint32_t kDistantTriangles = 18u;
@@ -62,18 +67,24 @@ inline float noise(float x, float z, float k, float ox, float oz) {
 }
 
 // A stone's size (m across) from its hash: the power law's inverse.
-inline float size_of(float u) {
-    const float e = 1.0f - kSizeAlpha, a = std::pow(kSizeMin, e), b = std::pow(kSizeMax, e);
+inline float power_size(float u, float lo, float hi, float alpha) {
+    const float e = 1.0f - alpha, a = std::pow(lo, e), b = std::pow(hi, e);
     return std::pow(a + u * (b - a), 1.0f / e);
+}
+inline float size_of(float u) { return power_size(u, kSizeMin, kSizeMax, kSizeAlpha); }
+// The size of rank `rank` + `u` (0..1 within it): the blocks first, then the stones, each from large to small.
+inline float rank_size(uint32_t rank, float u) {
+    return rank < kBlocks ? power_size(1.0f - (float(rank) + u) / float(kBlocks), kSizeMax, kBlockMax, kBlockAlpha)
+                          : size_of(1.0f - (float(rank - kBlocks) + u) / float(kPerCell - kBlocks));
 }
 
 // Rank sizes within a fixed world cell. A rank keeps its position, shape and size
 // when the camera moves. One jittered sample per quantile preserves the size law.
 inline float ranked_size(int cx, int cz, uint32_t rank, uint32_t kind) {
-    return size_of(1.0f - (float(rank) + hash01(cx, cz, 0x31000000u + rank, kind)) / float(kPerCell));
+    return rank_size(rank, hash01(cx, cz, 0x31000000u + rank, kind));
 }
 inline float reach(float size) {
-    return kRange * (size / kSizeMax) * (0.46f + 0.54f * sstep(0.03f, 0.20f, size));
+    return std::fmin(kRange * (size / kSizeMax) * (0.46f + 0.54f * sstep(0.03f, 0.20f, size)), kBlockRange);
 }
 
 // Each row describes one square of cells. Only the largest ranks visit the
@@ -83,11 +94,11 @@ struct Schedule {
     std::array<Band, 6> bands{};
     uint32_t threads = 0;
     Schedule() {
-        // Sizes roughly 30, 22, 15, 9.6, 6, 3.5 and 2 cm at the boundaries.
-        constexpr uint32_t ends[] = {196, 565, 1275, 2570, 5300, kPerCell};
+        // The blocks, then sizes roughly 30, 19, 13, 7, 4 and 2 cm at the boundaries.
+        constexpr uint32_t ends[] = {kBlocks, 330, 860, 2100, 4900, kPerCell};
         uint32_t first = 0;
         for (size_t i = 0; i < bands.size(); ++i) {
-            const float max_size = size_of(1.0f - float(first) / float(kPerCell));
+            const float max_size = rank_size(first, 0.0f);
             const uint32_t radius = uint32_t(std::ceil(reach(max_size) / kCell));
             const Band b{threads, first, ends[i] - first, 2u * radius + 1u};
             bands[i] = b;
@@ -164,22 +175,29 @@ inline Stone decide(int cx, int cz, uint32_t cand, uint32_t kind, float x, float
 // ---- THE MESHES: real stones (2026-12-28; before that made by rule: ellipsoids cut by planes). Eight photo-scanned stones, hand-
 // sized ones (tools/rocks/make_stones.py), told as the distance of the surface from the middle in the directions of a cube-sphere's
 // points: 1 m across, the box's middle on the origin. half_h: half its height (the shader sinks it by its `bury` share of the
-// height). 768 / 192 / 48 triangles, each level every second point of the one before, and a distant shell of eleven points. Shapes 3
+// height). 3072 / 768 / 192 triangles, each level every second point of the one before, and a distant shell of eleven points. Shapes 3
 // and 7 are worn round (river stones). Their colour and fine normal are one picture for all levels: shaders/stone_scan.glsl.
 struct StoneMesh { std::vector<glm::vec3> p, n; std::vector<uint32_t> idx; float half_h = 0.0f; };
+constexpr int kGrid = 16;               // a face's grid (make_stones.py N)
 #include "stone_shapes.inl"
+inline float volume(const StoneMesh& m) {
+    float v = 0.0f;
+    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) v += glm::dot(m.p[m.idx[t]], glm::cross(m.p[m.idx[t + 1]], m.p[m.idx[t + 2]])) / 6.0f;
+    return v;
+}
 inline StoneMesh make_stone(int k, int level) {
-    // (the six faces: a 9 x 9 grid each; the shared edges' points are the same directions, so no cracks)
+    // (the six faces: a 17 x 17 grid each; the shared edges' points are the same directions, so no cracks)
     static const glm::vec3 F[6][3] = {      // normal, u, v
         { { 1, 0, 0 }, { 0, 0, -1 }, { 0, 1, 0 } }, { { -1, 0, 0 }, { 0, 0, 1 }, { 0, 1, 0 } },
         { { 0, 1, 0 }, { 1, 0, 0 }, { 0, 0, -1 } }, { { 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 } },
         { { 0, 0, 1 }, { 1, 0, 0 }, { 0, 1, 0 } }, { { 0, 0, -1 }, { -1, 0, 0 }, { 0, 1, 0 } } };
     const auto at = [&](int f, int i, int j) {
         // (an equal-angle grid on the face: the cube-sphere's quads are more even)
-        const float a = std::tan((float(i) / 8.0f * 2.0f - 1.0f) * 0.7853982f), b = std::tan((float(j) / 8.0f * 2.0f - 1.0f) * 0.7853982f);
-        return glm::normalize(F[f][0] + F[f][1] * a + F[f][2] * b) * (float(kStoneRadius[k][f * 81 + j * 9 + i]) * 1e-4f);
+        const float a = std::tan((float(i) / float(kGrid) * 2.0f - 1.0f) * 0.7853982f), b = std::tan((float(j) / float(kGrid) * 2.0f - 1.0f) * 0.7853982f);
+        return glm::normalize(F[f][0] + F[f][1] * a + F[f][2] * b) * (float(kStoneRadius[k][(f * (kGrid + 1) + j) * (kGrid + 1) + i]) * 1e-4f);
     };
     StoneMesh M;
+    std::vector<uint32_t> rim;      // (the points two faces of the cube share)
     if (level == 3) {
         // Six points along the widest part, three on the shoulder and two poles.
         for (int i = 0; i < 11; ++i) M.p.push_back(glm::vec3(kStoneFar[k][3 * i], kStoneFar[k][3 * i + 1], kStoneFar[k][3 * i + 2]) * 1e-4f);
@@ -188,9 +206,12 @@ inline StoneMesh make_stone(int k, int level) {
             M.idx.insert(M.idx.end(), {10,a,b, 10,b,c, a,b,u, b,c,u, u,c,v, u,v,9});
         }
     } else for (int f = 0; f < 6; ++f) {
-        const int step = level <= 0 ? 1 : level == 1 ? 2 : 4, Q = 8 / step;
+        const int step = level <= 0 ? 1 : level == 1 ? 2 : 4, Q = kGrid / step;
         const uint32_t base = uint32_t(M.p.size());
-        for (int j = 0; j <= Q; ++j) for (int i = 0; i <= Q; ++i) M.p.push_back(at(f, i * step, j * step));
+        for (int j = 0; j <= Q; ++j) for (int i = 0; i <= Q; ++i) {
+            if (i == 0 || j == 0 || i == Q || j == Q) rim.push_back(uint32_t(M.p.size()));
+            M.p.push_back(at(f, i * step, j * step));
+        }
         for (int j = 0; j < Q; ++j)
             for (int i = 0; i < Q; ++i) {
                 const uint32_t a = base + uint32_t(j * (Q + 1) + i), b = a + 1, c = a + uint32_t(Q + 1), d = c + 1;
@@ -206,18 +227,22 @@ inline StoneMesh make_stone(int k, int level) {
         for (int i = 0; i < 3; ++i) M.n[M.idx[t + size_t(i)]] += n;
     }
     std::vector<glm::vec3> sum = M.n;
-    for (size_t i = 0; i < M.p.size(); ++i) {      // (the points two faces of the cube share)
-        for (size_t j = 0; j < M.p.size(); ++j) if (j != i && glm::dot(M.p[i] - M.p[j], M.p[i] - M.p[j]) < 1e-8f) sum[i] += M.n[j];
-        sum[i] = glm::normalize(sum[i]);
-    }
+    for (const uint32_t i : rim) for (const uint32_t j : rim) if (j != i && glm::dot(M.p[i] - M.p[j], M.p[i] - M.p[j]) < 1e-8f) sum[i] += M.n[j];
+    for (glm::vec3& n : sum) n = glm::normalize(n);
     M.n = std::move(sum);
     // exactly 1 m across (the wider of x / z), the box's middle on the origin; the same for every level (the finest one's box)
     glm::vec3 lo(1e9f), hi(-1e9f);
-    for (int f = 0; f < 6; ++f) for (int j = 0; j <= 8; ++j) for (int i = 0; i <= 8; ++i) { const glm::vec3 p = at(f, i, j); lo = glm::min(lo, p); hi = glm::max(hi, p); }
+    for (int f = 0; f < 6; ++f) for (int j = 0; j <= kGrid; ++j) for (int i = 0; i <= kGrid; ++i) { const glm::vec3 p = at(f, i, j); lo = glm::min(lo, p); hi = glm::max(hi, p); }
     const float sc = 1.0f / std::fmax(std::fmax(hi.x - lo.x, hi.z - lo.z), 1e-3f);
     const glm::vec3 mid = 0.5f * (lo + hi);
     for (glm::vec3& p : M.p) p = (p - mid) * sc;
     M.half_h = 0.5f * (hi.y - lo.y) * sc;
+    // A coarser level leaves out points of the outline and so is a smaller stone (12 % with 192 triangles): it shrank as one walked
+    // away. Grown to the same volume, its corners out as far as its faces are in.
+    if (level > 0) {
+        const float grow = std::cbrt(std::fmax(volume(make_stone(k, 0)), 1e-6f) / std::fmax(volume(M), 1e-6f));
+        for (glm::vec3& p : M.p) p *= grow;
+    }
     return M;
 }
 

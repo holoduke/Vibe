@@ -58,9 +58,9 @@ inline bool on_road(float x, float z, float r, float y_lo = -1e9f, float y_hi = 
 // ---- the count of what the rule took off a road ----
 // kColumn: a formation, cliff wall or sandstone piece that rockf::clear_of_roads used to let stand (it tested each point
 // of the piece's box at its own height; a piece let into the ground could have no point in the road's height window).
-enum System { kHomeRocks = 0, kFormations, kColumn, kScree, kSystems };
+enum System { kHomeRocks = 0, kFormations, kColumn, kSystems };
 inline const char* system_name(int s) {
-    static const char* n[kSystems] = { "home boulders and pavements", "formations moved after their test", "formations, cliff walls and sandstone seen by the column test", "scree" };
+    static const char* n[kSystems] = { "home boulders and pavements", "formations moved after their test", "formations, cliff walls and sandstone seen by the column test" };
     return s >= 0 && s < kSystems ? n[s] : "?";
 }
 inline std::atomic<int> g_removed[kSystems]{};

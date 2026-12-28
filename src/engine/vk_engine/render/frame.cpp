@@ -637,7 +637,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
     bool sun_shadow_needed =
         rt_.grass_enabled || rt_.grass_raymarch_enabled ||
         (rt_.water_enabled && rt_.water_shadows_enabled) ||
-        scatter_.instance_count > 0;   // scatter.vert samples it every frame
+        scatter_.plant_buffer != VK_NULL_HANDLE;   // scatter.vert samples it every frame
     if (sun_shadow_needed && (frame_number_ & 1) == 0 && !sys<PartySys>().party_sealed()) {       // (every other frame: see update_sun_shadow_light_vp's call)
         prims::prim_switch(frame.command_buffer, prims::kSunMap);
         { CPU_SCOPE("+rec-sunmap"); render_sun_shadow_pass(frame.command_buffer); }
@@ -762,7 +762,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
     // VIBE_PLANTS_FIRST=0/1: the small plants drawn after the ground as before (0) / before it (1), whatever the setting
     static const int kPlantsFirstHook = []{ const char* e = std::getenv("VIBE_PLANTS_FIRST"); return e ? std::atoi(e) : -1; }();
     const bool plants_first_on = plants_first::wanted(true, kPlantsFirstHook, rt_.terrain_raymarch_enabled, tr_use_lowres(),
-                                                      sys<WaterSys>().terrain_water_pass_ready(false), scatter_.instance_count > 0 && scatter_pipeline_ != VK_NULL_HANDLE) &&
+                                                      sys<WaterSys>().terrain_water_pass_ready(false), scatter_.plant_buffer && scatter_plant_pipeline_) &&
                                  plants_first::stop_depth().image != VK_NULL_HANDLE;
     plants_first::g_drawn = plants_first_on;      // (the world pass, in record_terrain_and_world, goes by this)
     if (plants_first_on) {

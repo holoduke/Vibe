@@ -65,6 +65,7 @@ layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight th
 
 #include "ground_sample.glsl"
 #include "stone_scan.glsl"      // THE STONE CARPET's photographs
+#include "strand_place.glsl"    // ... and each stone's build
 
 // Plants only need the base colour at the centre of the clump.
 bool sc_ground_colour(vec2 xz, float dist, out vec3 alb) {
@@ -100,39 +101,6 @@ void main() {
     bool photo = part == 76 || part == 77;      // (a photographed leaf or flower)
     vec3 wpos = vWorldPos;
     gl_FragDepth = gl_FragCoord.z;
-    float stone_cav = 0.0, stone_ground = 0.0, stone_acc = 0.0, stone_rough = 1.0;
-    float stone_soil = 0.0;
-    vec3 tex_n = N;      // normal for the texture projection weights (the smooth one)
-    vec3 stone_tex = vec3(0.0);
-    if (!plant) {
-        // Stone: real geometry with a real normal (scatter.vert). Added
-        // here: the rock scan's relief, from all three sides (two left streaks down the third).
-        float sc = max(vInst.w, 1e-3);
-        float rc = cos(vRotSeed.x), rsn = sin(vRotSeed.x);
-        float seed = vRotSeed.y;
-        float fp = distance(vWorldPos, scene.camera_pos.xyz) * 2.0 * scene.viewport.w / sc;
-        float fine = 1.0 - smoothstep(0.006, 0.03, fp);
-        vec3 ngo = normalize(vStoneN);
-        tex_n = normalize(vec3(rc * ngo.x - rsn * ngo.z, ngo.y, rsn * ngo.x + rc * ngo.z));
-        vec3 q = wpos * 2.0, qx = dFdx(wpos) * 2.0, qy = dFdy(wpos) * 2.0, w = tex_n * tex_n, bump = vec3(0.0);
-        w *= w; w *= step(0.03, w); w /= w.x + w.y + w.z;
-        float hs = 0.0;
-        if (w.x > 0.0) { vec4 s = textureGrad(u_normal[7], q.zy, qx.zy, qy.zy); stone_tex += w.x * textureGrad(u_albedo[7], q.zy, qx.zy, qy.zy).rgb; bump += w.x * vec3(0.0, 0.5 - s.y, s.x - 0.5); hs += w.x * s.a; }
-        if (w.y > 0.0) { vec4 s = textureGrad(u_normal[7], q.xz, qx.xz, qy.xz); stone_tex += w.y * textureGrad(u_albedo[7], q.xz, qx.xz, qy.xz).rgb; bump += w.y * vec3(s.x - 0.5, 0.0, 0.5 - s.y); hs += w.y * s.a; }
-        if (w.z > 0.0) { vec4 s = textureGrad(u_normal[7], q.xy, qx.xy, qy.xy); stone_tex += w.z * textureGrad(u_albedo[7], q.xy, qx.xy, qy.xy).rgb; bump += w.z * vec3(s.x - 0.5, 0.5 - s.y, 0.0); hs += w.z * s.a; }
-        N = normalize(tex_n + 2.0 * bump);
-        stone_cav = 0.7 * smoothstep(0.46, 0.18, hs);
-        // Foot of the stone: soil-stained, normal eased toward the ground. (2026-12-09, agent "stones": the band
-        // was 0.02 - 0.30 of the scale over the instance's base - but the base lies 0.18 of it (scree: 0.12 - 0.54)
-        // under the ground, so all but a sliver of the band was buried and the stone stood on the soil with a
-        // clean foot. Break up the upper edge in the stone's own coordinates.)
-        float rise = 0.0;
-        if (fine > 0.0) rise = fine * (0.25 * (rk_vnoise(vObj * 4.1 + seed) - 0.5) + 0.10 * stone_cav);
-        stone_ground = 1.0 - smoothstep(0.15, 0.55 + rise, (wpos.y - vInst.y) / sc);
-        stone_soil = stone_ground * mix(0.25 * fine, 1.0, stone_ground);
-        N = normalize(mix(N, vec3(0.0, 1.0, 0.0), stone_ground * 0.5));
-    }
-
     if (plant && !carpet) {
         // Two-sided cards / fronds: face the normal toward the viewer.
         vec3 V = normalize(scene.camera_pos.xyz - vWorldPos);
@@ -140,68 +108,27 @@ void main() {
     }
 
     // Rock albedo: the terrain rock layer (slot 7); on plants and gravel from two sides.
-    vec3 bw = abs(tex_n);
+    vec3 bw = abs(N);
     float wA = bw.x + bw.z * 0.5;
     float wB = bw.y;
-    vec3 tex = plant ? (texture(u_albedo[7], wpos.zy * 2.0).rgb * wA +
-                        texture(u_albedo[7], wpos.xz * 2.0).rgb * wB) / max(wA + wB, 1e-3) : stone_tex;
+    vec3 tex = carpet ? vec3(1.0) : (texture(u_albedo[7], wpos.zy * 2.0).rgb * wA +
+                                     texture(u_albedo[7], wpos.xz * 2.0).rgb * wB) / max(wA + wB, 1e-3);
     vec3 albedo = tex * vColor;
-    // Sample directly below the fragment. A single stone can span the edge of a
-    // clay patch. The scree's overall tone and its foot share this lookup.
+    // Sample directly below the fragment. A single stone can span the edge of a clay patch.
     bool hasg = false;
     vec3 gcl = vec3(0.0);
     float gh = 0.0;                       // (the height the ground is raised by there, 0 .. 1)
     float damp = vGround.x;
     // Asphalt and dirt roads supply a darker aggregate tint directly.
     bool roadGrit = part==26 && vColor.r<.17;
-    if (carpet || (gravel && !roadGrit) || (!plant && (stone_ground > 0.001 || vRotSeed.x > 25.0))) {
+    if (carpet || (gravel && !roadGrit)) {
         float land;
         vec3 n;
-        float over = carpet ? smoothstep(0.0, 0.5 * vGround.z, vUv.y) : (plant ? 0.0 : 1.0 - stone_ground * stone_ground);
+        float over = carpet ? smoothstep(0.0, 0.5 * vGround.z, vUv.y) : 0.0;
         hasg = gp_bake(wpos, gp_stone_dist(vDistToCam, vInst.w, over), false, true, gcl, gh, n, land);
         // (by a road the mean has asphalt in it and is refused)
         if (!hasg && over > 0.0) hasg = gp_bake(wpos, vDistToCam, false, true, gcl, gh, n, land);
         if (carpet) damp *= hasg ? 1.0 - grass_ground_dead(gcl) : 0.0;
-    }
-    if (!plant && vRotSeed.x > 25.0 && hasg) {
-        // Streamed scree: the tone of the ground it lies on (the baked ground texture under its
-        // base), the rock scan for the grain - a stone fallen from the cliff above wears the
-        // cliff's and the slope's colour, not a fixed grey.
-        vec3 tm = textureLod(u_albedo[7], vec2(0.5), 12.0).rgb;
-        vec3 grain = tex / max(tm, vec3(0.02));
-        float gl = dot(gcl, vec3(0.333));
-        vec3 tone = mix(vec3(gl), gcl, 0.55) * 0.95;
-        // (a value under 0.6: a piece of a black cliff, scatter.cpp scree_place)
-        albedo = vColor.g < 0.6 ? clamp(grain, vec3(0.5), vec3(1.6)) * vec3(0.205) * vColor
-                                : mix(albedo, clamp(grain, vec3(0.5), vec3(1.6)) * tone * vColor, 0.7);
-    }
-    if (!plant) {
-        albedo *= 1.0 - 0.5 * clamp(stone_cav, 0.0, 1.0);
-        albedo *= mix(vec3(1.),vec3(.70,.52,.45),brunaBare(wpos));
-        // (the stain is the ground's own colour where the baked ground texture is read - the soil the stone
-        //  lies in, with the stone's grain - a fixed brown beyond it: grey sand, green turf and red earth each
-        //  leave their own on a stone)
-        if (stone_ground > 0.001 && hasg) {
-            vec3 grain = clamp(tex / max(textureLod(u_albedo[7], vec2(0.5), 12.0).rgb, vec3(0.02)), vec3(0.6), vec3(1.5));
-            albedo = mix(albedo, gcl * mix(vec3(1.0), grain, 0.5) * 0.85, stone_soil * 0.9);
-            albedo *= 1.0 - 0.35 * smoothstep(0.75, 1.0, stone_ground);      // (and darker in the crease where it goes into the ground: the contact the ground cannot shade)
-        } else {
-            albedo = mix(albedo, albedo * vec3(0.52, 0.47, 0.38), stone_ground * 0.85);
-        }
-        // What LIES on a stone's up faces - snow above the snow line on every stone, dust on
-        // scree (rot > 4 pi: scatter.cpp) - there or not (the reference's accumulation: binary by
-        // slope, its edge broken by the detail normal, kept off the raised grain's flanks).
-        if ((int(gfx.rock.y + 0.5) & 8) != 0) {
-            float hgt  = clamp(0.5 * dot(tex, vec3(0.333)) / max(dot(textureLod(u_albedo[7], vec2(0.5), 12.0).rgb, vec3(0.333)), 0.02), 0.0, 1.0);
-            float snow = 0.8 * smoothstep(0.5, 1.0, brunaSnow(wpos,N.z)) * (wpos.y > kSnowLowest ? stream_snow_clear(wpos.xz) : 1.0);      // (none along the stream: scene_ubo.glsl)
-            float rate = max(vRotSeed.x > 12.5 ? 0.17 : 0.0, snow);
-            float dn   = (N.x - tex_n.x) + (N.z - tex_n.z);
-            stone_acc  = ceil(clamp(rate - 1.0 + N.y - 4.0 * dn * dn * (1.0 - hgt), 0.0, 1.0));
-            albedo = mix(albedo, snow > 0.17 ? vec3(0.660, 0.682, 0.715) : vec3(0.130, 0.112, 0.082), stone_acc * (snow > 0.17 ? 1.0 : 0.8));
-            brunaRockDrift(wpos,N,albedo);
-            // the grain in the gloss, near only (gone by 13 m)
-            stone_rough = mix(1.0, mix(1.22, 0.74, smoothstep(0.25, 0.75, hgt)), 1.0 - clamp((vDistToCam - 3.0) / 10.0, 0.0, 1.0));
-        }
     }
     // THE STONE CARPET (part 40, 2026-12-13; engine/stone_carpet.h, tuft_place.comp carpet_place): a stone's own material at
     // ITS scale - since 2026-12-28 a real stone's photograph and fine normal (stone_scan.glsl; until then the rock wall's scan
@@ -214,20 +141,44 @@ void main() {
     if (carpet) {
         // A grazing face on a tiny stone can occupy a whole pixel. Gradually
         // average its response with the supporting slope as the footprint falls.
-        float small = smoothstep(48.0, 174.0, vDistToCam / max(vInst.w, 0.001));
+        float size  = max(vInst.w, 0.001);
+        float small = smoothstep(48.0, 174.0, vDistToCam / size);
+        float share = vDistToCam * 2.0 * scene.viewport.w / size;      // (a pixel's share of the stone's width)
+        vec3  build = stone_build(vInst.xz);
+        vec3  op = vObj * build * (size * 3.0), opx = dFdx(op), opy = dFdy(op);      // (the close grain's own space: three repeats a metre)
         float settled = smoothstep(0.55, 1.04, vGround.y);
         float blend = mix(small * 0.68, 0.96, settled);
         float hgt = 0.53, grain = 1.0;
         vec3  photo_c = vec3(1.0);
         float nk = 0.7 * (1.0 - smoothstep(6.0, 22.0, vDistToCam)) * (1.0 - small);
+        float shape = floor((vUv.x - 40.0) * 16.0 + 0.5);
+        bool  worn  = shape == 3.0 || shape == 7.0;            // (river stones)
         {
             vec3 sc_n;
-            float tile = floor((vUv.x - 40.0) * 16.0 + 0.5) + (fract(vRotSeed.y * 1.7) < 0.55 ? 0.0 : 8.0);
+            float tile = shape + (fract(vRotSeed.y * 1.7) < 0.55 ? 0.0 : 8.0);
             if (stone_scan(vObj, tile, photo_c, sc_n)) {
                 grain = max(dot(photo_c, vec3(0.3333)), 0.05);
                 photo_c /= grain;
-                grain = clamp(pow(grain, 1.5), 0.3, 2.2);
+                grain = clamp(pow(grain, 1.35), 0.3, 2.2);
                 hgt = clamp(0.53 + 0.8 * (grain - 1.0), 0.0, 1.0);      // (the pits are the dark of it: make_stones.py)
+                // THE CLOSE GRAIN (2026-12-28): a stone's picture is 256 points wide, soft on one that fills a part of the screen. From
+                // where a pixel is finer than it on, the rock scan's crystals, pits and hairline cracks lie on it, from the three
+                // sides of the stone's own space - no more reads than the stones close by cost.
+                float dk = 1.0 - smoothstep(0.0030, 0.0110, share);
+                if (dk > 0.0) {
+                    vec3 q = op + vRotSeed.y, w = sc_n * sc_n, t = vec3(0.0), bump = vec3(0.0);
+                    w *= w; w *= step(0.04, w); w /= w.x + w.y + w.z;
+                    float hs = 0.0;
+                    if (w.x > 0.0) { vec4 s = textureGrad(u_normal[7], q.zy, opx.zy, opy.zy); t += w.x * textureGrad(u_albedo[7], q.zy, opx.zy, opy.zy).rgb; bump += w.x * vec3(0.0, 0.5 - s.y, s.x - 0.5); hs += w.x * s.a; }
+                    if (w.y > 0.0) { vec4 s = textureGrad(u_normal[7], q.xz, opx.xz, opy.xz); t += w.y * textureGrad(u_albedo[7], q.xz, opx.xz, opy.xz).rgb; bump += w.y * vec3(s.x - 0.5, 0.0, 0.5 - s.y); hs += w.y * s.a; }
+                    if (w.z > 0.0) { vec4 s = textureGrad(u_normal[7], q.xy, opx.xy, opy.xy); t += w.z * textureGrad(u_albedo[7], q.xy, opx.xy, opy.xy).rgb; bump += w.z * vec3(s.x - 0.5, 0.5 - s.y, 0.0); hs += w.z * s.a; }
+                    vec3  tm = textureLod(u_albedo[7], vec2(0.5), 12.0).rgb;
+                    float g  = clamp(dot(t, vec3(0.3333)) / max(dot(tm, vec3(0.3333)), 0.02), 0.45, 1.7);
+                    grain *= mix(1.0, g * mix(0.72, 1.08, smoothstep(0.15, 0.5, hs)), dk * (worn ? 0.55 : 0.8));
+                    sc_n   = normalize(sc_n + bump * (dk * (worn ? 0.8 : 1.5)));
+                    hgt    = mix(hgt, clamp(0.6 * hgt + 0.5 * hs, 0.0, 1.0), dk);
+                }
+                sc_n = normalize(sc_n / build);
                 grain = mix(grain, 1.0, small); hgt = mix(hgt, 0.53, small);
                 // the stone's turn, then its lean on the slope (scatter.vert)
                 float rc = cos(vRotSeed.x), rs = sin(vRotSeed.x);
@@ -270,12 +221,14 @@ void main() {
         albedo = mix(albedo, vec3(0.06, 0.075, 0.03), damp * dirt * smoothstep(0.55, 0.8, mn) * 0.5);
         // (the crease and the shade toward the ground fade out once the stone is a few pixels: far off they made dark dots)
         float near_k = 1.0 - smoothstep(0.35, 1.2, vDistToCam / max(vInst.w * 60.0, 0.1));
-        albedo *= 1.0 - 0.42 * smoothstep(0.55, 1.0, foot) * near_k;
-        albedo *= mix(mix(0.62, 0.85, 1.0 - near_k), 1.0, smoothstep(0.0, 1.2 * vGround.z, hg));
-        c_rough = mix(0.92, 0.78, smoothstep(0.6, 1.0, hgt)) * mix(1.0, 1.05, mz);      // (as matt as the ground round it; the worn rims a little smoother)
+        // (2026-12-28: a third of what it was - with the lower part's own shade and the ground's contact shadow three dark rings lay
+        //  round every pebble, like a drawn outline)
+        albedo *= 1.0 - 0.20 * smoothstep(0.55, 1.0, foot) * near_k;
+        albedo *= mix(0.86, 1.0, smoothstep(0.0, 1.2 * vGround.z, hg));
+        c_rough = (mix(0.92, 0.76, smoothstep(0.5, 1.0, hgt)) - (worn ? 0.12 : 0.0)) * mix(1.0, 1.05, mz);      // (as matt as the ground round it; the worn rims a little smoother)
         // (stoneblend: in dry places the ground's dust lies on its up faces - the same colour as the ground round it, so from
         //  afar a stone fades into the ground's tone instead of standing out lighter; damp places keep the moss)
-        if (sb_on && hasg) albedo = mix(albedo, gcl * mix(1.0, grain, 0.3), smoothstep(0.6, 0.95, N.y) * (1.0 - damp) * (1.0 - mz) * (black ? 0.10 : 0.35));
+        if (sb_on && hasg) albedo = mix(albedo, gcl * mix(1.0, grain, 0.3), smoothstep(0.6, 0.95, N.y) * (1.0 - damp) * (1.0 - mz) * (black ? 0.10 : 0.24));
         if (sb_on) {
             // STONEBLEND ROUND 2 (2026-12-14): what makes a stone sit IN the ground, at every distance.
             float vis_h = max(2.0 * vGround.z * (1.0 - vGround.y), 0.01);       // (how much of it stands out of the ground, m)
@@ -283,8 +236,9 @@ void main() {
             // (1) the lower third: the ground's own colour, soaked up and splashed on, a soft gradient, and in the
             //     ground's shade - the sky it cannot see down there (the traced occlusion does not see the stone itself)
             float low = 1.0 - smoothstep(0.0, 0.40, rel);
-            if (hasg) albedo = mix(albedo, gcl * 0.78 * mix(1.0, grain, 0.35), low * 0.65);
-            albedo *= mix(0.62, 1.0, smoothstep(0.0, 0.5, rel));
+            //     (a block's less: it is as high as a man's knee)
+            if (hasg) albedo = mix(albedo, gcl * 0.88 * mix(1.0, grain, 0.45), low * mix(0.50, 0.25, smoothstep(0.25, 0.60, size)));
+            albedo *= mix(0.88, 1.0, smoothstep(0.0, 0.5, rel));
             // (3) moss on the north side (-z) and in the grain's pits where the place is damp; lichen on old exposed tops
             float north = smoothstep(-0.1, 0.7, -N.z) * (1.0 - smoothstep(0.6, 0.95, N.y));
             float pits  = 1.0 - smoothstep(0.25, 0.55, hgt);
@@ -322,6 +276,9 @@ void main() {
         float wet = fract(scene.ripple_info.z);
         albedo *= mix(1.0, 0.60, wet);
         c_rough = mix(c_rough, mix(0.30, 0.45, foot), wet);
+        // (what the relief turns within one pixel widens the gloss instead of glittering: Tokuyoshi and Kaplanyan 2019)
+        vec3 nx = dFdx(N), ny = dFdy(N);
+        c_rough = sqrt(min(c_rough * c_rough + min(0.5 * (dot(nx, nx) + dot(ny, ny)), 0.18), 1.0));
         if (gfx.lsd_fade.z > 0.5) albedo = vec3(1.0, 0.0, 1.0);       // (VIBE_TEST_DEBRIS=1: where they lie)
         // (VIBE_TEST_STONE_CARPET=3: does it hang in the air? How far below its ground line it is seen - red: down to its underside)
         if (pc.color.w > 2.5) {
@@ -1070,14 +1027,11 @@ void main() {
         float dry = part==50 ? 0.32 : part==48 ? 0.56 : part==45 ? 0.48 : 0.89;
         rough=mix(dry,min(dry,0.39),fract(scene.ripple_info.z));
     }
-    if (!plant) rough = mix(clamp(rough * stone_rough, 0.05, 1.0), 1.0, stone_acc);
     if (carpet) rough = c_rough;
-    // (stoneblend: the debris' pebbles, grit and stones and the kit's stones and scree wet in the rain as the ground and the
+    // (stoneblend: the debris' pebbles, grit and stones and the kit's stones wet in the rain as the ground and the
     //  carpet are - they stayed dry and pale on a dark wet ground)
-    if (sb_on && (!plant || part == 22 || part == 26 || part == 27)) {
-        float wet = fract(scene.ripple_info.z);
-        if (!plant) albedo *= mix(1.0, 0.62, wet * (1.0 - stone_acc));
-        rough = mix(rough, 0.38, wet * (1.0 - stone_acc));
+    if (sb_on && (part == 22 || part == 26 || part == 27)) {
+        rough = mix(rough, 0.38, fract(scene.ripple_info.z));
         outGBuffer0 = vec4(clamp(albedo, vec3(0.0), vec3(1.0)), outGBuffer0.a);
     }
     // At the water (shore_wet.glsl, as the ground and the meshes): the stones' wet band, weed on
@@ -1085,7 +1039,7 @@ void main() {
     // First THE TIDAL ZONE on a stone by the sea (shore_tidal.glsl sw_tidal: wrack, green weed,
     // barnacles, lichen by height over the sea; VIBE_NO_SHORE_DETAIL) - under the water's rules, as
     // cube.frag; and at the open sea the line is the sea's own level (as cube.frag).
-    if (!plant && scene.water_params.x > 0.5 && SW_ON(1)) {
+    if (carpet && scene.water_params.x > 0.5 && SW_ON(1)) {
         if (SW_ON(131072)) {
             float tk;
             vec3 ta = sw_tidal(albedo, N, rough, vWorldPos, 0.5, tk);

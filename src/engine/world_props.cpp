@@ -583,6 +583,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         }
         return false;
     };
+    std::vector<glm::vec2> rock_belly(by_species[3].size(), glm::vec2(-1e9f));      // (a shape's belly and top at scale 1, once asked for: rock_rule.h)
     int rocks_kept_off = 0;             // (rocks whose footprint reached into a kept-clear place: left out)
     auto add_rock_ex =[&](float x, float z, float s, float ysq, int variant, float sink) {
         const auto& pool = by_species[3];
@@ -595,13 +596,25 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         if (!kOldRocks && variant < 0) sink = rockrule::sink_share(rk_hash(x, z, 1.0f), rock_sink_k);
         // (2026-12-24: on a slope the share under the MIDDLE left the downhill side in the air: the base goes under the lowest
         //  ground beneath its rim, at most nine tenths of the rock below its middle's ground)
+        float rim_low = gy;
         if (!kOldRocks && variant < 0) {
-            float low = gy;
+            float& low = rim_low;
             for (int k = 0; k < 8; ++k) {
                 const float a = 0.7853982f * float(k), r = 0.62f * rockrule::footprint(pi % 3 == 1, s);
                 low = std::min(low, h_at(x + r * std::cos(a), z + r * std::sin(a)));
             }
             sink = rockrule::slope_sink(sink, (gy - low) / std::max(s * ysq, 0.05f));
+        }
+        if (!kOldRocks && variant < 0 && !drop_steep && !drop_thin) {
+            glm::vec2& by = rock_belly[pi];
+            if (by.y < -1e8f) {
+                const auto& v = arch[size_t(ai)].lods[0].verts;
+                float top = 0.0f;
+                for (const auto& p : v) top = std::max(top, p.p.y);
+                by = glm::vec2(rockrule::belly(v.size(), [&](size_t i) { return v[i].p; }), top);
+            }
+            const float H = std::max(s * ysq, 0.05f);
+            sink = (gy - rockrule::belly_seat(gy - H * sink, rim_low, gy, by.x * H, by.y * H)) / H;
         }
         const float y0 = gy - s * ysq * sink;
         if (drop_steep || drop_thin) return;

@@ -14,65 +14,6 @@ float hash31(glm::vec3 p) {
     return s - std::floor(s);
 }
 
-// Lumpy rock: icosahedron subdivided twice, vertices displaced by a
-// per-direction hash so it reads as an irregular stone, bottom
-// flattened so it sits on the ground without floating edges.
-void build_rock_mesh_data(std::vector<Vertex>& verts,
-                          std::vector<uint32_t>& idx) {
-    // Icosahedron base.
-    const float t = (1.0f + std::sqrt(5.0f)) * 0.5f;
-    std::vector<glm::vec3> pos = {
-        {-1,  t, 0}, {1,  t, 0}, {-1, -t, 0}, {1, -t, 0},
-        {0, -1,  t}, {0, 1,  t}, {0, -1, -t}, {0, 1, -t},
-        { t, 0, -1}, {t, 0,  1}, {-t, 0, -1}, {-t, 0,  1},
-    };
-    for (auto& p : pos) p = glm::normalize(p);
-    std::vector<uint32_t> faces = {
-        0,11,5, 0,5,1, 0,1,7, 0,7,10, 0,10,11,
-        1,5,9, 5,11,4, 11,10,2, 10,7,6, 7,1,8,
-        3,9,4, 3,4,2, 3,2,6, 3,6,8, 3,8,9,
-        4,9,5, 2,4,11, 6,2,10, 8,6,7, 9,8,1,
-    };
-    // Two subdivision rounds, vertices SHARED: 162 vertices / 320 triangles
-    // of a unit sphere. scatter.vert pushes every vertex out to the stone's
-    // own shape (rock_sdf.glsl's radial function with a per-stone seed), so
-    // each stone is real geometry - no per-pixel ray march, no hull.
-    for (int round = 0; round < 2; ++round) {
-        std::vector<glm::vec3> np;
-        std::vector<uint32_t>  nf;
-        np.reserve(faces.size() * 2);
-        for (size_t f = 0; f < faces.size(); f += 3) {
-            glm::vec3 a = pos[faces[f]], b = pos[faces[f + 1]],
-                      c = pos[faces[f + 2]];
-            glm::vec3 ab = glm::normalize(a + b);
-            glm::vec3 bc = glm::normalize(b + c);
-            glm::vec3 ca = glm::normalize(c + a);
-            uint32_t base = uint32_t(np.size());
-            np.insert(np.end(), { a, ab, ca,  ab, b, bc,
-                                  ca, bc, c,  ab, bc, ca });
-            for (int i = 0; i < 12; ++i) nf.push_back(base + i);
-        }
-        pos = std::move(np);
-        faces = std::move(nf);
-    }
-    // Weld the duplicated corners.
-    verts.clear();
-    idx.clear();
-    std::vector<glm::vec3> uniq;
-    for (uint32_t fi : faces) {
-        const glm::vec3 p = pos[fi];
-        uint32_t found = UINT32_MAX;
-        for (uint32_t k = 0; k < uint32_t(uniq.size()); ++k)
-            if (glm::dot(uniq[k] - p, uniq[k] - p) < 1e-10f) { found = k; break; }
-        if (found == UINT32_MAX) {
-            found = uint32_t(uniq.size());
-            uniq.push_back(p);
-            verts.push_back({ p, p, glm::vec2(0.0f) });
-        }
-        idx.push_back(found);
-    }
-}
-
 // ---- Small plant meshes (unit-ish size, y up, base at origin) ----
 // uv.x = part id (0 leaf/stem, 1 petal, 2 flower centre), uv.y = sway.
 void plant_quad(std::vector<Vertex>& v, std::vector<uint32_t>& ix,

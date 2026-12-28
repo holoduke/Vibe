@@ -873,6 +873,9 @@
                 // (where the soil thins out it breaks up: tongues and patches, no line along the edge)
                 B = clamp(B + 1.7 * B * (1.0 - B) * (tnoise(vWorldPos.xz * 1.9) + 0.5 * tnoise(vWorldPos.xz * 6.1) - 0.95), 0.0, 1.0);
                 if (int(vTexParams.y - 0.5) == -10) B *= smoothstep(6.0, 11.0, vWorldPos.y - sw_sea_level_mean());      // (what the sea washes over holds no soil; from 2 m on it lay there as strips of pale beach sand)
+                // (a knee-high rock's top is swept clean by rain and wind, soil only in its hollows: a cap of it with the bare rim round
+                //  it looked like a bowl filled with mud, 2026-12-28)
+                B *= mix(0.22, 1.0, smoothstep(0.9, 2.6, rf_hgt));
                 if (rf_sand) B *= 0.35;                           // (slickrock and caprock are mostly bare: a little sand in the hollows of the tops only)
                 if (B > 0.004) {
                     vec3  tg_col, tg_n; float tg_h;

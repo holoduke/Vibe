@@ -33,6 +33,7 @@ template<> struct VulkanEngine::Sys<PropsSysTag> : SysBase {
     void objects_craters();      // (objects_poll) a crater came, was dug or went: its stones
     const std::vector<ObjDraw>& objects_visible(float lod_scale, float half_h, float lod_px);
     const std::vector<ObjDraw>& objects_near_rt() const;
+    uint32_t  objects_rt_revision() const;      // counts up when that list is another
     void objects_destroy();
 };
 
