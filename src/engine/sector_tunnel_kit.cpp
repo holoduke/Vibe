@@ -43,14 +43,19 @@ void slab(Text& T, const char* m, const Frame& F, const Corners& q, float z0, fl
         const int j = (i + 1) % 4; const glm::vec2 e = c[j] - c[i], n2 = glm::length(e) > 1e-4f ? glm::normalize(glm::vec2(e.y, -e.x)) : glm::vec2(0.0f);
         if (glm::length(e) < 1e-3f) continue;
         const glm::vec3 side = F.d(n2.x, n2.y, 0.0f), lean = F.d(n2.x, n2.y, 1.0f); const float l = glm::length(e);
-        T.curved(m, { P(c[i], z0), side, uv + glm::vec2(0, z0) }, { P(c[j], z0), side, uv + glm::vec2(l, z0) }, { P(c[j], z1 - b), side, uv + glm::vec2(l, z1) }, { P(c[i], z1 - b), side, uv + glm::vec2(0, z1) });
+        const glm::vec2 deep = n2 * (z1 - z0); (void)l;
+        T.curved(m, { P(c[i], z0), side, uv + c[i] + deep }, { P(c[j], z0), side, uv + c[j] + deep }, { P(c[j], z1 - b), side, uv + c[j] }, { P(c[i], z1 - b), side, uv + c[i] });
         T.curved(m, { P(c[i], z1 - b), glm::normalize(side + lean), uv + c[i] }, { P(c[j], z1 - b), glm::normalize(side + lean), uv + c[j] }, { P(in[j], z1), glm::normalize(F.z + lean), uv + in[j] }, { P(in[i], z1), glm::normalize(F.z + lean), uv + in[i] });
     }
     if (rough <= 0.0f) { T.curved(m, { P(in[0], z1), F.z, uv + in[0] }, { P(in[1], z1), F.z, uv + in[1] }, { P(in[2], z1), F.z, uv + in[2] }, { P(in[3], z1), F.z, uv + in[3] }); return; }
     // hewn: its face stands out in the middle, uneven
-    const int nx = std::clamp(int(glm::distance(in[0], in[1]) / 0.16f), 2, 8), ny = std::clamp(int(glm::distance(in[0], in[3]) / 0.13f), 2, 5);
+    const int nx = std::clamp(int(glm::distance(in[0], in[1]) / 0.11f), 2, 12), ny = std::clamp(int(glm::distance(in[0], in[3]) / 0.09f), 2, 6);
     const auto spot = [&](int i, int j) { const float a = float(i) / float(nx), d = float(j) / float(ny); return glm::mix(glm::mix(in[0], in[1], a), glm::mix(in[3], in[2], a), d); };
-    const auto high = [&](int i, int j) { if (i <= 0 || j <= 0 || i >= nx || j >= ny) return z1; return z1 + rough * (0.35f + 0.65f * part(seed, uint32_t(i * 16 + j))); };
+    const auto high = [&](int i, int j) { if (i <= 0 || j <= 0 || i >= nx || j >= ny) return z1;
+        // (broken off in two or three planes that meet in a ridge, and a chisel's marks on them)
+        const float a = float(i) / float(nx) - 0.5f, d = float(j) / float(ny) - 0.5f; float h = 1.0f;
+        for (uint32_t k = 0; k < 3; ++k) h = std::min(h, 0.62f + 0.38f * part(seed, 900u + k) + 1.7f * (part(seed, 910u + k) - 0.5f) * a + 1.5f * (part(seed, 920u + k) - 0.5f) * d);
+        return z1 + rough * (0.12f + 0.68f * std::max(h, 0.0f) + 0.24f * part(seed, uint32_t(i * 16 + j))); };
     const auto V = [&](int i, int j) {
         const float gx = (high(i + 1, j) - high(i - 1, j)) / std::max(glm::distance(spot(std::min(i + 1, nx), j), spot(std::max(i - 1, 0), j)), 0.02f), gy = (high(i, j + 1) - high(i, j - 1)) / std::max(glm::distance(spot(i, std::min(j + 1, ny)), spot(i, std::max(j - 1, 0))), 0.02f);
         return Text::V{ P(spot(i, j), high(i, j)), F.d(-gx, -gy, 1.0f), uv + spot(i, j) };

@@ -20,6 +20,10 @@ float arch_x(float y, float X, float more) {
     const float b = kVault + more, k = (y - kWallTop) / b; return k >= 1.0f ? 0.0f : (X + more) * std::sqrt(1.0f - k * k);
 }
 
+// The weathered granite's uv (shaders/tunnel_stone.glsl): where on the portal, which stone, how wide the opening is.
+enum : uint32_t { kHewn = 48, kDressed = 48, kMortar = 60, kSill = 61 };
+glm::vec2 stone(const Portal& P, uint32_t id) { return { 32.0f * float(id), 64.0f * std::round(8.0f * P.X) }; }
+
 void wall(Text& T, const Portal& P) {
     const Frame& F = P.F;
     // the mortar behind the stones: a plain wall with the opening left out, in upright strips
@@ -27,9 +31,10 @@ void wall(Text& T, const Portal& P) {
     for (int i = 1; i < 24; ++i) xs.push_back(P.X * std::cos(kPi * float(i) / 24.0f));
     std::sort(xs.begin(), xs.end());
     const auto over = [&](float x) { const float k = x / P.X; return std::abs(k) >= 1.0f ? kFoot : kWallTop + kVault * std::sqrt(1.0f - k * k); };
+    const glm::vec2 mo = stone(P, kMortar), si = stone(P, kSill);
     for (size_t i = 1; i < xs.size(); ++i) {
         const float a = xs[i - 1], b = xs[i]; const bool open = std::abs(a + b) < 2.0f * P.X; const float ya = open ? std::max(over(a), kWallTop) : kFoot, yb = open ? std::max(over(b), kWallTop) : kFoot;
-        T.curved("s.t_mortar", { F.p(a, ya, kWallFace), F.z, { a, ya } }, { F.p(b, yb, kWallFace), F.z, { b, yb } }, { F.p(b, wall_top(b), kWallFace), F.z, { b, wall_top(b) } }, { F.p(a, wall_top(a), kWallFace), F.z, { a, wall_top(a) } });
+        T.curved("s.t_mortar", { F.p(a, ya, kWallFace), F.z, mo + glm::vec2(a, ya) }, { F.p(b, yb, kWallFace), F.z, mo + glm::vec2(b, yb) }, { F.p(b, wall_top(b), kWallFace), F.z, mo + glm::vec2(b, wall_top(b)) }, { F.p(a, wall_top(a), kWallFace), F.z, mo + glm::vec2(a, wall_top(a)) });
     }
     // the courses: 36 to 46 cm high, stones of 60 to 130 cm
     float y = kFoot; int row = 0;
@@ -45,9 +50,10 @@ void wall(Text& T, const Portal& P) {
                 const float a0 = std::clamp(x, in0, out0), a1 = std::clamp(x, in1, out1), b0 = std::clamp(x1, in0, out0), b1 = std::clamp(x1, in1, out1);
                 if (std::max(b0 - a0, b1 - a1) > 0.12f) {
                     Corners q{ { side * a0, y }, { side * b0, y }, { side * b1, y1 }, { side * a1, y1 } }; if (side < 0.0f) { std::swap(q.a, q.b); std::swap(q.c, q.d); }
-                    const float j = 0.007f; q.a += glm::vec2(j, j); q.b += glm::vec2(-j, j); q.c += glm::vec2(-j, -j); q.d += glm::vec2(j, -j);
-                    const float t = part(211u, seed); const char* const stone = t < 0.45f ? "s.t_stone" : t < 0.78f ? "s.t_stone2" : "s.t_stone3";
-                    slab(T, stone, F, q, kWallFace - 0.01f, kWallFace + 0.045f + 0.02f * part(311u, seed), 0.016f, 0.030f, seed, glm::vec2(1.7f * float(k) + 9.0f * part(401u, seed), 0.83f * float(row)));
+                    const auto j = [&](uint32_t c) { return 0.006f + 0.011f * part(521u + c, seed); };      // (hewn by hand: no joint as wide as the next)
+                    q.a += glm::vec2(j(0), j(1)); q.b += glm::vec2(-j(2), j(3)); q.c += glm::vec2(-j(4), -j(5)); q.d += glm::vec2(j(6), -j(7));
+                    const float t = part(211u, seed); const char* const tone = t < 0.45f ? "s.t_stone" : t < 0.78f ? "s.t_stone2" : "s.t_stone3";
+                    slab(T, tone, F, q, kWallFace - 0.01f, kWallFace + 0.035f + 0.045f * part(311u, seed), 0.020f, 0.030f + 0.045f * part(331u, seed), seed, stone(P, uint32_t(part(401u, seed) * 47.99f)));
                 }
                 x = x1; ++k;
             }
@@ -57,13 +63,17 @@ void wall(Text& T, const Portal& P) {
     // its threshold: the walkways go down to the road's own edge where they come out of the wall
     for (const float e : { -1.0f, 1.0f }) {
         const float in = P.X - kWallOut, a = e * in, b = e * (P.X + 0.02f), z1 = kWallFace + 1.15f; const glm::vec3 up = F.d(0.0f, 1.0f, (kKerb + 0.03f) / z1);
-        T.curved("s.t_stone", { F.p(a, kKerb, -0.02f), up, { 0, 1.1f } }, { F.p(b, kKerb + 0.01f, -0.02f), up, { 0, 1.7f } }, { F.p(b, -0.02f, z1), up, { z1, 1.7f } }, { F.p(a, -0.03f, z1), up, { z1, 1.1f } });
-        T.curved("s.t_stone2", { F.p(a, -0.25f, -0.02f), F.x * -e, { 0, 0 } }, { F.p(a, -0.25f, z1), F.x * -e, { z1, 0 } }, { F.p(a, -0.03f, z1), F.x * -e, { z1, 0.2f } }, { F.p(a, kKerb, -0.02f), F.x * -e, { 0, 0.4f } });
-        T.curved("s.t_stone2", { F.p(a, -0.03f, z1), F.z, { 0, 0.4f } }, { F.p(b, -0.02f, z1), F.z, { b - a, 0.4f } }, { F.p(b, -0.45f, z1), F.z, { b - a, 0 } }, { F.p(a, -0.45f, z1), F.z, { 0, 0 } });      // (its end, down into the ground)
-        T.curved("s.t_stone2", { F.p(b, -0.45f, -0.02f), F.x * e, { 0, 0 } }, { F.p(b, -0.45f, z1), F.x * e, { z1, 0 } }, { F.p(b, -0.02f, z1), F.x * e, { z1, 0.4f } }, { F.p(b, kKerb + 0.01f, -0.02f), F.x * e, { 0, 0.6f } });
+        const auto uv = [&](float x, float y, float z) { return si + glm::vec2(x + 0.0f * z, y); };
+        T.curved("s.t_stone", { F.p(a, kKerb, -0.02f), up, uv(a, kKerb, 0) }, { F.p(b, kKerb + 0.01f, -0.02f), up, uv(b, kKerb, 0) }, { F.p(b, -0.02f, z1), up, uv(b, 0, z1) }, { F.p(a, -0.03f, z1), up, uv(a, 0, z1) });
+        T.curved("s.t_stone2", { F.p(a, -0.25f, -0.02f), F.x * -e, si + glm::vec2(a, -0.25f) }, { F.p(a, -0.25f, z1), F.x * -e, si + glm::vec2(a + z1, -0.25f) }, { F.p(a, -0.03f, z1), F.x * -e, si + glm::vec2(a + z1, -0.03f) }, { F.p(a, kKerb, -0.02f), F.x * -e, si + glm::vec2(a, kKerb) });
+        T.curved("s.t_stone2", { F.p(a, -0.03f, z1), F.z, si + glm::vec2(a, -0.03f) }, { F.p(b, -0.02f, z1), F.z, si + glm::vec2(b, -0.02f) }, { F.p(b, -0.45f, z1), F.z, si + glm::vec2(b, -0.45f) }, { F.p(a, -0.45f, z1), F.z, si + glm::vec2(a, -0.45f) });      // (its end, down into the ground)
+        T.curved("s.t_stone2", { F.p(b, -0.45f, -0.02f), F.x * e, si + glm::vec2(b, -0.45f) }, { F.p(b, -0.45f, z1), F.x * e, si + glm::vec2(b + z1, -0.45f) }, { F.p(b, -0.02f, z1), F.x * e, si + glm::vec2(b + z1, -0.02f) }, { F.p(b, kKerb + 0.01f, -0.02f), F.x * e, si + glm::vec2(b, kKerb) });
     }
+    // iron pipes that let the water out of the slope behind it (what runs out of them: tunnel_stone.glsl)
+    for (const float x : { -10.1f, -7.3f, 7.3f, 10.1f }) { const glm::vec3 a = F.p(x, 1.06f, kWallFace - 0.05f), b = F.p(x, 1.04f, kWallFace + 0.19f); pipe(T, "s.t_pipe", a, b, 0.050f, 14); disc(T, "s.t_dark", { F.p(x, 1.04f, kWallFace + 0.0f), F.x, F.y, F.z }, 0.049f, 0.17f, 14); }
     // its ends, and the strip of gravel behind its top, up to where the mountain begins
-    for (const float e : { -1.0f, 1.0f }) T.curved("s.t_stone", { F.p(e * kEnd, kFoot, kWallFace), F.x * e, { 0, kFoot } }, { F.p(e * kEnd, kFoot, -0.7f), F.x * e, { 1.1f, kFoot } }, { F.p(e * kEnd, wall_top(kEnd), -0.7f), F.x * e, { 1.1f, wall_top(kEnd) } }, { F.p(e * kEnd, wall_top(kEnd), kWallFace), F.x * e, { 0, wall_top(kEnd) } });
+    const auto en = [&](float e, float d, float y) { return stone(P, 5) + glm::vec2(e * (kEnd + d), y); };
+    for (const float e : { -1.0f, 1.0f }) T.curved("s.t_stone", { F.p(e * kEnd, kFoot, kWallFace), F.x * e, en(e, 0.0f, kFoot) }, { F.p(e * kEnd, kFoot, -0.7f), F.x * e, en(e, 1.1f, kFoot) }, { F.p(e * kEnd, wall_top(kEnd), -0.7f), F.x * e, en(e, 1.1f, wall_top(kEnd)) }, { F.p(e * kEnd, wall_top(kEnd), kWallFace), F.x * e, en(e, 0.0f, wall_top(kEnd)) });
     const float cx[4] = { -kEnd - 0.4f, -kPortalHalf, kPortalHalf, kEnd + 0.4f };
     for (int i = 0; i < 3; ++i) { const float a = cx[i], b = cx[i + 1], ya = wall_top(a) - 0.10f, yb = wall_top(b) - 0.10f; const glm::vec3 up = F.d(-(yb - ya) / (b - a), 1.0f, 0.0f); T.curved("s.t_gravel", { F.p(a, ya, -3.6f), up, { a, 0 } }, { F.p(b, yb, -3.6f), up, { b, 0 } }, { F.p(b, yb, -0.6f), up, { b, 3 } }, { F.p(a, ya, -0.6f), up, { a, 3 } }); }
 }
@@ -73,21 +83,23 @@ void ring(Text& T, const Portal& P) {      // dressed stones, each a wedge of th
     const int n = 21;
     const auto at = [&](float k, float more) { const float a = kPi * k / float(n); return glm::vec2((P.X + more) * std::cos(a), kWallTop + (kVault + more) * std::sin(a)); };
     for (int i = 0; i < n; ++i) {
-        const bool key = i == n / 2; const float gap = 0.010f, thick = key ? kThick + 0.16f : i % 2 ? kThick : kThick - 0.10f, a = float(i) + 0.012f, b = float(i + 1) - 0.012f; (void)gap;
+        const bool key = i == n / 2; const float gap = 0.010f, thick = key ? kThick + 0.16f : i % 2 ? kThick : kThick - 0.10f, out = 0.022f * part(611u, uint32_t(i)), a = float(i) + 0.012f, b = float(i + 1) - 0.012f; (void)gap;
         const glm::vec2 c0 = at(a, 0.0f), c1 = at(b, 0.0f), d0 = at(a, thick), d1 = at(b, thick);
-        slab(T, "s.t_dressed", F, { c1, c0, d0, d1 }, z0, kWallFace + (key ? kProud + 0.07f : kProud), 0.022f, 0.006f, uint32_t(9000 + i), glm::vec2(2.3f * float(i), 0.0f));
+        const glm::vec2 su = stone(P, kDressed + uint32_t(i) % 12u);
+        slab(T, "s.t_dressed", F, { c1, c0, d0, d1 }, z0, kWallFace + (key ? kProud + 0.07f : kProud + out), 0.022f, 0.014f, uint32_t(9000 + i), su);
         // its underside, seen from the road: from the ring's face to where the tube's lining begins
         const glm::vec3 n0 = F.d(-c0.x / (P.X * P.X), -(c0.y - kWallTop) / (kVault * kVault), 0), n1 = F.d(-c1.x / (P.X * P.X), -(c1.y - kWallTop) / (kVault * kVault), 0);
         for (int q = 0; q < 3; ++q) { const float s = float(q) / 3.0f, t = float(q + 1) / 3.0f; const glm::vec2 e0 = at(glm::mix(a, b, s), 0.0f), e1 = at(glm::mix(a, b, t), 0.0f); const glm::vec3 m0 = glm::normalize(glm::mix(n0, n1, s)), m1 = glm::normalize(glm::mix(n0, n1, t));
-            T.curved("s.t_dressed", { F.p(e0.x, e0.y, 0.0f), m0, { e0.x, 0 } }, { F.p(e1.x, e1.y, 0.0f), m1, { e1.x, 0 } }, { F.p(e1.x, e1.y, kWallFace + kProud - 0.02f), m1, { e1.x, 0.6f } }, { F.p(e0.x, e0.y, kWallFace + kProud - 0.02f), m0, { e0.x, 0.6f } }); }
+            T.curved("s.t_dressed", { F.p(e0.x, e0.y, 0.0f), m0, su + e0 }, { F.p(e1.x, e1.y, 0.0f), m1, su + e1 }, { F.p(e1.x, e1.y, kWallFace + kProud - 0.02f), m1, su + e1 + glm::vec2(0.0f, 0.02f) }, { F.p(e0.x, e0.y, kWallFace + kProud - 0.02f), m0, su + e0 + glm::vec2(0.0f, 0.02f) }); }
     }
     for (const float e : { -1.0f, 1.0f }) {
         const float hs[7] = { kFoot, 0.16f, 0.71f, 1.26f, 1.81f, 2.36f, kWallTop };
         for (int i = 1; i < 7; ++i) {
             const float a = P.X, b = P.X + (i % 2 ? kThick + 0.10f : kThick - 0.08f), y0 = hs[i - 1] + 0.008f, y1 = hs[i] - 0.008f;
             Corners q{ { e * a, y0 }, { e * b, y0 }, { e * b, y1 }, { e * a, y1 } }; if (e < 0.0f) { std::swap(q.a, q.b); std::swap(q.c, q.d); }
-            slab(T, "s.t_dressed", F, q, z0, kWallFace + kProud, 0.022f, 0.006f, uint32_t(9100 + i + (e > 0 ? 10 : 0)), glm::vec2(0.0f, 1.3f * float(i)));
-            T.curved("s.t_dressed", { F.p(e * a, y0, 0.0f), F.x * -e, { 0, y0 } }, { F.p(e * a, y0, kWallFace + kProud - 0.02f), F.x * -e, { 0.6f, y0 } }, { F.p(e * a, y1, kWallFace + kProud - 0.02f), F.x * -e, { 0.6f, y1 } }, { F.p(e * a, y1, 0.0f), F.x * -e, { 0, y1 } });
+            const glm::vec2 su = stone(P, kDressed + uint32_t(i + (e > 0 ? 6 : 0)) % 12u); const float zf = kWallFace + kProud - 0.02f;
+            slab(T, "s.t_dressed", F, q, z0, kWallFace + kProud + 0.02f * part(613u, uint32_t(i) * 2u + (e > 0 ? 1u : 0u)), 0.022f, 0.014f, uint32_t(9100 + i + (e > 0 ? 10 : 0)), su);
+            T.curved("s.t_dressed", { F.p(e * a, y0, 0.0f), F.x * -e, su + glm::vec2(e * a, y0) }, { F.p(e * a, y0, zf), F.x * -e, su + glm::vec2(e * (a + zf), y0) }, { F.p(e * a, y1, zf), F.x * -e, su + glm::vec2(e * (a + zf), y1) }, { F.p(e * a, y1, 0.0f), F.x * -e, su + glm::vec2(e * a, y1) });
         }
     }
 }
@@ -101,10 +113,11 @@ void coping(Text& T, const Portal& P) {
             std::vector<glm::vec2> s{ { zb, 0.0f }, { zb, h } };      // (z, y: its section from the back over the top)
             for (int k = 0; k <= 4; ++k) { const float g = 0.5f * kPi * float(k) / 4.0f; s.push_back({ z1 - r + r * std::sin(g), h - r + r * std::cos(g) }); }
             for (const glm::vec2 q : { glm::vec2(z1, 0.03f), glm::vec2(z1 - 0.03f, 0.0f), glm::vec2(z1 - 0.10f, 0.0f), glm::vec2(z1 - 0.10f, 0.02f), glm::vec2(z1 - 0.13f, 0.02f), glm::vec2(z1 - 0.13f, 0.0f), glm::vec2(kWallFace, 0.0f) }) s.push_back(q);
-            float v = 0.0f;
+            const glm::vec2 su = stone(P, kDressed + uint32_t(i * 5 + (a.x < -kPortalHalf - 1.0f ? 0 : 3)) % 12u);
+            const auto uv = [&](float x, float y) { return su + a + t * x + up * y; };
             for (size_t k = 1; k < s.size(); ++k) { const glm::vec2 e = s[k] - s[k - 1]; const float l = glm::length(e); if (l < 1e-4f) continue; const glm::vec3 nn = glm::normalize(G.y * e.x - G.z * e.y);
-                T.curved("s.t_dressed", { G.p(x0, s[k - 1].y, s[k - 1].x), nn, { x0, v } }, { G.p(x1, s[k - 1].y, s[k - 1].x), nn, { x1, v } }, { G.p(x1, s[k].y, s[k].x), nn, { x1, v + l } }, { G.p(x0, s[k].y, s[k].x), nn, { x0, v + l } }); v += l; }
-            for (const float x : { x0, x1 }) T.curved("s.t_dressed", { G.p(x, 0.0f, zb), G.x * (x == x0 ? -1.0f : 1.0f), { 0, 0 } }, { G.p(x, 0.0f, z1 - 0.03f), G.x * (x == x0 ? -1.0f : 1.0f), { 1, 0 } }, { G.p(x, h - r, z1), G.x * (x == x0 ? -1.0f : 1.0f), { 1, h } }, { G.p(x, h, zb), G.x * (x == x0 ? -1.0f : 1.0f), { 0, h } });
+                T.curved("s.t_dressed", { G.p(x0, s[k - 1].y, s[k - 1].x), nn, uv(x0, s[k - 1].y) }, { G.p(x1, s[k - 1].y, s[k - 1].x), nn, uv(x1, s[k - 1].y) }, { G.p(x1, s[k].y, s[k].x), nn, uv(x1, s[k].y) }, { G.p(x0, s[k].y, s[k].x), nn, uv(x0, s[k].y) }); }
+            for (const float x : { x0, x1 }) T.curved("s.t_dressed", { G.p(x, 0.0f, zb), G.x * (x == x0 ? -1.0f : 1.0f), uv(x, 0.0f) }, { G.p(x, 0.0f, z1 - 0.03f), G.x * (x == x0 ? -1.0f : 1.0f), uv(x + 1.0f, 0.0f) }, { G.p(x, h - r, z1), G.x * (x == x0 ? -1.0f : 1.0f), uv(x + 1.0f, h) }, { G.p(x, h, zb), G.x * (x == x0 ? -1.0f : 1.0f), uv(x, h) });
         }
         // the railing: posts at every second joint, three bars
         std::vector<glm::vec3> posts; const int m = std::max(1, int(std::lround(len / 1.9f)));
@@ -160,7 +173,7 @@ void draw_portal(Text& T, const Where& at, float u, float f, const std::string& 
     const auto over = [&](float x) { return kWallTop + kVault * std::sqrt(std::max(1.0f - x * x / (P.X * P.X), 0.0f)); };
     for (size_t i = 1; i < xs.size(); ++i) {
         const float a = xs[i - 1], b = xs[i]; const bool open = std::abs(a + b) < 2.0f * P.X; const float ya = open ? over(a) : kFoot, yb = open ? over(b) : kFoot;
-        T.curved("l2.t_stone", { F.p(a, ya, kWallFace), F.z, { a, ya } }, { F.p(b, yb, kWallFace), F.z, { b, yb } }, { F.p(b, wall_top(b), kWallFace), F.z, { b, wall_top(b) } }, { F.p(a, wall_top(a), kWallFace), F.z, { a, wall_top(a) } });
+        const glm::vec2 su = stone(P, 3); T.curved("l2.t_stone", { F.p(a, ya, kWallFace), F.z, su + glm::vec2(a, ya) }, { F.p(b, yb, kWallFace), F.z, su + glm::vec2(b, yb) }, { F.p(b, wall_top(b), kWallFace), F.z, su + glm::vec2(b, wall_top(b)) }, { F.p(a, wall_top(a), kWallFace), F.z, su + glm::vec2(a, wall_top(a)) });
     }
     const float cx[4] = { -kEnd, -kPortalHalf, kPortalHalf, kEnd };
     for (int i = 0; i < 3; ++i) { const float a = cx[i], b = cx[i + 1], ya = wall_top(a), yb = wall_top(b); const glm::vec3 up = F.d(-(yb - ya) / (b - a), 1.0f, 0.0f); T.curved("l2.t_dressed", { F.p(a, ya + 0.25f, -3.6f), up, { a, 0 } }, { F.p(b, yb + 0.25f, -3.6f), up, { b, 0 } }, { F.p(b, yb + 0.25f, kWallFace + 0.2f), up, { b, 4 } }, { F.p(a, ya + 0.25f, kWallFace + 0.2f), up, { a, 4 } });

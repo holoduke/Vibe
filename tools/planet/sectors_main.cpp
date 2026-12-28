@@ -263,7 +263,7 @@ static int overview_level(const std::string& folder) {
 }
 static int overview(const std::string& folder) {
     { std::error_code ec; if (fs::is_regular_file(fs::u8path(folder + "/level.txt"), ec)) return overview_level(folder); }
-    int bad = 0, cards = 0; std::uintmax_t bytes = 0;
+    int bad = 0, cards = 0, roads = 0; std::uintmax_t bytes = 0;
     const auto walk = [&](auto&& self, const std::string& file, sector::Id within, int depth) -> void {
         std::string text, err; bool gone = false;
         if (file.find("://") != std::string::npos) { std::printf("%s: somebody else's server: its own maker makes that one\n", file.c_str()); return; }
@@ -273,7 +273,7 @@ static int overview(const std::string& folder) {
         for (const sr::Entry& e : n.entries) if (e.package()) {
             if (e.hosted()) { std::printf("%s: at %s, not looked at\n", e.id.c_str(), e.from.c_str()); continue; }
             sector_card::Card c;
-            if (!sector_card::of_package(e.from, c, &err)) { std::printf("%s: %s\n", e.id.c_str(), err.c_str()); ++bad; continue; }
+            if (!sector_card::of_package(e.from, c, &err)) { if (err.empty()) { ++roads; continue; } std::printf("%s: %s\n", e.id.c_str(), err.c_str()); ++bad; continue; }
             c.version = e.version;
             size_t full = 0; for (const auto& q : c.cells) full += q.cover ? 1 : 0;
             std::printf("%s: %d x %d cells of %.1f m, %zu with something in them\n", e.id.c_str(), c.nx, c.nz, double(c.cell), full);
@@ -294,7 +294,7 @@ static int overview(const std::string& folder) {
         if (depth < sr::kDepthMost) for (const sr::Branch& b : n.branches) self(self, b.file, b.sector, depth + 1);
     };
     walk(walk, folder + "/root.sectors", {}, 0);
-    std::printf("%d places as they look from far away, %.1f KB in all%s\n", cards, double(bytes) / 1024.0, bad ? " - and what is said above" : "");
+    std::printf("%d places as they look from far away, %.1f KB in all (and %d pieces of road, which are not seen from there)%s\n", cards, double(bytes) / 1024.0, roads, bad ? " - and what is said above" : "");
     return bad ? 1 : 0;
 }
 static int card(const std::string& folder, const std::string& picture) {

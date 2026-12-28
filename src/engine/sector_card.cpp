@@ -237,6 +237,8 @@ bool of_package(const std::string& folder, Card& out, std::string* error, const 
             if (it == by.end()) { by.push_back({ d.stream, {} }); it = by.end() - 1; }
             it->second.push_back(d.set);
         }
+        const auto road = [&](int s) { return s >= 0 && size_t(s) < p.streams.size() && p.streams[size_t(s)].file.ends_with(".ways"); };
+        if (p.plots.empty() && !by.empty() && std::all_of(by.begin(), by.end(), [&](const auto& b) { return road(b.first); })) return bad("");      // (a road between places: too thin to be seen from afar)
         for (const auto& [s, sets] : by) if (s >= 0 && size_t(s) < p.streams.size() && !p.streams[size_t(s)].file.empty() && !draw(p.streams[size_t(s)].file, sets, -1, nullptr)) return false;
         for (const place_package::Plot& q : p.plots) {
             const place_package::Design& d = p.designs[size_t(q.design)];

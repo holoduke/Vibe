@@ -29,9 +29,9 @@ inline constexpr const char* kManifestLines =
 // ... and of its tunnels, where it has any (sector_tunnel.h)
 inline constexpr const char* kTunnelLines =
     "roomlights 1300 1500\n"
-    // the portal: granite in three tones, dressed stone, mortar, bronze
-    "material t_stone    24 1.62 1.62 1.66 tile 1.3 clean\nmaterial t_stone2   24 1.36 1.37 1.42 tile 1.1 clean\nmaterial t_stone3   24 1.86 1.84 1.82 tile 1.5 clean\nmaterial t_dressed  24 2.15 2.14 2.12 tile 2.4 clean\n"
-    "material t_mortar   24 0.95 0.94 0.92 tile 2.0 clean\nmaterial t_gravel   7 0.42 0.41 0.39 tile 1.6 clean\nmaterial t_bronze   -14 0.055 0.045 0.035 clean\n"
+    // the portal: granite in three tones, dressed stone, mortar (tunnel_stone.glsl), bronze
+    "material t_stone    -91 0.300 0.300 0.305 clean\nmaterial t_stone2   -91 0.245 0.246 0.255 clean\nmaterial t_stone3   -91 0.350 0.346 0.340 clean\nmaterial t_dressed  -91 0.375 0.370 0.360 clean\n"
+    "material t_mortar   -91 0.230 0.222 0.208 clean\nmaterial t_pipe     -14 0.085 0.050 0.032 clean\nmaterial t_gravel   7 0.42 0.41 0.39 tile 1.6 clean\nmaterial t_bronze   -14 0.055 0.045 0.035 clean\n"
     // the tube
     "material t_vault    -89 0.56 0.55 0.525 own 0.034 0.033 0.031 clean\nmaterial t_base     24 1.25 1.26 1.28 tile 2.4 own 0.012 0.012 0.011 clean\nmaterial t_kerb     -90 0.42 0.415 0.40 own 0.012 0.012 0.011 clean\n"
     "material t_walk     -90 0.34 0.337 0.325 own 0.012 0.012 0.011 clean\nmaterial t_panel    -88 0.78 0.78 0.74 own 0.045 0.044 0.041 clean\nmaterial t_panel_low -88 0.74 0.735 0.69 own 0.040 0.039 0.036 clean\n"
