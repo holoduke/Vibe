@@ -25,6 +25,8 @@
 #include "engine/bus_line.h"
 #include "engine/island_traffic.h"
 #include "engine/highway.h"
+#include "engine/highway_net.h"
+#include "city_roads.h"
 #include "engine/terrain.h"
 #include "server/level.h"
 #include "engine/vk_engine/server_world.h"
@@ -92,6 +94,7 @@ int run_listener(int argc, char** argv, npc::World& world);
 int run_traffic(int argc, char** argv, npc::World& world);
 
 int main(int argc, char** argv) {
+    vibe::highway::net::planned_by(vibe::highway::plan_city_roads);
     if (argc > 1 && std::strcmp(argv[1], "--exercise") == 0) return run_exercise(argc,argv);
     if (argc > 1 && std::strcmp(argv[1], "--crowd") == 0) return run_crowd(argc, argv);
     // (a first argument that names a level file: the game's own level - server/level.h)

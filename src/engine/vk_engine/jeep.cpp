@@ -457,7 +457,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             // route's own speeds, at most <t> x 30 m/s. The log ([drive]) says every second how far it is off the
             // route and how high its body is over the route's surface, and at the end the worst of each.
             // (several routes one after another: "R1+R2+R3+R4" - the car is put at the start of each in turn)
-            // ("hill": the hill track from the castle lane over its bridge up to the saddle - highway.cpp build_hill_track - at 8 m/s)
+            // ("hill": the hill track from the castle lane over its bridge up to the saddle - city_roads.cpp build_hill_track - at 8 m/s)
             // ("line:<line>:<from>:<to>[:<m/s>]": a stretch of a road line, no traffic needed - line_route; VIBE_NO_NPC=1 then keeps the road clear)
             static const char* drv_all = std::getenv("VIBE_TEST_DRIVE");
             static std::string drv_list = drv_all ? drv_all : "", drv_name;

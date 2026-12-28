@@ -142,7 +142,7 @@ constexpr float kLaunchRoadX = 1600.0f;
 // The service station on the coast highway (tools/gasstation; vk_engine/gasstation.cpp): the
 // middle of its plot and the level of its terrace, and the terrace's rectangle (x0, z0, x1,
 // z1) - shaders/world_map.glsl wm_st_rect / wm_st_h: keep in step.
-// The car park at the castle lane's end (highway.cpp build_castle_lane; world.cpp cuts its
+// The car park at the castle lane's end (city_roads.cpp build_castle_lane; world.cpp cuts its
 // terrace into the home tile; rocket.cpp place_castle_parking builds it): on the knoll east
 // of the stone bridge's far end. x0, z0, x1, z1.
 constexpr float kCastlePark[4] = { 100.0f, 324.0f, 126.0f, 346.0f };

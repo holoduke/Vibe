@@ -31,6 +31,8 @@
 //                    not in the default list, as they need that file)
 #define NOMINMAX
 #include "engine/highway.h"
+#include "engine/highway_net.h"
+#include "city_roads.h"
 #include "engine/highway_roadnet.h"
 #include "engine/race_track.h"
 #include "engine/prop_break.h"
@@ -1458,6 +1460,7 @@ void sea_cliffs_tiles() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    vibe::highway::net::planned_by(vibe::highway::plan_city_roads);
     std::vector<std::string> what;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--water") && i + 1 < argc) g_water = std::strtof(argv[++i], nullptr);
