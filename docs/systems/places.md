@@ -913,6 +913,56 @@ settles nothing: a village or a place in the same sector stands as before. At a 
 `roads.ways`), so that their edges are cut at the same angle and the paint runs on (`s0`). The ground under it is shared out sample by sample, each to the
 piece whose road lies nearest, since the height tiles of all loaded packages are added up.
 
+**A road over the mountains** (2026-12-28, the owner: "a realistic road that curves through the mountain ... they connect properly?"; `engine/mountain_way.h`).
+Where the land between the two rises over 150 m, `sector_link` asks `mountain_way::find` instead of `find_way`: first which saddle (a coarse map, where a metre up costs
+the road it takes to climb it), then the line (a search over positions and headings with the arcs a road is made of, that carries the road's own height along), then
+sixteen rounds of moving it a few metres up or down the slope wherever that saves digging, and its heights worked out again. The city is one side of such a link by a road
+of its own (`home:<package>/<road>`; `levels/city/places/mountain_road/`): nothing of the link is in the city's package, nor the other way round. The link begins with that
+road's cross-section (`Line::crown_a`) and goes over into its own.
+- *What stands beside it* is in the same `ways` file (`rail`, `board`, `posts`) and drawn by `sector_roads_beside.cpp`; a rail is a wall for the physics.
+- *Its model is not a file*: `stream roads roads.ways` makes it where the game reads it, on the loading worker (`game/mesh_pack.h made_from`, `sector_roads::mesh_of_ways`).
+  A kilometre of road is some 15 KB to host. `kModelMade` counts up when the same line gets another model.
+- *Its ground*: where two legs of a hairpin lie close, the slope between them goes from the one to the other (`Field::blend`).
+
+**A road's tunnel** (2026-12-28, the owner: "maybe also add a tunnel instead of a deep carve"; `engine/sector_tunnel.h`). A stretch of a line is bored (`bore <from> <to>`):
+- *Drawn* with the line (the owner: "make the tunnel high quality, Swiss like. Realistic. Lighting. High polygon"): `sector_tunnel_tube.cpp` the inside, by bays of 3 m of
+  the road's own count, so that a tunnel cut into two pieces of road is one tunnel; `sector_tunnel_portal.cpp` the portal, stone by stone (weathered granite: `shaders/tunnel_stone.glsl`,
+  texture index -91; its uv says which stone and where on the portal, so soot, runs, moss and rust lie where they would), its name and length, the blue
+  sign 32 m before it; `sector_tunnel_kit.h` the shapes both are made of (a frame on a wall, bevelled slabs, pipes, turned parts, letters of strokes). A bay's fittings
+  sit on the straight between its two ends (`Bay::m`), as its surfaces do. From afar a bare tube with two rows of lights (`l2.`).
+- *Its materials* (`sector_roads_land.h kTunnelLines`) are all `clean`: without that word every wall gets the ground's earth and moss at its foot (`ground_paste.glsl`), and
+  under a mountain "the ground" is overhead. Slot 24's picture is dark (0.18 of the light), so the granite's tint is over 1. Slot -6 is car paint, a mirror: not for a wall.
+- *Far from home* the noise of the made finishes is hashed in whole numbers (`metal_finish.glsl g_mf_far`): the sine of such large sums has no digits left, and the cast
+  concrete had tones with straight edges. Within 8 km of home it is as it was.
+- *The land stays whole over it.* It is one height a point, so it can have no opening: it stands as a steep face across the portal (`portal_ground`: from the top of the
+  portal's wall upwards), and the picture leaves it out within the tube's outline (`shaders/tunnel_mouth.glsl`, the two nearest mouths, `vk_engine/places/tunnels.cpp`).
+  The pyramid that hides what lies behind the land is told the same (`hiz_build.comp hole`). With no tunnel near that is one comparison.
+- *Stood on*: `NearTubes::ground`, asked by feet, wheels, the car's camera and wrecks: the road's bed for who is in the tube, the mountain for who is on it. The walls are
+  triangles (`tunnel_triangles`), and `TunnelsSys::keep_in` holds a walker inside them.
+- *Its light against the day's* (the owner: "from outside it should look dark inside, and when inside, outside overexposed"). The game's lamps
+  are as bright as its sun, or one would not see by them; by a real day they are a tenth of it and less. So the two are told apart after the
+  lighting, in one full-screen multiply just before the upscaler (`shaders/tunnel_light.frag`, `TunnelsSys::light`): a pixel is inside when the
+  line of sight to it goes through a mouth's opening (out of it, for an eye inside), and gets the tunnel's share of the day's light, more of it in
+  the first metres; everything is then lifted by what the eye has got used to (`gain`, about a second into the dark, half of that into the light;
+  a jump is not smoothed). From inside, the day beyond the mouth gets up to 1.9 times more on top, or the far mountains stood in the opening in
+  their own colours. The share goes to 1 at night, and the pass is not recorded by night or with no tunnel within 900 m. `VIBE_NO_TUNNEL_EYE=1` leaves it out.
+- *Its lamps are real ones* (`lightin .. spot`, without `wash`): shadows of cars and people, highlights in the panels. All of them burn
+  (`roomlights 1300 1500`): beyond 250 m a lamp is a light sprite by itself, and a pixel only meets the three or four in whose reach it lies. With the
+  usual 130 m the far end of a long tunnel was black.
+- *Dry* by `shelter` boxes in its sidecar.
+- *Round its portals* (the owner: "make the entrance and environment where tunnel is nicer, with rocks and foliage"): `engine/sector_scenery.h`, a rule of the road
+  maker that writes `rock` and `plant` lines into the sidecar. Ledges stand in the slope at both wings and over the coping, groups of boulders at the foot and beside the road,
+  bushes in drifts and at the rocks' feet, small trees further off; nothing on the road (`Site::road`), in the opening or in the air (a rock goes down to its lower
+  side's ground). In the game a `rock` line is a rock formation in a slot of the cliff walls' list (`rockf::guests_set`, `RocksSys::rocks_of`), a wild `plant` a tree of the woods
+  in the woods' cells (`garden::kWild` + `wild::Kind`).
+- *Earth over it*: where the slope behind a portal is lower than the tube's back, `sector_link` heaps it up to 1.5 m over it (`back_of_tube`), and says how much there is at
+  the thinnest spot. Without it the turf of the land above hung through the vault.
+- *In winter* a place's own road is ploughed, as the city's are: wheel tracks bare, snow along the edges and down the middle (`road_mesh.glsl road_plough`). The lighting pass
+  lays snow on whatever looks up; such a pixel says by its roughness (0.75 to 0.98) that it has its own.
+- *The land up there was bare* for two reasons that had nothing to do with the tunnel. The turf's rule stopped at 70 m and the wild flora's at the lowland's snow line,
+  though the long range's own bake says how far up things grow (`tuft_place.comp nf_range`). And on foot home's chart ended 12 km from home, and with it rock walls, loose stones and turf:
+  it is 16 km along either axis now (`globe::near_home`), where a float is as exact as at 12.
+
 **The roads are worn** (2026-12-28, the owner: "nice with random patches and random dents, so it's not completely flat"; `engine/road_wear.h`, `shaders/road_wear.glsl`).
 - *Its shape*: it has settled by a few cm over 7 to 20 m, its two sides not alike (`Wear::sag`), and there are dents in the wheels' tracks, 2 to 6.5 cm deep,
   six or so every hundred metres; one in three has broken open into a pothole (`dent_in`). The model has the settling, with a normal at every corner; the floor
@@ -4520,7 +4570,7 @@ level path's); the lamps at night not looked at.
 
 ### Step J: places in any chart (2026-12-10, agent "planet")
 
-Until now a place package was drawn in home's chart only: 12 km from home (19.5 from the airfield) the engine leaves
+Until now a place package was drawn in home's chart only: 16 km from home the engine leaves
 home's chart for a near chart round the player (globe.h "Small coordinates"), and every package was then "out of
 reach" - a place 50 or 200 km out was indexed and never drawn. Now **a package is carried into whatever chart the
 engine is in** (`engine/place_frame.h`, tests `[placeframe]`):
@@ -4609,7 +4659,7 @@ yet" was the rest of its sidecar and its ground. Now all of it goes through the 
   The walks of a far package are in a registry of their own, `cover::carried()`, written again with the chart.
   **Limit**: a sloping pad keeps its slope along the chart's x (right while the axes are turned by a degree, not on the
   far side of the planet); a bed somebody lies in keeps the list as it is until he is up.
-- **Planting**: a package within `globe::kHomeNear` (12 km) of home is planted with home's vegetation, as before. FURTHER
+- **Planting**: a package within 12 km of home is planted with home's vegetation, as before. FURTHER
   OUT its planters, pots and plants stand in the streamed woods' cells (`veg_stream.cpp wv_plants_set` /
   `generate_cell`): filed by 128 m cell in home coordinates as the trees are, so they stand in every chart, and drawn
   by the same path (culling, levels of detail, ray tracing). They are live with their cell's bushes - within 260 m.

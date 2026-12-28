@@ -132,5 +132,5 @@ namespace sector_roads { class Field; }
 sector_roads::Field& sector_road_floor();
 // What a foot stands on there: the higher of the two; false: neither.
 bool road_floor_at(float x, float z, float& h);
-bool sector_road_paved(float x, float z);      // on the asphalt of such a road
+bool sector_road_paved(float x, float z, float y = -1e9f);      // on the asphalt of such a road (y: his height - not on the mountain over its tunnel)
 }

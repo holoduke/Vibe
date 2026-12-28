@@ -114,6 +114,21 @@ void VulkanEngine::prepare_compose_pipelines(VkPipeline* revised_display) {
             hcfg.additive_blend = true;
             compose_->shafts = vkpipe::build_graphics_pipeline_async(device_, hcfg, 1);
         }
+        // A tunnel's light against the day's: multiplied into the scene colour (places/tunnels.cpp).
+        compose_->tunnel_module = vkpipe::load_shader_module(device_, sd3 + "/tunnel_light.frag.spv");
+        if (compose_->tunnel_module) {
+            vkpipe::GraphicsPipelineConfig tcfg = ccfg;
+            tcfg.frag = compose_->tunnel_module;
+            tcfg.color_format = scene_color_format_;
+            VkPipelineColorBlendAttachmentState times{};
+            times.blendEnable = VK_TRUE;
+            times.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO; times.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR; times.colorBlendOp = VK_BLEND_OP_ADD;
+            times.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; times.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;       times.alphaBlendOp = VK_BLEND_OP_ADD;
+            times.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+            tcfg.color_formats = { scene_color_format_ };
+            tcfg.blend_states = { times };
+            compose_->tunnel = vkpipe::build_graphics_pipeline_async(device_, tcfg, 1);
+        }
         // The cloud layer in front of the land (camera inside / above it), before the upscaler.
         clouds_over_frag_module_ = vkpipe::load_shader_module(device_, sd3 + "/clouds_over.frag.spv");
         if (clouds_over_frag_module_) {
@@ -145,6 +160,7 @@ void VulkanEngine::collect_compose_effects() {
     };
     take(compose_->shafts, sun_->shafts_pipeline);
     take(compose_->clouds, clouds_over_pipeline_);
+    take(compose_->tunnel, compose_->tunnel_pipeline);
 }
 
 void VulkanEngine::init_compose() {
@@ -361,6 +377,7 @@ void VulkanEngine::destroy_compose() {
     // At shutdown queued compiles were cancelled and running compiles joined.
     if (compose_->shafts.valid()) compose_->shafts.wait();
     if (compose_->clouds.valid()) compose_->clouds.wait();
+    if (compose_->tunnel.valid()) compose_->tunnel.wait();
     collect_compose_effects();
     destroy_exposure();
     destroy_post_fx();
@@ -369,6 +386,9 @@ void VulkanEngine::destroy_compose() {
     if (sky_fill_pipeline_)        vkDestroyPipeline(device_, sky_fill_pipeline_, nullptr);
     if (sun_->shafts_pipeline)      vkDestroyPipeline(device_, sun_->shafts_pipeline, nullptr);
     if (clouds_over_pipeline_)     vkDestroyPipeline(device_, clouds_over_pipeline_, nullptr);
+    if (compose_->tunnel_pipeline) vkDestroyPipeline(device_, compose_->tunnel_pipeline, nullptr);
+    if (compose_->tunnel_module)   vkDestroyShaderModule(device_, compose_->tunnel_module, nullptr);
+    compose_->tunnel_pipeline = VK_NULL_HANDLE; compose_->tunnel_module = VK_NULL_HANDLE;
     if (clouds_over_frag_module_)  vkDestroyShaderModule(device_, clouds_over_frag_module_, nullptr);
     clouds_over_pipeline_ = VK_NULL_HANDLE; clouds_over_frag_module_ = VK_NULL_HANDLE;
     if (sun_->shafts_frag_module)   vkDestroyShaderModule(device_, sun_->shafts_frag_module, nullptr);

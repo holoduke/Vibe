@@ -1,5 +1,6 @@
 // Head, brake and landing lights, tyre marks, dust and exhaust, snow on and under the cars, pressed grass.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
+#include "engine/sector_tunnel.h"
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_crash.h"
@@ -56,7 +57,7 @@ void CarLampsSys::jeep_marks(JeepState& J, float dt) {
         J.tyre_scrub[w] = k;
         const glm::vec3 g = c - up * (radius - 0.035f);
         const bool hard = !highway::on_dirt(g.x,g.z) &&
-                          paved_contact(g,world_ground_height(g.x,g.z,eng.rt_.water_level,9));
+                          paved_contact(g,sector_roads::near_tubes().ground(g.x,g.z,world_ground_height(g.x,g.z,eng.rt_.water_level,9)));
         if (own_tread && J.st.wheel_contact[w]) {
             const auto rubber=tyre::Scrub::contact(hard && J.surf_kind[w]==0,ang,v_lat,v_long,
                                                    std::abs(J.st.wheel_spin[w])*radius);

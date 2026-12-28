@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1472 hooks.
+1475 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -603,7 +603,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_FP_CONVERGE` | `engine/vk_engine/player/tps.cpp` | VIBE_NO_FP_CONVERGE=1: the weapon in the player's own view is held parallel to the view (as before 2026-12-10), its bore not through the crosshair's point | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
 | `VIBE_NO_FX_FOG` | `engine/vk_engine/render/post_fx.cpp` | VIBE_NO_FX_FOG=1: off for this run without touching the saved setting | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_NO_GANNET_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp` | VIBE_NO_GANNET_ROCKS=1: without its stacks, blocks and armour stone | Island geology |
-| `VIBE_NO_GARDEN` | `engine/vk_engine/places/garden_world.cpp`, `engine/vk_engine/player/animlab.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_NO_GARDEN` | `engine/vk_engine/places/garden_world.cpp`, `engine/vk_engine/player/animlab.cpp` | a tree or a bush of the woods, planted by hand: lit, moved and coloured as they are | World sound and live engines (2026-11-30) |
 | `VIBE_NO_GATES` | `engine/vk_engine/places/gates.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_GIANT_BOULDERS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_formations.cpp` |  | Giant boulders (2026-12-24) |
 | `VIBE_NO_GLIDERS` | `levels/city/code/gliders.cpp` | VIBE_NO_GLIDERS=1: none |  |
@@ -836,6 +836,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_TUFTS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/scatter.cpp`, `engine/vk_engine/core/pipelines_setup.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_TUFTS_GPU` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_TUMBLE` | `engine/vk_engine/water/water_spray.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
+| `VIBE_NO_TUNNEL_EYE` | `engine/vk_engine/places/tunnels.cpp` | VIBE_NO_TUNNEL_EYE=1: a tunnel's lamps against the sun as they are | People, roads and traffic of a place from outside (2026-12-28) |
 | `VIBE_NO_TYRE_SQUEAL` | `engine/vk_engine/vehicles/car_audio.cpp` | VIBE_NO_TYRE_SQUEAL=1: disable tyre scrub and squeal on both axles. | Tyres and race audio |
 | `VIBE_NO_UNEASE` | `npc/npc_crowd.cpp` | VIBE_NO_UNEASE=1: nobody minds a gun that is only carried or aimed, or being followed | West Court athletes |
 | `VIBE_NO_VAULT` | `game/player.cpp` | VIBE_NO_VAULT=1: the player never vaults over a low box (game/vault.h; jumping it as before) | `src/engine/vk_engine/` by topic |
@@ -1173,6 +1174,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_DOOR_AT` | `engine/vk_engine/places/doors.cpp` |  | Apartment 3304 |
 | `VIBE_TEST_DOOR_HOLD` | `engine/vk_engine/places/doors.cpp` | VIBE_TEST_DOOR_HOLD=1: no door shuts itself - a closer's door stays open for a picture | Apartment 3304 |
 | `VIBE_TEST_DRIVE` | `engine/vk_engine/jeep.cpp` |  | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
+| `VIBE_TEST_DRIVE_GO` | `engine/vk_engine/jeep.cpp` | VIBE_TEST_DRIVE_GO=<frame>: it stands on its brake till then (how long the ground under it takes to come in differs from run to run; a film's cameras go by f... |  |
 | `VIBE_TEST_DROP` | `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_DROP=<metres>: drop the player above the current site at frame 40, press Use on the way down | Player parachute |
 | `VIBE_TEST_DUCKS` | `engine/vk_engine/places/ducks.cpp` | VIBE_TEST_DUCKS=<m>[,<deg>]: the camera m metres from the nearest ducks (places/ducks.cpp) | Ducks (2026-12-27) |
 | `VIBE_TEST_DUCKS_SCARE` | `engine/vk_engine/places/ducks.cpp` | VIBE_TEST_DUCKS_SCARE=<frame>: a shot is heard then (places/ducks.cpp) | Ducks (2026-12-27) |
@@ -1343,6 +1345,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_ROCKS` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/world_props.cpp` | VIBE_TEST_ROCKS=x,z: the whole kit in a row from there, along the hillside, fronts down the slope. | Rock contacts |
 | `VIBE_TEST_ROCK_DROP` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_TEST_ROCK_ROADS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_TEST_ROOMS_DARK` | `engine/vk_engine/places/package_stream.cpp` | VIBE_TEST_ROOMS_DARK=1: no lamp inside burns - what is still seen in a closed room is light that leaked in |  |
 | `VIBE_TEST_ROUTE` | `engine/vk_engine/game_loop_test.cpp` |  | Streaming gardens and vehicle ground |
 | `VIBE_TEST_RR_SEQ` | `engine/vk_engine/render/dlss.cpp` |  | Measurements on 20 December 2026 |
 | `VIBE_TEST_SAM` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/aa.cpp` | Test hook: VIBE_TEST_SAM=1 makes the launchers fire as fast as they can lock. |  |

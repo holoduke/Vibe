@@ -123,6 +123,8 @@ bool waterline_piers(const rockf::Inst& in, float ss, bool lg) {
 }
 }
 
+void RocksSys::rocks_of(const std::string& owner, std::vector<rockf::Guest> rocks) { rocks_wait[owner] = std::move(rocks); }
+
 void RocksSys::rockf_poll() {
     static const bool off = std::getenv("VIBE_NO_ROCK_FORMATIONS") != nullptr;
     if (off) return;
@@ -272,6 +274,12 @@ void RocksSys::rockf_poll() {
             return e;
         };
         if (!rockf::worker_env()) rockf::worker_env() = env_for;
+        for (const auto& [owner, rocks] : rocks_wait) {
+            const size_t n = rockf::guests_set(owner, rocks);
+            if (!rocks.empty()) log::infof("[rocks] %s: %zu of its %zu rocks stand", owner.c_str(), n, rocks.size());
+            R.all_dirty = true;
+        }
+        rocks_wait.clear();
         { CPU_SCOPE("+rockf-cliff"); if (rockf::cliff_stream(env_for, eng.player_.eye_position())) R.all_dirty = true; }
         { CPU_SCOPE("+rockf-sand"); if (rockf::sand_stream(env_for, eng.player_.eye_position())) R.all_dirty = true; }      // (the white sandstone: rock_sandstone.cpp)
         // (once, at frame 1800: what the rule of engine/road_clear.h took off the roads - the home tile's boulders and

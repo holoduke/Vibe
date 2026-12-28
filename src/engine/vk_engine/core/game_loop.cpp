@@ -5,7 +5,9 @@
 // The input that does not come from the player (autodemo, VIBE_TEST_* hooks): game_loop_test.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/sector_tunnel.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/tunnels.h"
 #include "engine/vk_engine/systems/charts.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/terrain_data.h"
@@ -878,6 +880,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 constexpr float kSampleDelta  = 1.0f;
                 float gx = player_.position.x;
                 float gz = player_.position.z;
+                sys<TunnelsSys>().keep_in(player_.position, player_.velocity); gx = player_.position.x; gz = player_.position.z;      // (not out through a tunnel's wall)
                 // The stone bridge's deck is a floor like the terrain (it has no collision
                 // boxes: tiled boxes on a sloping, diagonal deck are a field of lips) - for a
                 // player who is on or above it, not for one walking underneath.
@@ -1074,8 +1077,8 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 if (variant>=0) {
                     const float x=player_.position.x, z=player_.position.z;
                     const float feet=player_.position.y-game::Player::kHalfExtents.y;
-                    const float h=world_ground_height(x,z,rt_.water_level,9);
-                    const bool paved=highway::distance(x,z)<5.7f || sector_road_paved(x,z);
+                    const float h=sector_roads::near_tubes().ground(x,z,world_ground_height(x,z,rt_.water_level,9));
+                    const bool paved=highway::distance(x,z)<5.7f || sector_road_paved(x,z,feet);
                     float ny=1;
                     if (!paved && feet<=h+.25f && h>rt_.water_level+1.8f && season_w_[3]<=.5f) {
                         const float dx=world_ground_height(x+1,z,rt_.water_level,9)-h;

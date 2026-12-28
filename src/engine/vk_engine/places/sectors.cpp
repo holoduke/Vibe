@@ -231,7 +231,7 @@ void SectorsSys::tick(float dt) {
 // The travel menu: set down at the edge of it, looking at its middle.
 void SectorsSys::travel_to(const SectorName& n) {
     const glm::dvec2 h = globe::home_az(n.G);
-    globe::set_current(glm::length(h) < globe::kHomeNear ? globe::Chart{} : globe::near_chart(globe::Chart{}, h.x, h.y));
+    globe::set_current(globe::near_home(h.x, h.y) ? globe::Chart{} : globe::near_chart(globe::Chart{}, h.x, h.y));
     const glm::dvec2 p = globe::to_chart(globe::current(), n.G);
     eng.player_.position = glm::vec3(float(p.x), 0.0f, float(p.y) + 85.0f);
     eng.player_.position.y = std::max(world_ground_height(eng.player_.position.x, eng.player_.position.z, eng.rt_.water_level, 9), eng.rt_.water_level) + 1.2f;

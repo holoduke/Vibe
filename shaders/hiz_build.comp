@@ -16,8 +16,10 @@ layout(set = 0, binding = 1, r32f) uniform readonly image2D u_src;  // mip N-1
 layout(set = 0, binding = 2, r32f) uniform writeonly image2D u_dst; // mip N
 layout(set = 0, binding = 3, r32f) uniform writeonly image2D u_next;
 shared float tile[64];
-layout(push_constant) uniform PC { ivec4 info; } pc;  // .x level-0 kind (above), .yz src size
+layout(push_constant) uniform PC { ivec4 info; ivec4 hole; } pc;  // .x level-0 kind (above), .yz src size
 
+// (hole, kind 2 only: the source pixels a tunnel's portal lies in, tunnels.cpp - the land there has an opening the depth picture knows nothing of)
+bool in_hole(ivec2 a, ivec2 b) { return pc.info.x == 2 && pc.hole.z > pc.hole.x && all(lessThan(a, pc.hole.zw)) && all(greaterThanEqual(b, pc.hole.xy)); }
 const float kPatchNear = 0.05;    // = TerrainPatchState::kNear
 
 void main() {
@@ -44,7 +46,7 @@ void main() {
             vec4 z = textureGather(u_src_depth, vec2(s0 + 1) / vec2(ssz));
             if (pc.info.x == 2) {
                 float v = min(min(z.x, z.y), min(z.z, z.w));
-                m = v > 1e-12 ? kPatchNear / v : 1e30;
+                m = v > 1e-12 && !in_hole(s0, s0 + 1) ? kPatchNear / v : 1e30;
             } else {
                 if (pc.info.x == 1) z = dz_std(z);
                 m = max(max(z.x, z.y), max(z.z, z.w));
@@ -64,7 +66,7 @@ void main() {
             if (pc.info.x >= 1 && pc.info.x <= 3) {
                 v = texelFetch(u_src_depth, s, 0).r;
                 if (pc.info.x == 1) v = dz_std(v);
-                else if (pc.info.x == 2) v = v > 1e-12 ? kPatchNear / v : 1e30;
+                else if (pc.info.x == 2) v = v > 1e-12 && !in_hole(s, s) ? kPatchNear / v : 1e30;
             } else v = imageLoad(u_src, s).r;
             m = max(m, v);
         }

@@ -212,7 +212,7 @@ TEST_CASE("place index: every shipped package gives a record - a reach, its bloc
         std::string err;
         INFO(folder);
         REQUIRE(place_package::make_record(folder, r, &err));
-        REQUIRE(r.reach > 0.0f);
+        REQUIRE((r.reach > 0.0f || !r.roads_text.empty()));      // (one that is nothing but a road has nothing to stream)
         with_places += r.places_text.empty() ? 0 : 1;
         with_roads += r.roads_text.empty() ? 0 : 1;
         if (!r.roads_text.empty()) { std::vector<place_roads::AccessRoad> roads; REQUIRE(place_roads::parse(r.roads_text, roads, &err)); REQUIRE(!roads.empty()); }

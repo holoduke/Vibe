@@ -23,8 +23,30 @@ inline constexpr const char* kFrom = "# --- the roads (made by `vibe_sectors roa
 inline constexpr const char* kTo = "# --- to here";
 // The lines of a manifest that draw them: a stream, what nothing grows on, the middle lines, the surfaces.
 inline constexpr const char* kManifestLines =
-    "stream roads roads.mesh read 5400 free 6200\ncol roads.col\nways roads.ways\n"
-    "material r_asphalt 38 0.85 0.85 0.87 tile 3.0\nmaterial r_dirt    9  0.98 0.88 0.74 tile 2.2\nmaterial r_verge   9  0.74 0.71 0.66 tile 1.6\nmaterial r_paint   -1 0.66 0.66 0.62\n";
+    "stream roads roads.ways read 5400 free 6200\ncol roads.col\nways roads.ways\n"
+    "material r_asphalt 38 0.85 0.85 0.87 tile 3.0\nmaterial r_dirt    9  0.98 0.88 0.74 tile 2.2\nmaterial r_verge   9  0.74 0.71 0.66 tile 1.6\nmaterial r_paint   -1 0.66 0.66 0.62\n"
+    "material r_rail    -5 0.40 0.415 0.425\nmaterial r_post    -6 0.84 0.84 0.81\nmaterial r_black   -1 0.035 0.035 0.038\nmaterial r_red     -6 0.60 0.045 0.035\nmaterial r_glint   -6 0.95 0.80 0.45\n";
+// ... and of its tunnels, where it has any (sector_tunnel.h)
+inline constexpr const char* kTunnelLines =
+    "roomlights 1300 1500\n"
+    // the portal: granite in three tones, dressed stone, mortar (tunnel_stone.glsl), bronze
+    "material t_stone    -91 0.430 0.422 0.408 clean\nmaterial t_stone2   -91 0.355 0.350 0.342 clean\nmaterial t_stone3   -91 0.500 0.488 0.468 clean\nmaterial t_dressed  -91 0.500 0.490 0.472 clean\n"
+    "material t_mortar   -91 0.330 0.318 0.296 clean\nmaterial t_pipe     -14 0.085 0.050 0.032 clean\nmaterial t_gravel   7 0.42 0.41 0.39 tile 1.6 clean\nmaterial t_bronze   -14 0.055 0.045 0.035 clean\n"
+    // the tube
+    "material t_vault    -89 0.56 0.55 0.525 own 0.034 0.033 0.031 clean\nmaterial t_base     24 1.25 1.26 1.28 tile 2.4 own 0.012 0.012 0.011 clean\nmaterial t_kerb     -90 0.42 0.415 0.40 own 0.012 0.012 0.011 clean\n"
+    "material t_walk     -90 0.34 0.337 0.325 own 0.012 0.012 0.011 clean\nmaterial t_panel    -88 0.78 0.78 0.74 own 0.045 0.044 0.041 clean\nmaterial t_panel_low -88 0.74 0.735 0.69 own 0.040 0.039 0.036 clean\n"
+    "material t_green    -14 0.02 0.27 0.12 own 0.004 0.030 0.014 clean\nmaterial t_niche    -14 0.82 0.82 0.80 own 0.10 0.10 0.095 clean\nmaterial t_joint    -1 0.06 0.06 0.06 clean\nmaterial t_dark     -1 0.025 0.025 0.027 clean\n"
+    "material t_steel    -72 0.50 0.51 0.52 clean\nmaterial t_alu      -3 0.68 0.69 0.70 clean\nmaterial t_cable    -14 0.025 0.025 0.028 clean\nmaterial t_lampbody -14 0.30 0.31 0.32\nmaterial t_fan      -14 0.52 0.54 0.55 clean\n"
+    "material t_door     -14 0.02 0.20 0.09 clean\nmaterial t_orange   -14 0.72 0.17 0.015 clean\nmaterial t_red      -14 0.52 0.015 0.010 clean\nmaterial t_white    -14 0.86 0.86 0.84 own 0.16 0.16 0.155 clean\nmaterial t_blue     -14 0.015 0.075 0.34 clean\n"
+    "material t_red_off  -14 0.16 0.012 0.010 clean\nmaterial t_amber_off -14 0.22 0.11 0.010 clean\n"
+    // what gives light
+    "material t_lamp     -1 1.0 0.97 0.90 glow 5.6 5.3 4.7 day\nmaterial t_lamp_hi  -1 1.0 0.98 0.93 glow 8.0 7.7 7.0 day\nmaterial t_led      -1 1.0 1.0 1.0 glow 3.4 3.4 3.3 day\n"
+    "material t_exit     -1 0.02 0.42 0.17 glow 0.02 0.75 0.30 day\nmaterial t_blue_lit -1 0.02 0.10 0.50 glow 0.03 0.22 1.15 day\nmaterial t_go       -1 0.1 1.0 0.35 glow 0.25 4.2 1.3 day\nmaterial t_stop     -1 1.0 0.1 0.05 glow 4.4 0.22 0.10 day\n"
+    // the road's sheet in it, dry and pale; what is lit; the small things, seen from near only (sector_tunnel_fine.cpp)
+    "material r_tunnel   38 2.30 2.28 2.24 tile 3.0 clean\nmaterial t_edge     -14 0.55 0.55 0.53 clean\nmaterial t_yellow   -14 0.85 0.55 0.02 clean\nmaterial t_red_lit  -1 0.55 0.02 0.01 glow 1.5 0.05 0.03 day\nmaterial t_white_lit -1 0.9 0.9 0.88 glow 1.35 1.35 1.28 day\n"
+    "material f_steel    -72 0.50 0.51 0.52 near 60 clean\nmaterial f_dark     -1 0.022 0.022 0.024 near 60 clean\nmaterial f_iron     -14 0.105 0.103 0.100 near 60 clean\nmaterial f_paint    -1 0.055 0.055 0.06 near 60 clean\n"
+    "material t_far      -1 0.34 0.335 0.32 own 0.075 0.073 0.067 clean\nmaterial t_farwall  -1 0.70 0.69 0.65 own 0.17 0.165 0.15 clean\n";
+
 
 inline std::vector<std::string> lines_of(const std::string& t) {
     std::vector<std::string> v; std::istringstream in(t); std::string l;

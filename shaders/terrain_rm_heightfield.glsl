@@ -1207,6 +1207,7 @@ float raymarch_far(vec3 ro, vec3 rd, float t_end, bool whole) {
 // (the mesh is the formula sampled at its vertices; between them it is off by a little, and the
 // sun-shadow march must not start under the ground), which turns the ray a little: `rd`.
 const float kPatchNear = 0.05;
+#include "tunnel_mouth.glsl"
 vec2 roadWeights(vec2 q, out vec2 road_uv, out vec2 r_dir);      // (terrain_rm_shading_helpers.glsl)
 #if !defined(VIBE_LITE)
 bool  gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site);      // (terrain_rm_ground_relief.glsl: the open ground's relief in the stones' march below)
@@ -1255,6 +1256,7 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     float t = (kPatchNear / zg) / max(dot(vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]), rd), 1e-4);
     if (t > 1500.0 || (t_max > 0.0 && t > t_max)) return -1.0;
     vec3 p = ro + rd * t;
+    if (tunnel_hole(p)) return -1.0;
     // (2026-11-27, the "streaky cliff" under the castle lane's wall. Where the formula is steeper than
     //  the mesh's vertices can follow - a bank cut sheer, a road's shelf - the mesh draws the face as a
     //  slope a vertex spacing wide, and every pixel on it was put on the formula straight above or

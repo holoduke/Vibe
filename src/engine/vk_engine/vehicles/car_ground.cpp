@@ -1,6 +1,7 @@
 // A car on the ground: the height under it, how it settles, where it is set down, the ground patches given to the physics.
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
+#include "engine/sector_tunnel.h"
 #include "engine/resource.h"
 #include "engine/road_walk.h"
 #include "engine/sector_roads.h"
@@ -35,7 +36,7 @@ void CarGroundSys::jeep_park(JeepState& J, glm::vec3 pos, float yaw) {
 // over it (2026-11-27: the NPC cars took their height from the course's centre line, which runs
 // in 20 m pieces and knows nothing of a bridge's deck or a region's ground).
 float CarGroundSys::car_ground(float x, float z) const {
-    float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? eng.sample_terrain_height(x, z) : world_ground_height(x, z, eng.rt_.water_level, 9);
+    float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? eng.sample_terrain_height(x, z) : sector_roads::near_tubes().ground(x, z, world_ground_height(x, z, eng.rt_.water_level, 9));
     for (const DrivePad& p : eng.drive_pads_) {
         const float dx = std::max({ p.x0 - x, x - p.x1, 0.0f }), dz = std::max({ p.z0 - z, z - p.z1, 0.0f });
         const float d = std::sqrt(dx * dx + dz * dz);
@@ -57,7 +58,7 @@ float CarGroundSys::car_ground(float x, float z) const {
 // the land outside; and a bridge's deck only where it is within 1.2 m of the land (the ends of
 // a bridge, an embankment) - under a span one walks on the land.
 float CarGroundSys::people_ground(float x, float z) const {
-    float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? eng.sample_terrain_height(x, z) : world_ground_height(x, z, eng.rt_.water_level, 9);
+    float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? eng.sample_terrain_height(x, z) : sector_roads::near_tubes().ground(x, z, world_ground_height(x, z, eng.rt_.water_level, 9));
     const float land = gh;
     for (const DrivePad& p : eng.drive_pads_) {
         const float dx = std::max({ p.x0 - x, x - p.x1, 0.0f }), dz = std::max({ p.z0 - z, z - p.z1, 0.0f });
@@ -145,7 +146,7 @@ void VulkanEngine::JeepState::patch_rows(Patch& P, int j0, int j1, float wl, con
         for (int i = 0; i < kPatchN; ++i) {
             const float x = P.org.x + float(i) * kPatchCell, z = P.org.y + float(j) * kPatchCell;
             // (inside the home tile its own heightfield is the ground: a hole here)
-            float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? 1e30f : world_ground_height(x, z, wl, 9);
+            float gh = (std::abs(x) < 1022.0f && std::abs(z) < 1022.0f) ? 1e30f : sector_roads::near_tubes().ground(x, z, world_ground_height(x, z, wl, 9));
             // (paved places: their own height, and round them the ground comes up to
             //  it over a metre and a half - a kerb a wheel rolls over, not a wall)
             // (2026-12-05: here one cell further out than car_ground has it. The patch is read between samples

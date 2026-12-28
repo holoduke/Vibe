@@ -1,0 +1,8 @@
+# city-old-mill: the road from home to old-mill, piece 15 of 28. Made by `vibe_sectors link`.
+place city-old-mill-15
+  shape disc -12194.98 -10423.43 3
+  at -12194.98 408.334 -10423.43
+  clear rocks 8
+  clear props 6
+  clear trees 5
+  road 3.5 -12776.1 -10552.9 -12785.5 -10555.0 -12795.3 -10557.2 -12805.0 -10559.3 -12814.8 -10561.4 -12824.6 -10563.2 -12834.5 -10564.9 -12840.7 -10565.6

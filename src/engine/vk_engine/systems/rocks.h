@@ -1,6 +1,11 @@
 #pragma once
 // nature/rock_bake.cpp, nature/rock_scans.cpp, nature/sea_rocks.cpp, nature/rock_formations_gpu.cpp, nature/scree_stream.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/rock_formations.h"
+
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace vibe {
 
@@ -16,6 +21,9 @@ template<> struct VulkanEngine::Sys<RocksSysTag> : SysBase {
     void      scree_destroy();
     void      rockf_poll();
     void      rockf_destroy();
+    // The rocks a place's sidecar brings (home coordinates; empty: they go). They wait here until the kits are in.
+    void      rocks_of(const std::string& owner, std::vector<rockf::Guest> rocks);
+    std::unordered_map<std::string, std::vector<rockf::Guest>> rocks_wait;
     void      rockf_parts(std::vector<const CastleMeshGpu*>& out) const;
     const std::vector<const tricol::Mesh*>& rockf_walk_meshes() const;      // the rock formations' surfaces near the player (the walker)
     void      rockf_drop_colliders();

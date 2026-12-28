@@ -1,0 +1,8 @@
+# THE ROAD OVER THE MOUNTAINS, THE CITY'S PART (2026-12-28; docs/systems/hosting-a-sector.md "A road over the mountains"): from the ring
+# road's west side to where the city's own land ends. From there on it is a road between sectors: the register's (assets/sectors/root.sectors
+# `city-old-mill`), 40 km over the pass to the Old Mill. Made longer or moved: `vibe_roadbake`, then `vibe_sectors link` again.
+vibe-place 2
+id mountain_road
+version 1
+places road.places
+roads mountain.roads

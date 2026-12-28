@@ -1,5 +1,5 @@
 # The film's cut, read by film.py: (clip, from s, length s, sounds ...); ('#', chapter, name) begins a chapter there.
-# A sound: "<file> <dB>" the whole piece through, "<file> <dB> @<from s>[+<length>]" once. '@name': levels/city/story. Beats fall every half second.
+# A sound: "<file> <dB>" the whole piece through (<file>~: as it sounds in a tunnel), "<file> <dB> @<from s>[+<length>]" once. '@name': levels/city/story. Beats fall every half second.
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
 LOOK = {'castleRiver': 'eq=gamma=1.1:saturation=1.12', 'megaBite': 'eq=gamma=1.08', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
@@ -51,6 +51,11 @@ CUT = [
  ('hikeRock', 2.0, 4.5, 'bird_3 -20 @1.9', *steps('crunch', 8)),
  ('hikeRock', 7.2, 5, *steps('crunch', 9, -17)),                                # up over the black stones
  ('craterFly', 6.0, 4.5, 'thunder_2 -22'),
+ ('#', 'tunnel', 'Through the mountain'),                                       # (in all 12 s, six bars of the score: what comes after lies on the beat as before)
+ ('tunPass', .15, 2, 'engines/apex8_05950_on -11', 'tyre_roll -13'),             # past the camera and into the dark
+ ('tunIn', .6, 3, 'engines/apex8_04950_on -11 @0+1.35', 'engines/apex8_04950_on~ -9.5 @1.2', 'tyre_roll -14'),      # with it, till the eye is used to the lamps
+ ('tunMid', .9, 3.5, 'engines/apex8_05950_on~ -9.5', 'tyre_roll~ -15'),            # round it, under the lamps
+ ('tunOut', .4, 3.5, 'engines/apex8_05950_on~ -9.5 @0+1.6', 'engines/apex8_05950_on -11 @1.4', 'tyre_roll -14'),      # out into the white, and the mountains are there
  ('#', 'road', 'On the road'),
  ('carHighway', 0, 2, 'engines/apex8_03950_on -11', 'tyre_roll -14'),
  ('carHighway', 2.6, 2, 'engines/apex8_05950_on -9', 'tyre_roll -11'),
@@ -82,6 +87,7 @@ CUT = [
  ('rocketPad', .8, 3.5, 'rocket_roar -7'),
  ('rocketRide', .8, 2.5, 'rocket_roar -9'),
  ('rocketPad', 6.0, 3, 'rocket_roar -10'),
+ ('spaceDown', .65, 10, 'rocket_roar -24 @3.5+5', '@city_air -12 @7.5'),       # and from space all the way down to the city
  *TOUR,
  ('#', 'mega', 'The megalodon'),
  ('megaBite', 2.88, 2.0, 'mega_dread -8 @0+1.95', 'mega_heart -8 @.3', 'mega_heart -6 @.8', 'mega_heart -5 @1.2', 'mega_heart -4 @1.55', 'mega_rush -4 @.4+1.6',

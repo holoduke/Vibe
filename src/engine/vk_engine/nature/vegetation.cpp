@@ -22,6 +22,8 @@
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/world_textures.h"
 #include "engine/vk_engine/systems/town_life.h"
+#include "engine/vk_engine/systems/tunnels.h"
+#include "engine/vk_engine/state/terrain_patches.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/branch_shadows.h"
@@ -1685,7 +1687,7 @@ void PlantsSys::create_veg_hiz() {
         hb[3] = { 3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
         lci.bindingCount = 4; lci.pBindings = hb;
         vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &eng.veg_hiz_set_layout_), "hiz set layout");
-        VkPushConstantRange pr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 16 };
+        VkPushConstantRange pr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 32 };
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         plci.setLayoutCount = 1; plci.pSetLayouts = &eng.veg_hiz_set_layout_;
@@ -1895,10 +1897,11 @@ void PlantsSys::build_terrain_hiz(VkCommandBuffer cmd) {
         uint32_t dw = std::max(1u, eng.veg_hiz_w_ >> m), dh = std::max(1u, eng.veg_hiz_h_ >> m);
         static const bool fuse = !std::getenv("VIBE_HIZ_SINGLE");  // Build one depth level per dispatch.
         const bool pair = fuse && m + 1 < eng.veg_hiz_mips_ && ((dw | dh) & 1u) == 0;
-        int32_t info[4] = { m == 0 ? 2 : 0, int32_t(sw), int32_t(sh), int32_t(pair) };
+        int32_t info[8] = { m == 0 ? 2 : 0, int32_t(sw), int32_t(sh), int32_t(pair) };
+        if (m == 0 && eng.tp_) eng.sys<TunnelsSys>().rect(eng.tp_->rel_proj, eng.current_frame_view_.eye_pos, sw, sh, info + 4);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.veg_hiz_layout_, 0, 1,
                                 &eng.veg_hiz_t_sets_[m], 0, nullptr);
-        vkCmdPushConstants(cmd, eng.veg_hiz_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, info);
+        vkCmdPushConstants(cmd, eng.veg_hiz_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(info), info);
         vkCmdDispatch(cmd, (dw + 7) / 8, (dh + 7) / 8, 1);
         vkCmdPipelineBarrier2(cmd, &dep);
         sw = dw; sh = dh;

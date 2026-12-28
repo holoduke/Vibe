@@ -99,7 +99,7 @@ void ChartsSys::globe_update() {
     const globe::Chart& c = globe::current();
     const double up = double(eng.player_.position.y) - double(eng.rt_.water_level);       // (height over the water: which kind of wandering chart)
     const double x = double(eng.player_.position.x), z = double(eng.player_.position.z);
-    double rh;                      // metres from home
+    double rh;                      // metres from home (the hand-over near the ground: along either axis, globe::near_home)
     if (c.home) {
         rh = std::hypot(x, z);
         // Home's chart: always near home; further out only high above the ground, where its
@@ -107,7 +107,7 @@ void ChartsSys::globe_update() {
         // VIBE_TEST_NEAR_CHART=1: leave home's chart 3 km out already (the same place in both kinds of chart, for comparing).
         static const bool test_near = std::getenv("VIBE_TEST_NEAR_CHART") != nullptr;
         // (and at the wheel: the jeep's physics is in home's coordinates - jeep.cpp)
-        if (rh < (test_near ? 3000.0 : globe::kHomeNear) || ((up > globe::kHighDown || eng.jeep_driving()) && rh < globe::kHomeReach)) return;
+        if (globe::near_home(x, z, test_near ? 3000.0 : globe::kHomeNear) || ((up > globe::kHighDown || eng.jeep_driving()) && rh < globe::kHomeReach)) return;
         // BESIDE HIS CAR (2026-12-28): it stands in home's coordinates and is drawn in no other chart - who drove to a village 20 km
         // out and got out of it saw it vanish. On foot he stays in home's chart while it is in sight.
         if (rh < globe::kHomeReach && (car_by(x, z, 900.0) || eng.sys<PackagesSys>().pkg_traffic_by(x, z, 900.0))) return;      // (... and round a hosted place with traffic: its cars are cars like his)
@@ -121,9 +121,10 @@ void ChartsSys::globe_update() {
         if (eng.sys<PilotSys>().pilot_flying()) return;
     } else {
         const glm::dvec3 G = globe::to_planet(c, x, z);
-        rh = glm::length(globe::home_az(G));
+        const glm::dvec2 ha = globe::home_az(G);
+        rh = glm::length(ha);
         static const bool test_near2 = std::getenv("VIBE_TEST_NEAR_CHART") != nullptr;
-        if (rh < (test_near2 ? 2500.0 : globe::kHomeNearBack) || (rh < globe::kHomeBack && up > globe::kHighUp)) { globe_go_home(); return; }
+        if (globe::near_home(ha.x, ha.y, test_near2 ? 2500.0 : globe::kHomeNearBack) || (rh < globe::kHomeBack && up > globe::kHighUp)) { globe_go_home(); return; }
         if (rh < globe::kHomeBack && c.site <= 0) { const glm::dvec2 hp = globe::to_chart(globe::Chart{}, G); if (car_by(hp.x, hp.y, 700.0) || (up < globe::kHighDown && eng.sys<PackagesSys>().pkg_traffic_by(hp.x, hp.y, 700.0))) { globe_go_home(); return; } }      // (back to his car)
         // A site's own chart (engine/globe.h): taken up near the site, kept until well away.
         if (c.site > 0 && globe::ground_distance(G, globe::site(c.site).G) < globe::kSiteLeave) return;     // (fixed: never re-anchored)

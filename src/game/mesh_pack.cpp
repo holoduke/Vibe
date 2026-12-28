@@ -57,6 +57,26 @@ bool read_text(const char* path, std::vector<SoupGroup>& out, int* parts) {
     return !out.empty();
 }
 
+namespace {
+struct Maker { const char* ending = nullptr; std::string (*make)(const std::string&) = nullptr; int version = 0; } g_maker;      // (one kind so far)
+bool ends_with(const char* path, const char* e) { const size_t n = std::strlen(path), m = std::strlen(e); return n >= m && std::strcmp(path + n - m, e) == 0; }
+bool read_made(const std::string& text, std::vector<SoupGroup>& out) {
+    out.clear();
+    const char* p = text.c_str();
+    for (;;) {
+        char name[32]; int tris = 0, used = 0;
+        if (std::sscanf(p, " mesh %31s %d%n", name, &tris, &used) != 2) break;
+        p += used;
+        SoupGroup g; g.name = name; g.v.resize(size_t(std::max(tris, 0)) * 3 * 8);
+        for (float& v : g.v) { char* e = nullptr; v = std::strtof(p, &e); if (e == p) return false; p = e; }
+        out.push_back(std::move(g));
+    }
+    return !out.empty();
+}
+}  // namespace
+void made_from(const char* ending, std::string (*make)(const std::string& path), int version) { g_maker = { ending, make, version }; }
+int  made_version(const char* path) { return g_maker.make && ends_with(path, g_maker.ending) ? g_maker.version : 0; }
+
 bool text_decimals(const char* path, int dec[8]) {
     for (int c = 0; c < 8; ++c) dec[c] = 0;
     FILE* fp = std::fopen(path, "r");
@@ -204,6 +224,7 @@ std::string packed_path(const char* text_path) {
 namespace {
 bool read_one(const char* text_path, std::vector<SoupGroup>& out, int* parts = nullptr) {
     std::error_code ec;
+    if (made_version(text_path)) { if (parts) *parts = 1; return read_made(g_maker.make(text_path), out); }
     if (std::filesystem::exists(text_path, ec)) return read_text(text_path, out, parts);
     return read_packed(packed_path(text_path).c_str(), out, parts);
 }

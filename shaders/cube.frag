@@ -323,6 +323,8 @@ layout(push_constant) uniform PC {
 #include "forecourt_finish.glsl"   // the service station's painted steel, moulded plastic, cloth, concrete (texture index -73 .. -76)
 #include "ship_paint.glsl"
 #include "bridge_finish.glsl"   // the interchange's cast concrete and galvanised steel (texture index -71, -72)
+#include "tunnel_finish.glsl"   // a road tunnel's enamelled panels and its cast vault (texture index -88, -89)
+#include "tunnel_stone.glsl"    // its portal's weathered granite (-91)
 #include "nuke_finish.glsl"     // the power station's world-space weathering on its concrete / cladding (texture slots 63, 64)
 #include "naval_finish.glsl"    // the cargo ship's paint, deck and antifouling (texture slots 80 .. 83)
 // (set by the surface branches for the paste below: the material's own height 0..1 where it
@@ -1531,6 +1533,11 @@ void main() {
         if (road_mesh) {
             vec3 ng = normalize(vNormal);
             albedo = road_mesh_surface(vWorldPos, gl_FrontFacing ? ng : -ng, albedo_idx_raw == 38 ? vUv * 3.0 : vec2(0.0), N, road_gloss);      // (the places' roads: tile 3.0)
+            // (in a tunnel - its tint alone is over 1.9, sector_roads_land.h -: never rained on nor bleached, paler with dust, and polished by the tyres)
+            if (vColor.r > 1.9) { float pt = dot(albedo, vec3(0.333)); albedo = mix(albedo * vColor, albedo, smoothstep(0.18, 0.32, pt)); road_gloss = min(road_gloss + 0.16, 0.62); }
+#ifndef VIBE_SUMMER
+            else if (albedo_idx_raw == 38 && scene_snow() > 0.01) road_plough(vUv * 3.0, scene_snow(), albedo);
+#endif
         }
         // Hotel car park. The two triangles of the slab carry local metre
         // coordinates offset by 512 asphalt tiles (tools/tower/parking.py).
@@ -1576,11 +1583,14 @@ void main() {
         bool cd_leaf = is_foliage_px && !g_veg_solid;
         // THE TIDAL ZONE (shore_tidal.glsl, 2026-12-01): rock, piers, walls at the open sea - wrack, green
 #ifndef VIBE_VEG_ONLY
+        g_mf_far = max(abs(vWorldPos.x), abs(vWorldPos.z)) > 8000.0;      // (metal_finish.glsl mf_hash: the noise of a place far from home)
         if (is_mesh_draw && ff_any(albedo_idx_raw) && g_people_mat <= 0) ff_surface(albedo_idx_raw, vTexParams.w < -1.2 && vTexParams.w > -1.5 ? vec3(vUv, 0.37) : vWorldPos, N, albedo);      // (forecourt_finish.glsl; a boat's by its own metres: by the world's the grain crawled over it)
         if (is_mesh_draw && albedo_idx_raw == -78) ship_paint(vUv, N, albedo);
         if (is_mesh_draw && tf_any(albedo_idx_raw) && g_people_mat <= 0) tf_surface(vWorldPos, vUv, N, albedo);      // (timber_finish.glsl)
         if (is_mesh_draw && cb_any(albedo_idx_raw) && g_people_mat <= 0) cb_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (cabin_finish.glsl)
         if (is_mesh_draw && bf_any(albedo_idx_raw) && g_people_mat <= 0) bf_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (bridge_finish.glsl)
+        if (is_mesh_draw && tn_any(albedo_idx_raw) && g_people_mat <= 0) tn_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (tunnel_finish.glsl)
+        if (is_mesh_draw && albedo_idx_raw == -91 && g_people_mat <= 0) ts_surface(vWorldPos, vUv, N, albedo);      // (tunnel_stone.glsl)
 #endif
         // weed, barnacles, lichen by height over the sea's mean level, rock pools in the splash zone. Not
         // people, not cars (tex_params.w <= -2). BEFORE the water's own rules below, so what lies under
@@ -1742,7 +1752,7 @@ void main() {
         if (road_mesh) {
             float gl = road_gloss;
             outGBuffer0.a = 16.0 / 255.0;
-            outGBuffer1 = vec4(octa_encode(N), road_plot_rough(road_gloss_to_rough(gl), g_road_plot), gbuf_flags(false, 0.0));      // (the lowest bit: a plot's asphalt - road_mesh.glsl)
+            outGBuffer1 = vec4(octa_encode(N), g_road_ploughed ? road_ploughed_rough(road_gloss_to_rough(gl)) : road_plot_rough(road_gloss_to_rough(gl), g_road_plot), gbuf_flags(false, 0.0));      // (the lowest bit: a plot's asphalt - road_mesh.glsl)
         }
         return;
     }

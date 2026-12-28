@@ -5,6 +5,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/tunnels.h"
 #include "engine/vk_engine/systems/far_sectors.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/party.h"
@@ -1566,6 +1567,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
         }
     }
 
+    if (prefill) sys<TunnelsSys>().light(frame.command_buffer, sky_inverse);      // (a tunnel is dark from outside, the day white from inside: places/tunnels.cpp)
     prof_mark(frame.command_buffer, "sun_shafts");
     if (prefill && !external) { run_taa(); prof_mark(frame.command_buffer, "taa_resolve"); }
     if (external) taa_->history_valid = false;     // (a later switch back starts from a fresh history)

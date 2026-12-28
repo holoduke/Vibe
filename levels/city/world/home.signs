@@ -47,6 +47,7 @@ road shoreside/access  speed 50   mouth none       # (traffic lights: signals.cp
 road harbor/access  speed 40   mouth giveway   walk 2.0
 road russet_point/access  speed 40   mouth giveway   bends auto
 road airfield/access  speed 50   mouth none       # (traffic lights: signals.cpp)
+road mountain_road/west  speed 60   mouth giveway   bends auto       # (over the mountains to the Old Mill: a linked sector from the city's border on)
 
 dest airfield   place airfield          "Airfield"         advance 400
 dest launch     place launch_site       "Launch Site"      turn 1685 734
@@ -58,6 +59,7 @@ dest hospital   place hospital          "Hospital"
 dest gallery    place gallery           "Gull's Eye Range"
 dest afterglow  place afterglow         "Afterglow"        name       # (the party centre: bowling, club, restaurant - 2026-12-22)
 dest harbor     place harbor            "Port Shoreside"  name
+dest oldmill    at -2440 60             "Old Mill"
 dest shoreside  place shoreside         "Shoreside"        name       # (the houses between the road and the coast; left out while there is no such place)
 # (2026-12-12, agent "exits": EVERY road that leaves a through road leads to a destination - vibe_roadbake --junctions
 #  fails on one that does not: no board before it, no fingerpost at it. The shopping centre has two ways in, one name.)

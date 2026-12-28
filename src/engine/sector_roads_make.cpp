@@ -152,10 +152,11 @@ bool make(const std::string& folder, float wl, Made& out, std::string* error) {
     out.tiles = int(tiles.size());
 
     // ---- its files
-    const std::string mesh = mesh_text(v), col = col_text(v), ways = ways_text(v, source_of(rt.text()));
-    if (!write(folder + "/roads.mesh", mesh) || !write(folder + "/roads.col", col) || !write(folder + "/roads.ways", ways)) return no("could not write into " + folder);
-    out.bytes = mesh.size() + col.size() + ways.size();
+    const std::string col = col_text(v), ways = ways_text(v, source_of(rt.text()));
+    if (!write(folder + "/roads.col", col) || !write(folder + "/roads.ways", ways)) return no("could not write into " + folder);
+    out.bytes = col.size() + ways.size();
     for (const std::string& f : tiles) out.bytes += size_t(fs::file_size(fs::u8path(folder + "/" + f), ec));
+    if (std::error_code e2; fs::exists(fs::u8path(folder + "/roads.mesh"), e2)) fs::remove(fs::u8path(folder + "/roads.mesh"), e2);      // (their model used to be a file: the game makes it of roads.ways)
     std::string pl = places_was;
     pl += std::string(kFrom) + "\n";
     pl += claims(v, point);

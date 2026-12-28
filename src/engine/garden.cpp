@@ -1,5 +1,7 @@
 #include "engine/garden.h"
 
+#include "engine/wild_trees.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -301,8 +303,9 @@ bool parse_line(const char* line, glm::vec3 base, std::vector<Spot>& out) {
     if (std::strncmp(line, "plant ", 6) == 0) {
         float h;
         if (std::sscanf(line + 6, "%31s %f %f %f %f %31s", a, &x0, &y, &z0, &h, b) != 6) return false;
-        const int k = kind_from_name(a);
-        if (k < 0) return false;
+        int k = kind_from_name(a);
+        for (int w = 0; k < 0 && w < wild::KindCount; ++w) if (std::strcmp(a, wild::name(w)) == 0) k = kWild + w;
+        if (k < 0 || !(h > 0.02f && h < 40.0f)) return false;
         out.push_back(make(k, base.x + x0, base.y + y, base.z + z0, h, std::strcmp(b, "in") == 0, 97u));
         return true;
     }

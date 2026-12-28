@@ -69,7 +69,7 @@ private:
 glm::vec3 slot_colour(int slot);
 
 // The card of a place package's folder (a local path): its last level's models, its plots' far ones. `level`: where a place of a level
-// stands that has no list of its own (levels/city/world/home.places).
+// stands that has no list of its own (levels/city/world/home.places). false with no error: a road between places, which has none.
 bool of_package(const std::string& folder, Card& out, std::string* error = nullptr, const places::Registry* level = nullptr);
 
 // The planet's own villages: the kit's far models, read once.

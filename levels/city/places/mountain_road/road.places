@@ -1,0 +1,8 @@
+# where the city's part of the mountain road ends (engine/place_package.h)
+place mountain_road
+  order 347
+  shape disc -2440 60 5
+  at -2440 61 60
+  clear trees 8
+  clear rocks 8
+  clear props 5

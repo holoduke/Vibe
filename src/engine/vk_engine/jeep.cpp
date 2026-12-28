@@ -21,6 +21,7 @@
 //
 // Drawn through the static-mesh path (CastleMeshGpu with a transform), so it is lit, shadowed
 // and ray traced like everything else. Home's chart only (the course lies within it).
+#include "engine/sector_tunnel.h"
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/resource.h"
 #include "engine/vk_engine/systems/water.h"
@@ -529,6 +530,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 const bool pass=drv_name.rfind("road:bruna",0)==0;
                 if (end && pass && sp<3.f) { hand=1.f; steer_in=0.f; } // hold on the downhill grade
                 throttle = sp < top ? 1.0f : (sp > top + 1.5f ? -0.6f : 0.0f);
+                // VIBE_TEST_DRIVE_GO=<frame>: it stands on its brake till then (how long the ground under it takes to come in differs from run to run; a film's cameras go by frames)
+                static const long go = std::getenv("VIBE_TEST_DRIVE_GO") ? std::atol(std::getenv("VIBE_TEST_DRIVE_GO")) : 0;
+                if (long(frame_number_) < go) { throttle = 0.0f; hand = 1.0f; }
                 if (frame_number_ % 60 == 0)
                     log::infof("[drive] at (%.1f, %.1f, %.1f) point %zu of %zu, %.2f m off the route, body %.2f m over its surface, %.1f m/s, on line %d", p.x, p.y, p.z, ri, route.size(), double(off), double(dy), double(sp), highway::on_line(p.x, p.z, p.y));
                 // ([marks 2026-12-05] the last of the routes on a dirt road (dirt_route): the car stays standing at its end - the ruts behind it are looked at)
@@ -990,7 +994,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             if (on) {
                 const glm::vec3 c(J.st.wheel[w][3]);
                 const glm::vec3 g = c - glm::normalize(glm::vec3(J.st.body[1])) * rolling_radius(J.st,w,J.wheel_radius);
-                const float nat = world_ground_height(g.x, g.z, rt_.water_level, 9);
+                const float nat = sector_roads::near_tubes().ground(g.x, g.z, world_ground_height(g.x, g.z, rt_.water_level, 9));
                 // (a DIRT road - highway::on_dirt, the quarry's haul road - is compacted earth: it grips and rolls as
                 //  rock does, kind 4, and is not "road": dust, no squeal, ruts for skid marks - below)
                 const bool dirt = highway::on_dirt(g.x, g.z);

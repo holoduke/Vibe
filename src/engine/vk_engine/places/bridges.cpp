@@ -8,6 +8,7 @@
 // it), as static meshes with the launch site's. Solid for a walker (boxes a metre long: the
 // deck and both parapets) and for a vehicle (highway::deck in its ground patch, jeep.cpp).
 #include "engine/vk_engine/internal.h"
+#include "engine/sector_tunnel.h"
 #include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/roadside_props.h"
@@ -66,7 +67,7 @@ bool road_floor_at(float x, float z, float& h) {
     if (float r = 0.0f; sector_road_floor().floor(x, z, r) && (!hit || r > h)) { h = r; hit = true; }
     return hit;
 }
-bool sector_road_paved(float x, float z) { float h; bool dirt = false; return sector_road_floor().floor(x, z, h, &dirt) && !dirt; }
+bool sector_road_paved(float x, float z, float y) { float h; bool dirt = false; return sector_road_floor().floor(x, z, h, &dirt) && !dirt && !sector_roads::near_tubes().over(x, z, y); }
 
 namespace {
 // THE GORES (2026-12-11, agent "junctions"; engine/ramp_gore.h - the rule): asphalt in the wedge where a ramp parts from

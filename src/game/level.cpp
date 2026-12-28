@@ -977,7 +977,8 @@ std::vector<MeshGroup> load_mesh_groups(const char* name) {
     const bool keyed = !no_cache && meshcook::source_key(path, key);
     // (a model in parts with a part gone is said at EVERY load - it would otherwise read as a smaller model: mesh_pack.h)
     if (std::string why; !meshcook::parts_whole(path, &why)) meshcook::report(why.c_str());
-    const std::string cooked = meshcook::cooked_path(path);
+    const int made = meshpack::made_version(path);      // (a model made of something else: its copy goes by how it is made too)
+    const std::string cooked = meshcook::cooked_path(made ? (at + "#" + std::to_string(made)).c_str() : path);
     if (keyed) {
         std::vector<meshcook::Group> cg;
         if (meshcook::read(cooked, key, cg)) {

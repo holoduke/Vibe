@@ -302,6 +302,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   boat_hulls[15]; // drawn centre, right and up per speedboat (speedboat_hull.glsl)
     uvec4  water_tiles;  // water_tiles.glsl: buffer address, picture size, frame number
     vec4   ship_wake[20];  // ship_wake.glsl
+    vec4   tunnel_mouth[4];  // tunnel_mouth.glsl
     vec4   layout_end;
 } scene;
 

@@ -849,6 +849,33 @@ void cliff_wait() {
     if (g_job.live) { g_job.fut.wait(); g_job.live = false; g_job.fut = {}; }
 }
 
+size_t guests_set(const std::string& owner, const std::vector<Guest>& rocks) {
+    static std::unordered_map<std::string, std::vector<uint32_t>> stand;
+    if (const auto was = stand.find(owner); was != stand.end()) {
+        for (uint32_t s : was->second) { g_slots[s].piece = -1; ++g_gen[s]; g_free.push_back(s); --g_live; }
+        stand.erase(was);
+    }
+    std::vector<uint32_t> mine;
+    for (const Guest& g : rocks) {
+        const auto at = std::find_if(kit().begin(), kit().end(), [&](const Piece& p) { return p.name == g.piece; });
+        if (at == kit().end()) continue;
+        Inst in; in.piece = int(at - kit().begin()); in.pos = g.pos; in.yaw = g.yaw; in.tilt = g.tilt; in.scale = g.size;
+        in.why = 14;      // (a shade of its own, as the giant boulders have)
+        const glm::mat4 M = transform(in);
+        in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
+        for (int c = 0; c < 8; ++c) {
+            const glm::vec3 w = glm::vec3(M * glm::vec4(c & 1 ? at->bmax.x : at->bmin.x, c & 2 ? at->bmax.y : at->bmin.y, c & 4 ? at->bmax.z : at->bmin.z, 1.0f));
+            in.lo = glm::min(in.lo, w); in.hi = glm::max(in.hi, w);
+        }
+        const glm::vec3 e = in.hi - in.lo;
+        in.wall_far = rock_lod::wall_range(std::max(e.y, 0.5f * std::max(e.x, e.z)), false);
+        mine.push_back(take_slot(in));
+    }
+    const size_t n = mine.size();
+    if (n) stand[owner] = std::move(mine);
+    return n;
+}
+
 const std::vector<Inst>& cliff_slots() { return g_slots; }
 const std::vector<uint32_t>& cliff_slot_gen() { return g_gen; }
 

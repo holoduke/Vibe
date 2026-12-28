@@ -36,6 +36,11 @@ bool read_packed(const char* path, std::vector<SoupGroup>& out, int* parts = nul
 
 // "dir/x.mesh" -> "dir/x.pmesh"
 std::string packed_path(const char* text_path);
+// A MODEL THAT IS MADE WHERE IT IS READ (2026-12-28): a file with this ending holds not triangles but what they are made of - a road's middle
+// line (engine/sector_roads.h mesh_of_ways). `make`: the file -> the model's text ("": cannot); `version`: another number when it makes
+// another model of the same file, so that the cooked copies of before are not used. Said once, before anything is read.
+void made_from(const char* ending, std::string (*make)(const std::string& path), int version);
+int  made_version(const char* path);      // 0: an ordinary model
 // The text when it is there, else the packed copy.
 bool read_any(const char* text_path, std::vector<SoupGroup>& out);
 

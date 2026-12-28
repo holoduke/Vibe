@@ -115,6 +115,20 @@ Ground sculpted in the game itself (menu, Terrain Edit, Region tiles) is taken o
 `vibe_sectors ground my-world/brook-farm from cache/regions`. Trees, grass, cars, feet and shadows follow it. The old mill's hill and bowl
 were made this way: `tools/planet/make_mill_ground.pl`.
 
+**Rocks and plants.** Lines in a `.col` file, in metres from the place's middle:
+
+```
+rock outcrop      12.5 0.0 -8.0  0.6 0.1 1.8          # piece, x y z, which way it looks and how far it leans (radians), size
+plant juniper     10.0 0.1 -6.5  0.9 out              # kind, x y z, height
+```
+
+The rocks are the game's own, with their moss, their shadows and their solid surface: `outcrop`, `pile`, `stack`, `pillars`, `arch`, `cleft`, `overhang`,
+`buttress`, `giant_whole`, `giant_tall`, `giant_slab`, `giant_split`, `boulder_l1` to `_l4`, `boulder_m1` to `_m4`, `boulder_s1` to `_s4`; size 1 is
+a boulder of 3 m (l), 2 m (m) or 80 cm (s), an outcrop 6 m wide. A place may have 600. Wild plants: `silver_fir`, `spire_spruce`, `scots_pine`, `storm_pine`, `young_spruce`,
+`young_fir`, `young_pine`, `juniper_tree`, `holly_tree`, `beech`, `alder`, `aspen`, `young_aspen`, `rowan`, `hawthorn`, `mountain_birch`, and the bushes `dwarf_pine`, `juniper`,
+`gorse`, `hawthorn_bush`, `holly_bush`, `rowan_shoot`, `beech_shoot`. Garden plants: `src/engine/garden.h`. The rocks are drawn within 16 km of the city, and from a
+car or an aircraft within 100 km.
+
 **Out of the kit.** The planet's own villages are made of pieces every player already has: `pkg:village_kit/farm_a.mesh` and the
 others in `assets/kits/village/`. A place that uses them has almost nothing to download.
 
@@ -264,6 +278,36 @@ The two may lie 60 km apart at most. A place kept on somebody else's server: put
 (the road needs its ground and where its road ends), and its address again afterwards. Make the road anew when one of the two ends moves;
 remove its lines and its folder, and it is gone.
 
+### A road over the mountains
+
+When the land between the two rises more than 150 m, the same command lays a mountain road:
+
+- It chooses a saddle, climbs at 9 in 100 on average and nowhere over 10.5, follows the slopes round the side valleys, and turns back on itself in
+  hairpins (15 m at the tightest) where it has to. It is wider in its sharp bends.
+- Where it would have to be cut in deeper than 9.5 m and a tunnel saves enough, it goes **through the rock**: a granite portal with its name at either end, a tube cast in rings of
+  12 m with light panels, a walkway either side, two rows of lamps (closer together behind a portal), kerb lights, green signs with the metres to the way out,
+  lit niches with a telephone, doors out, fans and lane signals. Nothing of it is a file: the one `bore` line in `roads.ways` makes it all. A tunnel is 1,500 m long at most. The mountain over it stays as it is, and can be walked over.
+- Round each portal it puts rock into the slope, boulders at its foot and along the road, juniper, dwarf pine, gorse, rowan and small trees between them:
+  `rock` and `plant` lines in the piece's `roads.col`, to be changed by hand like any other.
+- Guard rails stand where the land falls away beside it, boards with arrows on the outside of its sharpest bends, white posts every 50 m.
+
+### A road from the city
+
+The city can be one of the two. Its side of the road is a road of the city itself, in one of its own packages (`levels/city/places/<package>/`, a road that
+ends where the city's land ends); from there on the pieces in the register go on:
+
+```
+vibe_roadbake                                                      # after a change of the city's part
+vibe_sectors link assets/sectors home:mountain_road/west old-mill city-old-mill
+vibe_sectors overview assets/sectors
+```
+
+`home:<package>/<road>` names the road; the last word is the name the link gets. The two meet at the same height, the same width and the same camber: the
+link begins with the city road's own cross-section and goes over into its own within some metres.
+
+`vibe_sectors way <x> <z> <deg> <x> <z> <deg> <picture.ppm>` only plans: from and to (home coordinates), the way each road leaves (0 north, 90 east), and a map
+of what it found.
+
 ## What a place cannot do
 
 It cannot slow the game down, and it can touch nothing but itself. That is held by the game, not asked of you:
@@ -283,6 +327,6 @@ It cannot slow the game down, and it can touch nothing but itself. That is held 
 - In multiplayer each player's own machine runs the rules: a door one player opens stands open for that player.
 - In multiplayer each machine also has its own people and cars at your place: two players there see the same mill and lane, but not
   the same miller in the same spot.
-- Roads of places join each other, but not yet the city's, and have no crossings with right of way. The cars of a place stay on its own road:
+- Roads of places join each other and the city's, but have no crossings with right of way. The cars of a place stay on its own road:
   a road between two places is empty until you drive on it.
 - Only `http://`, `https://` and folders; no passwords.

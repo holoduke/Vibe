@@ -22,7 +22,18 @@
 bool mf_any(int i)     { return i <= -21 && i >= -25; }
 bool mf_brushed(int i) { return i <= -21 && i >= -24; }
 
-float mf_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// FAR FROM HOME the sine has no digits left for these sums: the hash of one corner came out differently in the two cells that
+// share it, and every pattern had straight edges (a tunnel 11 km out, 2026-12-28). There the corner is hashed as whole
+// numbers; at home it stays as it was. (cube.frag sets it from the place in the world.)
+bool g_mf_far = false;
+float mf_hash(vec2 p) {
+    if (g_mf_far) {
+        uvec2 q = uvec2(ivec2(round(p * 16.0))) * uvec2(1597334673u, 3812015801u);
+        uint h = (q.x ^ q.y) * 1597334673u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+        return float(h >> 8) / 16777216.0;
+    }
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
 float mf_noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
