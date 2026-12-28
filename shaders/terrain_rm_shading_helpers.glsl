@@ -374,7 +374,7 @@ float grassCastShadow(vec3 pos, vec3 sunDir) {
 #include "stony_land.glsl"
 float rm_stony(vec3 p) {
     return stonyLand(tile_noise2(p.xz, 1.0 / 520.0, vec2(91.0, 17.0)), tile_noise2(p.xz, 1.0 / 170.0, vec2(7.0, 53.0)),
-                     tile_noise2(p.xz, 1.0 / 47.0, vec2(29.0, 3.0)), p.y - scene.water_params.y, max(abs(p.x), abs(p.z)));
+                     tile_noise2(p.xz, 1.0 / 47.0, vec2(29.0, 3.0)), p.y - scene.water_params.y, p.x, p.z);
 }
 float grassEligibility(vec2 worldXZ, float terrainY) {
     if (terrainY >= 75.0 || (scene.water_params.x > 0.5 && terrainY <= scene.water_params.y + 0.22)) return 0.0;

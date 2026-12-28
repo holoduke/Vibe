@@ -784,6 +784,7 @@ void carpet_place(uint PB, uint idx) {
     // The foot of a face lies full of what broke off it, its rim less so; the largest up to half a metre.
     vec2 clf = h > wl - 0.4 && h < 150.0 ? cliff_near(xz, h) : vec2(0.0);
     clf *= smoothstep(0.28, 0.45, Nn.y) * (1.0 - smoothstep(0.0, 0.35, sand_ground(xz)));
+    if (clf.y > 0.0) clf.y *= 1.0 - 0.85 * stonyHeadland(xz.x, xz.y);      // (turf to the edge over the sea: stony_land.glsl)
     float broken_k = max(clf.x, 0.6 * clf.y);
     w = max(w, 0.95 * broken_k);
     // (the quarry's working floor - its pit, quarry.h kPit: trucks run there; a few stones, not a field of them)
@@ -1594,7 +1595,7 @@ void main() {
         if (hkind==0 && h0>65. && xz.x< -360. && xz.y>340.)
             brunaTurf=brunaUnderstory(xz,h0,fl_grid(xz).x);
         if (hkind == 0 && P_CAP.w < 1.5) verge = near_verge(nfa, kept);      // (the turf)
-        grows = smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h0) * (planted || hkind > 0 ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0))) *
+        grows = smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h0) * (planted || hkind > 0 ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0 > 52.0 ? h0 - 40.0 * stonyHeadland(xz.x, xz.y) : h0))) *
                 (verge >= 0.0 ? verge_tuft(xz, verge) : smoothstep(0.25, 0.75, nfa)) * fieldw;
     } else {
         if (!home) return;

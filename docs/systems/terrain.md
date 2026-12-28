@@ -251,6 +251,11 @@ metres wide, never by the castle, the shore, a road or a built place. Everything
 (`stone_carpet.glsl` and its twin `stone_carpet.h`, `scarpet::stony`), the scree layer on the ground, the grass that gives way
 and the boulder groups (`places/objects.cpp`: at most 1.15 m in radius and never the two large kinds, whose half-sunk tops are smooth domes). `tests/test_stone_carpet.cpp` prints some of the places.
 
+**The headland behind the sea cliffs** (`stonyHeadland`, 2026-12-28) is high but no mountain: only a seventh of the rule is left
+there, the grass (`tuft_place.comp`, which ends it at 52 - 70 m elsewhere) grows 40 m higher, and few stones lie along the cliffs'
+edge. Before, Raven Point stood on a heap of rubble: a rich rocky stretch lay by chance just there. The grass costs 0.3 - 0.8 ms
+on the clifftop (6.6 - 6.9 ms a frame, was 5.8 - 6.5), what a meadow costs anywhere; the land behind it is 0.2 ms faster.
+
 ## Mountain ground: what it costs
 
 On the range most ground close by is too steep for the baked ground texture and is worked out per pixel. The sun shadow of the

@@ -105,7 +105,7 @@ namespace land_rule {
 }
 inline float stony(float x, float z, float above) {      // stone_carpet.glsl scp_stony
     return land_rule::stonyLand(noise(x, z, 1.0f / 520.0f, 91.0f, 17.0f), noise(x, z, 1.0f / 170.0f, 7.0f, 53.0f),
-                                noise(x, z, 1.0f / 47.0f, 29.0f, 3.0f), above, std::fmax(std::fabs(x), std::fabs(z)));
+                                noise(x, z, 1.0f / 47.0f, 29.0f, 3.0f), above, x, z);
 }
 inline float weight(float x, float z, float h, float ny, float wl, float sand) {
     if (h < wl + 0.25f) return 0.0f;                                    // (not in or at the water)

@@ -4,7 +4,7 @@
 // blocks with their chips round them, less turf. One rule for all of it, read by the ground (terrain_rm_main_ground.glsl), the
 // stones, grass and plants (stone_carpet.glsl scp_weight, tuft_place.comp) and the blocks (engine/stony_land.h, objects.cpp).
 // a, b, c: the world's tiling value noise at kStonyK (the caller's own: tile_noise2, scp_noise, scarpet::noise - the same
-// everywhere on the planet); above: metres over the sea; out: the larger of |x|, |z| (the castle's grounds stay as they are).
+// everywhere on the planet); above: metres over the sea; x, z: the place (the castle's grounds stay as they are).
 #ifndef STONY_LAND_GLSL
 #define STONY_LAND_GLSL
 #ifdef __cplusplus
@@ -17,7 +17,14 @@ STONY_FN float stonyStep(float a, float b, float x) {
     t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
     return t * t * (3.0f - 2.0f * t);
 }
-STONY_FN float stonyLand(float a, float b, float c, float above, float out_m) {
+// The land behind the sea cliffs (sea_cliffs.h kBox), 0 .. 1: high, but a green headland and no mountain (2026-12-28: Raven Point
+// stood on a heap of rubble: one of the rich stretches lay just there). A few stony spots are left of either rule.
+STONY_FN float stonyHeadland(float x, float z) {
+    return stonyStep(1160.0f, 1260.0f, x) * (1.0f - stonyStep(1760.0f, 1860.0f, x)) * stonyStep(-2480.0f, -2400.0f, z) * (1.0f - stonyStep(-1420.0f, -1340.0f, z));
+}
+STONY_FN float stonyLand(float a, float b, float c, float above, float x, float z) {
+    float ax = x < 0.0f ? -x : x, az = z < 0.0f ? -z : z;
+    float out_m = ax > az ? ax : az;
     float n = 0.60f * a + 0.27f * b + 0.13f * c;
     float stretch = stonyStep(0.605f, 0.70f, n) * stonyStep(9.0f, 24.0f, above) * stonyStep(420.0f, 900.0f, out_m);
     // THE MOUNTAINS (2026-12-23, evening, the owner: "the small rocks uphill the volcano also in other places: the mountains near our
@@ -25,7 +32,7 @@ STONY_FN float stonyLand(float a, float b, float c, float above, float out_m) {
     // (2026-12-24, the owner: "the parts of terrain with no green, so rocky sand, need to have much more smaller rocks, blended in
     // the terrain": from where the green ends - 55 to 79 m of height; 87 to 129 before - and with few gaps)
     float mountain = 0.95f * stonyStep(0.20f, 0.42f, n) * stonyStep(34.0f, 58.0f, above) * stonyStep(120.0f, 260.0f, out_m);
-    return stretch > mountain ? stretch : mountain;
+    return (stretch > mountain ? stretch : mountain) * (1.0f - 0.86f * stonyHeadland(x, z));
 }
 #undef STONY_FN
 #endif
