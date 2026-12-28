@@ -147,6 +147,32 @@ void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base) {
         m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p);
     }
 }
+// The race track's pieces: the game's (levels/city/code/race_track.cpp) and the author's tool's (tools/place_pkg/author_main.cpp).
+namespace {
+// The track's own materials (the rest are the yards': quarry.cpp kQMats).
+struct TMat { const char* name; glm::vec3 tint; };
+const TMat kTMats[] = {
+    { "t_hay",   { 0.80f, 0.64f, 0.30f } },
+    { "t_twine", { 0.10f, 0.25f, 0.60f } },
+    { "t_orange", { 0.90f, 0.27f, 0.03f } },      // (cones, a marshal's board)
+    { "t_loo",    { 0.05f, 0.30f, 0.40f } },
+    { "t_canvas", { 0.84f, 0.82f, 0.74f } },
+    { "t_rust",   { 0.15f, 0.07f, 0.04f } },
+};
+}  // namespace
+void track_piece_dress(game::LevelMesh& m, const std::string& mat) {
+    for (const TMat& k : kTMats) {
+        if (mat != k.name) continue;
+        m.tex_albedo = m.tex_normal = -1;
+        m.tint = k.tint; m.fallback = k.tint;
+        m.emissive = glm::vec3(0.0f); m.full_emissive = false; m.lit_by_day = false; m.relief = 0.0f;
+        m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
+        for (auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
+        return;
+    }
+    quarry_dress(m, mat, glm::vec3(0.0f));
+}
+
 namespace {
 struct Mat {
     const char* name;

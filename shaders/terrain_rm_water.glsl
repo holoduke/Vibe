@@ -2,6 +2,7 @@
 // Water: flow, normals, foam pattern, ripples
 #include "bruna_lake.glsl"
 #include "harbor_waves.glsl"
+#include "sea_cliffs.glsl"    // (scl_surf)
 float wt_harbor_scale(vec2 p) { return rm_far_chart() ? 1.0 : harborWaveScale(p); }
 
 // Cheap animated ocean normal — two scrolling sin/cos directions
@@ -441,6 +442,7 @@ float wt_surf_mouth2(vec2 xz) {
 }
 float wt_surf_k(vec2 xz) {
     if (!rm_far_chart() && xz.y < -2800.0 && xz.x > 1250.0) return wt_surf_mouth2(xz);
+    if (!rm_far_chart() && xz.y < -1380.0) return scl_surf(xz);
     if (rm_far_chart() || xz.x < 1450.0 || xz.x > 2300.0 || abs(xz.y - 610.0) > 200.0) return 1.0;
     // (2026-12-01, the owner's pose by the mouth: the swash ended in a straight line - the fade ran along x = const
     //  over 40 m. The same width and place again (v0.9.4 widened it to 100 m and the beach lost its surf - the owner), both edges wobbled (sines, so the CPU twin water_fx.cpp

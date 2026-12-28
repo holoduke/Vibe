@@ -25,6 +25,7 @@ layout(std430, set = 0, binding = GFX_BINDING) readonly buffer GroundFxB {
     vec4 lsd_fade;   // x fade in from (m), y full by (m), z 1 = VIBE_TEST_DEBRIS (the debris magenta: scatter.frag), w 1 = VIBE_TEST_LSD
     vec4 dec;        // x decals in the list, y tiles across, z tiles down, w 1 = on
     vec4 rock;       // the rock kit's bake (rock_breaker.glsl): x pieces with a bake, y switches, z the breaker's first layer, w the layers' size
+    vec4 scan;       // the scanned cliff walls (rock_breaker.glsl rk_scan): x first piece, y how many (0: none), z how many with a picture of their own, w its size
     GfxDecal decals[kGfxMaxDecals];
     uint tiles[];    // per tile 8 words: bit i = decal i reaches the tile
 } gfx;

@@ -53,11 +53,13 @@ struct Piece {
     std::vector<uint8_t> solid;
 };
 
+inline const glm::vec3 kWallOut{ 0.0f, 0.42261826f, 0.90630779f };      // straight out of a cliff wall's own plane (it leans back 25 degrees)
 struct Inst {
     int       piece = 0;
     glm::vec3 pos{0.0f};                    // the piece's origin (its ground line)
     float     yaw = 0.0f;                   // its front (+z) points along (sin yaw, 0, cos yaw)
     float     tilt = 0.0f;                  // then turned about its own x: + brings its top forward (the cliff walls: from their 65-degree slope to the ground's)
+    float     roll = 0.0f;                  // a cliff wall: turned on the face it lies on (kWallOut its axis), + = its right side up - its beds run along the rock's (engine/rock_folds.h)
     float     scale = 1.0f;
     glm::vec3 lo{0.0f}, hi{0.0f};           // its box in the world
     int       why = 0;                      // (15: the river's bluff) 0 a cut beside the road, 1 the foot of a slope, 2 beside the road, 3 a gate, 4 a cliff, 5 the test row, 6 the sea cliff, 7 a crag band, 8 in the water, 9 a river boulder (place_river_boulders), 10 the shore kit, 11 a cliff wall (rock_cliffs.cpp), 12 white sandstone (rock_sandstone.cpp)
@@ -89,17 +91,17 @@ int  shore_base();                          // -1: no shore kit
 bool load_bluff_kit(const char* path);
 bool bluff_covers(float x, float z, float r);
 
-// THE CLIFF WALLS (rock_cliffs.cpp): a third kit, assets/cliffs/cliffs.rockf (24 rock walls made for
-// a 65-degree slope: tools/rocks/make_formations.py --set cliffs), laid over the ground wherever it
+// THE CLIFF WALLS (rock_cliffs.cpp): a third kit, photo-scanned (engine/cliff_assets.h; walls made for
+// a 65-degree slope: tools/rocks/make_scan_cliffs.py), laid over the ground wherever it
 // is steeper than 55 degrees round the camera. See rock_lod.h for the 64 m cells' load and
 // release distances. Each formation (why 11, tilted: Inst::tilt) lives in a SLOT; an empty slot has
 // piece -1; a slot's generation changes whenever it is emptied or filled again.
-// THE STRUCTURE FIELD (shaders/rock_structure.glsl is its twin): at (x, z) the rock's bedding - x its
-// strike (radians), y its dip (radians, 22 - 90 degrees), z how massive the rock is (0 .. 1) - one per
-// region of ~600 m, so a face's walls, its colour bands and its pattern share one grain.
+// THE ROCK'S BEDS at (x, z) (engine/rock_folds.h; shaders/rock_structure.glsl is its twin): x their strike
+// (radians), y their dip (radians), z how massive the rock is (0 .. 1, by regions of ~600 m).
 glm::vec3 structure_at(float x, float z);
 bool load_cliff_kit(const char* path);
 int  cliff_base();                          // -1: no cliff kit
+bool cliff_wall_piece(int piece);           // one of that kit's
 // tan of the slope over which the cliff walls own the ground (VIBE_CLIFF_SLOPE degrees, default 55):
 // the formations (rock_formations.cpp) and the scattered rocks (world_props.cpp) keep off it.
 float cliff_steep_tan();

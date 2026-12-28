@@ -567,7 +567,7 @@ void main() {
             no = normalize(mix(no, fine_n, 0.35 * fine));
             // (where the region's rock is massive it has no beds: the sculpt's banding is mostly taken
             //  out - the mesh normal with the fine grain - rock_structure.glsl)
-            no = normalize(mix(no, fine_n, 0.6 * rs_field(wposr.xz).z));
+            no = normalize(mix(no, fine_n, 0.6 * rs_massive(wposr.xz)));
             cav = clamp((1.0 - bk_ao) * 1.5 + max(0.5 - bk_curv, 0.0) * 1.2, 0.0, 1.0);
         } else {
             no = rock_detail_normal(po, ngo, seed, fine, grike, max(fp * 0.7, 0.0025), cav);

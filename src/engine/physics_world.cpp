@@ -899,7 +899,7 @@ JPH::RefConst<JPH::Shape> PhysicsWorld::Impl::scell_shape(const std::vector<Stat
         }
         return new JPH::BoxShape(JPH::Vec3(he.x, he.y, he.z), calc_box_convex_radius(std::min({ he.x, he.y, he.z })));
     };
-    auto turn = [](const StaticMesh& m) { return JPH::Quat::sRotation(JPH::Vec3::sAxisY(), m.yaw) * JPH::Quat::sRotation(JPH::Vec3::sAxisX(), m.tilt); };
+    auto turn = [](const StaticMesh& m) { return JPH::Quat::sRotation(JPH::Vec3::sAxisY(), m.yaw) * JPH::Quat::sRotation(JPH::Vec3::sAxisX(), m.tilt) * JPH::Quat::sRotation(JPH::Vec3(0.0f, 0.42261826f, 0.90630779f).Normalized(), m.roll); };
     if (bx.size() == 1 && ms.empty() && !tri_shape) {
         org = JPH::RVec3(bx[0].center.x, bx[0].center.y, bx[0].center.z);
         return box(bx[0]);
@@ -1100,7 +1100,7 @@ void PhysicsWorld::static_set_meshes(const StaticMesh* meshes, size_t count) {
     auto same = [](const std::vector<StaticMesh>& a, const std::vector<StaticMesh>& b) {
         if (a.size() != b.size()) return false;
         for (size_t i = 0; i < a.size(); ++i)
-            if (a[i].piece != b[i].piece || a[i].pos != b[i].pos || a[i].yaw != b[i].yaw || a[i].scale != b[i].scale || a[i].tilt != b[i].tilt) return false;
+            if (a[i].piece != b[i].piece || a[i].pos != b[i].pos || a[i].yaw != b[i].yaw || a[i].scale != b[i].scale || a[i].tilt != b[i].tilt || a[i].roll != b[i].roll) return false;
         return true;
     };
     I.replace_group(1, I.mesh_keys, fresh, [](Impl::SCell& c) -> auto& { return c.m; }, same);

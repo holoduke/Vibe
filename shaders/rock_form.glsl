@@ -152,7 +152,7 @@ vec3 rf_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv) {
     vec3 mR = max(textureLod(u_albedo[kRfRock], vec2(0.5), 12.0).rgb, vec3(0.02));
     vec3 aK = m.alb / mR;
     float along  = dot(wp.xz, vec2(0.071, 0.053));
-    float bed    = dot(wp, rs_bed_normal(wp.xz)) * 0.42 + 1.7 * tile_noise2(wp.xz, 0.021, vec2(3.0)) + 0.35 * sin(along);
+    float bed    = rs_unfold(wp).y * 0.42 + 0.7 * tile_noise2(wp.xz, 0.021, vec2(3.0)) + 0.35 * sin(along);
     float bands  = mix(0.80, 1.14, smoothstep(0.25, 0.75, fract(bed))) * mix(0.90, 1.08, fract(bed * 3.1 + 0.37));
     float patchy = mix(0.82, 1.16, tile_noise2(wp.xz + wp.y * 0.6, 0.045, vec2(9.0)));
     // (2026-11-28, the owner: "the rocks close by are artifacty - sometimes very dark and noisy". The colour
@@ -161,7 +161,8 @@ vec3 rf_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv) {
     //  and the undersides of ledges came out near black, where only the bounce light reaches - the few
     //  samples of it showing as noise. Real rock is 0.2 - 0.35; the baked occlusion now only shades the
     //  colour a little: the light's occlusion does the rest.)
-    // (2026-12-25, the owner: "black rocks" - dark basalt instead of grey; the terrain's steep face has the same tone)
+    // (2026-12-25, the owner: "black rocks" - dark basalt instead of grey; the terrain's steep face has the same tone;
+    //  its mean stands in lsd_capture.frag, the far ground's picture of the rocks on it - KEEP IN STEP)
     vec3  tone   = mix(vec3(0.090, 0.088, 0.088), vec3(0.146, 0.137, 0.128), tile_noise2(wp.xz - wp.y * 0.4, 0.011, vec2(1.0)));
     float face   = smoothstep(0.15, 0.6, 1.0 - abs(Ng.y));
     vec3 c = tone * clamp(aK, vec3(0.45), vec3(1.9)) * mix(1.0, bands, face) * patchy;
@@ -252,6 +253,46 @@ vec3 rf_chalk_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, f
     c *= mix(vec3(1.),vec3(.68,.46,.39),brunaBare(wp));
     float snow = brunaSnow(wp,Nd.z) * smoothstep(0.5, 0.8, Nd.y) * (wp.y > kSnowLowest ? stream_snow_clear(wp.xz) : 1.0);
     return mix(c, vec3(0.660, 0.682, 0.715), clamp(snow, 0.0, 1.0));
+}
+
+// A SCANNED CLIFF WALL (rock_breaker.glsl rk_scan): the photograph's own light and dark, joints, stains, lichen and moss
+// (`photo`, 1 = its mean) on the rock of the place - the sea cliffs' basalt, the mountains' dark rock, the white sandstone, the
+// cone's lava: the tones of rf_chalk_colour, rf_colour and rf_sand_colour without the beds and patches those have to draw.
+// grain: the tiling scan close by, 1 = none. The baked occlusion is in the photograph already.
+vec3 rf_scan_colour(vec3 wp, vec3 Ng, vec3 Nd, vec3 photo, float grain, int look) {
+    float face = smoothstep(0.15, 0.6, 1.0 - abs(Ng.y));
+    float green = clamp((photo.g - max(photo.r, photo.b)) * 3.0, 0.0, 1.0);      // (moss and grass on the scan keep their colour, whatever the rock)
+    vec3 tone;
+    if (look == -10) {
+        // (2026-12-28: the whole coast was one grey. What weather does to such a face, metres to tens of metres large: iron washed out of a
+        //  bed, dark streaks where water runs down from the turf, a grey-green bloom of lichen high up, white under the birds' ledges)
+        tone = scl_colour_k(wp, face, 0.9);
+        float u = dot(wp.xz, vec2(0.54, 0.84)), hs = wp.y - kSclWater, by = rs_unfold(wp).y;
+        float iron = smoothstep(0.50, 0.80, 0.62 * tile_noise2(vec2(u, 2.6 * by), 0.055, vec2(3.0, 8.0)) + 0.38 * tile_noise2(vec2(u, 1.8 * wp.y), 0.31, vec2(5.0, 1.0)));
+        tone = mix(tone, tone * vec3(1.62, 1.08, 0.66), 0.80 * iron * smoothstep(3.0, 7.0, hs));
+        float run = tile_noise2(vec2(u, 0.07 * wp.y), 0.62, vec2(1.0, 4.0)), wide = tile_noise2(vec2(u, 0.2 * wp.y), 0.052, vec2(9.0, 2.0));
+        tone *= 1.0 - 0.52 * face * smoothstep(0.55, 0.85, run) * smoothstep(0.42, 0.62, wide);
+        tone = mix(tone, vec3(0.150, 0.158, 0.118), 0.42 * smoothstep(9.0, 26.0, hs) * smoothstep(0.52, 0.80, tile_noise2(wp.xz + wp.y * vec2(0.7, 0.4), 0.17, vec2(2.0))));
+        float colony = smoothstep(0.60, 0.74, tile_noise2(vec2(u, 1.3 * wp.y), 0.036, vec2(6.0, 3.0))) * smoothstep(9.0, 14.0, hs);
+        if (colony > 0.0) {
+            float drip = tile_noise2(vec2(u, 0.30 * wp.y), 1.6, vec2(4.0, 7.0)), blot = tile_noise2(vec2(u, 0.8 * wp.y), 0.55, vec2(8.0, 5.0));
+            tone = mix(tone, vec3(0.40, 0.39, 0.35), 0.62 * colony * smoothstep(0.56, 0.88, 0.32 * drip + 0.68 * blot + 0.22 * (1.0 - face)));
+        }
+    }
+    else if (look == -11 || look == -12) tone = 0.86 * sand_key_colour(clamp(sand_strata_key(wp, Ng, 0.5 * (length(dFdx(wp)) + length(dFdy(wp)))), 0.0, 1.0));
+    else {
+        tone = mix(vec3(0.096, 0.094, 0.093), vec3(0.150, 0.141, 0.131), tile_noise2(wp.xz - wp.y * 0.4, 0.011, vec2(1.0)));
+        tone *= mix(0.88, 1.12, tile_noise2(wp.xz + wp.y * 0.6, 0.045, vec2(9.0)));
+        float by = rs_unfold(wp).y + 1.6 * tile_noise2(wp.xz, 0.021, vec2(3.0));     // (its beds: darker and paler, metres thick, bent as they run)
+        tone *= mix(1.0, 1.0 + 0.19 * sin(0.42 * by) + 0.12 * sin(1.13 * by + 1.3), face);
+        float lava = brunaBare(wp);
+        if (lava > 0.0) tone = mix(tone, mix(vec3(0.056, 0.054, 0.058), vec3(0.135, 0.066, 0.040), smoothstep(0.44, 0.77, tile_noise2(wp.xz, 0.23, vec2(7.0)))), lava);
+    }
+    vec3 ph = pow(max(photo, vec3(0.02)), vec3(0.92));                          // (dark stone keeps a little less contrast than the pale one that was photographed)
+    if (look == -11 || look == -12) ph = mix(vec3(1.0), ph, 0.7);
+    vec3 c = mix(tone * ph, vec3(0.105, 0.100, 0.094) * ph, 0.8 * green) * grain;
+    float snow = look == -12 || look == -11 ? 0.0 : brunaSnow(wp, Nd.z) * smoothstep(0.5, 0.8, Nd.y) * (wp.y > kSnowLowest ? stream_snow_clear(wp.xz) : 1.0);
+    return mix(min(c, vec3(0.85)), vec3(0.660, 0.682, 0.715), clamp(snow, 0.0, 1.0));
 }
 
 // ---- WHITE SANDSTONE: the third look (normal index -11; rock_sandstone.cpp) -------------------

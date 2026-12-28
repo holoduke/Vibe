@@ -22,6 +22,8 @@ inline constexpr Level kLevels[] = {
     { 8.0f, -8.8f, 31.2f, 8.8f, kTerrace, kTerrace, 7.0f },
     { 13.5f, -12.8f, 24.5f, 12.8f, kTerrace, kTerrace, 7.0f },
 };
+// The stretch of the cliff's edge before the terrace (z from north to south): its crags are chosen by hand (rock_formations.cpp place_coast).
+inline bool on_terrace(float z) { return std::abs(z - kZ - 1.5f) < 25.0f; }
 // The clifftop h at (x, z) -> with the levels in it. The nearest shape is the one that counts; between two of one height
 // there is no seam, and where they meet at different ones the ramp's end has the level's height.
 inline float ground(float h, float x, float z) {

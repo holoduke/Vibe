@@ -34,14 +34,14 @@ vec3 rk_blocks(vec3 q, vec3 size, vec3 n, float fp, out vec3 tilt) {
     tilt += way * (0.55 * bev * open);
     return vec3(2.0 * r.x - 1.0, crack, rim);
 }
-// wp, Ng: the place and the face; nb: the beds' normal there; fp: metres a pixel. grad: subtract from the shading normal.
+// wp, Ng: the place and the face; the beds are the rock's (rs_unfold); fp: metres a pixel. grad: subtract from the shading normal.
 // Returns what the colour is multiplied by.
-vec3 rk_fracture(vec3 wp, vec3 Ng, vec3 nb, float fp, out vec3 grad) {
+vec3 rk_fracture(vec3 wp, vec3 Ng, float fp, out vec3 grad) {
     grad = vec3(0.0);
     float big = 1.0 - smoothstep(0.10, 0.45, fp), small = 1.0 - smoothstep(0.018, 0.07, fp);
     if (big <= 0.0) return vec3(1.0);
-    vec3 sx = normalize(cross(vec3(0.31, 0.12, 0.94), nb)), sz = cross(sx, nb);
-    vec3 q = vec3(dot(wp, sx), dot(wp, nb), dot(wp, sz)), n = vec3(dot(Ng, sx), dot(Ng, nb), dot(Ng, sz));
+    const vec3 sx = vec3(-0.9497, 0.0, 0.3132), sz = vec3(-0.3132, 0.0, -0.9497);       // (the two ways its joints run; the third is up, across the beds)
+    vec3 q = vec3(dot(wp, sx), rs_unfold(wp).y, dot(wp, sz)), n = vec3(dot(Ng, sx), Ng.y, dot(Ng, sz));
     float wander = rk_vn(q.xz * 0.33) + 0.35 * rk_vn(q.xz * 1.3 + 5.0);
     q.y += 0.85 * wander; q.x += 0.35 * rk_vn(q.yz * 0.7 + 3.0);
     vec3 t; vec3 b = rk_blocks(q, vec3(2.7, 1.25, 2.3), n, fp, t);
@@ -54,7 +54,7 @@ vec3 rk_fracture(vec3 wp, vec3 Ng, vec3 nb, float fp, out vec3 grad) {
         tone *= (1.0 + 0.08 * b2.x * k) * (1.0 - 0.45 * b2.y * k) * (1.0 + 0.10 * b2.z * k);
         g += 0.8 * t2 * k;
     }
-    g = sx * g.x + nb * g.y + sz * g.z;
+    g = sx * g.x + vec3(0.0, g.y, 0.0) + sz * g.z;
     grad = (g - Ng * dot(g, Ng)) * smoothstep(0.02, 0.30, 1.0 - Ng.y);      // (what lies flat is under soil)
     // WATER down the face: dark streaks under where it gathers, rust with some of them; long and upright, thin
     float up = 1.0 - clamp(abs(Ng.y), 0.0, 1.0);

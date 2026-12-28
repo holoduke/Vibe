@@ -19,6 +19,7 @@ struct GroundFxGpuHead {
     glm::vec4 lsd_fade;   // x fade in from, y full by (m), z VIBE_TEST_DEBRIS, w VIBE_TEST_LSD
     glm::vec4 dec;        // x decals, y tiles across, z tiles down, w on
     glm::vec4 rock;       // the rock kit's bake: x pieces, y switches, z the breaker's first layer, w size (rock_bake.cpp rock_bake_block)
+    glm::vec4 scan;       // the scanned cliff walls: x first piece, y how many, z how many with a picture of their own, w its size (rock_scans.cpp)
 };
 
 struct VulkanEngine::GroundFxState {

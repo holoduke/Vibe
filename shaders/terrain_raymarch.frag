@@ -721,6 +721,7 @@ vec3 sample_sky(vec3 dir) {
 #include "water_level.glsl"   // the water's level: the datum, the sea 1 m under it, the river falling between (wl_at)
 #include "water_surf.glsl"    // the surf on the sea's beaches: fronts that shoal, break, run up the sand and drain back (su_at)
 // The water's simulation (vk_engine/water_sim.cpp): the wind sea's FFT cascades, the ripple field.
+layout(set = 0, binding = 87) uniform sampler2D u_sea_rocks;      // how far the nearest rock is, 0 .. 1 = 0 .. 8 m, over kSclRockMap (nature/sea_rocks.cpp)
 layout(set = 0, binding = 51) uniform sampler2DArray u_ww_grad;
 layout(set = 0, binding = 52) uniform sampler2DArray u_ww_disp;
 layout(set = 0, binding = 53) uniform sampler2D u_ww_rip;

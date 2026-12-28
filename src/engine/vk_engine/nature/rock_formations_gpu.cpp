@@ -11,6 +11,7 @@
 // draws, shadows and traces them like any other part (mesh_parts_now, castle_mesh.cpp), and
 // the screen-space displacement pass moves their pixels (LevelMesh::ssdm).
 // Home's chart only.
+#include "engine/sea_cliffs.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -25,6 +26,7 @@
 #include "engine/vk_engine/state/rock_formations.h"
 #include "engine/vk_engine/state/regions.h"
 #include "engine/crater_stones.h"
+#include "engine/cliff_assets.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/highway.h"
 #include "engine/airfield.h"
@@ -153,8 +155,8 @@ void RocksSys::rockf_poll() {
         if (!std::getenv("VIBE_NO_SHORE_KIT") && !rockf::load_kit("assets/shore/shore.rockf", true))
             log::warnf("[rocks] assets/shore/shore.rockf missing or not understood - no shore kit (tools/shore/make_shore_kit.py makes it)");
         // the cliff walls' kit as a third (rock_cliffs.cpp: steep ground round the camera)
-        if (!std::getenv("VIBE_NO_CLIFF_WALLS") && !rockf::load_cliff_kit("assets/cliffs/cliffs.rockf"))
-            log::warnf("[rocks] assets/cliffs/cliffs.rockf missing or not understood - no cliff walls (tools/rocks/make_formations.py --set cliffs makes it)");
+        if (!std::getenv("VIBE_NO_CLIFF_WALLS") && !rockf::load_cliff_kit(rockf::kScanKit))
+            log::warnf("[rocks] %s missing or not understood - no cliff walls (tools/rocks/make_scan_cliffs.py makes it)", rockf::kScanKit);
         // the big river rocks as a fourth (rock_formations.cpp place_river_big_rocks; its bake follows the
         // cliffs' in rock_bake.cpp - only after a cliff kit that loaded, so the two orders agree)
         if (!std::getenv("VIBE_NO_RIVER_BIG_ROCKS") && (std::getenv("VIBE_NO_CLIFF_WALLS") || rockf::cliff_base() >= 0)) {
@@ -221,6 +223,7 @@ void RocksSys::rockf_poll() {
         };
         env.blocked = [this, ko = R.keep_out](float x, float z, float r) { return ko(x, z, r, eng.world_.aabbs); };
         rockf::place(env);
+        sea_rocks_draw(env.level(sea_cliffs::kRockMap[0] + 100.0f, sea_cliffs::kRockMap[1] + 500.0f) - 0.35f);
         R.env = env; R.env_ok = true;
         R.lod.assign(rockf::instances().size(), rock_lod::State{});
         R.all_dirty = true;
@@ -248,6 +251,7 @@ void RocksSys::rockf_poll() {
             }
         }
     }
+    sea_rocks_poll();
     // Placement appends the site-specific cut banks before either consumer takes a snapshot.
     if (R.kit.size() != rockf::kit().size()) R.kit.resize(rockf::kit().size());
     // The physics world's rock meshes: one per piece, built once on a worker thread.
@@ -380,7 +384,7 @@ void RocksSys::rockf_poll() {
             std::vector<PhysicsWorld::StaticMesh> sm;
             sm.reserve(R.all.size());
             for (const rockf::Inst& in : R.all)
-                if (in.piece >= 0 && !rockf::no_collider(in)) sm.push_back({ in.piece, in.pos, in.yaw, in.scale, in.tilt });
+                if (in.piece >= 0 && !rockf::no_collider(in)) sm.push_back({ in.piece, in.pos, in.yaw, in.scale, in.tilt, in.roll });
             eng.physics_->static_set_meshes(sm.data(), sm.size());
         }
     }
@@ -510,7 +514,7 @@ void RocksSys::rockf_poll() {
                 g.show_m = candidate.range;
                 if (direction < 0 || !R.traced[i]) g.blas_addr = 0;
                 else traced_sig = (traced_sig ^ (uint64_t(i) * 8u + uint64_t(level) + 1u)) * 1099511628211ull;
-                if (in.look == 1) { g.tex_normal = -10; g.ssdm = 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
+                if (in.look == 1) { g.tex_normal = -10; g.ssdm = rockf::cliff_wall_piece(in.piece) ? 0.0f : 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
                 if (in.look == 2) { g.tex_normal = -11; g.ssdm = 0.06f; }       // (white sandstone: its colour from the bake's key - rock_form.glsl rf_sand_colour)
                 if (in.look == 3) { g.tex_normal = -12; }                       // (a cliff wall / scree in the sandstone country: the same colours from level strata - rock_cliffs.cpp)
                 if (in.look == 6) { g.tex_normal = -11; g.tex_albedo = 9; g.ssdm = 0.03f; }      // (the river's bluff: rf_sand_colour tells it by the soil's index - rf_bank_colour)
@@ -692,7 +696,7 @@ void RocksSys::rockf_tops_poll() {
     R.tops_c = c; R.tops_sig = sig; R.tops_empty = nothing;
     if (nothing && was_empty && !R.tops_px.empty()) return;        // (nothing there before, nothing now: the picture on the GPU is still empty)
     items.reserve(items.size() + in_win.size());
-    for (size_t idx : in_win) items.push_back({ nullptr, rockf::transform(I[idx]), I[idx].why == 8 || (I[idx].look >= 2 && I[idx].look != 6), false, &rockf::kit()[size_t(I[idx].piece)].lod[1], I[idx].look == 6 });      // (the sandstone's slickrock and cliff walls: bare, no grass on them)
+    for (size_t idx : in_win) items.push_back({ nullptr, rockf::transform(I[idx]), I[idx].why == 8 || (I[idx].why == 6 && I[idx].hi.y < sea_cliffs::kWater + 6.0f) || (I[idx].look >= 2 && I[idx].look != 6), false, &rockf::kit()[size_t(I[idx].piece)].lod[1], I[idx].look == 6 });      // (the sandstone's slickrock and cliff walls: bare, no grass on them)
     job = std::async(std::launch::async, [items = std::move(items), N, T, org, n_in = in_win.size()]() { jobs::Background bg;
     std::vector<float> P(size_t(N) * N * 2, 0.0f);
     bool cut_banks = false;
@@ -703,7 +707,7 @@ void RocksSys::rockf_tops_poll() {
         const bool bank = m.tex_normal == -14 || it.turf;
         cut_banks |= bank;
         const glm::mat4& M = it.M;
-        // (2026-11-27: the stones in the river (why 8) are washed bare - no turf or grass on their tops)
+        // (2026-11-27: the stones in the river (why 8) are washed bare - no turf or grass on their tops; 2026-12-28: nor on what the sea breaks over)
         const bool washed = it.washed;
         for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
             glm::vec3 p[3];

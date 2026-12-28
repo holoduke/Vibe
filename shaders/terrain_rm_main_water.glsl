@@ -1257,6 +1257,16 @@
             wnor = normalize(vec3(wnor.x - sl.x, wnor.y, wnor.z - sl.y));
             wt_surf_foam = clamp(F0, 0.0, 1.0) * wt_surfk;
             wt_surf_crest = C0 * wt_surfk; wt_surf_face = A0 * wt_surfk;
+            // THE WASH ROUND THE ROCKS IN THE SEA (2026-12-28; the map: nature/sea_rocks.cpp): the swell runs up against each and falls back,
+            // white at the stone, lace a metre or two out.
+            float gone = 8.0 * textureLod(u_sea_rocks, (wpos.xz - kSclRockMap.xy) / kSclRockMap.zw, 0.0).r;
+            if (gone < 4.0) {
+                float surge = 0.5 + 0.5 * sin(wave_t * 0.85 + 6.0 * tile_noise2(wpos.xz, 0.05, vec2(5.0, 11.0)));
+                float reach = 0.7 + 2.3 * surge;
+                gone += 1.1 * (tile_noise2(wpos.xz, 0.8, vec2(3.0, 7.0)) - 0.5);
+                wt_surf_foam = max(wt_surf_foam, (0.30 + 0.26 * surge) * wt_surfk * (1.0 - smoothstep(0.1 * reach, reach, gone)));      // (lace: more of it was a white plate)
+                wt_surf_roll = max(wt_surf_roll, (0.25 + 0.40 * surge) * wt_surfk * (1.0 - smoothstep(0.0, 0.22 * reach, gone)));
+            }
             // VIBE_DEBUG_SURF=1 (water_wet bit 32768): the surf painted - red its height (1 = 0.5 m), green its white water, blue the sheet over the sand
             if (SW_ON(32768)) { lite_out(wpos, vec3(2.0 * E0, F0, z0 > 0.0 ? 1.0 : 0.0)); return; }
         } else

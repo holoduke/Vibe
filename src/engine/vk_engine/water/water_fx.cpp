@@ -26,6 +26,7 @@
 #include "engine/world_sound.h"
 #include "engine/cpu_prof.h"
 #include "engine/globe.h"
+#include "engine/sea_cliffs.h"
 #include "engine/terrain.h"
 #include "engine/water_course.h"
 #include "engine/river_synth.h"
@@ -174,6 +175,7 @@ static float mouth2(float x, float z) {      // (the station river's mouth: terr
 float surf_weight(float x, float z) {
     surf_weight_log();
     if (globe::current().home && z < -2800.0f && x > 1250.0f) return mouth2(x, z);
+    if (globe::current().home && z < -1380.0f) return sea_cliffs::surf_weight(x, z);
     if (!globe::current().home || x < 1450.0f || x > 2300.0f || std::abs(z - 610.0f) > 200.0f) return 1.0f;
     const float wa = 5.0f * std::sin(x * 0.071f + 0.7f) + 3.0f * std::sin(x * 0.19f + z * 0.05f);
     const float w = 1.0f - glm::smoothstep(35.0f, 70.0f, std::abs(z - mouth_y(x)) + wa);

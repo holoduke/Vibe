@@ -59,8 +59,8 @@ vec3 sw_tidal(vec3 a, inout vec3 N, inout float rough, vec3 wp, float h, out flo
     r = mix(r, 0.25 * r, wet);
     // orange lichen blots (dry rock, upward faces)
     float orl = smoothstep(2.0, 2.4, zr) * (1.0 - smoothstep(3.4, 4.0, zr)) * smoothstep(0.2, 0.6, up);
-    float ob = sw_speck(wp, N, 0.06, 0.35, 0.45, 5.0) * smoothstep(0.45, 0.65, n2);
-    o = mix(o, vec3(0.52, 0.30, 0.05) * (0.8 + 0.4 * n1), orl * ob);
+    float ob = sw_speck(wp, N, 0.035, 0.22, 0.42, 5.0) * smoothstep(0.42, 0.85, n2);      // (2026-12-28: small crusts, thinning out - large golden spots with a hard outline, a camouflage pattern from afar)
+    o = mix(o, vec3(0.36, 0.23, 0.07) * (0.8 + 0.4 * n1), 0.75 * orl * ob);
     // black lichen: a patchy zone, not a stripe - its own ragged lower and upper edges (a second noise
     // moves each by up to ~0.35 m), gaps where a 1 m noise is low, very dark grey-brown, not black
     float n4 = sw_tri(wp, aw, 0.9, vec2(31.0));
@@ -68,8 +68,10 @@ vec3 sw_tidal(vec3 a, inout vec3 N, inout float rough, vec3 wp, float h, out flo
     float blk = smoothstep(blo, blo + 0.12, zr) * (1.0 - smoothstep(bhi - 0.15, bhi, zr)) * smoothstep(0.42, 0.58, n1 * 0.5 + n4 * 0.5) * 0.85;
     o = mix(o, vec3(0.062, 0.056, 0.046) * (0.8 + 0.4 * n2), blk);
     r = mix(r, 0.7, blk);
-    // barnacles and limpets
-    float bz = smoothstep(0.25, 0.4, zr) * (1.0 - smoothstep(1.1, 1.35, zr));
+    // barnacles and limpets: in patches with bare rock between, the top of each at its own height (one closed band of them stood
+    // round a black sea stack as a painted ring)
+    float bhz = 1.05 + 0.9 * (n4 - 0.5);
+    float bz = smoothstep(0.25, 0.4, zr) * (1.0 - smoothstep(bhz, bhz + 0.3, zr)) * smoothstep(0.40, 0.62, 0.55 * n1 + 0.45 * n3);
     float bar = bz * sw_speck(wp, N, 0.018, 0.75, 0.42, 1.0);
     float lim = bz * sw_speck(wp, N, 0.09, 0.22, 0.3, 9.0);
     o = mix(o, vec3(0.52, 0.50, 0.45) * (0.85 + 0.3 * n2), bar * 0.85);

@@ -17,8 +17,10 @@ layout(push_constant) uniform PC {
 } pc;
 
 layout(location = 0) out vec3 vN;
+layout(location = 1) out vec3 vW;      // (the place in the world: the sea cliffs' colour goes by it)
 
 void main() {
     gl_Position = pc.mvp * vec4(inPosition, 1.0);
     vN = mat3(pc.model) * inNormal;
+    vW = (pc.model * vec4(inPosition, 1.0)).xyz;
 }

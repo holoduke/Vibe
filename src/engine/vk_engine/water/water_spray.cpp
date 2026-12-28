@@ -3,12 +3,14 @@
 //   * at the foot of the stream's falls - by the fall's height and the width pouring over it;
 //   * where the current runs hard into a stone, a rock or a pier (faster than 1 m/s; the current is
 //     the shallow-water solver's inside its window - water_flow_at);
+//   * where a wave runs into a rock in the sea by the cliffs (nature/sea_rocks.cpp knows where they stand);
 //   * off the open sea's whitecaps in a strong wind (from 12 m/s), blown down the wind.
 // CPU particles near the eye (within 90 m), drawn by render_fx: droplets as streaks (kind 4), the
 // mist as soft billboards (kind 8, fx_ribbon.frag). Rates: engine/water_solver_cpu.h.
 // Switch: VIBE_NO_SPRAY=1. Hook: VIBE_LOG_SPRAY=1 (once a second: emitters, droplets, mist puffs).
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/globe.h"
@@ -42,6 +44,7 @@ struct Spray {
     std::vector<Mist> mist;
     std::vector<Crown> crowns;
     std::vector<Breaker> breakers;
+    std::vector<glm::vec3> hits;      // (where a wave has burst on a rock: x, z, seconds ago)
     uint32_t tick = 0;
     uint32_t rng = 0x9E3779B9u;
     float log_t = 0.0f;
@@ -296,6 +299,7 @@ void WaterSys::tick_water_spray(float dt) {
             if (S.crowns.size() < kMaxCrowns) S.crowns.push_back(Crown{ p, v, 0.0f, life, w, h, rr(0.0f, 50.0f) });
         };
         const glm::vec2 eye2(eye.x, eye.z);
+        const RocksSys& rocks = eng.sys<RocksSys>();
         // new breakers: places tried at random round the eye, more of them near it
         for (int i = 0; !no_surf && i < 72 && S.breakers.size() < kMaxBreakers; ++i) {
             const float a = rr(0.0f, 6.2831853f), dd = std::pow(rnd(), 0.65f) * 62.0f;
@@ -303,7 +307,7 @@ void WaterSys::tick_water_spray(float dt) {
             bool taken = false;
             for (const Breaker& b : S.breakers) if (glm::dot(b.q - q, b.q - q) < 1.6f * 1.6f) { taken = true; break; }
             At o;
-            if (taken || !look(q, o) || o.brk < 0.3f) continue;
+            if (taken || rocks.sea_rock_gap(q.x, q.y) < 0.3f || !look(q, o) || o.brk < 0.3f) continue;
             S.breakers.push_back(Breaker{ q, o.up, 0.0f, o.brk, o.eta, o.lv, o.ground, o.slope, uint32_t(S.tick % 3u) });
         }
         ++S.tick;
@@ -313,7 +317,7 @@ void WaterSys::tick_water_spray(float dt) {
             const float c = std::min(surf::front_speed(D, R), 7.0f);
             b.q += b.up * (c * dt);
             b.t += dt;
-            bool dead = no_surf || b.t > 9.0f || glm::distance(b.q, eye2) > 75.0f;
+            bool dead = no_surf || b.t > 9.0f || rocks.sea_rock_gap(b.q.x, b.q.y) < 0.3f || glm::distance(b.q, eye2) > 75.0f;
             if (!dead && (S.tick + b.turn) % 3u == 0u) {      // (each looked at every third tick: here and half a metre either way, to stay on the crest)
                 At best{}; best.brk = -1.0f; glm::vec2 at = b.q;
                 for (const float s : { 0.0f, 0.5f, -0.5f }) { At o; const glm::vec2 q = b.q + b.up * s; if (look(q, o) && o.brk > best.brk) { best = o; at = q; } }
@@ -349,7 +353,48 @@ void WaterSys::tick_water_spray(float dt) {
             }
             ++i;
         }
-    } else S.breakers.clear();
+        // A WAVE BURSTS ON A ROCK (2026-12-28, "waves nice with the stone debris?"): they ran past the blocks and stacks as if nothing stood
+        // there. Places right before a rock, on the side the sea comes from, where the water has just jumped up: it is thrown up the
+        // rock, by the height of the jump, and falls back.
+        for (size_t i = 0; i < S.hits.size();) { S.hits[i].z += dt; if (S.hits[i].z > 2.6f) { S.hits[i] = S.hits.back(); S.hits.pop_back(); } else ++i; }
+        const bool coast = !no_surf && std::abs(eye.x - 1660.0f) < 180.0f && eye.z > -2480.0f && eye.z < -1320.0f;
+        for (int i = 0; coast && i < 110; ++i) {
+            const float a = rr(0.0f, 6.2831853f), dd = std::pow(rnd(), 0.65f) * 78.0f;
+            const glm::vec2 q = eye2 + glm::vec2(std::cos(a), std::sin(a)) * dd;
+            const float gap = rocks.sea_rock_gap(q.x, q.y);
+            if (gap < 0.3f || gap > 1.5f) continue;
+            const glm::vec2 g(rocks.sea_rock_gap(q.x + 1.0f, q.y) - rocks.sea_rock_gap(q.x - 1.0f, q.y), rocks.sea_rock_gap(q.x, q.y + 1.0f) - rocks.sea_rock_gap(q.x, q.y - 1.0f));
+            const float gl = glm::length(g);
+            At o;
+            if (gl < 0.2f || !look(q, o)) continue;
+            const glm::vec2 out = g / gl, along(-out.y, out.x);
+            if (glm::dot(out, o.up) > 0.2f) continue;
+            const float jump = o.eta - surf_eta(q.x, q.y, o.ground - o.lv, o.slope, eng.anim_time_ - 0.3f, Ws, eng.env_->water_drift, nullptr);
+            if (jump < 0.10f) continue;
+            bool taken = false;
+            for (const glm::vec3& h : S.hits) if (glm::dot(glm::vec2(h) - q, glm::vec2(h) - q) < 1.3f * 1.3f) { taken = true; break; }
+            if (taken) continue;
+            S.hits.push_back(glm::vec3(q, 0.0f));
+            ++S.emitters;
+            const float size = std::clamp(jump / 0.35f, 0.35f, 1.8f), up_k = std::sqrt(size), y = o.lv + 0.6f * o.eta;
+            const float near_k = 1.0f - glm::smoothstep(20.0f, 70.0f, glm::distance(glm::vec3(q.x, y, q.y), eye));
+            const auto spot = [&](float w) { return q + along * rr(-w, w) - out * (gap * rr(0.1f, 0.8f)); };
+            for (int k = int((35.0f + 105.0f * near_k) * size); k > 0 && S.drops.size() < kMaxDrops; --k) {
+                const glm::vec2 p = spot(1.0f), h = out * rr(-0.4f, 1.5f) + along * rr(-1.2f, 1.2f);
+                const float lift = rnd();                              // (most of it low, a little of it high)
+                S.drops.push_back(Drop{ glm::vec3(p.x, y + rr(0.0f, 0.3f), p.y), glm::vec3(h.x, (1.2f + 4.6f * lift * lift) * up_k, h.y), 0.0f, rr(0.8f, 1.9f),
+                                        rnd() < 0.25f ? rr(0.012f, 0.032f) : rr(0.004f, 0.010f), std::max(o.lv - 0.05f, o.ground) });
+            }
+            for (int k = 3 + int(3.0f * size); k > 0; --k) {
+                const glm::vec2 p = spot(1.1f);
+                crown(glm::vec3(p.x, o.lv + 0.3f * o.eta, p.y), glm::vec3(out.x * 0.4f, rr(0.2f, 0.9f) * up_k, out.y * 0.4f), rr(1.0f, 2.2f) * up_k, rr(0.8f, 2.1f) * up_k, rr(0.55f, 1.05f));
+            }
+            for (int k = count(2.0f * size, 1.0f); k > 0 && S.mist.size() < kMaxMist; --k) {
+                const glm::vec2 p = spot(0.8f), h = wd * (Ws * rr(0.15f, 0.35f));
+                S.mist.push_back(Mist{ glm::vec3(p.x, y + rr(0.3f, 0.9f) * up_k, p.y), glm::vec3(h.x, rr(0.5f, 1.3f) * up_k, h.y), 0.0f, rr(1.2f, 2.6f), rr(0.5f, 1.1f) * up_k, rr(0.06f, 0.14f), rr(0.0f, 100.0f) });
+            }
+        }
+    } else { S.breakers.clear(); S.hits.clear(); }
     for (size_t i = 0; i < S.crowns.size();) {
         Crown& c = S.crowns[i];
         c.t += dt; c.p += c.v * dt; c.v *= 1.0f - std::min(1.6f * dt, 0.5f);
@@ -378,7 +423,7 @@ void WaterSys::tick_water_spray(float dt) {
     }
     if (lg && (S.log_t -= dt) <= 0.0f) {
         S.log_t = 1.0f;
-        log::infof("[spray] %d emitters (%zu breakers), %zu droplets, %zu mist puffs, %zu crowns", S.emitters, S.breakers.size(), S.drops.size(), S.mist.size(), S.crowns.size());
+        log::infof("[spray] %d emitters (%zu breakers, %zu bursts on rocks), %zu droplets, %zu mist puffs, %zu crowns", S.emitters, S.breakers.size(), S.hits.size(), S.drops.size(), S.mist.size(), S.crowns.size());
     }
 }
 

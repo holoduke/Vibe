@@ -4,9 +4,11 @@
 // CPU twin: src/engine/sea_cliffs.h - KEEP IN STEP (the line, the height, the zone).
 #ifndef SEA_CLIFFS_GLSL
 #define SEA_CLIFFS_GLSL
+#include "rock_structure.glsl"   // (rs_unfold: its beds bend as the rock's)
 const float kSclWater = 20.9, kSclZ0 = -2400.0;
 const vec4  kSclBox = vec4(1200.0, -2420.0, 1760.0, -1380.0);
 const vec3  kSclCoveZ = vec3(-2140.0, -1905.0, -1715.0);
+const vec4  kSclRockMap = vec4(1560.0, -2420.0, 200.0, 1040.0);      // (the sea with the rocks in it: nature/sea_rocks.cpp)
 // THE LINE: the natural waterline at z - a fifth-degree fit (within 5 m) of the formula's waterline read every 50 m
 // (a table was tried first: the terrain shader then ran out of the compiler's ids) - and its slope dx/dz.
 float scl_line_x(float z) {
@@ -37,6 +39,11 @@ float scl_inland(vec2 p) {
     float m = scl_line_m(p.y);
     return (scl_line_x(p.y) + scl_off(p.y) - p.x) / sqrt(1.0 + m * m);
 }
+// (how much of the surf there is: sea_cliffs.h surf_weight)
+float scl_surf(vec2 p) {
+    if (p.x < 1500.0 || p.x > kSclBox.z + 100.0 || p.y < kSclBox.y || p.y > kSclBox.w) return 1.0;
+    return 1.0 - smoothstep(27.0, 40.0, -8.0 - scl_inland(p)) * smoothstep(0.0, 0.15, scl_along_w(p.y));
+}
 float scl_zone(vec2 p) {
     if (p.x < kSclBox.x - 200.0 || p.x > kSclBox.z + 300.0 || p.y < kSclBox.y - 100.0 || p.y > kSclBox.w + 100.0) return 0.0;
     float u = scl_inland(p);
@@ -45,22 +52,24 @@ float scl_zone(vec2 p) {
 // (GPU only from here)
 // The same veins carry from the rock meshes into the ground exposed between
 // them. Continuous coordinates keep the waterline and joints steady in motion.
-vec3 scl_colour(vec3 wp, float face) {
+// (k: how much of the drawn beds, seams and seeps - a scanned wall brings its own and takes half: rock_form.glsl rf_scan_colour)
+vec3 scl_colour_k(vec3 wp, float face, float k) {
     float x = dot(wp.xz, vec2(0.54, 0.84));
     float h = wp.y - kSclWater;
     float fold = sin(.063*x + .37*sin(.19*h)) + .36*sin(.135*x + .17*h);
-    float bed = .29*h + .044*x + .51*fold + .09*sin(1.13*h + .29*x);
+    float bed = .29*(rs_unfold(wp).y - kSclWater) + .16*fold + .09*sin(1.13*h + .29*x);
     float fissure = sin(1.86*bed + .72*sin(3.47*bed));
     float seep = sin(.57*x + .18*h + 1.7*fold) * sin(.22*x - .042*h);
     float band = .5 + .31*sin(.91*bed + .27*seep) + .19*fissure;
     // Black basalt: charcoal beds, a little warmer where they weather.
-    vec3 stone = mix(vec3(.052,.055,.061), vec3(.128,.121,.115), band);
+    vec3 stone = mix(vec3(.052,.055,.061), vec3(.128,.121,.115), mix(.5, band, k));
     // Thin grey seams along the dip and cool, wet recesses.
-    stone = mix(stone, vec3(.235,.225,.205), .32*smoothstep(.86,1.0,fissure)*smoothstep(-.8,.65,fold));
-    stone *= 1.0 - .29*face*smoothstep(.23,.89,seep);
+    stone = mix(stone, vec3(.235,.225,.205), k*.32*smoothstep(.86,1.0,fissure)*smoothstep(-.8,.65,fold));
+    stone *= 1.0 - k*.29*face*smoothstep(.23,.89,seep);
     float splash = h - .64*fold - .34*seep;
     stone *= mix(.45,1.0 + .11*face,smoothstep(.2,4.7,splash));
     float wrack = smoothstep(-1.3,-.24,splash)*(1.0-smoothstep(.35,2.1,splash));
     return mix(stone,vec3(.047,.063,.029),.71*wrack);
 }
+vec3 scl_colour(vec3 wp, float face) { return scl_colour_k(wp, face, 1.0); }
 #endif

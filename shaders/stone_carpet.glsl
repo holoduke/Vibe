@@ -25,7 +25,7 @@ float scp_noise(vec2 wp, float k, vec2 off) {
 #include "stony_land.glsl"
 float scp_stony(vec2 xz, float above) {
     return stonyLand(scp_noise(xz, 1.0 / 520.0, vec2(91.0, 17.0)), scp_noise(xz, 1.0 / 170.0, vec2(7.0, 53.0)),
-                     scp_noise(xz, 1.0 / 47.0, vec2(29.0, 3.0)), above, max(abs(xz.x), abs(xz.y)));
+                     scp_noise(xz, 1.0 / 47.0, vec2(29.0, 3.0)), above, xz.x, xz.y);
 }
 // a stone's size across (m) from its hash: the power law's inverse
 float scp_size(float u) {

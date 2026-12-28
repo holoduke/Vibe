@@ -19,6 +19,7 @@
 #include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/rock_formations.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/ground_fx.h"
 #include "engine/globe.h"
@@ -205,6 +206,7 @@ void GroundSys::ground_fx_frame(VkCommandBuffer cmd) {
     const uint32_t nd = uint32_t(std::min<size_t>(G.frame_list.size(), GroundFxState::kMaxDecals));
     h.dec = glm::vec4(float(nd), float(G.tiles_x), float(G.tiles_y), (eng.rt_.ground_decals && nd > 0) ? 1.0f : 0.0f);
     h.rock = eng.sys<RocksSys>().rock_bake_block();
+    h.scan = eng.sys<RocksSys>().rock_scan_block();
 
     // (what the frame before read is done before this is written: a barrier, then the copies)
     VkMemoryBarrier mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT };
@@ -279,6 +281,9 @@ void GroundSys::gfx_lsd_capture(VkCommandBuffer cmd) {
     auto mixh = [&](uint64_t x) { sig = (sig ^ x) * 1099511628211ull; };
     for (const CastleMeshGpu* gp : parts_all) {
         const bool car = !eng.jeep_draw_.empty() && gp >= eng.jeep_draw_.data() && gp < eng.jeep_draw_.data() + eng.jeep_draw_.size();
+        // (a cliff wall neither: it lies on ground as steep as itself, which has that rock's colour and all its detail of its
+        //  own. Laid over it, the wall's one mean tone made flat grey plates of the crags from the air - 2026-12-28)
+        if (rockf::cliff_wall_piece(gp->rock_piece)) continue;
         if (gp->tex_normal == -11 && gp->tex_albedo == 9) continue;      // (the river's bluff, rock_formations_gpu.cpp look 6: a wall seen from its side - in 4 m cells it was a white rim on the land round it)
         if (car || gp->car_mini || gp->tex_albedo == -3 || gp->emissive.a > 0.5f || !gp->mesh.vertex_buffer) continue;
         parts.push_back(gp);
