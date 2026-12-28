@@ -19,6 +19,7 @@
 #define ROAD_MESH_GLSL
 #include "road_field.glsl"
 #include "road_at.glsl"
+#include "road_wear.glsl"
 
 // The roughness written to the G-buffer for a gloss (other passes read the channel as a plain roughness),
 // and back (deferred_lighting.frag).
@@ -63,7 +64,9 @@ float road_plot_rough(float rough, bool plot) {
 
 // pos: the surface point; ng: the mesh's own normal there (up-facing). Out: n the normal with the scan's
 // relief, gloss as rm_hw_asphalt's. Returns the albedo.
-vec3 road_mesh_surface(vec3 pos, vec3 ng, out vec3 n, out float gloss) {
+// ruv: the mesh's coordinates in metres. A PLACE'S OWN ROAD (2026-12-28; src/engine/road_wear.h) has RW_UV and the metres along it in x, the
+// metres across in y (RW_FLAG more: no dents there; twice: no paint): it is asked for as a highway is, with its patches, cracks and paint.
+vec3 road_mesh_surface(vec3 pos, vec3 ng, vec2 ruv, out vec3 n, out float gloss) {
     vec2  wp = pos.xz;
     float t  = distance(pos, scene.camera_pos.xyz);
     // (the scan: as terrain_rm_main_ground.glsl lays it for a highway)
@@ -78,7 +81,14 @@ vec3 road_mesh_surface(vec3 pos, vec3 ng, out vec3 n, out float gloss) {
     vec3  tex = rm_at_albedo(32, A, lod) * 0.50;
     // (where on which road: the field's, and a junction's own - as the ground asks)
     float near_w = 0.0, d = 64.0, s = 0.0, wk = 1.0;
-    if (rm_hw_in(wp)) {
+    vec2 marks = vec2(-1.0, 0.0);
+    bool own = ruv.x >= RW_UV, dents = false;
+    if (own) {
+        float flag = floor(ruv.y / RW_FLAG + 0.5), x = ruv.y - flag * RW_FLAG;
+        wk = 0.8; d = x / wk; s = ruv.x - RW_UV; near_w = 1.0;
+        marks = vec2(flag > 1.5 ? -1.0 : 1.0, 0.0);
+        dents = mod(flag, 2.0) < 0.5; g_hw_holes = false;
+    } else if (rm_hw_in(wp)) {
         d = rm_hw_dh(wp).x;
         near_w = 1.0 - smoothstep(14.0, 24.0, abs(d));
         near_w *= 1.0 - rm_jn_open(wp);      // (a slab a road runs up to: open paving, not that road's edge - road_field.glsl kind 7)
@@ -90,14 +100,52 @@ vec3 road_mesh_surface(vec3 pos, vec3 ng, out vec3 n, out float gloss) {
     }
     float gl = 0.0, lvl = 1.0, gl2 = 0.0;
     vec3  a = vec3(0.0);
-    if (near_w > 0.0) a = rm_hw_asphalt(wp, d, s, t, tex, na.a, wk, vec2(-1.0, 0.0), gl, lvl) * near_w;
+    if (near_w > 0.0) a = rm_hw_asphalt(wp, d, s, t, tex, na.a, wk, marks, gl, lvl) * near_w;
     // (open paving: beyond a road's edge - 9 in its measure, a place no wheel track, patch or crack is laid -,
     //  the metres along and across from the world's own axes)
     if (near_w < 1.0) a += rm_hw_asphalt(wp, 9.0 + 0.02 * wp.y, wp.x, t, tex, na.a, 1.0, vec2(-1.0, 0.0), gl2, lvl) * (1.0 - near_w);
     // (a plot's own sheen, away from every road: road_mesh_plot_gloss above. Within 18 m of a road's line the gloss is
     //  the road's as before - the ground draws the road and its end, and a step in gloss is a line across the join)
     float plot_w = 1.0;
-    if (rm_hw_in(wp)) plot_w = smoothstep(18.0, 36.0, abs(d));
+    if (own) {
+        plot_w = 0.0;
+        vec2 lean = vec2(0.0);
+        rw_mend(s, d * wk, t, a, gl, lean);
+        if (t < 60.0) {
+            // which way along and across lie in the world
+            vec3  dpx = dFdx(pos), dpy = dFdy(pos);
+            vec2  ux = dFdx(ruv), uy = dFdy(ruv);
+            float det = ux.x * uy.y - ux.y * uy.x;
+            if (abs(det) > 1e-12) {
+                vec3 along = (dpx * uy.y - dpy * ux.y) / det, over = (dpy * ux.x - dpx * uy.x) / det;
+                if (dents) {
+                    vec2 g; float ring, hole, q = rw_dent(s, d * wk, g, ring, hole);
+                    lean += 1.7 * g * (1.0 - smoothstep(40.0, 60.0, t));      // (steeper than it is: there is no edge of it to see)
+                    a *= 1.0 - 0.38 * q;                      // (dust and damp gather in it)
+                    gl *= 1.0 - 0.25 * q;
+                    if (ring > 0.01 && t < 36.0) {            // (round it the sheet is broken)
+                        float id, w = 0.03 + max(t * 0.0022, 0.004) * 6.0;
+                        float e = rm_hw_plates(vec2(s, d * wk) * vec2(4.6, 6.2) + 0.3 * (vec2(noise2(wp * 3.1), noise2(wp * 2.7 + 5.0)) - 0.5), id);
+                        float cr = (1.0 - smoothstep(w * 0.3, w, e)) * ring * min(1.0, 0.03 / w) * (1.0 - smoothstep(20.0, 36.0, t));
+                        a *= mix(1.0, mix(0.90, 1.06, id), ring) * (1.0 - 0.85 * cr);
+                    }
+                    if (hole > -0.12) {                       // (broken open: a ragged edge a few cm deep, stones and grit under it)
+                        float fw = max(t * 0.0022, 0.004) * 1.5, in_h = smoothstep(-fw, fw, hole);
+                        vec2 p = vec2(s, d * wk); float id = 0.0, e = 0.0, close = 1.0 - smoothstep(9.0, 20.0, t);
+                        if (close > 0.0) e = rm_hw_plates(p * 23.0 + 0.8 * vec2(noise2(p * 31.0), noise2(p * 29.0 + 7.0)), id);
+                        float grit = mix(0.5, 0.55 * noise2(p * 58.0) + 0.45 * na.a, close), stone = smoothstep(0.10, 0.42, e) * smoothstep(0.60, 0.72, id) * close;
+                        float wall = in_h * (1.0 - smoothstep(0.0, 0.14, hole)), lip = (1.0 - in_h) * smoothstep(-0.12, 0.0, hole);
+                        vec3 base = mix(vec3(0.050, 0.044, 0.037) * (0.45 + 1.1 * grit), vec3(0.120, 0.113, 0.103) * (0.6 + 1.3 * (id - 0.6)), stone * 0.8);
+                        a = mix(a * (1.0 - 0.30 * lip), base * (1.0 - 0.62 * wall), in_h);
+                        gl = mix(gl, 0.06, in_h);
+                        vec2 dir = g / max(length(g), 1e-4);
+                        lean += dir * 0.75 * wall * (1.0 - smoothstep(24.0, 40.0, t));
+                    }
+                }
+                ng = normalize(ng - along * lean.x - over * lean.y);
+            }
+        }
+    } else if (rm_hw_in(wp)) plot_w = smoothstep(18.0, 36.0, abs(d));
     if (!SW_ON(8388608)) plot_w = 0.0;       // (VIBE_NO_PLOT_SHEEN=1: as before 2026-12-13, to compare)
     vec2 weather = vec2(0.0);
     if (plot_w > 0.0) gl2 = mix(gl2, road_mesh_plot_gloss(wp, t, na.a, weather), plot_w);

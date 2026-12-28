@@ -41,6 +41,7 @@
 //                                [point <k>] a small lamp seen from far: a glow sprite of that strength (an obstruction light)
 //                                [relief <0..1>] its height texture's depth: parallax relief and standing-out stones (a stone wall)
 //                                [ssdm <m>] screen-space displacement given outright, in metres (Material::relief)
+//   ways <file>                  a hosted place's roads as they lie (engine/sector_roads.h; `vibe_sectors roads` makes it of its `roads` file)
 //   roads <file>                 its roads into the road network (engine/place_roads.h: an access road as a centre
 //                                line and a width class), built with the other roads at start-up
 //   navmesh <file>               the navmesh people walk on (src/nav/nav_file.h), baked in the place's frame

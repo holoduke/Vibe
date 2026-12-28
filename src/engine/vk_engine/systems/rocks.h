@@ -11,7 +11,7 @@ template<> struct VulkanEngine::Sys<RocksSysTag> : SysBase {
 
     void      scree_set_params(const ScatterParams& p);
     void      scree_poll();
-    void      scree_ground_changed(float x, float z, float r);      // a crater: the chunks there are made again
+    void      scree_ground_changed(float x, float z, float r);      // a crater, a height tile that came or went: the chunks there are made again
     void      scree_draw(VkCommandBuffer cmd, const std::function<bool(const ScatterCell&)>& visible);
     void      scree_destroy();
     void      rockf_poll();
@@ -19,6 +19,7 @@ template<> struct VulkanEngine::Sys<RocksSysTag> : SysBase {
     void      rockf_parts(std::vector<const CastleMeshGpu*>& out) const;
     const std::vector<const tricol::Mesh*>& rockf_walk_meshes() const;      // the rock formations' surfaces near the player (the walker)
     void      rockf_drop_colliders();
+    void      rockf_ground_changed(float x0, float z0, float x1, float z1);      // a place from outside brought ground: what stood there is looked at again
     void init_rock_bake();
     void destroy_rock_bake();
     void init_rock_scans(int first, int n);  // the scanned cliff walls' photographs (rock_scans.cpp)

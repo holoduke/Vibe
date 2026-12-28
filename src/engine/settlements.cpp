@@ -312,12 +312,63 @@ Kit parse_kit(std::string_view text) {
         std::string w;
         if (!(ls >> w) || w[0] == '#') continue;
         if (w == "piece") { Piece p; if (ls >> p.name >> p.kinds >> p.role >> p.box.x >> p.box.y >> p.box.z >> p.box.w) k.pieces.push_back(p); }
+        else if (w == "way" || w == "solid" || w == "sit" || w == "stand") {
+            std::string name, word; ls >> name;
+            for (Piece& p : k.pieces) if (p.name == name) {
+                if (w == "way") { ls >> word; p.home = word == "home"; for (glm::vec3 q; ls >> q.x >> q.y >> q.z; ) p.way.push_back(q); }
+                else if (w == "solid") { if (glm::vec4 b; ls >> b.x >> b.y >> b.z >> b.w) p.solids.push_back(b); }
+                else if (w == "sit") { if (Piece::Sit s; ls >> s.p.x >> s.p.y >> s.p.z >> s.yaw >> s.node.x >> s.node.y >> s.node.z) p.sits.push_back(s); }
+                else if (Piece::Stand s; ls >> s.kind >> s.p.x >> s.p.y >> s.p.z >> s.yaw >> s.aim.x >> s.aim.y >> s.aim.z) p.stands.push_back(s);
+            }
+        }
         else k.manifest += line + "\n";
     }
     return k;
 }
 
 glm::dvec3 at(const Village& v, glm::vec2 p) { return Frame(v.G).at(p.x, p.y); }
+
+// The village on a spot: its houses, paths and fences, each at its height.
+static void lay_out(const Spot& best, sector::Id cell, float wl, const Kit& kit, const Wish& wish, Rng& r, Village& out) {
+    // Everything is counted from its middle in home coordinates as a float holds them (what a package's `at` is read into).
+    Village v;
+    v.sector = cell; v.kind = best.kind; v.turns = best.turns;
+    v.id = "sector-" + sector::name(cell);
+    const glm::vec2 hf(globe::home_az(best.G));
+    v.home = glm::dvec2(hf);
+    v.G = globe::to_planet(globe::Chart{}, v.home.x, v.home.y);
+    v.y = best.fit.h; v.grade = { best.fit.gx, best.fit.gz };
+    v.name = wish.name.empty() ? pick_name(best.kind, cell, r) : wish.name;
+    if (!wish.name.empty()) r.next();
+
+    Layout L{ kit, r, best.kind == Kind::Oasis ? 'o' : best.kind == Kind::Coast ? 'c' : best.kind == Kind::Farm ? 'f' : 'm', {}, {}, {}, {} };
+    const auto houses = [&](int a, int b) { const int n = a + r.i(b - a + 1); return wish.houses > 0 ? std::min(wish.houses, 24) : n; };
+    glm::vec4 canon = turn_box(best.box, 4 - best.turns);
+    switch (best.kind) {
+    case Kind::Coast: lay_coast(L, best.xl, best.xr, houses(7, 13)); break;
+    case Kind::Oasis: lay_oasis(L, 61.0f, houses(8, 16)); break;
+    case Kind::Farm:  lay_farm(L, 73.0f, 46.0f, std::min(houses(3, 6), 6)); break;
+    default:          lay_mountain(L, 51.0f, houses(5, 9)); break;
+    }
+    (void)canon;
+    for (Plot& p : L.plots) {
+        const Piece& pc = kit.pieces[size_t(p.piece)];
+        const glm::vec4 b = L.box_of(p.piece, { p.at.x, p.at.z }, p.turns, p.mirror);
+        const glm::vec2 q = turn2({ p.at.x, p.at.z }, best.turns), m = turn2({ 0.5f * (b.x + b.z), 0.5f * (b.y + b.w) }, best.turns);
+        // (a house stands level on ground that runs: up by what the land rises under it, so that no floor has the hill in it; the doors
+        //  of a barn and a boathouse open on a floor that is low of itself)
+        const glm::vec4 t = turn_box(b, best.turns);
+        const bool building = pc.role != "tree" && pc.role != "field" && pc.role != "yard" && pc.role != "beach" && pc.role != "centre";
+        const float up = !building ? 0.0f : 0.3f * (std::abs(v.grade.x) * (t.z - t.x) + std::abs(v.grade.y) * (t.w - t.y)) + (pc.role == "barn" || pc.role == "shed" ? 0.14f : 0.0f);
+        p.at = { q.x, pc.role == "jetty" ? wl + 1.15f - v.y : v.height_at(m) + up, q.y };
+        p.turns = (p.turns + best.turns) & 3;
+    }
+    for (Path& p : L.paths) for (glm::vec2& q : p.pts) q = turn2(q, best.turns);
+    for (Rail& q : L.rails) { q.a = turn2(q.a, best.turns); q.b = turn2(q.b, best.turns); }
+    v.plots = std::move(L.plots); v.paths = std::move(L.paths); v.rails = std::move(L.rails);
+    v.ground = best.box;
+    out = std::move(v);
+}
 
 bool find(sector::Id cell, float wl, const Kit& kit, Village& out, const Wish& wish) {
     if (!cell.v || cell.level() != kLevel || !kit.ok()) return false;
@@ -391,45 +442,20 @@ bool find(sector::Id cell, float wl, const Kit& kit, Village& out, const Wish& w
         if (best.score < 1.0f) break;
     }
     if (best.kind == Kind::None) return false;
+    lay_out(best, cell, wl, kit, wish, r, out);
+    return true;
+}
 
-    // Everything is counted from its middle in home coordinates as a float holds them (what a package's `at` is read into).
-    Village v;
-    v.sector = cell; v.kind = best.kind; v.turns = best.turns;
-    v.id = "sector-" + sector::name(cell);
-    const glm::vec2 hf(globe::home_az(best.G));
-    v.home = glm::dvec2(hf);
-    v.G = globe::to_planet(globe::Chart{}, v.home.x, v.home.y);
-    v.y = best.fit.h; v.grade = { best.fit.gx, best.fit.gz };
-    v.name = wish.name.empty() ? pick_name(best.kind, cell, r) : wish.name;
-    if (!wish.name.empty()) r.next();
-
-    Layout L{ kit, r, best.kind == Kind::Oasis ? 'o' : best.kind == Kind::Coast ? 'c' : best.kind == Kind::Farm ? 'f' : 'm', {}, {}, {}, {} };
-    const auto houses = [&](int a, int b) { const int n = a + r.i(b - a + 1); return wish.houses > 0 ? std::min(wish.houses, 24) : n; };
-    glm::vec4 canon = turn_box(best.box, 4 - best.turns);
-    switch (best.kind) {
-    case Kind::Coast: lay_coast(L, best.xl, best.xr, houses(7, 13)); break;
-    case Kind::Oasis: lay_oasis(L, 61.0f, houses(8, 16)); break;
-    case Kind::Farm:  lay_farm(L, 73.0f, 46.0f, std::min(houses(3, 6), 6)); break;
-    default:          lay_mountain(L, 51.0f, houses(5, 9)); break;
-    }
-    (void)canon;
-    for (Plot& p : L.plots) {
-        const Piece& pc = kit.pieces[size_t(p.piece)];
-        const glm::vec4 b = L.box_of(p.piece, { p.at.x, p.at.z }, p.turns, p.mirror);
-        const glm::vec2 q = turn2({ p.at.x, p.at.z }, best.turns), m = turn2({ 0.5f * (b.x + b.z), 0.5f * (b.y + b.w) }, best.turns);
-        // (a house stands level on ground that runs: up by what the land rises under it, so that no floor has the hill in it; the doors
-        //  of a barn and a boathouse open on a floor that is low of itself)
-        const glm::vec4 t = turn_box(b, best.turns);
-        const bool building = pc.role != "tree" && pc.role != "field" && pc.role != "yard" && pc.role != "beach" && pc.role != "centre";
-        const float up = !building ? 0.0f : 0.3f * (std::abs(v.grade.x) * (t.z - t.x) + std::abs(v.grade.y) * (t.w - t.y)) + (pc.role == "barn" || pc.role == "shed" ? 0.14f : 0.0f);
-        p.at = { q.x, pc.role == "jetty" ? wl + 1.15f - v.y : v.height_at(m) + up, q.y };
-        p.turns = (p.turns + best.turns) & 3;
-    }
-    for (Path& p : L.paths) for (glm::vec2& q : p.pts) q = turn2(q, best.turns);
-    for (Rail& q : L.rails) { q.a = turn2(q.a, best.turns); q.b = turn2(q.b, best.turns); }
-    v.plots = std::move(L.plots); v.paths = std::move(L.paths); v.rails = std::move(L.rails);
-    v.ground = best.box;
-    out = std::move(v);
+bool find_at(glm::dvec2 home, Kind kind, int turns, float wl, const Kit& kit, Village& out, const Wish& wish) {
+    if (!kit.ok() || kind == Kind::None || kind == Kind::Coast) return false;
+    Spot s; s.kind = kind; s.turns = kind == Kind::Oasis ? 0 : turns & 3;
+    s.G = globe::to_planet(globe::Chart{}, home.x, home.y);
+    s.box = kind == Kind::Oasis ? glm::vec4(-62.0f, -62.0f, 62.0f, 62.0f) : kind == Kind::Farm ? turn_box({ -74.0f, -46.0f, 74.0f, 46.0f }, s.turns) : turn_box({ -52.0f, -36.0f, 52.0f, 36.0f }, s.turns);
+    s.fit = fit(Frame(s.G), s.box, wl, 8, 6);
+    if (s.fit.low < wl + 1.5f) return false;
+    const sector::Id fine = sector::cell_at(s.G, 14);
+    Rng r(fine.v * 0xD6E8FEB86659FD93ull + 15838u);
+    lay_out(s, sector::cell_at(s.G, kLevel), wl, kit, wish, r, out);
     return true;
 }
 
@@ -438,7 +464,7 @@ std::string manifest(const Village& v, const Kit& kit) {
     std::ostringstream o;
     o << "# " << v.name << ": a village of the planet's own, written by the game (engine/settlements.h). To make it yours: copy the folder,\n"
          "# change what you like, and name it for this sector in a register (docs/systems/places.md \"Sectors\").\n"
-         "vibe-place 2\nid " << v.id << "\nversion " << kVersion << "\nplaces village.places\ncol ground.col\nlogic village.logic\n"
+         "vibe-place 2\nid " << v.id << "\nversion " << kVersion << "\nplaces village.places\ncol ground.col\nlogic village.logic\nnav village.nav\n"
          "stream ground ground.mesh read 5400 free 6200\n";
     std::vector<char> used(kit.pieces.size(), 0);
     for (const Plot& p : v.plots) used[size_t(p.piece)] = 1;
@@ -517,6 +543,18 @@ struct MeshText {
 };
 }  // namespace
 
+// (laid as a curve through its points, a cross-cut every 2 m)
+std::vector<glm::vec2> curve(const Path& p) {
+    std::vector<glm::vec2> q;
+    for (size_t i = 0; i + 1 < p.pts.size(); ++i) {
+        const glm::vec2 p0 = p.pts[i ? i - 1 : 0], p1 = p.pts[i], p2 = p.pts[i + 1], p3 = p.pts[std::min(i + 2, p.pts.size() - 1)];
+        const int n = std::max(1, int(glm::length(p2 - p1) / 2.0f));
+        for (int k = 0; k < n; ++k) { const float t = float(k) / float(n); q.push_back(0.5f * (2.0f * p1 + (p2 - p0) * t + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t * t + (3.0f * p1 - p0 - 3.0f * p2 + p3) * t * t * t)); }
+    }
+    q.push_back(p.pts.back());
+    return q;
+}
+
 void ground_files(const Village& v, std::string& mesh, std::string& col) {
     MeshText M;
     std::string c = "# the paths, fences and walls of a village (engine/settlements.cpp)\n";
@@ -525,14 +563,7 @@ void ground_files(const Village& v, std::string& mesh, std::string& col) {
     const auto Y = [&](glm::vec2 p, float up) { return glm::vec3(p.x, v.height_at(p) + up, p.y); };
     const char* const lane_s = v.kind == Kind::Oasis ? "s.track_dry" : "s.track", * const lane_l = v.kind == Kind::Oasis ? "l2.track_dry" : "l2.track";
     for (const Path& p : v.paths) {
-        // laid as a curve through its points, a cross-cut every 2 m
-        std::vector<glm::vec2> q;
-        for (size_t i = 0; i + 1 < p.pts.size(); ++i) {
-            const glm::vec2 p0 = p.pts[i ? i - 1 : 0], p1 = p.pts[i], p2 = p.pts[i + 1], p3 = p.pts[std::min(i + 2, p.pts.size() - 1)];
-            const int n = std::max(1, int(glm::length(p2 - p1) / 2.0f));
-            for (int k = 0; k < n; ++k) { const float t = float(k) / float(n); q.push_back(0.5f * (2.0f * p1 + (p2 - p0) * t + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t * t + (3.0f * p1 - p0 - 3.0f * p2 + p3) * t * t * t)); }
-        }
-        q.push_back(p.pts.back());
+        const std::vector<glm::vec2> q = curve(p);
         const float w = p.width * 0.5f;
         glm::vec3 was[5]; float along = 0.0f; float ja = 0.0f, jb = 0.0f;
         for (size_t i = 0; i < q.size(); ++i) {
@@ -617,7 +648,7 @@ bool write_package(const Village& v, const Kit& kit, const std::string& folder, 
         return !ec;
     };
     // (the manifest last: a folder with one is whole)
-    if (!put("village.places", places_text(v)) || !put("ground.mesh", mesh) || !put("ground.col", col) || !put("village.logic", logic_text(v)) || !put("place.pkg", man)) {
+    if (!put("village.places", places_text(v)) || !put("ground.mesh", mesh) || !put("ground.col", col) || !put("village.logic", logic_text(v)) || !put("village.nav", people_text(v, kit)) || !put("place.pkg", man)) {
         if (error) *error = folder + ": could not be written";
         return false;
     }

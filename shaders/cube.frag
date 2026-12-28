@@ -1527,7 +1527,7 @@ void main() {
 #ifndef VIBE_VEG_ONLY
         if (road_mesh) {
             vec3 ng = normalize(vNormal);
-            albedo = road_mesh_surface(vWorldPos, gl_FrontFacing ? ng : -ng, N, road_gloss);
+            albedo = road_mesh_surface(vWorldPos, gl_FrontFacing ? ng : -ng, albedo_idx_raw == 38 ? vUv * 3.0 : vec2(0.0), N, road_gloss);      // (the places' roads: tile 3.0)
         }
         // Hotel car park. The two triangles of the slab carry local metre
         // coordinates offset by 512 asphalt tiles (tools/tower/parking.py).

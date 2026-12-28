@@ -4,6 +4,7 @@
 // the people and their cars (npc_event), and the blood (spawn_blood, blood_update).
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/custody.h"
@@ -360,6 +361,8 @@ void InjurySys::npc_test_input(InputFrame& in) {
 // From the network (multiplayer.cpp hands them over).
 void InjurySys::npc_event(const net::Event& e) {
     if (!eng.npc_ || !eng.net_) return;
+    // (a number is home's: while this player is among a place's own people, home's are not here to be struck - as whenever he is away)
+    if (eng.sys<SectorPeopleSys>().here() && e.kind != net::Event::NpcCarTaken) return;
     if (e.kind == net::Event::NpcHit) {
         const glm::vec3 hit(e.a[0], e.a[1], e.a[2]), dir(e.b[0], e.b[1], e.b[2]);
         if (!std::isfinite(hit.x + hit.y + hit.z + dir.x + dir.y + dir.z)) return;

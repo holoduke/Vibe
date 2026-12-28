@@ -121,7 +121,7 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             p.slab = true;
         } else if (kw == "version") {
             if (!(ls >> p.version) || p.version < 0) return fail("version <n>");
-        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "tex" || kw == "doors" || kw == "logic" || kw == "shelf" || kw == "lights" || kw == "traffic") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
+        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "ways" || kw == "tex" || kw == "doors" || kw == "logic" || kw == "shelf" || kw == "lights" || kw == "traffic") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
             std::string f;
             if (!(ls >> f) || !path_ok(f)) return fail(kw + " <file inside the package>");
             if (kw == "places") { if (!p.places.empty()) return fail("one places file"); p.places = f; }

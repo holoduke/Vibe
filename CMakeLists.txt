@@ -512,6 +512,7 @@ add_library(vibe_core STATIC
     src/engine/track_dress.cpp
     src/npc/npc.cpp
     src/npc/npc_handoff.cpp
+    src/npc/npc_village.cpp
     src/npc/community.cpp
     src/npc/town.cpp
     src/npc/daily_life.cpp
@@ -812,7 +813,9 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/terrain/trails_gpu.cpp
     src/engine/vk_engine/places/sites.cpp
     src/engine/vk_engine/places/sectors.cpp
+    src/engine/vk_engine/places/far_sectors.cpp
     src/engine/vk_engine/places/sector_events.cpp
+    src/engine/vk_engine/places/sector_people.cpp
     src/engine/vk_engine/places/highway_field.cpp
     src/engine/vk_engine/render/light_port.cpp
     src/engine/vk_engine/render/lights.cpp
@@ -1052,6 +1055,12 @@ add_library(vibe_engine STATIC
     src/engine/jingle.cpp
     src/engine/terrain.cpp
     src/engine/settlements.cpp
+    src/engine/settlement_people.cpp
+    src/engine/sector_roads.cpp
+    src/engine/sector_roads_make.cpp
+    src/engine/sector_link.cpp
+    src/engine/sector_card.cpp
+    src/engine/far_window.cpp
     src/engine/trails.cpp
     src/engine/water_course.cpp
     src/engine/terrain_clod.cpp

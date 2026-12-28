@@ -89,6 +89,7 @@ public:
 
     // ---- the players (every step, before begin_step): where each is and which way he looks (x, z unit; zero or missing: all round)
     void set_eyes(const std::vector<glm::vec3>& at, const std::vector<glm::vec2>& dirs);
+    void shift(glm::vec2 d);                           // (World::shift: everything it knows the place of, that much further - x, z)
     const std::vector<glm::vec3>& eyes() const { return eyes_; }
     const std::vector<glm::vec2>& eye_dirs() const { return dirs_; }
     bool watched(glm::vec3 p, float r) const;          // a player within r of p

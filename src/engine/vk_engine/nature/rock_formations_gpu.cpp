@@ -23,6 +23,7 @@
 #include <chrono>
 #include <future>
 #include "engine/vk_engine/state/rock_formations.h"
+#include "engine/vk_engine/state/regions.h"
 #include "engine/crater_stones.h"
 #include "engine/cliff_assets.h"
 #include "engine/vk_engine/rock_sandstone.h"
@@ -310,6 +311,23 @@ void RocksSys::rockf_poll() {
         std::vector<uint32_t> gen(rockf::sand_slot_gen());
         gen.insert(gen.end(), rockf::cliff_slot_gen().begin(), rockf::cliff_slot_gen().end());
         R.all.assign(F.begin(), F.end());
+        // A PLACE FROM OUTSIDE WITH GROUND OF ITS OWN (2026-12-28): the fixed list was laid out on the land before it. What no longer stands on
+        // the ground there is left out while the place is in - boulders hung in the air over the mill's lane. Nowhere else is anything looked at.
+        R.left_out = 0;
+        if (eng.rg_ && eng.rg_->store.guests && globe::current().home) {
+            size_t& n = R.left_out;
+            for (const region::Guest& g : *eng.rg_->store.guests) {
+                const glm::dvec2 h = globe::home_az(g.G);
+                const float reach = float(std::min(g.reach, 1500.0));
+                for (size_t i = 0; i < F.size(); ++i) {
+                    rockf::Inst& in = R.all[i];
+                    if (in.piece < 0 || std::abs(in.pos.x - float(h.x)) > reach || std::abs(in.pos.z - float(h.y)) > reach) continue;
+                    const float x = 0.5f * (in.lo.x + in.hi.x), z = 0.5f * (in.lo.z + in.hi.z), y = eng.sample_terrain_height(x, z);
+                    if (in.lo.y > y - 0.2f || in.hi.y < y + 0.3f) { in.piece = -1; ++n; }
+                }
+            }
+            if (n) log::infof("[rocks] %zu rock formations left out: a place from outside has changed the ground under them", n);
+        }
         R.all.insert(R.all.end(), SS.begin(), SS.end());
         if (!crater_list_home().empty())
             for (size_t i = F.size(); i < R.all.size(); ++i) if (R.all[i].piece >= 0 && crater_gone(R.all[i])) R.all[i].piece = -1;
@@ -734,6 +752,17 @@ void RocksSys::rockf_tops_poll() {
 }
 
 // All the rock colliders given back (left home, or shutting down).
+void RocksSys::rockf_ground_changed(float x0, float z0, float x1, float z1) {
+    if (!eng.rockf_ || !rockf::placed() || !eng.rg_ || (!eng.rg_->store.guests && !eng.rockf_->left_out)) return;      // (the last one left: what it moved comes back)
+    for (const rockf::Inst& in : rockf::instances())
+        if (in.piece >= 0 && in.pos.x > x0 && in.pos.x < x1 && in.pos.z > z0 && in.pos.z < z1) {
+            eng.rockf_->all_dirty = eng.rockf_->force_draw = true;
+            eng.rockf_->cols_at = glm::vec3(1e9f);
+            ++eng.rockf_->walk_epoch;
+            return;
+        }
+}
+
 void RocksSys::rockf_drop_colliders() {
     if (!eng.rockf_) return;
     RockfState& R = *eng.rockf_;

@@ -847,6 +847,26 @@ thread. What was made for that:
 For who hosts one: [hosting-a-sector.md](hosting-a-sector.md). `VIBE_SECTORS=0` none, `=1` only the register's; `VIBE_LOG_SECTORS=1` every round.
 Tests: `[sector]`.
 
+### Places seen from far away (2026-12-28)
+
+A place's models end at 1.4 to 3.8 km (`object_far_`). Beyond that stands its **card** (`engine/sector_card.h`): the place from above on a
+grid of about 32 cells, for each the colour of its top and walls, how much of it is filled, how high it stands, its light at night.
+Two pictures come out of one card:
+
+- **blocks** (`shaders/far_sectors.vert/.frag`, 1.4 to 48 km, for as far as the land is marched): a cell is a block as high as what stands in it, drawn from its
+  address with no vertex buffer into the lit picture before the smoke. The far land has no depth of its own out there, so a block asks the ground's
+  hit record whether land stands before it. The size of cell is the one that is about a pixel wide; a card has its cells twice as wide, and again, down to one. A roof smaller than a pixel
+  takes more of it than its share, and is paler: by its share alone a village of twenty houses was nowhere to be seen from 6 km.
+- **patches on the land** (`shaders/compose_far_sectors.glsl`, in the planet's own surface): from high up and from space. A place smaller than
+  a pixel stays in the picture, and at night its lights are one point of light, seen from 700 km up.
+
+Where the cards come from: the register's files name an `overview <file>` with all of theirs (`vibe_sectors overview`), read once when a file
+comes in sight; the planet's own villages have theirs made from the kit's far models, about 1 ms each; the city's 58 places are in
+`levels/city/world/home.cards` (178 KB; **a place of the city changed or added: `vibe_sectors overview levels/city`**, a second or two). `vk_engine/places/far_sectors.cpp` packs
+what is within sight - 60 km from the ground, up to 700 km from space - on a worker (`engine/far_window.h`: one block of memory with a 256 x 256
+grid over it) into the half of a 2 x 4 MB buffer no frame reads. With nothing in sight a frame costs nothing.
+`VIBE_NO_FAR_SECTORS=1`: without them. Tests: `[cards]`, `[register]`.
+
 ### Logic: what happens in a place
 
 `engine/sector_logic.h`: a package may name a `logic <file>`, rules that wait for events of the game (`on enter gate by player`) and ask
@@ -861,6 +881,54 @@ within their `wake` of the player. The game announces, the place listens; the pl
 - **The range's scored minute** (`levels/city/places/gallery/gallery.logic`) is such a file: the panels' damage stays the game's, what a hit is worth is the file's
   (`shot_struck`). **The old mill** (`assets/sectors/old-mill`) is a whole place of files only.
 - In multiplayer each machine runs the rules for its own player.
+
+### People, roads and traffic of a place from outside (2026-12-28)
+
+**People.** The NPC world (`npc::World`) is made whole, once, with everybody's number fixed: nobody can be added to the city's while it runs. So
+a place from outside has **a small world of its own** (`vk_engine/places/sector_people.cpp`, `SectorPeopleSys`), made on a worker out of its
+`nav` file when the player is within 420 m of its edge; while he is there it stands in `eng.npc_`, where home's stands else, and home's waits,
+as it does whenever he is away. So a guest is drawn, spoken to, struck and frightened by the code of the city's people, and that code asks
+`sys<SectorPeopleSys>().here()` only where it means the city itself (police, medics, the works, the story).
+- The villagers (`npc/npc_village.cpp`): a site with `villagers <n>` has residents and nobody else - no visitors, no crew.
+- The rule's villages have them too: `engine/settlement_people.cpp` writes `village.nav` out of the kit's doors, seats and solids (a way
+  round every house to every door). Where a piece of the kit has its door, seats and walls: `assets/kits/village/kit.txt`, THE PEOPLE.
+- Another chart: `World::shift` carries everybody by whole tiles. Turned as well, the world is made again.
+- Multiplayer: each machine has the people of its own player's place, nothing of them goes over the network (`net::Session::npc_quiet`); the
+  host serves the city on for the others (`srv_background`).
+- `VIBE_NO_SECTOR_PEOPLE=1`: without them.
+
+**Roads** (`engine/sector_roads.h`: pure; `engine/sector_roads_make.h`: the files). `vibe_sectors roads <place>` does all the work on the maker's
+machine: the line (a curve through the points, its height the land's, smoothed and held to 12 %, 15 % where no cars drive), the model, the height tiles with the road's bed in them
+(the place's ground before that is kept in `roads_base/`), `deck` strips against grass, `road` strips in its `.places` against trees and
+rocks, and `roads.ways`: the line. The game reads that alone: `pkg_lists_sync` puts the lines near the player into one field of 16 m cells
+(`sector_road_floor()`: feet, wheels, tyres' and steps' sound), and their triangles into the physics' paving. With no such road near the field is empty
+and a question to it is one comparison.
+
+**A road from one place to another** (`engine/sector_link.h`; for makers: hosting-a-sector.md "A road to another place"). `vibe_sectors link <register> <place> <place>`
+finds a way over the land between two road ends (`find_way`: the cheapest over a grid of 20 to 60 m, where slope along and across the road costs, and
+water, villages and other places are shut), lays one road along it with the same maker, held to the heights of the roads it meets
+(`sector_roads::build`'s `laid`), and cuts it into pieces of 1.3 km. **A piece is an ordinary place package with only a road in it**, so the game
+needed nothing new to load, draw, drive and drop it: the two or three near the player are there. The register names a piece with a `road` line, which
+settles nothing: a village or a place in the same sector stands as before. At a joint both pieces know the point beyond it (`before`, `after` in
+`roads.ways`), so that their edges are cut at the same angle and the paint runs on (`s0`). The ground under it is shared out sample by sample, each to the
+piece whose road lies nearest, since the height tiles of all loaded packages are added up.
+
+**The roads are worn** (2026-12-28, the owner: "nice with random patches and random dents, so it's not completely flat"; `engine/road_wear.h`, `shaders/road_wear.glsl`).
+- *Its shape*: it has settled by a few cm over 7 to 20 m, its two sides not alike (`Wear::sag`), and there are dents in the wheels' tracks, 2 to 6.5 cm deep,
+  six or so every hundred metres; one in three has broken open into a pothole (`dent_in`). The model has the settling, with a normal at every corner; the floor
+  (`Field::floor`: feet, placed cars) and the physics' triangles (`sector_roads::triangles`: closer lines through a dent only, made on the loading worker) have both.
+  It is as it was laid at its ends, on a turning place and where another road meets it (`Line::calm`).
+- *Its look*: `road_mesh.glsl` asks for it with the city's own function (`rm_hw_asphalt`: wheel tracks, oil, sealed cracks, worn paint) and lays `rw_mend` over it: a sheet gone grey,
+  stretches laid anew, small patches with tar in the joint. The model's texture coordinates say where on the road a point lies (metres along + `kUv`; the metres
+  across, with `kFlag` for "no dents" and "no paint"). A road of 6.5 m with both marks has its paint from the shader, any other from the model.
+- *One road for everybody*: it all hangs on whole-number hashes of the metres along the road, written twice (`dent_in`, `rw_dent`: change both), so the car drops into the dent
+  that is drawn. A road starts counting at a number of its own (`Line::s0`, from its name); a link's pieces count on. `roads.ways` keeps it in its `worn` line; a road without one is as new.
+- A test car over it: `VIBE_TEST_JEEP=<share of 108 km/h>,9 VIBE_TEST_DRIVE=file:<m/s>:<points x y z, home coordinates> VIBE_LOG_CAR_RIDE=1`. Tests: `[wear]`.
+
+**Traffic**: the guest world drives its road (`npc::road_along`) as the city's drives the highway. A road with two ends is one closed course there,
+round the turning place, back and round again (`sector_roads::course`), driven one way. Cars are drawn, lit, heard and struck in home's
+coordinates only, so round a place with traffic the player keeps home's chart, as at the wheel (`charts.cpp`; to 100 km).
+A car of it taken goes over the network as one out of a parking bay does, by its place (`CarSeatsSys::guest_take`).
 
 ## The level: the city as a part of its own (2026-12-27)
 

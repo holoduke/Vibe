@@ -148,6 +148,9 @@ public:
     std::vector<uint8_t> take_checkpoint();
     bool take_correction(PlayerState& state);
     void send_event(Event e);                 // reliable, to everybody else; stamped with the session clock and a sequence number
+    // The people round this player are a place's of his own machine (vk_engine/places/sector_people.cpp): what happens to one of them - an
+    // event that names somebody of the NPC world by his number - is not told to the others, whose numbers are home's.
+    void npc_quiet(bool on) { npc_quiet_ = on; }
     std::vector<Event> take_events();         // events whose moment the picture has reached (a shot: its shooter as shown - the present)
     // Traffic since start(): payload bytes and packets, for bandwidth figures.
     struct Stats { uint64_t tx_bytes = 0, rx_bytes = 0, tx_packets = 0, rx_packets = 0; uint32_t duplicate_events = 0, dropped_states = 0, dropped_events = 0;
@@ -253,6 +256,7 @@ private:
     Stats stats_{};
     uint32_t render_t_ = 0;
     uint16_t event_seq_ = 0;
+    bool     npc_quiet_ = false;
     WorldState world_{};
     bool world_new_ = false;
     std::deque<std::vector<uint8_t>> snaps_in_, joins_in_;

@@ -1,6 +1,7 @@
 #include "anim/character_animator.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/settings_types.h"
@@ -154,7 +155,7 @@ void VulkanEngine::live_read() {
 }
 
 void VulkanEngine::live_release_car(const JeepState& car,int agent) {
-    if (!live_ || !cdmg_ || agent<0 || !npc_ || npc_->replica()) return;
+    if (!live_ || !cdmg_ || agent<0 || !npc_ || npc_->replica() || sys<SectorPeopleSys>().here()) return;
     const auto it=cdmg_->cars.find(&car);
     if (it==cdmg_->cars.end() || !it->second || size_t(agent)>=npc_views_.size()) return;
     const auto& v=npc_views_[agent];
@@ -178,7 +179,7 @@ bool VulkanEngine::live_finish_save(bool wait) const {
 
 bool VulkanEngine::live_save(bool autosave) const {
     if (!live_ || !npc_ || npc_->replica() || (net_ && net_->role()==net::Role::Client) ||
-        !globe::current().home || !live_->traffic) return true;
+        !globe::current().home || !live_->traffic || const_cast<VulkanEngine*>(this)->sys<SectorPeopleSys>().here()) return true;
     // Saving is deliberately disabled for an unreadable world. Report this to
     // a manual save, but keep the normal settings cadence during play.
     if (live_->protect) return autosave;
@@ -318,7 +319,7 @@ void VulkanEngine::live_fleet() {
 }
 
 void VulkanEngine::live_tick() {
-    if (!live_ || !live_->traffic || !npc_ || npc_->replica() || !globe::current().home) return;
+    if (!live_ || !live_->traffic || !npc_ || npc_->replica() || !globe::current().home || sys<SectorPeopleSys>().here()) return;
     auto& w=*live_;
     w.played+=std::clamp(last_frame_dt_,0.f,.25f);
     if (!w.fleet && jeep_ && jeep_->posed && !npc_cars_.empty()) live_fleet();

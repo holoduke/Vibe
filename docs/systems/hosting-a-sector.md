@@ -5,8 +5,8 @@ code, nothing to compile, no new version of the game. The game reads which secto
 small text file, a **register**; when a player comes near, it fetches your place from your address, first a small far version,
 then the rest, and runs what you wrote should happen there.
 
-`assets/sectors/old-mill/` is a complete example: a windmill with turning sails, a door that opens for whoever comes, and a
-shooting game that remembers your best time. Every file of it can be read in an editor.
+`assets/sectors/old-mill/` is a complete example: a windmill with turning sails, a door that opens for whoever comes, the miller's
+family about their work, a lane with a few cars on it, and a shooting game that remembers your best time. Every file of it can be read in an editor.
 
 ## In five steps
 
@@ -37,17 +37,40 @@ village 2-9-253-255 kind farm houses 24 name "Wetherstead"
 empty   2-9-255-251
 branch  2-6-31-32
 branch  2-6-30-31 https://friends.example/north
+overview root.cards
 ```
 
 | Line | What it says |
 |---|---|
 | `place <sector> <id> <version> <address> [reach <m>] [name ".."]` | A place stands there. The address is a folder: beside this file, or a full address on any server. |
+| `road <sector> <id> <version> <address>` | A piece of a road between two places: `vibe_sectors link` writes these. |
 | `village <sector> [kind oasis\|coast\|farm\|mountain] [houses n] [name ".."]` | The planet's own village, to your wishes. |
 | `empty <sector>` | Leave this land alone. |
 | `branch <sector> [<address>]` | The register for that part of the planet goes on in another file (`<sector>.sectors`), here or at an address - somebody else's. |
+| `overview <file>` | How this file's places look from far away, all in one small file: see below. |
 
 A branch is only read when a player is near it, so a register may hold as many places as you like. A file speaks for its own
 sector and nothing outside it: whoever you give a branch can fill that ground, and nothing else.
+
+### Seen from far away
+
+Many places can be seen at once: from a hill, from an aeroplane, from space. Nobody's server is asked for a whole place for that. One
+command makes a small picture of every place your register names - its colours from above, how high it stands, its lights at night - and
+puts them together in one file beside the register:
+
+```
+vibe_sectors overview <folder>        # makes root.cards and adds the line `overview root.cards`
+vibe_sectors card <place> look.ppm    # one place's picture, to look at
+```
+
+A place takes one or two KB in it, so one answer of the register covers hundreds of them. Run it again when a place changed. A place that
+is not in it is simply not seen until a player is near.
+
+| How far | What a player sees |
+|---|---|
+| to about 3.8 km | the place itself, in its own levels of detail |
+| from there to 60 km | a very simple model: blocks in the place's own colours, coarser the further off |
+| from high up and from space | a patch of colour on the land, and its lights at night |
 
 ## The place: a folder
 
@@ -58,6 +81,8 @@ sector and nothing outside it: whoever you give a branch can fill that ground, a
 | `*.mesh` | Its models (text: `mesh <set>.<material> <triangles>`, then three corners a triangle: position, normal, texture). |
 | `*.col` | What is solid, its lamps, its rooms. |
 | `*.logic` | What happens there. |
+| `*.nav` | Its people: where they walk, work, sit and live. |
+| `*.roads` | Its roads and how many cars are about on them. `vibe_sectors roads` makes the roads of it. |
 | `ground/*.vht` | Hills, valleys, a crater, a harbour basin: ground of your own. |
 
 **Levels of detail.** The game never waits for a model. It shows the coarsest version it has until the finer one is in:
@@ -140,6 +165,105 @@ is remembered between sessions on the player's own machine. The full list: the h
 
 A part that moves is solid where it stands still and not while it moves; give its box in the `.col` file the end `prop <name>`.
 
+## Its people
+
+A place with a `nav <file>` line in its `place.pkg` has people. You write no routines: you say where the ways are and where there is
+something to do, and the same people as in the city - they talk, take fright, look at you, go home at night - make their days of it.
+
+```
+node gate   0  0    14          # a point somebody can walk to: name, then metres from your place's middle (east, up, south)
+node yard   0  0    8.5
+node step   0  0.12 5.2
+link gate yard                  # ... and between which of them there is a way
+link yard step
+villagers 5                     # so many live here
+spot porch0 0 0.24 4.8  0       # their door (porch0, porch1, .. for more houses): here they come out in the morning. The last number: where one looks, 0 = north, 1.57 = east
+spot tech  -6.1 0 4.9 -0.8  -7.3 0.9 3.4      # work at something (where he stands, how he looks, and what his hands are at)
+spot sweep -1.9 0 6.4 0
+spot group  2.9 0 15.6 0        # here they stand and talk, two to four together
+seat bench  4.0 0.45 9.0 3.14   # a bench: where one sits, at the height of the seat
+```
+
+| Spot | What one does there |
+|---|---|
+| `porch0`, `porch1`, .. | lives behind that door: out by day, in at night |
+| `tech`, `weld`, `fit`, `paint`, `sweep` | work; the first of the `villagers` have it, one place each |
+| `group` | stands talking with others (two places or more, about a metre apart) |
+| `terrace` | stands a while and looks at what the last three numbers say |
+| `dogwalk` | passes on a walk |
+
+Three rules keep it looking right. A **node within about a metre and a half of every seat and spot**: nobody walks where there is no
+way. A link goes **straight**, so it goes round a wall by a node at the corner. And heights are what the feet stand on: the
+floor of a house is higher than its yard. `vibe_sectors check` says it when nobody can live or walk there. A village from
+`vibe_sectors new` has its people already: its `village.nav` is a good one to begin from.
+
+They come when a player is within 420 m of the place's edge and cost nothing before. One place's people are about at a time, the
+nearest's; round the city itself (9 km) there are the city's and no others.
+
+## Its roads
+
+```
+roads  my.roads                 # in place.pkg
+
+road lane                       # in my.roads: a road, by the points it runs through (metres from your place's middle: east, south)
+  via 0 44   10 84   46 128   104 160
+  via 176 172   246 156
+  cars 3 limit 45               # three cars are about on it, at 45 km/h at most
+  marks edges
+road track
+  via 0 45   0 36   0 25
+  width 3.4
+  surface dirt
+```
+
+Then, once and again after every change of that file or of your ground:
+
+```
+vibe_sectors roads my-world/brook-farm
+```
+
+`vibe_sectors land my-world/brook-farm 800 40` prints how high the land lies round your place, to choose a line that does not climb.
+
+The tool makes the road's model in two versions, levels the land under it and lets its banks run out into the slopes, keeps trees, rocks and
+grass off it, and writes all that into your place as ordinary files. Nothing of it is worked out while somebody plays.
+
+| Line | What it says |
+|---|---|
+| `via <x> <z> ..` | points it runs through; the road bends smoothly from one to the next |
+| `loop` | it closes on itself |
+| `width <m>` | 2.5 to 12 (6). With cars at least 6 |
+| `surface asphalt\|dirt` | |
+| `marks none\|middle\|edges\|both` | the paint |
+| `wear used\|none` | `used` without a word: patches, cracks, potholes, a little settled and dented, as a road that has been driven on for years. `none`: new and flat |
+| `turn` | a turning place at each end, 9.5 m round its last point |
+| `cars <n> [limit <km/h>]` | traffic, 12 cars at most, on one road of a place. A road with two ends gets its turning places by itself: they drive there, round, and back |
+
+A road follows the land, climbs 12 in 100 at most (a track no cars drive on: 15) and cuts through what is steeper; where it meets a road written before it, it
+lies at that road's height. The tool says it when a stretch needs a deep cutting, a bend is too tight, or the land is under water.
+All roads of a place together are 4 km at most and lie on its own ground: within 1,000 m of its middle.
+
+Its cars are cars like all others: they brake for you, can be stopped, struck and taken. They drive as far as the player's own do,
+100 km round the city; a place further out has its roads without traffic.
+
+## A road to another place
+
+Two places of one register, each with a road (above), and one command:
+
+```
+vibe_sectors link my-world brook-farm old-harbour            # the two road ends that lie nearest each other
+vibe_sectors link my-world brook-farm:lane:last old-harbour  # ... or the end you name: the last point of the road `lane`
+vibe_sectors overview my-world                               # so that it is seen from far away too
+```
+
+The tool looks for a way over the land between the two: level ground, no water, round villages and other places. It lays one road along it that
+leaves the one road and runs into the other at their own heights, and cuts it into pieces of 1.3 km. A piece is a package like a place, with
+nothing in it but a road; a line `road <sector> <id> <version> <address>` of the register names it. So a road of any length costs a player
+the few pieces near him. Neither place is changed by it, and nothing else that stands in those sectors is.
+
+The two may lie 60 km apart at most. A place kept on somebody else's server: put a copy of its folder in the register while the road is made
+(the road needs its ground and where its road ends), and its address again afterwards. Make the road anew when one of the two ends moves;
+remove its lines and its folder, and it is gone.
+
 ## What a place cannot do
 
 It cannot slow the game down, and it can touch nothing but itself. That is held by the game, not asked of you:
@@ -157,5 +281,8 @@ It cannot slow the game down, and it can touch nothing but itself. That is held 
 ## Not yet
 
 - In multiplayer each player's own machine runs the rules: a door one player opens stands open for that player.
-- People and traffic (`nav`, `traffic`) and roads (`roads`) of a place that comes while the game runs are not built.
+- In multiplayer each machine also has its own people and cars at your place: two players there see the same mill and lane, but not
+  the same miller in the same spot.
+- Roads of places join each other, but not yet the city's, and have no crossings with right of way. The cars of a place stay on its own road:
+  a road between two places is empty until you drive on it.
 - Only `http://`, `https://` and folders; no passwords.

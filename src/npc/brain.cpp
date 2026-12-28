@@ -27,6 +27,12 @@ int Brain::add(Kind k) {
     return int(kind_.size()) - 1;
 }
 
+void Brain::shift(glm::vec2 d) {
+    for (auto& e : eyes_) { e.x += d.x; e.z += d.y; }
+    for (float& x : x_) x += d.x;
+    for (float& z : z_) z += d.y;
+    for (auto& s : recovery_zones.recent) { s.at.x += d.x; s.at.z += d.y; }
+}
 void Brain::set_eyes(const std::vector<glm::vec3>& at, const std::vector<glm::vec2>& dirs) {
     eyes_ = at;
     dirs_ = dirs;

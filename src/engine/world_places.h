@@ -64,6 +64,9 @@
 //     at <x> stored <z>            its model stands on the stored heights' ground there (the height is the tile's: the
 //                                  engine reads it when the place is first asked for - Place::at_stored)
 //   A place may have SEVERAL `shape` lines (discs and rects): its outline is all of them.
+//     road <half> <x> <z>  <x> <z> ..
+//                                  A ROAD OF THE PLACE (2026-12-28; engine/sector_roads.h): so many metres either side of this line
+//                                  are part of the outline for its `clear` claims, and for nothing else (no ground, no woods)
 //     tag <word>                   a name a caller can leave shapes out by ("the ground as it was
 //                                  before the roadside places": Registry::ground's skip)
 //
@@ -185,6 +188,8 @@ struct Place {
     std::string code;               // Shape::Code: the outline's name
     std::vector<Claim> claims;
     std::vector<std::pair<Shape, glm::vec4>> more;      // further outlines (a place may have several `shape` lines)
+    struct Strip { glm::vec2 a{0.0f}, b{0.0f}; float half = 0.0f; };
+    std::vector<Strip> strips;      // `road`: pieces of its roads, claimed like the outline
     uint32_t    tags = 0;
     bool        has_at = false;     // `at`: where its model stands
     bool        at_stored = false;  // `at <x> stored <z>`: at.y is the stored heights' ground there (the engine reads it: 0 here)
@@ -257,7 +262,7 @@ public:
 private:
     static uint64_t next_serial();
     uint64_t serial_ = next_serial();                           // (what a copy of it was made from: an address may be used again)
-    struct Entry { uint32_t place; float margin; };            // one claim of one place
+    struct Entry { uint32_t place; float margin; int strip = -1; };      // one claim of one place (strip: of that piece of its roads)
     struct Layer {
         std::string name;
         std::vector<Entry> codes;                               // outlines in code: asked every time (few)

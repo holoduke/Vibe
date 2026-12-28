@@ -2,6 +2,9 @@
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/sector_people.h"
+#include "engine/vk_engine/systems/sectors.h"
+#include "engine/globe.h"
 #include "engine/vk_engine/systems/custody.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_stream.h"
@@ -225,7 +228,27 @@ bool CarSeatsSys::ar_vehicle_input(bool pressed, bool held, float dt) {
     return true;
 }
 
+// A CAR OF A HOSTED PLACE'S TRAFFIC (places/sector_people.cpp): that world is this machine's alone, so its numbers mean nothing to the
+// others - the car goes over as one of a bay does, by where it stands.
+bool CarSeatsSys::guest_take(int agent, bool hacked) {
+    const auto mode = npc_access(agent).mode;
+    if (mode != car_access::Mode::Open && !(mode == car_access::Mode::Hackable && hacked)) return false;
+    const bool client = eng.net_ && eng.net_->role() == net::Role::Client;
+    if (client && eng.npc_take_asked_ > 0.f) return false;
+    net::NpcCarTaken t;
+    npc_taken_record(agent, t);
+    if (!eng.npc_->can_take_car(agent) || !eng.npc_->take_car(agent)) return false;
+    t.agent = uint16_t(net::kNoTakeView); t.taker = eng.net_ ? eng.net_->id() : 0u;
+    if (!client) return parked_make(t);
+    net::Event e = net::pack_taken(t);
+    e.kind = net::Event::NpcCarTake; e.b[1] = float(t.kind); e.b[2] = float(t.look); e.from = eng.net_->id(); e.to = uint32_t(net::kNoTakeView);
+    eng.net_->send_event(e);
+    eng.npc_take_asked_ = .6f;
+    return false;
+}
+
 bool CarSeatsSys::npc_request_car(int agent, bool hacked) {
+    if (eng.sys<SectorPeopleSys>().here()) return guest_take(agent, hacked);
     const bool replica = eng.npc_->replica();
     int sk = -1;
     const int sv = npc_service_of(agent, sk);
@@ -383,12 +406,13 @@ bool CarSeatsSys::npc_car_make(const net::NpcCarTaken& t) {
     if (!model) return false;
     const std::string& kind = model->dir;
     // the model that is shown as this very car, else a free one of its kind, else one of its kind, else any
+    const int shown_as = eng.sys<SectorPeopleSys>().here() ? -2 : int(t.agent);      // (at a hosted place the cars shown are that place's: another world's number)
     int pick = -1, rank = 0;
     for (size_t k = 0; k < eng.npc_cars_.size(); ++k) {
         const NpcCar& c = eng.npc_cars_[k];
-        if (c.car->shuttle_slot >= 0 && (c.agent != int(t.agent) || !bus)) continue;
+        if (c.car->shuttle_slot >= 0 && (c.agent != shown_as || !bus)) continue;
         const bool same = c.car->dir == kind;
-        const int r = (same && c.agent == int(t.agent)) ? 4 : (same && c.agent < 0) ? 3 : same ? 2 : 1;
+        const int r = (same && c.agent == shown_as) ? 4 : (same && c.agent < 0) ? 3 : same ? 2 : 1;
         if (r > rank) { rank = r; pick = int(k); }
     }
     const bool bay = !bus && int(t.agent) == net::kNoTakeView && rank < 3;      // (a bay's car, no spare model of its kind: a new one, so that it stays the car it was)
@@ -439,7 +463,7 @@ bool CarSeatsSys::npc_car_make(const net::NpcCarTaken& t) {
     }
     eng.npc_taken_.push_back(t);
     // (a copy of the host's world still has the car for a moment: not shown twice)
-    if (eng.npc_ && eng.npc_->replica() && t.agent < uint32_t(npc::kMaxViews)) eng.npc_gone_[t.agent] = 3.0f;      // (the commuters' cars too)
+    if (eng.npc_ && eng.npc_->replica() && !eng.sys<SectorPeopleSys>().here() && t.agent < uint32_t(npc::kMaxViews)) eng.npc_gone_[t.agent] = 3.0f;      // (the commuters' cars too)
     log::infof("[jeep] NPC car %d (%s) at (%.1f, %.1f, %.1f) is a players' car now: number %d of %zu", int(t.agent), J->dir.c_str(), p.x, p.y, p.z, int(t.car), eng.jeep_all_.size());
     return true;
 }
@@ -488,6 +512,8 @@ void CarSeatsSys::npc_taken_tick(float dt) {
 //           road, 75 m ahead of it, and stands there; when a car has stopped for him he goes to
 //           its door and presses Use (whoever sits in it is put out);
 //   mode 2  he is put at the door of the nearest car in a place's bay (parked_access) and presses Use.
+//   mode 3  "..,3,<x>,<z>": he travels to that spot of any road on the planet (home coordinates), stands there until a car
+//           has stopped for him, and takes it as in mode 1 (the roads of the places from outside).
 // From then on: <throttle> (default 0.6) straight ahead. The log says each step ("[jeep] test:").
 void CarSeatsSys::npc_car_test(InputFrame& in) {
     static const char* spec = std::getenv("VIBE_TEST_NPC_CAR");
@@ -495,7 +521,8 @@ void CarSeatsSys::npc_car_test(InputFrame& in) {
     static int at = -1, mode = 0, phase = 0;
     static float throttle = 0.6f;
     static glm::vec3 stand(0.0f);
-    if (at < 0) { at = 0; std::sscanf(spec, "%d,%f,%d", &at, &throttle, &mode); }
+    static glm::dvec2 far_spot(0.0);
+    if (at < 0) { at = 0; std::sscanf(spec, "%d,%f,%d,%lf,%lf", &at, &throttle, &mode, &far_spot.x, &far_spot.y); }
     const float half = game::Player::kHalfExtents.y;
     auto put = [&](glm::vec3 feet) {
         eng.player_.position = feet + glm::vec3(0.0f, half + 0.05f, 0.0f);
@@ -528,6 +555,13 @@ void CarSeatsSys::npc_car_test(InputFrame& in) {
         log::infof("[jeep] test: a bay's car (kind %d) at (%.1f, %.1f, %.1f): use -> %d, players' cars %zu -> %zu", c.kind, c.pos.x, c.pos.y, c.pos.z, int(used), cars, eng.jeep_all_.size());
         phase = 2;
         return;
+    }
+    if (mode == 3 && phase < 2 && int(eng.frame_number_) >= at) {
+        const glm::dvec3 G = globe::to_planet(globe::Chart{}, far_spot.x, far_spot.y);
+        if (phase == 0) { SectorName n; n.name = "the test's road"; n.G = G; eng.sys<SectorsSys>().travel_to(n); phase = 1; at = int(eng.frame_number_); }
+        const glm::dvec2 p = globe::to_chart(globe::current(), G);
+        stand = glm::vec3(float(p.x), 0.0f, float(p.y));
+        stand.y = eng.sys<CarGroundSys>().people_ground(stand.x, stand.z);
     }
     if (phase == 0 && int(eng.frame_number_) >= at) {
         const glm::vec3 eye = eng.player_.eye_position();
@@ -564,10 +598,11 @@ void CarSeatsSys::npc_car_test(InputFrame& in) {
             if (c.agent < 0 || !c.car->posed || size_t(c.agent) >= eng.npc_views_.size()) continue;
             const npc::View& v = eng.npc_views_[size_t(c.agent)];
             const float d = glm::distance(v.pos, stand);
+            if (mode == 3 && d < 12.0f && v.speed > 0.3f) put(v.pos + glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)) * 5.5f);      // (it would go round him: he stays before it)
             if (eng.frame_number_ % 60 == 0 && d < 120.0f) log::infof("[jeep] test: NPC car %d is %.1f m from the player, %.1f m/s", c.agent, double(d), double(v.speed));
             if (d < 14.0f && std::abs(v.speed) < 0.3f && npc_access(c.agent,c.car).mode == car_access::Mode::Open) { log::infof("[jeep] test: NPC car %d stopped %.1f m from the player", c.agent, double(d)); take(c); return; }
         }
-        if (int(eng.frame_number_) > at + 2400) { log::warnf("[jeep] test: no car stopped for the player"); phase = 3; }
+        if (int(eng.frame_number_) > at + (mode == 3 ? 9000 : 2400)) { log::warnf("[jeep] test: no car stopped for the player"); phase = 3; }
         return;
     }
     if (phase == 2 && eng.jeep_driving()) {

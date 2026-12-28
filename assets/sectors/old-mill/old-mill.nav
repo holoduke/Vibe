@@ -1,0 +1,48 @@
+# THE OLD MILL'S PEOPLE (what these lines are: docs/systems/hosting-a-sector.md "Its people"). Metres from the middle of the mill:
+# x east, y up, z south; a yaw is where somebody looks, 0 = north, 1.57 = east. Nobody is told what to do: here are the ways they
+# walk and the places where there is something to do, and each makes a day of his own of them.
+
+# the ways: points, and which of them are joined
+node road    0     0    24
+node gate    0     0    14
+node yard    0     0    8.5
+node step    0     0.12 5.2
+node floor   0     0.24 2.7
+node cart   -5     0    7
+node west   -9.6   0    0.5
+node logs   -6.6   0   -4
+node north  -1     0   -9.2
+node stall   6.4   0    8.6
+node stand   9.4   0    9.2
+node field   8     0    16
+link road gate
+link gate yard
+link yard step
+link step floor
+link yard cart
+link cart west
+link west logs
+link logs north
+link yard stall
+link stall stand
+link gate field
+link field stand
+
+# who lives here: the miller, the family and a helper. Behind the door at night, about the yard by day
+villagers 5
+spot porch0  0    0.24 2.6   0
+
+# their work: the cart, the logs, the yard to be swept (the first of them have it, one place each)
+spot tech  -6.1  0    4.9   -0.8   -7.3 0.9 3.4
+spot tech  -6.4  0   -1.6    1.57  -5.0 1.0 -1.6
+spot sweep -1.9  0    6.4    0
+
+# where they stand together, and where one looks out: at the sails, along the range, over the land
+spot group  2.9  0    15.6   0
+spot group  4.1  0    15.9   0
+spot group  3.6  0    16.8   0
+spot terrace  6.8  0  12.0  -0.6    0 11.7 4.7
+spot terrace -4.6  0  12.0   0.6    0 11.7 4.7
+spot terrace  9.0  0  10.4   0     11  1.4 -11
+spot terrace -3.2  0  9.5   3.14   -3  1 20
+spot dogwalk  0    0  24     3.14

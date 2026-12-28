@@ -2,6 +2,8 @@
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/resource.h"
+#include "engine/road_walk.h"
+#include "engine/sector_roads.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -42,6 +44,7 @@ float CarGroundSys::car_ground(float x, float z) const {
         gh = std::max(gh, glm::mix(glm::mix(p.h0, p.h1, t), gh, d / 1.5f));
     }
     if (float dh = 0.0f; highway::deck(x, z, dh)) gh = std::max(gh, dh);
+    if (float rh = 0.0f; sector_road_floor().floor(x, z, rh)) gh = std::max(gh, rh);      // (a hosted place's road)
     return gh;
 }
 
@@ -64,7 +67,7 @@ float CarGroundSys::people_ground(float x, float z) const {
     }
     if (float dh = 0.0f; highway::deck(x, z, dh) && dh < land + 1.2f) gh = std::max(gh, dh);
     // (a road's pavement - engine/road_walk.h Floor, laid by bridges.cpp place_road_walks: the kerb and the footway as drawn)
-    if (float wh = 0.0f; road_walk_floor().at(x, z, wh)) gh = std::max(gh, wh);
+    if (float wh = 0.0f; road_floor_at(x, z, wh)) gh = std::max(gh, wh);
     // (a walking trail's plank bridge or stepping stones over a brook: engine/trails.h)
     if (float th = 0.0f; globe::current().home && trails::over_at(trails::home_overs(), x, z, th)) gh = std::max(gh, th);
     return eng.npc_ ? eng.npc_->bus_floor({x,z},gh) : gh;

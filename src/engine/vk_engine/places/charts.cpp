@@ -8,6 +8,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
+#include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/plants.h"
@@ -86,6 +87,13 @@ void ChartsSys::globe_go_home() {
     globe_enter(h);
 }
 
+// A car of the players' stands within `m` of a place in home's coordinates.
+bool ChartsSys::car_by(double x, double z, double m) const {
+    for (const JeepState* J : eng.jeep_all_)
+        if (J && J->loaded && J->posed && J->st.body[3].y > -1000.0f && std::hypot(double(J->st.body[3].x) - x, double(J->st.body[3].z) - z) < m) return true;
+    return false;
+}
+
 void ChartsSys::globe_update() {
     eng.sys<SitesSys>().update_sites();                 // which sites are near, and the one whose content is loaded (sites.cpp)
     const globe::Chart& c = globe::current();
@@ -100,6 +108,9 @@ void ChartsSys::globe_update() {
         static const bool test_near = std::getenv("VIBE_TEST_NEAR_CHART") != nullptr;
         // (and at the wheel: the jeep's physics is in home's coordinates - jeep.cpp)
         if (rh < (test_near ? 3000.0 : globe::kHomeNear) || ((up > globe::kHighDown || eng.jeep_driving()) && rh < globe::kHomeReach)) return;
+        // BESIDE HIS CAR (2026-12-28): it stands in home's coordinates and is drawn in no other chart - who drove to a village 20 km
+        // out and got out of it saw it vanish. On foot he stays in home's chart while it is in sight.
+        if (rh < globe::kHomeReach && (car_by(x, z, 900.0) || eng.sys<PackagesSys>().pkg_traffic_by(x, z, 900.0))) return;      // (... and round a hosted place with traffic: its cars are cars like his)
         // AT AN AIRCRAFT'S CONTROLS: home's chart, however far and however low (2026-12-01, the owner
         // flying: "trees suddenly disappearing and appearing again ... multiple times"). The aircraft
         // is flown in home's coordinates and is not carried into another chart (pilot.cpp) - under
@@ -113,6 +124,7 @@ void ChartsSys::globe_update() {
         rh = glm::length(globe::home_az(G));
         static const bool test_near2 = std::getenv("VIBE_TEST_NEAR_CHART") != nullptr;
         if (rh < (test_near2 ? 2500.0 : globe::kHomeNearBack) || (rh < globe::kHomeBack && up > globe::kHighUp)) { globe_go_home(); return; }
+        if (rh < globe::kHomeBack && c.site <= 0) { const glm::dvec2 hp = globe::to_chart(globe::Chart{}, G); if (car_by(hp.x, hp.y, 700.0) || (up < globe::kHighDown && eng.sys<PackagesSys>().pkg_traffic_by(hp.x, hp.y, 700.0))) { globe_go_home(); return; } }      // (back to his car)
         // A site's own chart (engine/globe.h): taken up near the site, kept until well away.
         if (c.site > 0 && globe::ground_distance(G, globe::site(c.site).G) < globe::kSiteLeave) return;     // (fixed: never re-anchored)
         if (eng.site_near_ > 0 && eng.site_near_ != c.site && eng.site_near_dist_ < globe::kSiteReach) {

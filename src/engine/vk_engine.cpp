@@ -29,6 +29,7 @@
 #include "engine/code_hot.h"
 #include "engine/level_swap.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/jets.h"
 #include "engine/vk_engine/systems/charts.h"
 #include "engine/vk_engine/systems/smoke.h"
@@ -1496,7 +1497,8 @@ void VulkanEngine::shutdown() {
     guarded("save_settings",  [&]{ save_settings(); });
     // The Windows fast exit bypasses World::~World. Finish the last snapshot here.
     guarded("save_town", [&]{
-        if (npc_ && !npc_->save_now()) log::warnf("[town] world save failed, previous save retained");
+        npc::World* const town = sys<SectorPeopleSys>().home_world();      // (home's, wherever he is)
+        if (town && !town->save_now()) log::warnf("[town] world save failed, previous save retained");
     });
     guarded("nav_thread",     [&]{ nav_shutdown(); });   // (joined here, not when the statics go: people/nav_glue.cpp)
     // FSR2 owns Vulkan resources via its scratch + context — destroy

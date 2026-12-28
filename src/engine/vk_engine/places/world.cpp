@@ -1160,6 +1160,8 @@ void SitesSys::phys_stream_tick() {
             for (int j = 0; j < nz; ++j)
                 for (int i = 0; i < nx; ++i) { push(at(i, j), at(i + 1, j), at(i + 1, j + 1)); push(at(i, j), at(i + 1, j + 1), at(i, j + 1)); }
         }
+        const std::vector<glm::vec3>& roads = eng.sys<PackagesSys>().pkg_road_triangles();      // (and the hosted places' roads)
+        tri.insert(tri.end(), roads.begin(), roads.end());
         eng.physics_->static_set_triangles(PhysicsWorld::kStaticPaving, tri.data(), tri.size());
         static const bool lp = std::getenv("VIBE_LOG_FEET") != nullptr;
         if (lp) log::infof("[feet] the sloping pads: %zu triangles in the static cells (of %zu pads)", tri.size() / 3, eng.drive_pads_.size());

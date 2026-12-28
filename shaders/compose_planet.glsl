@@ -305,8 +305,11 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
                 site_glow = exp(-dk * dk / (lamp_km * lamp_km));
             }
         }
-        site_glow = max(site_glow, exp(-dot(m, m) / (lamp_km * lamp_km)));       // home: the castle and its road
+        site_glow = max(site_glow, exp(-dot(m, m) / (lamp_km * lamp_km)) * ((lfx.far_cards.x | lfx.far_cards.y) == 0u ? 1. : .3));       // home: the castle and its road (the city has lights of its own: far_sectors_land)
     }
+    // The places far away, the register's and the planet's own villages: their roofs on the land, their lights at night.
+    vec2 far_places = far_sectors_land(Nf, foot, u_exposure.planet.w, col);
+    nl = normalize(mix(nl, N, far_places.y));
     // The cloud pass composites the same moving volume over terrain and
     // this surface. Keep the land, glints and lamps underneath it.
     float orbit = planet_orbit(alt);
@@ -348,7 +351,7 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         radiance += open_ * water * ts * pl_glint(dir,solar,N) * smoothstep(0.,.08,elevation) * planet_illum();
         lit = mix(lit,radiance,orbit);
     }
-    lit += vec3(1.,.62,.28) * (site_glow * .9 * (1.-smoothstep(-.12,.02,elevation)));
+    lit += vec3(1.,.62,.28) * ((site_glow * .9 + min(far_places.x,1.5) * .7) * (1.-smoothstep(-.12,.02,elevation)));
     // What of it reaches the eye: T(eye -> ground) = T(ground -> space, back along the ray) / T(eye -> space, the same way).
     vec3 t_g = textureLod(u_atmo_trans, trans_uv(Rg + 0.02, max(dot(N, -dir), 0.02)), 0.0).rgb;
     vec3 t_c = textureLod(u_atmo_trans, trans_uv(r, max(-dir.y, 0.02)), 0.0).rgb;

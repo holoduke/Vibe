@@ -22,6 +22,44 @@ piece palm_a    o  tree   -0.7 -0.7  0.7  0.7
 piece palm_b    o  tree   -0.9 -0.7  0.9  0.7
 piece palm_c    o  tree   -0.7 -0.7  0.7  0.7
 
+# THE PEOPLE (engine/settlement_people.cpp makes a village's `village.nav` of these; metres in the piece's own frame, y 0 = the ground before it)
+#   way   <piece> home|-  x y z  x y z ..       from before its door (the first, on the ground) to where they are inside; home: somebody lives there
+#   solid <piece> x0 z0 x1 z1                   what of it nobody walks through (else: its whole ground)
+#   sit   <piece> x y z yaw  nx ny nz           a seat, the way it looks (0 to the back, 1.57 to the right), and the floor before it
+#   stand <piece> <kind> x y z yaw  ax ay az    a place to stand (tech, sweep: work; terrace: a look out) and what is looked at
+way mud_a      home  -0.08 0 0.9   -0.08 0.3 -1.45  -0.08 0.3 -2.7
+way mud_b      home  -0.30 0 0.9   -0.30 0.3 -1.65  -0.30 0.3 -2.9
+way mud_c      home   0.00 0 0.9    0.00 0.3 -1.45   0.00 0.3 -2.6
+way mud_court  home   0.00 0 0.9    0.00 0.03 -1.3   0.00 0.03 -5.6  -2.45 0.03 -8.7  -2.45 0.3 -10.05  -2.45 0.3 -11.3
+stand mud_court terrace  2.6 0.03 -6.2 -1.57  -4 1 -7
+solid mud_well -1.25 -5.2 1.25 -2.8
+solid mud_well  1.8 -4.7 4.0 -3.7
+solid mud_well -5.7 -6.1 -2.3 -2.9
+way mud_well   -      -1.9 0 -1.0  -3.0 0.03 -2.3
+sit mud_well   -3.3 0.43 -3.4 3.14  -3.3 0.03 -2.4
+stand mud_well sweep   0.4 0 -2.2 0.1  0 0.9 -3.6
+way sea_a      home  -0.05 0 0.9   -0.05 0.3 -1.7   -0.05 0.3 -2.9
+way sea_b      home   0.55 0 0.9    0.53 0.23 -1.0   0.53 0.3 -2.8   0.53 0.3 -4.0
+sit sea_b      -1.9 0.67 -1.65 1.57  -1.7 0.23 -1.05
+stand sea_b terrace   2.6 0.23 -1.4 3.14  2.6 1 20
+way sea_shed   -      0.00 0 1.4    0.00 0.08 -1.4  -1.8 0.08 -3.1
+stand sea_shed tech  -1.75 0.08 -4.7 1.57  0 0.7 -4.9
+way sea_rack   -      1.75 0 1.1    1.75 0 -2.6   1.0 0 -3.3
+stand sea_rack tech   0.8 0 -3.6 -0.1  0.8 1.3 -4.4
+way sea_jetty  -      0 0 0.5  0 0 9  0 0 18  0 0 27  0 0 35.6
+stand sea_jetty terrace  0.7 0 37.2 3.0   4 -1 70
+stand sea_jetty terrace -0.6 0 17.0 1.57  30 0 17
+way farm_a     home   0.05 0 1.2    0.05 0.17 -2.1   0.05 0.3 -2.7   0.05 0.3 -4.0
+way farm_b     home   0.03 0 1.0    0.03 0.24 -1.3   0.03 0.3 -2.95  0.03 0.3 -4.3
+sit farm_b      2.4 0.68 -2.4 3.14  2.4 0.24 -1.55
+sit farm_b      3.2 0.68 -2.4 3.14  3.1 0.24 -1.55
+way farm_barn  -      0 0 0.9   0 0.1 -2.4  -1.7 0.1 -6.4
+stand farm_barn tech -1.4 0.1 -8.2 1.57  0.3 1.0 -8.4
+way farm_yard  -      2.6 0 0.4   2.3 0 -1.7
+stand farm_yard tech   2.3 0 -2.0 0  2.3 0.6 -3.0
+way farm_field -      0 0 0.7   0 0 -0.7
+stand farm_field sweep 0 0 -0.9 0  0 0.3 -2.4
+
 plots read 1100 free 1300 shell s 130 150 props p 60 72 plain l1 560 640 box l2
 roomlights 34 46
 

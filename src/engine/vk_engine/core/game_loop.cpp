@@ -37,6 +37,7 @@
 #include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/systems/doors.h"
 #include "engine/vk_engine/systems/sectors.h"
+#include "engine/vk_engine/systems/far_sectors.h"
 #include "engine/vk_engine/systems/spotting.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/speedboats.h"
@@ -677,7 +678,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 around.ground = [](void* u, float x, float z) {
                     const VulkanEngine* e = static_cast<const VulkanEngine*>(u);
                     float g = e->sample_terrain_height(x, z);
-                    if (float wh = 0.0f; road_walk_floor().at(x, z, wh) && wh > g) g = wh;
+                    if (float wh = 0.0f; road_floor_at(x, z, wh) && wh > g) g = wh;
                     return g;
                 };
                 around.user = this;
@@ -893,7 +894,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     //  is a floor the same way: internal.h sloped_pad_top, 2026-12-01)
                     if (const float sp = sloped_pad_top(drive_pads_, x, z); sp > g && feet_now > sp - 0.7f) g = sp;
                     // (a road's pavement: the kerb and the footway as drawn - engine/road_walk.h Floor, 2026-12-11)
-                    if (float wh = 0.0f; road_walk_floor().at(x, z, wh) && wh > g && feet_now > wh - 0.7f) g = wh;
+                    if (float wh = 0.0f; road_floor_at(x, z, wh) && wh > g && feet_now > wh - 0.7f) g = wh;
                     return g;
                 };
                 float h0  = ground_at(gx, gz);
@@ -1074,7 +1075,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     const float x=player_.position.x, z=player_.position.z;
                     const float feet=player_.position.y-game::Player::kHalfExtents.y;
                     const float h=world_ground_height(x,z,rt_.water_level,9);
-                    const bool paved=highway::distance(x,z)<5.7f;
+                    const bool paved=highway::distance(x,z)<5.7f || sector_road_paved(x,z);
                     float ny=1;
                     if (!paved && feet<=h+.25f && h>rt_.water_level+1.8f && season_w_[3]<=.5f) {
                         const float dx=world_ground_height(x+1,z,rt_.water_level,9)-h;
@@ -1184,6 +1185,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     sys<SpottingSys>().spot_tick();                                                    // (the spotters' caravan: VIBE_TEST_SPOT_BUY - spotting.cpp)
     { CPU_SCOPE("airfield"); sys<AirfieldSys>().airfield_poll(); }                         // (the airfield's model streamed in near it: airfield.cpp)
     { CPU_SCOPE("sectors"); sys<SectorsSys>().tick(state_ == State::Playing ? frame_dt : 0.0f); }      // (which sectors stand round the player, what happens in them: places/sectors.cpp, sector_events.cpp)
+    { CPU_SCOPE("far-sectors"); sys<FarSectorsSys>().tick(); }      // (the places seen from far away: places/far_sectors.cpp)
     { CPU_SCOPE("place packages"); sys<PackagesSys>().pkg_stream_poll(); }                  // (the streamed place packages: their files by distance, what is drawn of each - package_stream.cpp)
     { CPU_SCOPE("power"); sys<PowerStationSys>().power_poll(); }                             // (the power station streamed in near it, the lines' nearest wires: power_station.cpp, power_lines.cpp)
     { CPU_SCOPE("doors"); sys<DoorsSys>().wdoor_tick(frame_dt); }                      // (every door of the world: doors.cpp)

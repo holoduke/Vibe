@@ -43,6 +43,22 @@ bool g_test_left = false;       // ([carsnd] VIBE_TEST_KEYS X got the driver out
 // tower, hospital, shoreside/access, power_station/access, track/access ...): its centre line from its first point, the
 // whole of it or its first <metres>, at <m/s> (default 10). Needs no line number or chainage: it follows a rebake.
 static bool road_route(const std::string& spec, std::vector<glm::vec4>& route) {
+    // VIBE_TEST_DRIVE=file:<m/s>:<path> (2026-12-28): any route, a point `x y z` a line (home coordinates) - the roads of places and between them
+    if (spec.rfind("file:", 0) == 0) {
+        const size_t c = spec.find(':', 5);
+        if (c == std::string::npos) return false;
+        const float v = float(std::atof(spec.c_str() + 5));
+        std::ifstream in(spec.substr(c + 1));
+        route.clear();
+        float next = 0.0f; glm::vec3 a(0.0f), b(0.0f); bool first = true;
+        while (in >> b.x >> b.y >> b.z) {      // (every 3 m, as the driver measures it)
+            const float length = first ? 0.0f : glm::distance(a, b);
+            for (; !first && next < length; next += 3.0f) route.emplace_back(glm::mix(a, b, next / length), v);
+            if (!first) next -= length;
+            a = b; first = false;
+        }
+        return route.size() >= 4;
+    }
     // VIBE_TEST_DRIVE=road:bruna:<m/s>:<start station>:<end station>
     if (spec.rfind("road:bruna",0)==0) {
         const auto& road=volcano::route();
@@ -448,7 +464,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             static std::vector<glm::vec4> route; static bool placed = false, done = false; static size_t ri = 0;
             static float worst_off = 0.0f, dy_min = 1e9f, dy_max = -1e9f;
             static float jolt = 0.0f, vy_prev = 0.0f; static glm::vec3 jolt_at(0.0f);      // (the worst change of the body's vertical speed from one frame to the next: a bump)
-            static const bool lines_only = (drv_list.rfind("line:",0)==0 || drv_list.rfind("road:bruna",0)==0) &&
+            static const bool lines_only = (drv_list.rfind("line:",0)==0 || drv_list.rfind("road:bruna",0)==0 || drv_list.rfind("file:",0)==0) &&
                 drv_list.find("+R")==std::string::npos && drv_list.find("+h")==std::string::npos;
             if (drv_all && (npc_ || lines_only) && route.empty() && !done) {
                 if (drv_list.empty()) done = true;

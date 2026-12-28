@@ -29,6 +29,7 @@ template<> struct VulkanEngine::Sys<PropsSysTag> : SysBase {
     int  objects_add_layer(float cell_m, float load_r, ObjFill fill);
     void objects_test_setup();
     void objects_poll();
+    void objects_ground_changed(glm::vec2 lo, glm::vec2 hi);      // other ground lies there now (a place's own, come or gone): what stands on it is laid again
     void objects_craters();      // (objects_poll) a crater came, was dug or went: its stones
     const std::vector<ObjDraw>& objects_visible(float lod_scale, float half_h, float lod_px);
     const std::vector<ObjDraw>& objects_near_rt() const;

@@ -110,7 +110,7 @@ std::vector<int> World::Impl::route(int a, int b) const {
 }
 
 bool World::Impl::parse(std::istream& in, uint8_t zone) {
-    if (zone == 0) { nodes.clear(); node_of.clear(); seats.clear(); spots.clear(); bays.clear(); stops.clear(); paths.clear(); zones.clear(); no_walk.clear(); worker_zones.clear(); medic_zones.clear(); zone_shoppers.clear(); }
+    if (zone == 0) { nodes.clear(); node_of.clear(); seats.clear(); spots.clear(); bays.clear(); stops.clear(); paths.clear(); zones.clear(); no_walk.clear(); worker_zones.clear(); medic_zones.clear(); zone_shoppers.clear(); zone_villagers.clear(); }
     const size_t node0 = nodes.size();
     int cafe_guests = -1;
     bool late = false;
@@ -121,14 +121,14 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
         std::string kw; ls >> kw;
         if (kw.empty() || kw[0] == '#') continue;
         if (kw == "node") {
-            Node n; ls >> n.name >> n.p.x >> n.p.y >> n.p.z; n.p += origin; n.zone = zone;
+            Node n; ls >> n.name >> n.p.x >> n.p.y >> n.p.z; n.p = at_site(n.p); n.zone = zone;
             node_of[n.name] = int(nodes.size()); nodes.push_back(n);
         } else if (kw == "link") {
             std::string a, b; ls >> a >> b; links.push_back({ a, b });
         } else if (kw == "seat" || kw == "spot" || kw == "stop") {
-            Place p; ls >> p.kind >> p.p.x >> p.p.y >> p.p.z >> p.yaw; p.p += origin; p.zone = zone;
+            Place p; ls >> p.kind >> p.p.x >> p.p.y >> p.p.z >> p.yaw; p.p = at_site(p.p); p.yaw += turn; p.zone = zone;
             // (and, for some, the point the hands or the eyes go to there)
-            if (glm::vec3 q; ls >> q.x >> q.y >> q.z) { p.aim = q + origin; p.has_aim = true; }
+            if (glm::vec3 q; ls >> q.x >> q.y >> q.z) { p.aim = at_site(q); p.has_aim = true; }
             // (2026-12-05, the owner: "a man sitting inside the little [building] in the car repair center has a strange pose
             //  with arms": a desk seat written without its keyboard point - the depot's, the quarry's, one of the airfield's -
             //  left the aim at the seat itself and the hands were put on the cushion behind his hips. Such a seat's keyboard is
@@ -136,15 +136,20 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
             else if (kw == "seat" && p.kind == "desk") { p.aim = desk_aim(p.p, p.yaw); p.has_aim = true; }
             (kw == "seat" ? seats : kw == "spot" ? spots : stops).push_back(p);
         } else if (kw == "bay") {
-            Place p; p.kind = "bay"; ls >> p.p.x >> p.p.y >> p.p.z >> p.yaw; p.p += origin; bays.push_back(p);
+            Place p; p.kind = "bay"; ls >> p.p.x >> p.p.y >> p.p.z >> p.yaw; p.p = at_site(p.p); p.yaw += turn; bays.push_back(p);
         } else if (kw == "no_walk") {
             NoWalk box;
             if (!(ls >> box.lo.x >> box.lo.y >> box.hi.x >> box.hi.y) ||
                 !(box.lo.x < box.hi.x && box.lo.y < box.hi.y)) return false;
             const glm::vec2 offset(origin.x,origin.z);
-            no_walk.push_back({box.lo+offset,box.hi+offset});
+            if (turn == 0.0f) no_walk.push_back({box.lo+offset,box.hi+offset});
+            else {      // (the box round its four corners)
+                NoWalk r; r.lo = glm::vec2(1e30f); r.hi = glm::vec2(-1e30f);
+                for (int k = 0; k < 4; ++k) { const glm::vec3 c = at_site({ (k & 1) ? box.hi.x : box.lo.x, 0.0f, (k & 2) ? box.hi.y : box.lo.y }); r.lo = glm::min(r.lo, glm::vec2(c.x, c.z)); r.hi = glm::max(r.hi, glm::vec2(c.x, c.z)); }
+                no_walk.push_back(r);
+            }
         } else if (kw == "path") {
-            std::string nm; glm::vec3 p; ls >> nm >> p.x >> p.y >> p.z; paths[nm].push_back(p + origin);
+            std::string nm; glm::vec3 p; ls >> nm >> p.x >> p.y >> p.z; paths[nm].push_back(at_site(p));
         } else if (kw == "dress") {             // ("dress worker": everybody of this site in high-vis and a hard hat - the quarry)
             std::string d; ls >> d; if (d == "worker" && zone > 0) worker_zones.push_back(zone);
             if (d == "medic" && zone > 0) medic_zones.push_back(zone);      // ("dress medic": the hospital's own people, in the paramedics' uniform)
@@ -154,6 +159,8 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
             late = true;
         } else if (kw == "shoppers") {          // ("shoppers <n>": that many shoppers walk this site - the shopping centre)
             int n = 0; ls >> n; if (zone > 0 && n > 0) zone_shoppers[zone] = n;
+        } else if (kw == "villagers") {         // ("villagers <n>": that many people live there, each behind one of its "porch" spots - npc_village.cpp)
+            int n = 0; ls >> n; if (zone > 0 && n > 0) zone_villagers[zone] = std::min(n, 200);
         }
     }
     for (const auto& l : links) {
@@ -311,13 +318,13 @@ bool World::add_site(const std::string& nav_file, glm::vec3 origin) {
     }
     return ok;
 }
-bool World::add_site_text(const std::string& text, glm::vec3 origin) {
+bool World::add_site_text(const std::string& text, glm::vec3 origin, float turn) {
     std::istringstream f(text);
     if (d_->zones.size() >= 250) return false;
     const glm::vec3 keep = d_->origin;
-    d_->origin = origin;
+    d_->origin = origin; d_->turn = turn; d_->turn_c = std::cos(turn); d_->turn_s = std::sin(turn);
     const bool ok = d_->parse(f, uint8_t(d_->zones.size() + 1));
-    d_->origin = keep;
+    d_->origin = keep; d_->turn = 0.0f;
     return ok;
 }
 void World::set_eyes(const std::vector<glm::vec3>& at) { d_->eyes = at; d_->eye_dirs.clear(); }
@@ -330,7 +337,7 @@ int World::level(int id) const {
     if (id >= kMaxAgents && w.commute) return w.commute->level((id - kMaxAgents) / 2);
     return 0;
 }
-void World::set_road(Road road) { d_->road = std::move(road); d_->link_road(); }
+void World::set_road(Road road) { d_->road = std::move(road); d_->road_moved.reset(); d_->link_road(); }
 const Road& World::road() const { return d_->road; }
 
 void World::populate(uint32_t seed, int traffic) {
@@ -420,7 +427,7 @@ void World::populate(uint32_t seed, int traffic) {
         const int n = std::max(traffic, 0);
         for (int i = 0; i < n && int(w.agents.size()) < crowdLimit; ++i) {
             Agent c; c.kind = Kind::Car; c.cs = Cruise; c.pose = Pose::Drive; c.look = uint8_t(w.rng.pick(256));
-            c.dir = i % 2 ? -1 : 1;
+            c.dir = i % 2 && !w.road.one_way ? -1 : 1;
             c.s = w.road.length * (float(i) + w.rng.range(0.1f, 0.9f)) / float(n);
             // The island fills every agent slot before the end of populate.
             // Assign patrols in the existing traffic, one per sector with
@@ -530,18 +537,20 @@ void World::populate(uint32_t seed, int traffic) {
         for (size_t i = 0; i < meet.size() && i < 3; ++i) add(Desk, meet[i], -1);
         if (!desks.empty()) for (int i = 0; i < 2; ++i) add(Floater, -1, -1);
         // outside: every group but one, most of those who look up, half of the apron's edge, half of the things to see to
+        // (a site where people LIVE - `villagers` - has nobody else about: its groups, its views and its work are theirs - npc_village.cpp)
+        const bool lived_in = w.zone_villagers.count(zone) != 0;
         const std::vector<int> group = of_kind(w.spots, "group"), watch = shuffled(of_kind(w.spots, "watch")),
                                edge = shuffled(of_kind(w.spots, "edge")), tech = shuffled(of_kind(w.spots, "tech"));
         // (an airbase - a site with guards - has no visitors: its groups are ground crew who talk)
         const std::vector<int> guard = of_kind(w.spots, "guard");
         const bool base = !guard.empty();
-        const bool beach = !of_kind(w.seats, "sunbed").empty();      // (THE BEACH, below: its people keep hours - no visitors who are always there)
-        for (size_t i = 0; i < group.size() && !beach; ++i) if (i / 3 != 2) add(base ? Crew : Visitor, -1, group[i]);
-        for (size_t i = 0; i < watch.size() && !beach && i < (watch.size() * 2 + 2) / 3; ++i) add(Visitor, -1, watch[i]);
-        for (size_t i = 0; i < edge.size() && i < edge.size() / 2; ++i) add(Visitor, -1, edge[i]);
-        for (size_t i = 0; i < tech.size() && i < tech.size() / 2; ++i) add(Crew, -1, tech[i]);
+        const bool no_visitors = lived_in || !of_kind(w.seats, "sunbed").empty();      // (THE BEACH, below: its people keep hours - no visitors who are always there)
+        for (size_t i = 0; i < group.size() && !no_visitors; ++i) if (i / 3 != 2) add(base ? Crew : Visitor, -1, group[i]);
+        for (size_t i = 0; i < watch.size() && !no_visitors && i < (watch.size() * 2 + 2) / 3; ++i) add(Visitor, -1, watch[i]);
+        for (size_t i = 0; i < edge.size() && !lived_in && i < edge.size() / 2; ++i) add(Visitor, -1, edge[i]);
+        for (size_t i = 0; i < tech.size() && !lived_in && i < tech.size() / 2; ++i) add(Crew, -1, tech[i]);
         for (const char* trade : { "weld", "fit", "paint" })      // (the harbour's trades: one of the crew to each two places, at least one)
-            { const auto at = of_kind(w.spots, trade); for (size_t i = 0; i < (at.size() + 1) / 2; ++i) add(Crew, -1, at[i]); }
+            { const auto at = of_kind(w.spots, trade); for (size_t i = 0; !lived_in && i < (at.size() + 1) / 2; ++i) add(Crew, -1, at[i]); }
         // the airfield: a guard at each of the gate's posts but one; pilots in a third of the
         // briefing room's seats (a briefing on); two more on the way between the buildings
         for (size_t i = 0; i + 1 < guard.size(); ++i) add(Guard, -1, guard[i]);
@@ -640,6 +649,7 @@ void World::populate(uint32_t seed, int traffic) {
                 w.agents.push_back(c);
             }
         }
+        w.add_villagers(zi, limit);
     };
     for (size_t zi=0; zi<w.zones.size(); ++zi)
         if (w.zones[zi].cafe_guests<0 && !w.zones[zi].late) populate_zone(zi,crowdLimit);
@@ -706,7 +716,7 @@ void World::populate(uint32_t seed, int traffic) {
         }
     }
     // The hikers (step_hiker): made LAST, with their own chances; not there until a player is.
-    if (w.ground_h) {
+    if (w.ground_h && w.hikers) {
         w.hrng.s = (seed ? seed : 1u) * 747796405u + 2891336453u;
         for (int i = 0; i < 14 && int(w.agents.size()) < crowdLimit; ++i) {
             Agent a; a.kind = Kind::Person; a.role = Hiker; a.look = dressed(uint8_t(w.hrng.pick(256)), Hiker);

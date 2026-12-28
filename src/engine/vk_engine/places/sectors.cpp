@@ -82,9 +82,9 @@ Round SectorPlan::make(glm::dvec3 G, glm::dvec3 ahead, double reach, float wl, d
     reg->around(G, kNames, now, said);
     for (std::string& l : reg->take_log()) R.log.push_back("the register: " + l);
     const auto within = [&](const glm::dvec3& P, double r) { return std::min(globe::ground_distance(P, G), globe::ground_distance(P, ahead)) < r; };
-    for (const sr::Entry& e : said) if (e.what == sr::Entry::Place) {
+    for (const sr::Entry& e : said) if (e.package()) {
         const glm::dvec3 c = sector::centre(e.sector);
-        R.names.push_back({ e.id, e.name.empty() ? e.id : e.name, c, 0.0f, globe::ground_distance(c, G), true });
+        if (e.what == sr::Entry::Place) R.names.push_back({ e.id, e.name.empty() ? e.id : e.name, c, 0.0f, globe::ground_distance(c, G), true });
         if (!world_sources::get().leaves_out(e.id) && within(c, reach - 6000.0 + double(e.reach) + sector::radius_m(e.sector)) && !here.count(e.id)) hosted.push_back({ e, globe::ground_distance(c, G) });
     }
     std::sort(hosted.begin(), hosted.end(), [](const auto& a, const auto& b) { return a.second < b.second; });

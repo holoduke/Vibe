@@ -19,6 +19,7 @@ template<> struct VulkanEngine::Sys<NpcsSysTag> : SysBase {
     void      npc_pose(float dt);
     void      draw_npc_bodies(VkCommandBuffer cmd, const glm::mat4& vp);
     void      npc_set_ground();      // (npc_world.cpp: the open land, for the hikers)
+    void      npc_wire(npc::World& w);      // what a world of people asks the game: the land, floors, roofs, cover, who hears what (home's, and a hosted place's: places/sector_people.cpp)
     void      npc_crowd_show(float dt);      // (npc_world.cpp THE CROWD: screams, VIBE_LOG_CROWD, VIBE_CROWD_CAM, VIBE_TEST_CROWD_KILL)
 };
 

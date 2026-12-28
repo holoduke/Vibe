@@ -333,6 +333,21 @@ void PropsSys::objects_test_setup() {
 }
 
 // Once a frame in the update (game_loop.cpp): cells in and out, and the near lists.
+// OTHER GROUND LIES THERE NOW (2026-12-28): the cells a place's own ground touches are made again on it. They were made in the first moments
+// on the land before it, and the boulders hung in the air over the mill's lane. (A hole is objects_craters' work.)
+void PropsSys::objects_ground_changed(glm::vec2 lo, glm::vec2 hi) {
+    if (!eng.objects_) return;
+    ObjectsState& O = *eng.objects_;
+    for (ObjectsState::Layer& L : O.layers) {
+        if (L.field.renew_box(lo, hi)) L.rock_ring_full = false;
+        if (!L.job.valid() || L.stale) continue;
+        for (const glm::ivec2 c : L.pending) {
+            const glm::vec2 a = glm::vec2(c) * L.field.cell_m, b = a + glm::vec2(L.field.cell_m);
+            if (a.x < hi.x && b.x > lo.x && a.y < hi.y && b.y > lo.y) { L.stale = true; L.rock_ring_full = false; break; }      // (made on the ground before: not taken)
+        }
+    }
+}
+
 // THE CRATERS CHANGED (a bomb, a hole filled in, the hole of a far crater now in the ground): the stones that stood there
 // go in the same frame, the broken blocks round it are laid again on the ground as it is now.
 void PropsSys::objects_craters() {

@@ -1,0 +1,8 @@
+vibe-logic 1
+area village disc 0 0 88
+
+on enter village by player
+  if now > shown
+    title "Brook Farm" "farms"
+    set shown = now + 600
+  end

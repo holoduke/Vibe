@@ -3,15 +3,19 @@
 #include "engine/globe.h"
 #include "engine/place_fetch.h"
 #include "engine/place_package.h"
+#include "engine/place_plots.h"
 #include "engine/resource.h"
 #include "engine/sector_logic.h"
 #include "engine/terrain.h"
+#include "npc/npc.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <set>
+#include <sstream>
 
 using namespace vibe;
 namespace st = vibe::settlements;
@@ -116,4 +120,65 @@ TEST_CASE("villages: none near home, none at sea", "[sector][settlements]") {
     st::Village v;
     CHECK_FALSE(st::find(sector::cell_at(glm::dvec3(0, 1, 0), st::kLevel), kWl, kit(), v));
     CHECK_FALSE(st::find(sector::make(0, 5, 1, 1), kWl, kit(), v));
+}
+
+// (settlement_people.cpp) A village's people: a file the NPC world reads, homes behind doors, ways that go through no wall.
+TEST_CASE("villages: somebody lives there, and walks round the houses, not through them", "[sector][settlements][village]") {
+    int n[5] = {}, in_day = 0, at_night = 0, at_work = 0; double worst = 0.0;
+    for (int k = 0; k < 160 && n[1] + n[2] + n[3] + n[4] < 12; ++k) {
+        const double a = 2.39996 * k, d = 60000.0 + 26000.0 * k;
+        st::Village v;
+        if (!st::find(sector::cell_at(globe::to_planet(globe::Chart{}, d * std::cos(a), d * std::sin(a)), st::kLevel), kWl, kit(), v) || n[int(v.kind)] >= 3) continue;
+        ++n[int(v.kind)];
+        INFO(v.name << " (" << st::kind_word(v.kind) << ") " << v.id);
+        const auto t0 = std::chrono::steady_clock::now();
+        const std::string nav = st::people_text(v, kit());
+        worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        CHECK(nav == st::people_text(v, kit()));
+        REQUIRE(!nav.empty());
+        // the homes that are houses, and the ways between: none through a building
+        std::vector<glm::vec4> walls; int houses = 0, homes = 0;
+        for (const st::Plot& p : v.plots) {
+            const st::Piece& c = kit().pieces[size_t(p.piece)];
+            houses += c.home;
+            if (!c.home && c.role != "barn" && c.role != "shed") continue;
+            glm::vec3 lo, hi; plots::box_to_site({ p.at, p.turns, p.mirror }, { c.box.x, 0, c.box.y }, { c.box.z, 0, c.box.w }, lo, hi);
+            walls.push_back({ lo.x, lo.z, hi.x, hi.z });
+        }
+        std::map<std::string, glm::vec2> node; std::map<std::string, std::vector<std::string>> to;
+        std::istringstream in(nav); std::string w;
+        for (std::string line; std::getline(in, line); ) {
+            std::istringstream ls(line); ls >> w;
+            if (w == "node") { std::string s; float x, y, z; ls >> s >> x >> y >> z; node[s] = { x, z }; }
+            else if (w == "link") { std::string s, t; ls >> s >> t; to[s].push_back(t); to[t].push_back(s);
+                if (s[0] == 'n' && t[0] == 'n') for (int i = 0; i <= 40; ++i) { const glm::vec2 p = glm::mix(node[s], node[t], float(i) / 40.0f); for (const glm::vec4& b : walls) CHECK_FALSE((p.x > b.x && p.x < b.z && p.y > b.y && p.y < b.w)); } }
+            else if (w == "spot") { ls >> w; homes += w.starts_with("porch"); }
+        }
+        CHECK(homes >= (houses * 4 + 4) / 5);                    // (a house whose door something stands before has nobody)
+        std::set<std::string> seen; std::vector<std::string> go{ node.begin()->first };
+        while (!go.empty()) { const std::string s = go.back(); go.pop_back(); if (seen.insert(s).second) for (const std::string& t : to[s]) go.push_back(t); }
+        CHECK(seen.size() == node.size());                       // (all of it one net)
+        // ... and the people of it
+        if (n[int(v.kind)] > 1) continue;
+        for (const float hour : { 11.0f, 2.0f }) {
+            npc::World W;
+            W.configure_town({}, {}, npc::kMaxAgents); W.set_hikers(false);
+            W.set_ground([&](float x, float z) { return v.height_at({ x, z }); }, [](float, float) { return true; });
+            REQUIRE(W.add_site_text(nav, glm::vec3(0.0f)));
+            W.populate(5u, 0);
+            int most = 0;
+            for (int i = 0; i < 1500; ++i) {
+                W.set_time_of_day(hour + float(i) * 0.1f / 3600.0f); W.set_eyes({ glm::vec3(0, 1.7f, 60) }); W.update(0.1f);
+                int out = 0, busy = 0; for (const npc::View& q : W.state()) if (q.kind == npc::Kind::Person && !q.hidden) { ++out; busy += q.pose == npc::Pose::Work; }
+                if (i > 20) { most = std::max(most, out); if (hour > 6.0f) at_work = std::max(at_work, busy); }
+            }
+            CHECK(W.sane());
+            UNSCOPED_INFO("at " << hour << " h: " << most << " about of " << homes << " homes");
+            (hour > 6.0f ? in_day : at_night) += most;
+            if (hour > 6.0f) CHECK(most >= 2);
+        }
+    }
+    WARN(in_day << " about by day, " << at_night << " by night, " << at_work << " at work at once; a village's file made in " << worst << " ms at most");
+    CHECK(in_day > at_night);
+    CHECK(at_work >= 1);
 }

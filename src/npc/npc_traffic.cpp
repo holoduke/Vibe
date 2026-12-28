@@ -35,6 +35,7 @@ float World::Impl::sdiff(float a, float b) const {      // a - b along the road,
 
 void World::Impl::make_driver(Agent& c, int cls) {
     if (cls < 0) { const float r = rng.uni(); cls = r < 0.16f ? Slow : r < 0.74f ? Normal : r < 0.965f ? Fast : Speeder; }
+    if (road.limit > 0.0f && (cls == Speeder || cls == Police)) cls = Normal;      // (a small place's own road: Road::limit)
     c.cls = uint8_t(cls);
     // (the kind of car: by the shares of car_kinds.h, from the look it was given - no draw of
     //  the generator. Slow drivers are in a pickup, a van or a truck; the police in a saloon)
@@ -48,6 +49,7 @@ void World::Impl::make_driver(Agent& c, int cls) {
     }
     // (a van and a truck are slow whoever drives: they want no more than their kind allows)
     if (cls != Police && cls != Speeder) { c.v_want = std::min(c.v_want, kCruise * kCarKind[kind].v_max); c.accel = std::min(c.accel, kCarKind[kind].accel); }
+    if (road.limit > 0.0f) c.v_want = std::min(c.v_want, road.limit * (cls == Slow ? 0.75f : cls == Fast ? 1.05f : 0.92f));
     c.look = car_look(kind, c.look);
     c.lat = c.lat_cmd = kLane;
 }
@@ -541,6 +543,8 @@ bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) c
 
 bool World::Impl::can_turn(const Agent& c) const {
     const int me = int(&c - agents.data());
+    turn_no = "a course driven one way";
+    if (road.one_way) return false;
     turn_no = "by the station's mouths";
     if (site && (std::abs(sdiff(c.s, s_in)) < 80.0f || std::abs(sdiff(c.s, s_out)) < 80.0f)) return false;
     glm::vec3 p0, p1; glm::vec2 d0, d1;
@@ -1612,7 +1616,7 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
                           lead_r.gap < 20.0f + 1.6f * me_v + std::max(me_v * me_v - lead_r.v * lead_r.v, 0.0f) / 4.8f;      // (near enough to be braking for it)
         c.held = slow ? c.held + dt : std::max(0.0f, c.held - 2.0f * dt);
         int key = -1; float lat_p = -kLane;
-        if (may && !siren_approaching && !leave_gap && slow && c.held > (c.siren ? 0.3f : c.patience) && c.ov_cool <= 0.0f && can_pass(c, want, key, lat_p)) {
+        if (may && !road.one_way && !siren_approaching && !leave_gap && slow && c.held > (c.siren ? 0.3f : c.patience) && c.ov_cool <= 0.0f && can_pass(c, want, key, lat_p)) {
             c.round_key = -1;
             c.ov = 1; c.ov_key = key; c.ov_lat = lat_p; c.ov_t = 0.0f; c.held = 0.0f;
             c.ov_hole = lat_p > kLane + 2.0f || lat_p < -3.5f;      // (off the asphalt: only ever round a hole)

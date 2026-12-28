@@ -18,6 +18,7 @@
 // magenta, the obstacles' footprints red) and every tile's build time in the log. VIBE_LOG_NAV=1: the log alone.
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/town_work.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/power_station.h"
@@ -388,8 +389,9 @@ void TownWorkSys::nav_tick(float dt) {
     }
 
     // ---- the NPC world's walkers: the people of every site walk by the navmesh where it is (round 2: not only the mall's)
-    if (eng.npc_.get() != G.npc_was) { G.npc_was = eng.npc_.get(); G.npc_wired = false; }
-    if (eng.npc_ && !G.npc_wired && !eng.npc_->replica()) {
+    const bool guests = eng.sys<SectorPeopleSys>().here();      // (a hosted place's people walk by their own ways: places/sector_people.cpp)
+    if (!guests && eng.npc_.get() != G.npc_was) { G.npc_was = eng.npc_.get(); G.npc_wired = false; }
+    if (!guests && eng.npc_ && !G.npc_wired && !eng.npc_->replica()) {
         G.npc_wired = true;
         eng.npc_->set_nav(&G.strict);
         eng.npc_->set_cover_spots([this](glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) { cover_spots(c, r, out); });

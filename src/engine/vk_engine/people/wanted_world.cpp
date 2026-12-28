@@ -42,6 +42,7 @@
 #include "engine/impact_audio.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/combat.h"
 #include "engine/vk_engine/systems/npcs.h"
 #include "engine/vk_engine/systems/town_work.h"
@@ -273,7 +274,7 @@ bool CustodySys::wanted_seen(glm::vec3 at, uint32_t who, int victim) {
 }
 
 void CustodySys::wanted_crime(uint32_t who, int crime, glm::vec3 at, int victim) {
-    if (off() || !eng.npc_ || eng.npc_->replica() || crime < 0 || crime >= int(wt::Crime::kCount)) return;
+    if (off() || !eng.npc_ || eng.npc_->replica() || eng.sys<SectorPeopleSys>().here() || crime < 0 || crime >= int(wt::Crime::kCount)) return;
     const auto offence = wt::Crime(crime);
     if (wt::needs_witness(offence)) {
         // Evaluate this exact event, not the last remembered sighting from a hunt.

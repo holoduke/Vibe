@@ -23,6 +23,11 @@ add_executable(vibe_tests
     test_sector_logic.cpp
     test_sector_register.cpp
     test_settlements.cpp
+    test_sector_roads.cpp
+    test_sector_link.cpp
+    test_road_wear.cpp
+    test_sector_card.cpp
+    test_far_window.cpp
     test_region_tile.cpp
     test_region_guest.cpp
     test_settings_migrate.cpp
@@ -266,6 +271,7 @@ add_executable(vibe_tests
     test_stream_budget.cpp
     test_npc_obstacles.cpp
     test_npc_brain.cpp
+    test_npc_village.cpp
     test_car_show.cpp
     test_highway_jn_key.cpp
     test_road_field_window.cpp
@@ -298,6 +304,14 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/junction_check.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/terrain.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/settlements.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/settlement_people.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_roads.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_roads_make.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_link.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_card.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/far_window.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/region_make.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/sector_check.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/place_traffic.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/trails.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/road.cpp

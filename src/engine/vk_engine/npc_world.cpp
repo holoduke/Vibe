@@ -12,6 +12,7 @@
 #include "game/body_hit.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/sound_env.h"
+#include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/combat.h"
@@ -756,13 +757,37 @@ static float npc_solid_under(const PhysicsWorld* physics, glm::vec3 feet) {
     return h.hit && h.distance > 0.03f && !h.dynamic ? h.position.y : npc::kNoSolid;
 }
 
-// The open land as the NPC world's hikers know it (npc.h set_ground): the ground's height, and
-// where somebody on foot can be - above the water, not on a slope of more than about 35 degrees,
-// not within 9 m of a highway's middle, not under a roof (a building).
-void NpcsSys::npc_set_ground() {
-
-    if (!eng.npc_) return;
-    eng.npc_->set_ground(
+// WHAT A WORLD OF PEOPLE ASKS THE GAME: what somebody hears of a blast, what hides him from it, whether there is a roof over him, what
+// he stands on. Home's asks it, and so does a hosted place's (places/sector_people.cpp); every question is about the player's chart.
+void NpcsSys::npc_wire(npc::World& w) {
+    if (eng.npc_bodies_.empty()) eng.npc_bodies_ = std::vector<MpAvatar>(size_t(kNpcBodies));      // (whoever is drawn close by has one: home's, or a place's on a level without people of its own)
+    // THE CROWD (npc/crowd.h): what is between a threat and somebody's ear - the sound environment's
+    // probe (sound_env.cpp: the land, buildings, solids, trees), less what belongs to the listener's own
+    // place (the player's car cabin or room is not the NPC's). The mean of its two bands, dB.
+    w.set_hearing([this](glm::vec3 from, glm::vec3 ear) {
+        const sound_occl::Result r = eng.sys<SoundEnvSys>().sound_occlusion(ear, from);
+        float lo = r.lo_db, hi = r.hi_db;
+        if (r.what & sound_occl::kInCabin) { lo -= sound_occl::kCabinClosed.lo_db; hi -= sound_occl::kCabinClosed.hi_db; }
+        if (r.what & sound_occl::kInRoom) { lo -= sound_occl::kRoom.lo_db; hi -= sound_occl::kRoom.hi_db; }
+        return std::max(0.0f, 0.5f * (lo + hi));
+    });
+    w.set_cover([this](glm::vec3 threat,glm::vec3 head) {
+        const auto ray=threat-head;
+        const float length=glm::length(ray);
+        // Leave both ends clear. A muzzle or impact resting against a
+        // wall should not make every point on its own side count as cover.
+        if (!eng.physics_ || length<1.f) return false;
+        const auto dir=ray/length;
+        return eng.physics_->raycast_static(head+dir*.1f,dir,length-.45f).hit;
+    });
+    w.set_roofs([this](glm::vec3 p) {
+        for (const auto* list : { &eng.shelters_, &eng.site_shelters_ })
+            for (const Shelter& s : *list) if (p.x > s.lo.x && p.x < s.hi.x && p.z > s.lo.y && p.z < s.hi.y && p.y < s.top) return true;
+        return false;
+    });
+    // (the open land as those on foot know it: its height, and where one can be - above the water, not on a slope of more than about
+    //  35 degrees, not within 9 m of a highway's middle, not under a roof)
+    w.set_ground(
         [this](float x, float z) { return eng.sys<CarGroundSys>().people_ground(x, z); },       // (the ground, and the paved pads laid on it with their edges as they are seen: jeep.cpp)
         [this](float x, float z) {
             const float h = eng.sample_terrain_height(x, z);
@@ -776,6 +801,16 @@ void NpcsSys::npc_set_ground() {
                 if (x > s.lo.x - 2.0f && x < s.hi.x + 2.0f && z > s.lo.y - 2.0f && z < s.hi.y + 2.0f) return false;
             return true;
         });
+    // (what a walker on a navmesh path stands on beside the ground: the same ray as npc_feet_on_ground_impl's)
+    w.set_floor([this](glm::vec3 feet) { return npc_solid_under(eng.physics_.get(), feet); });
+}
+
+// The open land as the NPC world's hikers know it (npc.h set_ground): the ground's height, and
+// where somebody on foot can be - above the water, not on a slope of more than about 35 degrees,
+// not within 9 m of a highway's middle, not under a roof (a building).
+void NpcsSys::npc_set_ground() {
+
+    if (!eng.npc_) return;
     {   // (the walking trails: the hikers keep to them)
         std::vector<std::vector<glm::vec2>> ways;
         for (const auto& l : trails::lines(trails::home())) { ways.emplace_back(); for (const auto& [x, z] : l) ways.back().emplace_back(x, z); }
@@ -784,8 +819,6 @@ void NpcsSys::npc_set_ground() {
         for (const camps::Camp& c : camps::home()) { camping.push_back({ { c.x, c.z }, {} }); for (const camps::Seat& s : c.seats) camping.back().seats.push_back({ s.x, s.z, s.yaw }); }
         eng.npc_->set_camps(std::move(camping), camps::kSeatTop);
     }
-    // (what a walker on a navmesh path stands on beside the ground: the same ray as npc_feet_on_ground_impl's)
-    eng.npc_->set_floor([this](glm::vec3 feet) { return npc_solid_under(eng.physics_.get(), feet); });
     npc_bus_set(*eng.npc_, [this](float x, float z) { return eng.sys<CarGroundSys>().car_ground(x, z); });      // (the shuttle bus: engine/bus_line.cpp)
 }
 
@@ -828,30 +861,7 @@ void NpcsSys::npc_tick(float dt) {
         gallery_origin=places::home().origin("gallery",glm::vec3(0.f));
         const bool scripted=eng.opts_.max_frames>0 || !eng.opts_.screenshot_path.empty() || eng.opts_.autodemo_seconds>0;
         eng.npc_->configure_town(showcase::active || (scripted && !std::getenv("VIBE_CFG")) ? std::string{} : level_swap::save_path(kSettingsPath,".town"),jobs::parallel_for,0);
-        // THE CROWD (npc/crowd.h): what is between a threat and somebody's ear - the sound environment's
-        // probe (sound_env.cpp: the land, buildings, solids, trees), less what belongs to the listener's own
-        // place (the player's car cabin or room is not the NPC's). The mean of its two bands, dB.
-        eng.npc_->set_hearing([this](glm::vec3 from, glm::vec3 ear) {
-            const sound_occl::Result r = eng.sys<SoundEnvSys>().sound_occlusion(ear, from);
-            float lo = r.lo_db, hi = r.hi_db;
-            if (r.what & sound_occl::kInCabin) { lo -= sound_occl::kCabinClosed.lo_db; hi -= sound_occl::kCabinClosed.hi_db; }
-            if (r.what & sound_occl::kInRoom) { lo -= sound_occl::kRoom.lo_db; hi -= sound_occl::kRoom.hi_db; }
-            return std::max(0.0f, 0.5f * (lo + hi));
-        });
-        eng.npc_->set_cover([this](glm::vec3 threat,glm::vec3 head) {
-            const auto ray=threat-head;
-            const float length=glm::length(ray);
-            // Leave both ends clear. A muzzle or impact resting against a
-            // wall should not make every point on its own side count as cover.
-            if (!eng.physics_ || length<1.f) return false;
-            const auto dir=ray/length;
-            return eng.physics_->raycast_static(head+dir*.1f,dir,length-.45f).hit;
-        });
-        eng.npc_->set_roofs([this](glm::vec3 p) {
-            for (const auto* list : { &eng.shelters_, &eng.site_shelters_ })
-                for (const Shelter& s : *list) if (p.x > s.lo.x && p.x < s.hi.x && p.z > s.lo.y && p.z < s.hi.y && p.y < s.top) return true;
-            return false;
-        });
+        npc_wire(*eng.npc_);
         if (!eng.npc_->load_site(res::resolve("assets/places/service_station/gasstation.nav"), eng.station_pos_))
             log::warnf("[npc] assets/places/service_station/gasstation.nav missing - no people at the station (blender -b --python tools/gasstation/make_gasstation.py)");
         npc::Road road;
@@ -1015,7 +1025,10 @@ void NpcsSys::npc_tick(float dt) {
     }
     // The local view has left home. Keep serving the island to players
     // who stayed behind, using their home coordinates for interest.
-    if (!globe::current().home) {
+    // ... and at a hosted place or a village its own people are there instead of home's (eng.npc_: places/sector_people.cpp).
+    const bool guest = eng.sys<SectorPeopleSys>().here();
+    if (guest) { if (npc::World* const home = eng.sys<SectorPeopleSys>().home_world(); home && eng.net_ && eng.net_->shared()) srv_background(*eng.net_, home, dt); }
+    else if (!globe::current().home) {
         if (eng.net_ && eng.net_->shared()) srv_background(*eng.net_,eng.npc_.get(),dt);
         eng.npc_views_.clear();
         eng.sys<CarStreamSys>().npc_cars_place(eng.npc_views_,dt);
@@ -1031,6 +1044,7 @@ void NpcsSys::npc_tick(float dt) {
     //  whole world as one block: each client gets its own packets of what is near it, with the lights, the
     //  booms and the sharks; a client shows them a little in the past, between two states, and steps nothing.)
     vibe::fn_part([&] {
+    if (guest) return;            // (a place's people are this machine's own)
     if (role == net::Role::Client) {
         static std::vector<npc::View> shown;
         eng.sys<RoadFurnitureSys>().signals_setup();                               // (the lights and the booms stand on a client too; the host says how)
@@ -1084,6 +1098,7 @@ void NpcsSys::npc_tick(float dt) {
         std::vector<glm::vec3> feet;
         std::vector<npc::World::WalkerMotion> motion;
         const float half = game::Player::kHalfExtents.y;
+        const auto* const others = eng.mp_ && !guest ? &eng.mp_->avatars : nullptr;      // (the other players are told in home's coordinates)
         if (!kNoWalkers) {
             // (who stands ON a vehicle and goes with it - engine/platform_carry.h - is not somebody in the road: the car
             //  under him braked for him, and crawled at 1.2 m/s for as long as he stood on its roof; 2026-12-04)
@@ -1091,7 +1106,7 @@ void NpcsSys::npc_tick(float dt) {
                 feet.push_back(eng.player_.position - glm::vec3(0.0f, half, 0.0f));
                 motion.push_back({eng.net_ ? eng.net_->id() : 0u,{eng.player_.velocity.x,eng.player_.velocity.z}});
             }
-            if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars)
+            if (others) for (const MpAvatar& a : *others)
                 if (a.id && a.present && !a.seated && a.ride == 0 && !a.corpse) {
                     feet.push_back(glm::vec3(a.st.px, a.st.py - half, a.st.pz));
                     motion.push_back({a.id,{a.st.vx,a.st.vz}});
@@ -1104,7 +1119,7 @@ void NpcsSys::npc_tick(float dt) {
         eyes.push_back(eng.player_.position);
         std::vector<glm::vec2> eye_dirs;
         eye_dirs.push_back(glm::vec2(std::sin(eng.player_.yaw), -std::cos(eng.player_.yaw)));
-        if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars) if (a.id && a.present) { eyes.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz)); eye_dirs.push_back(glm::vec2(std::sin(a.st.yaw), -std::cos(a.st.yaw))); }
+        if (others) for (const MpAvatar& a : *others) if (a.id && a.present) { eyes.push_back(glm::vec3(a.st.px, a.st.py, a.st.pz)); eye_dirs.push_back(glm::vec2(std::sin(a.st.yaw), -std::cos(a.st.yaw))); }
         eng.npc_->set_eyes(eyes);
         eng.npc_->set_eye_dirs(eye_dirs);
         {   // (the players on foot as those near see them - npc/unease.h; not in a scene of the story)
@@ -1113,14 +1128,14 @@ void NpcsSys::npc_tick(float dt) {
             if (!eng.sys<StorySys>().story_active() && !eng.sys<TalkSys>().talk_active()) {
                 if (!eng.jeep_driving() && eng.jeep_ride_ < 0 && !eng.fly_mode_)
                     seen_.push_back({ eng.player_.position - glm::vec3(0.0f, half, 0.0f), eye_dirs[0], { eng.player_.velocity.x, eng.player_.velocity.z }, eng.gun_in_hand(), eng.body_aim_, eng.player_.pitch });
-                if (eng.mp_) for (const MpAvatar& a : eng.mp_->avatars)
+                if (others) for (const MpAvatar& a : *others)
                     if (a.id && a.present && !a.seated && a.ride == 0 && !a.corpse)
                         seen_.push_back({ glm::vec3(a.st.px, a.st.py - half, a.st.pz), glm::vec2(std::sin(a.st.yaw), -std::cos(a.st.yaw)), { a.st.vx, a.st.vz },
                                           (a.st.weapon & 3u) == 0u || (a.st.weapon & 3u) == 2u, (a.st.flags & net::kFlagAim) != 0, a.st.pitch });
             }
             eng.npc_->set_presence(seen_);
         }
-        eng.sys<RoadFurnitureSys>().signals_tick(dt);                      // (traffic lights: signals.cpp)
+        if (!guest) eng.sys<RoadFurnitureSys>().signals_tick(dt);                      // (traffic lights: signals.cpp)
         eng.sys<CarCrashSys>().npc_feed_obstacles();                  // (and the players' cars: the traffic keeps behind them and goes round them - jeep.cpp)
         { npc::cost::Scope cs_(npc::cost::Space); eng.sys<TownWorkSys>().vspace_tick(feet, eyes, eye_dirs); }     // (one space for every vehicle: the players' cars and feet in it, every system given it - vehicle_space_world.cpp)
         // THE CROWD (npc/crowd.h): the bodies that lie (every ragdoll - the NPC world's dead, the players',
@@ -1179,7 +1194,7 @@ void NpcsSys::npc_tick(float dt) {
     }
     {
         std::vector<glm::vec3> sites;
-        if (eng.works_ && globe::current().home) for (const auto& unit:eng.works_->units)
+        if (eng.works_ && globe::current().home && !guest) for (const auto& unit:eng.works_->units)
             if (unit.job && unit.cones) sites.push_back(unit.hole);
         eng.npc_->set_street_conditions(eng.env_->ws.puddle,sites);
     }
@@ -1188,7 +1203,7 @@ void NpcsSys::npc_tick(float dt) {
     eng.npc_->sample_frame(eng.last_frame_dt_);
     eng.npc_->set_cold(std::clamp((8.f-eng.env_->temp_c)/12.f,0.f,1.f));
     eng.npc_->set_fair_weather(npc_fair);            // (few come to the beach in the rain)
-    if (eng.airfield_) eng.npc_->set_regional(eng.airfield_->regional);
+    if (eng.airfield_ && !guest) eng.npc_->set_regional(eng.airfield_->regional);
     eng.npc_->set_time_of_day(npc_hours);            // (the commuters' day: npc/commute.h; the beach's: npc/beach_day.h)
     g_npc_hours = npc_hours;                     // (and what the beach's guests wear on the way home: npc_pose, engine/beach_dress.h)
     vibe::fn_part([&] {
@@ -1219,14 +1234,15 @@ void NpcsSys::npc_tick(float dt) {
     // (the "before" of a before/after: VIBE_LOG_NPC_COST).
     if (static const bool brain_off = std::getenv("VIBE_NPC_BRAIN") && std::atoi(std::getenv("VIBE_NPC_BRAIN")) == 0; brain_off) eng.npc_->brain().set_on(false);
     auto& simulation = srv();
-    simulation.attach(eng.npc_.get());
-    simulation.set_time_of_day(npc_hours);
+    if (!guest) simulation.attach(eng.npc_.get());
+    if (!guest) simulation.set_time_of_day(npc_hours);
     jobs::FrameJobs traffic;
-    jobs::run(traffic.group, [&simulation, seconds = dt * kFast] {
+    jobs::run(traffic.group, [this, guest, &simulation, seconds = dt * kFast] {
         CPU_SCOPE("+npc-sim");
-        simulation.step_npc(seconds);
+        if (!guest) simulation.step_npc(seconds);
+        else for (float left = seconds; left > 1e-5f; left -= 0.1f) eng.npc_->update(std::min(left, 0.1f));      // (as Server::step_npc)
     });
-    { glm::vec3 sp(0.0f); const bool there = eng.sys<BeachSys>().beach_sound_place(sp) && globe::current().home; const double ses = eng.net_ && eng.net_->role() != net::Role::Off && eng.net_->clock_known() ? eng.net_->session_ms() * 0.001 : -1.0;
+    { glm::vec3 sp(0.0f); const bool there = eng.sys<BeachSys>().beach_sound_place(sp) && globe::current().home && !guest; const double ses = eng.net_ && eng.net_->role() != net::Role::Off && eng.net_->clock_known() ? eng.net_->session_ms() * 0.001 : -1.0;
       eng.sys<BeachSys>().beach_music_tick(eng.world_sound_.get(), there, sp, eng.player_.eye_position(), npc_hours, npc_fair, ses, dt); }      // (the bar's music: levels/city/code/beach_music.cpp)
     for (float& t : eng.npc_nodriver_) t = std::max(0.0f, t - dt);
     { CPU_SCOPE("+npc-sim-wait"); jobs::wait(traffic.group); }
@@ -1479,6 +1495,8 @@ void NpcsSys::npc_tick(float dt) {
     { CPU_SCOPE("+npc-crowd"); npc_crowd_show(dt); }
     // THE AMBULANCES (medic_world.cpp, npc/medic.h): stepped as fast as the NPC world, their cars and
     // paramedics after its views (from npc::kMaxViews on), their stretchers
+    // (none of these is at a hosted place: they are home's, and stand in home's coordinates)
+    if (!guest) {
     { CPU_SCOPE("+npc-medic"); eng.sys<InjurySys>().medic_tick(dt, kFast); }
     eng.sys<InjurySys>().medic_views(eng.npc_views_);
     eng.sys<InjurySys>().medic_place_stretchers();
@@ -1492,10 +1510,11 @@ void NpcsSys::npc_tick(float dt) {
     eng.sys<RaceGameSys>().minigame_views(eng.npc_views_);            // (the race's drivers and pit crew: levels/city/code/race_game.cpp)
     eng.sys<StorySys>().story_people_views(eng.npc_views_);
     eng.sys<YachtsSys>().harbor_people_views(eng.npc_views_);      // (levels/city/code/harbor_life.cpp: who drives the port's machines)
+    }
     // The hotel door team stays at the two posts and luggage carts.
     // Append after service vehicles so their network IDs never change.
     const auto hotel = places::home().origin("tower", glm::vec3(1768,66,4096));
-    const bool hotelVisible = glm::distance(eng.player_.position,hotel)<110.f || eng.sys<StorySys>().story_active() || solstice::room().nearby;
+    const bool hotelVisible = !guest && (glm::distance(eng.player_.position,hotel)<110.f || eng.sys<StorySys>().story_active() || solstice::room().nearby);
     vibe::fn_part([&] {
     if (hotelVisible) {
         hotel_cast::pad(eng.npc_views_,hotel_cast::first);
@@ -1521,7 +1540,7 @@ void NpcsSys::npc_tick(float dt) {
         staff(-24.6f,  4.1f, 3.14159f, 73, true);
     }
     });
-    solstice::room().guests(eng.npc_views_, solstice::room().alarm >= 0 ? eng.sys<TownWorkSys>().nav_query() : nullptr, dt);
+    if (!guest) solstice::room().guests(eng.npc_views_, solstice::room().alarm >= 0 ? eng.sys<TownWorkSys>().nav_query() : nullptr, dt);
     // Keep the lift approaches and the central path to the Garden clear.
     // Append after the story and lounge casts so their animation IDs stay stable.
     vibe::fn_part([&] {
@@ -1555,11 +1574,13 @@ void NpcsSys::npc_tick(float dt) {
         facing(-22.7f,-14.6f,-15.f,-16.8f,67);
     }
     });
+    if (!guest) {
     solstice::room().cast.update(eng.npc_views_,dt,hotelVisible);
     eng.sys<PartySys>().party_people_views(eng.npc_views_, dt);      // (the party centre's guests and staff: after the hotel's, whose numbers they never move)
     eng.sys<OutdoorSys>().outdoor_people(eng.npc_views_);              // (who is aboard and about: places/outdoor.cpp)
     eng.sys<PowerStationSys>().quarry_place_loads();
     eng.sys<TownWorkSys>().works_place();
+    }
     road_fit_log(eng.npc_views_);      // (VIBE_LOG_ROADFIT: medic_world.cpp)
     views_overlap_check(eng.npc_views_, eng.player_.eye_position());      // (VIBE_LOG_OVERLAP_DRAWN: vehicle_space_world.cpp)
     { CPU_SCOPE("+npc-cars"); eng.sys<CarStreamSys>().npc_cars_place(eng.npc_views_, dt, kFast); }
