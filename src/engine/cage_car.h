@@ -471,6 +471,7 @@ private:
     glm::vec3 gwas_[4]{}, gnwas_[4]{}, gorg_{0.0f};        // the planes of the step before (relative to gorg_): a kerb is a jump between them
     bool  ghad_[4]{};
     Rolling tread_[4]{};
+    float raised_[4]{};      // how far the wheel's ground stands over the road that is drawn (road_ride.h, Rolling): read_motion shows the wheel without it
     bool  trip_ = true;                                    // a wheel met sideways by a kerb is stopped by it (VIBE_CAR_TRIP=0: it steps up, as before)
     int   trips_ = 0;
     bool  trip_pivot_ = true;                              // ... and the foot held up as well: the car turns about it (VIBE_CAR_PIVOT=0: sideways only)

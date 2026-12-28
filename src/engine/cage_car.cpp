@@ -610,7 +610,8 @@ void Car::read_motion(PhysVehicleState& s) const {
     for (int w=0;w<4;++w) {
         const auto& wheel=wheel_[w];
         s.rolling_scale[w]=scale_[w];
-        s.wheel[w]=wheel.xf; s.wheel_contact[w]=wheel.contact;
+        // (the unevenness is felt, not drawn: the body bounces on it, the tyre is shown on the road it is seen to stand on)
+        s.wheel[w]=wheel.xf; s.wheel[w][3].y-=raised_[w]; s.wheel_contact[w]=wheel.contact;
         s.wheel_spin[w]=wheel.spin; s.wheel_slip[w]=wheel.slip; s.suspension[w]=wheel.len;
     }
     s.steer=steer_; s.rpm=rpm_; s.gear=gear_; s.shifting=shifting();
@@ -2041,6 +2042,10 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
         const float climb=had ? (foot.y-was)/dt:rate;
         const auto tilt=lean+way*((climb-rate)/fast);
         gn_[wi]=glm::normalize(glm::vec3(-tilt.x,1.f,-tilt.y));
+    }
+    for (int wi=0;wi<4;++wi) {
+        const bool stands=ghit_[wi] && wheel_[wi].contact;
+        raised_[wi]=stands ? gp_[wi].y-flat[wi].y : raised_[wi]*std::max(0.f,1.f-12.f*dt);
     }
     // A KERB MET SIDEWAYS STOPS THE WHEEL (2026-12-04). A wheel here is a ray straight down: ground that
     // jumps up under it only pushed it up, so a car sliding sideways into a kerb hopped onto it and never

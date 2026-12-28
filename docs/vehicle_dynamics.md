@@ -21,7 +21,7 @@ Use the `car_landing` tests for wheel clearance, triangle winding, floor impacts
 - [The tyre and the wheel's weight](../src/engine/car_suspension.h) (`Rolling`): the wheel's foot swings on its tyre 11 times a second and swallows what is quicker.
 - [The damper's valves](../src/engine/car_suspension.h) (`valve_share`): all of its resistance for the body's slow movements, half of it over a bump, all of it again from 2 m/s on (a kerb, a landing). `VIBE_CAR_RAY_WHEELS=1`: without this and the one before.
 
-The seat view's [neck](../src/engine/driver_head.h) follows the slow bounce and still keeps out what is quicker than four a second. A spring squeezed faster than 0.3 m/s gives a soft thump in the cabin (`car_audio.cpp`).
+The seat view's [neck](../src/engine/driver_head.h) follows the slow bounce and still keeps out what is quicker than four a second. A spring squeezed faster than 0.3 m/s gives a soft thump in the cabin (`car_audio.cpp`). The unevenness is felt, not drawn: `cage_car::Car::read_motion` shows each wheel on the road that is seen (within 2 cm; without it a wheel hung up to 6 cm over a rough stretch) and lets the body bounce over it.
 
 `VIBE_LOG_DRIVE_ROAD=1` with a `VIBE_TEST_DRIVE` writes every frame of a ride. The `[ride]` tests drive three kinds of car at 36 to 216 km/h: the wheels are down more than 99.5 % of the time (measured: all of it).
 

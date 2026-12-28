@@ -36,7 +36,7 @@ cage_car::Params car_of(float hz, float damping, float up, float down) {
     d.engine_torque = 400.0f; d.engine_max_rpm = 6500.0f; d.final_drive = 3.9f; d.bump_stop = 1.0f;
     return p;
 }
-struct Ride { float bounce = 0.0f, most = 0.0f, down = 0.0f, travel = 0.0f; };
+struct Ride { float bounce = 0.0f, most = 0.0f, down = 0.0f, travel = 0.0f, gap = 0.0f; };      // (gap: how far a tyre is ever shown over or in the road, m)
 // Rolling 8 s at `speed` (m/s) from `at` on a road of `rough`: the body's up and down (m/s2, root of the mean square), the share of the time the wheels are down.
 Ride ride(const cage_car::Params& p, float speed, float rough, glm::vec3 at) {
     Flat road; cage_car::Car car;
@@ -54,6 +54,8 @@ Ride ride(const cage_car::Params& p, float speed, float rough, glm::vec3 at) {
         if (i < 120) { was = car.velocity().y; continue; }
         const float a = (car.velocity().y - was) / dt; was = car.velocity().y;
         sum += double(a) * double(a); r.most = std::max(r.most, std::abs(a)); ++n;
+        PhysicsWorld::VehicleState shown; car.read_motion(shown);
+        for (int w = 0; w < 4; ++w) if (car.wheel(w).contact) r.gap = std::max(r.gap, std::abs(shown.wheel[w][3].y - p.d.wheel_radius));
         for (int w = 0; w < 4; ++w) { down += car.wheel(w).contact ? 1 : 0; lo = std::min(lo, car.wheel(w).len); hi = std::max(hi, car.wheel(w).len); }
     }
     r.bounce = float(std::sqrt(sum / n)); r.down = float(down) / float(4 * n); r.travel = hi - lo;
@@ -90,6 +92,8 @@ TEST_CASE("road ride: a car bounces on it at any speed and keeps its wheels on t
         for (const float speed : { 10.0f, 25.0f, 38.0f, 60.0f }) {
             const Ride r = ride(p, speed, 1.0f, { 120.0f, 0.0f, -40.0f });
             INFO(k.name << " at " << speed * 3.6f << " km/h: up and down " << r.bounce << " m/s2 (most " << r.most << "), springs " << r.travel * 1000.0f << " mm, wheels down " << 100.0f * r.down << " %");
+            INFO("a tyre is shown " << r.gap * 1000.0f << " mm off the road at most");
+            CHECK(r.gap < 0.02f);
             CHECK(r.down > 0.995f); CHECK(r.bounce > 0.20f); CHECK(r.bounce < 2.6f); CHECK(r.most < 12.0f);
         }
     }

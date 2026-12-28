@@ -533,6 +533,14 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 throttle = sp < top ? 1.0f : (sp > top + 1.5f ? -0.6f : 0.0f);
                 // VIBE_TEST_DRIVE_GO=<frame>: it stands on its brake till then (how long the ground under it takes to come in differs from run to run; a film's cameras go by frames)
                 static const long go = std::getenv("VIBE_TEST_DRIVE_GO") ? std::atol(std::getenv("VIBE_TEST_DRIVE_GO")) : 0;
+                // (put down before the road there had come in, it stood in the hill and was pushed out through it, scratched: as new before it goes)
+                static bool serviced = false;
+                if (go > 0 && !serviced && frame_number_ + 60 >= go && frame_number_ < go && sp < 0.3f && ri < 3) {
+                    serviced = true;
+                    sys<CarCrashSys>().car_damage_reset(J);
+                    physics_->vehicle_service(); physics_->vehicle_state(J.st); J.body_prev = J.st.body;
+                    log::infof("[drive] the car is as new before it sets off");
+                }
                 if (long(frame_number_) < go) { throttle = 0.0f; hand = 1.0f; }
                 // VIBE_LOG_DRIVE_ROAD=1: every frame of a VIBE_TEST_DRIVE, what each wheel has under it - the solid surface against the ground as it is laid
                 // (car_ground), how far the wheel is over it, its spring; and the body's height and its speed up and down, the frame's time, the seat view's eye (its height, nod and roll). Where a car is thrown up, this says by what.
