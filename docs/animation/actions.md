@@ -629,3 +629,42 @@ bus to the pavement on a standing pose, the hand with the bag was held at a fixe
   instead of a hand taken to a point. The bag hangs in the hand that is DRAWN (`carry_bag::grip_of_hand`, `story.cpp story_bag_place`): his own hand is 3.4 cm shorter than the animator's.
 - The cook puts right what the generator does wrong in these two (`raw_clip.h`): `settle_stances` (feet that stand), `upright_trunk` (he leant back 16 degrees), `swing_free_arm` (a hand on the hip in every take).
 - Tests: `tests/anim/test_duffel.cpp` (elbow, wrist, thumb, standing feet), `tests/test_story.cpp`.
+
+## Into and out of a car, at work, and ways of walking (2026-12-28)
+
+The owner: "Continue improving animations of everything in the game". What was looked at first: which clips are seen most and score worst (`vibe_animbench <asset> audit`): getting into a car
+(the hand in the air, the body through the door, the same clip for a low sports car and a truck), the working loops (one leg out to the side, the arms hanging at the end of a round), and the
+four walking loops half of the pedestrians have (a jump of 19 - 49 degrees where the loop closes, the arms 5 - 9 cm inside the body).
+
+**From a table, not from text** - `tools/anim/kimodo_act.py`. What somebody does is written as a table of places in his own frame (`acts_cars.py`, `acts_work.py`): the hips' way with height,
+heading, lean and tilt, and where each ankle and wrist is at which picture. The generator gets those as constraints and a sentence for the style; `Body.put` then makes the result keep to the table:
+- the back turned to the table's trunk (the generator bends twice as far as asked), the head half as much;
+- the arms solved anew with the wrists on the table's places; `elbows='down'` for a hand that is at the face (the generator holds the elbow level with the shoulder);
+- `still`: the way given every third picture is followed in small jerks - the hips shook 2 - 4 mm a picture, a captured person's 0.3 - so every joint is smoothed, a loop over its seam;
+  and a hand turned right round on its forearm (180 degrees on the signaller) stops at 50 degrees, the forearm taking part of the rest.
+- The numbers that matter in a table: somebody who stands has his hips at .99 m (.935 is 50 degrees of knee), a wrist at an ear is 19 cm BEFORE the shoulder's line (straight over the shoulder
+  the arm cannot fold), a hand that goes up past the shoulder goes in an arc of 38 cm before it. No push-ups: with the hands and toes on the ground the hips roll and a leg hangs.
+
+`acts_cars.py` -> `assets/character/car_motion.qanim`: `kimodo_car_in|out` with `_low`, `_high` (the hand on the grab handle) and `_climb`. The plan they are played by: `docs/systems/vehicles.md`,
+"Getting in and out". `acts_work.py` -> `work_motion.qanim`: `kimodo_work_<sweep rake weld fit paint check under reach mix slice signal squat lunge twist knees tend shaken call duck look>`; who does
+which when is `src/npc/work_life.h`, from the person and the clock alone.
+
+**Ways of walking** - `tools/anim/kimodo_walks.py` -> `walk_motion.qanim`, ten `kimodo_walk_*`. A straight way at the pace asked for, a sentence, and of what comes out the best one to three whole
+strides: least slip, least seam, straight neck, hands that hang. Hands with a place (a pocket, behind the back, a phone) are put there from the hips or the chest of each picture. Who walks how is
+`src/npc/walk_ways.h`: the kind is the look's (`npc.h kPace`, near the pace each clip was made at), which of the kind by the person, the sex and the build. The old four are the fallback.
+In the audit (lower is better): 2 - 7 against 10 - 15, no jump at the seam, arms at most 4 cm in the soldier's chest.
+
+**Hands on what they work at.** Three places where the hands were in the air or in the metal:
+- a hand on a door that swings (`car_entry.h shown`): the hold layer eases a hand to where it is told, so behind a closing door it came 32 cm late and stuck out 15 cm through the sheet metal. It is now
+  told where the door is one lag further on. Anything held that moves fast wants the same.
+- the drivers of the port's machines (`YachtsCity::harbor_seat`): the seat, the wheel or the levers and the floor of that machine, through the car driver's way of sitting (`SeatExtras`), instead of a clip.
+- somebody who sees to a thing (`npc/work_reach.h`): the places in the `.nav` files are 1 - 3 m off the thing, so he worked in thin air. As he gets there he looks once for what is solid ahead (knees,
+  belt, chest): up to it first; nothing within 3.2 m - only a look, with empty hands. A place needs no exact distance, only the right way to face.
+
+- **The audit's slide was wrong for a walk** (`clip_audit.cpp`): a foot that swings close over the ground, as a real one does, counted as one that slides at 3 m/s - the better the walk, the worse
+  its mark. Somebody who travels at a walk is now judged by the slower of his two toes: one foot is always the one he stands on.
+- **Remake**: `kimodo_act.py --set cars|work --out <dir> --count 8 --seeds 0,1,2` (cars: `--back .75`), `kimodo_walks.py --out <dir>`; look at the takes (`soma_to_smplh.pl`, `vibe_animcook --kimodo`,
+  `vibe_animbench sheet`), then `vibe_animcook --kimodo-pack <dir of kimodo_<car|work|walk>_*.bvh> assets/character/soldier.qanim assets/character/<car|work|walk>_motion.qanim`. The score orders the
+  takes, the eye chooses.
+- Tests: `test_car_entry.cpp`, `test_work_life.cpp`, `test_walk_ways.cpp`, `anim/test_gait.cpp`. Films: `VIBE_NPC_CAM=carin|carout|walk<slot>|worker`, `VIBE_NPC_ACT=<clip>`; `VIBE_LOG_ENTRY=1` says who gets into a car where. The hospital's car park is busy
+  from 8 am on: eye at (1800, 68, 4060) held still, `VIBE_NPC_FAST=6;VIBE_NPC_FAST_UNTIL=880`, film from frame 900.

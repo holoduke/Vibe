@@ -86,7 +86,7 @@ struct AnimationSet {
         "", "kimodo_fall", "kimodo_recover", "kimodo_climb", "kimodo_step", "kimodo_slide"
     };
     ClipId traversal[6] = {-1,-1,-1,-1,-1,-1};
-    WalkCycle walks[4]{}; // shared samples for entering pedestrian walk loops
+    std::vector<WalkCycle> walks; // shared samples for entering pedestrian walk loops
     ClipId moving_aim[2] = {-1, -1}; // optional player walk and run
     bool init(const AnimAsset& asset, std::string* why = nullptr);
     void build_masks();

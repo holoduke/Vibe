@@ -9,6 +9,7 @@
 #include "npc/escape_path.h"
 #include "npc/zebra_walk.h"
 #include "npc/outings.h"
+#include "npc/work_reach.h"
 
 #include <algorithm>
 #include <chrono>
@@ -48,7 +49,7 @@ int World::Impl::free_in_zone(std::vector<Place>& v, const char* kind, uint8_t z
 }
 
 void World::Impl::spot_manner(const Place& pl, Task& st, Rng& r) {
-    if (pl.kind == "tech") { st.pose = Pose::Work; st.style = 0; }
+    if (pl.kind == "tech") { st.pose = Pose::Work; st.style = 0; st.step = kUpToIt; }
     // (THE HARBOUR'S TRADES, 2026-12-22: a welder down at his seam, a fitter with a hammer, a painter with a roller)
     else if (pl.kind == "weld")  { st.pose = Pose::Work; st.style = kWorkWeld; }
     else if (pl.kind == "fit")   { st.pose = Pose::Work; st.style = kWorkFit; }
@@ -2364,6 +2365,17 @@ void World::Impl::step_person(Agent& a, float dt) {
         if (a.act_t >= kActTime[t.a]) { if (t.a == int(Act::PutDown)) a.item = 0; a.act = 0; a.act_t = 0.0f; a.tasks.pop_back(); }
         break; }
     case Stand: {
+        // (as he gets to something to see to: up to it, or - nothing there - only a look at it: npc/work_reach.h. Judged once the
+        //  walkable ground there is known - he may be at his work before the player's world has got that far)
+        if (t.step == kUpToIt && (!nav || nav->meshed(a.pos))) {
+            t.step = 0;
+            if (nav) {
+                const auto up = workreach::plan(a.pos, glm::vec3(std::sin(t.yaw), 0.0f, -std::cos(t.yaw)), [&](glm::vec3 p, glm::vec3 q) { return nav->line_clear(p, q); },
+                                                [&](glm::vec3 p, glm::vec3 q) { return nav->raycast_walkable(p, q); });
+                if (up.what == workreach::Do::LookOnly) { t.pose = Pose::Stand; t.style = 1; }
+                if (up.what == workreach::Do::StepUp) { Task go; go.type = GoPoint; go.p = up.to; go.step = 1; t.p = up.to; a.tasks.push_back(go); break; }
+            }
+        }
         // WHAT PEOPLE CARRY (npc.h Item): somebody busy at a machine sets the toolbox down
         // beside it first and takes it up again when done (the acts; the renderer plays them).
         if (a.act == uint8_t(Act::PutDown) || a.act == uint8_t(Act::PickUp)) {
@@ -2388,6 +2400,7 @@ void World::Impl::step_person(Agent& a, float dt) {
             break;
         }
         a.pose = t.pose; a.style = t.style;
+        if (t.step == kUpToIt) { a.pose = Pose::Stand; a.style = 1; }      // (not judged yet)
         if (t.has_aim) a.aim = t.aim;      // (what is pointed or looked at from here)
         float facing=t.yaw;
         const auto reaction=a.civic.reaction;

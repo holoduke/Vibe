@@ -135,15 +135,15 @@ inline void advance(State& s, bool far) {
     // catch-up over the following steps. Leave braking and fresh starts alone.
     const auto target=p1+err;
     // A closer level can inherit up to a second of prediction error.
-    // Keep easing it even if the new anchor came just one tick later.
+    // Keep easing it even if the new anchor came just one tick later, and until it is
+    // made up: ended after ten steps, what was left of it came in one (3.6 m/s in a tenth).
     if (far) s.catch_steps=10;
     if (s.catch_steps && s.mean_dt>0.f) {
-        if (!far) --s.catch_steps;
         const auto d=target-s.at;
-        const float reach=(std::abs(s.spd)+1.2f)*kStep;
+        const float reach=(std::abs(s.spd)+1.0f)*kStep;
         const float length2=d.x*d.x+d.z*d.z;
         if (length2>reach*reach) s.at+=d*(reach/std::sqrt(length2));
-        else s.at=target;
+        else { s.at=target; if (!far) --s.catch_steps; }
     } else s.at=target;
     s.yaw_at = wrap(y1 + yerr);
 }

@@ -16,7 +16,7 @@ float turn(float a, float b, float k) { return a + wrap(b - a) * smooth(k); }   
 int   rear_hand(const Geom& g) { return g.side < 0.0f ? 1 : 0; }      // (facing the car: the hand toward its back)
 int   outer_hand(const Geom& g) { return g.side < 0.0f ? 0 : 1; }     // (facing forward beside it: the hand on the door's side)
 float face_car(const Geom& g) { return -g.side * 0.5f * kPi; }
-glm::vec3 back_point(const Geom& g) { return reach_point(g) + glm::vec3(g.side * 0.25f, 0.0f, -0.10f); }
+glm::vec3 back_point(const Geom& g) { return reach_point(g) + glm::vec3(g.side * 0.45f * g.room, 0.0f, -0.10f); }
 }  // namespace
 
 const char* phase_name(Phase p) {
@@ -25,13 +25,18 @@ const char* phase_name(Phase p) {
     return i >= 0 && i < int(sizeof(n) / sizeof(n[0])) ? n[i] : "?";
 }
 
-glm::vec3 reach_point(const Geom& g) { return { g.side * (g.x_out + 0.55f), 0.0f, g.z_latch + 0.40f }; }
+glm::vec3 reach_point(const Geom& g) { return { g.side * (g.x_out + g.room), 0.0f, g.z_latch + 0.40f }; }
 glm::vec3 step_in_point(const Geom& g) { return { g.side * std::max(g.x_out + 0.30f, std::abs(g.hip.x) + 0.80f), 0.0f, g.hip.z + 0.05f }; }
 
 glm::vec3 handle(const Geom& g, float open, bool inside) {
     const float h = g.top - g.sill;
-    glm::vec3 p = inside ? glm::vec3(g.side * (g.x_out - 0.10f), g.sill + 0.45f * h, g.z_hinge + 0.70f * (g.z_latch - g.z_hinge))
+    glm::vec3 p = inside ? glm::vec3(g.side * (g.x_out - 0.20f), g.sill + 0.45f * h, g.z_hinge + 0.70f * (g.z_latch - g.z_hinge))
                          : glm::vec3(g.side * (g.x_out + 0.02f), g.sill + g.handle_up * h, g.z_latch - 0.10f);
+    return on_door(g, p, open);
+}
+
+// A place of the shut door (car's axes) where the door stands open.
+glm::vec3 on_door(const Geom& g, glm::vec3 p, float open) {
     // (about the hinge, outward: the back edge goes out to the door's side)
     const float a = g.side * std::clamp(open, 0.0f, 1.0f) * g.open_rad;
     const float hx = g.side * g.x_out, dx = p.x - hx, dz = p.z - g.z_hinge;
@@ -39,6 +44,19 @@ glm::vec3 handle(const Geom& g, float open, bool inside) {
     p.z = g.z_hinge - dx * std::sin(a) + dz * std::cos(a);
     return p;
 }
+
+namespace {
+// The grab handle in the roof, over the door's opening (the high ones).
+glm::vec3 grab_handle(const Geom& g) { return { g.side * (g.x_out - 0.12f), std::min(g.roof - 0.12f, g.top + 0.05f), g.hip.z - 0.30f }; }
+// Where he steadies himself on the open door: the upper edge of its panel, on his side of the glass, the near half of it (its
+// far end is out of an arm's reach). The handle sits just under that edge; the door's top is the window frame's.
+glm::vec3 door_edge(const Geom& g, float open) {
+    return on_door(g, { g.side * (g.x_out - 0.07f), g.sill + g.handle_up * (g.top - g.sill) + 0.07f, g.z_hinge + 0.45f * (g.z_latch - g.z_hinge) }, open);
+}
+}  // namespace
+
+// Round the open door's edge, or back from behind it: at a walk (2026-12-28: 0.4 s whatever the way, at 3 m/s the legs flew).
+static float round_time(const Geom& g) { return std::clamp(glm::length(step_in_point(g) - back_point(g)) / 1.5f, 0.45f, 0.95f); }
 
 Plan plan_enter(const Geom& g, glm::vec3 feet, float yaw) {
     Plan p;
@@ -48,7 +66,7 @@ Plan plan_enter(const Geom& g, glm::vec3 feet, float yaw) {
     float t = 0.0f;
     auto put = [&](Phase ph, float d) { t += d; p.t_end[int(ph)] = t; };
     put(Phase::Walk, p.walk);
-    if (g.door) { put(Phase::Reach, 0.30f); put(Phase::Open, 0.45f); put(Phase::Round, 0.45f); }
+    if (g.door) { put(Phase::Reach, 0.30f); put(Phase::Open, 0.45f); put(Phase::Round, round_time(g)); }
     put(Phase::StepIn, g.t_in);
     if (g.door) put(Phase::Shut, 0.45f);
     if (g.slide) put(Phase::Slide, 0.70f);
@@ -64,7 +82,7 @@ Plan plan_exit(const Geom& g) {
     auto put = [&](Phase ph, float d) { t += d; p.t_end[int(ph)] = t; };
     if (g.door) { put(Phase::Pull, 0.25f); put(Phase::Push, 0.40f); }
     put(Phase::StepOut, 0.9f * g.t_in);
-    if (g.door) { put(Phase::Back, 0.40f); put(Phase::PushShut, 0.45f); }
+    if (g.door) { put(Phase::Back, round_time(g)); put(Phase::PushShut, 0.50f); }
     p.total = t;
     return p;
 }
@@ -108,7 +126,7 @@ Frame at(const Plan& p, float t) {
             break;
         case Phase::Open: {
             f.feet = glm::mix(S, S2, smooth(f.k)); f.yaw = yc;
-            f.door = 0.6f * smooth(f.k);
+            f.door = 0.6f * g.door_most * smooth(f.k);
             f.hold[rear_hand(g)] = true; f.grip[rear_hand(g)] = handle(g, f.door, false);
             f.look = handle(g, f.door, false);
             break;
@@ -116,28 +134,28 @@ Frame at(const Plan& p, float t) {
         case Phase::Round:
             f.feet = glm::mix(S2, E, smooth(f.k)); f.yaw = turn(yc, g.in_yaw0, f.k);
             f.speed = glm::length(E - S2) / std::max(p.t_end[int(Phase::Round)] - p.t_end[int(Phase::Open)], 1e-3f);
-            f.door = 0.6f + 0.4f * smooth(f.k);
+            f.door = g.door_most * (0.6f + 0.4f * smooth(f.k));
             f.look = glm::vec3(g.hip.x, g.hip.y + 0.2f, g.hip.z);
             break;
         case Phase::StepIn: {
-            f.feet = E; f.yaw = g.in_yaw0; f.door = g.door ? 1.0f : -1.0f;
+            f.feet = E; f.yaw = g.in_yaw0; f.door = g.door ? g.door_most : -1.0f;
             f.clip = 1; f.clip_k = f.k; f.mirror = g.side > 0.0f;
             // a hand to steady the body: the roof's edge over the door (a low car), the grab handle in
             // the roof (a high one, and climbing the truck's step), the door's top (the others)
             if (g.variant == Variant::High || g.variant == Variant::Climb) {
-                if (f.k < 0.65f) { const int h = 1 - outer_hand(g); f.hold[h] = true; f.grip[h] = { g.side * (g.x_out - 0.12f), std::min(g.roof - 0.12f, g.top + 0.05f), g.hip.z - 0.30f }; }      // (over the door's opening)
-            } else if (g.variant == Variant::Low) {
+                if (f.k < 0.65f) { const int h = 1 - outer_hand(g); f.hold[h] = true; f.grip[h] = grab_handle(g); }
+            } else if (g.variant == Variant::Low && !g.open_top) {
                 if (f.k < 0.55f) { const int h = 1 - outer_hand(g); f.hold[h] = true; f.grip[h] = { g.side * (g.x_out - 0.04f), g.roof - 0.02f, g.hip.z - 0.10f }; }
-            } else if (g.variant == Variant::Normal && g.door) {
-                if (f.k < 0.40f) { const int h = outer_hand(g); f.hold[h] = true; glm::vec3 q = handle(g, 1.0f, false); q.y = g.top - 0.05f; f.grip[h] = q; }
+            } else if ((g.variant == Variant::Normal || g.variant == Variant::Low) && g.door) {
+                if (f.k < 0.40f) { const int h = outer_hand(g); f.hold[h] = true; f.grip[h] = door_edge(g, g.door_most); }
             }
             f.look = glm::mix(glm::vec3(g.hip.x, g.hip.y + 0.2f, g.hip.z), seat_look, smooth(f.k));
             break;
         }
         case Phase::Shut:
             at_seat();
-            f.door = 1.0f - smooth(f.k);
-            if (f.k < 0.85f) { f.hold[outer_hand(g)] = true; f.grip[outer_hand(g)] = handle(g, f.door, true); }
+            f.door = g.door_most * (1.0f - smooth(f.k));
+            if (f.k < 0.80f) { f.hold[outer_hand(g)] = true; f.grip[outer_hand(g)] = handle(g, f.door, true); }
             f.look = glm::mix(handle(g, f.door, true), seat_look, smooth(f.k));
             break;
         case Phase::Slide:
@@ -157,25 +175,26 @@ Frame at(const Plan& p, float t) {
             f.look = handle(g, 0.0f, true);
             break;
         case Phase::Push:
-            at_seat(); f.door = 0.65f * smooth(f.k);
+            at_seat(); f.door = 0.65f * g.door_most * smooth(f.k);
             f.hold[outer_hand(g)] = true; f.grip[outer_hand(g)] = handle(g, f.door, true);
             f.look = glm::mix(handle(g, f.door, true), glm::vec3(g.side * 4.0f, 1.3f, g.hip.z - 2.0f), smooth(f.k));
             break;
         case Phase::StepOut:
             f.feet = E; f.yaw = 0.0f;
-            f.door = g.door ? 0.65f + 0.35f * smooth(std::min(1.0f, f.k * 2.0f)) : -1.0f;
+            f.door = g.door ? g.door_most * (0.65f + 0.35f * smooth(std::min(1.0f, f.k * 2.0f))) : -1.0f;
             f.clip = 2; f.clip_k = f.k; f.mirror = g.side > 0.0f;
+            if ((g.variant == Variant::High || g.variant == Variant::Climb) && f.k > 0.12f && f.k < 0.50f) { const int h = 1 - outer_hand(g); f.hold[h] = true; f.grip[h] = grab_handle(g); }
             f.look = glm::vec3(g.side * 4.0f, 1.4f, g.hip.z - 3.0f);
             break;
         case Phase::Back:
             f.feet = glm::mix(E, S2, smooth(f.k)); f.yaw = turn(g.out_yaw1, yc, f.k);
-            f.speed = glm::length(S2 - E) / 0.40f;
-            f.door = 1.0f;
-            f.look = handle(g, 1.0f, false);
+            f.speed = glm::length(S2 - E) / std::max(p.t_end[int(Phase::Back)] - p.t_end[int(Phase::StepOut)], 1e-3f);
+            f.door = g.door_most;
+            f.look = handle(g, g.door_most, false);
             break;
         case Phase::PushShut:
             f.feet = glm::mix(S2, S, smooth(f.k)); f.yaw = yc;
-            f.door = 1.0f - smooth(f.k);
+            f.door = g.door_most * (1.0f - smooth(f.k));
             if (f.k < 0.7f) { f.hold[rear_hand(g)] = true; f.grip[rear_hand(g)] = handle(g, f.door, false); }
             f.look = handle(g, f.door, false);
             break;
@@ -184,6 +203,21 @@ Frame at(const Plan& p, float t) {
             if (p.enter) { at_seat(); f.door = g.door ? 0.0f : -1.0f; if (g.slide) f.seat_x = -g.hip.x; }
             else { f.feet = g.door ? S : E; f.yaw = g.door ? yc : g.out_yaw1; f.door = g.door ? 0.0f : -1.0f; f.look = f.feet + glm::vec3(0.0f, 1.6f, 0.0f) + glm::vec3(std::sin(f.yaw), 0.0f, -std::cos(f.yaw)) * 5.0f; }
             break;
+    }
+    return f;
+}
+
+Frame shown(const Plan& p, float t, float halflife) {
+    Frame f = at(p, t);
+    if (!f.hold[0] && !f.hold[1]) return f;
+    const float lag = halflife / 0.6931472f;      // (how far an eased hand is behind one that moves evenly)
+    for (int i = 6; i > 0; --i) {                 // (the furthest on that still holds on to it: nearly shut, he lets go)
+        const Frame l = at(p, t + lag * float(i) / 6.0f);
+        bool all = true;
+        for (int h = 0; h < 2; ++h) all = all && (!f.hold[h] || l.hold[h]);
+        if (!all) continue;
+        for (int h = 0; h < 2; ++h) if (f.hold[h]) f.grip[h] = l.grip[h];
+        break;
     }
     return f;
 }

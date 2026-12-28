@@ -47,6 +47,10 @@ struct Geom {
     // the clips' own turn (radians, + to the right; 2026-11-28): the step in begins turned by in_yaw0 so that
     // the clip's turn ends facing forward (the round phase turns there); the step out ends turned by out_yaw1
     float     in_yaw0 = 0.0f, out_yaw1 = 0.0f;
+    // how far off the door's outside the body keeps, and how far the door goes open (share of open_rad): the city's
+    // people stand in a gap between two parked cars (entry_beside_cars)
+    float     room = 0.55f, door_most = 1.0f;
+    bool      open_top = false;            // no roof over the seat: nothing to hold up there
 };
 
 enum class Phase : uint8_t { Walk, Reach, Open, Round, StepIn, Shut, Slide, Hands, Done,
@@ -85,13 +89,20 @@ struct Frame {
     glm::vec3 look{0.0f};                  // where the eyes go (car's frame)
 };
 
+// Between two parked cars: close along this one, the door not into the next.
+inline void entry_beside_cars(Geom& g) { g.room = 0.36f; g.door_most = 0.72f; }
 // The plan: from where the feet are (car's frame) and the way they face.
 Plan plan_enter(const Geom& g, glm::vec3 feet, float yaw);
 Plan plan_exit(const Geom& g);
 // The moment t (seconds from the start); t past the end gives the end.
 Frame at(const Plan& p, float t);
+// The same with the hands' places as they are to be asked of an animator that eases a hand to where it is told with this
+// half-life (anim/hold_layer.cpp): that much further on. Behind a door on its way shut the hand came 40 cm late - it stuck out
+// through the sheet metal as the door fell to.
+Frame shown(const Plan& p, float t, float halflife);
 // Where the handle is with the door open by `open` (0 .. 1): outside (inside = false) or the pull inside.
 glm::vec3 handle(const Geom& g, float open, bool inside);
+glm::vec3 on_door(const Geom& g, glm::vec3 p, float open);      // a place of the shut door (car axes) where the door stands `open`
 // Where somebody stands to step in, beside the seat (the clip starts there); and to reach the handle.
 glm::vec3 step_in_point(const Geom& g);
 glm::vec3 reach_point(const Geom& g);

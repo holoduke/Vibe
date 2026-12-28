@@ -54,6 +54,32 @@ void YachtsCity::harbor_people_views(std::vector<npc::View>& views) const {
     }
 }
 
+// The machine's own frame: x to the driver's right, y up, z forward, from the place `harbor_people_views` puts him (the middle of
+// the cushion's top). The measures are harbor_kit.py's: forklift() - the wheel, the floor plate - and the crane cab's two consoles.
+// (2026-12-28: they played a car driver's clip, the arms held straight out into the air over a wheel that stands much lower.)
+bool YachtsCity::harbor_seat(const npc::View& v, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, anim::SeatExtras& more) const {
+    if (v.pose != npc::Pose::Sit || v.style != npc::kStyleOperator || v.car != npc::kNoCar || npc::dress_of(v.look) != npc::Dress::Worker) return false;
+    const glm::vec3 right(std::cos(v.yaw), 0.0f, std::sin(v.yaw)), up(0.0f, 1.0f, 0.0f), fwd(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
+    auto at = [&](float x, float y, float z) { return v.pos + x * right + y * up + z * fwd; };
+    auto seat = [&](float z) { hip = glm::mat4(glm::vec4(right, 0.0f), glm::vec4(up, 0.0f), glm::vec4(-fwd, 0.0f), glm::vec4(at(0.0f, 0.10f, z), 1.0f)); };
+    auto feet = [&](float x, float floor, float z) {
+        more.feet = true;
+        more.heel_l = at(-x, floor, z); more.ball_l = at(-x - 0.03f, floor + 0.01f, z + 0.17f);
+        more.heel_r = at(x, floor, z);  more.ball_r = at(x + 0.03f, floor + 0.01f, z + 0.17f);
+    };
+    if (v.pos.y > kPort.y + 5.0f) {      // the crane's cab: a hand on each lever, the feet before the seat
+        seat(0.02f); feet(0.13f, -0.36f, 0.36f);
+        hand_l = at(-0.50f, 0.52f, 0.17f); hand_r = at(0.50f, 0.52f, 0.17f);
+        return true;
+    }
+    // (he sits on the front of the cushion: the wheel is 70 cm from its middle)
+    seat(0.13f); feet(0.13f, -0.495f, 0.56f);
+    more.wheel = true; more.hub = at(0.0f, 0.225f, 0.70f); more.axis = glm::normalize(-0.88f * fwd + 0.47f * up);
+    const glm::vec3 rim_up = glm::normalize(0.47f * fwd + 0.88f * up);
+    hand_l = more.hub - 0.162f * right + 0.02f * rim_up; hand_r = more.hub + 0.162f * right + 0.02f * rim_up;
+    return true;
+}
+
 void YachtsCity::harbor_life_tick(float dt) {
     if (!eng.world_sound_ || !eng.audio_) return;
     const glm::vec3 ear = eng.player_.eye_position();

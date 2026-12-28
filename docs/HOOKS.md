@@ -93,7 +93,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_CAR_STAB` | `engine/tyre_brush.cpp` |  | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
 | `VIBE_CAR_TRIP` | `engine/cage_car.cpp` |  | The car in a hit: crush, kerbs, walls (2026-12-04) |
 | `VIBE_CAR_TUNE` | `engine/vk_engine/vehicles/car_models.cpp` | VIBE_TEST_JEEP_PERF (docs/ARCHITECTURE.md "Handling, 2026-11-27"). VIBE_CAR_TUNE=old: as before. | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
-| `VIBE_CFG` | `engine/vk_engine/internal.h`, `engine/vk_engine/core/live_world.cpp`, `engine/vk_engine/jeep.cpp` +2 | VIBE_CFG=<path>: another settings file (test runs use a copy, so a game the user is playing is not disturbed). | The second machine (AMD): revalidation and the checklist (2026-12-04) |
+| `VIBE_CFG` | `engine/vk_engine/internal.h`, `engine/vk_engine.cpp`, `engine/vk_engine/core/live_world.cpp` +3 | the player's place is the level's he is in | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_CHECK_QUEUE_THREAD` | `engine/queue_thread.h` | VIBE_CHECK_QUEUE_THREAD=1: a queue submit from another thread than the frame thread is logged (a debug build always checks, and stops) | Frame safety rules |
 | `VIBE_CHECK_TLAS` | `engine/vk_engine/core/helpers.cpp` |  | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_CIRRUS` | `engine/vk_engine/render/atmosphere.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
@@ -219,7 +219,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LAWN_RM` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_LEAF_SHADE_OLD` | `engine/vk_engine/render/light_port.cpp` |  | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
 | `VIBE_LENS_LOWRES` | `engine/vk_engine/render/glass.cpp` |  | Breakable glass, and the lenses of the sights (2026-11-26) |
-| `VIBE_LEVEL` | `engine/world_sources.cpp` | VIBE_LEVEL=<folder>/none: where the hand-made level (the city) is, or none: the planet alone (engine/resource.h THE LEVEL) | The level: the city as a part of its own (2026-12-27) |
+| `VIBE_LEVEL` | `engine/level_swap.cpp`, `engine/world_sources.cpp` | VIBE_LEVEL=<folder>/none: where the hand-made level (the city) is, or none: the planet alone (engine/resource.h THE LEVEL) | The level: the city as a part of its own (2026-12-27) |
 | `VIBE_LIGHTS_EXACT` | `engine/vk_engine/render/lights.cpp` |  | The bounce-light cache: who traces, and why (2026-12-03, third look) |
 | `VIBE_LIGHTS_NO_CARS` | `engine/vk_engine/render/lights.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_LIGHTS_NO_PAD` | `engine/vk_engine/render/lights.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
@@ -1224,7 +1224,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_HIGHWAY_RIDE` | `engine/vk_engine/places/highway_furniture.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TEST_HIT_BURST` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/people/ragdoll.cpp` |  | Hits on fallen bodies |
 | `VIBE_TEST_HIT_SHOT` | `engine/vk_engine/car_hits.cpp` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
-| `VIBE_TEST_HOLD` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` +2 | VIBE_TEST_RACE=run/quick/results/wreck/armed: a race at the dirt track run by hooks (levels/city/code/race_game.cpp); the camera's hold is off with it (and o... | Character animation (`src/anim`, `docs/animation/`) |
+| `VIBE_TEST_HOLD` | `engine/level_swap.cpp`, `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/core/settings.cpp` +3 | VIBE_TEST_RACE=run/quick/results/wreck/armed: a race at the dirt track run by hooks (levels/city/code/race_game.cpp); the camera's hold is off with it (and o... | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_TEST_HORN` | `engine/vk_engine/vehicles/car_horn.cpp` |  |  |
 | `VIBE_TEST_HUD_BAR` | `engine/vk_engine/ui/ui_gamehud.cpp` | VIBE_TEST_HUD_BAR=1: the weapon bar never fades (pictures) | The HUD's look (2026-12-07) |
 | `VIBE_TEST_HUD_MODE` | `engine/vk_engine/ui/ui_hud.cpp` |  | "I want to change ..." -> open this |
@@ -1268,7 +1268,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_MBRICKS2` | `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/player/mbricks_player.cpp` | VIBE_TEST_RACE=run/quick/results/wreck/armed: a race at the dirt track run by hooks (levels/city/code/race_game.cpp); the camera's hold is off with it (and o... | `src/engine/vk_engine/` by topic |
 | `VIBE_TEST_MEDIC` | `engine/vk_engine/people/medic_world.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_TEST_MEGALODON` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |
-| `VIBE_TEST_MENU` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/ui/ui_menu.cpp`, `engine/vk_engine/ui/ui_pause.cpp` +1 | VIBE_TEST_MENU=dosave:<frame> checkpoints a running scenario without opening the menu. | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
+| `VIBE_TEST_MENU` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/ui/ui_menu.cpp`, `engine/vk_engine/ui/ui_pause.cpp` +2 | a test's: done | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_TEST_MIRAGE` | `engine/vk_engine/render/lens_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_MOONLOG` | `engine/vk_engine/render/environment.cpp` |  |  |
 | `VIBE_TEST_MOON_SIZE` | `engine/vk_engine/render/lens_fx.cpp` | tests: a bigger disc to see its phase | Atmosphere, fog and camera weather after the reference game (2026-11-26) |

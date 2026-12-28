@@ -23,10 +23,22 @@ struct VulkanEngine::CarEntryState {
         float      rate = 1.0f;           // 1; quicker when the key is pressed again or a shot strikes
         glm::vec3  last_feet{0.0f};       // (the feet's speed)
         bool       has_last = false;
+        glm::mat4  last_model{1.0f};      // the frame he was posed in last, and whether that was the seat's: a change of it is told to the animator
+        int        framed = 0;            // 0 nothing yet, 1 on his feet's, 2 on the seat's
         car_entry::Phase logged = car_entry::Phase::Done;
     };
     Run local;
     std::unordered_map<uint32_t, Run> remote;      // by player id
+    // THE CITY'S PEOPLE (2026-12-28): who gets in or out of a car that is shown does it by the same plan (people_entry)
+    struct Person {
+        car_entry::Plan plan;
+        car_entry::Frame f;
+        JeepState* car = nullptr;
+        bool      enter = true, seen = false;
+        glm::vec3 at{0.0f};               // where he was drawn last; after he is out: how far that is from where he is said to be
+        float     yaw = 0.0f;
+    };
+    std::unordered_map<uint32_t, Person> people;   // by view id
     // the camera: last frame's head (world), and the view as it eases
     glm::vec3 head{0.0f};
     bool      head_ok = false;

@@ -133,6 +133,22 @@ ClipAudit audit_track(const PoseTrack& t, const Rig& rig, std::span<const int> p
             a.skate_cms = float(s / double(speeds.size()));
             a.skate_p95_cms = percentile(speeds, 0.95f);
         }
+        // SOMEBODY WHO GOES SOMEWHERE (2026-12-28): one foot is always the one he stands on, so what slips is the slower of the two
+        // toes. By its height alone a foot that swings close over the ground, as a real one does, counted as one that slides at 3 m/s:
+        // the better the walk, the worse its mark.
+        if (hips >= 0 && toe[0] >= 0 && toe[1] >= 0 && F > 8) {
+            const glm::vec3 way = t.p(F - 1, hips) - t.p(0, hips);
+            const float pace = std::sqrt(way.x * way.x + way.z * way.z) / (float(F - 1) * dt);
+            if (pace > 0.5f && pace < 2.2f) {      // (a run has both in the air)
+                std::vector<float> slow; double s = 0.0;
+                for (int f = 0; f + 1 < F; ++f) {
+                    float v = 1e9f;
+                    for (int k = 0; k < 2; ++k) { const glm::vec3 d = t.p(f + 1, toe[k]) - t.p(f, toe[k]); v = std::min(v, std::sqrt(d.x * d.x + d.z * d.z) / dt * 100.0f); }
+                    slow.push_back(v); s += v;
+                }
+                a.skate_cms = float(s / double(slow.size())); a.skate_p95_cms = percentile(slow, 0.95f);
+            }
+        }
         a.sink_cm = std::max(0.0f, sink) * 100.0f;
         a.float_share = float(floating) / float(F);
     }

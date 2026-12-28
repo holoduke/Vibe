@@ -139,9 +139,9 @@ struct View {
 // a colleague's screen), 6 talking with whoever stands near, 7 looking at something (View::aim:
 // the rocket, the hall below). Working: 0 at a machine (a till's buttons, a tank's valves), 1 a
 // cashier, 2 at a pump.
-// How somebody walks: `look % 8` - 0, 6 and 7 plainly, 1 briskly, 2 and 5 at ease, 3 hands in the
+// How somebody walks: `look % 8` - 0, 6 and 7 plainly, 1 briskly, 2 and 5 at ease, 3 a hand or both in the
 // pockets, 4 at a phone - and how fast that is, of the plain pace.
-constexpr float kPace[8] = { 1.0f, 0.85f, 0.82f, 0.67f, 0.81f, 0.82f, 1.0f, 1.0f };      // (the clips' own paces, a little quicker: they were made slow. 2 was 0.42, the "tired" shuffle, until 2026-11-26)
+constexpr float kPace[8] = { 1.0f, 1.02f, 0.85f, 0.80f, 0.80f, 0.74f, 1.0f, 1.0f };      // (near the paces the clips were made at: npc/walk_ways.h, which of them it is)
 constexpr int kSeatHeightCm[2] = { 45, 75 };      // a chair's seat above its floor, a bar stool's
 // A desk seat's keyboard when its site's file names none (2026-12-05): a desk's top is 0.76 m over the floor, a chair's
 // seat 0.46 - the keyboard 0.30 over the seat and 0.70 m before it (the airfield writes 0.75; the depot's cabin desk 0.66).

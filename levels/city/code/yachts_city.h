@@ -17,5 +17,6 @@ template<> struct VulkanEngine::Sys<YachtsCityTag> final : YachtsSys {      // (
     void yachts_destroy() override;
     void harbor_life_tick(float dt) override;
     void harbor_people_views(std::vector<npc::View>& views) const override;
+    bool harbor_seat(const npc::View& v, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, anim::SeatExtras& more) const override;
 };
 } // namespace vibe
