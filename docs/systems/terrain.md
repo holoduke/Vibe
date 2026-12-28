@@ -1741,6 +1741,13 @@ The owner: "Put more smaller stones in the areas with no grass."
 - **Cost** (GPU, whole frame, 1920 x 1080, old / new): 14.88 / 14.85, 7.71 / 7.77, 7.63 / 7.59, 9.33 / 9.26 ms at four stony places.
 - **Snow on the sculpted boulders** (`cube.frag`, rock branch): laid on wherever the carving faced up, also down an upright side, and whiter than
   on any other rock: a boulder on bare ground at 95 m looked like chrome. Now the stone itself has to face up, and the start and the tone are the scree's.
+- **"Snake trail like spots on those rocks"** (2026-12-28, `rock_sdf.glsl`, `cube.frag` rock branch, `scatter.frag`): cracks were drawn where a
+  smooth noise passes its middle value. Those are the contour lines of a map: they wind and close into loops, a hand wide on a boulder of
+  metres. Gone from the boulders, the limestone slabs and the scree. Their relief and colour are the cliffs' rock scan (`rf_material_b`); a
+  boulder over 1.6 m is broken along the cliffs' joints too (`rk_fracture`); a slab has long joints one way and short ones across
+  (`rk_joints`). Never draw a crack as `abs(noise - 0.5)`. GPU, whole frame, old / new: 7.22 / 7.27, 5.49 / 5.49, 7.96 / 7.99, 5.99 / 6.03 ms.
+- **No stripes down a stone** (`ground_sample.glsl gp_stone_dist`): its tone is the ground's below it, and read straight below, one patch of soil
+  was drawn out all down a steep side. The ground's own detail is read at the foot only; higher up its mean over the stone's size.
 
 
 ## Terrain leftovers: the flyover's foot, the deck's ends, a sign's far card (2026-12-12, agent "terr3", second round)

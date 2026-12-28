@@ -9,9 +9,8 @@
 // of steps - and the ray-traced shadow / collider used a different,
 // coarser mesh than the surface that was drawn.
 //
-// What stays per pixel is only what no mesh LOD carries: cracks, pitting
-// and grain, as a small height field over the surface. Its gradient bends
-// the mesh normal, its cavity term darkens the cracks.
+// What stays per pixel here is the joints of the limestone slabs; grain and
+// relief come from the rock scan (slot 7).
 #ifndef VIBE_ROCK_GLSL
 #define VIBE_ROCK_GLSL
 
@@ -38,41 +37,42 @@ float rk_fbm(vec3 p, int oct) {
 }
 float rk_h1(float x) { float p = fract(x * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 
-// Fine surface relief at object-space point p, in object units (negative =
-// into the rock). `fine` 0..1 fades it with distance; `grike` adds the
-// straight-ish fissures of a limestone pavement (slab formations, on the
-// flat tops only: pass the up-facing weight). `cav` = how deep in a crack
-// or pit the point is (0..1), for the albedo.
-float rock_detail(vec3 p, float seed, float fine, float grike, out float cav) {
-    cav = 0.0;
-    float h = 0.0;
-    if (grike > 0.01) {
-        float gr = abs(rk_vnoise(vec3(p.xz * 2.3 + seed, 0.0)) - 0.5);
-        float g = (1.0 - smoothstep(0.0, 0.05, gr)) * grike;
-        h -= 0.05 * g;
-        cav = g * 0.9;
-    }
-    if (fine > 0.01) {
-        // Cracks: thin ridged valleys. Pitting: fine grain.
-        float cr = abs(rk_fbm(p * 6.3 - seed, 3) - 0.5);
-        float crack = 1.0 - smoothstep(0.0, 0.024, cr);
-        float grain = rk_fbm(p * 27.0 + seed * 2.0, 3) - 0.5;
-        h += fine * (-0.022 * crack + 0.012 * grain);
-        cav = max(cav, fine * (crack * 0.55 + max(-grain, 0.0) * 0.5));
-    }
-    return h;
+// (2026-12-28, the owner: "snake trail like spots on those rocks". Cracks were drawn here where a smooth noise passes its middle
+// value: the contour lines of a map, which wind and close into loops - a hand wide on a large boulder. The fine relief is the rock
+// scan's now, in cube.frag and scatter.frag. Never draw a crack as abs(noise - 0.5).)
+//
+// The fissures of a limestone pavement: long joints one way, short ones across from joint to joint, as the rock breaks. p: the slab
+// from above, object units; returns how far the nearest is.
+float rk_joint_at(float k, float seed) { return k + 0.6 * (rk_h1(k + seed) - 0.5); }
+float rk_joint_dist(float x, float seed, out float cell) {
+    cell = floor(x);
+    float lo = rk_joint_at(cell, seed), hi = rk_joint_at(cell + 1.0, seed);
+    if (x < lo)       { hi = lo; cell -= 1.0; lo = rk_joint_at(cell, seed); }
+    else if (x >= hi) { lo = hi; cell += 1.0; hi = rk_joint_at(cell + 1.0, seed); }
+    return min(x - lo, hi - x);
 }
-// Shading normal: the mesh normal `n` (object space, unit) bent by the
-// gradient of rock_detail (4-tap tetrahedron, step `e`).
-vec3 rock_detail_normal(vec3 p, vec3 n, float seed, float fine, float grike, float e, out float cav) {
+float rk_joints(vec2 p, float seed) {
+    float c = cos(seed), s = sin(seed), k, j;
+    p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+    p += 0.14 * (vec2(rk_vnoise(vec3(p * 1.6, seed)), rk_vnoise(vec3(p * 1.6, seed + 7.0))) - 0.5);
+    float a = rk_joint_dist(p.x / 0.44 + 40.0, seed, k) * 0.44;
+    float b = rk_joint_dist(p.y / 0.66 + 40.0 + 5.0 * rk_h1(k + 3.0 * seed), seed + 11.0 * k, j) * 0.66;
+    return min(a, b);
+}
+// Their depth at p (object units, negative = into the rock); e: a pixel; cav: how deep in one the point is (0..1), for the colour.
+float rock_grike(vec3 p, float seed, float grike, float e, out float cav) {
+    float w = max(0.0015 + 0.0085 * pow(rk_vnoise(p * 3.0 + seed), 2.0), e);          // (here a line, there a gap; never under a pixel)
+    float g = (1.0 - smoothstep(0.3 * w, w, rk_joints(p.xz, seed))) * grike;
+    cav = g;
+    return -1.2 * w * g;
+}
+// Shading normal: the mesh normal `n` (object space, unit) bent by the gradient of rock_grike (4-tap tetrahedron, step `e`).
+vec3 rock_grike_normal(vec3 p, vec3 n, float seed, float grike, float e, out float cav) {
     float c;
     const vec2 k = vec2(1.0, -1.0);
-    float h0 = rock_detail(p + k.xyy * e, seed, fine, grike, c);
-    float h1 = rock_detail(p + k.yyx * e, seed, fine, grike, c);
-    float h2 = rock_detail(p + k.yxy * e, seed, fine, grike, c);
-    float h3 = rock_detail(p + k.xxx * e, seed, fine, grike, c);
-    rock_detail(p, seed, fine, grike, cav);
-    vec3 g = (k.xyy * h0 + k.yyx * h1 + k.yxy * h2 + k.xxx * h3) / (4.0 * e);
+    vec3 g = (k.xyy * rock_grike(p + k.xyy * e, seed, grike, e, c) + k.yyx * rock_grike(p + k.yyx * e, seed, grike, e, c) +
+              k.yxy * rock_grike(p + k.yxy * e, seed, grike, e, c) + k.xxx * rock_grike(p + k.xxx * e, seed, grike, e, c)) / (4.0 * e);
+    rock_grike(p, seed, grike, e, cav);
     g -= n * dot(g, n);                         // tangential part only
     return normalize(n - g);
 }

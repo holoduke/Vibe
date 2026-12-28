@@ -524,7 +524,6 @@ void main() {
         // Detail follows the pixel footprint (object units per pixel).
         float cam_d = distance(vWorldPos, scene.camera_pos.xyz);
         float fp = cam_d * 2.0 * scene.viewport.w / max(rs, 0.05);
-        float fine = 1.0 - smoothstep(0.006, 0.03, fp);
         vec3 po = vObjectPos;
         vec3 wposr = vWorldPos;
         // Mesh normal, world -> object (inverse-transpose of rotate * scale).
@@ -534,9 +533,9 @@ void main() {
         float rtl = vVegInfo.w, rtc = cos(rtl), rts = sin(rtl);
         vec3 ngy = vec3(rc * Ng.x + rsn * Ng.z, Ng.y, -rsn * Ng.x + rc * Ng.z);
         vec3 ngo = normalize(vec3(ngy.x, rtc * ngy.y + rts * ngy.z, -rts * ngy.y + rtc * ngy.z) * rscl);
-        float cav;
+        float cav = 0.0;
         float grike = slab ? smoothstep(0.75, 0.95, ngo.y) * (1.0 - smoothstep(0.02, 0.10, fp)) : 0.0;
-        vec3 no;
+        vec3 no = ngo;
         float bk_ao = 1.0, bk_curv = 0.5;
         if (baked) {
             vec2 buv = vec2(vUv.x, (vUv.y - 4.0) / 0.45);
@@ -561,17 +560,11 @@ void main() {
                 bk_ao = mix(0.75, mix(0.42, 1.0, bk.b), bk_ok);
                 bk_curv = mix(0.5, bk.a, bk_ok);
             }
-            // Grain finer than the bake resolves, close up.
-            float gc;
-            vec3 fine_n = rock_detail_normal(po, no, seed, fine, 0.0, max(fp * 0.7, 0.0025), gc);
-            no = normalize(mix(no, fine_n, 0.35 * fine));
             // (where the region's rock is massive it has no beds: the sculpt's banding is mostly taken
-            //  out - the mesh normal with the fine grain - rock_structure.glsl)
-            no = normalize(mix(no, fine_n, 0.6 * rs_massive(wposr.xz)));
+            //  out - rock_structure.glsl)
+            no = normalize(mix(no, ngo, 0.6 * rs_massive(wposr.xz)));
             cav = clamp((1.0 - bk_ao) * 1.5 + max(0.5 - bk_curv, 0.0) * 1.2, 0.0, 1.0);
-        } else {
-            no = rock_detail_normal(po, ngo, seed, fine, grike, max(fp * 0.7, 0.0025), cav);
-        }
+        } else if (grike > 0.01) no = rock_grike_normal(po, ngo, seed, grike, max(fp * 0.7, 0.0025), cav);
         vec3 nl = no / rscl;
         nl = vec3(nl.x, rtc * nl.y - rts * nl.z, rts * nl.y + rtc * nl.z);
         vec3 Nr = normalize(vec3(rc * nl.x - rsn * nl.z, nl.y, rsn * nl.x + rc * nl.z));
@@ -580,11 +573,23 @@ void main() {
         //  shaded face is traced FROM the mesh along that normal (occlusion, bounce): into the stone, so nothing came
         //  back and the texel was black. The shading normal is kept within ~70 degrees of the mesh's.)
         { float rnd = dot(Nr, Ng); if (rnd < 0.34) Nr = normalize(Nr + Ng * (0.34 - rnd) * 1.4); }
-        // Albedo: the rock set, triplanar by the MESH normal (weights from the
-        // detail normal flickered per pixel into streaky static), around a
+        // Relief and colour from the same photographed rock, laid on as on the cliffs (rock_form.glsl), weighed by the MESH
+        // normal (weights from the detail normal flickered per pixel). A boulder of some metres is broken along joints too.
+        vec3  scan_b;
+        RfMat scan = rf_material_b(wposr, Ng, dFdx(vWorldPos), dFdy(vWorldPos), cam_d, scan_b);
+        Nr = normalize(Nr + scan_b * 0.85);
+        cav = max(cav, 0.7 * smoothstep(0.46, 0.18, scan.h));
+        vec3  brk = vec3(1.0);
+        float brk_k = 0.7 * smoothstep(1.6, 3.5, rs);
+        if (brk_k > 0.0) {
+            vec3 bg;
+            brk = mix(brk, rk_fracture(wposr, Ng, cam_d * 2.0 * scene.viewport.w, bg), brk_k);
+            Nr = normalize(Nr - bg * brk_k);
+        }
+        // Albedo: around a
         // natural grey with large patches of warmer / cooler stone, darker
         // cracks, pale worn edges and moss on sheltered tops.
-        vec3 tex = triplanar_sample(u_albedo[7], wposr * 0.22, Ng);
+        vec3 tex = scan.alb * brk * (1.0 - 0.6 * (baked ? 0.0 : cav * grike));
         float tl = dot(tex, vec3(0.333));
         vec3 alb = mix(vec3(tl), tex, 0.85) * vec3(1.10, 1.06, 1.0);
         alb = mix(alb, vec3(0.30, 0.29, 0.27), 0.25);                          // tame the texture contrast
@@ -613,7 +618,8 @@ void main() {
         vec4 fallback = vec4(0.0);
         bool have_soil = false;
         if (ground.above < 1.70 * band + lift && cam_d < kClayReach) {
-            have_soil = gp_bake(wposr, cam_d, near_k > 0.0, true, col, h, n, land);
+            have_soil = gp_bake(wposr, gp_stone_dist(cam_d, 0.25, smoothstep(0.1, 0.8, (ground.above - lift) / band) * (1.0 - smoothstep(0.6, 0.9, no.y))),
+                                near_k > 0.0, true, col, h, n, land);
             if (have_soil) bare = grass_ground_dead(col) * grc_clay_fade(cam_d);
             else {
                 fallback = stone_fallback(wposr, ground, -1.0, cam_d, land);

@@ -103,18 +103,25 @@ void main() {
     float stone_cav = 0.0, stone_ground = 0.0, stone_acc = 0.0, stone_rough = 1.0;
     float stone_soil = 0.0;
     vec3 tex_n = N;      // normal for the texture projection weights (the smooth one)
+    vec3 stone_tex = vec3(0.0);
     if (!plant) {
         // Stone: real geometry with a real normal (scatter.vert). Added
-        // here: fine cracks / grain as a detail normal + cavity.
+        // here: the rock scan's relief, from all three sides (two left streaks down the third).
         float sc = max(vInst.w, 1e-3);
         float rc = cos(vRotSeed.x), rsn = sin(vRotSeed.x);
         float seed = vRotSeed.y;
         float fp = distance(vWorldPos, scene.camera_pos.xyz) * 2.0 * scene.viewport.w / sc;
         float fine = 1.0 - smoothstep(0.006, 0.03, fp);
         vec3 ngo = normalize(vStoneN);
-        vec3 no = rock_detail_normal(vObj, ngo, seed, fine, 0.0, max(fp * 0.7, 0.0025), stone_cav);
-        N = normalize(vec3(rc * no.x - rsn * no.z, no.y, rsn * no.x + rc * no.z));
         tex_n = normalize(vec3(rc * ngo.x - rsn * ngo.z, ngo.y, rsn * ngo.x + rc * ngo.z));
+        vec3 q = wpos * 2.0, qx = dFdx(wpos) * 2.0, qy = dFdy(wpos) * 2.0, w = tex_n * tex_n, bump = vec3(0.0);
+        w *= w; w *= step(0.03, w); w /= w.x + w.y + w.z;
+        float hs = 0.0;
+        if (w.x > 0.0) { vec4 s = textureGrad(u_normal[7], q.zy, qx.zy, qy.zy); stone_tex += w.x * textureGrad(u_albedo[7], q.zy, qx.zy, qy.zy).rgb; bump += w.x * vec3(0.0, 0.5 - s.y, s.x - 0.5); hs += w.x * s.a; }
+        if (w.y > 0.0) { vec4 s = textureGrad(u_normal[7], q.xz, qx.xz, qy.xz); stone_tex += w.y * textureGrad(u_albedo[7], q.xz, qx.xz, qy.xz).rgb; bump += w.y * vec3(s.x - 0.5, 0.0, 0.5 - s.y); hs += w.y * s.a; }
+        if (w.z > 0.0) { vec4 s = textureGrad(u_normal[7], q.xy, qx.xy, qy.xy); stone_tex += w.z * textureGrad(u_albedo[7], q.xy, qx.xy, qy.xy).rgb; bump += w.z * vec3(s.x - 0.5, 0.5 - s.y, 0.0); hs += w.z * s.a; }
+        N = normalize(tex_n + 2.0 * bump);
+        stone_cav = 0.7 * smoothstep(0.46, 0.18, hs);
         // Foot of the stone: soil-stained, normal eased toward the ground. (2026-12-09, agent "stones": the band
         // was 0.02 - 0.30 of the scale over the instance's base - but the base lies 0.18 of it (scree: 0.12 - 0.54)
         // under the ground, so all but a sliver of the band was buried and the stone stood on the soil with a
@@ -132,15 +139,12 @@ void main() {
         if (dot(N, V) < 0.0) N = -N;
     }
 
-    // Rock albedo: 2-axis "biplanar" sample of the terrain rock layer
-    // (slot 7) — full triplanar is overkill for fist-sized clutter.
+    // Rock albedo: the terrain rock layer (slot 7); on plants and gravel from two sides.
     vec3 bw = abs(tex_n);
-    vec2 uvA = wpos.zy * 2.0;
-    vec2 uvB = wpos.xz * 2.0;
     float wA = bw.x + bw.z * 0.5;
     float wB = bw.y;
-    vec3 tex = (texture(u_albedo[7], uvA).rgb * wA +
-                texture(u_albedo[7], uvB).rgb * wB) / max(wA + wB, 1e-3);
+    vec3 tex = plant ? (texture(u_albedo[7], wpos.zy * 2.0).rgb * wA +
+                        texture(u_albedo[7], wpos.xz * 2.0).rgb * wB) / max(wA + wB, 1e-3) : stone_tex;
     vec3 albedo = tex * vColor;
     // Sample directly below the fragment. A single stone can span the edge of a
     // clay patch. The scree's overall tone and its foot share this lookup.
@@ -153,7 +157,10 @@ void main() {
     if (carpet || (gravel && !roadGrit) || (!plant && (stone_ground > 0.001 || vRotSeed.x > 25.0))) {
         float land;
         vec3 n;
-        hasg = gp_bake(wpos, vDistToCam, false, true, gcl, gh, n, land);
+        float over = carpet ? smoothstep(0.0, 0.5 * vGround.z, vUv.y) : (plant ? 0.0 : 1.0 - stone_ground * stone_ground);
+        hasg = gp_bake(wpos, gp_stone_dist(vDistToCam, vInst.w, over), false, true, gcl, gh, n, land);
+        // (by a road the mean has asphalt in it and is refused)
+        if (!hasg && over > 0.0) hasg = gp_bake(wpos, vDistToCam, false, true, gcl, gh, n, land);
         if (carpet) damp *= hasg ? 1.0 - grass_ground_dead(gcl) : 0.0;
     }
     if (!plant && vRotSeed.x > 25.0 && hasg) {
@@ -217,8 +224,9 @@ void main() {
             vec3 sc_n;
             float tile = floor((vUv.x - 40.0) * 16.0 + 0.5) + (fract(vRotSeed.y * 1.7) < 0.55 ? 0.0 : 8.0);
             if (stone_scan(vObj, tile, photo_c, sc_n)) {
-                grain = clamp(dot(photo_c, vec3(0.3333)), 0.3, 2.2);
+                grain = max(dot(photo_c, vec3(0.3333)), 0.05);
                 photo_c /= grain;
+                grain = clamp(pow(grain, 1.5), 0.3, 2.2);
                 hgt = clamp(0.53 + 0.8 * (grain - 1.0), 0.0, 1.0);      // (the pits are the dark of it: make_stones.py)
                 grain = mix(grain, 1.0, small); hgt = mix(hgt, 0.53, small);
                 // the stone's turn, then its lean on the slope (scatter.vert)
