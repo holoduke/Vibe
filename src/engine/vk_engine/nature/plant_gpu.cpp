@@ -13,6 +13,7 @@
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/rocks.h"
@@ -236,7 +237,7 @@ void PlantsSys::init_plant_gpu() {
     eng.pg_->inst_buf = pg_buffer(eng.allocator_, VkDeviceSize(total) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, eng.pg_->inst_alloc, nullptr);
     eng.pg_->inst_gen = 0;
 
-    VkDescriptorSetLayoutBinding b[14]{};       // (10: the rock formations' tops from above - rock_formations_gpu.cpp)
+    VkDescriptorSetLayoutBinding b[17]{};       // (10: the rock formations' tops from above - rock_formations_gpu.cpp)
     for (uint32_t i = 0; i < 11; ++i) {          // (9: how much vegetation stands over the ground - the debris under trees, tuft_place.comp)
         b[i].binding = i;
         b[i].descriptorType = i >= 4 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -246,11 +247,13 @@ void PlantsSys::init_plant_gpu() {
     // Mount Bruna's survey and crust keep the numbers they have in the scene set, so both read them through the same includes.
     for (uint32_t i = 11; i < 13; ++i) { b[i] = b[10]; b[i].binding = 81 + i - 11; }
     b[13] = b[0]; b[13].binding = 84;            // (the walking trails: shaders/trails.glsl)
+    b[14] = b[0]; b[14].binding = 85;            // (the ground's fine heights round the eye: terrain/fine_ground.cpp)
+    for (uint32_t i = 15; i < 17; ++i) { b[i] = b[10]; b[i].binding = 86 + i - 15; }      // (the baked ground round the eye - its height, where it is whole: terrain_bake.cpp)
     VkDescriptorSetLayoutCreateInfo lci{};
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    lci.bindingCount = 14; lci.pBindings = b;
+    lci.bindingCount = 17; lci.pBindings = b;
     vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &eng.pg_->set_layout), "plant gpu set layout");
-    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 9 } };
+    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11 } };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
@@ -365,6 +368,14 @@ void PlantsSys::write_tuft_ground_bindings() {
         VkDescriptorBufferInfo tb{ eng.sys<GroundSys>().trails_buffer(), 0, VK_WHOLE_SIZE };
         lw.dstBinding = 84; lw.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; lw.pImageInfo = nullptr; lw.pBufferInfo = &tb;
         vkUpdateDescriptorSets(eng.device_, 1, &lw, 0, nullptr);
+        tb.buffer = eng.sys<GroundSys>().fine_ground_buffer(); lw.dstBinding = 85;
+        vkUpdateDescriptorSets(eng.device_, 1, &lw, 0, nullptr);
+        lw.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; lw.pBufferInfo = nullptr;
+        for (int i = 0; i < 2; ++i) {      // (the height is the colour picture's alpha; the third picture's says where all are drawn)
+            const VkDescriptorImageInfo bk = eng.sys<TerrainDataSys>().terrain_bake_picture(i == 0 ? 0 : 2);
+            lw.dstBinding = 86 + uint32_t(i); lw.pImageInfo = &bk;
+            vkUpdateDescriptorSets(eng.device_, 1, &lw, 0, nullptr);
+        }
         eng.pg_->bruna_bound = true;
     }
     // (10: the rock formations' tops from above - rock_formations_gpu.cpp rockf_tops_poll; until it exists the lawn's mask stands in: its texel 1 does not carry the mark)
@@ -604,6 +615,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
     const FrameView& fv = eng.current_frame_view_;
     static const bool tufts_off = std::getenv("VIBE_NO_TUFTS") != nullptr;
     const bool place = eng.pg_->tuft_pipeline && eng.pg_->ground_gen && !tufts_off && eng.pg_->bruna_bound && globe::current().home;      // (bound: the height map and the lawn mask exist)
+    if (place) { CPU_SCOPE("+pl-fine"); eng.sys<GroundSys>().fine_ground_frame(cmd, fv.eye_pos); }
     // VIBE_FIND_STONY=<x>,<z>,<radius>: once, the stoniest ground round (x, z) by THE STONE CARPET's rule on the CPU's heights - the
     // best spots of scree, of rock and of stony level ground, with their slope and which way they face (test pictures)
     if (static const char* fs = std::getenv("VIBE_FIND_STONY"); fs && place) {      // VIBE_FIND_STONY=<x>,<z>,<radius>: log the stoniest scree / rock / level spots round (x, z) by the stone carpet's rule (test pictures)
@@ -1136,7 +1148,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
             if (K.lawn == 6) { static const char* tf = std::getenv("VIBE_TEST_FISH"); if (tf) P[2].x = std::clamp(float(std::atof(tf)), 0.0f, 1.0f); }
             // VIBE_TEST_KELP=1: kelp on any bed of its depth (not only rock) - a kelp forest to look at
             if (K.lawn == 5 || K.lawn == 13) { static const bool tk = std::getenv("VIBE_TEST_KELP") != nullptr; if (tk) P[2].z = 1.0f; }
-            if (K.lawn == 9) { static const bool ts = std::getenv("VIBE_TEST_STONE_CARPET") != nullptr; if (ts) P[2].z = 1.0f; }
+            if (K.lawn == 9) { static const bool ts = std::getenv("VIBE_TEST_STONE_CARPET") && std::atoi(std::getenv("VIBE_TEST_STONE_CARPET")) != 3; if (ts) P[2].z = 1.0f; }
             if (K.lawn == 9) { static const bool r1 = std::getenv("VIBE_STONE_CARPET_R1") != nullptr; if (r1) P[2].y = 1.0f; }      // VIBE_STONE_CARPET_R1=1: the stones' height as round 1 laid them (the 1 m samples' line, the whole close relief, the hummocks) and without round 3's hard ground - the floating pebbles, to compare      // VIBE_TEST_STONE_CARPET=1: the stone carpet on any ground (not roads, water) - its placement without the ground's material rule
             P[3] = glm::vec4(K.size0, K.size1, K.grow, 1.0f);
             if (K.lawn == 9) P[3] = glm::vec4(K.size0, K.size1, scarpet::kLod0Px, scarpet::kLod1Px);      // (the stone carpet: the levels' pixel limits)
@@ -1221,6 +1233,10 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
                     P[6+j] = glm::vec4(b.start, b.first, b.count, b.side);
                 }
                 P[16] = glm::vec4(kStoneDrawBase, scarpet::kDistantRoom, scarpet::kLod2Px, scarpet::kPerCell);
+                // (the baked ground as ground_fx.cpp hands it to the meshes: the distance its first level is made for, the first level in use;
+                //  .z the ground is displaced on the screen by the height in it)
+                const float bt = eng.sys<TerrainDataSys>().terrain_bake_ready() ? eng.sys<TerrainDataSys>().terrain_bake_t0() : 0.0f, bl = std::floor(bt / 8.0f);
+                P[15] = glm::vec4(bt - 8.0f * bl, bl, eng.ground_ssdm_active() ? 1.0f : 0.0f, 0.0f);      // (the grass's own row: row 12 is the sea's, sea_at)
             }
             if (k == kFlora) {
                 // (THE WILD FLORA, tuft_place.comp flora_place: P_FIELD(0) the season's weights - spring, summer, autumn, winter;

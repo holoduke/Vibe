@@ -587,6 +587,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_FAR_SECTORS` | `engine/vk_engine/places/far_sectors.cpp` | VIBE_NO_FAR_SECTORS=1: no place is seen from further off than its real models are drawn | Places seen from far away (2026-12-28) |
 | `VIBE_NO_FFT` | `engine/vk_engine/water/water_sim.cpp`, `engine/vk_engine/water/water_fx.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_FIELD_TINT` | `engine/vk_engine/core/descriptors.cpp` | placement puts the meadow (plant_gpu.cpp: home's chart only). VIBE_NO_FIELD_TINT=1: none. | Levels of detail and shader builds |
+| `VIBE_NO_FINE_GROUND` | `engine/vk_engine/terrain/fine_ground.cpp` | VIBE_NO_FINE_GROUND=1: the small stones stand on the 1 m heights alone, most of them under the drawn ground on rough hills (to compare) | Small stones on every bare patch, on the ground as drawn (2026-12-28) |
 | `VIBE_NO_FINGER_WRAP` | `engine/vk_engine/player_body.cpp` | VIBE_NO_FINGER_WRAP=1: the support fingers as the animator closed them on the canonical skeleton, not again on the body's own fingers (as before 2026-12-10, ... | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
 | `VIBE_NO_FIREFLIES` | `engine/vk_engine/places/fireflies.cpp` | VIBE_NO_FIREFLIES=1: none (places/fireflies.cpp) | Fireflies (2026-12-27) |
 | `VIBE_NO_FLASH_SHADOWMAP` | `engine/vk_engine/core/descriptors.cpp` | A/B test hook |  |
@@ -1382,7 +1383,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_STAGES` | `engine/vk_engine/player/tps.cpp` | VIBE_TEST_STAGES=<start>,<frames>:<weapon><f/t>[<orbit>][@<body>]/..: several views of the held weapon in one run (weapon, first or third person, the picture... | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
 | `VIBE_TEST_STEEP` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  |  |
 | `VIBE_TEST_STEP_OUT` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_RACE=run/quick/results/wreck/armed: a race at the dirt track run by hooks (levels/city/code/race_game.cpp); the camera's hold is off with it (and o... | Hit physics: bullets, cars, blasts (2026-12-03) |
-| `VIBE_TEST_STONE_CARPET` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/render/world_render.cpp` | .w 2: VIBE_TEST_STONE_CARPET=2 - the stone carpet in the baked ground's colour under each stone, red where it is not read: scatter.frag | The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2") |
+| `VIBE_TEST_STONE_CARPET` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/render/world_render.cpp` |  | The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2") |
 | `VIBE_TEST_STRIKE` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/fx.cpp` |  |  |
 | `VIBE_TEST_SWAPCHAIN_FAIL` | `engine/vk_engine/core/setup.cpp` |  | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_TEST_SW_WADER` | `engine/vk_engine/water/water_solver.cpp` | VIBE_TEST_SW_WADER=1: a made-up wader walking a 2 m circle 6 m in front of the camera at 1.2 m/s | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |

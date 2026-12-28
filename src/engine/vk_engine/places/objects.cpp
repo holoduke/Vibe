@@ -712,7 +712,8 @@ void PropsSys::objects_poll() {
                             if (n.y < 0.6f) continue;
                             const float lava=volcano::lava::cover(mx,mz,n.y,volcano::sample(mx,mz));
                             // (away from the cone: the same blocks and chips on the rich rocky stretches - shaders/stony_land.glsl)
-                            const float stretch=lava>0.f ? 0.f : .80f*scarpet::stony(mx,mz,ground(mx,mz)-wl)*glm::smoothstep(.62f,.80f,n.y);
+                            // (not in the sandstone country: black blocks there, the sand on their tops the ground's own colour, looked like bowls in the air)
+                            const float stretch=lava>0.f ? 0.f : .80f*scarpet::stony(mx,mz,ground(mx,mz)-wl)*glm::smoothstep(.62f,.80f,n.y)*(1.f-glm::smoothstep(0.f,.35f,rockf::sand_ground(mx,mz)));
                             if (stretch>.02f) {
                                 if (mx>=x0 && mx<x1 && mz>=z0 && mz<z1 && !volcano::touches_lava(mx,mz,6.f)) {
                                     const auto group=volcano::lava::group(ix,iz,stretch,oc);

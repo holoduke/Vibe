@@ -811,6 +811,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/terrain/regions.cpp
     src/engine/vk_engine/terrain/ground_shapes.cpp
     src/engine/vk_engine/terrain/trails_gpu.cpp
+    src/engine/vk_engine/terrain/fine_ground.cpp
     src/engine/vk_engine/places/sites.cpp
     src/engine/vk_engine/places/sectors.cpp
     src/engine/vk_engine/places/far_sectors.cpp

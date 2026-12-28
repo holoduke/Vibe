@@ -955,11 +955,10 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
             // (direction x, z; strength 0..1).
             ppc.emissive = sys<GroundSys>().grass_trail_window();
             ppc.color = glm::vec4(0.871f, 0.490f, glm::clamp(rt_.grass_wind * 12.5f, 0.0f, 1.0f), 0.0f);      // (the grass wind setting's default 0.04 = half strength)
-            // (.w 2: VIBE_TEST_STONE_CARPET=2 - the stone carpet in the baked ground's colour under each stone, red where it is not read: scatter.frag)
-            { static const char* tsc = std::getenv("VIBE_TEST_STONE_CARPET"); if (tsc && std::atoi(tsc) == 2) ppc.color.w = 2.0f; }
             vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages,
                                0, sizeof(PushConstants), &ppc);
             for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) {
+                if (sp >= ScatterSet::kStoneSpecies0 && sp <= ScatterSet::kStoneSpecies1) continue;      // (THE STONE CARPET: after the ground's relief is raised - draw_stone_carpet)
                 if (scatter_.plant_count[sp] == 0 && sp == 16) continue;      // (the grass and THE WILD FLORA placed on the GPU are in no list here: species 0..15, 17.. may have none of their own)
                 if (veglod::hook_skip() & (sp == 15 ? 1u : sp == 17 ? 2u : sp == 18 ? 4u : (sp >= ScatterSet::kStoneSpecies0 && sp <= ScatterSet::kStoneSpecies1) ? 512u : (sp == ScatterSet::kPlumeSpecies || sp == ScatterSet::kHeatherSpecies) ? 256u : 8u)) continue;      // (VIBE_PLANT_SKIP: veg_lod.h; 256 = the heath's plume grass and heather, 512 = the stone carpet)
                 ppc.grass_params.x = plant_max_d(sp);   // per-group draw distance (settings)
@@ -1018,6 +1017,31 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
+    };
+    // THE STONE CARPET, AFTER THE GROUND'S RELIEF IS RAISED (2026-12-28; ssdm.cpp). Until then it was drawn with the small plants,
+    // before the ground: the raised soil met only the outline of a stone cut by the flat ground - a dashed line of soil ran across
+    // every larger stone, its foot under it. Now the clods and the stones meet as two shapes do.
+    auto draw_stone_carpet = [&]() {
+        if (scatter_.instance_count == 0 || !scatter_.plant_buffer || !scatter_plant_pipeline_ || (veglod::hook_skip() & 512u)) return;
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scatter_plant_pipeline_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
+        PushConstants p{};
+        p.mvp = vp; p.model = glm::mat4(1.0f); p.prev_mvp = prev_vp;
+        p.grass_params = glm::vec4(plant_max_d(ScatterSet::kStoneSpecies0), 1.0f, anim_time_, rt_.terrain_raymarch_enabled ? 1.0f : 0.0f);
+        p.emissive = sys<GroundSys>().grass_trail_window();
+        p.color = glm::vec4(0.871f, 0.490f, glm::clamp(rt_.grass_wind * 12.5f, 0.0f, 1.0f), 0.0f);
+        // (.w: VIBE_TEST_STONE_CARPET=2 - in the baked ground's colour under each stone, red where it is not read; 3 - green, orange, red: how far
+        //  below its ground line a stone shows; scatter.frag)
+        static const int kTest = []{ const char* e = std::getenv("VIBE_TEST_STONE_CARPET"); return e ? std::atoi(e) : 0; }();
+        if (kTest >= 2) p.color.w = float(kTest);
+        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &p);
+        prims::prim_switch(cmd, prims::kPlants);
+        for (int sp = ScatterSet::kStoneSpecies0; sp <= ScatterSet::kStoneSpecies1; ++sp) sys<PlantsSys>().draw_plants_gpu(cmd, sp);
+        prims::prim_stop(cmd);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
+        vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
+        vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+        prof_mark(cmd, "w_stones");
     };
     if (plants_first::g_phase == plants_first::kPlantsOnly) {
         draw_small_plants();
@@ -1475,6 +1499,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
         prof_mark(cmd, "w_ssdm");
     }
+    draw_stone_carpet();
     if (veg_count_ > 0) {
         prims::prim_switch(cmd, prims::kVeg);
         sys<PlantsSys>().draw_vegetation(cmd, false);

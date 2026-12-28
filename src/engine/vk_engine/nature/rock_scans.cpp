@@ -46,6 +46,20 @@ void RocksSys::init_rock_scans(int first, int n) {
         ok = ok && bytes.size() == 24 + VkDeviceSize(h[2]) * (per[0] + per[1]);
         if (!ok) log::warnf("[rocks] %s missing or not understood - the cliff walls have no photographs (tools/rocks/make_scan_cliffs.py makes it)", rockf::kScanPhoto);
     }
+    // The small stones' picture, one more layer of the same size and formats; plain grey without the file.
+    std::vector<uint8_t> stones;
+    if (ok) {
+        uint32_t g[5] = {};
+        const bool there = segpack::read_file_or_packed(rockf::kStonePhoto, stones) && stones.size() == 24 + per[0] + per[1] && std::memcmp(stones.data(), "RKP1", 4) == 0;
+        if (there) std::memcpy(g, stones.data() + 4, sizeof(g));
+        if (!there || g[0] != h[0] || g[1] != h[1] || g[2] != 1) {
+            log::warnf("[rocks] %s missing or not understood - the small stones are plain (tools/rocks/make_stones.py makes it)", rockf::kStonePhoto);
+            stones.assign(size_t(24 + per[0] + per[1]), 0);
+            for (VkDeviceSize i = 24; i < 24 + per[0]; i += 8) { stones[i] = stones[i + 2] = 0x10; stones[i + 1] = stones[i + 3] = 0x84; }
+            for (VkDeviceSize i = 24 + per[0]; i < stones.size(); i += 8) stones[i] = stones[i + 1] = 128;
+        }
+    }
+    const uint32_t layers = h[2] + 1;
     // (a card with less than 6 GB for the game does without the largest level, as the bakes do: rock_bake.cpp)
     uint32_t skip = 0;
     if (ok && h[1] > 1) {
@@ -67,7 +81,7 @@ void RocksSys::init_rock_scans(int first, int n) {
         ici.format = fmt[k];
         ici.extent = { side(skip), side(skip), 1 };
         ici.mipLevels = mips;
-        ici.arrayLayers = h[2];
+        ici.arrayLayers = layers;
         ici.samples = VK_SAMPLE_COUNT_1_BIT;
         ici.tiling = VK_IMAGE_TILING_OPTIMAL;
         ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -79,22 +93,23 @@ void RocksSys::init_rock_scans(int first, int n) {
         vci.image = B.scan_image[k];
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
         vci.format = fmt[k];
-        vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, h[2] };
+        vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers };
         vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &B.scan_view[k]), "cliff photographs' view");
         // the upload: one staging buffer, a copy per layer and mip
         VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
-        bci.size = per[k] * h[2];
+        bci.size = per[k] * layers;
         bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         VmaAllocationCreateInfo bac{};
         bac.usage = VMA_MEMORY_USAGE_AUTO;
         bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VkBuffer stage = VK_NULL_HANDLE; VmaAllocation sa = nullptr; VmaAllocationInfo info{};
         vk_check(vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &sa, &info), "cliff photographs' staging");
-        std::memcpy(info.pMappedData, bytes.data() + 24 + (k ? per[0] * h[2] : 0), size_t(bci.size));
+        std::memcpy(info.pMappedData, bytes.data() + 24 + (k ? per[0] * h[2] : 0), size_t(per[k] * h[2]));
+        std::memcpy(static_cast<uint8_t*>(info.pMappedData) + per[k] * h[2], stones.data() + 24 + (k ? per[0] : 0), size_t(per[k]));
         vmaFlushAllocation(eng.allocator_, sa, 0, VK_WHOLE_SIZE);
         std::vector<VkBufferImageCopy> regs;
         VkDeviceSize off = 0;
-        for (uint32_t l = 0; l < h[2]; ++l)
+        for (uint32_t l = 0; l < layers; ++l)
             for (uint32_t m = 0; m < h[1]; ++m) {
                 if (m >= skip) {
                     VkBufferImageCopy r{};
@@ -134,7 +149,7 @@ void RocksSys::init_rock_scans(int first, int n) {
         si.maxLod = VK_LOD_CLAMP_NONE;
         vk_check(vkCreateSampler(eng.device_, &si, nullptr, &B.scan_sampler), "cliff photographs' sampler");
         B.scan = glm::vec4(float(first), float(n), float(h[4]), float(side(skip)));
-        log::infof("[rocks] the scanned cliff walls' photographs: %u pieces from %d on %u layers of %u (%.1f MB)", h[3], first, h[2], side(skip), double(held) / (1024.0 * 1024.0));
+        log::infof("[rocks] the scanned cliff walls' photographs: %u pieces from %d on, with the small stones' %u layers of %u (%.1f MB)", h[3], first, layers, side(skip), double(held) / (1024.0 * 1024.0));
     }
     // (always written: without the photographs the bake's own array, never read then)
     for (int k = 0; k < 2; ++k) {

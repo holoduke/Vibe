@@ -219,6 +219,6 @@ void build_debris(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int kind) {
 void build_carpet_stone(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int shape, int level) {
     const scarpet::StoneMesh M = scarpet::make_stone(shape, level);
     const uint32_t base = uint32_t(v.size());
-    for (size_t i = 0; i < M.p.size(); ++i) v.push_back({ M.p[i], M.n[i], { 40.0f, M.half_h } });
+    for (size_t i = 0; i < M.p.size(); ++i) v.push_back({ M.p[i], M.n[i], { 40.0f + 0.0625f * float(shape), M.half_h } });      // (which stone it is: stone_scan.glsl)
     for (uint32_t k : M.idx) ix.push_back(base + k);
 }

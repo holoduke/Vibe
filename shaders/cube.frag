@@ -624,8 +624,11 @@ void main() {
         moss *= 1.0 - bare * (1.0 - smoothstep(band, 1.70 * band, ground.above - lift));
         alb = mix(alb, vec3(0.10, 0.17, 0.05), moss);
         alb *= mix(vec3(1.),vec3(.69,.50,.44),brunaBare(wposr));
-        float snr = brunaSnow(wposr,Nr.z) * smoothstep(0.42, 0.62, Nr.y + 0.12 * (tnoise(wposr.xz * 2.3) - 0.5));      // (snow on what faces up only: none along the beds' edges)
-        alb = mix(alb, vec3(0.88, 0.9, 0.95), clamp(snr, 0.0, 1.0));
+        // (snow on what faces up only: none along the beds' edges. 2026-12-28: the STONE has to face up, not only its carving - white
+        //  patches down an upright side, on ground without snow, looked like chrome; from when on and how white: as scatter.frag's stones)
+        float snr = smoothstep(0.5, 1.0, brunaSnow(wposr,Nr.z)) * smoothstep(0.45, 0.75, Ng.y) * smoothstep(0.42, 0.62, Nr.y + 0.12 * (tnoise(wposr.xz * 2.3) - 0.5))
+                  * (wposr.y > kSnowLowest ? stream_snow_clear(wposr.xz) : 1.0);
+        alb = mix(alb, vec3(0.660, 0.682, 0.715), clamp(snr, 0.0, 1.0));
         brunaRockDrift(wposr,Nr,alb);
         // Loose boulders have a shallower contact than formations. Limit terrain
         // material reads to their feet and keep the exposed tops of flat slabs.

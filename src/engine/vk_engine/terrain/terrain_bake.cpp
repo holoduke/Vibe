@@ -382,6 +382,7 @@ void TerrainDataSys::terrain_bake_signature(const SceneUBO& d) {
     eng.tb_->sig = h;
 }
 
+VkDescriptorImageInfo TerrainDataSys::terrain_bake_picture(int i) const { return { eng.tb_->sampler, eng.tb_->array_view[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }; }
 bool TerrainDataSys::terrain_bake_ready() const { return eng.tb_ && eng.tb_->ready && (eng.sys<GroundSys>().terrain_patches_active() || eng.tb_->air); }
 bool TerrainDataSys::terrain_bake_readable() const { return eng.tb_ && (eng.tb_->ready || eng.tb_->filling) && (eng.sys<GroundSys>().terrain_patches_active() || eng.tb_->air); }
 // (with the first level in use this frame in the eights: terrain_raymarch.frag takes the two apart)
@@ -608,8 +609,8 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
             b[i].dstAccessMask = to == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? (VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT) : VK_ACCESS_SHADER_READ_BIT;
         }
         const VkPipelineStageFlags fs = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, co = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        vkCmdPipelineBarrier(cmd, from == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? co : fs,
-                             to == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? co : fs, 0, 0, nullptr, 0, nullptr, 3, b);
+        vkCmdPipelineBarrier(cmd, from == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? co : fs | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             to == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? co : fs | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 3, b);      // (compute: the stones' placement reads the height)
     };
     // Compressed: the staging pictures and the arrays' layouts (terrain_bake_bc.comp).
     const auto ibar = [&](VkImage* imgs, VkImageLayout from, VkImageLayout to, VkAccessFlags sa, VkAccessFlags da,

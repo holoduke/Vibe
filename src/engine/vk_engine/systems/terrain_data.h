@@ -52,6 +52,7 @@ template<> struct VulkanEngine::Sys<TerrainDataSysTag> : SysBase {
     bool regions_new_tile_here();
     void regions_stamp_here(int shape, float radius, float height);
     void regions_menu();
+    VkDescriptorImageInfo terrain_bake_picture(int i) const;      // 0 the colour + height, 1 the normal, 2 what it is and where it is whole
     bool terrain_bake_ready() const;      // the terrain pass may read the pictures this frame
     bool terrain_bake_readable() const;      // ... or some of them: a fill is under way
     float terrain_bake_t0() const;      // ... and the distance their first level is made for
