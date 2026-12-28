@@ -31,6 +31,7 @@
 // crack<w> / smash<w> a blow at that window at 7 / 15 m/s, engine (a 26 m/s blow into the engine bay),
 // fire (it burns now), total (the fire spreads to the whole car), age<s> (the fire that many seconds on), push<km/h>
 // (shoved forward to that speed).
+#include "engine/road_walk.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/car_crash.h"
@@ -651,8 +652,8 @@ void CarCrashSys::car_crashfx_tick(float dt) {
     if (fx) {
         // (the ground is hard where the wheels find it so: jeep.cpp "THE GROUND UNDER EACH WHEEL" - the road, paving, a deck)
         auto hard_at = [&](float x, float z, float g) {
-            if (highway::on_dirt(x, z)) return false;
-            return northbank::on_pavement(x,z) || g > world_ground_height(x, z, eng.rt_.water_level, 9) + 0.15f;
+            if (on_dirt_road(x, z)) return false;
+            return northbank::on_pavement(x,z) || sector_road_paved(x,z,g) || g > world_ground_height(x, z, eng.rt_.water_level, 9) + 0.15f;
         };
         for (JeepState* jp : eng.jeep_all_) {
             if (!jp || !jp->posed) continue;

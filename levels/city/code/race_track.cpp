@@ -1,6 +1,6 @@
 // THE DIRT RACE TRACK in the game (2026-12-04; docs/ARCHITECTURE.md "The dirt race track", "Step Q"). The track is data:
 // levels/city/world/home.track, read and worked out by engine/race_track.h. Its ground is the road system's (its lines:
-// highway.cpp build_tracks - a shelf at the file's heights, drawn as dirt) plus the track's delta - banks, berms, the
+// city_roads.cpp build_tracks - a shelf at the file's heights, drawn as dirt) plus the track's delta - banks, berms, the
 // kicker, the tabletop, the spectators' earth banks - which ships as height tiles of the region system
 // (levels/city/regions, written by vibe_placeauthor race_track; until 2026-12-13 this file made them at every start, for
 // the session).

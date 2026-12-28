@@ -75,7 +75,7 @@ constexpr float kStep = 1.0f;       // the dense line's spacing (m)
 constexpr float kRampIn = 0.3f;     // a half-width ramp begins this far past the centre line, on its side ...
 constexpr float kRampSide = 1.2f;   // ... and is at its full height this much further out (one sample of the height tiles)
 constexpr float kRoundD = 2.9f;     // the way round a ramp: this far from the centre line on the other side
-constexpr float kPitK = 0.47f;      // the pit lane's DRIVING width, as a width class (5.2 m between its wall and the garages; it is drawn as wide as the track: highway.cpp build_pit_lane)
+constexpr float kPitK = 0.47f;      // the pit lane's DRIVING width, as a width class (5.2 m between its wall and the garages; it is drawn as wide as the track: city_roads.cpp build_pit_lane)
 constexpr float kPitEnd = 2.5f;     // the pit lane's middle at its two ends: this far from the centre line, on the track's own half
 constexpr float kPitStep = 2.0f;    // the pit lane's points every this many metres
 

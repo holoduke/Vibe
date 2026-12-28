@@ -1,7 +1,7 @@
 #pragma once
 // THE TAPER AT A SLIP LANE'S END (2026-12-12, agent "exits"; docs/ARCHITECTURE.md "Exits and junctions: the standard").
 // The owner: "a driver must be able to see where an exit starts". A ramp of the interchange begins and ends as a lane
-// on the shoulder of the road it leaves or joins (highway.cpp build_interchange: its centre line 5.8 m out, 4.6 m of
+// on the shoulder of the road it leaves or joins (city_roads.cpp build_interchange: its centre line 5.8 m out, 4.6 m of
 // asphalt), and its sheet began SQUARE: a lane 2.6 m wider than the road, there at once at full width. A slip lane opens
 // and closes over a taper: over the first kLen metres from such an end the lane's OUTER edge runs from the road's own
 // edge line out to the lane's full width, so the road's edge line goes over into the lane's without a jump.
@@ -37,7 +37,7 @@ struct End { bool on = false; int road = -1; float side = 0.0f; };
 // beside the other, a step in every line - and the sheet lies as the highway does (its fall counted from the highway's
 // crown, not the lane's own: the inner edge lay under the ground). `side`: as End, `d`: the ramp's line from the road's.
 struct Merge { bool on = false; int road = -1; float side = 0.0f, d = 0.0f; };
-constexpr float kMergeOn   = 14.0f;     // the metres that lie on the road (highway.cpp build_interchange)
+constexpr float kMergeOn   = 14.0f;     // the metres that lie on the road (city_roads.cpp build_interchange)
 constexpr float kMergeLine = 34.0f;     // the lines run in over this much before them
 constexpr float kMergeFall = 12.0f;     // ... and the sheet's fall goes over in this
 

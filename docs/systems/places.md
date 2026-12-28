@@ -964,7 +964,14 @@ road's cross-section (`Line::crown_a`) and goes over into its own.
   it is 16 km along either axis now (`globe::near_home`), where a float is as exact as at 12.
 
 **The roads are worn** (2026-12-28, the owner: "nice with random patches and random dents, so it's not completely flat"; `engine/road_wear.h`, `shaders/road_wear.glsl`).
-- *Its shape*: it has settled by a few cm over 7 to 20 m, its two sides not alike (`Wear::sag`), and there are dents in the wheels' tracks, 2 to 6.5 cm deep,
+- *How a car rides it* (2026-12-28, the owner: "issue in the tunnel, the car is jumping"). Three causes, in the order of what they did. (1) The tyres pressed RUTS into the asphalt
+  (`grass_trail.cpp` ground_at knew home's roads only), and a front wheel stood on the rim of its own rut: 20 to 37 kicks of 0.2 m/s a second. A place's road is hard ground now
+  (`sector_road_paved`, `on_dirt_road` in `engine/road_walk.h`: ruts, grip, smoke, sparks), and on real soil a wheel feels the ground as it lay before its own last metre
+  (`soil_field.h` height). (2) The physics' ground under the car, one grid of 256 m, keeps 256 steps of height a block: with the mountain in the same block the floor stood 12 to 26 cm
+  through the road. Its blocks are the smallest there are, and in a tunnel the grid is no higher than the portal (`Tubes::ground`). (3) The road's own short waves were those a car's
+  body swings on at 85 km/h; they are under a centimetre now, and in a tunnel the road is as it was laid. `VIBE_LOG_DRIVE_ROAD=1` with a `VIBE_TEST_DRIVE` writes what every wheel has
+  under it, each frame: before 100 mm of spring travel in the tunnel, now 1 to 3 mm.
+- *Its shape*: it has settled by a few cm over 30 m and by one over 7 m, its two sides not alike (`Wear::sag`), and there are dents in the wheels' tracks, 2 to 6.5 cm deep,
   six or so every hundred metres; one in three has broken open into a pothole (`dent_in`). The model has the settling, with a normal at every corner; the floor
   (`Field::floor`: feet, placed cars) and the physics' triangles (`sector_roads::triangles`: closer lines through a dent only, made on the loading worker) have both.
   It is as it was laid at its ends, on a turning place and where another road meets it (`Line::calm`).
@@ -995,7 +1002,7 @@ city one of the things on it. In steps, the game working after each:
    A file of the level is asked for by its name under `asset:` (`asset:world/home.places`) and `res::where` says where it is (`engine/resource.h`
    THE LEVEL): read one through `res::`, never by a path of your own - a file opened by hand is not found.
 3. **Its logic in a library of its own** (done: the race with its replay, the storyline, the bus station's boards, the recovery yard, the metal box, the hotel tower, the cargo ship, the yachts
-   and the harbour's life, balloons, kites and gliders, the airfield, the power station with the quarry and the diner's jukebox, the party centre, the space base, the beach with its bar's evening, the plane spotters' caravan): `levels/city/code/*.cpp`
+   and the harbour's life, balloons, kites and gliders, the airfield, the power station with the quarry and the diner's jukebox, the party centre, the space base, the beach with its bar's evening, the plane spotters' caravan, where its main roads run): `levels/city/code/*.cpp`
    becomes `<build>/levels/city/city.dll`, named by the line `code city.dll` in `level.txt`. How it works:
    - *The engine keeps the question, the city has the answer.* `src/engine/vk_engine/systems/<part>.h` holds only the functions the engine calls, each
      `virtual .. {}` with what it gives without a city; `levels/city/code/<part>_city.h` inherits from it and has the variables and the rest. `city.cpp`
@@ -5103,6 +5110,14 @@ bit-for-bit the same road is worse than the search it replaces; the round went t
 
 ### Highways as data: the bake, and roads by id (2026-12-10, agent "roads"; steps (a) and (b) of the plan above)
 
+**Where the main roads run is the level's own affair** (2026-12-28). `engine/highway.cpp` keeps the network, answers questions about it, reads it from
+its file and lays the place packages' roads; the coast road, the castle lane, the south highway with its interchange, the hill track, the race tracks'
+lines and the junctions between them are planned by `levels/city/code/city_roads.cpp` (`plan_city_roads`), which `city.dll` hands over at the start
+(`engine/highway_net.h`: `net::planned_by`, `net::of()`). The game asks for it only when the file does not fit the land any more. The tools and the
+tests that search link that file and hand it over themselves. A level without code of its own ships the file, or has the packages' roads alone. The
+move changed no road: `vibe_roadbake --check` and `VIBE_ROAD_BAKE_VERIFY=1` find the same network bit for bit. Notes from before that day name
+`highway.cpp` for `build_castle_lane`, `build_south_highway`, `build_interchange`, `build_hill_track`, `build_tracks`: they are in `city_roads.cpp`.
+
 **The bake** (`engine/highway_roadnet.h`, the code in `highway.cpp` under "THE BAKE"; tool `tools/roads/roadbake_main.cpp`
 -> `vibe_roadbake`; file `levels/city/world/home.roadnet`, 137 KB, tracked). `highway::build` first reads the file; it
 searches only when the file is missing or is not a bake of today's inputs, with a warning in the log that says why
@@ -5118,7 +5133,7 @@ searches only when the file is missing or is not a bake of today's inputs, with 
   cannot drift apart. **Rule: a new variable that `build` sets and a query reads goes into `walk()`, and
   `kBuilderVersion` is bumped.**
 - **Staleness - the signature** (`roadnet::inputs`): `kBuilderVersion`, the water level (bits), the values of every
-  hook that changes what `build` makes (`kBakeHooks`; a test holds highway.cpp's `getenv` calls to that list),
+  hook that changes what `build` makes (`kBakeHooks`; a test holds the `getenv` calls of highway.cpp and city_roads.cpp to that list),
   `home.places`, every place package's id, places text and roads text (from the records - no package folder is
   opened), `home.track`. 0.2 ms for home's 9 packages, 1.0 ms for 5 000. **Rule: bump `kBuilderVersion` when the
   builder or the land's formula (terrain.cpp, the world model) would make another road from the same inputs**, then
@@ -5141,7 +5156,7 @@ searches only when the file is missing or is not a bake of today's inputs, with 
 - **Tests** (`tests/test_road_bake.cpp`, `[roadbake]`, 0.2 s): a searched network written and read back is the same
   state and answers `nearest`, `distance`, `ground`, `deck`, `on_line`, `on_dirt`, `in_track_works` alike at ~1 000
   points; a bake for another water level or a damaged one is refused and changes nothing; the shipped file (above);
-  the signature moves with the water level and a hook; every `getenv` of highway.cpp is in the signature's list.
+  the signature moves with the water level and a hook; every `getenv` of highway.cpp and city_roads.cpp is in the signature's list.
   `vibe_tests` now compiles `highway.cpp`, `terrain.cpp`, `mesh.cpp`, `vma_impl.cpp` (the land under the builder;
   `test_water_course.cpp`'s stand-in for `world_river_distance` went: the real one is linked).
 

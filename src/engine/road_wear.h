@@ -2,9 +2,10 @@
 // A ROAD THAT HAS BEEN DRIVEN ON (2026-12-28, the owner: "the roads need to be nice with random patches and random dents, so it's not
 // completely flat"). For the roads of places and between places (engine/sector_roads.h). Two parts:
 //
-//   ITS SHAPE, here: it has settled a little everywhere (sag: a few cm over 7 to 20 m, its two sides not alike), and there are dents in
+//   ITS SHAPE, here: it has settled a little everywhere (sag: a few cm over 30 m and a centimetre over 7, its two sides not alike), and there are dents in
 //   the wheels' tracks (2 to 5 cm deep, 1 to 3 m long; one in three has broken open into a pothole). The model is made with the settling, the physics' triangles and the floor for
-//   feet and placed cars with both: a car rocks over them. A dent is so shallow that the model has none: it is lit as one.
+//   feet and placed cars with both: a car rocks over them. IN A TUNNEL it lies nearly as it was laid: rock settles nowhere, and no frost
+//   breaks its sheet (Wear::bores). A dent is so shallow that the model has none: it is lit as one.
 //
 //   ITS LOOK, in the shader (shaders/road_mesh.glsl): patches, tarred joints, sealed cracks, wheel tracks, potholes and worn paint are the
 //   same function as the city's roads have (rm_hw_asphalt). The model's texture coordinates tell it where on the road a point lies:
@@ -22,7 +23,7 @@ namespace vibe::road_wear {
 constexpr float kUv = 12288.0f;      // m, added to the metres along in the model: "this is a road" (nothing else has coordinates that high)
 constexpr float kFlag = 64.0f;       // m, added to the metres across: once for "no dents here", twice for "no paint here"
 constexpr float kCell = 17.0f;       // m of a lane that have at most one dent
-constexpr float kDentMost = 0.065f, kSagUp = 0.113f, kSagDown = 0.077f;
+constexpr float kDentMost = 0.065f, kSagUp = 0.070f, kSagDown = 0.046f;
 
 inline uint32_t mix(uint32_t x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
 inline float part(uint32_t h, int k) { return float((h >> (10 * k)) & 1023u) / 1023.0f; }
@@ -52,6 +53,8 @@ struct Wear {
     float from_a = 1.5f, from_b = 1.5f;      // how far from them it is as new; negative: the road goes on there
     float half = 3.0f;
     std::vector<float> calm;                 // where others meet it
+    struct Span { float a = 0, b = 0; };
+    std::vector<Span>  bores;                // its tunnels, whole ones (also what lies in the next piece of the road)
 
     static float ease(float t) { t = std::clamp(t, 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
     float amount(float s) const {
@@ -60,6 +63,7 @@ struct Wear {
         if (from_a >= 0.0f) k *= ease((s - a - from_a) / 14.0f);
         if (from_b >= 0.0f) k *= ease((b - s - from_b) / 14.0f);
         for (const float c : calm) k *= ease((std::abs(s - c) - 6.0f) / 14.0f);
+        for (const Span& t : bores) k *= 0.08f + 0.92f * ease((std::max(t.a - s, s - t.b) - 4.0f) / 24.0f);
         return k;
     }
     static float wave(float s, float len, uint32_t seed) {      // (-1 .. 1, smooth, another value every `len` metres)
@@ -67,12 +71,13 @@ struct Wear {
         const float p = float(mix(uint32_t(i) + seed) & 0xffffu) / 32767.5f - 1.0f, q = float(mix(uint32_t(i + 1) + seed) & 0xffffu) / 32767.5f - 1.0f;
         return p + (q - p) * ease(u - f);
     }
-    // The settling: up from the bed a little more than down into it.
+    // The settling: up from the bed a little more than down into it. Its short waves stay under a centimetre: at 85 km/h a car's body swings
+    // by itself on waves of 15 to 20 m, and hopped on those of 3 cm that were here first.
     float sag(float s, float x) const {
         const float k = amount(s);
         if (k <= 0.0f) return 0.0f;
         const float side = std::clamp(x / std::max(half, 1.0f), -1.2f, 1.2f);
-        return k * (0.018f + 0.028f * wave(s, 7.3f, 0x1000u) + 0.030f * wave(s, 19.0f, 0x2000u) + side * (0.014f * wave(s, 9.1f, 0x3000u) + 0.016f * wave(s, 23.0f, 0x4000u)));
+        return k * (0.012f + 0.009f * wave(s, 7.3f, 0x1000u) + 0.026f * wave(s, 29.0f, 0x2000u) + side * (0.005f * wave(s, 9.1f, 0x3000u) + 0.014f * wave(s, 31.0f, 0x4000u)));
     }
     // A dent is there whole or not at all.
     bool dent(int cell, int side, Dent& d) const {

@@ -23,6 +23,8 @@
 #include "rocket_city.h"
 #include "beach_city.h"
 #include "spotting_city.h"
+#include "city_roads.h"
+#include "engine/highway_net.h"
 
 extern "C" __declspec(dllexport) int vibe_level_code(uint64_t game) {
     using namespace vibe;
@@ -43,5 +45,6 @@ extern "C" __declspec(dllexport) int vibe_level_code(uint64_t game) {
     systems::stand_in<RocketSys, RocketCity>(); ++n;      // the space base: the launch, the flight, its camera, fire, smoke and alarm
     systems::stand_in<BeachSys, BeachCity>(); ++n;      // the beach: its bar's evening, music, lamps and lights
     systems::stand_in<SpottingSys, SpottingCity>(); ++n;      // the plane spotters' caravan
+    highway::net::planned_by(highway::plan_city_roads); ++n;      // where its main roads run (asked when the land under them changed: city_roads.cpp)
     return n;
 }

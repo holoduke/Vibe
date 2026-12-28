@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -103,13 +104,19 @@ public:
     }
     // THE HEIGHT A WHEEL FEELS at (x, z): the relief between the four texels round it, as the ground shader samples it
     // (linear filter: terrain_rm_pebbles.glsl track_soil), and its slope (dh/dx, dh/dz). False: no rut within reach (h 0).
+    // NOT WHAT IT IS PRESSING NOW (2026-12-28, the owner: "the car is jumping"): a rut ends under the wheel that makes it, and the earth it
+    // throws up lies round that end too - so a wheel stood on its own rim, 1 to 2 cm, frame after frame, and every front wheel hopped 20 times a
+    // second. Near the end of a wheel's rut the ground is felt as it lay before that wheel's last kOwn metres; the wheel behind it feels them.
     bool height(float x, float z, float& h, glm::vec2& slope) {
         h = 0.0f; slope = glm::vec2(0.0f);
         const float fx = x / kFineTexel - 0.5f, fz = z / kFineTexel - 0.5f;
         const int i0 = int(std::floor(fx)), j0 = int(std::floor(fz));
         const float ax = fx - float(i0), az = fz - float(j0);
         std::lock_guard<std::mutex> lk(mu_);
-        Patch P; if (!patch(i0, j0, i0 + 1, j0 + 1, P)) return false;
+        const glm::vec2 at(x, z);
+        near_.clear();
+        for (const Run& r : runs_) if (glm::dot(r.end - at, r.end - at) < kOwn * kOwn) near_.push_back(&r);
+        Patch P; if (!patch(i0, j0, i0 + 1, j0 + 1, P, near_.empty() ? nullptr : &near_)) return false;
         const float r00 = P.relief(i0, j0), r10 = P.relief(i0 + 1, j0), r01 = P.relief(i0, j0 + 1), r11 = P.relief(i0 + 1, j0 + 1);
         const float a = r00 + (r10 - r00) * ax, b = r01 + (r11 - r01) * ax;
         h = a + (b - a) * az;
@@ -177,6 +184,28 @@ private:
     uint64_t rev_ = 0;
     struct End { glm::vec2 p, dir; };
     std::vector<End> ends_, ends_next_;               // where last frame's capsules ended, and their way (stamp())
+    // The last kOwn metres of each wheel's way: what lay there before it (height()).
+    static constexpr float kOwn = 0.95f;              // m (the berm reaches kBermR texels, 0.75 m)
+    static constexpr size_t kRuns = 256;
+    struct Cell { int i, j; float w; };
+    struct Step { double at = 0.0; std::vector<Cell> was; };
+    struct Run { glm::vec2 end{0.0f}; double way = 0.0, last = 0.0; std::deque<Step> steps; };
+    std::vector<Run> runs_;
+    std::vector<const Run*> near_;
+    Run& run_from(glm::vec2 b, glm::vec2 a, float len) {
+        Run* r = nullptr;
+        for (Run& q : runs_) if (glm::dot(q.end - b, q.end - b) < 1e-6f) { r = &q; break; }
+        if (!r && runs_.size() >= kRuns) {             // (the traffic's cars, placed anew each frame, begin many: a wheel that has gone on for a while stays)
+            const auto worth = [](const Run& q) { return q.last + (q.way > 0.5 ? 1e6 : 0.0); };
+            r = &*std::min_element(runs_.begin(), runs_.end(), [&](const Run& p, const Run& q) { return worth(p) < worth(q); });
+            *r = Run{};
+        }
+        if (!r) { runs_.emplace_back(); r = &runs_.back(); }
+        r->end = a; r->way += double(len); r->last = now_;
+        while (!r->steps.empty() && r->way - r->steps.front().at > double(kOwn)) r->steps.pop_front();
+        r->steps.emplace_back(); r->steps.back().at = r->way;
+        return *r;
+    }
 
     static int floor_div(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
     static uint64_t key(int cx, int cz) { return (uint64_t(uint32_t(cx)) << 32) | uint64_t(uint32_t(cz)); }
@@ -211,6 +240,7 @@ private:
         const int j0 = int(std::ceil(lo.y / kFineTexel - 0.5f)), j1 = int(std::floor(hi.y / kFineTexel - 0.5f));
         if (i1 < i0 || j1 < j0) return;
         bool any = false;
+        std::vector<Cell>& was = run_from(b, a, std::sqrt(L2)).steps.back().was;
         for (int j = j0; j <= j1; ++j) {
             // [2026-12-06] the row's texels the capsule can reach, not the whole box round it: the part of the line within r of
             // this row, and r either side. The box of a long slanted stamp is its length SQUARED in texels - a frame's move at
@@ -238,6 +268,7 @@ private:
                 touch(*c);
                 c->last = now_;
                 float& w = c->w[idx(i, j)];
+                was.push_back({ i, j, w });
                 w = wear_add(w, press, cap, cover(d, r));
                 any = true;
             }
@@ -271,7 +302,7 @@ private:
             return half_round(kBermGain * std::max(blur - d, 0.0f));
         }
     };
-    bool patch(int i0, int j0, int i1, int j1, Patch& P) {
+    bool patch(int i0, int j0, int i1, int j1, Patch& P, const std::vector<const Run*>* own = nullptr) {
         const int R = kBermR;
         P.ci0 = i0; P.pj0 = j0 - R; P.w = i1 - i0 + 1; P.h = (j1 - j0 + 1) + 2 * R;
         // (nothing to sum where no chunk is near: most of the land)
@@ -285,6 +316,10 @@ private:
         std::vector<float> dw(size_t(W2) * size_t(P.h));
         for (int j = 0; j < P.h; ++j)
             for (int i = 0; i < W2; ++i) dw[size_t(j) * W2 + i] = soil_depth(half_round(wear_at(i0 - R + i, P.pj0 + j)));
+        if (own) for (const Run* r : *own) for (auto s = r->steps.rbegin(); s != r->steps.rend(); ++s) for (const Cell& c : s->was) {      // (backward: what was there first is what stays)
+            const int i = c.i - (i0 - R), j = c.j - P.pj0;
+            if (i >= 0 && i < W2 && j >= 0 && j < P.h) dw[size_t(j) * W2 + size_t(i)] = soil_depth(half_round(c.w));
+        }
         const float* g = berm_weights();
         P.dep.assign(size_t(P.w) * P.h, 0.0f); P.bx.assign(size_t(P.w) * P.h, 0.0f);
         for (int j = 0; j < P.h; ++j)

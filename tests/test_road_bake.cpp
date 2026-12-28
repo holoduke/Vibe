@@ -5,6 +5,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/highway.h"
+#include "engine/highway_net.h"
+#include "city_roads.h"
 #include "engine/highway_roadnet.h"
 #include "engine/northbank.h"
 #include "engine/northbank_surface.h"
@@ -33,6 +35,7 @@ using namespace vibe;
 
 namespace {
 constexpr float kWl = highway::roadnet::kWaterLevel;
+const bool kCityRoads = (highway::net::planned_by(highway::plan_city_roads), true);      // (the city's main roads: for every test here that searches them)
 
 // What the network answers at points along and beside every road (the cell index is made again when a bake is read:
 // the queries must not know the difference).
@@ -941,9 +944,9 @@ TEST_CASE("roadbake: the signature moves with the water level and the hooks, and
     _putenv_s(hook, "");
     CHECK(highway::roadnet::inputs(kWl) == a);
 
-    // every getenv of the builder's file is a hook of the signature (or one of the few named here that build does not read)
-    std::ifstream f(VIBE_SOURCE_DIR "/src/engine/highway.cpp", std::ios::binary);
-    std::stringstream ss; ss << f.rdbuf();
+    // every getenv of the builder's files is a hook of the signature (or one of the few named here that build does not read)
+    std::stringstream ss;
+    for (const char* file : { "/src/engine/highway.cpp", "/levels/city/code/city_roads.cpp" }) { std::ifstream f(std::string(VIBE_SOURCE_DIR) + file, std::ios::binary); REQUIRE(f); ss << f.rdbuf(); }
     const std::string src = ss.str();
     const std::set<std::string> not_build = { "VIBE_OLD_BRIDGE_ENDS", "VIBE_ROAD_BAKE", "VIBE_ROAD_BAKE_VERIFY" };
     std::set<std::string> listed;

@@ -95,13 +95,13 @@ float distance(float x, float z);
 float ground(float h, float x, float z);
 // How far the surface lies under the centre line's height, `ad` metres from it (the crown).
 float cross_fall(float ad);
-// The south highway (highway.cpp build_south_highway: from the course past the tower): false when there is none.
+// The south highway (city_roads.cpp build_south_highway: from the course past the tower): false when there is none.
 bool south_highway(float& length, float& lowest, float& highest, float& steepest, int& line);
-// The interchange where the south highway meets the course (highway.cpp build_interchange): its four ramps'
+// The interchange where the south highway meets the course (city_roads.cpp build_interchange): its four ramps'
 // lengths, false when there is none.
 bool interchange(float len[4]);
 // The lines of the interchange's ramps (r = 0..3: R1 course eastbound -> south, R2 south -> course eastbound,
-// R4 south -> course westbound, R3 course westbound -> south; highway.cpp build_interchange - r 2 and 3 have
+// R4 south -> course westbound, R3 course westbound -> south; city_roads.cpp build_interchange - r 2 and 3 have
 // their points AGAINST the traffic's way) and of the side road to the tower's car park; -1: none.
 int ramp_line(int r);
 // ROADS BY NAME (2026-12-09): a road's line by its stable id - `course`, `south`, `tower`, `hospital`, and
@@ -136,7 +136,7 @@ int power_road_line();              // the power station's road off the course's
 // dust and leaves ruts, not rubber (jeep.cpp).
 bool on_dirt(float x, float z);
 int quarry_road_line();            // (the haul road from the castle lane to the quarry's yard: highway.cpp build_quarry_road; -1 none)
-int hill_track_line();             // (the dirt track from the castle lane over the river up to the saddle above the airfield: highway.cpp build_hill_track; -1 none)
+int hill_track_line();             // (the dirt track from the castle lane over the river up to the saddle above the airfield: city_roads.cpp build_hill_track; -1 none)
 // The hill track's pull-out (a widened bed by the owner's spot, where cars stand): its middle on the centre line, the
 // way along the track and the way out to its back edge (units). False: none.
 bool hill_pullout(glm::vec2& centre, glm::vec2& along, glm::vec2& out);
@@ -333,7 +333,7 @@ const std::vector<BusPlace>& bus_places();
 // The lines themselves (for what is built along them: vk_engine/highway_furniture.cpp). The ROADS only: the race
 // track's lines (kTrackK) follow them in the table and are not counted (track_lines).
 int line_count();
-// The race track's lines (highway.cpp build_tracks): the loop and its access road; -1 none.
+// The race track's lines (city_roads.cpp build_tracks): the loop and its access road; -1 none.
 void track_lines(int& loop, int& access);
 // The race track's pit lane (2026-12-07; a kDirtK line after the track's two; -1: none).
 int track_pit_line();

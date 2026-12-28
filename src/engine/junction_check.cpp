@@ -143,7 +143,7 @@ const std::vector<Known>& known() {
     //  between the ramps' lips and the searched way: a bend of ~100 m radius (until 2026-12-26 a corner of 22 m; highway.cpp
     //  build_south_highway). Rounder needs the ramps' lips to move.)
     static const std::vector<Known> k = {
-        { "interchange/r2", true, "the south highway turns 41 degrees beside R2's lane on ~100 m of radius (highway.cpp build_south_highway): rounder needs the ramps' lips to move" },
+        { "interchange/r2", true, "the south highway turns 41 degrees beside R2's lane on ~100 m of radius (city_roads.cpp build_south_highway): rounder needs the ramps' lips to move" },
     };
     return k;
 }

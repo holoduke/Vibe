@@ -32,6 +32,8 @@
 #include <ws2tcpip.h>
 #endif
 #include "engine/globe.h"
+#include "engine/highway_net.h"
+#include "city_roads.h"
 #include "engine/mountain_way.h"
 #include "engine/place_package.h"
 #include "engine/region_make.h"
@@ -425,6 +427,7 @@ static int serve(const std::string& folder, int port) {
 #endif
 
 int main(int n, char** v) {
+    vibe::highway::net::planned_by(vibe::highway::plan_city_roads);
     const std::string cmd = n > 1 ? v[1] : "";
     if (cmd == "where" && n >= 4) return where(std::atof(v[2]), std::atof(v[3]));
     if (cmd == "villages" && n >= 4) return villages(std::atof(v[2]), std::atof(v[3]), n > 4 ? std::atof(v[4]) : 30.0);

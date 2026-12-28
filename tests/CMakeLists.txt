@@ -69,6 +69,7 @@ add_executable(vibe_tests
     test_dialog.cpp
     test_story.cpp
     ../levels/city/code/story_lizard.cpp      # (the city's own code: the rules of it that need no engine)
+    ../levels/city/code/city_roads.cpp        # (... and where its main roads run: test_road_bake.cpp)
     test_crash_bank.cpp
     test_wildlife.cpp
     test_sailing.cpp

@@ -33,6 +33,8 @@
 // the bake: <out>'s folder) - the ramps' edge lines and the hatched gores where they leave and join the course and the
 // south highway, in home coordinates. --check also says whether that file is today's.
 #include "engine/highway.h"
+#include "engine/highway_net.h"
+#include "city_roads.h"
 #include "engine/highway_roadnet.h"
 #include "engine/road_paint.h"
 #include "engine/resource.h"
@@ -234,6 +236,7 @@ double ms_since(std::chrono::steady_clock::time_point t) { return std::chrono::d
 }
 
 int main(int argc, char** argv) {
+    vibe::highway::net::planned_by(vibe::highway::plan_city_roads);
     float water = highway::roadnet::kWaterLevel;
     std::string out;
     bool check = false, print = false;

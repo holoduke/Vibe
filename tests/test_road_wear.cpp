@@ -43,6 +43,18 @@ TEST_CASE("road wear: settled by a few cm without a step, as it was laid at its 
     CHECK(up > 0.03f); CHECK(up <= road_wear::kSagUp); CHECK(down < -0.01f); CHECK(-down <= road_wear::kSagDown); CHECK(step < 0.0025f);
 }
 
+TEST_CASE("road wear: in a tunnel it lies nearly as it was laid, without a dent, also where the road is cut inside", "[wear][tunnel]") {
+    sr::Line l = straight(0.0f, 1000.0f, 300.0f); l.bores.push_back({ 300.0f, 700.0f });
+    sr::Line cut = straight(500.0f, 1000.0f, 300.0f); cut.before = glm::vec3(0.0f, 10.0f, 497.5f); cut.bores.push_back({ 0.0f, 200.0f, false, true, 200.0f, 0.0f });
+    const road_wear::Wear w = sr::wear_of(l), c = sr::wear_of(cut);
+    float in = 0.0f, out = 0.0f, apart = 0.0f;
+    for (float s = 320.0f; s < 1280.0f; s += 0.05f) for (const float x : { -2.4f, 0.8f, 2.4f }) {
+        const float h = std::abs(w.height(s, x)); float& most = s > 600.0f && s < 1000.0f ? in : out; most = std::max(most, h);
+        if (s > 810.0f && s < 1270.0f) apart = std::max(apart, std::abs(w.height(s, x) - c.height(s, x)));
+    }
+    CHECK(in < 0.006f); CHECK(out > 0.03f); CHECK(apart < 1e-4f);
+}
+
 TEST_CASE("road wear: a road cut in two is one road", "[wear][link]") {
     const sr::Line whole = straight(0.0f, 1000.0f, 128.0f);
     sr::Line a = straight(0.0f, 500.0f, 128.0f), b = straight(500.0f, 1000.0f, 128.0f);

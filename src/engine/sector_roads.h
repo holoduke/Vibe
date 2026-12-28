@@ -96,7 +96,7 @@ uint64_t    source_of(std::string_view roads_text);
 std::string mesh_text(const std::vector<Line>& lines);      // sets s (near), l2 (far); materials r_asphalt r_dirt r_verge r_paint
 // ... and out of a `ways` file: `stream roads <file>.ways` - the game makes the model where it reads it (game/mesh_pack.h), so that a kilometre
 // of road is 15 KB to host and to fetch, not 1.2 MB. kModelMade: counts up when mesh_text makes another model of the same line.
-constexpr int kModelMade = 10;
+constexpr int kModelMade = 11;
 std::string mesh_of_ways(const std::string& file);
 std::string col_text(const std::vector<Line>& lines);       // `deck` strips: no grass on it
 

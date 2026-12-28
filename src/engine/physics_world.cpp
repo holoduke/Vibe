@@ -3204,10 +3204,13 @@ void PhysicsWorld::vehicle_set_ground(std::vector<float> samples, int n, glm::ve
     JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
     if (!vehicle_->patch.IsInvalid()) { bi.RemoveBody(vehicle_->patch); bi.DestroyBody(vehicle_->patch); vehicle_->patch = JPH::BodyID(); }
     if (n < 4 || samples.size() != size_t(n) * size_t(n)) return;
+    const auto t_made = std::chrono::steady_clock::now();
     for (float& h : samples) if (h >= 1e30f) h = JPH::HeightFieldShapeConstants::cNoCollisionValue;
     vehicle_->patch_samples = std::move(samples);
-    int block = 2;
-    for (int b = 8; b >= 2; b >>= 1) if (n % b == 0) { block = b; break; }
+    // (2026-12-28) THE SMALLEST BLOCK THERE IS. The shape keeps 256 steps of height for a block: in one of 8 x 8 samples, 16 m across, a road at the foot
+    // of a cliff was rounded by a 500th of the cliff's height - centimetres under every wheel, another number every 2 m. (In a tunnel, with 300 m
+    // of mountain in the same block, the ground stood 25 cm through its road and threw the car up: the owner, "the car is jumping".)
+    const int block = 2;
     JPH::HeightFieldShapeSettings ss(vehicle_->patch_samples.data(), JPH::Vec3(origin.x, 0.0f, origin.y), JPH::Vec3(cell, 1.0f, cell), JPH::uint32(n));
     ss.mBlockSize = JPH::uint32(block);
     JPH::ShapeSettings::ShapeResult sr = ss.Create();
@@ -3215,6 +3218,8 @@ void PhysicsWorld::vehicle_set_ground(std::vector<float> samples, int n, glm::ve
     JPH::BodyCreationSettings bcs(sr.Get(), JPH::RVec3(0.0f, 0.0f, 0.0f), JPH::Quat::sIdentity(), JPH::EMotionType::Static, Layers::NON_MOVING);
     bcs.mFriction = 0.9f;
     vehicle_->patch = bi.CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
+    static const bool lg = std::getenv("VIBE_LOG_PHYS") != nullptr;
+    if (lg) log::infof("[phys] vehicle ground: %d x %d in %.2f ms", n, n, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_made).count());
 }
 
 // What stands near the vehicle: boxes, each turned by `yaw` about the vertical. Replaces the last set.

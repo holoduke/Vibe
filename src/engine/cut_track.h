@@ -1,7 +1,7 @@
 #pragma once
 // cut_track.h - a dirt TRACK carved into the hillside (2026-12-04; the owner, standing on a slope north of the
 // castle lane: "make the dirt road here. Carve it in the existing terrain, like in real life"). Pure functions, no
-// engine state: tests/test_cut_track.cpp. Used by highway.cpp (build_hill_track, ground_but) and - the same
+// engine state: tests/test_cut_track.cpp. Used by city_roads.cpp (build_hill_track), highway.cpp (ground_but) and - the same
 // numbers - by the ground shader (terrain_rm_noise_road.glsl rm_cut_carve: KEEP IN STEP).
 //
 //   * carve()        THE CROSS-SECTION of a road line of the track's width class (highway.h kCutK). Not a

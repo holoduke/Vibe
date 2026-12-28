@@ -6415,3 +6415,27 @@ TEST_CASE("A corner can enter and leave between samples on a high speed sweep","
 }
 
 #include "car_dynamics_cases.inl"
+
+// (2026-12-28, the owner: "issue in the tunnel, the car is jumping") The shape under a car keeps 256 steps of height for a block of samples: with
+// a mountain of 300 m in the same block of 16 m, the road's floor stood up to half a metre off.
+TEST_CASE("the ground under a car is as flat beside a mountain as anywhere", "[vehicle][ground]") {
+    using namespace vehicle_ground;
+    PhysicsWorld world;
+    PhysicsWorld::VehicleDesc d;
+    world.vehicle_create(d);
+    const float road = 406.0f;
+    std::vector<float> grid(size_t(samples) * size_t(samples));
+    for (int j = 0; j < samples; ++j) for (int i = 0; i < samples; ++i) {
+        const float x = -half_extent + spacing * float(i), z = -half_extent + spacing * float(j);
+        grid[size_t(j) * size_t(samples) + size_t(i)] = std::abs(x) < 7.0f ? road + 0.03f * z : road + 300.0f + 0.5f * z + 0.7f * x;
+    }
+    world.vehicle_set_ground(std::move(grid), samples, glm::vec2(-half_extent), spacing);
+    float most = 0.0f; int n = 0;
+    for (float z = -100.0f; z < 100.0f; z += 0.7f) for (const float x : { -3.0f, -0.9f, 0.4f, 2.8f }) {
+        const auto hit = world.raycast_static({ x, road + 6.0f, z }, { 0.0f, -1.0f, 0.0f }, 12.0f);
+        if (!hit.hit) continue;
+        ++n; most = std::max(most, std::abs(hit.position.y - (road + 0.03f * z)));
+    }
+    INFO("off by " << most << " m at the most");
+    CHECK(n > 1000); CHECK(most < 0.02f);
+}

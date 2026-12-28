@@ -606,8 +606,8 @@ add_executable(vibe_server tools/server/exercise.cpp tools/server/server_main.cp
     src/engine/net/net.cpp src/engine/log.cpp
     src/engine/physics_world.cpp src/engine/thread_prio.cpp src/engine/cpu_prof.cpp
     src/engine/highway.cpp src/engine/terrain.cpp src/engine/trails.cpp src/engine/road.cpp src/engine/road_paint.cpp
-    src/engine/road_joins.cpp src/engine/water_course.cpp)
-target_include_directories(vibe_server PRIVATE ${enet_SOURCE_DIR}/include ${Vulkan_INCLUDE_DIRS})
+    src/engine/road_joins.cpp src/engine/water_course.cpp levels/city/code/city_roads.cpp)
+target_include_directories(vibe_server PRIVATE ${enet_SOURCE_DIR}/include ${Vulkan_INCLUDE_DIRS} levels/city/code)
 target_compile_definitions(vibe_server PRIVATE VIBE_TERRAIN_CPU_ONLY)
 target_link_libraries(vibe_server PRIVATE vibe_server_core Jolt GPUOpen::VulkanMemoryAllocator enet ws2_32 winmm iphlpapi)
 # GLM_FORCE_INLINE (every function of the maths library copied into its caller, whatever the compiler thinks): in the animation
@@ -1186,23 +1186,25 @@ if(MSVC AND NOT VIBE_SHIP AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
 endif()
 # The road network found once and written as data (engine/highway_bake.h): vibe_roadbake [--check]. It links the
 # engine for the game's own builder and the land under it - the same objects the game runs, so its search is the game's.
-add_executable(vibe_roadbake tools/roads/roadbake_main.cpp)
+# (levels/city/code/city_roads.cpp: where the city's main roads run - the game has it out of city.dll, the tools link it)
+add_executable(vibe_roadbake tools/roads/roadbake_main.cpp levels/city/code/city_roads.cpp)
 target_link_libraries(vibe_roadbake PRIVATE vibe_engine)
-target_include_directories(vibe_roadbake PRIVATE ${stb_SOURCE_DIR})      # (stb_image_write: --picture)
+target_include_directories(vibe_roadbake PRIVATE ${stb_SOURCE_DIR} levels/city/code)      # (stb_image_write: --picture)
 add_executable(vibe_forest_lod EXCLUDE_FROM_ALL tools/perf/forest_lod.cpp)
 target_link_libraries(vibe_forest_lod PRIVATE vibe_engine)
 # The places that were built in code at start-up, written once as place packages (tools/place_pkg/author_main.cpp;
 # docs/ARCHITECTURE.md "Step P"): vibe_placeauthor [<place> ..]. It links the engine for the same reason: the game's own
 # roads and land are what those places are fitted to.
 # For who hosts a sector of the planet: where, a sector to begin with, the check, a server to try it (docs/systems/hosting-a-sector.md).
-add_executable(vibe_sectors tools/planet/sectors_main.cpp)
+add_executable(vibe_sectors tools/planet/sectors_main.cpp levels/city/code/city_roads.cpp)
 target_link_libraries(vibe_sectors PRIVATE vibe_engine)
-target_include_directories(vibe_sectors PRIVATE ${stb_SOURCE_DIR})      # (stb_image: `ground` reads a picture)
+target_include_directories(vibe_sectors PRIVATE ${stb_SOURCE_DIR} levels/city/code)      # (stb_image: `ground` reads a picture)
 if(WIN32)
     target_link_libraries(vibe_sectors PRIVATE ws2_32)
 endif()
 
-add_executable(vibe_placeauthor tools/place_pkg/author_main.cpp)
+add_executable(vibe_placeauthor tools/place_pkg/author_main.cpp levels/city/code/city_roads.cpp)
+target_include_directories(vibe_placeauthor PRIVATE levels/city/code)
 target_link_libraries(vibe_placeauthor PRIVATE vibe_engine)
 # cpu_check.cpp runs before anything else and must itself run on any x64 CPU: no AVX2, no whole-program pass.
 if(MSVC)

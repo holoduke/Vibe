@@ -68,6 +68,10 @@ bool road_floor_at(float x, float z, float& h) {
     return hit;
 }
 bool sector_road_paved(float x, float z, float y) { float h; bool dirt = false; return sector_road_floor().floor(x, z, h, &dirt) && !dirt && !sector_roads::near_tubes().over(x, z, y); }
+bool on_dirt_road(float x, float z) {
+    if (highway::on_dirt(x, z)) return true;
+    float h; bool dirt = false; return sector_road_floor().floor(x, z, h, &dirt) && dirt;
+}
 
 namespace {
 // THE GORES (2026-12-11, agent "junctions"; engine/ramp_gore.h - the rule): asphalt in the wedge where a ramp parts from

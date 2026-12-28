@@ -50,6 +50,7 @@
 #include "npc/npc.h"
 #include "engine/soil_tracks.h"
 #include "engine/northbank_surface.h"
+#include "engine/road_walk.h"
 #include "engine/highway.h"
 #include <algorithm>
 #include <array>
@@ -373,7 +374,10 @@ void GroundSys::grass_trail_update(VkCommandBuffer cmd) {
             for (const glm::vec4& c : eng.home_grass_cuts_) paving.cuts.push_back({ std::min(c.x, c.z), std::min(c.y, c.w), std::max(c.x, c.z), std::max(c.y, c.w) });
             paving_n[0] = eng.drive_pads_.size(); paving_n[1] = eng.home_grass_cuts_.size();
         }
-        auto ground_at = [&](float x, float z) {
+        // (2026-12-28: a place's road is a road too. As open land the asphalt took a rut under every wheel, and the front wheels hopped 1 to 2 cm
+        //  over the rims of what they had just pressed, ten times a second: the owner, "the car is jumping". y: the wheel's foot)
+        auto ground_at = [&](float x, float z, float y = -1e9f) {
+            if (sector_road_paved(x, z, y)) return soil_tracks::Ground::Hard;
             // The vegetation cut under the gravel bed also covers the
             // raked top. Only the concrete strips are hard here.
             if (northbank::gravel_at(x,z)>0.f) return soil_tracks::Ground::Gravel;
@@ -386,6 +390,7 @@ void GroundSys::grass_trail_update(VkCommandBuffer cmd) {
                 if (dirt) { float d = 0.0f, h = 0.0f, sa = 0.0f; int line = -1; if (highway::nearest(x, z, 64.0f, d, h, sa, line) && line >= 0) wk = highway::line_width(line); }
                 else if (!deck) road_d = highway::distance(x, z);
             }
+            if (!deck && !dirt && on_dirt_road(x, z)) { dirt = true; wk = highway::kDirtK; }
             const bool pad = !deck && paving.pad_at(x, z);
             hard = soil_tracks::hard_ground(deck, dirt, road_d, pad, !deck && !pad && !dirt && paving.cut_at(x, z));
             const Road& R = eng.castle_road_;
@@ -426,7 +431,7 @@ void GroundSys::grass_trail_update(VkCommandBuffer cmd) {
                     if (!(wok[c] & (1u << k)) || bl < 1e-4f || bl > 3.0f) continue;  // landing, standing or teleport
                     moved = true;
                     if (w.y - J.wheel_radius - eng.sys<CarGroundSys>().car_ground(w.x, w.z) > 0.25f) continue;      // (in the air over a jump: no rut)
-                    const auto ground = ground_at(w.x, w.z);
+                    const auto ground = ground_at(w.x, w.z, w.y - J.wheel_radius);
                     const float slip = live ? J.tyre_scrub[k] : 0.f;
                     float up = 1.f, lift = 0.f;
                     if (slip > 0.08f && ground == soil_tracks::Ground::Field) {

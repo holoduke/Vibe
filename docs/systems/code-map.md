@@ -97,7 +97,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Far trees as baked cards (octahedral impostors with depth, 64 views per tree type, baked at start-up) | `veg_impostor.cpp` (bake), `veg_leaf.glsl` `veg_imp_uv` (lookup), setting `tree_impostor_px` |
 | World editor (item bar, painting, replant) | `veg_zones.cpp` (a developer's only since 2026-12-07: `dev_editor` / `VIBE_EDITOR=1`, "The world editor hidden" below) |
 | Castle meshes, props, doors, lanterns, flags | `castle_mesh.cpp`, `props.cpp`, `world.cpp`, `world_textures.cpp` |
-| **What the city does itself**: the race, the storyline, the bus station's boards, the recovery yard, the metal box, the hotel tower, the cargo ship, yachts, balloons and kites, the airfield, the power station with the quarry and the jukebox, the party centre, the space base, the beach bar's evening, the spotters' caravan | `levels/city/code/` (`city.dll`; places.md "The level"). What the engine asks of each: `systems/<part>.h` |
+| **What the city does itself**: the race, the storyline, the bus station's boards, the recovery yard, the metal box, the hotel tower, the cargo ship, yachts, balloons and kites, the airfield, the power station with the quarry and the jukebox, the party centre, the space base, the beach bar's evening, the spotters' caravan, where its main roads run (`city_roads.cpp`; `engine/highway_net.h`) | `levels/city/code/` (`city.dll`; places.md "The level"). What the engine asks of each: `systems/<part>.h` |
 | Another world from the menu (the city, the planet alone, another folder of `levels/`), the saves each keeps | `engine/level_swap.h`, `level_swap.cpp` (tests `[level_swap]`), the rows: `ui/ui_pause.cpp`; the library a level brings: `engine/level_code.h` |
 | Launch site, rocket, its flight (orbit and back), launch button | `levels/city/code/rocket.cpp`, `engine/rocket_sim.cpp` (the flight, no engine dependencies), models: `tools/rocket/make_rocket.py` |
 | Combat: gun, projectiles, airstrike, jets, AA | `combat.cpp`, `aa.cpp`, `fx.cpp`; the patrol aircraft (model, AI, break-up, fly-by sound): `spacejets.cpp` |
@@ -351,7 +351,7 @@ The owner's wish: future work stays fast and safe. Nothing here changes what the
 **The survey (numbers of 2026-12-04, tracked files).** 486 source files, 200,000 lines; 212 shader files, 45,800 lines.
 - *Largest sources*: `vk_engine/jeep.cpp` 5384, `npc/npc.cpp` 4551, `engine/vk_engine.h` 4000, `npc/commute.cpp` 2966,
   `engine/physics_world.cpp` 2705, `vk_engine/npc_world.cpp` 2490, `anim/character_animator.cpp` 2118,
-  `levels/city/code/rocket.cpp` 2049, `engine/highway.cpp` 2024, `vk_engine/core/pipelines_setup.cpp` 1991. 36 sources are over the
+  `levels/city/code/rocket.cpp` 2049, `vk_engine/core/pipelines_setup.cpp` 1991. 36 sources are over the
   1200-line mark of "Conventions". Largest shaders: `terrain_rm_main_water.glsl` 2887, `deferred_lighting.frag` 2796,
   `compose.frag` 1928, `terrain_raymarch.frag` 1822.
 - *Headers that rebuild the most* (files that include them directly): `vk_engine/internal.h` 125, `engine/log.h` 121,
