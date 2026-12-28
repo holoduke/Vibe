@@ -187,17 +187,17 @@ A function in a shader is pasted in at every place that calls it; there are no c
 
 | shader | before | after | compiled on a first start, before | after |
 |---|---:|---:|---:|---:|
-| landscape, hit on the patches | 3.47 MB | 2.02 MB | 61, 76 s | 31, 32 s |
-| the ground's texture bake | 3.95 | 2.59 | 62, 79 | 26, 27 |
-| landscape, summer | 4.07 | 3.18 | 81, 60 | 46, 46 |
-| water pass | 3.19 | 2.29 | 43, 45 | 28, 28 |
-| objects (`cube_gbuf`, and its twin for whole lists) | 2.81, 2.56 | 1.49, 1.49 | 26, 34 | |
-| people and sharks (`cube_gbuf_skin`; was the objects' shader) | - | 0.72 | | |
-| trees and rocks (`veg_gbuf`), leaves (`veg_mesh_gbuf`) | 1.20, 0.98 | 0.52, 0.48 | | |
-| the lighting | 0.93 | 0.70 | 8, 9 | 6, 6 |
-| **all of them ready** | | | **170, 191** | **99, 107** |
+| landscape, hit on the patches | 3.47 MB | 2.02 MB | 60, 55 s | 31, 31 s |
+| the ground's texture bake | 3.95 | 2.59 | 61, 56 | 27, 27 |
+| landscape, summer | 4.07 | 3.18 | 57, 50 | 46, 44 |
+| water pass | 3.19 | 2.29 | 34, 30 | 28, 27 |
+| objects (`cube_gbuf`, and its twin for whole lists) | 2.81, 2.56 | 1.49, 1.49 | 26 and 24, 25 and 23 | 11 and 12, twice |
+| people and sharks (`cube_gbuf_skin`; was the objects' shader) | - | 0.72 | 26, 25 | 2, 2 |
+| trees and rocks (`veg_gbuf`), leaves (`veg_mesh_gbuf`) | 1.20, 0.98 | 0.52, 0.48 | 6 and 4 | under 2 |
+| the lighting | 0.93 | 0.70 | 9, 8 | 7, 7 |
+| **all of them ready** | | | **145, 131** | **79, 78** |
 
-RTX 4080 machine, a first start on demand (`VIBE_TEST_COLD_COMPILE=1 VIBE_NO_PIPELINE_CACHE=1`), two runs of each build in turn, several shaders compiling at once. The first picture comes as soon as before (37, 45 s; now 36, 42). Another build on the machine doubles these times: a first pair, disturbed, came out the other way round (170 before, 208 after). Take several pairs. The landscape and the lighting cost the same in a frame as before: the card already ran only the branch it needed. The objects' pass is a quarter shorter (next heading).
+RTX 4080 machine, a first start on demand (`VIBE_TEST_COLD_COMPILE=1 VIBE_NO_PIPELINE_CACHE=1`), two runs of each build in turn, several shaders compiling at once. The first picture comes as soon as before (after 36 s). Another build on the machine doubles these times: one pair came out the other way round (170 before, 208 after). Take several. The landscape and the lighting cost the same in a frame as before: the card already ran only the branch it needed. The objects' pass is a quarter shorter (next heading).
 
 **To find what is big**: `perl tools/dev/shader_copies.pl <source> [-D...] [function]` lists what a shader (or one function of it) pastes in: instructions, copies, name (counted before the optimiser: what it lists may be cut later). The defines of each shader are in `tools/cmake/shaders.cmake`.
 
@@ -217,6 +217,7 @@ The card gives every pixel of a shader the registers of its fullest line, in ste
 - *A build for each kind of draw* (`tools/cmake/shaders.cmake`): `VIBE_OBJECT_ONLY`, `VIBE_SKIN_ONLY`, `VIBE_VEG_ONLY`, `VIBE_TERRAIN_ONLY` set what that kind never has to a constant (`GPU_PLANT`, `KIT_BUILD`, `vVegInfo` in `cube.frag`), and the compiler drops the rest. It cannot see from a value in memory that a plant is never a wall. A new kind of material says there which builds carry it.
 - *A record is read where it is needed.* `part_batch.glsl` copied the part's 40 numbers at the start and held them to the end; `pc` now reads them in place.
 - *Local memory is not always a shortage*: the ground's 1168 bytes are tables of constants behind a check of the area.
+- *Measured, and left alone*: the on/off test switches (`RMDBG`, the test views at the end of the lighting) cost 0 - 1 % of a shader's size and no registers. The lighting's fullest line (266 numbers, a lamp's ray through the blades of grass; 168 registers) is held by what the pixel still needs after its lamps: to get it under the next step a quarter of that would have to go.
 
 What it gave, same pictures (RTX 4080, 1280 x 720 with the upscaler; old and new build): the objects' pass 0.79 -> 0.56 ms (a street at night), 0.90 -> 0.67 (the service station), 0.30 -> 0.22 (open country); the whole frame 0.02 to 0.5 ms shorter of 8 to 12, at each of fourteen places by day and by night.
 
