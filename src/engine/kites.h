@@ -1,6 +1,6 @@
 #pragma once
 // THE KITES on Shoreside's beach (2026-12-25): three, each on a line that ends in the hands of somebody who stands there. Pure rules
-// (tests/test_gliders.cpp); drawn by vk_engine/places/kites.cpp, the models tools/outdoor/make_kites.py. A kite hangs down the wind of its
+// (tests/test_gliders.cpp); drawn by levels/city/code/kites.cpp, the models tools/outdoor/make_kites.py. A kite hangs down the wind of its
 // holder at the end of its line, some fifty degrees up, sways to and fro and leans the way it slides.
 #include "engine/sailing.h"
 

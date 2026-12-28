@@ -245,7 +245,7 @@ bool CarSeatsSys::npc_request_car(int agent, bool hacked) {
 }
 
 // What a taken car's record says of it - its kind on the wire, look, paint, where its body stands - from its view and
-// the model it is shown with (npc_host_take; the tow yard keeps a towed NPC car by the same record: places/tow_yard.cpp).
+// the model it is shown with (npc_host_take; the tow yard keeps a towed NPC car by the same record: levels/city/code/tow_yard.cpp).
 // t.car and t.taker are the caller's.
 void CarSeatsSys::npc_taken_record(int agent, net::NpcCarTaken& t) const {
     t = net::NpcCarTaken{};

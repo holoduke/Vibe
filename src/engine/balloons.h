@@ -1,6 +1,6 @@
 #pragma once
 // THE HOT-AIR BALLOONS (2026-12-25): three of them, up in the calm hours after sunrise and before sunset. Pure rules (tests/test_balloons.cpp);
-// drawn by vk_engine/places/balloons.cpp, the model tools/outdoor/make_balloon.py. A balloon goes where the wind goes and nowhere
+// drawn by levels/city/code/balloons.cpp, the model tools/outdoor/make_balloon.py. A balloon goes where the wind goes and nowhere
 // else: each drifts down the wind over the low land between the volcano and the coast, a flight every half hour of the shared clock,
 // so that every machine has it in the same place. It is there or not only as nobody sees it change (vk_engine/places/outdoor.cpp).
 #include "engine/sailing.h"

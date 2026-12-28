@@ -1,7 +1,7 @@
 // THE OPEN AIR'S OWN LIFE (state/outdoor.h): what the yachts, balloons, paragliders, kites and butterflies share.
 //   outdoor_tick        once a frame: each kind's own tick (its file beside this one)
 //   outdoor_model       a model's coming and going: read by a worker when a copy is within its reach, made into parts 2 ms a frame, given
-//                       back when the last copy has left (the way of vehicles/cargo_ship.cpp)
+//                       back when the last copy has left (the way of levels/city/code/cargo_ship.cpp)
 //   outdoor_parts       what is drawn (castle_mesh.cpp), outdoor_lamps (lights.cpp), outdoor_glows (fx.cpp)
 //   outdoor_people      who is aboard or holds a line (npc_world.cpp), outdoor_hands: where their hands are
 // VIBE_LOG_OUTDOOR=1: every 5 s what is out, what is read, what it costs the CPU.

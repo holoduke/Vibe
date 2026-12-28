@@ -49,6 +49,7 @@
 #include "engine/vk_engine/systems/air_defence.h"
 #include "engine/vk_engine/systems/world_textures.h"
 #include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/voxel.h"
 #include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/sites.h"
 #include "engine/vk_engine/systems/rocket.h"
@@ -523,7 +524,7 @@ void VulkanEngine::init(const RunOptions& opts) {
     loader::stage(loader::kShaders);
     if (!vert_module_) init_pipeline();
     tm("init_pipeline");
-    sys<TowerSys>().init_voxel(); tm("init_voxel");
+    sys<VoxelSys>().init_voxel(); tm("init_voxel");
     sys<PropsSys>().init_doors(); tm("init_doors");
     init_sun_horizon(); tm("init_sun_horizon");          // before the deferred / fog sets that bind it
     init_cloud_shadow_map(); tm("init_cloud_shadow_map");     // likewise (scene set binding 32, deferred 23)
@@ -1587,7 +1588,7 @@ void VulkanEngine::shutdown() {
     guarded("destroy_terrain_water_pipeline", [&]{ destroy_terrain_water_pipeline(); });
     guarded("destroy_terrain_pipelines", [&]{ destroy_terrain_pipelines(); });
     guarded("destroy_sun_shadow_pipeline", [&]{ destroy_sun_shadow_pipeline(); });
-    guarded("destroy_voxel", [&]{ sys<TowerSys>().destroy_voxel(); });
+    guarded("destroy_voxel", [&]{ sys<VoxelSys>().destroy_voxel(); });
     guarded("destroy_deferred_lighting", [&]{ destroy_deferred_lighting(); });
     guarded("destroy_pipeline", [&]{ destroy_pipeline(); });
     guarded("destroy_grass", [&]{ destroy_grass(allocator_, grass_); });

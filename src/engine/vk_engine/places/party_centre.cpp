@@ -429,7 +429,7 @@ void PartySys::party_people_views(std::vector<npc::View>& views, float dt) {
         }
         views.push_back(v);
     }
-    solstice::room.cast.update(views, dt, true, true);
+    solstice::room().cast.update(views, dt, true, true);
     if (P.alarm >= 0.0f && (P.alarm += dt) > 75.0f && glm::distance(eye, glm::vec3(0.0f, 0.0f, -25.0f)) > 60.0f) { P.alarm = -1.0f; P.flight = {}; }      // (calm again, once nobody looks)
 }
 

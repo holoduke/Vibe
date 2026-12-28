@@ -20,7 +20,7 @@
 // VIBE_LOG_POWER=1 (the lines' towers, what the wires cost; the station's streaming: VIBE_LOG_PLACE=power_station),
 // VIBE_NO_POWER_STEAM=1. (The far model from close by: VIBE_PLACE_LOD=power_station:1.)
 #include "engine/vk_engine/internal.h"
-#include "engine/vk_engine/systems/power_station.h"
+#include "power_station_city.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/resource.h"
@@ -49,86 +49,11 @@ constexpr float kIn = 1500.0f, kOut = 1900.0f;
 bool p_off() { static const bool off = std::getenv("VIBE_NO_POWER") != nullptr; return off; }      // VIBE_NO_POWER=1: no power station, no road to it, no power lines (the terrace stays)
 bool p_log() { static const bool on = std::getenv("VIBE_LOG_POWER") != nullptr; return on; }       // VIBE_LOG_POWER=1: the station's streaming, the lines' towers and spans, what the wires cost a frame
 
-// Materials. Slots: 24 concrete, 40 profiled cladding; -1 painted, -2 bare steel, -4 a mirror (still water).
-struct PMat { const char* name; int tex; glm::vec3 tint; float tile; glm::vec3 emissive; bool full_emissive, by_day; };
-const PMat kPMats[] = {
-    { "p_conc",     24, { 0.98f, 0.97f, 0.93f }, 4.0f, {}, false, false },
-    { "p_conc_b",   24, { 0.90f, 0.89f, 0.85f }, 4.0f, {}, false, false },      // (every other lift of the towers' shells)
-    { "p_conc_d",   24, { 0.62f, 0.62f, 0.59f }, 4.0f, {}, false, false },
-    { "p_conc_in",  24, { 0.34f, 0.34f, 0.33f }, 5.0f, {}, false, false },
-    { "p_conc_w",   24, { 1.18f, 1.16f, 1.10f }, 5.0f, {}, false, false },
-    { "p_conc_w2",  24, { 1.10f, 1.08f, 1.03f }, 5.0f, {}, false, false },
-    { "p_form",     24, { 0.66f, 0.65f, 0.62f }, 2.0f, {}, false, false },      // (a pour's line in the concrete)
-    { "p_streak",   24, { 0.46f, 0.44f, 0.40f }, 2.0f, {}, false, false },      // (rain and soot down the concrete)
-    { "p_lime",     24, { 1.30f, 1.30f, 1.24f }, 2.0f, {}, false, false },
-    { "p_fill",     -1, { 0.035f, 0.035f, 0.035f }, 1.0f, {}, false, false },
-    { "p_gravel",   24, { 0.86f, 0.83f, 0.78f }, 0.8f, {}, false, false },
-    { "p_gravel_d", 24, { 0.70f, 0.68f, 0.65f }, 0.6f, {}, false, false },
-    { "p_sand",     24, { 1.30f, 1.16f, 0.88f }, 1.2f, {}, false, false },
-    { "p_asphalt",  24, { 0.30f, 0.30f, 0.31f }, 3.0f, {}, false, false },
-    { "p_line_w",   -1, { 0.85f, 0.85f, 0.80f }, 1.0f, {}, false, false },
-    { "p_line_y",   -1, { 0.86f, 0.66f, 0.08f }, 1.0f, {}, false, false },
-    { "p_clad",     40, { 0.74f, 0.77f, 0.79f }, 2.0f, {}, false, false },
-    { "p_clad_b",   40, { 0.10f, 0.27f, 0.50f }, 2.0f, {}, false, false },
-    { "p_clad_d",   40, { 0.38f, 0.41f, 0.44f }, 2.0f, {}, false, false },
-    { "p_render",   24, { 1.25f, 1.20f, 1.08f }, 3.0f, {}, false, false },
-    { "p_cabin",    40, { 0.86f, 0.86f, 0.82f }, 2.0f, {}, false, false },
-    { "p_roof",     -1, { 0.19f, 0.20f, 0.22f }, 1.0f, {}, false, false },
-    { "p_steel",    -2, { 0.38f, 0.39f, 0.41f }, 1.0f, {}, false, false },
-    { "p_galv",     -2, { 0.60f, 0.61f, 0.62f }, 1.0f, {}, false, false },
-    { "p_sil",      -1, { 0.36f, 0.37f, 0.38f }, 1.0f, {}, false, false },      // (a lattice tower's far shape: flat grey - a solid stands for a net of bars)
-    { "p_wire",     -2, { 0.50f, 0.51f, 0.52f }, 1.0f, {}, false, false },
-    { "p_grate",    -2, { 0.34f, 0.35f, 0.36f }, 1.0f, {}, false, false },
-    { "p_conductor", -2, kConductorTint, 1.0f, {}, false, false },
-    { "p_alu",      -2, { 0.78f, 0.79f, 0.80f }, 1.0f, {}, false, false },
-    { "p_pipe",     -2, { 0.66f, 0.68f, 0.69f }, 1.0f, {}, false, false },
-    { "p_pipe_y",   -1, { 0.84f, 0.62f, 0.06f }, 1.0f, {}, false, false },
-    { "p_paint_r",  -1, { 0.62f, 0.05f, 0.04f }, 1.0f, {}, false, false },
-    { "p_paint_w",  -1, { 0.84f, 0.84f, 0.82f }, 1.0f, {}, false, false },
-    { "p_paint_y",  -1, { 0.86f, 0.64f, 0.05f }, 1.0f, {}, false, false },
-    { "p_paint_k",  -1, { 0.03f, 0.03f, 0.03f }, 1.0f, {}, false, false },
-    { "p_paint_g",  -1, { 0.34f, 0.40f, 0.38f }, 1.0f, {}, false, false },
-    { "p_paint_b",  -1, { 0.05f, 0.14f, 0.34f }, 1.0f, {}, false, false },
-    { "p_ball_r",   -1, { 0.90f, 0.16f, 0.04f }, 1.0f, {}, false, false },
-    { "p_ball_w",   -1, { 0.92f, 0.92f, 0.90f }, 1.0f, {}, false, false },
-    { "p_insul",    -1, { 0.30f, 0.15f, 0.10f }, 1.0f, {}, false, false },
-    { "p_insul_g",  -1, { 0.42f, 0.52f, 0.52f }, 1.0f, {}, false, false },
-    { "p_win",      -1, { 0.07f, 0.11f, 0.15f }, 1.0f, {}, false, false },
-    // (a lit window: glows at night. By day a self-lit part shows 0.45 of its tint and 0.12 of its light, unshaded -
-    //  castle_mesh.cpp: these numbers make that a dark neutral pane, as the unlit windows beside it)
-    { "p_win_lit",  -1, { 0.05f, 0.10f, 0.17f }, 1.0f, { 0.90f, 0.76f, 0.50f }, true, false },
-    { "p_water",    -4, { 0.05f, 0.10f, 0.10f }, 1.0f, {}, false, false },
-    { "p_foam",     -1, { 0.62f, 0.72f, 0.72f }, 1.0f, {}, false, false },
-    { "p_lamp_w",   -1, { 1.0f, 0.97f, 0.90f }, 1.0f, { 3.4f, 3.3f, 3.0f }, true, false },
-    { "p_lamp_r",   -1, { 1.0f, 0.10f, 0.06f }, 1.0f, { 3.4f, 0.30f, 0.20f }, true, true },
-    { "p_lamp_a",   -1, { 1.0f, 0.55f, 0.05f }, 1.0f, { 3.0f, 1.6f, 0.15f }, true, true },
-};
 }  // namespace
 
-// Where the station's model stands (the level's file; gates.cpp, npc_world.cpp).
-glm::vec3 places_origin_power() { return places::home().origin("power_station"); }
 
-// A group "<zone>.<material>[@<metres>]" of the power models: its material, its place in the world.
-// (power_lines.cpp dresses the towers with it too, at base 0.)
-void power_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base) {
-    std::string mat = name;
-    const size_t dot = mat.find('.'); if (dot != std::string::npos) mat = mat.substr(dot + 1);
-    float show = 0.0f;
-    const size_t at = mat.find('@'); if (at != std::string::npos) { show = float(std::atof(mat.c_str() + at + 1)); mat.resize(at); }
-    const PMat* mt = nullptr;
-    for (const PMat& k : kPMats) if (mat == k.name) { mt = &k; break; }
-    static const PMat kDefault{ "", -1, { 0.5f, 0.5f, 0.5f }, 1.0f, {}, false, false };
-    if (!mt) mt = &kDefault;
-    m.tex_albedo = m.tex_normal = mt->tex;
-    m.tint = mt->tint; m.fallback = mt->tex >= 0 ? mt->tint * 0.5f : mt->tint;
-    m.emissive = mt->emissive; m.full_emissive = mt->full_emissive; m.lit_by_day = mt->by_day;
-    m.relief = 0.0f; m.show_m = show;
-    if (mat == "p_lamp_r") m.point_lamp = 0.6f;
-    m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-    for (auto& v : m.verts) { v.p += base; v.u /= mt->tile; v.v /= mt->tile; m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-}
 
-void PowerStationSys::power_init() {
+void PowerStationCity::power_init() {
     if (p_off() || eng.power_) return;
     eng.power_ = new PowerState();
     PowerState& P = *eng.power_;
@@ -159,7 +84,7 @@ void PowerStationSys::power_init() {
       // (the lines' towers and spans from the level's file: numbers, colliders - power_lines.cpp)
 }
 
-void PowerStationSys::power_poll() {
+void PowerStationCity::power_poll() {
     if (!eng.power_) return;
     PowerState& P = *eng.power_;
     for (auto it = P.retired.begin(); it != P.retired.end();) {
@@ -171,13 +96,13 @@ void PowerStationSys::power_poll() {
     eng.sys<RoadFurnitureSys>().power_lines_poll();
 }
 
-void PowerStationSys::power_parts(std::vector<const CastleMeshGpu*>& out) const {
+void PowerStationCity::power_parts(std::vector<const CastleMeshGpu*>& out) const {
     if (!eng.power_ || !globe::current().home) return;
     const PowerState& P = *eng.power_;
     for (const PowerState::Near& n : P.near_spans) for (const CastleMeshGpu& p : n.part) out.push_back(&p);      // (the nearest spans' wires as tubes: power_lines.cpp)
 }
 
-void PowerStationSys::power_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const {
+void PowerStationCity::power_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const {
     if (!eng.power_ || !globe::current().home) return;
     const PowerState& P = *eng.power_;
     for (const glm::vec3& p : P.line_lamps) if (glm::distance(p, eye) < reach) out.push_back(p);
@@ -187,7 +112,7 @@ void PowerStationSys::power_lamps_near(glm::vec3 eye, float reach, std::vector<g
 //   glow(c, r_world, min px, far m, tint)   a lamp's glow (fx.cpp point_glow)
 //   wire(points, half widths, alphas, tint) centreline for the display-resolution pass (power_wire.vert)
 //   steam(c, r, squash, age, seed, density, fade, scroll)   a volume of the fx pass (fx_volume.frag kind 3)
-void PowerStationSys::power_fx(glm::vec3 eye, float night, float now, float px_ang,
+void PowerStationCity::power_fx(glm::vec3 eye, float night, float now, float px_ang,
                             const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow,
                             const std::function<void(const std::vector<glm::vec3>&, const std::vector<float>&, const std::vector<float>&, glm::vec3)>& wire,
                             const std::function<void(glm::vec3, float, float, float, float, float, float, float)>& steam) {
@@ -239,7 +164,7 @@ void PowerStationSys::power_fx(glm::vec3 eye, float night, float now, float px_a
     }
 }
 
-void PowerStationSys::power_destroy() {
+void PowerStationCity::power_destroy() {
     if (!eng.power_) return;
     for (auto& r : eng.power_->retired) eng.sys<PackagesSys>().destroy_mesh_parts(r.second);
     for (auto& n : eng.power_->near_spans) eng.sys<PackagesSys>().destroy_mesh_parts(n.part);

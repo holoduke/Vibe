@@ -17,6 +17,7 @@
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/faces.h"
 #include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/voxel.h"
 #include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/systems/props.h"
 #include "engine/vk_engine/systems/road_furniture.h"
@@ -2035,6 +2036,6 @@ void VulkanEngine::write_pass_ubos() {
         vmaGetAllocationInfo(allocator_, taau_->ubo_alloc, &ai);
         upload(taau_->ubo_buffer, 0, &u, sizeof(u), ai.pMappedData);
     }
-    sys<TowerSys>().update_voxel_camera_ubo();
+    sys<VoxelSys>().update_voxel_camera_ubo();
 }
 } // namespace vibe

@@ -7,7 +7,7 @@
 # apartment's window wall is the facade itself - a slanted line, its collider a row of small boxes.
 # THE LIFT: there is a car at the lobby and a car at the floor in each working shaft (same plan, 132.000 m apart);
 # nothing moves under anybody - the game carries whoever stands in a shut car to the same spot of the other
-# (engine/tower.h, vk_engine/places/tower.cpp). Doors: the kit's `lift` leaves, a landing pair and a car pair a stop.
+# (engine/tower.h, levels/city/code/tower.cpp). Doors: the kit's `lift` leaves, a landing pair and a car pair a stop.
 # SETS: `hall.*` (the floor's hall, corridor and cars) and `apt.*` (the apartment's furniture) are drawn only near
 # (tower.col `zone`); the apartment's SHELL (floor, ceiling, walls, sill) has no set - it is what the glass shows
 # from outside at any distance, lit at night.
@@ -669,7 +669,7 @@ def write_inside(f):
     f.write('# THE LIFTS (engine/tower.h): `lift <shaft> <stop 0 lobby | 1 floor> x y z` a car\'s middle on its floor. A shaft\'s two cars\n')
     f.write('# stand in one plan, the floor\'s 132 m over the lobby\'s; its doors are the leaves of tower.doors within 1.6 m of the car\'s front.\n')
     for (k, stop, x, y, z) in LIFTS: f.write('lift %d %d %.3f %.3f %.3f\n' % (k, stop, x, z, -y))
-    f.write('# THE LIFTS\' SIGNS AND BUTTONS (vk_engine/places/tower.cpp): `liftsign <shaft> <stop> <kind> x y z nx nz w h` a floor indicator\'s\n')
+    f.write('# THE LIFTS\' SIGNS AND BUTTONS (levels/city/code/tower.cpp): `liftsign <shaft> <stop> <kind> x y z nx nz w h` a floor indicator\'s\n')
     f.write('# face (kind 0 over the landing doors, 1 over the car\'s doors inside, 2 the car\'s panel; n: the way it faces), and\n')
     f.write('# `liftbtn <shaft> <stop> <kind> <floor> x y z nx nz` a button (kind 0 the call on the landing, 1 the car\'s panel; floor: the\n')
     f.write('# stop it asks for, -1 a floor the lift does not serve).\n')

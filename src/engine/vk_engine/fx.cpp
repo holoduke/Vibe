@@ -1123,7 +1123,7 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
                     [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });      // (the party centre: places/party_centre.cpp)
     eng.sys<OutdoorSys>().outdoor_glows(eye, eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, eng.rt_.sun_pitch_deg),
                   [&](glm::vec3 p, float rw, float px, float far_m, glm::vec3 tint) { point_glow(p, rw, px, far_m, tint); });      // (the yachts' lights: places/outdoor.cpp)
-    // The power station's steam and aviation lights, the power lines' wires (places/power_station.cpp power_fx,
+    // The power station's steam and aviation lights, the power lines' wires (levels/city/code/power_station.cpp power_fx,
     // power_lines.cpp). The conductors use display pixels, including during zoom.
     const float wire_angle = 1.f / power::wire::focal_pixels(fv.proj[1][1], float(eng.swapchain_extent_.height));
     eng.sys<PowerStationSys>().power_fx(eye, eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, eng.rt_.sun_pitch_deg), now, wire_angle,

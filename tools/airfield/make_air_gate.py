@@ -246,7 +246,7 @@ exec(open(os.path.join(_root, 'tools', 'airfield', 'bus_station_kit.py'), encodi
 
 # ---- THE STATION'S BOARDS (the owner, 2026-12-27: "make the schedule boards much more modern and nicer"): flat dark displays in a thin metal rim,
 # one family from the departures to the plan of the line. What changes on them - times, bays, the clock - the game writes
-# (vk_engine/places/bus_boards.cpp; its numbers for where a row and a column lie are these); a `mark board` in gate.col says where each face is.
+# (levels/city/code/bus_boards.cpp; its numbers for where a row and a column lie are these); a `mark board` in gate.col says where each face is.
 CASE, RIM, FACE, HEAD, BAND, INK, DIM, C1, C2 = 'board_case', 'board_rim', 'board_face', 'board_head', 'board_band', 'board_ink', 'board_dim', 'board_c1', 'board_c2'
 BOARDS = []
 FONT, SMALL = {}, {}

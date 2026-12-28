@@ -1,6 +1,6 @@
 #pragma once
 // THE PARAGLIDERS at the volcano's east side (2026-12-25): three that circle in the lift over the slope, before the lookout on the upper
-// hairpin and above the trail. Pure rules (tests/test_gliders.cpp); drawn by vk_engine/places/gliders.cpp, the model
+// hairpin and above the trail. Pure rules (tests/test_gliders.cpp); drawn by levels/city/code/gliders.cpp, the model
 // tools/outdoor/make_wing.py. A closed sum of the shared clock: a circle of 26 m in 18 s (9 m/s; a wing leans 18 degrees into that),
 // its middle drifting slowly along the slope, rising in the lift for ten minutes and sinking again for five.
 #include "engine/sailing.h"

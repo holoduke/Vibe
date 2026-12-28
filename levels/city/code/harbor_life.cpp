@@ -8,7 +8,7 @@
 //   the trades     the nearest welder (npc.h kWorkWeld) and his sparks, the nearest fitter with a hammer
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/cargo_ship.h"
-#include "engine/vk_engine/systems/yachts.h"
+#include "yachts_city.h"
 #include "engine/vk_engine/state/speedboat.h"
 #include "engine/cargo_ship.h"
 #include "engine/globe.h"
@@ -34,7 +34,7 @@ struct Life {
 
 // WHO DRIVES: a worker on each forklift's seat, one in the crane's cab (tools/harbor/harbor_kit.py has the seats). Views after
 // the NPC world's own (npc::kMaxViews on, as the story's passengers), moved by the machines' clocks - so the same on every machine.
-void YachtsSys::harbor_people_views(std::vector<npc::View>& views) const {
+void YachtsCity::harbor_people_views(std::vector<npc::View>& views) const {
     if (!globe::current().home || glm::distance(glm::vec2(eng.player_.position.x, eng.player_.position.z), glm::vec2(kPort.x, kPort.z)) > 330.0f) return;
     static const bool off = std::getenv("VIBE_NO_NPC") != nullptr;
     if (off || views.empty()) return;
@@ -54,7 +54,7 @@ void YachtsSys::harbor_people_views(std::vector<npc::View>& views) const {
     }
 }
 
-void YachtsSys::harbor_life_tick(float dt) {
+void YachtsCity::harbor_life_tick(float dt) {
     if (!eng.world_sound_ || !eng.audio_) return;
     const glm::vec3 ear = eng.player_.eye_position();
     const float away = glm::distance(glm::vec2(ear.x, ear.z), glm::vec2(kPort.x, kPort.z));

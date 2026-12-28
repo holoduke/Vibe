@@ -22,7 +22,7 @@
 // its doors have shut is CARRIED: after kRideSeconds the game puts him at the same spot of the shaft's other car and
 // that car's doors open. Each machine does this for its own player only (two players in one car both go; nothing new
 // goes over the wire: the doors are the door system's, a player's place is his own). `step` below is the whole rule;
-// vk_engine/places/tower.cpp feeds it and does what it says.
+// levels/city/code/tower.cpp feeds it and does what it says.
 //   A TRULY MOVING CAR would need what the engine does not have: a collider that moves and CARRIES - the level's
 //   colliders are static boxes, platform_carry.h carries on vehicle bodies only -, for the player, for NPCs and for
 //   bodies; a shaft 132 m high with landing doors per floor; the car's place shared between machines (a few bytes: a
@@ -235,7 +235,7 @@ inline void lamp_step(Lamp& l, bool call, bool open, bool riding, float dt) {
     if (l.t > kLampMax) l = Lamp{};
 }
 
-// A SCENE'S CUED DOOR (2026-12-14, "press2"). The scene's actor is a cue by himself (places/tower.cpp: a door opens as he
+// A SCENE'S CUED DOOR (2026-12-14, "press2"). The scene's actor is a cue by himself (levels/city/code/tower.cpp: a door opens as he
 // comes near and shuts as he is past it); a cue BY NAME (tower_cue, `act t door <name> open|close`) must not be undone by
 // that the next frame (the intro's flat door, cued open at 91.4 with him 3 m off, was shut again at once - he walked into
 // it and it opened 1.1 s late). A cued OPEN holds until he has passed through - come within `near_r`, then gone beyond

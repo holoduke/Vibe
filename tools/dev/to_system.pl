@@ -3,7 +3,7 @@
 #
 # Turns the VulkanEngine methods defined in these files into a system of their own (src/engine/systems.h): their declarations go
 # from vk_engine.h to vk_engine/systems/<name>.h, `VulkanEngine::fn` becomes `<Name>::fn`, every call elsewhere `sys<Name>().fn`.
-#   1  to_system.pl Kites src/engine/vk_engine/places/kites.cpp        moves (several systems may be moved one after the other)
+#   1  to_system.pl Kites levels/city/code/kites.cpp        moves (several systems may be moved one after the other)
 #   2  to_system.pl --fix --build=build_<x>                             the changed files are compiled, and `eng.` goes in wherever the
 #      compiler says a member of the engine is used without an object; again until it finds nothing more. What it cannot
 #      settle (`this` handed on as the engine, a pointer to a method) is printed: by hand.

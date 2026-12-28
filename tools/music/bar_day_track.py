@@ -12,7 +12,7 @@
 # --for jukebox | radio (2026-12-10, "make high quality music in the fuel station"): the same loop for the service
 # station instead - the diner's (jukebox) or the mart's (radio) music; the file's line in assets/music/playlist.txt
 # becomes `<where> <name>.ogg <lead> <loop> <title>` (that place's old lines and their notes are replaced) and
-# vk_engine/places/station_detail.cpp plays it from the room's ceiling speaker (engine/station_music.h).
+# levels/city/code/station_detail.cpp plays it from the room's ceiling speaker (engine/station_music.h).
 #
 # THE LOOP: the song is decoded to 32 kHz stereo; its beats are found (low-band onsets -> tempo by
 # autocorrelation in the --bpm range -> a dynamic-programming beat tracker). The loop starts on the first beat

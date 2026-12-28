@@ -24,6 +24,7 @@
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_sound.h"
 #include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/voxel.h"
 #include "engine/vk_engine/systems/bus_boards.h"
 #include "engine/vk_engine/systems/strongbox.h"
 #include "engine/vk_engine/systems/rocket.h"
@@ -596,7 +597,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     }
                 }
             }
-            sys<CargoShipSys>().cargo_ship_step(kFixedDt);       // (the cargo ship, before the boats that keep clear of her: vehicles/cargo_ship.cpp)
+            sys<CargoShipSys>().cargo_ship_step(kFixedDt);       // (the cargo ship, before the boats that keep clear of her: levels/city/code/cargo_ship.cpp)
             sys<SpeedboatsSys>().boat_physics(kFixedDt);          // (the speedboats: vehicles/speedboat.cpp)
             player_.step_smooth_prev = player_.step_smooth_offset;      // (drawn between the ticks as the position is: compute_frame_view)
             game::PlayerInput pin{};
@@ -811,7 +812,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             const bool started_walking = was_on_ground && !player_swimming_ && !player_.vault.active;
             game::Player ref_player = player_;
             { CPU_SCOPE("+player");
-            if (!cargo_ship_ || !cargo_ship_->walk(player_, pin, tick_aabbs_, kFixedDt))      // (on the cargo ship while she turns: cargo_ship.cpp)
+            if (!sys<CargoShipSys>().cargo_ship_walk(player_, pin, tick_aabbs_, kFixedDt))      // (on the cargo ship while she turns: cargo_ship.cpp)
                 game::update_player(player_, pin, tick_aabbs_, kFixedDt, tick_static_count_); }
             if (ref_player.swim_out.active && !player_.swim_out.active) player_swimming_ = false;      // (up and out: he stands from this tick on)
             const float box_y = player_.position.y;
@@ -1143,7 +1144,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
 void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     // Voxel destruction: debounced heavy work (collapse + collision
     // rebuild) once per frame, off the per-bullet impact path.
-    { CPU_SCOPE("+uk-voxel"); sys<TowerSys>().process_voxel_updates(frame_dt); }
+    { CPU_SCOPE("+uk-voxel"); sys<VoxelSys>().process_voxel_updates(frame_dt); }
     sys<CombatSys>().tick_flashlight(frame_dt);       // F key, sway, beam direction
     // Test hooks: VIBE_TEST_ZONE=<zone> paints a 70 m disc of that zone
     // 90 m ahead of the camera on frame 5; VIBE_TEST_EDIT=1 opens edit
@@ -1185,9 +1186,9 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     { CPU_SCOPE("place packages"); sys<PackagesSys>().pkg_stream_poll(); }                  // (the streamed place packages: their files by distance, what is drawn of each - package_stream.cpp)
     { CPU_SCOPE("power"); sys<PowerStationSys>().power_poll(); }                             // (the power station streamed in near it, the lines' nearest wires: power_station.cpp, power_lines.cpp)
     { CPU_SCOPE("doors"); sys<DoorsSys>().wdoor_tick(frame_dt); }                      // (every door of the world: doors.cpp)
-    { CPU_SCOPE("metal box"); sys<StrongboxSys>().strongbox_tick(frame_dt); }              // (the old cabin's metal box: places/strongbox.cpp)
-    sys<BusBoardsSys>().tick(frame_dt);      // (the bus station's boards: places/bus_boards.cpp)
-    { CPU_SCOPE("tower"); sys<TowerSys>().tower_tick(frame_dt); }                      // (the tower's lifts, the apartment as home: places/tower.cpp)
+    { CPU_SCOPE("metal box"); sys<StrongboxSys>().strongbox_tick(frame_dt); }              // (the old cabin's metal box: levels/city/code/strongbox.cpp)
+    sys<BusBoardsSys>().tick(frame_dt);      // (the bus station's boards: levels/city/code/bus_boards.cpp)
+    { CPU_SCOPE("tower"); sys<TowerSys>().tower_tick(frame_dt); }                      // (the tower's lifts, the apartment as home: levels/city/code/tower.cpp)
     { CPU_SCOPE("sleep"); sys<RestSys>().sleep_tick(frame_dt); }                      // (a bed: lying down, the night, getting up - player/sleep.cpp)
     { CPU_SCOPE("station-detail"); sys<PowerStationSys>().stdet_poll(); }                    // (the service station's fine detail by zone, its jukebox and radio: station_detail.cpp)
     { CPU_SCOPE("scree"); sys<RocksSys>().scree_poll(); }                            // (scree round the camera: scree_stream.cpp)

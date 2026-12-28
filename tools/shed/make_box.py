@@ -1,7 +1,7 @@
 # blender -b -t 4 --python tools/shed/make_box.py
 # THE METAL BOX IN THE OLD CABIN (2026-12-25, the owner: "make a metal box inside. we can open it ... a shot is shown from above, we see
 # the contents. in this box is a pistol"): an old steel box, its paint worn to rust, and what lies in it. The game moves the
-# lid and the two latches and lays the pistol in (vk_engine/places/strongbox.cpp), so they are groups of their own:
+# lid and the two latches and lays the pistol in (levels/city/code/strongbox.cpp), so they are groups of their own:
 #   body.*   lid.*  (about HINGE)   latch.*  (about LATCH; both latches turn on one line)   in.*  what lies in it
 # Blender: X along the box, Y toward its hinge, Z up from the floor; the game's box faces +z (its latches). Shapes: cabin_kit.py.
 from pathlib import Path

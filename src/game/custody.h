@@ -12,7 +12,7 @@
 //     THE STARS    gone (at the arrest: game/wanted.h).
 //     THE INVENTORY  emptied at arrest and still empty on release.
 //     THE MONEY    fine_of: kFinePct per cent of what he has, kFineCap at most - shown on the screen.
-//     HIS CAR      is not with him: left in a lane it is towed to the tow yard (places/tow_yard.cpp).
+//     HIS CAR      is not with him: left in a lane it is towed to the tow yard (levels/city/code/tow_yard.cpp).
 //     THE TIME     kHoursPass hours later (a game alone; with others the clock is everybody's and stays).
 //   THE RUN (Run - the same on every machine: the same verdict and the same seconds give the same phases):
 //     BUSTED    kBustS: he stands where he was arrested, the keys taken, the picture dimmed, the caption.

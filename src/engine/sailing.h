@@ -1,6 +1,6 @@
 #pragma once
 // THE SAILING YACHTS OFF THE COAST (2026-12-25; the owner: "add much more stuff everywhere to make world alive"): where each is, how she
-// carries her sails, when she is out. Pure rules, no engine types (tests/test_sailing.cpp); drawn by vk_engine/places/yachts.cpp, the
+// carries her sails, when she is out. Pure rules, no engine types (tests/test_sailing.cpp); drawn by levels/city/code/yachts.cpp, the
 // model tools/outdoor/make_yacht.py. Nothing is simulated: a yacht's place is a sum of the shared clock (anim_time_, that begins
 // again every hour), so every machine has her in the same spot with nothing sent.
 //   A ROUND is a ring of marks. No leg lies nearer than 60 degrees to where the wind comes from as a rule (kWind; it veers by 25 at the

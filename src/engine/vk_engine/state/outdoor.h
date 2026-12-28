@@ -1,7 +1,7 @@
 #pragma once
 // THE OPEN AIR'S OWN LIFE (2026-12-25): the sailing yachts, the hot-air balloons, the paragliders and kites, the butterflies. Each
 // kind has rules of its own without engine types (engine/sailing.h, balloons.h, gliders.h, kites.h, butterflies.h) and a file of its own
-// (vk_engine/places/yachts.cpp ..); this is what they share (places/outdoor.cpp): a model that is READ WHEN THE EYE IS NEAR AND GIVEN BACK
+// (levels/city/code/yachts.cpp ..); this is what they share (places/outdoor.cpp): a model that is READ WHEN THE EYE IS NEAR AND GIVEN BACK
 // WHEN IT HAS LEFT, and copies of it that move.
 #include "engine/mesh_lod.h"
 #include "engine/vk_engine.h"

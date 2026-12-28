@@ -71,7 +71,7 @@ bool InjurySys::person_aim(glm::vec3 a, glm::vec3 dir, float len, float pad, glm
             if (v.kind != npc::Kind::Person || v.hidden || !near_line(v.pos)) continue;
             const bool crew = eng.medic_ && i >= npc::kMaxViews && v.id == i && eng.medic_->slot(v) >= 0;
             if (!crew && !hotel_cast::target(int(i))) continue;
-            if ((i < npc::kMaxViews && eng.npc_gone_[i] > 0.f) || (hotel_cast::member(int(i)) && solstice::room.cast.at(int(i)).down)) continue;
+            if ((i < npc::kMaxViews && eng.npc_gone_[i] > 0.f) || (hotel_cast::member(int(i)) && solstice::room().cast.at(int(i)).down)) continue;
             const MpAvatar* drawn = nullptr;
             for (const auto& av : eng.npc_bodies_) if (av.present && av.id == uint32_t(v.id) + 1u) { drawn = &av; break; }
             ask(drawn, v.pos, v.yaw, v.pose == npc::Pose::Sit, 0.f, 0.f);
@@ -124,12 +124,12 @@ bool InjurySys::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool hea
         if (crew < 0 && !hotel_cast::target(int(i))) continue;
         const bool hotel=hotel_cast::member(int(i));
         if ((i < npc::kMaxViews && eng.npc_gone_[i] > 0.f) ||
-            (hotel && solstice::room.cast.at(int(i)).down)) continue;
+            (hotel && solstice::room().cast.at(int(i)).down)) continue;
         const MpAvatar* drawn = nullptr;
         for (const auto& av : eng.npc_bodies_)
             if (av.present && av.id == uint32_t(v.id)+1u) { drawn=&av; break; }
         const auto& injury = crew >= 0 ? eng.medic_->crew[crew].injury :
-            hotel ? solstice::room.cast.at(int(i)).injury : eng.npc_injury_[i];
+            hotel ? solstice::room().cast.at(int(i)).injury : eng.npc_injury_[i];
         test(int(i),drawn,v.pos,v.pose == npc::Pose::Sit,injury.person(v.id,v.look) ? injury.prone() : 0.f);
     }
     for (const MpAvatar& av : eng.npc_bodies_) {
@@ -171,7 +171,7 @@ void InjurySys::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual, b
     const int crew = eng.medic_ && agent >= npc::kMaxViews && v.id == agent ? eng.medic_->slot(v) : -1;
     if (crew < 0 && !hotel_cast::target(agent)) return;
     const bool hotel=hotel_cast::member(agent);
-    if (hotel && (v.hidden || v.kind!=npc::Kind::Person || solstice::room.cast.at(agent).down)) return;
+    if (hotel && (v.hidden || v.kind!=npc::Kind::Person || solstice::room().cast.at(agent).down)) return;
     // Who: somebody on foot or on a seat; somebody in a car (hidden, with a car); or - `agent`
     // is a car - the driver of a car that drives with nobody of the NPC world at its wheel.
     const bool phantom = v.kind == npc::Kind::Car;
@@ -179,8 +179,8 @@ void InjurySys::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual, b
     if (phantom ? (v.hidden || v.pose != npc::Pose::Drive || eng.npc_nodriver_[agent] > 0.0f) : (v.hidden && !car)) return;       // (gone already: two players shot the same one)
     const uint32_t id = phantom ? hotel_cast::driverBase + uint32_t(v.id) : uint32_t(v.id) + 1u;
     auto& injury = crew >= 0 ? eng.medic_->crew[crew].injury :
-        hotel ? solstice::room.cast.at(agent).injury : eng.npc_injury_[agent];
-    if (hotel) { if (agent >= hotel_cast::party) party_frighten(hit); else solstice::room.frighten(hit); }
+        hotel ? solstice::room().cast.at(agent).injury : eng.npc_injury_[agent];
+    if (hotel) { if (agent >= hotel_cast::party) party_frighten(hit); else solstice::room().frighten(hit); }
     const bool uniformed = npc::armed::armed_now(v) || npc::is_police(phantom ? npc::driver_look(v.look, v.style) : v.look);
     if (gradual) body_hit_sound(hit, site, uniformed);
     // Scripted deaths and destroyed vehicles bypass accumulated injury.
@@ -271,7 +271,7 @@ void InjurySys::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual, b
     if (!body) {
         injury = {};
         if (crew >= 0) eng.medic_->fall(crew);
-        else if (hotel) solstice::room.cast.at(agent).fall();
+        else if (hotel) solstice::room().cast.at(agent).fall();
         else if (eng.npc_->replica()) (phantom ? eng.npc_nodriver_ : eng.npc_gone_)[agent] = 3.0f; else eng.npc_->kill(agent);
     }
     log::infof("[npc] %s %d %s at (%.1f, %.1f, %.1f)%s%s", phantom ? "the driver of car" : "person", agent, cabin_fire ? "caught in cabin fire" : "shot", hit.x, hit.y, hit.z, car && !phantom ? " in a car" : "", body ? "" : " (no body drawn: gone at once)");

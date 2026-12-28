@@ -28,7 +28,7 @@
 #include "engine/stream_director.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/hud.h"
-#include "engine/vk_engine/systems/power_station.h"
+#include "power_station_city.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/jobs.h"
 #include "engine/resource.h"
@@ -94,12 +94,12 @@ struct VulkanEngine::StationDetailState {
 // others (net::Event::Juke); the host repeats it every 8 s (multiplayer.cpp), so that somebody who joins or
 // comes near later hears the same record at the same place. A game alone counts its own clock.
 namespace { struct JukeAnchor { uint32_t start_ms = 0; int rec = 0; bool news = false; }; JukeAnchor& juke_anchor() { static JukeAnchor a; return a; } }
-void juke_told(uint32_t start_ms, int rec) {
+void PowerStationCity::juke_told(uint32_t start_ms, int rec) {
     JukeAnchor& A = juke_anchor();
     if (A.start_ms == start_ms && A.rec == rec) return;
     A.start_ms = start_ms; A.rec = rec; A.news = true;
 }
-void juke_now(uint32_t& start_ms, int& rec) { start_ms = juke_anchor().start_ms; rec = juke_anchor().rec; }
+void PowerStationCity::juke_now(uint32_t& start_ms, int& rec) { start_ms = juke_anchor().start_ms; rec = juke_anchor().rec; }
 
 namespace {
 template <class S> uint32_t juke_clock(net::Session* n, const S& D) {      // (S: the engine's StationDetailState, private to it)
@@ -127,7 +127,7 @@ size_t juke_read(void* u, float* out, size_t n) { return static_cast<sm::RecordP
 float to_db(float g) { return 20.0f * std::log10(std::max(g, 1e-6f)); }
 }  // namespace
 
-void PowerStationSys::stdet_init() {
+void PowerStationCity::stdet_init() {
     if (eng.stdet_) return;
     eng.stdet_ = new StationDetailState();
     StationDetailState& D = *eng.stdet_;
@@ -187,7 +187,7 @@ void PowerStationSys::stdet_init() {
                D.has_juke ? "placed" : "none", D.has_radio ? "placed" : "none", double(kMusicIn));
 }
 
-void PowerStationSys::stdet_poll() {
+void PowerStationCity::stdet_poll() {
     if (!eng.stdet_) return;
     StationDetailState& D = *eng.stdet_;
     const double now = glfwGetTime();
@@ -316,7 +316,7 @@ void PowerStationSys::stdet_poll() {
 }
 
 void beach_music_stop(WorldSound* ws);      // (places/beach_music.cpp: the other music stream - stopped here too, before the sound engine goes)
-void PowerStationSys::stdet_destroy() {
+void PowerStationCity::stdet_destroy() {
     beach_music_stop(eng.world_sound_.get());
     if (!eng.stdet_) return;
     StationDetailState& D = *eng.stdet_;
@@ -330,7 +330,7 @@ void PowerStationSys::stdet_destroy() {
 }
 
 // The jukebox within reach and looked at: `Use` puts the next record on.
-bool PowerStationSys::stdet_juke_in_reach() const {
+bool PowerStationCity::stdet_juke_in_reach() const {
     if (!eng.stdet_ || !eng.stdet_->has_juke || !eng.stdet_->juke_snd || !eng.stdet_->music || eng.stdet_->music->juke.size() < 2) return false;     // (one record: it loops, nothing to choose)
     const glm::vec3 eye = eng.player_.eye_position();
     const glm::vec3 to = eng.stdet_->juke_box - eye;
@@ -340,7 +340,7 @@ bool PowerStationSys::stdet_juke_in_reach() const {
     return d < 0.7f || glm::dot(to / d, fwd) > 0.5f;
 }
 
-bool PowerStationSys::stdet_use() {
+bool PowerStationCity::stdet_use() {
     if (!stdet_juke_in_reach()) return false;
     juke_next(eng.net_, *eng.stdet_);
     eng.stdet_->shown_t = glfwGetTime();
@@ -348,7 +348,7 @@ bool PowerStationSys::stdet_use() {
     return true;
 }
 
-void PowerStationSys::stdet_hud() {
+void PowerStationCity::stdet_hud() {
     if (!eng.stdet_ || eng.state_ != State::Playing || !eng.stdet_->music) return;
     StationDetailState& D = *eng.stdet_;
     const bool reach = stdet_juke_in_reach();

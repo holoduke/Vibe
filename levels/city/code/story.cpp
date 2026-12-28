@@ -1047,7 +1047,7 @@ bool StoryCity::story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& 
     }
     return false;
 }
-// ... a scene whose player body presses buttons: the story lift's doors are the buttons', not his nearness's (places/tower.cpp)
+// ... a scene whose player body presses buttons: the story lift's doors are the buttons', not his nearness's (levels/city/code/tower.cpp)
 bool StoryCity::story_player_presses() const {
     if (!story_active()) return false;
     for (size_t i = 0; i < story_->live.size(); ++i) if (story_->live[i].kind == 4 && st::presses(story_->seq.actors[i])) return true;

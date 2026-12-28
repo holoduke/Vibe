@@ -1083,7 +1083,7 @@ its switches (`VIBE_FRAME_NORMAL_PRIORITY=1 VIBE_PHYS_THREADS=-1 VIBE_VEG_RT_OLD
 The owner: "make sure all new objects are part of the streaming system". What stands still belongs in a place package and streams with
 it. A thing that moves by itself has its own loader, and that loader must also GIVE BACK:
 
-- **The cargo ship** (`vehicles/cargo_ship.cpp cargo_ship_stream`, rules `engine/cargo_ship.h kBank`): two banks. The ship herself (138 parts)
+- **The cargo ship** (`levels/city/code/cargo_ship.cpp cargo_ship_stream`, rules `engine/cargo_ship.h kBank`): two banks. The ship herself (138 parts)
   is read within 2600 m of the eye and given back past 3100 m; the fine things and fittings (202 parts, groups `d<metres>_` up to
   200 m) within 420 m, back past 620 m. Read on a worker, made into parts 2 ms a frame, freed when the frames that use them
   are done. Her textures go through the texture streaming, the jetty is part of the `harbor` package.

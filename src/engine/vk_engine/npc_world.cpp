@@ -63,7 +63,6 @@
 #include "engine/quarry.h"
 #include "engine/works_depot.h"
 #include "engine/power_station.h"
-namespace vibe { glm::vec3 places_origin_power(); }      // (power_station.cpp)
 namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VIBE_LOG_LYING: player_body.cpp)
 #include "engine/world_places.h"
 #include "engine/place_package.h"
@@ -898,7 +897,7 @@ void NpcsSys::npc_tick(float dt) {
             // The power station's guards and staff (tools/power/make_station.py writes its nav): soldiers at the gate's lock,
             // under the guard towers and along the ring road inside the fence. VIBE_NO_POWER=1: none.
             // LAST: a site's people are made in the order the sites are added - everybody else keeps the number he had.
-            if (!std::getenv("VIBE_NO_POWER") && !eng.npc_->add_site(res::resolve("assets/places/power_station/station.nav"), places_origin_power()))
+            if (!std::getenv("VIBE_NO_POWER") && !eng.npc_->add_site(res::resolve("assets/places/power_station/station.nav"), places::home().origin("power_station")))
                 log::warnf("[npc] the package power_station's station.nav missing - nobody at the power station");
             // THE SPOTTERS' VIEWPOINT (2026-12-07; a place package, levels/city/places/spotting - its nav is the package's): the caravan's
             // vendor, spotters with binoculars and cameras at the fence and on the ladders, people at the tables. After the power
@@ -1490,11 +1489,11 @@ void NpcsSys::npc_tick(float dt) {
     eng.sys<TownWorkSys>().works_views(eng.npc_views_);
     eng.sys<RaceGameSys>().minigame_views(eng.npc_views_);            // (the race's drivers and pit crew: levels/city/code/race_game.cpp)
     eng.sys<StorySys>().story_people_views(eng.npc_views_);
-    eng.sys<YachtsSys>().harbor_people_views(eng.npc_views_);      // (places/harbor_life.cpp: who drives the port's machines)
+    eng.sys<YachtsSys>().harbor_people_views(eng.npc_views_);      // (levels/city/code/harbor_life.cpp: who drives the port's machines)
     // The hotel door team stays at the two posts and luggage carts.
     // Append after service vehicles so their network IDs never change.
     const auto hotel = places::home().origin("tower", glm::vec3(1768,66,4096));
-    const bool hotelVisible = glm::distance(eng.player_.position,hotel)<110.f || eng.sys<StorySys>().story_active() || solstice::room.nearby;
+    const bool hotelVisible = glm::distance(eng.player_.position,hotel)<110.f || eng.sys<StorySys>().story_active() || solstice::room().nearby;
     vibe::fn_part([&] {
     if (hotelVisible) {
         hotel_cast::pad(eng.npc_views_,hotel_cast::first);
@@ -1520,7 +1519,7 @@ void NpcsSys::npc_tick(float dt) {
         staff(-24.6f,  4.1f, 3.14159f, 73, true);
     }
     });
-    solstice::room.guests(eng.npc_views_, solstice::room.alarm >= 0 ? eng.sys<TownWorkSys>().nav_query() : nullptr, dt);
+    solstice::room().guests(eng.npc_views_, solstice::room().alarm >= 0 ? eng.sys<TownWorkSys>().nav_query() : nullptr, dt);
     // Keep the lift approaches and the central path to the Garden clear.
     // Append after the story and lounge casts so their animation IDs stay stable.
     vibe::fn_part([&] {
@@ -1554,7 +1553,7 @@ void NpcsSys::npc_tick(float dt) {
         facing(-22.7f,-14.6f,-15.f,-16.8f,67);
     }
     });
-    solstice::room.cast.update(eng.npc_views_,dt,hotelVisible);
+    solstice::room().cast.update(eng.npc_views_,dt,hotelVisible);
     eng.sys<PartySys>().party_people_views(eng.npc_views_, dt);      // (the party centre's guests and staff: after the hotel's, whose numbers they never move)
     eng.sys<OutdoorSys>().outdoor_people(eng.npc_views_);              // (who is aboard and about: places/outdoor.cpp)
     eng.sys<PowerStationSys>().quarry_place_loads();
@@ -2860,7 +2859,7 @@ void NpcsSys::npc_pose(float dt) {
         const size_t wound_slot = size_t(near_[k].view);
         const int crew = eng.medic_ && wound_slot >= npc::kMaxViews ? eng.medic_->slot(v) : -1;
         auto* wound = crew >= 0 ? &eng.medic_->crew[crew].injury :
-            hotel_cast::member(int(wound_slot)) ? &solstice::room.cast.at(int(wound_slot)).injury :
+            hotel_cast::member(int(wound_slot)) ? &solstice::room().cast.at(int(wound_slot)).injury :
             wound_slot < npc::kMaxViews ? &eng.npc_injury_[wound_slot] : nullptr;
         auto* injury = wound && near_[k].car < 0 && v.kind == npc::Kind::Person &&
             v.pose != npc::Pose::Sit && !v.hidden && wound->person(v.id,v.look) ? wound : nullptr;
@@ -4066,7 +4065,7 @@ void NpcsSys::npc_pose(float dt) {
                 in.look_at=glm::mix(local(v.pos+fwd*1.6f+glm::vec3(0,.7f,0)),local(v.aim),q.reach*(1-q.lift));
                 prop.item=uint8_t(npc::Item::Cup); prop.M=h.M; prop.cup_lift=glm::smoothstep(0.f,.14f,q.lift);
             } else {
-                const float beat=float(std::fmod(solstice::room.beat,64.0));
+                const float beat=float(std::fmod(solstice::room().beat,64.0));
                 in.hold_hands=3; in.hold_halflife=.012f;
                 in.look_at=local(v.aim+glm::vec3(.18f*std::sin(beat),.22f,0));
                 for (int s=0;s<2;++s) {
@@ -4794,7 +4793,7 @@ void NpcsSys::npc_pose(float dt) {
             // the shot; the NPC engine has that person leave its world (the authority's; a copy
             // of it keeps the person out of sight until it has followed: npc_gone_).
             a.die = false;
-            if (r.person && hotel_cast::member(r.view)) solstice::room.cast.at(r.view).fall();
+            if (r.person && hotel_cast::member(r.view)) solstice::room().cast.at(r.view).fall();
             if (r.person && eng.medic_ && r.view >= npc::kMaxViews && size_t(r.view) < eng.npc_views_.size())
                 eng.medic_->fall(eng.medic_->slot(eng.npc_views_[r.view]));
             if (r.view >= 0 && r.view < npc::kMaxViews && r.person) {

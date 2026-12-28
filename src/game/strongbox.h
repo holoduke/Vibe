@@ -1,7 +1,7 @@
 #pragma once
 // THE METAL BOX IN THE OLD CABIN (2026-12-25; the owner: "we can open it. make an animation when we open the box. a shot is shown from
 // above, we see the contents. in this box is a pistol. use E to open it"). The rules alone: how the latches and the lid move, when the
-// camera hangs over it, what Use does. The engine's side: vk_engine/places/strongbox.cpp. Tests: tests/test_strongbox.cpp.
+// camera hangs over it, what Use does. The engine's side: levels/city/code/strongbox.cpp. Tests: tests/test_strongbox.cpp.
 #include <algorithm>
 #include <cmath>
 

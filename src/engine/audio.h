@@ -65,7 +65,7 @@ enum class ClipID : uint16_t {
     ReactionFirst = ImpactFirst + 80,
     FootballFirst = ReactionFirst + 70,
     TennisFirst = FootballFirst + 58,
-    // PORT SHORESIDE (assets/sounds/harbor/; loaded near it: places/harbor_life.cpp) - in its file order
+    // PORT SHORESIDE (assets/sounds/harbor/; loaded near it: levels/city/code/harbor_life.cpp) - in its file order
     BoatIdle = TennisFirst + 36, BoatRun, BoatWash, BoatSlap, BoatStart,
     QuayCrane, QuayContainer, QuayHorn, QuayAmbience, QuayForklift, QuayWeld, QuayHammer,
     // THE PARTY CENTRE (assets/sounds/party/; loaded near it: places/party_centre.cpp)

@@ -13,7 +13,7 @@
 //   His own machine runs it: the moment with the caption (the keys taken, the picture dimmed), the fade, a short look at
 //   the booking desk with the officer's line, and he stands outside - hours later (a game alone), his inventory empty,
 //   a tenth of his money gone (a thousand at most, shown), his car
-//   left behind: in a lane it is reported to the recovery trucks at once (places/tow_yard.cpp tow_yard_hurry).
+//   left behind: in a lane it is reported to the recovery trucks at once (levels/city/code/tow_yard.cpp tow_yard_hurry).
 //
 // Hooks: VIBE_TEST_ARREST=<frame>[,<stars>] (the local player is arrested at that frame),
 //        VIBE_STATION_TOUR=1 (with --screenshot P.png: pictures P_bays, P_gate, P_busted, P_desk, P_release, P_cells,
@@ -22,6 +22,7 @@
 //        on the spot as before).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/tow_yard.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/talk.h"
@@ -63,7 +64,6 @@ namespace vibe {
 void hud_notice(const char* text, float seconds);      // (ui_gamehud.cpp)
 long long& player_cash();                               // (race_game.cpp: the one wallet)
 void wanted_force(uint32_t who, int stars);             // (wanted_world.cpp: that player's level set - the authority's)
-void tow_yard_hurry(size_t car);                        // (places/tow_yard.cpp: that players' car is due for the recovery truck now)
 
 namespace cu = game::custody;
 namespace ps = police_station;
@@ -289,7 +289,7 @@ void CustodySys::custody_tick(float dt) {
         };
         if (s.to_desk) {
             put(ps::find(C.anchors, "booking_desk"), "the booking desk");
-            if (C.left_car >= 0) { tow_yard_hurry(size_t(C.left_car)); C.left_car = -1; }
+            if (C.left_car >= 0) { eng.sys<TowYardSys>().tow_yard_hurry(size_t(C.left_car)); C.left_car = -1; }
         }
         if (s.say) { C.line = booking_line(v); C.line_left = cu::kBookingS - cu::kBlackS - 0.4f; }
         if (s.to_release) {

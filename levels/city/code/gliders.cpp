@@ -3,7 +3,7 @@
 //   VIBE_TEST_GLIDER=<i>[,m]     the player's place each frame: m metres (35) from the middle of glider i's circle, toward the coast, at its height, looking at it
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/outdoor.h"
-#include "engine/vk_engine/systems/airfield.h"
+#include "airfield_city.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/outdoor.h"
@@ -27,7 +27,7 @@ const glm::vec3 kWing[gliders::kCount][3] = { { { 0.70f, 0.70f, 0.67f }, { 0.62f
 const glm::vec3 kSuit[gliders::kCount] = { { 0.05f, 0.11f, 0.20f }, { 0.28f, 0.045f, 0.03f }, { 0.10f, 0.10f, 0.11f } };
 } // namespace
 
-void AirfieldSys::gliders_tick(float) {
+void AirfieldCity::gliders_tick(float) {
     static const bool off = std::getenv("VIBE_NO_GLIDERS") != nullptr;      // VIBE_NO_GLIDERS=1: none 
     if (off) return;
     if (!eng.outdoor_->gliders) eng.outdoor_->gliders = new OutdoorState::Gliders{ { "assets/outdoor/wing.mesh", kMats, int(std::size(kMats)), 2600.0f, 3000.0f } };
@@ -60,7 +60,7 @@ void AirfieldSys::gliders_tick(float) {
     }
     eng.sys<OutdoorSys>().outdoor_model(&S.model, nearest);
 }
-void AirfieldSys::gliders_destroy() {
+void AirfieldCity::gliders_destroy() {
     if (!eng.outdoor_->gliders) return;
     eng.sys<OutdoorSys>().outdoor_model_free(&eng.outdoor_->gliders->model); delete eng.outdoor_->gliders; eng.outdoor_->gliders = nullptr;
 }

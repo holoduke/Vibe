@@ -828,7 +828,6 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/nature/rock_formations_gpu.cpp
     src/engine/vk_engine/places/shop_goods.cpp
     src/engine/vk_engine/places/garden_world.cpp
-    src/engine/vk_engine/places/airfield.cpp
     src/engine/vk_engine/nature/rock_cliffs.cpp
     src/engine/vk_engine/nature/rock_sandstone.cpp
     src/engine/vk_engine/nature/scree_stream.cpp
@@ -896,13 +895,11 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/signals.cpp
     src/engine/vk_engine/places/crossings.cpp
     src/engine/vk_engine/places/gates.cpp
-    src/engine/vk_engine/places/bus_boards.cpp
     src/engine/vk_engine/people/sharks.cpp
     src/engine/vk_engine/people/megalodon_fx.cpp
     src/engine/vk_engine/people/wildlife.cpp
     src/engine/vk_engine/people/face_morph.cpp
     src/engine/vk_engine/places/doors.cpp
-    src/engine/vk_engine/places/strongbox.cpp
     src/engine/vk_engine/film_view.cpp
     src/engine/vk_engine/people/hiker_gear.cpp
     src/engine/vk_engine/render/post.cpp
@@ -975,10 +972,9 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/limb_guard.cpp
     src/engine/vk_engine/people/sway_people.cpp
     src/engine/vk_engine/people/vehicle_space_world.cpp
-    src/engine/vk_engine/places/quarry.cpp
     src/engine/vk_engine/places/works_depot.cpp
-    src/engine/vk_engine/places/power_station.cpp
     src/engine/vk_engine/places/power_lines.cpp
+    src/engine/vk_engine/places/place_materials.cpp
     src/engine/vk_engine/places/trail_things.cpp
     src/engine/vk_engine/places/camp_fire.cpp
     src/engine/vk_engine/places/fireflies.cpp
@@ -990,12 +986,9 @@ add_library(vibe_engine STATIC
     src/engine/systems.cpp
     src/engine/level_code.cpp
     src/engine/vk_engine/places/spotting.cpp
-    src/engine/vk_engine/places/tow_yard.cpp
-    src/engine/vk_engine/places/tower.cpp
     src/engine/vk_engine/people/talk.cpp
     src/engine/vk_engine/story/story_atlas.cpp
     src/engine/vk_engine/people/works_world.cpp
-    src/engine/vk_engine/places/station_detail.cpp
     src/engine/vk_engine/places/residential.cpp
     src/engine/vk_engine/places/tier_pool.cpp
     src/engine/vk_engine/places/package_stream.cpp
@@ -1029,13 +1022,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/vehicles/spacejets.cpp
     src/engine/vk_engine/vehicles/pilot.cpp
     src/engine/vk_engine/vehicles/speedboat.cpp
-    src/engine/vk_engine/vehicles/cargo_ship.cpp
-    src/engine/vk_engine/places/harbor_life.cpp
     src/engine/vk_engine/places/outdoor.cpp
-    src/engine/vk_engine/places/yachts.cpp
-    src/engine/vk_engine/places/balloons.cpp
-    src/engine/vk_engine/places/gliders.cpp
-    src/engine/vk_engine/places/kites.cpp
     src/engine/vk_engine/places/insects.cpp
     src/engine/vk_engine/places/party_centre.cpp
     src/engine/vk_engine/vehicles/air_combat.cpp

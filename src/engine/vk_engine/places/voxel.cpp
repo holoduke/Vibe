@@ -15,6 +15,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/voxel.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/voxel.h"
@@ -75,7 +76,7 @@ constexpr float kTowerCenterZ = 50.0f;
 
 } // namespace
 
-void TowerSys::init_voxel() {
+void VoxelSys::init_voxel() {
     using namespace voxel;
 
     // ---- CPU side: build the procedural tower ----
@@ -445,7 +446,7 @@ void TowerSys::init_voxel() {
     log::info("[voxel] init complete — tower live, 1 shape, 1 pipeline");
 }
 
-void TowerSys::rebuild_voxel_collision() {
+void VoxelSys::rebuild_voxel_collision() {
     if (!eng.voxel_->world || eng.voxel_->world->shapes().empty()) return;
     std::vector<voxel::CollisionBox> boxes;
     eng.voxel_->world->build_collision_boxes(0, boxes);
@@ -468,7 +469,7 @@ void TowerSys::rebuild_voxel_collision() {
     }
 }
 
-void TowerSys::flush_voxel_brick_(uint32_t slot) {
+void VoxelSys::flush_voxel_brick_(uint32_t slot) {
     if (!eng.voxel_->atlas_mapped) return;
     const voxel::BrickPayload& bp = eng.voxel_->world->brick(slot);
     size_t off = static_cast<size_t>(slot) * sizeof(voxel::BrickPayload);
@@ -481,7 +482,7 @@ void TowerSys::flush_voxel_brick_(uint32_t slot) {
                        sizeof(voxel::BrickPayload));
 }
 
-void TowerSys::flush_voxel_bricks_batched_(const std::vector<uint32_t>& slots) {
+void VoxelSys::flush_voxel_bricks_batched_(const std::vector<uint32_t>& slots) {
     // Batched memcpy + single vmaFlushAllocation across the [min,max] slot
     // range. One driver call instead of N. Wasted flush bytes for unmodified
     // bricks inside the range are cheap (non-coherent memory; flush is a
@@ -508,7 +509,7 @@ void TowerSys::flush_voxel_bricks_batched_(const std::vector<uint32_t>& slots) {
     vmaFlushAllocation(eng.allocator_, eng.voxel_->atlas_alloc, off0, bytes);
 }
 
-int TowerSys::apply_voxel_carve(int shape_idx, glm::vec3 world_center,
+int VoxelSys::apply_voxel_carve(int shape_idx, glm::vec3 world_center,
                                     float radius) {
     if (!eng.voxel_->world || shape_idx < 0 ||
         shape_idx >= (int)eng.voxel_->world->shapes().size()) return 0;
@@ -560,7 +561,7 @@ int TowerSys::apply_voxel_carve(int shape_idx, glm::vec3 world_center,
     return removed;
 }
 
-void TowerSys::upload_voxel_growth_() {
+void VoxelSys::upload_voxel_growth_() {
     // Push any newly-allocated bricks (slot ≥ voxel_->atlas_uploaded) to the
     // host-mapped atlas, and any newly-claimed directory entries (offset ≥
     // voxel_->dir_uploaded) to the host-mapped dir buffer. Both are bounded
@@ -610,7 +611,7 @@ void TowerSys::upload_voxel_growth_() {
     }
 }
 
-void TowerSys::process_voxel_updates(float dt) {
+void VoxelSys::process_voxel_updates(float dt) {
     if (!eng.voxel_->world || eng.voxel_->world->shapes().empty()) return;
     if (eng.voxel_->collapse_cd  > 0.0f) eng.voxel_->collapse_cd  -= dt;
     if (eng.voxel_->collision_cd > 0.0f) eng.voxel_->collision_cd -= dt;
@@ -799,7 +800,7 @@ void TowerSys::process_voxel_updates(float dt) {
     }
 }
 
-void TowerSys::destroy_voxel() {
+void VoxelSys::destroy_voxel() {
     if (eng.voxel_->pipeline) {
         vkDestroyPipeline(eng.device_, eng.voxel_->pipeline, nullptr);
         eng.voxel_->pipeline = VK_NULL_HANDLE;
@@ -857,7 +858,7 @@ void TowerSys::destroy_voxel() {
     eng.voxel_->world.reset();
 }
 
-void TowerSys::update_voxel_camera_ubo() {
+void VoxelSys::update_voxel_camera_ubo() {
     if (!eng.voxel_->camera_mapped) return;
 
     VoxelCameraUboData data{};
@@ -910,7 +911,7 @@ void TowerSys::update_voxel_camera_ubo() {
     eng.upload(eng.voxel_->camera_ubo, 0, &data, sizeof(data), eng.voxel_->camera_mapped);
 }
 
-void TowerSys::render_voxels(VkCommandBuffer cmd) {
+void VoxelSys::render_voxels(VkCommandBuffer cmd) {
     if (!eng.voxel_->pipeline || !eng.voxel_->world || eng.voxel_->world->shapes().empty()) return;
     // (camera UBO: staged in write_pass_ubos().)
 

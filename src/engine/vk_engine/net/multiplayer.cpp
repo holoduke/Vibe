@@ -7,6 +7,7 @@
 // swapped in, writing into their own vertex buffer.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/smoke.h"
+#include "engine/vk_engine/systems/power_station.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/multiplayer.h"
 #include "engine/vk_engine/systems/rest.h"
@@ -290,7 +291,7 @@ void MultiplayerSys::mp_update(float dt) {
         if ((juke_t += dt) >= 8.0f) {
             juke_t = 0.0f;
             uint32_t start = 0; int rec = 0;
-            juke_now(start, rec);
+            eng.sys<PowerStationSys>().juke_now(start, rec);
             net::Event e{}; e.kind = net::Event::Juke; e.from = eng.net_->id(); e.to = start; e.v = float(rec);
             eng.net_->send_event(e);
         }
@@ -320,7 +321,7 @@ void MultiplayerSys::mp_update(float dt) {
         } else if (e.kind == net::Event::PropBreak) {
             eng.sys<RoadFurnitureSys>().rbreak_told(e.to, e.a, e.b, e.v, e.from);           // (a sign, a lamp, a post fell on another machine: roadside_break.cpp)
         } else if (e.kind == net::Event::Juke) {
-            if (e.from != eng.net_->id() && e.v >= 0.0f && e.v < 64.0f) juke_told(e.to, int(e.v));
+            if (e.from != eng.net_->id() && e.v >= 0.0f && e.v < 64.0f) eng.sys<PowerStationSys>().juke_told(e.to, int(e.v));
         } else if (e.kind == net::Event::Door) {
             if (eng.net_->role() == net::Role::Host) { const int k = e.to < 0x10000u ? srv_world().door_of(uint16_t(e.to)) : -1; if (k >= 0) srv().use_door(size_t(k)); }       // (a client pressed the key at a door: doors.cpp - by its key)
         } else if (e.kind == net::Event::SharkHit) {

@@ -1,7 +1,7 @@
 #pragma once
 // THE MILITARY CARGO SHIP of Port Shoreside (2026-12-25), "Stannard" L 417: where she is, how she moves, what one walks on.
 // Pure rules, no engine types beyond glm and the walker's box (tests/test_cargo_ship.cpp); the engine's side is
-// vk_engine/vehicles/cargo_ship.cpp, the model tools/harbor/make_cargo_ship.py.
+// levels/city/code/cargo_ship.cpp, the model tools/harbor/make_cargo_ship.py.
 //   Her own frame: x to the bow, y up from the waterline, z to starboard. `heading`: the bow is at (cos, sin) of it in the world's (x, z).
 //   HER ROUND (2026-12-26; the owner: "awkwardly moving, backwards"): twelve minutes, five rounds in the harbour's hour. She comes in from
 //   the sea bow first and lies at the jetty with the bow to the west, eighty seconds; draws off astern, no further than the ramp's

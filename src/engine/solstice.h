@@ -166,6 +166,6 @@ struct Room {
         add(Drums,34,at(14.68f,15.46f,1.f),3.14159265f,at(14.68f,14.89f,1.175f));
     }
 };
-inline Room room;
+Room& room();      // (the game's one: one_of_each.cpp)
 }
 

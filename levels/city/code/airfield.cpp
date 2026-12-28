@@ -22,7 +22,7 @@
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/packages.h"
-#include "engine/vk_engine/systems/airfield.h"
+#include "airfield_city.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/net/net.h"
@@ -61,7 +61,7 @@ void dress_group(game::LevelMesh&, const std::string&);
 // runway of 1.3 - 1.5 km fits west of the coast road north of the river - every candidate's
 // earthwork for a level terrace, the woods on it, the river and the road kept clear. What the
 // field's place (engine/airfield.h) was chosen from.
-void airfield_site_search(const std::function<float(float, float)>& ground, float wl) {
+void AirfieldCity::airfield_site_search(const std::function<float(float, float)>& ground, float wl) {
     constexpr float X0 = -400.0f, Z0 = -1800.0f, S = 10.0f;
     constexpr int NX = 220, NZ = 210;
     std::vector<float> g(size_t(NX) * NZ), fo(size_t(NX) * NZ), rv(size_t(NX) * NZ), hw(size_t(NX) * NZ);
@@ -193,7 +193,7 @@ float box_dist(glm::vec3 eye) {
 }
 }  // namespace
 
-void AirfieldSys::airfield_init() {
+void AirfieldCity::airfield_init() {
     if (af_off() || eng.airfield_) return;
     eng.airfield_ = new AirfieldState();
     AirfieldState& A = *eng.airfield_;
@@ -240,14 +240,14 @@ void AirfieldSys::airfield_init() {
     log::infof("[airfield] at (%.0f, %.0f, %.0f): %zu aircraft stands (the place itself is the package airfield)", b.x, b.y, b.z, A.stands.size());
 }
 
-void AirfieldSys::airfield_poll() {
+void AirfieldCity::airfield_poll() {
     if (!eng.airfield_) return;
     AirfieldState& A = *eng.airfield_;
     if (!eng.scene_desc_set_) return;
     airfield_jet_parts_make();                 // (the aircraft's parts and gear: once, on the first frame - airfield.cpp below)
 }
 
-void AirfieldSys::airfield_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const {
+void AirfieldCity::airfield_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const {
     if (!eng.airfield_ || !globe::current().home) return;
     // (the field's floodlights and rooms are the package's: pkg_stream_lamps_near / pkg_stream_room_lights)
     // the afterburners light the ground and the aircraft at night: a lamp 3 m behind the tail
@@ -257,7 +257,7 @@ void AirfieldSys::airfield_lamps_near(glm::vec3 eye, float reach, std::vector<gl
                 out.push_back(f.pos - glm::normalize(f.fwd) * (6.4f * eng.spacejet_->base_scale * f.scale + 2.5f) - glm::vec3(0.0f, 1.1f, 0.0f));      // (low, under the plume: higher up, the fog lit by it read as a ball of light over the aircraft)
 }
 
-void AirfieldSys::airfield_destroy() {
+void AirfieldCity::airfield_destroy() {
     TierPool::destroy(eng);
     if (!eng.airfield_) return;
     for (auto& p : eng.airfield_->gear) { std::vector<CastleMeshGpu> one{ p.part }; eng.sys<PackagesSys>().destroy_mesh_parts(one); }
@@ -297,7 +297,7 @@ const char* kPhase[] = { "lined up", "take-off roll", "climb-out", "inbound", "f
 
 // A new aircraft of the field's own: lined up on runway 09's threshold, waiting. Two at most;
 // none while another is on the runway or on final.
-void AirfieldSys::airfield_jets_tick(float dt) {
+void AirfieldCity::airfield_jets_tick(float dt) {
     if (!eng.spacejet_ || eng.spacejet_->meshes.empty()) return;
     // Player aircraft still fly with ambient air traffic turned off.
     if (eng.airfield_) for (auto& f : eng.spacejet_->flights) if (!f.dead && aircraft::trainer(f.plane)) {
@@ -473,13 +473,13 @@ void AirfieldSys::airfield_jets_tick(float dt) {
 // we cannot fly them" - only the first two were flyable; the rest were baked into the static model
 // in world space with no paint, as the paint (jet_livery, -9) is laid on in the model's own space.
 // Now every parked aircraft is a live flight: painted, shadowed, boardable, flown, replicated.)
-int AirfieldSys::airfield_flyable_count() const {
+int AirfieldCity::airfield_flyable_count() const {
     if (!eng.airfield_) return 0;
     return int(std::min<size_t>(eng.airfield_->stands.size(), size_t(net::kMaxPlanes)));
 }
 // Where flyable aircraft `stand` stands: its middle (the model's, as a flight's pos), its nose, and how high
 // that middle is over the ground on its gear (the flight model's gear_h). False: no such stand.
-bool AirfieldSys::airfield_flyable_place(int stand, glm::vec3& pos, glm::vec3& fwd, float& gear_h) const {
+bool AirfieldCity::airfield_flyable_place(int stand, glm::vec3& pos, glm::vec3& fwd, float& gear_h) const {
     if (!eng.airfield_ || !eng.spacejet_ || stand < 0 || stand >= airfield_flyable_count()) return false;
     const glm::vec4 st = eng.airfield_->stands[size_t(stand)];
     const float lift = eng.airfield_->jet_lift + (eng.airfield_->jet_lift > 0.0f ? 0.02f : 0.0f);
@@ -490,7 +490,7 @@ bool AirfieldSys::airfield_flyable_place(int stand, glm::vec3& pos, glm::vec3& f
 }
 
 // A patrol aircraft of the field's has flown its sorties: home. False: not one of ours.
-bool AirfieldSys::airfield_take_home(SpacejetFlight& f) {
+bool AirfieldCity::airfield_take_home(SpacejetFlight& f) {
     if (!eng.airfield_ || !f.home_base || f.leader_id != 0) return false;
     f.mode = JetMode::Base; f.base_phase = 3; f.base_s = 0.0f; f.mode_t = 0.0f;
     if (af_log()) log::infof("[airfield] aircraft %u comes home", f.id);
@@ -499,7 +499,7 @@ bool AirfieldSys::airfield_take_home(SpacejetFlight& f) {
 
 // One step of an aircraft of the field's while it is the field's (JetMode::Base): what the patrol
 // AI of props.cpp does not do - the ground, the take-off, the approach, the landing.
-void AirfieldSys::airfield_fly(SpacejetFlight& f, float dt) {
+void AirfieldCity::airfield_fly(SpacejetFlight& f, float dt) {
     const float hh = (eng.spacejet_ ? eng.spacejet_->half_h : 0.6f) * f.scale;
     const float rz = airfield::kRwyZ;
     const int before = f.base_phase;
@@ -670,7 +670,7 @@ void AirfieldSys::airfield_fly(SpacejetFlight& f, float dt) {
 // primitives a mesh part in the model's own frame with a ray-tracing structure; the landing gear
 // (levels/city/airfield/jetgear.mesh: "u_" the legs' tops, "lN_" leg N's lower part, "wN_" its wheels)
 // the same; the axles and wheel radii from jetgear.txt.
-void AirfieldSys::airfield_jet_parts_make() {
+void AirfieldCity::airfield_jet_parts_make() {
     AirfieldState& A = *eng.airfield_;
     if (A.gear_tried) return;
     A.gear_tried = true;
@@ -784,7 +784,7 @@ glm::mat4 jet_model(glm::vec3 pos, glm::vec3 fwd, glm::vec3 up, float S, glm::ve
 // down on its struts (sink = the main legs' compression, pitched nose-down by the nose leg's), a
 // lower leg slid up by its compression (the nose leg turned by the steering), a wheel turned about
 // its axle; all of the gear raised by gear_up.
-glm::mat4 AirfieldSys::airfield_gear_xf(const SpacejetFlight& f, int kind, int leg, float S, bool with_body) const {
+glm::mat4 AirfieldCity::airfield_gear_xf(const SpacejetFlight& f, int kind, int leg, float S, bool with_body) const {
     const AirfieldState& A = *eng.airfield_;
     const float iS = 1.0f / std::max(S, 1e-4f);
     glm::mat4 M(1.0f);
@@ -800,7 +800,7 @@ glm::mat4 AirfieldSys::airfield_gear_xf(const SpacejetFlight& f, int kind, int l
     if (kind == 2) M = M * glm::translate(glm::mat4(1.0f), ax) * glm::rotate(glm::mat4(1.0f), f.wheel_ang[leg], glm::vec3(1.0f, 0.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -ax);
     return M;
 }
-glm::mat4 AirfieldSys::airfield_body_xf(const SpacejetFlight& f, float S) const {
+glm::mat4 AirfieldCity::airfield_body_xf(const SpacejetFlight& f, float S) const {
     const AirfieldState& A = *eng.airfield_;
     const float iS = 1.0f / std::max(S, 1e-4f);
     const float main = 0.5f * (f.comp[1] + f.comp[2]);
@@ -821,7 +821,7 @@ glm::mat4 AirfieldSys::airfield_body_xf(const SpacejetFlight& f, float S) const 
 //   run down (bearing drag, then the brake before they are raised). STRUTS: a spring and a damper a
 //   leg, pressed by the weight on the wheels and, braking, more on the nose; at touch-down the
 //   sink speed goes into the main legs. Nose wheel: steered through the turn round.
-void AirfieldSys::airfield_jet_state(SpacejetFlight& f, float dt) {
+void AirfieldCity::airfield_jet_state(SpacejetFlight& f, float dt) {
     if (dt <= 0.0f) return;
     float thr_t = 0.75f, ab_t = 0.0f;
     if (f.mode == JetMode::Base) {
@@ -889,7 +889,7 @@ void AirfieldSys::airfield_jet_state(SpacejetFlight& f, float dt) {
 // parts: drawn into the G-buffer and the sun's shadow map and put into the ray-tracing structure
 // like any mesh part, so it casts and takes shadows; the jets' own pass leaves it out (as_parts).
 // Farther, or flashing from a hit, or going down: the jets' pass as before, no cost here.
-void AirfieldSys::airfield_jet_instances() {
+void AirfieldCity::airfield_jet_instances() {
     AirfieldState& A = *eng.airfield_;
     if (A.inst_frame == eng.frame_number_) return;
     A.inst_frame = eng.frame_number_;
@@ -1005,7 +1005,7 @@ void AirfieldSys::airfield_jet_instances() {
 
 // The landing gear of one of the field's aircraft that is drawn in the jets' own pass (far off),
 // with its model matrix; the parts' own meshes (airfield_jet_parts_make).
-void AirfieldSys::airfield_draw_jet_gear(VkCommandBuffer cmd, const SpacejetFlight& f, const glm::mat4& vp, const glm::mat4& prev_vp,
+void AirfieldCity::airfield_draw_jet_gear(VkCommandBuffer cmd, const SpacejetFlight& f, const glm::mat4& vp, const glm::mat4& prev_vp,
                                           const glm::mat4& model, const glm::mat4& prev_model) {
     if (!eng.airfield_ || !(f.home_base || f.flyable) || f.gear_up > 0.97f || f.as_parts || eng.airfield_->gear.empty() || !eng.spacejet_) return;
     const float S = eng.spacejet_->base_scale * f.scale;
@@ -1038,7 +1038,7 @@ void AirfieldSys::airfield_draw_jet_gear(VkCommandBuffer cmd, const SpacejetFlig
 //     in 22 pieces each with a flicker of its own; and six shock diamonds - short bright nodes
 //     0.85 D apart with darker gaps between, fading down the plume.
 // Also the tyre smoke of touch-downs.
-void AirfieldSys::airfield_jet_fx(const std::function<void(glm::vec3, glm::vec3, float, float, glm::vec3, int)>& seg,
+void AirfieldCity::airfield_jet_fx(const std::function<void(glm::vec3, glm::vec3, float, float, glm::vec3, int)>& seg,
                                    const std::function<void(glm::vec3, float, glm::vec3)>& blob, float now) {
     if (!eng.spacejet_) return;
     static const glm::vec3 kNozzle[2] = { glm::vec3(-0.42f, 0.845f, 6.16f), glm::vec3(0.42f, 0.845f, 6.16f) };
@@ -1124,7 +1124,7 @@ void AirfieldSys::airfield_jet_fx(const std::function<void(glm::vec3, glm::vec3,
 // THE FLAMES LIGHT WHAT IS ROUND THEM (descriptors.cpp's glow lights): a light a little behind the nozzles
 // of every aircraft near the eye whose engines burn hard - orange, strongest with the afterburner (the
 // runway, the hangar's front, the aircraft's own tail at night). Pairs: position + radius, colour x strength.
-void AirfieldSys::airfield_exhaust_lights(std::vector<glm::vec4>& out) const {
+void AirfieldCity::airfield_exhaust_lights(std::vector<glm::vec4>& out) const {
     if (!eng.spacejet_) return;
     eng.sys<CarLampsSys>().pilot_nav_lights(out);          // (the flown aircraft's navigation lights, L: jeep.cpp)
     eng.sys<RocketSys>().bus_lights(out);                // (the shuttle bus's head lights after dusk: rocket.cpp)
@@ -1144,7 +1144,7 @@ void AirfieldSys::airfield_exhaust_lights(std::vector<glm::vec4>& out) const {
 
 // Hot air behind the engines (lens_fx.cpp's heat shimmer): every aircraft within 250 m, a source
 // at each nozzle's plume, by thrust (idle on the runway: a little; afterburner: a lot).
-void AirfieldSys::airfield_heat_sources(std::vector<glm::vec4>& out, glm::vec3 eye) const {
+void AirfieldCity::airfield_heat_sources(std::vector<glm::vec4>& out, glm::vec3 eye) const {
     if (!eng.spacejet_) return;
     for (const auto& f : eng.spacejet_->flights) {
         if (f.dead || f.destroying || aircraft::trainer(f.plane) || glm::distance(f.pos, eye) > 250.0f || (f.taxi >= 0 && f.thr < 0.02f)) continue;
@@ -1162,7 +1162,7 @@ void AirfieldSys::airfield_heat_sources(std::vector<glm::vec4>& out, glm::vec3 e
 
 // The ray-tracing structure's signature (rt.cpp): while an aircraft is near enough to be drawn as
 // parts, a new one every frame (its parts move); otherwise nothing changes it.
-uint64_t AirfieldSys::airfield_jet_signature() const {
+uint64_t AirfieldCity::airfield_jet_signature() const {
     if (!eng.airfield_ || !eng.spacejet_ || eng.airfield_->jet_body.empty() || !globe::current().home) return 0;
     const glm::vec3 eye = eng.player_.eye_position();
     uint64_t n = eng.airfield_->regional.phase!=npc::Regional::Away ? 1 : 0;
@@ -1175,14 +1175,14 @@ uint64_t AirfieldSys::airfield_jet_signature() const {
 // ray-tracing structure has room for 8192 instances and was full by the time the airfield's parts
 // came - the rock formations' thousands of parts go before them - so a jet at the end cast no
 // ray-traced shadow).
-void AirfieldSys::airfield_jet_parts(std::vector<const CastleMeshGpu*>& out) const {
+void AirfieldCity::airfield_jet_parts(std::vector<const CastleMeshGpu*>& out) const {
     if (!eng.airfield_ || !globe::current().home) {
         // (away from home none is drawn as parts: else an aircraft near the eye when the chart changed kept
         //  last frame's as_parts and the jets' own pass - world_render.cpp - left it out too)
         if (eng.spacejet_) for (auto& f : eng.spacejet_->flights) f.as_parts = false;
         return;
     }
-    const_cast<AirfieldSys*>(this)->airfield_jet_instances();       // (placed once a frame: mesh_parts_now is asked several times)
+    const_cast<AirfieldCity*>(this)->airfield_jet_instances();       // (placed once a frame: mesh_parts_now is asked several times)
     for (const CastleMeshGpu& g : eng.airfield_->jet_inst) out.push_back(&g);
 }
 }  // namespace vibe

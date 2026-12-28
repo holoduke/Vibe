@@ -25,7 +25,7 @@
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
-#include "engine/vk_engine/systems/tow_yard.h"
+#include "tow_yard_city.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/car_traffic.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -109,7 +109,7 @@ static bool yard_load() {
 // THE YARD'S OWN RECOVERY TRUCK (2026-12-10; the owner: "the yard is completely empty ... a tow truck parked there"): where
 // it is parked - the sidecar's `towtruck x y z yaw` (forward = (sin yaw, -cos yaw)). A players' car made by init_jeep
 // (jeep.cpp), with its deck drawn by works_world.cpp; false: the level or the package has no such place.
-bool tow_yard_truck_spot(glm::vec3& pos, float& yaw) {
+bool TowYardCity::tow_yard_truck_spot(glm::vec3& pos, float& yaw) {
     if (!yard_load() || yard().truck == glm::vec4(0.0f)) return false;
     pos = glm::vec3(yard().truck); yaw = yard().truck.w;
     return true;
@@ -125,7 +125,7 @@ bool tow_yard_truck_spot(glm::vec3& pos, float& yaw) {
 constexpr int kYardGate = -1, kYardFull = -2;
 // That players' car is due now (its driver was arrested and taken away - people/custody_world.cpp): if it stands in a lane with
 // nobody near, the next scan reports it to the recovery trucks instead of two minutes later; anywhere else its clock starts anew.
-void tow_yard_hurry(size_t car) {
+void TowYardCity::tow_yard_hurry(size_t car) {
     Yard& Y = yard();
     if (Y.left.size() <= car) Y.left.resize(car + 1, 0.0f);
     Y.left[car] = std::max(Y.left[car], npc::kTowLeft - 4.0f);
@@ -156,7 +156,7 @@ static int yard_spot(const std::vector<npc::VBox>& there, bool players_car, cons
 }
 
 // An NPC car made a players' car at a place of the yard (the same record and event as a car taken from the traffic).
-bool TowYardSys::yard_make(net::NpcCarTaken t, glm::vec4 at, const char* what) {
+bool TowYardCity::yard_make(net::NpcCarTaken t, glm::vec4 at, const char* what) {
     // (room for the players to take cars from the traffic: a car of the yard never takes the last eight numbers)
     if (!net::yard_has_room(eng.jeep_all_.size())) { log::infof("[tow] %s: no car number left for the tow yard - scrapped", what); return false; }
     t.car = uint8_t(eng.jeep_all_.size()); t.taker = 0;
@@ -172,7 +172,7 @@ bool TowYardSys::yard_make(net::NpcCarTaken t, glm::vec4 at, const char* what) {
 
 // Refresh the destination and free lanes each second. Works reserves the lane
 // for the trip and checks availability again before lowering the bed.
-void TowYardSys::tow_yard_feed(npc::Works& M) {
+void TowYardCity::tow_yard_feed(npc::Works& M) {
     const bool scrap = salvage_open();
     if (!scrap && !yard_load()) return;
     Yard& Y = yard();
@@ -201,7 +201,7 @@ void TowYardSys::tow_yard_feed(npc::Works& M) {
     M.set_tow_bays(out);
 }
 // Where to stand to watch the yard's gate and its bays (VIBE_WORKS_CAM); false: no yard.
-bool tow_yard_view(glm::vec3& eye, glm::vec3& at) {
+bool TowYardCity::tow_yard_view(glm::vec3& eye, glm::vec3& at) {
     if (salvage_open()) {
         const auto base = places::home().origin(salvage::place);
         eye = base + glm::vec3(-38, 4, 8);
@@ -213,7 +213,7 @@ bool tow_yard_view(glm::vec3& eye, glm::vec3& at) {
     return true;
 }
 // An NPC wreck the trucks were told of, as it stands (its record: kind, look, paint) - kept while it is reported.
-void TowYardSys::tow_yard_note(uint32_t wreck, int view) {
+void TowYardCity::tow_yard_note(uint32_t wreck, int view) {
     Yard& Y = yard();
     if (salvage_open() || wreck >= kPlayersWreck || view < 0 || size_t(view) >= eng.npc_views_.size()) return;
     Yard::Kept k; k.wreck = wreck;
@@ -224,7 +224,7 @@ void TowYardSys::tow_yard_note(uint32_t wreck, int view) {
     if (Y.noted.size() > 32) Y.noted.erase(Y.noted.begin());
 }
 // It went by other means. `unseen`: taken off the road far from every player - it will stand in the yard.
-void TowYardSys::tow_yard_forget(uint32_t wreck, bool unseen) {
+void TowYardCity::tow_yard_forget(uint32_t wreck, bool unseen) {
     Yard& Y = yard();
     const auto it = std::find_if(Y.noted.begin(), Y.noted.end(), [&](const Yard::Kept& k) { return k.wreck == wreck; });
     if (it == Y.noted.end()) return;
@@ -232,7 +232,7 @@ void TowYardSys::tow_yard_forget(uint32_t wreck, bool unseen) {
     Y.noted.erase(it);
 }
 // The last live representation of the wreck was the load on the bed.
-void TowYardSys::tow_yard_set(uint32_t wreck, glm::vec3 pos, float yaw) {
+void TowYardCity::tow_yard_set(uint32_t wreck, glm::vec3 pos, float yaw) {
     if (salvage_open()) {
         log::infof("[salvage] Westvale received wreck %u at (%.1f, %.1f)", wreck, double(pos.x), double(pos.z));
         return;
@@ -246,12 +246,12 @@ void TowYardSys::tow_yard_set(uint32_t wreck, glm::vec3 pos, float yaw) {
     yard_make(t, glm::vec4(pos, yaw), what);
 }
 // (a wreck on the winch that had left the NPC world already - a player took it that second: its record is not a car to deliver)
-void TowYardSys::tow_yard_drop(uint32_t wreck) {
+void TowYardCity::tow_yard_drop(uint32_t wreck) {
     Yard& Y = yard();
     Y.kept.erase(std::remove_if(Y.kept.begin(), Y.kept.end(), [&](const Yard::Kept& o) { return o.wreck == wreck; }), Y.kept.end());
 }
 
-void TowYardSys::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>& reported) {
+void TowYardCity::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>& reported) {
     if (!yard_load() || eng.jeep_all_.empty()) return;
     Yard& Y = yard();
     static const float left_after = env_f("VIBE_TOW_LEFT", npc::kTowLeft);      // VIBE_TOW_LEFT=<s>: a players' car left in a lane is towed after that long (default 120 s; tests)
@@ -354,7 +354,7 @@ void TowYardSys::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>& r
 }
 
 
-bool TowYardSys::tow_yard_winched(uint32_t wreck, int view) {
+bool TowYardCity::tow_yard_winched(uint32_t wreck, int view) {
     Yard& Y = yard();
     if (wreck >= kPlayersWreck) {
         const size_t i = size_t(wreck - kPlayersWreck);
@@ -404,7 +404,7 @@ bool TowYardSys::tow_yard_winched(uint32_t wreck, int view) {
     return false;
 }
 
-void TowYardSys::tow_yard_delivered(uint32_t wreck) {
+void TowYardCity::tow_yard_delivered(uint32_t wreck) {
     Yard& Y = yard();
     if (wreck >= kPlayersWreck) return;                 // (parked at the winch already)
     const auto it = std::find_if(Y.kept.begin(), Y.kept.end(), [&](const Yard::Kept& k) { return k.wreck == wreck; });

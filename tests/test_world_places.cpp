@@ -1526,7 +1526,7 @@ TEST_CASE("places: the old cabin has no light of its own", "[places][package][ca
     std::string err;
     INFO(err);
     REQUIRE(place_package::load(VIBE_SOURCE_DIR "/levels/city/places/old_shed", pkg, &err, true));
-    // (2026-12-25, the owner: "make it just dark in the shed": its lantern is lit by hand - places/strongbox.cpp)
+    // (2026-12-25, the owner: "make it just dark in the shed": its lantern is lit by hand - levels/city/code/strongbox.cpp)
     CHECK_FALSE(pkg.roomlights);
     std::ifstream file(VIBE_SOURCE_DIR "/levels/city/places/old_shed/old_shed.col");
     REQUIRE(file.good());

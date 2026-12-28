@@ -27,6 +27,7 @@
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/air_defence.h"
 #include "engine/vk_engine/systems/tower.h"
+#include "engine/vk_engine/systems/voxel.h"
 #include "engine/vk_engine/systems/strongbox.h"
 #include "engine/vk_engine/systems/rocket.h"
 #include "engine/vk_engine/systems/props.h"
@@ -151,7 +152,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     glm::vec3 story_eye(0.0f); glm::mat4 story_vw(1.0f); float story_fov = 0.0f;
     const bool story_cam = sys<StorySys>().story_view(story_eye, story_vw, story_fov);
     if (story_cam) { fv.view = story_vw; fv.eye_pos = story_eye; }
-    // The metal box in the old cabin, open: from his eyes to over it and back - places/strongbox.cpp.
+    // The metal box in the old cabin, open: from his eyes to over it and back - levels/city/code/strongbox.cpp.
     float box_fov = rt_.fov_vertical_deg();
     const bool box_cam = !story_cam && sys<StrongboxSys>().strongbox_view(fv.eye_pos, fv.view, box_fov);
     sys<InjurySys>().gore_cam(fv.eye_pos, fv.view);                // (VIBE_GORE_CAM: people/gore.cpp)
@@ -1147,7 +1148,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     // scene_color/depth buffer and blends over them. Without this swap,
     // voxel pixels written after the water draw replace the water tint
     // entirely — a submerged tower reads as fully opaque dry stone.
-    sys<TowerSys>().render_voxels(cmd);
+    sys<VoxelSys>().render_voxels(cmd);
     // Re-bind cube pipeline + mesh: voxel pass swapped them out.
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,

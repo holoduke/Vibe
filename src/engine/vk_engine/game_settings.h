@@ -53,7 +53,7 @@ struct GameSettings {
         bool  weapons_enabled  = true;    // the player can shoot / call airstrikes
         // The minimap (bottom left, over the health panel; ui/ui_map.cpp; M opens the full map whatever this says).
         bool  minimap          = true;
-        // HOME IS THE APARTMENT IN THE TOWER (2026-12-13; places/tower.cpp tower_home): "Reset" puts the player there
+        // HOME IS THE APARTMENT IN THE TOWER (2026-12-13; levels/city/code/tower.cpp tower_home): "Reset" puts the player there
         // (anchor apartment_spawn) instead of at the castle's spawn. Off by default: the spawn does not change silently.
         bool  home_tower       = false;
         // THE WORLD EDITOR (terrain brush, item bar, the "Terrain Edit" tab) is hidden from players since 2026-12-07

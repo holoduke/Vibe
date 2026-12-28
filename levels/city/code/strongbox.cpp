@@ -15,7 +15,7 @@
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/pilot.h"
-#include "engine/vk_engine/systems/strongbox.h"
+#include "strongbox_city.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/speedboats.h"
 #include "engine/vk_engine/settings_types.h"
@@ -102,21 +102,22 @@ static game::LevelMesh flame_mesh() {
     return m;
 }
 
-void StrongboxSys::strongbox_destroy() {
+void StrongboxCity::strongbox_destroy() {
     if (!eng.strongbox_) return;
     if (eng.strongbox_->reading.valid()) eng.strongbox_->reading.wait();
     eng.sys<PackagesSys>().destroy_mesh_parts(eng.strongbox_->parts); eng.sys<PackagesSys>().destroy_mesh_parts(eng.strongbox_->flame);
     delete eng.strongbox_; eng.strongbox_ = nullptr;
 }
 
-bool  StrongboxSys::strongbox_busy() const { return eng.strongbox_ && eng.strongbox_->box.busy(); }
-float StrongboxSys::strongbox_look() const { return eng.strongbox_ ? eng.strongbox_->box.view() : 0.f; }
-void  StrongboxSys::strongbox_walk_away() { if (eng.strongbox_) eng.strongbox_->away = true; }
+bool  StrongboxCity::strongbox_busy() const { return eng.strongbox_ && eng.strongbox_->box.busy(); }
+float StrongboxCity::strongbox_look() const { return eng.strongbox_ ? eng.strongbox_->box.view() : 0.f; }
+void  StrongboxCity::strongbox_walk_away() { if (eng.strongbox_) eng.strongbox_->away = true; }
 
 // While he looks in: a soft light as if the door stood behind him - the corner is the darkest place of the cabin, and the lens is over the box.
 static glm::vec3 g_box_light{0.f}, g_box_mid{0.f};
 static glm::vec4 g_lantern{0.f};                                     // where it burns, and how strongly (0: out)
-void strongbox_light_add_(float look) {
+void StrongboxCity::strongbox_lights() {
+    const float look = strongbox_look();
     if (g_lantern.w > .002f) {
         LightIn L;
         L.pos = glm::vec3(g_lantern); L.reach = 7.f; L.falloff = 3.f; L.size = .035f; L.flags = kVlShadow | kVlFine;
@@ -131,7 +132,7 @@ void strongbox_light_add_(float look) {
     light_list_add(L);
 }
 
-void StrongboxSys::strongbox_tick(float dt) {
+void StrongboxCity::strongbox_tick(float dt) {
     g_lantern.w = 0.f;
     if (!globe::current().home) return;
     static const places::Place* pl = places::home().find(kPlace);
@@ -231,7 +232,7 @@ void StrongboxSys::strongbox_tick(float dt) {
     if (S.box.busy()) { eng.player_.yaw = S.yaw; eng.player_.pitch = S.pitch; }        // (his head waits where it was)
 }
 
-bool StrongboxSys::strongbox_use() {
+bool StrongboxCity::strongbox_use() {
     if (!eng.strongbox_ || eng.state_ != State::Playing) return false;
     StrongboxState& S = *eng.strongbox_;
     if (S.at_lantern) {
@@ -265,7 +266,7 @@ bool StrongboxSys::strongbox_use() {
 }
 
 // Over the box, looking down into it, the lid at the top of the picture. True: `eye` and `view` are the frame's.
-bool StrongboxSys::strongbox_view(glm::vec3& eye, glm::mat4& view, float& fov) const {
+bool StrongboxCity::strongbox_view(glm::vec3& eye, glm::mat4& view, float& fov) const {
     if (!strongbox_busy()) return false;
     const StrongboxState& S = *eng.strongbox_;
     const float k = S.box.view();
@@ -283,18 +284,18 @@ bool StrongboxSys::strongbox_view(glm::vec3& eye, glm::mat4& view, float& fov) c
     return true;
 }
 
-void StrongboxSys::strongbox_parts(std::vector<const CastleMeshGpu*>& out) const {
+void StrongboxCity::strongbox_parts(std::vector<const CastleMeshGpu*>& out) const {
     if (!eng.strongbox_) return;
     for (const CastleMeshGpu& g : eng.strongbox_->draw) out.push_back(&g);
     if (eng.strongbox_->glow > .02f && eng.strongbox_->far_k > .02f) for (const CastleMeshGpu& g : eng.strongbox_->flame) out.push_back(&g);
 }
-uint64_t StrongboxSys::strongbox_signature() const {
+uint64_t StrongboxCity::strongbox_signature() const {
     if (!eng.strongbox_ || eng.strongbox_->draw.empty()) return 0;
     return 1u + uint64_t(eng.strongbox_->box.lid_deg() * 64.f) + (uint64_t(eng.strongbox_->box.latch_deg() * 16.f + 256.f) << 20);
 }
 
 // The pistol on its cloth, until it is taken: on its right side, its barrel to the left.
-void StrongboxSys::strongbox_draw(VkCommandBuffer cmd, const glm::mat4& vp) {
+void StrongboxCity::strongbox_draw(VkCommandBuffer cmd, const glm::mat4& vp) {
     if (!eng.strongbox_ || eng.strongbox_->draw.empty() || !eng.strongbox_->box.open || !eng.inventory_.box_pistol()) return;
     const StrongboxState& S = *eng.strongbox_;
     glm::mat4 lay(1.f);
@@ -314,7 +315,7 @@ void StrongboxSys::strongbox_draw(VkCommandBuffer cmd, const glm::mat4& vp) {
     }
 }
 
-void StrongboxSys::strongbox_hud() {
+void StrongboxCity::strongbox_hud() {
     if (!eng.strongbox_ || eng.state_ != State::Playing) return;
     const StrongboxState& S = *eng.strongbox_;
     const bool pistol = eng.inventory_.box_pistol();
@@ -329,4 +330,3 @@ void StrongboxSys::strongbox_hud() {
 }
 
 }  // namespace vibe
-void strongbox_light_add(float look) { vibe::strongbox_light_add_(look); }      // (lights.cpp declares it at file scope)

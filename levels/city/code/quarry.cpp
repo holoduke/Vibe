@@ -20,7 +20,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/car_ground.h"
-#include "engine/vk_engine/systems/power_station.h"
+#include "power_station_city.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/resource.h"
 #include "engine/vk_engine/server_world.h"
@@ -98,71 +98,6 @@ const glm::vec3 kAway(0.0f, -20000.0f, 0.0f);
 bool q_off() { static const bool off = std::getenv("VIBE_NO_QUARRY") != nullptr; return off; }
 bool q_log() { static const bool on = std::getenv("VIBE_LOG_QUARRY") != nullptr; return on; }
 
-struct QMat { const char* name; int tex; glm::vec3 tint; float tile; glm::vec3 emissive; bool full_emissive, by_day; };
-// Slots: 24 concrete, 26 oak, 40 ribbed cladding (the station's and the airfield's sets); -1 painted,
-// -2 bare steel, -3 glass, -4 chrome.
-const QMat kQMats[] = {
-    { "q_steel",    -2, { 0.40f, 0.41f, 0.43f }, 1.0f, {}, false, false },
-    { "q_steel_y",  -1, { 0.78f, 0.58f, 0.06f }, 1.0f, {}, false, false },
-    { "q_paint_g",  -1, { 0.12f, 0.26f, 0.16f }, 1.0f, {}, false, false },
-    { "q_paint_y",  -1, { 0.84f, 0.62f, 0.05f }, 1.0f, {}, false, false },
-    { "q_paint_b",  -1, { 0.05f, 0.11f, 0.28f }, 1.0f, {}, false, false },
-    { "q_paint_w",  -1, { 0.82f, 0.82f, 0.80f }, 1.0f, {}, false, false },
-    { "q_paint_r",  -1, { 0.60f, 0.05f, 0.04f }, 1.0f, {}, false, false },
-    { "q_paint_k",  -1, { 0.03f, 0.03f, 0.03f }, 1.0f, {}, false, false },
-    { "q_guard",    -1, { 0.80f, 0.60f, 0.05f }, 1.0f, {}, false, false },
-    { "q_grate",    -2, { 0.34f, 0.35f, 0.36f }, 1.0f, {}, false, false },
-    { "q_rubber",   -1, { 0.022f, 0.022f, 0.024f }, 1.0f, {}, false, false },
-    { "q_sand",     24, { 1.70f, 1.30f, 0.86f }, 1.2f, {}, false, false },      // (the stockpiles: the concrete scan's grain, sand-coloured)
-    { "q_gravel",   24, { 1.35f, 1.22f, 1.04f }, 0.7f, {}, false, false },
-    { "q_sand_c",   24, { 1.80f, 1.48f, 1.04f }, 1.4f, {}, false, false },
-    { "q_spoil",    -1, { 0.44f, 0.36f, 0.27f }, 1.0f, {}, false, false },
-    { "q_block",    24, { 1.00f, 0.86f, 0.64f }, 2.0f, {}, false, false },
-    { "q_block_raw",24, { 0.92f, 0.78f, 0.58f }, 3.0f, {}, false, false },
-    { "q_concrete", 24, { 0.95f, 0.95f, 0.92f }, 4.0f, {}, false, false },
-    { "q_cabin",    40, { 0.86f, 0.86f, 0.82f }, 2.0f, {}, false, false },
-    { "q_cabin_d",  -1, { 0.22f, 0.24f, 0.25f }, 1.0f, {}, false, false },
-    { "q_clad",     40, { 0.70f, 0.72f, 0.70f }, 2.0f, {}, false, false },
-    { "q_cont",     40, { 0.12f, 0.32f, 0.60f }, 2.0f, {}, false, false },
-    { "q_cont_d",   -1, { 0.07f, 0.20f, 0.40f }, 1.0f, {}, false, false },
-    { "q_glass",    -3, { 0.055f, 0.085f, 0.095f }, 1.0f, {}, false, false },
-    { "q_screen",   -1, { 0.5f, 0.7f, 0.9f }, 1.0f, { 0.30f, 0.50f, 0.70f }, true, true },
-    { "q_desk",     -1, { 0.62f, 0.55f, 0.45f }, 1.0f, {}, false, false },
-    { "q_seat",     -1, { 0.05f, 0.05f, 0.055f }, 1.0f, {}, false, false },
-    { "q_wood",     26, { 0.92f, 0.82f, 0.66f }, 1.0f, {}, false, false },
-    { "q_tank",     -1, { 0.10f, 0.26f, 0.13f }, 1.0f, {}, false, false },
-    { "q_drum",     -1, { 0.06f, 0.18f, 0.40f }, 1.0f, {}, false, false },
-    { "q_plate",    -2, { 0.38f, 0.39f, 0.40f }, 1.0f, {}, false, false },
-    { "q_galv",     -2, { 0.60f, 0.61f, 0.62f }, 1.0f, {}, false, false },
-    { "q_yellow",   -1, { 0.86f, 0.60f, 0.04f }, 1.0f, {}, false, false },
-    { "q_black",    -1, { 0.020f, 0.020f, 0.022f }, 1.0f, {}, false, false },
-    { "q_chrome",   -4, { 0.70f, 0.71f, 0.73f }, 1.0f, {}, false, false },
-    { "q_tyre",     -1, { 0.020f, 0.020f, 0.021f }, 1.0f, {}, false, false },
-    { "q_track",    -2, { 0.16f, 0.15f, 0.14f }, 1.0f, {}, false, false },
-    { "q_lamp_w",   -1, { 1.0f, 0.97f, 0.90f }, 1.0f, { 3.4f, 3.3f, 3.0f }, true, false },
-    { "q_lamp_r",   -1, { 1.0f, 0.10f, 0.06f }, 1.0f, { 3.4f, 0.30f, 0.20f }, true, true },
-    { "q_lamp_g",   -1, { 0.2f, 1.0f, 0.35f }, 1.0f, { 0.5f, 6.5f, 1.2f }, true, true },
-    { "q_lamp_a",   -1, { 1.0f, 0.55f, 0.05f }, 1.0f, { 3.0f, 1.6f, 0.15f }, true, true },
-};
-void q_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base) {
-    const QMat* mt = nullptr;
-    for (const QMat& k : kQMats) if (name == k.name) { mt = &k; break; }
-    static const QMat kDefault{ "", -1, { 0.5f, 0.5f, 0.5f }, 1.0f, {}, false, false };
-    if (!mt) mt = &kDefault;
-    m.tex_albedo = m.tex_normal = mt->tex;
-    m.tint = mt->tint; m.fallback = mt->tex >= 0 ? mt->tint * 0.5f : mt->tint;
-    m.emissive = mt->emissive; m.full_emissive = mt->full_emissive; m.lit_by_day = mt->by_day;
-    m.relief = 0.0f;
-    m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-    for (auto& v : m.verts) {
-        v.p += base; v.u /= mt->tile; v.v /= mt->tile;
-        m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p);
-    }
-}
-}  // namespace
-// (the yards' shared materials, for the race track's and the tyre walls' code-built parts; a package names its own in its manifest)
-void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base) { q_dress(m, name, base); }
-namespace {
 float box_dist(glm::vec3 eye) {
     const float dx = std::max({ kSiteBox[0] - eye.x, eye.x - kSiteBox[2], 0.0f }), dz = std::max({ kSiteBox[1] - eye.z, eye.z - kSiteBox[3], 0.0f });
     return std::sqrt(dx * dx + dz * dz);
@@ -174,7 +109,7 @@ constexpr float kBedFloor = 1.42f, kBedHW = 1.12f, kBedZ0 = 1.10f, kBedZ1 = 3.24
 
 npc::VehicleSpace* vspace_ptr();
 
-void PowerStationSys::quarry_init() {
+void PowerStationCity::quarry_init() {
     if (q_off() || eng.quarry_) return;
     eng.quarry_ = new QuarryState();
     QuarryState& Q = *eng.quarry_;
@@ -196,7 +131,7 @@ void PowerStationSys::quarry_init() {
     log::infof("[quarry] at (%.0f, %.0f, %.0f): %zu noises (the works are the package quarry)", b.x, b.y, b.z, Q.noises.size());
 }
 
-void PowerStationSys::quarry_destroy() {
+void PowerStationCity::quarry_destroy() {
     if (!eng.quarry_) return;
     if (eng.quarry_->snd && eng.world_sound_) eng.world_sound_->stream_stop(eng.quarry_->snd);
     if (eng.quarry_ && eng.quarry_->collection.ready)
@@ -206,7 +141,7 @@ void PowerStationSys::quarry_destroy() {
     eng.quarry_ = nullptr;
 }
 
-void PowerStationSys::quarry_obstacles(std::vector<npc::Obstacle>& obs) const {
+void PowerStationCity::quarry_obstacles(std::vector<npc::Obstacle>& obs) const {
     if (!eng.quarry_) return;
     if (eng.quarry_->collection.ready) for (int i=0;i<npc::collection::fleet;++i) {
         const auto& p=eng.quarry_->collection.trucks[i].pose;
@@ -228,7 +163,7 @@ void PowerStationSys::quarry_obstacles(std::vector<npc::Obstacle>& obs) const {
 }
 
 // The lorries: made once the roads are there; stepped; sent by the host; the crusher's sound; the dust.
-void PowerStationSys::quarry_tick(float dt, float fast) {
+void PowerStationCity::quarry_tick(float dt, float fast) {
     if (!eng.quarry_) return;
     QuarryState& Q = *eng.quarry_;
     if (!Q.sim && !Q.tried) {
@@ -437,7 +372,7 @@ void PowerStationSys::quarry_tick(float dt, float fast) {
 
 // The lorries as NPC views, after the NPC world's and the ambulances' (npc_tick, before the cars are placed):
 // lorry k is view view0 + k.
-void PowerStationSys::quarry_views(std::vector<npc::View>& views) {
+void PowerStationCity::quarry_views(std::vector<npc::View>& views) {
     if (!eng.quarry_ || !eng.quarry_->sim || eng.quarry_->units.empty() || !globe::current().home) return;
     QuarryState& Q = *eng.quarry_;
     npc::View none;
@@ -561,7 +496,7 @@ glm::mat4 rod(glm::vec3 a, glm::vec3 b) {
 }
 }  // namespace
 
-void PowerStationSys::quarry_place_loads() {
+void PowerStationCity::quarry_place_loads() {
     if (!eng.quarry_ || !eng.quarry_->sim) return;
     QuarryState& Q = *eng.quarry_;
     const glm::mat4 away = glm::translate(glm::mat4(1.0f), kAway);

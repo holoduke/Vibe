@@ -330,7 +330,7 @@ The owner: "make signs destructible. with car or shooting. some for little poles
   and tow trucks retry their depot bay if occupied. Two metres of progress resets their trip clock.
   Loading, active repairs, ordinary service stops and player-controlled trucks are outside this rule.
 - **The truck brings the wreck to the yard** (`npc/works.h TowPhase::Yard, Set`; `Works::set_tow_yard`,
-  `set_tow_bays`; `places/tow_yard.cpp tow_yard_feed`, `tow_yard_set`; tests `[works][tow]`). With the wreck on its
+  `set_tow_bays`; `levels/city/code/tow_yard.cpp tow_yard_feed`, `tow_yard_set`; tests `[works][tow]`). With the wreck on its
   bed it drives by road to the yard's drive and 12 m past it, BACKS down the drive through the gate and stands inside,
   its nose to the gate; the bed tilts, the wreck goes down the bed and rolls on its wheels into the bay it was given
   (the free bay nearest the gate's line first; held while anything is in its way - the one space's guard; after 90 s

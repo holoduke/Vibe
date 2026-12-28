@@ -2,7 +2,7 @@
 // THE TOW RULES (2026-12-09, the owner: "cars that stand in the middle of the highway for a long time get towed away
 // ... also tow NPC cars that block the road with people inside and are stuck ... the player's own car is towed only if
 // the player isn't near it"). The recovery trucks (npc/works.h Tow) take what is REPORTED as a wreck; these rules say
-// what else is one. Towed cars are parked in the tow yard (the place package `tow_yard`, vk_engine/places/tow_yard.cpp)
+// what else is one. Towed cars are parked in the tow yard (the place package `tow_yard`, levels/city/code/tow_yard.cpp)
 // and stay there. Pure numbers: tests/test_tow_rule.cpp "[tow]".
 #include <cmath>
 #include <vector>

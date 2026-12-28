@@ -59,6 +59,6 @@ struct Pending {
     bool got_on = false;        // this tick he came to stand on one: take `vel` out of his speed
     bool got_off = false;       // this tick he left one: add `vel` to his speed
 };
-inline Pending& pending() { static Pending p; return p; }
+Pending& pending();      // (the game's one: one_of_each.cpp)
 
 } // namespace vibe::platform

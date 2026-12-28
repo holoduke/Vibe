@@ -673,7 +673,7 @@ inline Carry carry_at(const Actor& A, float t) {
 // car_button_33, car_button_L, floor_call, car33_button_L, car33_button_33) with the index finger of his near hand over s
 // seconds (kPressTime, at least 0.3): the hand comes up, the fingertip goes to the button along its normal, rests there
 // 0.15 s, goes back (engine/press_motion.h). At the contact (press_contact) the button lights and does what E on it does
-// (places/tower.cpp tower_press). He does not walk to it: stand him within reach first, facing it, the button a little to
+// (levels/city/code/tower.cpp tower_press). He does not walk to it: stand him within reach first, facing it, the button a little to
 // his right (tower::press_spot: 0.42 m out, 0.22 m aside). Not while walking. A scene with a press in it takes the story
 // lift's doors off the actor's proximity cue (the buttons open and shut them).
 constexpr float kPressTime = 0.9f, kPressIn = 0.42f;        // (kPressIn: the share of the press at the contact - press_motion.h kIn)
@@ -687,7 +687,7 @@ inline Press press_at(const Actor& A, float t) {
     return p;
 }
 // (2026-12-14, "press2") Seconds from t until the scene next PLACES this actor (`at`, `seat`, `stand`, `step_out` after t;
-// -1 none) - a lift ride's length in a scene: the cut to the other car (places/tower.cpp counts the floors to fit it).
+// -1 none) - a lift ride's length in a scene: the cut to the other car (levels/city/code/tower.cpp counts the floors to fit it).
 inline float next_place_in(const Actor& A, float t) {
     float best = -1.0f;
     for (const Act& X : A.acts)

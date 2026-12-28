@@ -2334,7 +2334,7 @@ private:
     // the teams: npc/works.h): the repair teams. The depot itself is the place package `works_depot`.
     struct WorksState;
     WorksState* works_ = nullptr;
-    // The nuclear power station and the power lines (vk_engine/places/power_station.cpp, power_lines.cpp, state/power.h;
+    // The nuclear power station and the power lines (levels/city/code/power_station.cpp, power_lines.cpp, state/power.h;
     // the station's place: engine/power_station.h; the lines' rules: engine/power_line.h).
     struct PowerState;
     PowerState* power_ = nullptr;
@@ -2355,10 +2355,10 @@ private:
     // THE SPEEDBOATS at Port Shoreside (vehicles/speedboat.cpp; the physics: engine/speedboat.h).
     struct SpeedboatState;
     SpeedboatState* speedboats_ = nullptr;
-    // THE CARGO SHIP that calls at Port Shoreside (vehicles/cargo_ship.cpp; the rules: engine/cargo_ship.h).
+    // THE CARGO SHIP that calls at Port Shoreside (levels/city/code/cargo_ship.cpp; the rules: engine/cargo_ship.h).
     struct CargoShipState;
     CargoShipState* cargo_ship_ = nullptr;
-    // THE OPEN AIR'S OWN LIFE (places/outdoor.cpp, state/outdoor.h): the sailing yachts (places/yachts.cpp).
+    // THE OPEN AIR'S OWN LIFE (places/outdoor.cpp, state/outdoor.h): the sailing yachts (levels/city/code/yachts.cpp).
     struct OutdoorState;
     OutdoorState* outdoor_ = nullptr;
     // the shuttle bus and its stops (rocket.cpp bus_place: drawn where the NPC world has them)
@@ -2378,7 +2378,7 @@ private:
     WorldDoors* wdoors_ = nullptr;
     // THE HIKERS' GEAR (people/hiker_gear.cpp): rucksacks, mats, poles on the people of wear.txt's hike rows.
     std::vector<CastleMeshGpu> hiker_mesh_, hiker_draw_;
-    // THE METAL BOX IN THE OLD CABIN (places/strongbox.cpp; the rules: game/strongbox.h): E opens it, the camera goes over it, a pistol in it.
+    // THE METAL BOX IN THE OLD CABIN (levels/city/code/strongbox.cpp; the rules: game/strongbox.h): E opens it, the camera goes over it, a pistol in it.
     struct StrongboxState;
     StrongboxState* strongbox_ = nullptr;
     // TALKING TO PEOPLE (2026-12-07; people/talk.cpp - the rules: game/dialog.h, game/film_shot.h; data levels/city/world/*.dialog)

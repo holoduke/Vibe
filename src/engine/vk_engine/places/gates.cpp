@@ -50,7 +50,6 @@ namespace vibe {
 
 void dress_group(game::LevelMesh& m, const std::string& name);       // rocket.cpp: a model part's material
 
-glm::vec3 places_origin_power();      // (npc_world.cpp: where the power station's model stands - the level's file)
 
 namespace {
 struct Bar {
@@ -171,7 +170,7 @@ void DoorsSys::gates_setup() {
         // guards look every vehicle over - five seconds - and nobody follows another through.
         G.power = true;
         if (highway::power_road_line() >= 0 && !std::getenv("VIBE_NO_POWER")) {
-            const glm::vec3 base = places_origin_power();
+            const glm::vec3 base = places::home().origin("power_station");
             const float gx = power_station::kRoadX, gz = power_station::kGateZ - 3.9f;
             pair("the power station, in", "the power station, out", glm::vec3(gx, base.y + power_station::kSlabTop + 0.03f, gz), glm::vec2(0.0f, 1.0f), 5.0f, false);
         }

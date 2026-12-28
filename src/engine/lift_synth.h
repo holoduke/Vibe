@@ -1,5 +1,5 @@
 #pragma once
-// THE LIFT'S HUM (2026-12-13, "tower2"; vk_engine/places/tower.cpp plays it while a car "rides"). Made while it plays (a
+// THE LIFT'S HUM (2026-12-13, "tower2"; levels/city/code/tower.cpp plays it while a car "rides"). Made while it plays (a
 // stream of the world's sound, world_sound.h stream_start): the motor's hum - a low fundamental and its harmonics,
 // slowly beating - and the air in the shaft, a band of noise that rises with the car's speed. `speed` (0 .. 1) is set
 // by the game every frame (the ride's start and stop ease it); the samples follow it smoothly. No allocation, no lock:

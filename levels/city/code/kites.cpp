@@ -5,7 +5,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/outdoor.h"
-#include "engine/vk_engine/systems/balloons.h"
+#include "balloons_city.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/outdoor.h"
@@ -24,7 +24,7 @@ const OutdoorMat kMats[] = { { "g0", -75, { 0.62f, 0.05f, 0.04f } }, { "g1", -75
 const glm::vec3 kCloth[kites::kCount][3] = { { { 0.62f, 0.05f, 0.04f }, { 0.70f, 0.46f, 0.04f }, { 0.04f, 0.13f, 0.40f } }, { { 0.03f, 0.20f, 0.46f }, { 0.68f, 0.67f, 0.62f }, { 0.60f, 0.08f, 0.05f } }, { { 0.20f, 0.44f, 0.05f }, { 0.68f, 0.30f, 0.03f }, { 0.36f, 0.05f, 0.30f } } };
 } // namespace
 
-void BalloonsSys::kites_tick(float) {
+void BalloonsCity::kites_tick(float) {
     static const bool off = std::getenv("VIBE_NO_KITES") != nullptr;      // VIBE_NO_KITES=1: none 
     if (off) return;
     if (!eng.outdoor_->kites) eng.outdoor_->kites = new OutdoorState::Kites{ { "assets/outdoor/kites.mesh", kMats, int(std::size(kMats)), 520.0f, 620.0f } };
@@ -84,21 +84,21 @@ void BalloonsSys::kites_tick(float) {
     }
     eng.sys<OutdoorSys>().outdoor_model(&S.model, nearest);
 }
-void BalloonsSys::kites_people(npc::View* v) const {
+void BalloonsCity::kites_people(npc::View* v) const {
     if (!eng.outdoor_->kites) return;
     for (int i = 0; i < kites::kCount; ++i) {
         const auto& K = eng.outdoor_->kites->k[i]; if (!K.out.on || !K.set || K.away > 160.0f) continue;
         npc::View& q = v[i]; q.hidden = false; q.pose = npc::Pose::Stand; q.style = 0; q.look = uint8_t((int(npc::Dress::Beach) << 4) | (kites::kFlyer[i].look & 7)); q.pos = q.aim = K.feet; q.yaw = K.yaw;
     }
 }
-int BalloonsSys::kites_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
+int BalloonsCity::kites_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
     if (!eng.outdoor_->kites || i >= kites::kCount) return 0;
     const auto& K = eng.outdoor_->kites->k[i]; const glm::vec2 a = sailing::ahead(K.yaw), r = sailing::right(K.yaw); const glm::vec3 A(a.x, 0, a.y), R(r.x, 0, r.y);
     look = K.pose.knot;
     for (int h = 0; h < 2; ++h) { const float s = h ? 1.0f : -1.0f; grip[h] = K.hand + R * (0.125f * s); fingers[h] = glm::normalize(A * 0.75f - R * (0.45f * s) + glm::vec3(0, 0.25f, 0)); palm[h] = glm::normalize(glm::vec3(0, -1, 0) + A * 0.25f); }
     return 3;
 }
-void BalloonsSys::kites_destroy() {
+void BalloonsCity::kites_destroy() {
     if (!eng.outdoor_->kites) return;
     eng.sys<OutdoorSys>().outdoor_model_free(&eng.outdoor_->kites->model); delete eng.outdoor_->kites; eng.outdoor_->kites = nullptr;
 }

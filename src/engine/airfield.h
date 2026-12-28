@@ -154,7 +154,4 @@ inline float woods(float x, float z) { const float d = terrace_dist(x, z); retur
 
 }  // namespace airfield
 
-// VIBE_AIRFIELD_SEARCH=1: logs where an east-west runway fits (vk_engine/airfield.cpp).
-void airfield_site_search(const std::function<float(float, float)>& ground, float water_level);
-
 }  // namespace vibe

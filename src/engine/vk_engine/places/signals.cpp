@@ -747,8 +747,8 @@ void RoadFurnitureSys::signals_parts(std::vector<const CastleMeshGpu*>& out) con
     eng.sys<DoorsSys>().gates_parts(out);
     eng.sys<TownLifeSys>().beach_party_parts(out);      // (the beach bar's rig: places/beach.cpp)
     eng.sys<PartySys>().party_parts(out);            // (the party centre: pins, balls, the show - places/party_centre.cpp)
-    eng.sys<BusBoardsSys>().parts(out);              // (the bus station's boards: places/bus_boards.cpp)
-    eng.sys<TowerSys>().tower_parts(out);            // (the tower lifts' floor indicators: places/tower.cpp)
+    eng.sys<BusBoardsSys>().parts(out);              // (the bus station's boards: levels/city/code/bus_boards.cpp)
+    eng.sys<TowerSys>().tower_parts(out);            // (the tower lifts' floor indicators: levels/city/code/tower.cpp)
     for (const CastleMeshGpu& g : eng.sig_dress_) if (glm::distance(0.5f * (g.bmin + g.bmax), eye) < 1200.0f) out.push_back(&g);      // (the gate, the stop lines)
     for (size_t k = 0; k < G.sigs.size() && k < eng.sig_pole_.size(); ++k) {
         const Sig& s = G.sigs[k];

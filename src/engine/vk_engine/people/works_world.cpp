@@ -66,7 +66,6 @@
 namespace vibe {
 
 const void* tow_yard_truck();      // (jeep.cpp: the tow yard's own recovery truck, a players' car; nullptr: none)
-bool tow_yard_view(glm::vec3& eye, glm::vec3& at);      // (places/tow_yard.cpp: where to stand to watch its gate and bays)
 
 const std::vector<CraterRec>& crater_list_home();       // (security_world.cpp)
 npc::VehicleSpace* vspace_ptr();                        // (vehicle_space_world.cpp)
@@ -222,7 +221,7 @@ void TownWorkSys::works_tick(float dt, float fast) {
                 const bool known = std::find(W.wrecks_told.begin(), W.wrecks_told.end(), id) != W.wrecks_told.end();
                 if (const uint32_t job = M.report_wreck(id, r.pos, r.yaw, r.hl, r.hw, r.look)) { now.push_back(id); if (!known) { eng.sys<TowYardSys>().tow_yard_note(id, r.view); log::infof("[works] a wreck on the road at (%.0f, %.0f) (view %d) is tow job %u", double(r.pos.x), double(r.pos.z), r.view, job); } }
             }
-            eng.sys<TowYardSys>().tow_yard_scan(1.0f, M, now);      // (2026-12-09: the players' cars left in a lane - places/tow_yard.cpp)
+            eng.sys<TowYardSys>().tow_yard_scan(1.0f, M, now);      // (2026-12-09: the players' cars left in a lane - levels/city/code/tow_yard.cpp)
             eng.sys<TowYardSys>().tow_yard_feed(M);
             // Retire offscreen removals too. Levels without salvage keep
             // the old impound queue for these cars.
@@ -250,7 +249,7 @@ void TownWorkSys::works_tick(float dt, float fast) {
     // (2026-12-05) A WRECK ON A WINCH (the authority's events): out of the NPC world at once; the model lent to it - its
     // dents and all - goes over to the view that shows it on the truck (works_views), and its old view is not drawn again
     for (const W_::Event& e : M.take_events()) {      // (what they do to the ground is worked out from the states, below: the same on a copy)
-        // (2026-12-09, THE TOW YARD: a towed car is parked there - places/tow_yard.cpp; a players' car at once)
+        // (2026-12-09, THE TOW YARD: a towed car is parked there - levels/city/code/tow_yard.cpp; a players' car at once)
         if (e.what == W_::Event::WreckGone && e.hole != 0) { eng.sys<TowYardSys>().tow_yard_delivered(e.hole); continue; }
         if (e.what == W_::Event::WreckSet && e.hole != 0) { eng.sys<TowYardSys>().tow_yard_set(e.hole, e.pos, e.yaw); continue; }
         if (e.what == W_::Event::WreckTaken && e.hole != 0 && eng.sys<TowYardSys>().tow_yard_winched(e.hole, int(e.hole) - 1)) continue;
@@ -357,7 +356,7 @@ void TownWorkSys::works_tick(float dt, float fast) {
         static bool yard_cam = false;
         if (cam && !yard_cam && T.phase == W_::TowPhase::Yard) {
             glm::vec3 eye, at;
-            if (tow_yard_view(eye, at) && glm::distance(xz(T.car.pos), xz(at)) < 80.0f) {
+            if (eng.sys<TowYardSys>().tow_yard_view(eye, at) && glm::distance(xz(T.car.pos), xz(at)) < 80.0f) {
                 eng.player_.position = glm::vec3(eye.x, eng.sys<CarGroundSys>().people_ground(eye.x, eye.z) + 1.7f, eye.z);
                 eng.player_.velocity = glm::vec3(0.0f);
                 const glm::vec3 d = at - eng.player_.position;

@@ -6,7 +6,7 @@
 //   THE LETTERING one mesh an ink, laid out here from the outlines in levels/city/signal/board.font (tools/signal/make_board_font.py) and made
 //                 again only when what it says changes - every ten seconds or so -, and only while somebody is near enough to read it.
 //                 All boards of a kind show the same mesh.
-#include "engine/vk_engine/systems/bus_boards.h"
+#include "bus_boards_city.h"
 
 #include "engine/airfield.h"
 #include "engine/bus_station.h"
@@ -57,7 +57,7 @@ std::string when(const npc::World::BusDue& d) {
 }
 }  // namespace
 
-void BusBoardsSys::setup() {
+void BusBoardsCity::setup() {
     ready = true;
     const places::Place* at = places::home().find("airfield_gate");
     if (!at || res::resolve("pkg:airfield_gate/gate.col").empty()) return;
@@ -82,7 +82,7 @@ void BusBoardsSys::setup() {
     log::infof("[boards] the bus station: %zu texts", pages.size());
 }
 
-float BusBoardsSys::put(game::LevelMesh& m, std::string_view s, float x, float y, float cap, float align) const {
+float BusBoardsCity::put(game::LevelMesh& m, std::string_view s, float x, float y, float cap, float align) const {
     float w = 0.0f;
     for (const char c : s) w += font[size_t(c) & 127u].adv * cap;
     x -= align * w;
@@ -99,7 +99,7 @@ float BusBoardsSys::put(game::LevelMesh& m, std::string_view s, float x, float y
     return w;
 }
 
-void BusBoardsSys::write(Page& p, const std::vector<std::pair<int, game::LevelMesh>>& ink) {
+void BusBoardsCity::write(Page& p, const std::vector<std::pair<int, game::LevelMesh>>& ink) {
     static const glm::vec3 kGlow[kInks] = { { 1.08f, 1.13f, 1.19f }, { 0.16f, 1.50f, 0.62f }, { 0.42f, 0.52f, 0.62f }, { 0.0f, 0.125f, 0.115f }, { 0.36f, 0.070f, 0.006f }, { 0.004f, 0.005f, 0.006f } };
     static const glm::vec3 kTint[kInks] = { { 0.94f, 0.97f, 1.0f }, { 0.10f, 1.0f, 0.42f }, { 0.45f, 0.56f, 0.66f }, { 0.0f, 0.42f, 0.40f }, { 0.90f, 0.20f, 0.02f }, { 0.018f, 0.018f, 0.020f } };      // (as the place's materials board_* have it)
     GpuAsyncBatch uploads(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_);
@@ -123,7 +123,7 @@ void BusBoardsSys::write(Page& p, const std::vector<std::pair<int, game::LevelMe
         }
 }
 
-void BusBoardsSys::tick(float dt) {
+void BusBoardsCity::tick(float dt) {
     if (!globe::current().home || !eng.npc_) return;
     if (!ready) setup();
     if ((look -= dt) > 0.0f || pages.empty()) return;
@@ -214,7 +214,7 @@ void BusBoardsSys::tick(float dt) {
     }
 }
 
-void BusBoardsSys::parts(std::vector<const CastleMeshGpu*>& out) const {
+void BusBoardsCity::parts(std::vector<const CastleMeshGpu*>& out) const {
     const glm::vec3 eye = eng.player_.eye_position();
     for (const Page& p : pages) {
         if (p.at.empty()) continue;
@@ -227,7 +227,7 @@ void BusBoardsSys::parts(std::vector<const CastleMeshGpu*>& out) const {
     }
 }
 
-void BusBoardsSys::destroy() {
+void BusBoardsCity::destroy() {
     for (Page& p : pages) eng.sys<PackagesSys>().destroy_mesh_parts(p.ink);
     pages.clear(); ready = false;
 }

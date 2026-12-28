@@ -10,6 +10,15 @@
 #include "engine_stamp.h"
 #include "race_game_city.h"
 #include "story_city.h"
+#include "bus_boards_city.h"
+#include "tow_yard_city.h"
+#include "strongbox_city.h"
+#include "tower_city.h"
+#include "cargo_ship_city.h"
+#include "yachts_city.h"
+#include "balloons_city.h"
+#include "airfield_city.h"
+#include "power_station_city.h"
 
 extern "C" __declspec(dllexport) int vibe_level_code(uint64_t game) {
     using namespace vibe;
@@ -17,5 +26,14 @@ extern "C" __declspec(dllexport) int vibe_level_code(uint64_t game) {
     int n = 0;
     systems::stand_in<RaceGameSys, RaceGameCity>(); ++n;      // the race track: its race, crew, pit and what stands along it
     systems::stand_in<StorySys, StoryCity>(); ++n;            // the storyline: its scenes, their actors, camera, light and sound
+    systems::stand_in<BusBoardsSys, BusBoardsCity>(); ++n;      // the bus station's boards
+    systems::stand_in<TowYardSys, TowYardCity>(); ++n;      // the recovery yard: the bays, the cars brought in
+    systems::stand_in<StrongboxSys, StrongboxCity>(); ++n;      // the metal box in the old cabin
+    systems::stand_in<TowerSys, TowerCity>(); ++n;      // the hotel tower's lifts and the apartment as home
+    systems::stand_in<CargoShipSys, CargoShipCity>(); ++n;      // the ship that calls at the quay
+    systems::stand_in<YachtsSys, YachtsCity>(); ++n;      // the yachts, and the harbour's own life
+    systems::stand_in<BalloonsSys, BalloonsCity>(); ++n;      // balloons over the land, kites at the beach
+    systems::stand_in<AirfieldSys, AirfieldCity>(); ++n;      // its lamps, the aircraft drawn as parts, their gear, flames and heat, the gliders
+    systems::stand_in<PowerStationSys, PowerStationCity>(); ++n;      // its steam and lights, the quarry's lorries and crusher, the diner's jukebox
     return n;
 }

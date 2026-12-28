@@ -3,7 +3,7 @@
 # package levels/city/places/tow_yard/: its model (tow_yard.mesh: a gravel yard, a steel-bar fence with a gate on the road
 # side, a sign "TOW YARD" by the road) and its sidecar (tow_yard.col: the fence and the sign's posts as colliders, the
 # yard's floor as a pad cars stand on, no grass on it, and the BAYS towed cars are parked in - read by
-# vk_engine/places/tow_yard.cpp). The place's ground and outline are tow_yard.places, its manifest place.pkg (both by
+# levels/city/code/tow_yard.cpp). The place's ground and outline are tow_yard.places, its manifest place.pkg (both by
 # hand). Run from the project root:  perl tools/towyard/make_towyard.pl
 # Coordinates are from the place's `at` (x east, y up, z south).
 # WHERE IT STANDS (2026-12-10). The depot's access road comes down from the highway along the yard's north side: 54.7 m
@@ -101,7 +101,7 @@ quad("main.gravel", [0, 1, 0], [[-$HX, $FY, -$HZ], [-$HX, -$HZ]], [[$HX, $FY, -$
 # THE YARD'S OWN (2026-12-10; the owner: "the yard is completely empty"): three bays along the west fence where old
 # cars stand for good - the package's parked cars (`bay` below, place.pkg `parked`) -, apart from the eight bays towed
 # cars are put in (`towbay`: all eight stay free for them), and a place for the yard's own recovery truck inside the
-# north fence (`towtruck`: a players' car - jeep.cpp init_jeep, places/tow_yard.cpp tow_yard_truck_spot)
+# north fence (`towtruck`: a players' car - jeep.cpp init_jeep, levels/city/code/tow_yard.cpp tow_yard_truck_spot)
 my @old_bays;
 for my $i (0 .. 2) { push @old_bays, [-10.8, $FY, -8.0 + 3.2 * $i, -1.5708, 1.0]; }      # (nose west, to the fence)
 # (its bay lines: painted - tow_yard.paint below)
@@ -231,7 +231,7 @@ close $m;
 open my $s, '>', "$dir/tow_yard.col" or die "cannot write $dir/tow_yard.col: $!";
 print $s "# the tow yard's sidecar (engine/place_package.h; the .col syntax of the places) - from its `at`, game space.\n";
 print $s "# Written by tools/towyard/make_towyard.pl. `towbay x y z yaw`: where a towed car is parked (yaw: forward = (sin yaw, -cos yaw));\n";
-print $s "# read by vk_engine/places/tow_yard.cpp (the package's own `bay` lines would fill it with parked cars of the loader's).\n";
+print $s "# read by levels/city/code/tow_yard.cpp (the package's own `bay` lines would fill it with parked cars of the loader's).\n";
 print $s "$_\n" for @col;
 printf $s "pad %.3f %.3f %.3f %.3f %.3f %.3f\n", -$HX, -$HZ, $HX, $HZ, $FY, $FY;
 for my $j (0 .. 6) {      # the drive, in strips of 2 m (a pad's height runs along x only)

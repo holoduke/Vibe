@@ -252,7 +252,7 @@ bool CustodySys::sight_clear(glm::vec3 a, glm::vec3 b, float margin) const {
 // ------------------------------------------------------------------------------------------------
 bool CustodySys::wanted_standing(int view) const {
     if (view < 0 || size_t(view) >= eng.npc_views_.size() || eng.npc_views_[size_t(view)].hidden) return false;
-    if (hotel_cast::member(view)) return !solstice::room.cast.at(view).down;
+    if (hotel_cast::member(view)) return !solstice::room().cast.at(view).down;
     return view >= npc::kMaxViews || (eng.npc_gone_[view] <= 0.0f && eng.npc_injury_[view].damage < 100);
 }
 
@@ -1033,7 +1033,7 @@ void CustodySys::wanted_tick(float dt) {
         }
         if (lg() && A.fighting && od.st != A.last_st) { log::infof("[wanted] %s %zu: %s", soldier ? "soldier" : "officer", i, npc::combat::state_name(od.st)); }
         A.last_st = od.st;
-        const auto& wound = atDoor ? solstice::room.cast.at(int(i)).injury : eng.npc_injury_[i];
+        const auto& wound = atDoor ? solstice::room().cast.at(int(i)).injury : eng.npc_injury_[i];
         const bool crawling = wound.person(v.id,v.look) && wound.gait.low > .1f;
         if (tg && A.fighting) W.squad.post({ int(i), tg->id, v.pos, sees, sees && A.fired < npc::combat::kFiringS, od.move && !od.sidestep, se.target });
         const bool fire = A.gun.tick(sp, dt, !crawling && sees && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);

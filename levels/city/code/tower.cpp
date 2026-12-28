@@ -23,7 +23,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/story.h"
-#include "engine/vk_engine/systems/tower.h"
+#include "tower_city.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
@@ -75,7 +75,7 @@ struct SolsticeMusic {
         sound=0; loaded=-1; level=0; records.clear();
     }
     void tick(WorldSound& audio,glm::vec3 eye,bool quiet,float dt) {
-        auto& hall=solstice::room;
+        auto& hall=solstice::room();
         const glm::vec3 p=eye-hall.origin;
         const auto d=glm::length(p-glm::clamp(p,glm::vec3(.3f,0,-16.7f),glm::vec3(24.6f,6,-.36f)));
         const int want=d<32.f ? int(hall.evening) : -1;
@@ -307,7 +307,7 @@ Layout layout_of(const tower::Sign& s) {
 
 // The key at one leaf of a stop's doors, if they are shut (the leaf by this machine's number: two riders who arrive
 // together press different leaves, and the authority gives the stop's other leaves the same wish).
-void TowerSys::tower_lift_press(int shaft, int stop) {
+void TowerCity::tower_lift_press(int shaft, int stop) {
     TowerState& T = g_tw;
     tw_read(T);
     if (!T.there) return;
@@ -331,7 +331,7 @@ void TowerSys::tower_lift_press(int shaft, int stop) {
 
 // A SCENE'S CUE BY NAME: `lobby_lift` / `lift_car` (the story's lift at the lobby), `floor_lift` / `floor_car` (at floor 33),
 // `apartment_door` - open (true) or shut. The authority sets the leaves' wish; a client presses the key when they differ.
-bool TowerSys::tower_cue(std::string_view what, bool open) {
+bool TowerCity::tower_cue(std::string_view what, bool open) {
     TowerState& T = g_tw;
     tw_read(T);
     if (!T.there) return false;
@@ -352,13 +352,13 @@ bool TowerSys::tower_cue(std::string_view what, bool open) {
     return true;
 }
 
-int TowerSys::tower_lift_at(bool* riding) const {
+int TowerCity::tower_lift_at(bool* riding) const {
     const TowerState& T = g_tw;
     if (riding) *riding = T.ride.phase == tower::Ride::Riding;
     return T.ride.car >= 0 && size_t(T.ride.car) < T.cars.size() && T.ride.phase != tower::Ride::Out ? T.cars[size_t(T.ride.car)].stop : -1;
 }
 
-bool TowerSys::tower_home() {
+bool TowerCity::tower_home() {
     TowerState& T = g_tw;
     tw_read(T);
     const tower::Anchor* a = tower::find(T.anchors, "apartment_spawn");
@@ -371,7 +371,7 @@ bool TowerSys::tower_home() {
     return true;
 }
 
-void TowerSys::tower_tick(float dt) {
+void TowerCity::tower_tick(float dt) {
     TowerState& T = g_tw;
     ++T.frame;
     if (T.frame < 3) return;                               // (the places and the packages are in by then)
@@ -382,7 +382,7 @@ void TowerSys::tower_tick(float dt) {
         if (h && std::string(h) == "tower") tower_home();
     }
     if (!T.there) return;
-    auto& hall=solstice::room;
+    auto& hall=solstice::room();
     hall.origin=T.at+glm::vec3(-54,.22f,-5.8f);
     hall.nearby=glm::distance(eng.player_.position,hall.at(12,8,1))<48.f;
     hall.evening=solstice::live(eng.rt_.time_of_day);
@@ -576,7 +576,7 @@ void TowerSys::tower_tick(float dt) {
 
 // E at the button the eye looks at: a landing's call opens that stop's doors; in the car the other floor's shuts them
 // (and the car leaves once they stand shut), its own floor's opens them; a floor the lift does not serve says so.
-bool TowerSys::tower_use() {
+bool TowerCity::tower_use() {
     TowerState& T = g_tw;
     if (eng.sys<StorySys>().story_active()) return false;
     if (T.look < 0 || size_t(T.look) >= T.buttons.size()) return false;
@@ -584,7 +584,7 @@ bool TowerSys::tower_use() {
 }
 
 // ("press") A SCENE'S FINGER on a button anchor: that button lights and does what E on it does.
-bool TowerSys::tower_press(std::string_view name) {
+bool TowerCity::tower_press(std::string_view name) {
     TowerState& T = g_tw;
     tw_read(T);
     const tower::ButtonAnchor* a = tower::find_button(T.btn_anchors, name);
@@ -593,7 +593,7 @@ bool TowerSys::tower_press(std::string_view name) {
     if (i < 0) return false;
     return tower_button(i, true);
 }
-bool TowerSys::tower_button_anchor(std::string_view name, glm::vec3& p, glm::vec3& n) const {
+bool TowerCity::tower_button_anchor(std::string_view name, glm::vec3& p, glm::vec3& n) const {
     TowerState& T = g_tw;
     tw_read(T);
     const tower::ButtonAnchor* a = tower::find_button(T.btn_anchors, name);
@@ -605,7 +605,7 @@ bool TowerSys::tower_button_anchor(std::string_view name, glm::vec3& p, glm::vec
 // A button pressed (E, or a scene's finger: by_scene): a landing's call opens that stop's doors; in the car the other floor's
 // shuts them (and the car leaves once they stand shut - in a scene its indicators count the ride: the scene cuts to the
 // other car itself), its own floor's opens them; a floor the lift does not serve says so. It lights (tower::Lamp).
-bool TowerSys::tower_button(int bi, bool by_scene) {
+bool TowerCity::tower_button(int bi, bool by_scene) {
     TowerState& T = g_tw;
     if (bi < 0 || size_t(bi) >= T.buttons.size()) return false;
     const tower::Button& b = T.buttons[size_t(bi)];
@@ -642,9 +642,9 @@ bool TowerSys::tower_button(int bi, bool by_scene) {
     return true;
 }
 
-bool TowerSys::tower_button_looked() const { return g_tw.look >= 0; }
+bool TowerCity::tower_button_looked() const { return g_tw.look >= 0; }
 
-void TowerSys::tower_hud() {
+void TowerCity::tower_hud() {
     const TowerState& T = g_tw;
     if (eng.state_ != State::Playing || eng.sys<StorySys>().story_active() || T.look < 0 || size_t(T.look) >= T.buttons.size()) return;
     const tower::Button& b = T.buttons[size_t(T.look)];
@@ -656,7 +656,7 @@ void TowerSys::tower_hud() {
     hud::key_prompt(dl, fs, hud::scale(io.DisplaySize.y), io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.62f, eng.sys<HudSys>().bind_label(Action::Use).c_str(), what);
 }
 
-void TowerSys::tower_parts(std::vector<const CastleMeshGpu*>& out) const {
+void TowerCity::tower_parts(std::vector<const CastleMeshGpu*>& out) const {
     const TowerState& T = g_tw;
     if (!T.parts) return;
     const auto& P = *static_cast<const std::vector<CastleMeshGpu>*>(T.parts);
@@ -678,10 +678,10 @@ void TowerSys::tower_parts(std::vector<const CastleMeshGpu*>& out) const {
         if (T.lamps[i].on && T.lamp_part[i] >= 0 && glm::distance(T.buttons[i].c, eye) < 30.0f) out.push_back(&P[size_t(T.lamp_part[i])]);
 }
 
-void TowerSys::tower_destroy() {
+void TowerCity::tower_destroy() {
     TowerState& T = g_tw;
     if (eng.world_sound_) T.music.stop(*eng.world_sound_);
-    solstice::room={};
+    solstice::room()={};
     if (T.hum && eng.world_sound_) eng.world_sound_->stream_stop(T.hum);
     T.hum = 0;
     if (T.parts) {

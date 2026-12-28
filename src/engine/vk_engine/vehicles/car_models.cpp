@@ -3,6 +3,7 @@
 #include "engine/resource.h"
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/tow_yard.h"
 #include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -159,7 +160,6 @@ glm::vec3 v3(const std::vector<float>& v, size_t at, glm::vec3 def) { return v.s
 // (2026-12-10: the tow yard's own recovery truck - a players' car; works_world.cpp draws its deck on it)
 static const void* g_yard_truck = nullptr;
 const void* tow_yard_truck() { return g_yard_truck; }
-bool tow_yard_truck_spot(glm::vec3& pos, float& yaw);      // (places/tow_yard.cpp: where it is parked)
 
 void CarStreamSys::init_jeep() {
     g_mesh_file_cache_on = true;
@@ -625,7 +625,7 @@ void CarStreamSys::init_jeep() {
     // After every other car: the ones before keep their numbers; the FIRST truck of this kind stays the NPC pool's model.
     {
         glm::vec3 pos; float heading = 0.0f;
-        if (tow_yard_truck_spot(pos, heading)) {
+        if (eng.sys<TowYardSys>().tow_yard_truck_spot(pos, heading)) {
             const size_t before = eng.jeep_all_.size();
             add("assets/towtruck", { 0.86f, 0.62f, 0.05f }, tow_tune, -1.0f, -6);
             if (eng.jeep_all_.size() > before) {

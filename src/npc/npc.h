@@ -195,7 +195,7 @@ constexpr uint8_t kWorkWeld = 3, kWorkFit = 4, kWorkPaint = 5;
 // (2026-12-14, agent "passenger") Sitting, style kStyleRider: a passenger riding in a vehicle (a story scene's bus - story.cpp
 // story_people_views): the hands rest on the thighs and stay there; only small shifts (the renderer: npc_world.cpp).
 constexpr uint8_t kStyleRider = 7;
-constexpr uint8_t kStyleOperator = 8;      // sitting at a machine's controls (the harbour's forklifts and crane: places/harbor_life.cpp)
+constexpr uint8_t kStyleOperator = 8;      // sitting at a machine's controls (the harbour's forklifts and crane: levels/city/code/harbor_life.cpp)
 // WHO IS ARMED - for whoever hooks behaviour to it (firing AI, a challenge at the gate). Derived from what every machine
 // already has of a person (Kind, pose, the look's dress, the crowd's mood): no extra byte on the wire.
 //   Guard   a soldier who is not running: at a post (style kStyleGuard), or on his way to it; armed
@@ -390,7 +390,7 @@ public:
         float top = 0.0f;               // the platform's level
     };
     void set_bus_station(int place, BusStation s);
-    // THE NEXT BUSES of a place with a station, for its boards (vk_engine/places/bus_boards.cpp): which way each goes on, in how many seconds it leaves
+    // THE NEXT BUSES of a place with a station, for its boards (levels/city/code/bus_boards.cpp): which way each goes on, in how many seconds it leaves
     // (its way round so far off at the line's own pace, and its stay), whether it stands there, and - once it has one - its bay.
     // A replica knows none of it. `bus_every`: seconds between two of one way.
     struct BusDue { glm::vec2 way{0.0f}; float s = 0.0f; bool here = false, placed = false; glm::vec3 bay{0.0f}; };

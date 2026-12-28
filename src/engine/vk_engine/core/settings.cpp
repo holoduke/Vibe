@@ -111,7 +111,7 @@ void VulkanEngine::reset_player() {
     if (!terrain_data_.heights.empty()) {
         player_.position.y += 16.0f;
     }
-    if (game_.home_tower && sys<TowerSys>().tower_home()) return;      // (the setting `home_tower`: home is the apartment - places/tower.cpp)
+    if (game_.home_tower && sys<TowerSys>().tower_home()) return;      // (the setting `home_tower`: home is the apartment - levels/city/code/tower.cpp)
     log::info("player reset to spawn");
 }
 

@@ -4,7 +4,7 @@
 // the area: from the sea along the coast, circle around the entire area. not always the same path. groups, sometimes
 // solo. variations."). No engine types: tests/test_air_traffic.cpp ([air]). The engine's side - the flights, the
 // airfield's runway - is vk_engine/vehicles/spacejets.cpp (the schedule, the routes followed) and
-// vk_engine/places/airfield.cpp (the movements on the runway).
+// levels/city/code/airfield.cpp (the movements on the runway).
 //
 //   THE SCHEDULE  two streams of SORTIES on one clock (seconds): the AIRFIELD's movements (an aircraft ARRIVES from
 //                 the sea and lands - and later leaves again -, or one DEPARTS: lines up, takes off, leaves over the

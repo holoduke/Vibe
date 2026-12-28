@@ -1,5 +1,5 @@
 #pragma once
-// The power station (vk_engine/places/power_station.cpp; its place: engine/power_station.h) and the power lines
+// The power station (levels/city/code/power_station.cpp; its place: engine/power_station.h) and the power lines
 // (vk_engine/places/power_lines.cpp; the rules: engine/power_line.h): what the engine holds of them.
 //
 // Private to the files that implement it - vk_engine.h only knows the name of this struct and holds a

@@ -11,7 +11,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/resource.h"
 #include "engine/vk_engine/systems/water.h"
-#include "engine/vk_engine/systems/cargo_ship.h"
+#include "cargo_ship_city.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/state/cargo_ship.h"
 #include "engine/vk_engine/state/environment.h"
@@ -76,7 +76,7 @@ glm::mat4 between(const glm::mat4& a, const glm::mat4& b, float t) {
 }
 } // namespace
 
-void CargoShipSys::cargo_ship_destroy() {
+void CargoShipCity::cargo_ship_destroy() {
     if (!eng.cargo_ship_) return;
     CargoShipState& S = *eng.cargo_ship_;
     if (eng.physics_ && S.id) eng.physics_->remove_body(S.id);
@@ -91,7 +91,7 @@ void CargoShipSys::cargo_ship_destroy() {
 
 // STREAMED (2026-12-25, the owner: "make sure all new objects are part of the streaming system"): each bank is read by a worker when
 // the eye comes within its reach, made into parts 2 ms a frame, and given back when the eye has left (cargo_ship.h kBank).
-void CargoShipSys::cargo_ship_stream(float away) {
+void CargoShipCity::cargo_ship_stream(float away) {
     for (int bank = 0; bank < 2; ++bank) {
         CargoShipState::Bank& B = eng.cargo_ship_->banks[bank];
         if (B.missing) continue;
@@ -131,7 +131,7 @@ void CargoShipSys::cargo_ship_stream(float away) {
     }
 }
 
-void CargoShipSys::cargo_ship_make(int bank) {
+void CargoShipCity::cargo_ship_make(int bank) {
     CargoShipState::Bank& B = eng.cargo_ship_->banks[bank];
     static_assert(kNaval == kTexShip);
     const auto t0 = std::chrono::steady_clock::now();
@@ -168,7 +168,7 @@ void CargoShipSys::cargo_ship_make(int bank) {
     log::infof("[ship] %s: %zu parts", bank ? "the fine things" : "the ship", B.parts.size());
 }
 
-void CargoShipSys::cargo_ship_step(float dt) {
+void CargoShipCity::cargo_ship_step(float dt) {
     if (res::no_level()) return;      // (she calls at the city's quay)
     if (!eng.cargo_ship_) eng.cargo_ship_ = new CargoShipState();
     CargoShipState& S = *eng.cargo_ship_;
@@ -206,11 +206,11 @@ void CargoShipSys::cargo_ship_step(float dt) {
     }
 }
 
-void CargoShipSys::cargo_ship_boxes(std::vector<collision::AABB>& out) const {
+void CargoShipCity::cargo_ship_boxes(std::vector<collision::AABB>& out) const {
     if (!eng.cargo_ship_ || !eng.cargo_ship_->near_by) return;
     const CargoShipState& S = *eng.cargo_ship_;
     const Turned turned(S.now);
-    if (turned.any()) return;      // (CargoShipState::walk)
+    if (turned.any()) return;      // (cargo_ship_walk)
     const glm::vec3 p = eng.player_.position;
     const float lift = tilt_lift(S.now, p);
     auto put = [&](const Box& b) {
@@ -223,9 +223,9 @@ void CargoShipSys::cargo_ship_boxes(std::vector<collision::AABB>& out) const {
     for (const Box& b : r) put(b);
 }
 
-bool VulkanEngine::CargoShipState::walk(game::Player& pl, const game::PlayerInput& in, const std::vector<collision::AABB>& others, float dt) const {
-    if (!near_by) return false;
-    const CargoShipState& S = *this;
+bool CargoShipCity::cargo_ship_walk(game::Player& pl, const game::PlayerInput& in, const std::vector<collision::AABB>& others, float dt) const {
+    if (!eng.cargo_ship_ || !eng.cargo_ship_->near_by) return false;
+    const CargoShipState& S = *eng.cargo_ship_;
     const Turned T(S.now);
     const glm::vec3 l(glm::inverse(S.now) * glm::vec4(pl.position, 1.0f));
     if (!T.any() || std::abs(l.x) > kHalfLength + 3.0f || std::abs(l.z) > kHalfBeam + 3.0f || l.y > 40.0f) return false;
@@ -250,7 +250,7 @@ bool VulkanEngine::CargoShipState::walk(game::Player& pl, const game::PlayerInpu
     return true;
 }
 
-void CargoShipSys::cargo_ship_carry() {
+void CargoShipCity::cargo_ship_carry() {
     if (!eng.cargo_ship_) return;
     CargoShipState& S = *eng.cargo_ship_;
     platform::Pending& P = platform::pending();
@@ -275,12 +275,12 @@ void CargoShipSys::cargo_ship_carry() {
 }
 
 // Where she is for whoever keeps clear of her or sounds her horn: amidships at the waterline (world), and the way she makes ahead.
-glm::vec4 CargoShipSys::cargo_ship_at() const {
+glm::vec4 CargoShipCity::cargo_ship_at() const {
     if (!eng.cargo_ship_ || !eng.cargo_ship_->set) return glm::vec4(kPlace + kBerth, 0.0f);
     return glm::vec4(glm::vec3(eng.cargo_ship_->now[3]), eng.cargo_ship_->pose.speed);
 }
 
-void CargoShipSys::cargo_ship_after(float dt) {
+void CargoShipCity::cargo_ship_after(float dt) {
     if (!eng.cargo_ship_ || !eng.cargo_ship_->set) return;
     CargoShipState& S = *eng.cargo_ship_;
     const glm::vec3 eye = eng.player_.eye_position();
@@ -349,14 +349,14 @@ void CargoShipSys::cargo_ship_after(float dt) {
     }
 }
 
-void CargoShipSys::cargo_ship_parts(std::vector<const CastleMeshGpu*>& out) const {
+void CargoShipCity::cargo_ship_parts(std::vector<const CastleMeshGpu*>& out) const {
     if (!eng.cargo_ship_ || !globe::current().home) return;
     const glm::vec3 eye = eng.player_.eye_position();
     if (glm::distance(glm::vec3(eng.cargo_ship_->drawn[3]), eye) > kDrawn) return;
     for (const auto& B : eng.cargo_ship_->banks) for (const auto& p : B.parts) if (p.drawn) out.push_back(&p.g);
 }
 
-void CargoShipSys::cargo_ship_lamps(glm::vec3 eye, float night) const {
+void CargoShipCity::cargo_ship_lamps(glm::vec3 eye, float night) const {
     if (!eng.cargo_ship_ || !eng.cargo_ship_->banks[0].made || !globe::current().home) return;
     const glm::mat4& M = eng.cargo_ship_->drawn;
     if (glm::distance(eye, glm::vec3(M[3])) > 700.0f) return;

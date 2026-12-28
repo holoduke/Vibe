@@ -8,7 +8,7 @@ nobody looks). `VIBE_LOG_OUTDOOR=1` logs what is read, what is drawn and what it
 ## The yachts
 
 Five sail slow rounds off the coast, two lie at anchor (before the beach, off the launch site's shore). Rules `engine/sailing.h`, drawing
-`places/yachts.cpp`, model `make_yacht.py` -> `levels/city/outdoor/yacht.mesh`, tests `[sailing]`.
+`levels/city/code/yachts.cpp`, model `make_yacht.py` -> `levels/city/outdoor/yacht.mesh`, tests `[sailing]`.
 
 - A round is a ring of marks whose legs keep off the wind (it blows offshore, east-south-east, and veers by 25 degrees): to get back up it she tacks.
   Speed by the course to the wind (1.5 to 3.4 m/s); the round fits a whole number of times in the clock's hour.
@@ -20,7 +20,7 @@ Five sail slow rounds off the coast, two lie at anchor (before the beach, off th
 
 ## The hot-air balloons
 
-Three, up in calm clear weather from 6:12 to 10 and from 16:18 to 20:12, never at night. Rules `engine/balloons.h`, drawing `places/balloons.cpp`, model
+Three, up in calm clear weather from 6:12 to 10 and from 16:18 to 20:12, never at night. Rules `engine/balloons.h`, drawing `levels/city/code/balloons.cpp`, model
 `make_balloon.py` -> `balloon.mesh`, tests `[balloons]`. They drift down the wind over the low land, 75 to 200 m over the ground, a flight every half hour of the
 clock. The burner blasts for three seconds every 24. They are not seen to take off or land. Three people aboard: real ones within 80 m (the pilot's hand at the burner), modelled ones from there on.
 
@@ -28,8 +28,8 @@ clock. The burner blasts for three seconds every 24. They are not seen to take o
 
 ## The paragliders and the kites
 
-Three paragliders circle before the lookout on the upper hairpin (-2520, 3195) and over the trail (-2543, 1343): `engine/gliders.h`, `places/gliders.cpp`,
-`make_wing.py` -> `wing.mesh`. Three kites on Shoreside's beach on lines that end at a reel in the hands of people who stand there: `engine/kites.h`, `places/kites.cpp`,
+Three paragliders circle before the lookout on the upper hairpin (-2520, 3195) and over the trail (-2543, 1343): `engine/gliders.h`, `levels/city/code/gliders.cpp`,
+`make_wing.py` -> `wing.mesh`. Three kites on Shoreside's beach on lines that end at a reel in the hands of people who stand there: `engine/kites.h`, `levels/city/code/kites.cpp`,
 `make_kites.py` -> `kites.mesh`. Day and dry weather only. Tests `[gliders]`, `[kites]`.
 
 - `VIBE_NO_GLIDERS=1`, `VIBE_TEST_GLIDER=<i>[,m]`; `VIBE_NO_KITES=1`, `VIBE_TEST_KITE=<i>[,m]` (m under 0: by the kite itself).

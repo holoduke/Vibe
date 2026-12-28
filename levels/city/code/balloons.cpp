@@ -4,7 +4,7 @@
 //   VIBE_TEST_BALLOON=<i>[,m[,h]] balloon i flies at any hour; the player's place each frame: m metres (45) north of it, h (0) over its basket, looking at it
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/outdoor.h"
-#include "engine/vk_engine/systems/balloons.h"
+#include "balloons_city.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/lights.h"
@@ -36,7 +36,7 @@ const glm::vec3 kCloth[balloons::kCount][3] = { { { 0.60f, 0.050f, 0.035f }, { 0
 } // namespace
 
 static constexpr float kSoftFlame = 120.0f;      // (m: nearer than this the burner's flame is soft discs, further off the model's)
-void BalloonsSys::balloons_tick(float) {
+void BalloonsCity::balloons_tick(float) {
     static const bool off = std::getenv("VIBE_NO_BALLOONS") != nullptr;      // VIBE_NO_BALLOONS=1: none 
     if (off) return;
     if (!eng.outdoor_->balloons) eng.outdoor_->balloons = new OutdoorState::Balloons{ { "assets/outdoor/balloon.mesh", kMats, int(std::size(kMats)), 3600.0f, 4000.0f } };
@@ -81,14 +81,14 @@ void BalloonsSys::balloons_tick(float) {
     }
     eng.sys<OutdoorSys>().outdoor_model(&S.model, nearest);
 }
-void BalloonsSys::balloons_lamps(glm::vec3, float night) const {
+void BalloonsCity::balloons_lamps(glm::vec3, float night) const {
     if (!eng.outdoor_->balloons) return;
     for (const auto& B : eng.outdoor_->balloons->b) {
         if (!B.out.on || !B.copy.placed || B.burn < 0.05f || B.away > 400.0f) continue;
         LightIn L; L.pos = glm::vec3(B.M * glm::vec4(balloons::kBurner + glm::vec3(0, 0.7f, 0), 1.0f)); L.reach = 22.0f; L.size = 0.25f; L.falloff = -3.0f; L.col = glm::vec3(5.0f, 2.4f, 0.8f) * (B.burn * (0.35f + 0.65f * night)); light_list_add(L);
     }
 }
-void BalloonsSys::balloons_glows(glm::vec3, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const {
+void BalloonsCity::balloons_glows(glm::vec3, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const {
     if (!eng.outdoor_->balloons) return;
     for (const auto& B : eng.outdoor_->balloons->b)
         if (B.out.on && B.copy.placed && B.burn > 0.05f) glow(glm::vec3(B.M * glm::vec4(balloons::kBurner + glm::vec3(0, 0.9f, 0), 1.0f)), 0.75f, 2.0f, 500.0f, glm::vec3(1.1f, 0.50f, 0.14f) * (B.burn * (0.12f + 0.55f * night)));
@@ -114,7 +114,7 @@ constexpr Aboard kAboard[3] = { { { -0.08f, 0.055f, 0.0f }, { 1, 0, 0 }, { { 0.1
                                 { { 0.40f, 0.055f, -0.28f }, { 0.71f, 0, -0.71f }, { { 0.52f, 1.19f, -0.57f }, { 0.74f, 1.19f, -0.30f } }, 3 },
                                 { { -0.46f, 0.055f, 0.24f }, { -0.42f, 0, 0.91f }, { { -0.36f, 1.19f, 0.56f }, { -0.73f, 1.19f, 0.36f } }, 3 } };
 }
-void BalloonsSys::balloons_people(npc::View* v) const {
+void BalloonsCity::balloons_people(npc::View* v) const {
     if (!eng.outdoor_->balloons) return;
     const OutdoorState::Balloons::One* near_b = nullptr;
     for (const auto& B : eng.outdoor_->balloons->b) if (B.out.on && B.copy.placed && B.away < 80.0f && (!near_b || B.away < near_b->away)) near_b = &B;
@@ -126,7 +126,7 @@ void BalloonsSys::balloons_people(npc::View* v) const {
         q.pos = q.aim = glm::vec3(near_b->M * glm::vec4(kAboard[k].at, 1.0f)); q.yaw = std::atan2(f.x, -f.z);
     }
 }
-int BalloonsSys::balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
+int BalloonsCity::balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
     if (!eng.outdoor_->balloons || !eng.outdoor_->balloons->manned || i >= 3) return 0;
     const glm::mat4& M = eng.outdoor_->balloons->manned->M; const glm::mat3 R(M); const Aboard& A = kAboard[i];
     look = glm::vec3(M * glm::vec4(A.at + A.faces * 60.0f + glm::vec3(0, i ? -22.0f : 4.0f, 0), 1.0f));
@@ -136,7 +136,7 @@ int BalloonsSys::balloons_hands(int i, glm::vec3 (&grip)[2], glm::vec3 (&fingers
     }
     return A.hands;
 }
-void BalloonsSys::balloons_destroy() {
+void BalloonsCity::balloons_destroy() {
 
     if (!eng.outdoor_->balloons) return;
     eng.sys<OutdoorSys>().outdoor_model_free(&eng.outdoor_->balloons->model); delete eng.outdoor_->balloons; eng.outdoor_->balloons = nullptr;

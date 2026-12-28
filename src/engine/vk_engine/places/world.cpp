@@ -10,6 +10,7 @@
 #include "engine/first_run.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/car_stream.h"
@@ -773,7 +774,7 @@ void SitesSys::init_world() {
             }
         } WTM();
         if (std::getenv("VIBE_AIRFIELD_SEARCH"))          // (where the airfield could go: vk_engine/airfield.cpp)
-            airfield_site_search([&](float x, float z) { return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? hm.sample_world(x, z) : world_ground_height(x, z, eng.rt_.water_level, 9); }, eng.rt_.water_level);
+            eng.sys<AirfieldSys>().airfield_site_search([&](float x, float z) { return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? hm.sample_world(x, z) : world_ground_height(x, z, eng.rt_.water_level, 9); }, eng.rt_.water_level);
         // THE PLACES THAT STAND ON THE STORED HEIGHTS (`ground stored blend <m>` in a places file - engine/world_places.h;
         // 2026-12-10: the chapel is a place package, levels/city/places/chapel, and this was its own block with its numbers
         // typed in): a level pad cut into the SOURCE heights (so the drawn ground, physics and plants all agree) on the

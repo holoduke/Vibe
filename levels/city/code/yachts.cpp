@@ -7,7 +7,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/outdoor.h"
-#include "engine/vk_engine/systems/yachts.h"
+#include "yachts_city.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/lights.h"
@@ -51,7 +51,7 @@ constexpr glm::vec3 kPortLamp{ 5.62f, 1.72f, -0.40f }, kStarLamp{ 5.62f, 1.72f, 
 glm::vec3 on(const glm::mat4& M, glm::vec3 p) { return glm::vec3(M * glm::vec4(p, 1.0f)); }
 } // namespace
 
-void YachtsSys::yachts_tick(float dt) {
+void YachtsCity::yachts_tick(float dt) {
     static const bool off = std::getenv("VIBE_NO_YACHTS") != nullptr;      // VIBE_NO_YACHTS=1: none 
     if (off || !eng.rt_.water_enabled) return;
     if (!eng.outdoor_->yachts) eng.outdoor_->yachts = new OutdoorState::Yachts{ { "assets/outdoor/yacht.mesh", kMats, int(std::size(kMats)), 3500.0f, 3900.0f, true }, {} };
@@ -135,7 +135,7 @@ void YachtsSys::yachts_tick(float dt) {
 }
 
 // What a speedboat meets (vehicles/speedboat.cpp): the hulls near it, as boxes that lie with them.
-void YachtsSys::yachts_keep_out(const std::function<void(glm::vec3, glm::vec2, glm::vec2)>& out) const {
+void YachtsCity::yachts_keep_out(const std::function<void(glm::vec3, glm::vec2, glm::vec2)>& out) const {
     if (!eng.outdoor_ || !eng.outdoor_->yachts) return;
     for (const auto& B : eng.outdoor_->yachts->b) if (B.out.on && B.set) {
         const glm::vec2 a = ahead(B.at.yaw);
@@ -143,7 +143,7 @@ void YachtsSys::yachts_keep_out(const std::function<void(glm::vec3, glm::vec2, g
     }
 }
 
-void YachtsSys::yachts_lamps(glm::vec3 eye, float night) const {
+void YachtsCity::yachts_lamps(glm::vec3 eye, float night) const {
     if (night <= 0.02f || !eng.outdoor_->yachts) return;
     for (int i = 0; i < kCount; ++i) {
         const auto& B = eng.outdoor_->yachts->b[i];
@@ -154,7 +154,7 @@ void YachtsSys::yachts_lamps(glm::vec3 eye, float night) const {
     }
 }
 // Seen from afar: red to port, green to starboard, each from right ahead to a little abaft the beam; white astern; an all-round white at anchor.
-void YachtsSys::yachts_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const {
+void YachtsCity::yachts_glows(glm::vec3 eye, float night, const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow) const {
     if (night <= 0.05f || !eng.outdoor_->yachts) return;
     for (int i = 0; i < kCount; ++i) {
         const auto& B = eng.outdoor_->yachts->b[i];
@@ -170,7 +170,7 @@ void YachtsSys::yachts_glows(glm::vec3 eye, float night, const std::function<voi
 }
 
 // Two aboard: real people while she is near (the model carries stand-ins from 70 m on), below at night on the anchored ones.
-void YachtsSys::yachts_people(npc::View* v) const {
+void YachtsCity::yachts_people(npc::View* v) const {
     if (!eng.outdoor_->yachts) return;
     const float night = eng.sys<OutdoorSys>().outdoor_night();
     for (int i = 0; i < kCount; ++i) {
@@ -184,7 +184,7 @@ void YachtsSys::yachts_people(npc::View* v) const {
         }
     }
 }
-int YachtsSys::yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
+int YachtsCity::yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2], glm::vec3 (&palm)[2], glm::vec3& look) const {
     if (!eng.outdoor_->yachts) return 0;
     const int i = n / 2; const auto& B = eng.outdoor_->yachts->b[i]; const glm::mat3 R(B.M);
     look = on(B.M, n % 2 ? glm::vec3(12.0f, 2.2f, 14.0f) : glm::vec3(40.0f, 3.0f, (i & 1) ? 6.0f : -6.0f));
@@ -197,7 +197,7 @@ int YachtsSys::yachts_hands(int n, glm::vec3 (&grip)[2], glm::vec3 (&fingers)[2]
     }
     return 3;
 }
-void YachtsSys::yachts_destroy() {
+void YachtsCity::yachts_destroy() {
     if (!eng.outdoor_->yachts) return;
     eng.sys<OutdoorSys>().outdoor_model_free(&eng.outdoor_->yachts->model);
     delete eng.outdoor_->yachts; eng.outdoor_->yachts = nullptr;

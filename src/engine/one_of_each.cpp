@@ -2,7 +2,9 @@
 // `inline` variable and every `static` of an inline function in a header: a post broken in the city's race would still stand for the
 // rest of the game. What both sides write to or read is made here, once; the build lists what is not (build_<x>/level_code/city.txt).
 #include "engine/ground_cover.h"
+#include "engine/platform_carry.h"
 #include "engine/prop_break.h"
+#include "engine/solstice.h"
 #include "engine/stream_director.h"
 
 namespace vibe::prop_break {
@@ -21,3 +23,11 @@ Footprints& carried() { static Footprints f; return f; }
 namespace vibe::director {
 Director& the() { static Director d; return d; }
 } // namespace vibe::director
+
+namespace vibe::platform {
+Pending& pending() { static Pending p; return p; }
+} // namespace vibe::platform
+
+namespace vibe::solstice {
+Room& room() { static Room r; return r; }
+} // namespace vibe::solstice

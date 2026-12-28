@@ -432,7 +432,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
     //  beach bar's lamps were added only while some car backed. A talk's lights and a story scene's fill are lit by day too)
     { void talk_lights_add(); talk_lights_add(); }      // (a talk: a soft key and fill on the face talked to - people/talk.cpp)
     sys<StorySys>().story_lights_add();    // (a story scene: a soft fill on what the lens looks at)
-    { void strongbox_light_add(float look); strongbox_light_add(sys<StrongboxSys>().strongbox_look()); }      // (the old cabin: its lantern, and the metal box looked into - places/strongbox.cpp)
+    sys<StrongboxSys>().strongbox_lights();      // (the old cabin: its lantern, and the metal box looked into - levels/city/code/strongbox.cpp)
     if (globe::current().home) {
         volcano::hot_sources(eye,anim_time_,[](glm::vec3 p,float radius,float heat) {
             LightIn light;
@@ -454,7 +454,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
     }
     const float alarm=launch_alarm::pulse(rocket_.stage,rocket_.countdown,rocket_.sim.t,rocket_.clearance_hold,anim_time_);
     party_lights_add_all(eye, night);      // (the party centre: places/party_centre.cpp; by day too - a cellar knows no day)
-    sys<CargoShipSys>().cargo_ship_lamps(eye, night);          // (the cargo ship's rooms by day too: vehicles/cargo_ship.cpp)
+    sys<CargoShipSys>().cargo_ship_lamps(eye, night);          // (the cargo ship's rooms by day too: levels/city/code/cargo_ship.cpp)
     sys<OutdoorSys>().outdoor_lamps(eye, night);             // (the yachts' lights: places/outdoor.cpp)
     if (night <= 0.01f && alarm==0.f) return;
     { void beach_lights_add(glm::vec3 eye, float night); if (night>.01f && globe::current().home) beach_lights_add(eye, night); }      // (the beach bar's own lamps: places/beach.cpp)
