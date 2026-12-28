@@ -291,7 +291,7 @@
     // parasol, a wall) hides sky and shows the sunlit sand round it instead: warm. The brightness stays the sky's.
     // (and what hides the sky there is no leaf: canopy_light through a parasol was the green)
     {
-        bay_sky = beach_sand(pos.xz);
+        bay_sky = rm_bay;
         float bsw = 0.6 * bay_sky;
         if (bsw > 0.001) {
             const vec3 kBeachRound = vec3(1.0, 0.88, 0.74);
@@ -595,7 +595,7 @@
         float wx_st = (wx_roof || pd > 200.0) ? 0.0 : wx_streams(pos, drainN, scene.water_params.w, pd * 1.2 * scene.viewport.w, wx_tilt);
         // (the bay's sand below Shoreside - beach_place.glsl - drains: rain darkens it, but no standing water and no
         //  runnels on it; the whole flat beach was one green-mirrored pond in a shower)
-        { float wx_bs = 1.0 - 0.92 * smoothstep(0.12, 0.45, beach_sand(pos.xz)); wx_pl *= wx_bs; wx_st *= wx_bs; }
+        { float wx_bs = 1.0 - 0.92 * smoothstep(0.12, 0.45, rm_bay); wx_pl *= wx_bs; wx_st *= wx_bs; }
         float wet = max(max(wx_rain, wx_st), shore);
         col *= sl_wet_soak_k(max(wx_rain, wx_st) * (1.0 - shore));     // (soaked soil and stone are darker: was the palette's, descriptors.cpp)
         if ((wet > 0.01 || wx_pl > 0.01) && pd < 400.0) {

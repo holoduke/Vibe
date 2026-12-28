@@ -356,6 +356,7 @@ float tile_h21(vec2 p) {
     p3 += dot(p3, p3.yzx + 19.19);
     return fract((p3.x + p3.y) * p3.z);
 }
+#include "corner_hash.glsl"
 // Value noise of the position wp at about k cells a metre (+ off, in cells), the same in every tile.
 float tile_noise2(vec2 wp, float k, vec2 off) {
     float n = max(round(kTile * k), 1.0);
@@ -363,7 +364,8 @@ float tile_noise2(vec2 wp, float k, vec2 off) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
     vec2 i0 = tile_wrap(i, n), i1 = tile_wrap(i + 1.0, n);
-    float a = tile_h21(i0), b = tile_h21(vec2(i1.x, i0.y)), c = tile_h21(vec2(i0.x, i1.y)), d = tile_h21(i1);
+    vec4 h4 = ch_h21(i0, i1, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
 }
 // Value noise on a lattice TURNED against the world's axes, still the same in every tile.
@@ -377,7 +379,8 @@ float tile_noise2_rot(vec2 wp, vec3 abc, vec2 k, vec2 off) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
     vec2 i0 = i - n * floor(i / n + 0.5), i1 = (i + 1.0) - n * floor((i + 1.0) / n + 0.5);
-    float a = tile_h21(i0), b = tile_h21(vec2(i1.x, i0.y)), c = tile_h21(vec2(i0.x, i1.y)), d = tile_h21(i1);
+    vec4 h4 = ch_h21(i0, i1, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
 }
 

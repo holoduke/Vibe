@@ -493,10 +493,13 @@ float wm_hash3(ivec3 c) {
     return float(h & 0xFFFFFFu) * (1.0 / 16777216.0);
 }
 // 3D value noise at lattice cell `i`, position `f` in it: value and gradient.
+vec4 wm_hash4(uvec4 h) { h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return vec4(h & 0xFFFFFFu) * (1.0 / 16777216.0); }      // (wm_hash3's end, for the four corners of one floor)
 vec4 wm_noised3(ivec3 i, vec3 f) {
     vec3 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
-    float a = wm_hash3(i), b = wm_hash3(i + ivec3(1, 0, 0)), c = wm_hash3(i + ivec3(0, 1, 0)), d = wm_hash3(i + ivec3(1, 1, 0));
-    float e = wm_hash3(i + ivec3(0, 0, 1)), g = wm_hash3(i + ivec3(1, 0, 1)), k = wm_hash3(i + ivec3(0, 1, 1)), l = wm_hash3(i + ivec3(1, 1, 1));
+    uvec2 X = uvec2(uint(i.x), uint(i.x + 1)) * 0x8da6b343u, Y = uvec2(uint(i.y), uint(i.y + 1)) * 0xd8163841u, Z = uvec2(uint(i.z), uint(i.z + 1)) * 0xcb1ab31fu;
+    uvec4 xy = X.xyxy ^ Y.xxyy;
+    vec4 h0 = wm_hash4(xy ^ Z.x), h1 = wm_hash4(xy ^ Z.y);
+    float a = h0.x, b = h0.y, c = h0.z, d = h0.w, e = h1.x, g = h1.y, k = h1.z, l = h1.w;
     float v = mix(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), mix(mix(e, g, u.x), mix(k, l, u.x), u.y), u.z);
     vec3 gr = vec3(mix(mix(b - a, d - c, u.y), mix(g - e, l - k, u.y), u.z),
                    mix(mix(c - a, d - b, u.x), mix(k - e, l - g, u.x), u.z),

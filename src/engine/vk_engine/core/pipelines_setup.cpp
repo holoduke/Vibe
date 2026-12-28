@@ -136,7 +136,9 @@ void VulkanEngine::init_pipeline() {
         if (startup_shaders_.forward)
             vkpipe::build_graphics_pipeline_startup(device_, scfg, &pipeline_skin_);
         if (frag_gbuf_module_) {
-            scfg.frag = frag_gbuf_module_;
+            // (the people's and the sharks' own build of it: cube.frag VIBE_SKIN_ONLY - they are not in cube_gbuf)
+            static_assert(kTexSoldier == 19, "cube.frag, VIBE_SKIN_ONLY: the people's atlas is written there as a number");
+            scfg.frag = frag_gbuf_skin_module_ = vkpipe::load_shader_module(device_, sd + "/cube_gbuf_skin.frag.spv");
             vkpipe::build_graphics_pipeline_startup(device_, scfg, &pipeline_skin_gbuf_);
         }
     }
@@ -219,12 +221,12 @@ void VulkanEngine::init_terrain_pipelines() {
         if (startup_shaders_.forward)
             vkpipe::build_graphics_pipeline_startup(device_, cfg, &terrain_pipeline_);
         if (frag_gbuf_module_) {
-            // Terrain-only G-buffer variant (falls back to the generic one).
+            // (its own build of cube.frag: the ground is not in cube_gbuf)
             if (!frag_gbuf_terrain_module_)
                 frag_gbuf_terrain_module_ = vkpipe::load_shader_module(
                     device_, std::string(VIBE_SHADER_DIR) + "/cube_gbuf_terrain.frag.spv");
             vkpipe::GraphicsPipelineConfig gcfg = cfg;
-            gcfg.frag = frag_gbuf_terrain_module_ ? frag_gbuf_terrain_module_ : frag_gbuf_module_;
+            gcfg.frag = frag_gbuf_terrain_module_;
             vkpipe::build_graphics_pipeline_startup(device_, gcfg, &terrain_gbuf_pipeline_);
         }
         tr_->wire_cfg = cfg;
@@ -1589,6 +1591,8 @@ void VulkanEngine::destroy_pipeline() {
     if (pipeline_gbuf_)    vkDestroyPipeline(device_, pipeline_gbuf_, nullptr);
     if (frag_gbuf_module_) vkDestroyShaderModule(device_, frag_gbuf_module_, nullptr);
     if (frag_gbuf_terrain_module_) vkDestroyShaderModule(device_, frag_gbuf_terrain_module_, nullptr);
+    if (frag_gbuf_skin_module_) vkDestroyShaderModule(device_, frag_gbuf_skin_module_, nullptr);
+    frag_gbuf_skin_module_ = VK_NULL_HANDLE;
     frag_gbuf_terrain_module_ = VK_NULL_HANDLE;
     pipeline_gbuf_ = VK_NULL_HANDLE;
     frag_gbuf_module_ = VK_NULL_HANDLE;

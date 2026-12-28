@@ -134,7 +134,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 
 | Shader | What it draws | Its includes |
 |---|---|---|
-| `cube.frag` (+ `cube.vert`) | every mesh: castle walls, towers, props, trees, mesh terrain. Built 3x: forward, `cube_gbuf` (G-buffer only, the normal case), `cube_gbuf_terrain` | `cube_surface_helpers.glsl`, `cube_noise_rays.glsl`, `cube_wall_relief.glsl`, `cube_main_terrain.glsl`, `cube_main_surfaces.glsl`, `cube_main_forward_lighting.glsl` |
+| `cube.frag` (+ `cube.vert`) | every mesh: castle walls, towers, props, trees, mesh terrain. Built once for each kind of draw, so that none holds what only another needs: `cube_gbuf` (G-buffer, objects: `VIBE_OBJECT_ONLY`), `cube_gbuf_batch` (the same, its record read in place from the part list: `part_batch.glsl`), `cube_gbuf_skin` (people and sharks: `VIBE_SKIN_ONLY`), `cube_gbuf_terrain`, `veg_*_gbuf` (plants: `VIBE_VEG_ONLY`), and the forward one | `cube_surface_helpers.glsl`, `cube_noise_rays.glsl`, `cube_wall_relief.glsl`, `cube_main_terrain.glsl`, `cube_main_surfaces.glsl`, `cube_main_forward_lighting.glsl` |
 | `terrain_raymarch.frag` | the raymarched ground AND the water (built twice, `VIBE_WATER`) | `terrain_rm_noise_road.glsl`, `terrain_rm_pebbles.glsl`, `terrain_rm_heightfield.glsl`, `terrain_rm_shading_helpers.glsl`, `terrain_rm_ground_relief.glsl` (+ `ground_relief_cells.glsl`, shared with `tuft_place.comp`), `terrain_rm_water.glsl` |
 | `deferred_lighting.frag` | sun, shadows, AO, GI for everything in the G-buffer (the flat ambient only where light gets in: "A closed room is dark"); its `DL_PASSTHRU` variant `deferred_lighting_pass.frag` draws first: the sky and pre-lit pixels, and the mask the lighting is depth-tested against | |
 | `grass_raymarch.frag` | the lawn (raymarched blades) | `grass_blades.glsl` |
@@ -145,6 +145,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | `compose_planet.glsl`, `planet_relief.glsl` | the planet past the real landscape: its land, rivers and sea from 10 km up to orbit (home's mountains on it: `src/engine/home_mountains.h`; map: `assets/planet/relief.png`, made by `tools/planet/`) | |
 | `climate.glsl`, `climate_read.glsl`, `dry_ground.glsl` | how dry the country is, the dunes and red rock of the deserts, the ground's colour from green land to desert (the game's side: `src/engine/climate.cpp`; terrain.md, "Deserts and dry country") | |
 | `scene_ubo.glsl` | the scene uniform block shared by all | |
+| `corner_hash.glsl` | the hashes of a noise cell's corners, all at once: what every value noise is made of (build-and-release.md, "Shader size") | |
 
 **Shaders by family.** The folder is flat on purpose (the build's glob, the hot reload, `#include` and the start-up
 stamp check all take a file by its bare name); the first word of a name is its family, and a family's shared code is

@@ -15,13 +15,15 @@ float scp_h21(vec2 p) {
     p3 += dot(p3, p3.yzx + 19.19);
     return fract((p3.x + p3.y) * p3.z);
 }
+#include "corner_hash.glsl"
 float scp_noise(vec2 wp, float k, vec2 off) {
     float n = max(round(kScpTile * k), 1.0);
     vec2 p = wp * (n / kScpTile) + off;
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
     vec2 i0 = scp_wrap(i, n), i1 = scp_wrap(i + 1.0, n);
-    float a = scp_h21(i0), b = scp_h21(vec2(i1.x, i0.y)), c = scp_h21(vec2(i0.x, i1.y)), d = scp_h21(i1);
+    vec4 h4 = ch_h21(i0, i1, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
 }
 #include "stony_land.glsl"

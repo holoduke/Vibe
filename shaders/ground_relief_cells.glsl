@@ -14,13 +14,15 @@ float grc_h21(vec2 p) {
     p3 += dot(p3, p3.yzx + 19.19);
     return fract((p3.x + p3.y) * p3.z);
 }
+#include "corner_hash.glsl"
 float grc_noise(vec2 wp, float k, vec2 off) {
     float n = max(round(kGrcTile * k), 1.0);
     vec2 p = wp * (n / kGrcTile) + off;
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
     vec2 i0 = grc_wrap(i, n), i1 = grc_wrap(i + 1.0, n);
-    float a = grc_h21(i0), b = grc_h21(vec2(i1.x, i0.y)), c = grc_h21(vec2(i0.x, i1.y)), d = grc_h21(i1);
+    vec4 h4 = ch_h21(i0, i1, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
 }
 // a cell's random number s (the cell's number wrapped at the tile, n cells a tile)

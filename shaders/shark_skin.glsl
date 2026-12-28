@@ -8,10 +8,11 @@
 // people.glsl: it says "plain material, this roughness" through that file's two globals.
 
 float sk_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+#include "corner_hash.glsl"
 float sk_noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(sk_hash(i), sk_hash(i + vec2(1.0, 0.0)), f.x), mix(sk_hash(i + vec2(0.0, 1.0)), sk_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    return ch_mix(ch_sin(i), f);
 }
 float sk_fbm(vec2 p) {
     return 0.5 * sk_noise(p) + 0.25 * sk_noise(p * 2.03 + 7.1) + 0.125 * sk_noise(p * 4.1 + 3.3) + 0.0625 * sk_noise(p * 8.3 + 1.7);
@@ -129,8 +130,8 @@ vec3 mega_skin(vec2 uv, vec3 tint, vec3 P) {
         vec2 nd = vec2((z - 0.095) / 0.022, (v - 0.33) / 0.050);
         col *= 1.0 - 0.85 * (1.0 - smoothstep(0.55, 1.0, length(nd)));
         if (z < 0.5) {
-            vec2 pc = vec2(z * 95.0, v * 70.0), pi = floor(pc);
-            float pore = 1.0 - smoothstep(0.12, 0.24, length(fract(pc) - 0.5 - (vec2(sk_hash(pi), sk_hash(pi + 9.0)) - 0.5) * 0.5));
+            vec2 pp = vec2(z * 95.0, v * 70.0), pi = floor(pp);
+            float pore = 1.0 - smoothstep(0.12, 0.24, length(fract(pp) - 0.5 - (vec2(sk_hash(pi), sk_hash(pi + 9.0)) - 0.5) * 0.5));
             col *= 1.0 - 0.45 * pore * step(0.5, sk_hash(pi + 3.0)) * smoothstep(0.5, 0.25, z) * (1.0 - smoothstep(0.25, 0.6, fw * 70.0));
         }
         rough = mix(rough, mix(0.62, 0.56, dark), 1.0 - grown);
@@ -228,9 +229,9 @@ vec3 shark_skin(vec2 uv, vec3 tint) {
         vec2 nd = vec2((z - 0.105) / 0.020, (v - 0.36) / 0.055);
         col *= 1.0 - 0.8 * (1.0 - smoothstep(0.55, 1.0, length(nd)));
         if (z < 0.34) {
-            vec2 pc = vec2(z * 70.0, v * 34.0);
-            float pore = 1.0 - smoothstep(0.10, 0.20, length(fract(pc) - 0.5 - (vec2(sk_hash(floor(pc)), sk_hash(floor(pc) + 9.0)) - 0.5) * 0.5));
-            col *= 1.0 - 0.35 * pore * step(0.45, sk_hash(floor(pc) + 3.0)) * smoothstep(0.34, 0.2, z);
+            vec2 pp = vec2(z * 70.0, v * 34.0);
+            float pore = 1.0 - smoothstep(0.10, 0.20, length(fract(pp) - 0.5 - (vec2(sk_hash(floor(pp)), sk_hash(floor(pp) + 9.0)) - 0.5) * 0.5));
+            col *= 1.0 - 0.35 * pore * step(0.45, sk_hash(floor(pp) + 3.0)) * smoothstep(0.34, 0.2, z);
         }
         rough = mix(0.44, 0.36, dark);
     } else if (part < 1.5) {

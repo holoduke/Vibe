@@ -60,7 +60,19 @@ float wc_n1(float x) {
     float fl = floor(x), f = x - fl;
     int i = int(fl);
     float u = f * f * (3.0 - 2.0 * f);
-    return mix(wc_h1(i), wc_h1(i + 1), u);
+    uvec2 v = uvec2(uint(i), uint(i + 1)) * 0x9E3779B1u;      // (wc_h1 of both ends)
+    v ^= v >> 15; v *= 0x85EBCA6Bu; v ^= v >> 13;
+    vec2 h = vec2(v >> 8) * (1.0 / 16777216.0);
+    return mix(h.x, h.y, u);
+}
+
+// wc_n1 of four places at once.
+vec4 wc_n4(vec4 x) {
+    vec4 fl = floor(x), f = x - fl, u = f * f * (3.0 - 2.0 * f);
+    uvec4 v = uvec4(ivec4(fl)) * 0x9E3779B1u, w = v + 0x9E3779B1u;      // (the next whole number's: one step of the factor on)
+    v ^= v >> 15; v *= 0x85EBCA6Bu; v ^= v >> 13;
+    w ^= w >> 15; w *= 0x85EBCA6Bu; w ^= w >> 13;
+    return mix(vec4(v >> 8) * (1.0 / 16777216.0), vec4(w >> 8) * (1.0 / 16777216.0), u);
 }
 
 // The channel's depth at point k (water_course.cpp depth_pt): deep in pools and runs, a thin
@@ -99,19 +111,23 @@ float wc_seg_sslope(int k, float u, ivec2 R) {
 // A RIVER's (hw over 7 m): slantwise across, wandering by metres, part plunge and part chute - water_course.cpp fall_lip, where
 // the reasons are; its noises go by the segment's place in its own course (kj).
 void wc_fall_lip(int k, float lat, float hw, float drop, float L, out float a, out float fl) {
-    if (hw > 7.0) {
-        float kj = float(k - wc_range(k).x), x = clamp(lat / hw, -1.0, 1.0);
-        float chute = smoothstep(0.46, 0.70, wc_n1(lat * 0.13 + kj * 9.1));
-        fl = mix(clamp(0.30 * drop, 0.6, 1.2) * mix(0.75, 1.3, wc_n1(lat * 0.9 + kj * 5.3)), min(0.34 * L, 1.0 + 2.2 * drop), chute);
+    bool big = hw > 7.0;
+    float kj = big ? float(k - wc_range(k).x) : float(k);
+    vec4 n = wc_n4(big ? vec4(lat * 0.13 + kj * 9.1, lat * 0.9 + kj * 5.3, lat * 0.15 + kj * 3.17, lat * 0.55 + kj * 7.1)
+                       : vec4(0.0, lat * 1.4 + kj * 5.3, lat * 0.6 + kj * 3.17, lat * 1.9 + kj * 7.1));
+    if (big) {
+        float x = clamp(lat / hw, -1.0, 1.0);
+        float chute = smoothstep(0.46, 0.70, n.x);
+        fl = mix(clamp(0.30 * drop, 0.6, 1.2) * mix(0.75, 1.3, n.y), min(0.34 * L, 1.0 + 2.2 * drop), chute);
         float diag = 2.0 * wc_n1(kj * 3.77 + 0.5) - 1.0;
-        a = L * (0.46 + 0.20 * diag * x - 0.10 * (1.0 - x * x) + 0.26 * (wc_n1(lat * 0.15 + kj * 3.17) - 0.5)) + 2.2 * (wc_n1(lat * 0.55 + kj * 7.1) - 0.5);
+        a = L * (0.46 + 0.20 * diag * x - 0.10 * (1.0 - x * x) + 0.26 * (n.z - 0.5)) + 2.2 * (n.w - 0.5);
         a = clamp(a, 0.5, max(L - fl - 1.0, 0.5));
         return;
     }
     fl = min(drop > 1.2 ? clamp(0.35 * drop, 0.6, 1.3) : clamp(drop * 0.5, 0.4, 2.0), 0.6 * L);
-    fl *= mix(0.75, 1.3, wc_n1(lat * 1.4 + float(k) * 5.3));
+    fl *= mix(0.75, 1.3, n.y);
     fl = min(fl, 0.6 * L);
-    float shift = 1.3 * (wc_n1(lat * 0.6 + float(k) * 3.17) - 0.5) * 2.0 + 0.45 * (wc_n1(lat * 1.9 + float(k) * 7.1) - 0.5) * 2.0;
+    float shift = 1.3 * (n.z - 0.5) * 2.0 + 0.45 * (n.w - 0.5) * 2.0;
     float x = clamp(lat / max(hw, 0.5), -1.0, 1.0);
     float hs = min(0.25 * L, 0.5 + 0.3 * drop) * (1.0 - x * x);
     a = clamp(L - fl - 0.9 + shift - hs, 0.5, max(L - fl - 0.02, 0.5));
@@ -126,10 +142,12 @@ float wc_fall_shape(float drop, float t, out float dshape) {
 }
 
 // A river's chute: a stair of ledges (water_course.cpp cascade, chute_of: the reasons are there - keep in step).
-float wc_cascade(float drop, float t, float lat, float kj) {
+// At three places `t` down it at once: two of its three noises are the same for all.
+vec3 wc_cascade(float drop, vec3 t, float lat, float kj) {
     float n = clamp(floor(drop / 1.5 + 0.5) + 1.0, 2.0, 5.0);
-    float v = t * n + 3.4 * wc_n1(lat * 0.42 + kj * 4.7) + 1.1 * wc_n1(lat * 1.25 + kj * 2.9), r = v - floor(v);
-    float k = smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.78, 1.0, t)) * 0.50 * smoothstep(2.0, 3.4, drop) * smoothstep(0.30, 0.62, wc_n1(lat * 0.63 + 1.7 * t + kj * 6.1));
+    vec4 b = wc_n4(vec4(lat * 0.63 + 1.7 * t + kj * 6.1, lat * 0.42 + kj * 4.7));
+    vec3 v = t * n + 3.4 * b.w + 1.1 * wc_n1(lat * 1.25 + kj * 2.9), r = v - floor(v);
+    vec3 k = smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.78, 1.0, t)) * 0.50 * smoothstep(2.0, 3.4, drop) * smoothstep(0.30, 0.62, b.xyz);
     return t + k * (r * r * r * (r * (6.0 * r - 15.0) + 10.0) - r) / n;
 }
 // The face's shape with it: hw the half width at the fall, fl its length; the slope per unit t in ds.
@@ -138,8 +156,9 @@ float wc_face_shape(int k, float hw, float drop, float fl, float t, float lat, o
     float ck = hw > 7.0 && drop > 1.2 ? smoothstep(1.8, 3.2, fl) : 0.0;
     if (ck <= 0.0) return y;
     float kj = float(k - wc_range(k).x), t0 = max(t - 0.01, 0.0), t1 = min(t + 0.01, 1.0);
-    if (t > 0.0 && t < 1.0) ds = mix(ds, max((wc_cascade(drop, t1, lat, kj) - wc_cascade(drop, t0, lat, kj)) / (t1 - t0), 0.5), ck);
-    return mix(y, wc_cascade(drop, t, lat, kj), ck);
+    vec3 c = wc_cascade(drop, vec3(t, t0, t1), lat, kj);
+    if (t > 0.0 && t < 1.0) ds = mix(ds, max((c.z - c.y) / (t1 - t0), 0.5), ck);
+    return mix(y, c.x, ck);
 }
 
 // How far along a step's segment k the point wp is (m), measured to the plane through its foot joint along
@@ -161,9 +180,9 @@ float wc_fall_x(int k, vec2 wp, float u, float L, ivec2 R) {
 // It comes back over the first 0.9 m past the foot. x along the segment, a where the face begins, fl its length. water_course.cpp seg_surface, the same.
 float wc_lip_calm(float x, float a, float fl) { return x < a ? smoothstep(0.05, 1.1, a - x) : smoothstep(0.0, 0.9, x - a - fl); }
 // The surface along segment k at u for the point wp (the lip of a step wanders with wp's distance across)
-// - wc_stream_at's own rule, for the second segment it blends with at a seam.
-float wc_seg_surf(int k, float u, vec2 wp, out float relief) {
-    relief = 1.0;
+// (a real fall drops nearly sheer: water_course.cpp). `slope`: the surface's there, `fall`: a step's drop, 0 where there is none.
+float wc_seg_surf(int k, float u, vec2 wp, out float relief, out float slope, out float fall) {
+    relief = 1.0; fall = 0.0;
     ivec2 R = wc_range(k);
     vec4 P0 = scene.stream_pts[k], P1 = scene.stream_pts[k + 1];
     float L = distance(P0.xy, P1.xy);
@@ -176,11 +195,14 @@ float wc_seg_surf(int k, float u, vec2 wp, out float relief) {
         float x = wc_fall_x(k, wp, u, L, R), t = clamp((x - a) / fl, 0.0, 1.0);
         float y = P0.z - drop * wc_face_shape(k, abs(P1.w), drop, fl, t, lat, ds);
         if (abs(P1.w) > 7.0) ds *= 1.0 - smoothstep(0.0, 0.8, x - a - fl);      // (water_course.cpp seg_surface: a river's pool below its face is level)
-        relief = (1.0 - smoothstep(0.3, 0.8, drop * ds / fl)) * wc_lip_calm(x, a, fl);
+        slope = drop * ds / fl; fall = drop;
+        relief = (1.0 - smoothstep(0.3, 0.8, slope)) * wc_lip_calm(x, a, fl);
         return y;
     }
+    slope = drop / max(L, 1e-3);
     return P0.z - drop * u;
 }
+float wc_seg_surf(int k, float u, vec2 wp, out float relief) { float slope, fall; return wc_seg_surf(k, u, wp, relief, slope, fall); }
 
 // The boil below a river's fall, from where its face lands on into the next segment (water_course.cpp river_foot).
 float wc_river_foot(int k, float u, vec2 wp, ivec2 R) {
@@ -211,6 +233,11 @@ float wc_bend_pt(int k, ivec2 R) {
     return clamp(120.0 * (a.x * b.y - a.y * b.x) / (la * lb) / (0.5 * (la + lb)), -1.0, 1.0);
 }
 
+#ifdef RM_ONE_COPY
+#define WC_ONE_COPY RM_ONE_COPY
+#else
+#define WC_ONE_COPY
+#endif
 WcAt wc_stream_at(vec2 wp) {
     WcAt r;
     r.reach = 40.0; r.bend = 0.0; r.ramp = 0.0; r.sseg = 0.0; r.open = 1.0; r.big = false;
@@ -279,45 +306,51 @@ WcAt wc_stream_at(vec2 wp) {
     float L = distance(P0.xy, P1.xy);
     r.dir = (P1.xy - P0.xy) / max(L, 1e-4);
     r.lat = dot(wp - P0.xy, vec2(-r.dir.y, r.dir.x));
-    float drop = P0.z - P1.z;
-    if (P1.w < 0.0 && drop > 0.05) {
-        float a, fl, ds;
-        wc_fall_lip(bk, r.lat, abs(P1.w), drop, L, a, fl);      // (a real fall drops nearly sheer: water_course.cpp)
-        float x = wc_fall_x(bk, wp, bu, L, R), t = clamp((x - a) / fl, 0.0, 1.0);
-        r.surf = P0.z - drop * wc_face_shape(bk, abs(P1.w), drop, fl, t, r.lat, ds);
-        if (abs(P1.w) > 7.0) ds *= 1.0 - smoothstep(0.0, 0.8, x - a - fl);
-        r.slope = drop * ds / fl;
-        r.relief = (1.0 - smoothstep(0.3, 0.8, r.slope)) * wc_lip_calm(x, a, fl);
-        r.drop = drop;
-    } else {
-        r.slope = drop / max(L, 1e-3);
-        r.surf = P0.z - drop * bu;
-    }
     // THE SEAM (2026-11-27, the owner's straight water edge by the rapid - VIBE_DEBUG_STREAM_EDGE showed
     // it): where the region one segment holds meets another's, their surfaces differ (across a bend,
     // at a step), so the surface JUMPED along the straight line between them; the hit's search then
     // ended on the jump, took it for the water's edge and drew the ground. Within 1.2 m of the seam
     // (in the reach key) the two are blended, half and half on the seam itself: one continuous
     // surface. water_course.cpp at(), the same.
-    r.surf1 = r.surf; r.surf2 = r.surf;
+    // (2026-11-28: smoothstep, not linear - a linear weight left a kink in the surface's slope at the blend's two
+    //  ends and the light showed it as a line across the pool, the owner's crease from the fall's foot)
+    // (2026-12-22: and the third - on a winding stair three segments' regions meet beside each joint, and where the
+    //  runner-up changed from one to the other the surface JUMPED by up to a third of a metre: the hit's search ended
+    //  on the jump, a hole to the bed beside the step. Weights 1, w2, w3, each to nothing 1.2 m from its seam:
+    //  the two change places where they are equal. water_course.cpp at(), the same.)
+    // (2026-11-28, the owner: "still a visible seam where the white foam stops". The surface was
+    //  blended across the seam, the foam's terms were not: the foot's churn and the slope's white
+    //  water belonged to the one segment holding the point and stopped on the straight line between
+    //  the regions. Now blended with the runner-up as the surface is. water_course.cpp at(), the same.)
     // (the blend's width ends where a FOURTH region begins: a segment has no weight left when it changes places with it)
-    float wide = clamp(bkey4 - bkey, 1e-3, 1.2);
+    // (the foot fades out before its segment ends: the next segment has none, and on a short one the
+    //  churn, foam and cloud stopped in a straight line - the owner's hard border below the fall)
+    // (2026-12-28: one loop over the three, not three copies of the same sums - this function is pasted into every height)
+    float wide = clamp(bkey4 - bkey, 1e-3, 1.2), wsum = 0.0;
+    vec3 sk = vec3(0.0);      // (each one's own surface)
+    vec4 sum = vec4(0.0);     // (surface, relief, foot, slope of the course)
 #ifndef WC_NO_REACH
-    if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.2) {
-        float relief2;
-        float s2 = wc_seg_surf(bk2, bu2, wp, relief2);
-        // (2026-11-28: smoothstep, not linear - a linear weight left a kink in the surface's slope at the blend's two
-        //  ends and the light showed it as a line across the pool, the owner's crease from the fall's foot)
-        // (2026-12-22: and the third - on a winding stair three segments' regions meet beside each joint, and where the
-        //  runner-up changed from one to the other the surface JUMPED by up to a third of a metre: the hit's search ended
-        //  on the jump, a hole to the bed beside the step. Weights 1, w2, w3, each to nothing 1.2 m from its seam:
-        //  the two change places where they are equal. water_course.cpp at(), the same.)
-        float w2 = 1.0 - smoothstep(0.0, wide, bkey2 - bkey), w3 = 0.0, s3 = 0.0, relief3 = 0.0;
-        if (bk3 >= 0 && bkey3 - bkey < 1.2) { w3 = 1.0 - smoothstep(0.0, wide, bkey3 - bkey); s3 = wc_seg_surf(bk3, bu3, wp, relief3); }
-        float ws = 1.0 / (1.0 + w2 + w3);
-        r.surf = (r.surf + w2 * s2 + w3 * s3) * ws;
-        r.relief = (r.relief + w2 * relief2 + w3 * relief3) * ws;
+    int nseg = reach_pick ? 3 : 1;
+#else
+    const int nseg = 1;
+#endif
+    WC_ONE_COPY for (int i = 0; i < nseg; ++i) {
+        int k = i == 0 ? bk : i == 1 ? bk2 : bk3;
+        float dk = i == 0 ? 0.0 : (i == 1 ? bkey2 : bkey3) - bkey, u = i == 0 ? bu : i == 1 ? bu2 : bu3;
+        if (k < 0 || dk >= 1.6) break;      // (nearest first; 1.6: the bank between two reaches, below)
+        float relief, slope, fall;
+        sk[i] = wc_seg_surf(k, u, wp, relief, slope, fall);
+        if (i == 0) { r.slope = slope; r.drop = fall; }
+        float w = i == 0 ? 1.0 : dk < 1.2 ? 1.0 - smoothstep(0.0, wide, dk) : 0.0;
+        if (w <= 0.0) continue;
+        ivec2 Rk = i == 0 ? R : wc_range(k);
+        sum += w * vec4(sk[i], relief, wc_foot_at(k, u, wp, Rk, r.big), wc_seg_sslope(k, u, Rk));
+        wsum += w;
     }
+    sum *= 1.0 / wsum;
+    r.surf1 = sk.x; r.surf2 = sk.x;
+    r.surf = sum.x; r.relief = sum.y; r.foot = sum.z; r.sslope = sum.w;
+#ifndef WC_NO_REACH
     // (the bank between two reaches: only one that is not a neighbour - two segments meeting at a step
     //  differ by its drop too; the runner-up, or else the third)
     if (reach_pick) {
@@ -328,25 +361,7 @@ WcAt wc_stream_at(vec2 wp) {
             r.ramp = mix(scene.stream_pts[max(ok - 1, wc_range(ok).x)].z, scene.stream_pts[ok].z, ou);
             r.open = smoothstep(0.0, 25.0, okey - bkey);
         }
-        if (ko >= 0 && keyo - bkey < 1.6) { float unused; r.seam = keyo - bkey; r.surf2 = wc_seg_surf(ko, ko == bk2 ? bu2 : bu3, wp, unused); }
-    }
-#endif
-    // (the foot fades out before its segment ends: the next segment has none, and on a short one the
-    //  churn, foam and cloud stopped in a straight line - the owner's hard border below the fall)
-    r.foot = wc_foot_at(bk, bu, wp, R, r.big);
-    r.sslope = wc_seg_sslope(bk, bu, R);
-#ifndef WC_NO_REACH
-    // (2026-11-28, the owner: "still a visible seam where the white foam stops". The surface was
-    //  blended across the seam, the foam's terms were not: the foot's churn and the slope's white
-    //  water belonged to the one segment holding the point and stopped on the straight line between
-    //  the regions. Now blended with the runner-up as the surface is. water_course.cpp at(), the same.)
-    if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.2) {
-        float w2 = 1.0 - smoothstep(0.0, wide, bkey2 - bkey), w3 = 0.0, f3 = 0.0, sl3 = 0.0;
-        ivec2 R2 = wc_range(bk2);
-        if (bk3 >= 0 && bkey3 - bkey < 1.2) { ivec2 R3 = wc_range(bk3); w3 = 1.0 - smoothstep(0.0, wide, bkey3 - bkey); f3 = wc_foot_at(bk3, bu3, wp, R3, r.big); sl3 = wc_seg_sslope(bk3, bu3, R3); }
-        float ws = 1.0 / (1.0 + w2 + w3);
-        r.foot = (r.foot + w2 * wc_foot_at(bk2, bu2, wp, R2, r.big) + w3 * f3) * ws;
-        r.sslope = (r.sslope + w2 * wc_seg_sslope(bk2, bu2, R2) + w3 * sl3) * ws;
+        if (ko >= 0 && keyo - bkey < 1.6) { r.seam = keyo - bkey; r.surf2 = ko == bk2 ? sk.y : sk.z; }
     }
 #endif
     r.on = true;

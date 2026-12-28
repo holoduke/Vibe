@@ -25,6 +25,7 @@ float hash21(vec2 p) {
     return h3 - floor(h3);
 }
 
+#include "corner_hash.glsl"
 // Value Noise + ∂n/∂x, ∂n/∂y. Hermite smoothstep `3t²-2t³` for C¹
 // continuity; `du = 6t(1-t)` is the chain-rule derivative used by the
 // FBM-erosion accumulator. (Reverted from a quintic experiment —
@@ -35,10 +36,8 @@ vec3 noised(in vec2 p) {
     vec2 f = fract(p);
     vec2 u  = f * f * (3.0 - 2.0 * f);
     vec2 du = 6.0 * f * (1.0 - f);
-    float a = hash21(i + vec2(0.0, 0.0));
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
+    vec4 h4 = ch_h21(i, i + 1.0, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     float value = a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
     vec2  deriv = du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx);
     return vec3(value, deriv);

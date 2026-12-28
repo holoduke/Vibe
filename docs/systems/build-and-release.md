@@ -181,6 +181,45 @@ functions they ask for, so nobody keeps a list. `tools/release/stage.sh` ships i
 
 **Tried and not used**, so nobody has to again: unity batches (one changed file rebuilds eight, and every name clash is everybody's broken build), C++ modules (cannot be cached), other linkers and link switches (the link is 2 s), the engine as several libraries (Ninja already rebuilds only what changed), tests without the optimiser (quicker to build, slower to run), `/O1` or `/Ob1` (no cheaper), a second machine (it is rarely on).
 
+## Shader size
+
+A function in a shader is pasted in at every place that calls it; there are no calls on the card. The landscape's height formula is some 50,000 instructions, so every caller of it weighs that much: in the file, in the driver's memory and in the seconds a first start compiles. The round of 28 December 2026 took all compiled shaders from 71.6 to 52.4 MB without changing what they work out.
+
+| shader | before | after | compiled on a first start, before | after |
+|---|---:|---:|---:|---:|
+| landscape, hit on the patches | 3.47 MB | 2.02 MB | 61, 76 s | 31, 32 s |
+| the ground's texture bake | 3.95 | 2.59 | 62, 79 | 26, 27 |
+| landscape, summer | 4.07 | 3.18 | 81, 60 | 46, 46 |
+| water pass | 3.19 | 2.29 | 43, 45 | 28, 28 |
+| objects (`cube_gbuf`, and its twin for whole lists) | 2.81, 2.56 | 1.49, 1.49 | 26, 34 | |
+| people and sharks (`cube_gbuf_skin`; was the objects' shader) | - | 0.72 | | |
+| trees and rocks (`veg_gbuf`), leaves (`veg_mesh_gbuf`) | 1.20, 0.98 | 0.52, 0.48 | | |
+| the lighting | 0.93 | 0.70 | 8, 9 | 6, 6 |
+| **all of them ready** | | | **170, 191** | **99, 107** |
+
+RTX 4080 machine, a first start on demand (`VIBE_TEST_COLD_COMPILE=1 VIBE_NO_PIPELINE_CACHE=1`), two runs of each build in turn, several shaders compiling at once. The first picture comes as soon as before (37, 45 s; now 36, 42). Another build on the machine doubles these times: a first pair, disturbed, came out the other way round (170 before, 208 after). Take several pairs. The landscape and the lighting cost the same in a frame as before: the card already ran only the branch it needed. The objects' pass is a quarter shorter (next heading).
+
+**To find what is big**: `perl tools/dev/shader_copies.pl <source> [-D...] [function]` lists what a shader (or one function of it) pastes in: instructions, copies, name (counted before the optimiser: what it lists may be cut later). The defines of each shader are in `tools/cmake/shaders.cmake`.
+
+**What made the difference, and the rules that follow**
+- *A big function is called in one place.* Several points to ask it for go through one loop marked `RM_ONE_COPY` (`[[dont_unroll]]`, or the compiler unrolls it and pastes again). The loop carries a small state: which point is next, what to do with the answer (`rm_patch_hit`, `raymarch_far_impl`, `rm_h3_fetch`, `wc_stream_at`, the asphalt in `road_mesh_surface`).
+- *Two branches that end in the same big call* set its arguments and share the call after them (the paste into the ground in `cube.frag`).
+- *The corners of a noise cell are hashed together* (`shaders/corner_hash.glsl`): asked one by one, each worked out the same halves again, and that was two fifths of the ground's and the water's shaders. A new value noise uses `ch_h21` / `ch_sin` / `ch_h3` with `ch_mix`; the noises on whole numbers have their own four at once (`cl_hash4`, `wm_hash4`).
+- *A hash is `precise`.* Left free, the driver rounds the four corners each in its own way, a corner then differs between the two cells that share it, and every stain on a wall has a broken edge. Nothing but a picture shows it: compare the old build's and the new one's. And a noise that is already in the world keeps its rounding: `cs_noise` (concrete) kept its four separate hashes, because the joined one moved every crack and stain of the town's kerbs.
+- *What is asked several times at one pixel is asked once and kept* (`rm_bay`, the sand under the pixel, was asked seven times).
+- *An old route behind a switch is still compiled.* The decals' first version sat in the lighting shader three times, a fifth of it, and ran only with `VIBE_NO_GPU_DECALS=1`. It is gone; the switch now leaves the decal store out.
+
+### Registers: why a smaller shader can be a slower one
+
+The card gives every pixel of a shader the registers of its fullest line, in steps (this driver: 96, 128, 168, 255). The more each takes, the fewer are in flight at once. So one number held from the top of a shader to its end is paid for by every pixel, and a change that saves instructions but goes up a step loses. The objects' shader did: 168 before the round, 255 with the joined hashes (its pass 15 % slower), 128 now.
+
+- **To see it**: `tools/dev/shader_regs.cpp`, a program of its own (built by `shader_regs.ps1` beside it): `shader_regs <shader folder> cube.vert+cube_gbuf.frag` prints the driver's registers, size in bytes and local memory in half a minute, without the game. `python tools/dev/shader_live.py` lists the fullest lines and what is held there, by the line that made it.
+- *A build for each kind of draw* (`tools/cmake/shaders.cmake`): `VIBE_OBJECT_ONLY`, `VIBE_SKIN_ONLY`, `VIBE_VEG_ONLY`, `VIBE_TERRAIN_ONLY` set what that kind never has to a constant (`GPU_PLANT`, `KIT_BUILD`, `vVegInfo` in `cube.frag`), and the compiler drops the rest. It cannot see from a value in memory that a plant is never a wall. A new kind of material says there which builds carry it.
+- *A record is read where it is needed.* `part_batch.glsl` copied the part's 40 numbers at the start and held them to the end; `pc` now reads them in place.
+- *Local memory is not always a shortage*: the ground's 1168 bytes are tables of constants behind a check of the area.
+
+What it gave, same pictures (RTX 4080, 1280 x 720 with the upscaler; old and new build): the objects' pass 0.79 -> 0.56 ms (a street at night), 0.90 -> 0.67 (the service station), 0.30 -> 0.22 (open country); the whole frame 0.02 to 0.5 ms shorter of 8 to 12, at each of fourteen places by day and by night.
+
 ## Build logs
 
 `tools/dev/bld.sh` writes the compiler's whole output to `build/trshot/<folder>.last-build.log`, replaced by each build. The test reports stay in the build's `tests` folder.

@@ -29,10 +29,11 @@ float fl_h21(vec2 p) {
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
+#include "corner_hash.glsl"
 float fl_vn(vec2 p) {
     vec2 i = floor(p), f = p - i;
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(fl_h21(i), fl_h21(i + vec2(1.0, 0.0)), f.x), mix(fl_h21(i + vec2(0.0, 1.0)), fl_h21(i + vec2(1.0, 1.0)), f.x), f.y);
+    return ch_mix(ch_h21(i, i + 1.0, 33.33), f);
 }
 
 // The slots: the mesh (species of ScatterSet), two colours, the size range, flags.

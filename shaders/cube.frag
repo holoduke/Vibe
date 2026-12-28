@@ -1,6 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
+#extension GL_EXT_control_flow_attributes : require   // ([[dont_unroll]])
+#define RM_ONE_COPY [[dont_unroll]]   // (a loop that keeps one copy of a big function: terrain_raymarch.frag)
 #extension GL_ARB_conservative_depth : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
@@ -58,6 +60,10 @@ const vec4 vTexParams = vec4(-1.0, -1.0, 1.0, 0.0);
 // (roads, people, cabins, ships, paint) drop out of this build: compile time (2026-12-25).
 layout(location = 5) flat in vec4 vTexParamsIn;
 #define vTexParams (vTexParamsIn.x > 12.0 ? vec4(16.0, 16.0, 0.55, 0.0) : vTexParamsIn.x > 3.0 ? vec4(7.0, 7.0, 0.22, 0.0) : vec4(-1.0, -1.0, 1.0, 0.0))
+#elif defined(VIBE_SKIN_ONLY)
+// The skinned bodies (cube_skin.vert) are people (player_body.cpp: atlas 19, marker -8, .w within +-0.5) and sharks (sharks.cpp).
+layout(location = 5) flat in vec4 vTexParamsIn;
+#define vTexParams (vTexParamsIn.x > 0.0 ? vec4(19.0, -8.0, vTexParamsIn.z, min(vTexParamsIn.w, 0.0)) : vec4(-1.0, -17.0, vTexParamsIn.z, -1.0))
 #else
 layout(location = 5) flat in vec4 vTexParams;  // x: albedo idx, y: normal idx,
                                                // z: uv scale,
@@ -78,7 +84,11 @@ layout(location = 8) in vec4 vPrevClip;  // prev_view_proj × prev_model × loca
 // vShellBase == vWorldPos, the dot product is 0, and the shell test is
 // a no-op.
 layout(location = 9) in vec3 vShellBase;
+#if defined(VIBE_OBJECT_ONLY) || defined(VIBE_SKIN_ONLY) || defined(VIBE_TERRAIN_ONLY) || defined(VIBE_PART_BATCH)
+const vec4 vVegInfo = vec4(0.0);      // (only veg.vert says otherwise)
+#else
 layout(location = 10) flat in vec4 vVegInfo;
+#endif
 layout(location = 0) out vec4 outColor;
 // Per-pixel screen-space motion vector — current_uv minus prev_uv. Dynamic
 // surfaces get correct reprojection because cube.vert applied prev_model
@@ -276,9 +286,11 @@ int height_idx_for_albedo(int a) {
 // must mirror the vertex shader because both stages share the range.
 #ifdef VIBE_PART_BATCH
 // cube_batch.frag / cube_gbuf_batch.frag: the batched mesh parts (part_batch.glsl) - `pc` is the part's record.
+#define PART_BATCH_IN_PLACE 1
 #include "part_batch.glsl"
 layout(location = 11) flat in uint vPartInst;
 #else
+#define PC_MVP pc.mvp
 layout(push_constant) uniform PC {
     mat4 mvp;
     mat4 model;
@@ -338,8 +350,23 @@ float g_rf_rough = 1.0;          // a rock formation's detail roughness close by
 // here lets the compiler remove non-vegetation material paths.
 #if defined(VIBE_VEG_MESH) || defined(VIBE_VEG_CARD)
 #define DRAW_GRASS vec4(1.0, 1.0, 1.0, -1.0)
+#elif defined(VIBE_SKIN_ONLY)
+#define DRAW_GRASS vec4(pc.grass_params.xyz, 0.0)      // (.w: 0 or a face's shapes, never a mesh's -1)
 #else
 #define DRAW_GRASS pc.grass_params
+#endif
+// Plants and skinned bodies carry none of the kits' materials - walls with relief, rock formations, banks, windows with a room behind
+// them. The compiler does not see that from the few values their markers can have, and kept a third of a plant's shader for it.
+#if defined(VIBE_VEG_ONLY) || defined(VIBE_SKIN_ONLY)
+#define KIT_BUILD false
+#else
+#define KIT_BUILD true
+#endif
+// A plant of the GPU's (vegetation.cpp says 1; a mesh's own .x is its relief, -1 .. 0: castle_mesh.cpp mesh_part_consts).
+#if defined(VIBE_OBJECT_ONLY) || defined(VIBE_SKIN_ONLY) || defined(VIBE_TERRAIN_ONLY)
+#define GPU_PLANT false
+#else
+#define GPU_PLANT (DRAW_GRASS.x > 0.5)
 #endif
 vec2 rook_finish(float id) {
     if (id == 1.0) return vec2(.37,0);
@@ -404,7 +431,7 @@ vec3 veg_root_bark(vec3 ring, vec3 dx, vec3 dy, vec3 p, vec3 px, vec3 py, float 
 float veg_leaf_finish(bool baked, vec2 dx, vec2 dy) {
     if (baked) return 0.902;
     float original = min(length(vWorldPos - scene.camera_pos.xyz) * 0.005 + 0.45, 0.99);
-    if (DRAW_GRASS.x <= 0.5 || pc.model[2].w <= 0.5 || vVegInfo.w < -0.5 || g_card_tex.a < 0.0)
+    if (!GPU_PLANT || pc.model[2].w <= 0.5 || vVegInfo.w < -0.5 || g_card_tex.a < 0.0)
         return original;
     vec2 span = abs(dx) + abs(dy);
     float broadening = smoothstep(0.006,0.12,max(span.x,span.y));
@@ -500,7 +527,7 @@ void main() {
 #if defined(VIBE_TERRAIN_ONLY) || defined(VIBE_PART_BATCH) || defined(VIBE_VEG_CARD)
     const bool veg_rock = false;
 #else
-    bool veg_rock = vVegInfo.z < -0.5 && DRAW_GRASS.w < -0.5 && DRAW_GRASS.x > 0.5;
+    bool veg_rock = vVegInfo.z < -0.5 && DRAW_GRASS.w < -0.5 && GPU_PLANT;
 #endif
     // ---- Rock (GPU vegetation, material 4) ------------------------------
     // The mesh IS the rock (world_props.cpp: chiselled boulders at up to 20k
@@ -682,7 +709,7 @@ void main() {
 #ifdef VIBE_TERRAIN_ONLY
     const bool leaf_mesh = false;
 #else
-    bool leaf_mesh = DRAW_GRASS.w < -0.5 && DRAW_GRASS.x > 0.5;
+    bool leaf_mesh = DRAW_GRASS.w < -0.5 && GPU_PLANT;
 #endif
     vec4 leaf_cell = vec4(0.0, 0.0, 0.0, -1.0);
     vec2 crown_noise = vec2(-1.0);
@@ -702,13 +729,13 @@ void main() {
         if (!covered) discard;
         imp_slope = dx.w == 0.0 && dy.w == 0.0 ? cross(dy.xyz, dx.xyz) : inr;
         imp_col = vec4(ic, 1.0); imp_nrm = vec4(inr, ilf);
-        CUBE_SET_DEPTH(veg_card_depth(pc.mvp, imp_surf, gl_FragCoord.z, vVegInfo.w));
+        CUBE_SET_DEPTH(veg_card_depth(PC_MVP, imp_surf, gl_FragCoord.z, vVegInfo.w));
 #if !defined(VIBE_PART_BATCH) && !defined(VIBE_VEG_MESH) && !defined(VIBE_VEG_FLAT_CARD)
         // The card is pushed toward the eye for conservative depth. Use
         // motion at the baked depth along this pixel's ray. Projecting
         // the off-axis atlas sample directly would move a stationary view.
         if (vVegInfo.w > 0.0 && vPrevClip.w > 0.0) {
-            float baked_w = (pc.mvp * vec4(imp_surf, 1.0)).w;
+            float baked_w = (PC_MVP * vec4(imp_surf, 1.0)).w;
             float scale = max(1.0, baked_w * gl_FragCoord.w);
             vec4 eye_prev = pc.prev_mvp * vec4(scene.camera_pos.xyz, 1.0);
             vec4 prev = vPrevClip + (1.0 / scale - 1.0) * vVegInfo.w * eye_prev;
@@ -747,7 +774,7 @@ void main() {
         vec3 e = vColor + vEmissive.rgb;
         // (.a 3: a pane whose room is drawn here - interior_window.glsl; .r is how much it is night)
 #if !defined(VIBE_VEG_CARD) && !defined(VIBE_VEG_MESH)
-        if (vEmissive.a > 2.5) e = interior_window(vWorldPos, normalize(vNormal), vUv, vEmissive.r);
+        if (KIT_BUILD && vEmissive.a > 2.5) e = interior_window(vWorldPos, normalize(vNormal), vUv, vEmissive.r);
 #endif
         // Self-lit textured mesh (stained glass): the texture is the light.
         if (DRAW_GRASS.w < -0.5 && vTexParams.x > -0.5 && vTexParams.x < float(kTextureCount) - 0.5) {
@@ -806,7 +833,7 @@ void main() {
 
 #ifdef VIBE_TERRAIN_ONLY
     const bool is_terrain_pre = true;    // cube_gbuf_terrain variant (mesh terrain pipeline)
-#elif defined(VIBE_VEG_ONLY) || defined(VIBE_VEG_CARD)
+#elif defined(VIBE_VEG_ONLY) || defined(VIBE_VEG_CARD) || defined(VIBE_OBJECT_ONLY) || defined(VIBE_SKIN_ONLY)
     const bool is_terrain_pre = false;
 #else
     bool is_terrain_pre = vTexParams.w > 1.5;
@@ -819,10 +846,10 @@ void main() {
     // GI ray origins (the RT copy of a tree is static + lower detail while
     // the raster one sways - rays self-hit the canopy -> crawling patches).
     bool is_foliage_px = is_mesh_draw && DRAW_GRASS.z > 0.5 &&
-                         (vTexParams.x < 0.0 || DRAW_GRASS.x > 0.5);   // .x = GPU veg draw
+                         (vTexParams.x < 0.0 || GPU_PLANT);   // .x = GPU veg draw
     {   // GPU vegetation bark (0) and rocks (4) are not leaves.
         int vm_f = int(vUv.y + 0.5);
-        g_veg_solid = !veg_imp && is_foliage_px && DRAW_GRASS.x > 0.5 && (vm_f == 0 || vm_f == 4) && vVegInfo.z < 0.5;
+        g_veg_solid = !veg_imp && is_foliage_px && GPU_PLANT && (vm_f == 0 || vm_f == 4) && vVegInfo.z < 0.5;
     }
 
     // ---- Terrain debug visualisation (set in pause-menu Graphics) ----
@@ -975,7 +1002,7 @@ void main() {
     //       detail multiplied on top.
 #ifdef VIBE_TERRAIN_ONLY
     const bool is_terrain = true;
-#elif defined(VIBE_VEG_ONLY) || defined(VIBE_VEG_CARD)
+#elif defined(VIBE_VEG_ONLY) || defined(VIBE_VEG_CARD) || defined(VIBE_OBJECT_ONLY) || defined(VIBE_SKIN_ONLY)
     const bool is_terrain = false;
 #else
     bool  is_terrain     = vTexParams.w > 1.5;
@@ -1047,16 +1074,20 @@ void main() {
 #ifdef VIBE_VEG_ONLY
     road_mesh = false;
 #else
+#ifndef VIBE_SKIN_ONLY
     if (int(vTexParams.y - 0.5) == -7) albedo = army_paint(vObjectPos, normalize(vObjectNormal), albedo);
-    else if (int(vTexParams.y - 0.5) == -17) {
+    else if (normal_idx_raw == -20 && albedo_idx_raw == -19) albedo = registrationPlate(vUv, uint(vTexParams.z));
+    else if (int(vTexParams.y - 0.5) == -9) albedo = jet_livery(vObjectPos, normalize(vObjectNormal), albedo);      // (the aircraft's paint: cube_surface_helpers.glsl)
+#endif
+#ifndef VIBE_OBJECT_ONLY
+    if (int(vTexParams.y - 0.5) == -17) {
         if (vTexParams.z > 1.5) {
             albedo = mega_skin(vUv, albedo, vShellBase); N = mega_normal(N, vUv, vShellBase, vWorldPos);
             albedo = mega_in_water(albedo, scene.water_params.y - vWorldPos.y);
         }
         else albedo = shark_skin(vUv, albedo);
     }
-    else if (normal_idx_raw == -20 && albedo_idx_raw == -19) albedo = registrationPlate(vUv, uint(vTexParams.z));
-    else if (int(vTexParams.y - 0.5) == -9) albedo = jet_livery(vObjectPos, normalize(vObjectNormal), albedo);      // (the aircraft's paint: cube_surface_helpers.glsl)
+#endif
 #endif
     // Baked sky visibility for terrain pixels (set in the is_terrain
     // block, multiplied into the ambient terms downstream — Phase 5).
@@ -1140,23 +1171,19 @@ void main() {
     // under this very pixel, so it follows slopes.
     // (with the paste on - ground_paste.glsl, below - the soil and the shade are its; the moss stays here)
     bool gp_on = gfx.paste.x > 0.5;
+    // (what either kind of surface below wants of the paste: worked out there, laid once after both)
+    bool  gp_go = false, gp_self = false;
+    float gp_mh = 0.0, gp_shade = 0.55, gp_z = gp_zone(cam_dist);
+    GpGround gg = GpGround(1e9, vec2(0.0), 0);
     if (g_veg_solid) {
         float above;
         if (!gp_on) above = vWorldPos.y - textureLod(u_heightmap_full, vWorldPos.xz / 2048.0 + 0.5, 0.0).r;
         if (gp_on) {
-            float zone = gp_zone(cam_dist);
-            GpGround gg = gp_ground(vWorldPos, 1e9);
-            above = gg.above;
-            if (above < max(1.5, gp_reach(zone))) {
-                bool  rock = int(vUv.y + 0.5) == 4;
-                float n1 = tnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3);
-                float n3 = tnoise(vWorldPos.xz * 1.9 + vWorldPos.y * 1.3 + 4.0);
-                float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-                float bare;
-                g_gp_share = gp_paste(albedo, N, vWorldPos, n1, clamp(lum * 3.0, 0.0, 1.0), cam_dist, zone, gg, rock, 0.55, bare);
-                float moss_w = (1.0 - smoothstep(0.10, rock ? 0.95 : 1.50, above)) * smoothstep(0.42, 0.74, n3) *
-                               (rock ? smoothstep(0.15, 0.80, N.y) : 0.65);
-                albedo = mix(albedo, vec3(0.070, 0.105, 0.038) * mix(0.8, 1.25, n1), moss_w * 0.62 * (1.0 - g_gp_share) * (1.0 - bare));
+            gg = gp_ground(vWorldPos, 1e9);
+            if (gg.above < max(1.5, gp_reach(gp_z))) {
+                gp_go = true;
+                gp_self = int(vUv.y + 0.5) == 4;
+                gp_mh = clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)) * 3.0, 0.0, 1.0);
             }
         } else
         if (above < 1.8) {
@@ -1188,14 +1215,13 @@ void main() {
     // Aircraft paint and ordinary rock formations share index -9. Only the
     // formation material in cube_main_surfaces.glsl sets g_gp_self_rock.
     int material = int(vTexParams.y - 0.5);
+#ifndef VIBE_SKIN_ONLY      // (people are 8, the sharks' draws say -1)
     if (!is_terrain && !veg_imp && !g_veg_solid && cam_dist < 1600.0 && !is_foliage_px && vTexParams.w > -0.5 &&
         (g_gp_self_rock || (gp_on && material != -8 && material != -7 && material != -9))) {
         vec3 Ngp = normalize(vNormal);
         bool built = !g_gp_self_rock;
-        float zone = gp_zone(cam_dist);
-        GpGround gg = GpGround(1e9, vec2(0.0), 0);
         if (!built || Ngp.y < 0.7) gg = gp_ground(vWorldPos, g_gp_rock_above);
-        if (gg.above < gp_reach(zone)) {
+        if (gg.above < gp_reach(gp_z)) {
             bool indoor = false;
             if (built) {
                 rayQueryEXT rq;
@@ -1221,11 +1247,26 @@ void main() {
                     vec3 ref = use_albedo ? textureLod(u_albedo[clamp(albedo_idx_raw, 0, kTextureCount - 1)], vec2(0.5), 12.0).rgb * vColor : vColor;
                     mh = clamp(0.5 * dot(albedo, vec3(0.333)) / max(dot(ref, vec3(0.333)), 1e-3), 0.0, 1.0);
                 }
-                float fine = tnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3);
-                float bare;
-                g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos, fine, mh, cam_dist, zone, gg, g_gp_self_rock, built ? 0.78 : 0.62, bare));
+                gp_go = true;
+                gp_self = g_gp_self_rock;
+                gp_mh = mh;
+                gp_shade = built ? 0.78 : 0.62;
             }
         }
+    }
+#endif
+    if (gp_go) {
+        float fine = tnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3);
+        float bare;
+        g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos, fine, gp_mh, cam_dist, gp_z, gg, gp_self, gp_shade, bare));
+        if (g_veg_solid) {      // (the moss of a trunk's or a boulder's foot, over what the paste left)
+            float n3 = tnoise(vWorldPos.xz * 1.9 + vWorldPos.y * 1.3 + 4.0);
+            float moss_w = (1.0 - smoothstep(0.10, gp_self ? 0.95 : 1.50, gg.above)) * smoothstep(0.42, 0.74, n3) *
+                           (gp_self ? smoothstep(0.15, 0.80, N.y) : 0.65);
+            albedo = mix(albedo, vec3(0.070, 0.105, 0.038) * mix(0.8, 1.25, fine), moss_w * 0.62 * (1.0 - g_gp_share) * (1.0 - bare));
+        }
+    }
+    if (!is_terrain && !veg_imp && !g_veg_solid && cam_dist < 1600.0 && !is_foliage_px && vTexParams.w > -0.5) {
         if (g_gp_self_rock) gp_distant_rock(albedo, N, vWorldPos, cam_dist, gg.above);
     }
     // WINTER: THE SNOW RUNS UP THE FOOT OF A STONE. It lies up to 0.4 m deep and the stones stand in it: one that only just looks
@@ -1244,7 +1285,7 @@ void main() {
     }
 #endif
     // GPU-veg rocks: snow caps on up-facing surfaces above THE SUMMER SNOW LINE (snow_line.glsl).
-    if (is_mesh_draw && DRAW_GRASS.x > 0.5 && use_albedo) {
+    if (is_mesh_draw && GPU_PLANT && use_albedo) {
         float sn = brunaSnow(vWorldPos,N.z) *
                    smoothstep(0.35, 0.75, N.y);
         sn *= 0.75 + 0.25 * tnoise(vWorldPos.xz * 1.7);
@@ -1280,7 +1321,7 @@ void main() {
             albedo *= 0.65 + 0.7 * fine;
             albedo *= mix(0.55, 1.0, clamp(N.y * 0.5 + 0.6, 0.0, 1.0));
         }
-        bool season_px = DRAW_GRASS.x > 0.5 && vEmissive.a > 0.01 && vEmissive.a < 0.5;
+        bool season_px = GPU_PLANT && vEmissive.a > 0.01 && vEmissive.a < 0.5;
         if (season_px) albedo = season_leaf(albedo, (vEmissive.a - 0.05) / 0.40);
         // Leaf-scale facets (GPU vegetation, near): every ~8 cm cell is one
         // "leaf" with its own tilt and tone, so a canopy catches the sun
@@ -1293,7 +1334,7 @@ void main() {
         // undersides and the side away from the sun darker still.
         float crown = 1.0;
         vec3  crown_tint = vec3(1.0);
-        if (DRAW_GRASS.x > 0.5 && !g_veg_solid && vVegInfo.w > -0.5) {      // (not a garden plant: no crown, its leaves are its shape - garden_world.cpp)
+        if (GPU_PLANT && !g_veg_solid && vVegInfo.w > -0.5) {      // (not a garden plant: no crown, its leaves are its shape - garden_world.cpp)
             float cd = distance(vWorldPos, scene.camera_pos.xyz);
             // The coverage test already evaluated these same two
             // eight-corner noise fields on photographed leaf cards.
@@ -1335,7 +1376,7 @@ void main() {
             // leaf: darker there, so the twig's own structure shows inside its outline.
             albedo *= mix(0.58, 1.10, smoothstep(0.33, 0.95, g_card_tex.a));
             albedo *= crown * crown_tint;
-        } else if (DRAW_GRASS.x > 0.5) {
+        } else if (GPU_PLANT) {
             albedo *= crown * crown_tint;
             float lk = 1.0 - smoothstep(70.0, 150.0, distance(vWorldPos, scene.camera_pos.xyz));
             if (lk > 0.01 && vVegInfo.w > -0.5) {      // (a garden plant's blades are leaves already)
@@ -1348,7 +1389,7 @@ void main() {
                 albedo *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.80, 0.84, 0.62), smoothstep(0.35, 1.0, ld)), lk);
             }
         }
-        if (DRAW_GRASS.x > 0.5 && pc.model[2].w > 0.5 && !g_veg_solid && vVegInfo.w > -0.5)
+        if (GPU_PLANT && pc.model[2].w > 0.5 && !g_veg_solid && vVegInfo.w > -0.5)
             albedo = veg_crown_colour(albedo, vUv.x, N.y);
     }
 

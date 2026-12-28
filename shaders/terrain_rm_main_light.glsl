@@ -460,7 +460,7 @@
         // (only as high as the sand can reach - 2.45 m over the water: above that its weight
         //  is 0, and its four noises were worked out for every pixel of the wider world)
         // (2026-12-06: the bay below Shoreside - beach_place.glsl - is sand to the bluff's foot, 3 m over the sea)
-        float bay_k = (sea_k > 0.0 && pos.y < rm_wl_here + 9.0) ? beach_sand(pos.xz) : 0.0;
+        float bay_k = (sea_k > 0.0 && pos.y < rm_wl_here + 9.0) ? rm_bay : 0.0;
         // (the sand's colour ends where the grass begins - tuft_place.comp grows none where beach_sand > 0.25: with the
         //  mask's own soft edge a strip of green ground without a blade lay along the bluff's foot)
         bay_k = smoothstep(0.12, 0.45, bay_k);
@@ -834,7 +834,7 @@
             pc0 *= mix(0.85, 1.15, tile_noise2(pos.xz, 140.0, vec2(id * 50.0)));                    // speckle
             // Salt-worn flint, warm shingle and an occasional milky stone.
             // Keep the rock's fine structure, lose the bright lichen on top.
-            float shingle = beach_sand(pos.xz);
+            float shingle = rm_bay;
             if (shingle > 0.0) {
                 vec3 worn = mix(vec3(0.105, 0.097, 0.086), vec3(0.31, 0.225, 0.15), fract(id * 5.3));
                 worn = mix(worn, vec3(0.43, 0.37, 0.28), step(0.88, fract(id * 9.7)));
@@ -1190,7 +1190,7 @@
         pos.y < scene.water_params.y + 8.0 && nor.y > 0.70 && rm_home_dist(pos.xz) > 1350.0) {
         float tide = rm_baked ? wl_at(pos.xz) : rm_bank.level;
         float up = pos.y - tide;
-        float base = max(smoothstep(0.12, 0.45, beach_sand(pos.xz)), 1.0 - smoothstep(0.45, 1.12, up));
+        float base = max(smoothstep(0.12, 0.45, rm_bay), 1.0 - smoothstep(0.45, 1.12, up));
         float cover = base * smoothstep(0.70,0.93,nor.y) * (1.0 - max(hw_pave, sand_cov));
         float px = t * 1.5 * scene.viewport.w;
         float coarse = cover * (1.0 - smoothstep(0.007,0.021,px));

@@ -1,7 +1,7 @@
 #pragma once
 // The ground's object effects (vk_engine/ground_fx.cpp; shaders/ground_fx.glsl): the paste of
 // meshes into the ground, the far ground's colour of placed objects (the top-down capture),
-// the deferred decals. Private to the files that implement it - vk_engine.h only knows the
+// the authored set of decals. Private to the files that implement it - vk_engine.h only knows the
 // name of this struct and holds a pointer to it (gfx_). Created and freed in private_state.cpp.
 
 #include "engine/vk_engine.h"
@@ -12,24 +12,17 @@
 namespace vibe {
 
 // (shaders/ground_fx.glsl GroundFxB - keep the two layouts the same)
-struct GfxDecalGpu { glm::vec4 c, ax, ay, az; };
 struct GroundFxGpuHead {
     glm::vec4 paste;      // x on, y bake t0, z bake first level, w the zone's near height (m)
     glm::vec4 lsd;        // x on, yz window corner (world x, z), w window size (m)
     glm::vec4 lsd_fade;   // x fade in from, y full by (m), z VIBE_TEST_DEBRIS, w VIBE_TEST_LSD
-    glm::vec4 dec;        // x decals, y tiles across, z tiles down, w on
     glm::vec4 rock;       // the rock kit's bake: x pieces, y switches, z the breaker's first layer, w size (rock_bake.cpp rock_bake_block)
     glm::vec4 scan;       // the scanned cliff walls: x first piece, y how many, z how many with a picture of their own, w its size (rock_scans.cpp)
 };
 
 struct VulkanEngine::GroundFxState {
-    static constexpr int kMaxDecals = 256;
-    static constexpr int kTile      = 32;
-    static constexpr int kMaxTiles  = 8192;     // (3440 x 1440 at full scale: 108 x 45 tiles)
-
     VkBuffer      buf = VK_NULL_HANDLE;
     VmaAllocation buf_alloc = nullptr;
-    VkDeviceSize  buf_size = 0;
 
     // ---- the top-down capture of placed objects ("large scale detail") ----
     static constexpr int   kLsdSize  = 1024;        // texels a side
@@ -53,13 +46,10 @@ struct VulkanEngine::GroundFxState {
     std::vector<glm::vec4> lsd_redo;                 // world boxes (x0, z0, x1, z1) to draw again
     uint32_t       lsd_drawn = 0;                    // parts drawn this frame (log)
 
-    // ---- the decals ----
+    // ---- the authored decals ----
     struct Decal { glm::vec3 c; int kind; glm::vec3 ax, ay, az; float strength, seed, ratio; };
     std::vector<Decal> placed;                       // the authored set near the camera (by rule; streamed)
     glm::ivec2         placed_cell{INT32_MAX, INT32_MAX};
-    std::vector<GfxDecalGpu> frame_list;             // this frame's visible ones
-    std::vector<uint32_t>    tiles;                  // 8 words a tile
-    int tiles_x = 0, tiles_y = 0;
     bool log = false;
 };
 

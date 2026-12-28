@@ -94,11 +94,12 @@ float tv_hash21(vec2 p) {
     precise float h3 = (p3.x + p3.y) * p3.z;
     return h3 - floor(h3);
 }
+#include "corner_hash.glsl"
 vec3 tv_noised(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
-    float a = tv_hash21(i), b = tv_hash21(i + vec2(1, 0));
-    float c = tv_hash21(i + vec2(0, 1)), d = tv_hash21(i + vec2(1, 1));
+    vec4 h4 = ch_h21(i, i + 1.0, 19.19);
+    float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y,
                 du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx));
 }

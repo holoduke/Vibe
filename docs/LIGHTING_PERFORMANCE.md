@@ -324,4 +324,4 @@ Two runs of one build differ by up to 0.07 ms, so by day only the road under the
 
 The pictures: mean difference per pixel, of 255, old against new 0.06 to 0.8; two runs of the old build differ by 0.01 to 0.6. The darkest night views come out up to 0.08 lighter. Moonlit and dusk views: 0.03 to 0.2.
 
-**Tried and left out: no shadow ray for a lamp too faint to see by day** (one that adds less than a 250th to what the sun and the sky already give a dull surface). Every lamp's ray gone at 14:00 would save 0.6 to 0.8 ms; this rule saved 0.18 and 0.24 in the home street, 0.08 at the service station, nothing in the open. Too little for a rule that drops light.
+**No shadow ray for a lamp too faint to see by day** (`faint_lamp`, `deferred_lighting.frag`): one that adds less than a 250th to what the sun and the sky already give a dull surface is left out with its ray. It saves 0.18 and 0.24 ms in the home street at 14:00, 0.08 at the service station, nothing in the open. Every lamp's ray gone would save 0.6 to 0.8. The pictures differ as two runs of one build do.

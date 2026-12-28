@@ -1,7 +1,6 @@
 // decal_looks.glsl - what a box decal looks like where it lands: the one table of decal looks
-// (the "atlas" - generated here, Vibe has no decal textures). Used by both decal routes:
-//   * ground_decals.glsl (the CPU-culled list read in deferred_lighting.frag; VIBE_NO_GPU_DECALS=1),
-//   * gpu_decal_apply.comp (the GPU decal store, culled and binned on the GPU; vk_engine/gpu_decals.cpp).
+// (the "atlas" - generated here, Vibe has no decal textures). Used by gpu_decal_apply.comp (the GPU decal store,
+// culled and binned on the GPU; vk_engine/gpu_decals.cpp) and fx_decal.frag (marks on things that move).
 //
 // Looks (kind): 1 moss, 2 damp streaks, 3 dirt, 4 oil, 5 leaf litter, 6 cracks, 7 mud, 8 scorch
 // (the gun's marks on the still world), 9 a bullet's hole, 10 dried blood, 11 tyre rubber (a
@@ -16,10 +15,11 @@
 #define DECAL_LOOKS_GLSL
 
 float gd_h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+#include "corner_hash.glsl"
 float gd_vn(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(gd_h21(i), gd_h21(i + vec2(1.0, 0.0)), f.x), mix(gd_h21(i + vec2(0.0, 1.0)), gd_h21(i + vec2(1.0, 1.0)), f.x), f.y);
+    return ch_mix(ch_h21(i, i + 1.0, 33.33), f);
 }
 float gd_fbm(vec2 p) { return gd_vn(p) * 0.55 + gd_vn(p * 2.3 + 7.1) * 0.30 + gd_vn(p * 5.1 + 3.3) * 0.15; }
 

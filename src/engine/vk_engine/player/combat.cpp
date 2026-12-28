@@ -1394,7 +1394,6 @@ void CombatSys::draw_decals(VkCommandBuffer cmd, const glm::mat4& vp, const glm:
     vkCmdBindIndexBuffer(cmd, eng.cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.fx_->decal_pipeline);
     for (const auto& d : eng.decals_) {
-        if (eng.rt_.ground_decals && eng.deferred_lighting_active_ && !d.moving()) continue;
         bullet_mark::Frame m;
         if (!decal_world(d,m)) continue;
         glm::mat4 model(glm::vec4(2.f*m.x,0), glm::vec4(2.f*m.y,0), glm::vec4(2.f*m.z,0), glm::vec4(m.pos,1));
