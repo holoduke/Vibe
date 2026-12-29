@@ -678,6 +678,8 @@ void BodySys::pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnima
 
 // The local player's body for this frame. Called once the frame's camera is known (the body
 // rides on the interpolated camera, like the flashlight).
+const bowler_grip::Grip& BodySys::own_grip() const { return bowler_grip::of(eng.anim_set_, eng.player_build_, eng.people_ ? eng.people_->rest_of(eng.player_build_) : std::span<const glm::vec3>(), game::Player::kBodyScale); }
+
 void BodySys::update_player_body(float dt) {
     eng.body_drawn_ = false;
     eng.anim_ms_ = eng.skin_ms_ = 0.0f;
@@ -1098,15 +1100,9 @@ void BodySys::update_player_body(float dt) {
                 in.velocity = in.desired_velocity = glm::vec3(0.0f); in.has_look_at = false;
             }
             if (pb.throws || pb.t < 0.0f) {
-                const bowler_pose::Held h = bowler_pose::swung(bowler_pose::take(rtm, 0), pb.throws ? t : 0.0f);
-                in.hold_hands = h.hands; in.hold_halflife = pb.throws ? 0.03f : 0.08f; in.hold_exact = true;
-                for (int i = 0; i < 2; ++i) { in.hold_grip[i] = h.grip[i]; in.hold_fingers[i] = h.fingers[i]; in.hold_palm[i] = h.palm[i]; in.hold_curl[i] = 0.30f; }
+                bowler_pose::put(in, bowler_pose::swung(bowler_pose::take(rtm, 0), pb.throws ? t : 0.0f, own_grip()), pb.throws ? 0.03f : 0.08f);
             }
-        } else if (const partyplay::Hand h = partyplay::own_bowler(pb.t, true); h.weight > 0.02f) {
-            in.hold_hands = h.both ? 3 : 2; in.hold_halflife = 0.035f;
-            in.hold_grip[1] = h.grip; in.hold_fingers[1] = h.fingers; in.hold_palm[1] = h.palm; in.hold_curl[1] = 0.35f;
-            in.hold_grip[0] = h.ball + glm::vec3(-0.12f, -0.02f, 0.0f); in.hold_fingers[0] = glm::vec3(0.0f, 0.1f, -1.0f); in.hold_palm[0] = glm::vec3(1.0f, 0.15f, 0.0f); in.hold_curl[0] = 0.25f;
-        }
+        } else if (const partyplay::Hand h = partyplay::own_bowler(pb.t, true); h.weight > 0.02f) bowler_pose::put(in, bowler_pose::seen(h.grip, h.fingers, h.palm, h.weight, h.both, pb.t, own_grip()), 0.035f);
     }
     {
         // THE LIMB GUARD (people/limb_guard.cpp) on the body seen from outside - third person, at a wheel or beside the

@@ -391,6 +391,7 @@ add_executable(vibe_anim_tests
     anim/test_gait.cpp
     anim/test_beach_motion.cpp
     anim/test_tennis_motion.cpp
+    anim/test_bowler_hand.cpp
     anim/test_strafe.cpp
     anim/test_duffel.cpp
     anim/test_press.cpp

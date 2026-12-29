@@ -222,9 +222,9 @@ def pin_mesh(seg): m = M.lathe(M.Mesh(), PIN, seg, cap0=True); return m
 def pin_stripes(seg):
     m = M.Mesh(); M.lathe(m, [(.0296, .2560), (.0263, .2660)], seg); M.lathe(m, [(.0246, .2745), (.0240, .2825)], seg); return m
 BALL_R = .1085
-def ball_with_holes(f, g, x=0.0, y=0.0, z=0.0):
+def ball_with_holes(f, g, x=0.0, y=0.0, z=0.0):      # (drilled for a hand: middle finger, ring finger, thumb - people/bowler_pose.h kHole)
     f.ball(g, x, y, z, BALL_R, seg=22, rings=14)
-    for dx, dy in ((-.014, .012), (.014, .012), (0, -.03)): n = M.v_norm((dx, dy, .1)); p = (x + n[0] * BALL_R, y + n[1] * BALL_R, z + n[2] * BALL_R); f.cyl('hole', (p[0] - n[0] * .002, p[1] - n[1] * .002, p[2] - n[2] * .002), (p[0] + n[0] * .0006, p[1] + n[1] * .0006, p[2] + n[2] * .0006), .0105, 8)
+    for n in ((-0.0948, 0.3454, 0.9336), (0.0948, 0.5223, 0.8475), (0.0000, -0.4380, 0.8990)): p = (x + n[0] * BALL_R, y + n[1] * BALL_R, z + n[2] * BALL_R); f.cyl('hole', (p[0] - n[0] * .002, p[1] - n[1] * .002, p[2] - n[2] * .002), (p[0] + n[0] * .0006, p[1] + n[1] * .0006, p[2] + n[2] * .0006), .0105, 8)
 def pin_sign(x, y, z):
     """The corner's sign: a bowling pin 3 m high and a ball in glass tubes on a dark back."""
     f = Fr(x, y, z); s = 8.4; out = [(r * s, h * s) for r, h in PIN]; full = [(-a, b) for a, b in out] + [(a, b) for a, b in out[::-1]]

@@ -3989,12 +3989,12 @@ void NpcsSys::npc_pose(float dt) {
         // A BOWLER'S BALL (people/bowler_pose.h): both hands round it, then the arm that swings it - where the clip's own hands are, turned to the ball
         const auto bowler_holds = [&] {
             const PersonLook L = people_look(a.person, a.dress); const glm::vec3 own = eng.people_ && eng.people_->ok ? glm::vec3(L.width, L.height, L.width) : glm::vec3(1.0f);
-            eng.sys<PartySys>().party_bowler_size(int(v.id), own);
             const auto& rtm = *eng.anim_set_.runtime;
-            const bowler_pose::Held h = v.style == partyplay::kTake ? bowler_pose::taken(bowler_pose::take(rtm, 1), v.act_t, glm::vec3(0.0f, party::kReturnY, -party::kTakeReach) / own)
-                                                                    : bowler_pose::swung(bowler_pose::take(rtm, 0), v.style == partyplay::kThrow ? v.act_t : 0.0f);
-            in.hold_hands = h.hands; in.hold_halflife = v.style == partyplay::kThrow ? 0.03f : 0.08f; in.hold_exact = true;
-            for (int i = 0; i < 2; ++i) { in.hold_grip[i] = h.grip[i]; in.hold_fingers[i] = h.fingers[i]; in.hold_palm[i] = h.palm[i]; in.hold_curl[i] = 0.30f; }
+            const bowler_grip::Grip& grip = bowler_grip::of(eng.anim_set_, a.build, in.body_rest, (2.0f * own.x + own.y) / 3.0f);      // (his own fingers in the holes)
+            eng.sys<PartySys>().party_bowler_size(int(v.id), own, grip);
+            const bowler_pose::Held h = v.style == partyplay::kTake ? bowler_pose::taken(bowler_pose::take(rtm, 1), v.act_t, glm::vec3(0.0f, party::kReturnY, -party::kTakeReach) / own, grip)
+                                                                    : bowler_pose::swung(bowler_pose::take(rtm, 0), v.style == partyplay::kThrow ? v.act_t : 0.0f, grip);
+            bowler_pose::put(in, h, v.style == partyplay::kThrow ? 0.03f : 0.08f);
         };
         if (v.style == partyplay::kCarry && v.kind == npc::Kind::Person && npc::mood_of(v.mood) == npc::Mood::Calm) bowler_holds();
         if (party_at) { vibe::fn_part([&] {
