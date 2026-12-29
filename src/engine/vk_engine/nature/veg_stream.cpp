@@ -68,6 +68,10 @@
 #include <cmath>
 #include <condition_variable>
 #include <future>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <tuple>
 #include <cstdlib>
 #include <mutex>
 #include <thread>
@@ -111,6 +115,35 @@ struct CellHash {
     size_t operator()(const CellKey& k) const { return size_t(uint32_t(k.x) * 73856093u) ^ size_t(uint32_t(k.z) * 19349663u); }
 };
 
+// THE NEAR GROUND'S BAKE (wv_nf_poll) in its two forms, and what it was made from: the next bake takes the metres it shares with it.
+struct NearRaw { std::vector<unsigned char> px; bool any_dry = false; };      // (before the trees' feet and the decks are cut in)
+struct NearBake {
+    std::vector<unsigned char> px;
+    std::shared_ptr<const NearRaw> raw;
+    size_t made = 0, wrong = 0;      // (metres worked out anew; VIBE_TEST_NF_CHECK: of the taken ones, how many a whole bake has otherwise)
+    float  ms = 0.0f;
+};
+bool near_less(const glm::vec4& a, const glm::vec4& b) { return std::tie(a.x, a.y, a.z, a.w) < std::tie(b.x, b.y, b.z, b.w); }
+bool near_less(const near_ground::Lawn& a, const near_ground::Lawn& b) { return a.planted != b.planted ? a.planted < b.planted : near_less(a.bounds, b.bounds); }
+const glm::vec4& near_box(const glm::vec4& b) { return b; }
+const glm::vec4& near_box(const near_ground::Lawn& l) { return l.bounds; }
+template <class T> std::vector<T> near_sorted(std::vector<T> v) { std::sort(v.begin(), v.end(), [](const T& a, const T& b) { return near_less(a, b); }); return v; }
+// The boxes in one list and not in the other, widened by `m`.
+template <class T> void near_changes(const std::vector<T>& a, const std::vector<T>& b, float m, std::vector<glm::vec4>& out) {
+    std::vector<T> d;
+    std::set_symmetric_difference(a.begin(), a.end(), b.begin(), b.end(), std::back_inserter(d), [](const T& p, const T& q) { return near_less(p, q); });
+    for (const T& t : d) { const glm::vec4& q = near_box(t); out.push_back(glm::vec4(q.x - m, q.y - m, q.z + m, q.w + m)); }
+}
+struct NearInputs {
+    glm::vec2 c{ 0.0f };
+    const globe::Chart* chart = nullptr;
+    float wl = 0.0f;
+    int   roads = -1;                // the road lines, -1: none here
+    bool  on_cone = false, on_range = false, site = false;
+    std::vector<glm::vec4> cuts;              // (sorted, both)
+    std::vector<near_ground::Lawn> lawns;
+    bool alike(const NearInputs& o) const { return chart == o.chart && wl == o.wl && roads == o.roads && on_cone == o.on_cone && on_range == o.on_range && !site && !o.site; }
+};
 struct CellData {
     std::vector<VegInstance>     items;     // trees by rank (lowest first), then the bushes
     std::vector<collision::AABB> cols;      // one per tree, same order
@@ -162,7 +195,10 @@ struct VulkanEngine::WvState {
     std::vector<std::pair<CellKey, std::shared_ptr<CellData>>> done;
     bool quit = false;
     // The near field for the grass (wv_nf_poll).
-    std::future<std::vector<unsigned char>> nf_job;
+    std::future<NearBake> nf_job;
+    NearInputs nf_in, nf_job_in;              // what the last bake was made from, and the one under way
+    std::shared_ptr<const NearRaw> nf_raw;    // the last bake before the trees' feet and the decks are cut into it: the next one takes from it
+    std::vector<glm::vec3> nf_dug;            // x, z, radius: ground changed since the last bake was asked for
     bool      nf_active = false, nf_valid = false;
     glm::vec2 nf_job_center{0.0f}, nf_center{0.0f};
     glm::vec2 eye_v{0.0f};                    // the eye's way over the ground, m/s, eased (wv_update)
@@ -243,6 +279,7 @@ void PlantsSys::wv_rechart(const globe::Chart& from, const globe::Chart& to, con
         if (tiled(from) && tiled(to) && S.nf_valid && S.nf_image && S.nf_chart == from_ptr && S.nf_pending.size() == N * N * 4) {
             const glm::dvec2 sh = glm::dvec2(to.tile - from.tile) * globe::kTile;        // old = new + sh
             S.nf_center -= glm::vec2(sh);
+            S.nf_raw = nullptr;
             const float ox = S.nf_center.x - kNfHalf, oz = S.nf_center.y - kNfHalf;
             const uint32_t ix = uint32_t(int(std::lround(ox / 64.0f)) + 8388608), iz = uint32_t(int(std::lround(oz / 64.0f)) + 8388608);
             std::vector<unsigned char>& px = S.nf_pending;
@@ -872,6 +909,7 @@ void PlantsSys::wv_ground_changed(glm::vec2 c, float radius) {
     if (!eng.wv_) return;
     eng.wv_->ground_serial.fetch_add(1);
     eng.wv_->ground_changed.push_back(glm::vec3(c.x, c.y, radius));
+    if (eng.wv_->nf_raw || eng.wv_->nf_active) eng.wv_->nf_dug.push_back(glm::vec3(c.x, c.y, radius));
     eng.wv_->dirty = true;
 }
 
@@ -910,14 +948,17 @@ void PlantsSys::wv_nf_poll() {
         if (old.image) vmaDestroyImage(eng.allocator_, old.image, old.alloc);
     }
     if (S.nf_active && S.nf_job.valid() && S.nf_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        const std::vector<unsigned char> px = S.nf_job.get();
+        NearBake bake = S.nf_job.get();
+        const std::vector<unsigned char>& px = bake.px;
+        S.nf_raw = S.nf_job_chart == &globe::current() ? std::move(bake.raw) : nullptr;
+        S.nf_in = std::move(S.nf_job_in);
         S.nf_active = false;
         S.nf_took += 0.4f * (std::min(std::chrono::duration<float>(std::chrono::steady_clock::now() - S.nf_t0).count(), 6.0f) - S.nf_took);
         if (static const bool lg = std::getenv("VIBE_LOG_NF") != nullptr; lg) {
             size_t cut = 0;
             for (size_t k = size_t(N) * 4; k + 3 < px.size(); k += 4) cut += px[k + 3] < 128 ? 1 : 0;
-            log::infof("[near-field] bake round (%.0f, %.0f) landed: %zu of %d texels without grass; %zu cut boxes known at home; %.2f s a bake, its middle %.0f m from the eye at %.0f m/s",
-                       S.nf_job_center.x, S.nf_job_center.y, cut, N * N, eng.home_grass_cuts_.size(), double(S.nf_took),
+            log::infof("[near-field] bake round (%.0f, %.0f) landed: %zu of %d texels without grass, %zu worked out anew in %.0f ms%s; %zu cut boxes known at home; %.2f s a bake, its middle %.0f m from the eye at %.0f m/s",
+                       S.nf_job_center.x, S.nf_job_center.y, cut, N * N, bake.made, double(bake.ms), bake.wrong ? " - AND SOME WRONG" : "", eng.home_grass_cuts_.size(), double(S.nf_took),
                        double(glm::distance(S.nf_job_center, glm::vec2(eye.x, eye.z))), double(glm::length(S.eye_v)));
         }
         if (S.nf_job_chart != &globe::current()) return;      // (baked for another part of the planet: re-anchored meanwhile)
@@ -942,7 +983,7 @@ void PlantsSys::wv_nf_poll() {
             if (lo.x < hi.x && lo.y < hi.y) eng.sys<TerrainDataSys>().terrain_bake_redraw(lo.x, lo.y, hi.x, hi.y);
         }
         // (into the texture made at the first call; S.nf_pending is kept: a shift by whole tiles uploads it again with a new origin)
-        S.nf_pending = px;
+        S.nf_pending = std::move(bake.px);
         S.nf_upload_pending = true;
         S.nf_center = S.nf_job_center;
         S.nf_chart = S.nf_job_chart;
@@ -1049,12 +1090,31 @@ void PlantsSys::wv_nf_poll() {
     const bool in_home_chart = globe::current().home;
     const bool dry_here = !in_home_chart && !globe::ring_now().on;
     const globe::Chart nf_chart_now = globe::current();
-    S.nf_job = std::async(std::launch::async, [dry_here, nf_chart_now, in_home_chart, c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() { jobs::LowPriority bg;      // (no slot of the streaming: in a town seen for the first time every one is held for seconds by a building being cooked, and the ground lay bare)
+    // WHAT THE LAST BAKE HAS ALREADY (2026-12-29): the window moves in steps of 64 m and nine tenths of it were worked out again, a
+    // million heights each time - a core's work while one drives. A metre keeps its texel while nothing it was made from changed:
+    // the ground dug since, the footprints and lawns that came or went, and the few switches of the whole window.
+    S.nf_job_in = NearInputs{ c, &globe::current(), wl, hw_cut ? highway::line_count() : -1, on_cone, on_range,
+                              eng.sys<SitesSys>().site_here(), near_sorted(cut_boxes), near_sorted(mown_boxes) };
+    std::shared_ptr<const NearRaw> had = S.nf_raw && S.nf_job_in.alike(S.nf_in) ? S.nf_raw : nullptr;
+    std::vector<glm::vec4> redo;
+    if (had) {
+        near_changes(S.nf_in.cuts, S.nf_job_in.cuts, 1.45f * 22.0f + 1.0f, redo);      // (kept_ground.h stamp: how far round a footprint the ground is kept)
+        near_changes(S.nf_in.lawns, S.nf_job_in.lawns, 1.0f, redo);
+        for (const glm::vec3& g : S.nf_dug) redo.push_back(glm::vec4(g.x - g.z - 1.0f, g.y - g.z - 1.0f, g.x + g.z + 1.0f, g.y + g.z + 1.0f));
+    }
+    S.nf_dug.clear();
+    // Nothing round the eye at all - after a jump, at a hole just dug: at the frame's own priority. At the loaders' a machine busy with
+    // something else left the player 15 s in a wood without a blade of grass.
+    const bool urgent = !S.nf_valid || glm::distance(e2, S.nf_center) > kNfHalf;
+    static const bool check = std::getenv("VIBE_TEST_NF_CHECK") != nullptr;      // VIBE_TEST_NF_CHECK=1: every bake of the near ground is made whole as well and compared with the one that took from the last (with VIBE_LOG_NF=1)
+    S.nf_job = std::async(std::launch::async, [had, had_c = S.nf_in.c, redo = std::move(redo), urgent, dry_here, nf_chart_now, in_home_chart, c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() {
+        const auto t0 = std::chrono::steady_clock::now();
+        std::optional<jobs::LowPriority> bg; if (!urgent) bg.emplace();      // (no slot of the streaming: in a town seen for the first time every one is held for seconds by a building being cooked, and the ground lay bare)
         std::vector<unsigned char> px(size_t(N) * N * 4, 255);
         const float ox = c.x - kNfHalf, oz = c.y - kNfHalf;
         std::vector<float> kept_q(size_t(N) * N, kept::kFar);      // (KEPT GROUND round what is built: engine/kept_ground.h)
         for (const glm::vec4& b : cut_boxes) kept::stamp(kept_q, N, ox, oz, b);
-        const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 3u, 1u, 6u);
+        const unsigned nt = urgent ? std::clamp(std::thread::hardware_concurrency() / 2u, 1u, 8u) : std::clamp(std::thread::hardware_concurrency() / 3u, 1u, 6u);
         std::vector<std::thread> th;
         // The climate every 16 m (engine/climate.h: it changes over hundreds of metres), read between.
         constexpr int kDry = 16, kDryN = N / kDry + 2;
@@ -1068,11 +1128,32 @@ void PlantsSys::wv_nf_poll() {
                     any_dry |= c.dry > 0.24f;
                 }
         }
+        // Which metres are taken from the last bake (its row 0 is the header: not a metre).
+        std::vector<unsigned char> keep;
+        const int di = int(std::lround(c.x - had_c.x)), dj = int(std::lround(c.y - had_c.y));
+        size_t made = size_t(N) * (N - 1);
+        if (had && had->any_dry == any_dry && std::abs(di) < N && std::abs(dj) < N) {
+            keep.assign(size_t(N) * N, 0);
+            for (int j = std::max(1, 1 - dj); j < std::min(N, N - dj); ++j)
+                std::memset(&keep[size_t(j) * N + size_t(std::max(0, -di))], 1, size_t(N - std::abs(di)));
+            for (const glm::vec4& b : redo) {
+                const int i0 = std::max(0, int(std::floor(b.x - ox))), i1 = std::min(N - 1, int(std::ceil(b.z - ox)));
+                for (int j = std::max(0, int(std::floor(b.y - oz))); i0 <= i1 && j <= std::min(N - 1, int(std::ceil(b.w - oz))); ++j)
+                    std::memset(&keep[size_t(j) * N + size_t(i0)], 0, size_t(i1 - i0 + 1));
+            }
+            made -= size_t(std::count(keep.begin(), keep.end(), (unsigned char)1));
+        }
+        const auto fill = [&](std::vector<unsigned char>& px, bool whole) {
+        th.clear();
         for (unsigned t = 0; t < nt; ++t)
             th.emplace_back([&, t]() {
-                jobs::LowPriority lp;
+                std::optional<jobs::LowPriority> lp; if (!urgent) lp.emplace();
                 for (int j = 1 + int(t); j < N; j += int(nt))
                     for (int i = 0; i < N; ++i) {
+                        if (!whole && keep[size_t(j) * N + size_t(i)]) {
+                            std::memcpy(&px[(size_t(j) * N + size_t(i)) * 4], &had->px[(size_t(j + dj) * N + size_t(i + di)) * 4], 4);
+                            continue;
+                        }
                         // (9 octaves: what the grass stands on at home too - the bake there is 9 octaves)
                         const float h = world_drawn_ground_height(ox + float(i), oz + float(j), wl, 9);
                         unsigned char* p = &px[(size_t(j) * N + size_t(i)) * 4];
@@ -1154,6 +1235,15 @@ void PlantsSys::wv_nf_poll() {
                     }
             });
         for (auto& x : th) x.join();
+        };
+        fill(px, keep.empty());
+        NearBake out;
+        if (check && !keep.empty()) {
+            std::vector<unsigned char> whole(size_t(N) * N * 4, 255);
+            fill(whole, true);
+            for (size_t k = 0; k < whole.size(); k += 4) out.wrong += std::memcmp(&whole[k], &px[k], 4) != 0 ? 1 : 0;
+        }
+        out.raw = std::make_shared<const NearRaw>(NearRaw{ px, any_dry });
         // The trees' feet (roots round 3): alpha 1 .. 63 = a tree's foot, 1 at its middle - under 64, so no grass grows
         // (its readers cut below 64), and the terrain reads the forest floor's strength from it
         // (terrain_rm_shading_helpers.glsl rm_tree_foot). 0 (a road, a building) stays 0: never raised.
@@ -1177,7 +1267,9 @@ void PlantsSys::wv_nf_poll() {
         px[8] = 77; px[9] = 123; px[10] = 201;
         // Header alpha saves a terrain texture read in windows without planted turf.
         px[11] = std::any_of(mown_boxes.begin(), mown_boxes.end(), [](const auto& lawn) { return lawn.planted; }) ? 255 : 0;
-        return px;
+        out.px = std::move(px); out.made = made;
+        out.ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        return out;
     });
     if (cut) { S.nf_job.wait(); wv_nf_poll(); }      // (it lands now: nf_center is then the new place, so this ends here)
 }
