@@ -54,6 +54,7 @@ struct VulkanEngine::EnvState {
     float golden = 1.0f, sun_elev = -1000.0f;
     bool  sky_real = false, sky_init = false;
     float sky_pitch = 0.0f, sky_yaw = 0.0f, sky_ease = 1.0f;
+    float sky_k_last = 0.0f;      // the sky's level of the picture before (environment.cpp: where the sky's model changes)
     bool  moon_light = false;     // the night sky model in use: moon (true) or the glow of the sun under the horizon
     float amb_k = 1.0f;          // night fill-light factor (1 by day and on a clear full-moon night)
     float shade = 1.0f;          // how much of a shadow the sun or the moon still casts: 0 on a night without one (sky_light::shade_share)

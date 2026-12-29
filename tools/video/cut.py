@@ -2,88 +2,55 @@
 # A sound: "<file> <dB>" the whole piece through (<file>~: as it sounds in a tunnel), "<file> <dB> @<from s>[+<length>]" once. '@name': levels/city/story. Beats fall every half second.
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
-LOOK = {'castleRiver': 'eq=gamma=1.1:saturation=1.12', 'megaBite': 'eq=gamma=1.08', 'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1', 'clubOut': 'eq=gamma=1.06'}
+LOOK = {'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1'}
 def crash(at, *s): return [f'crash/{n} {g} @{at + d:.2f}' for n, d, g in s]
 def steps(kind, n, g=-15, first=.2, every=.54): return [f'step_{kind}_{i % 4 + 1} {g} @{first + i * every:.2f}+.45' for i in range(n)]
 SEA = 'harbor/boat_wash -21'
-FX = -6; SOFT = {'megaBite': -3, 'tennisServe': -9, 'tennisRally': -9}                          # dB on all the pieces' sounds, and where another figure holds (the owner: "effect sounds lower")
-DUCK = {'megaBite': .12}                                  # how much of the score is left under a piece
+FX = -6; SOFT = {}                          # dB on all the pieces' sounds, and where another figure holds (the owner: "effect sounds lower")
 # The film ends to the club's own music (132 a minute, 72 bars). It comes up out of the black with the two bars before its drop, the drop is
 # the first picture of the dance floor, the cuts fall on its bars, and it stops on the first beat of a bar with an echo (film.py ending).
 BAR = 240 / 132
 CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 44, 2, 8, -5)      # the file, the chapter the drop is on, the drop's bar, bars before it, bars after it, dB
-# The build-up before the shark: a look at each place, 2 s, then 1, then quicker and quicker (11 s, every cut on the beat or its half).
-TOUR = [
- ('police', .6, 2, 'siren_police -10', 'tyre_roll -13'),
- ('tourA', 1.5, 1), ('tourA', 4.95, 1), ('tourC', 7.9, 1), ('tourA', 11.3, 1),    # the fuel station, the beach bar, the tow yard, the quarry
- ('tourB', 1.5, .75), ('tourB', 4.7, .75),                                       # the power station, the fire station
- ('tourN', 1.5, .5), ('tourA', 14.7, .5), ('tourC', 1.5, .5), ('tourC', 4.7, .5), ('tourA', 18.9, .5),      # Afterglow, the shops, the airfield, the hospital, the houses
- ('tourB', 8.2, .25), ('tourB', 11.5, .25), ('tourB', 14.8, .5),                                          # recycling, the fishing club, the prison
-]
+# THE FILM IS ONE TAKE between the opening and the name (tools/video/one_take.py; its scenes: one_take_cut.py): the clip `take`, cut nowhere. What is heard at
+# each place, from .4 s before the camera is there until .4 s before it is at the next; its own sound (cars, the air of the flights) is take.wav.
+AT = {
+ 'space': ('space', 'From space', ['rocket_roar -24 @2.9+5', '@city_air -12 @7.5']),
+ 'apartment': ('island', 'Island life', ['@city_air -17']),
+ 'sports': (0, 0, ['party/crowd -24', 'football/03 -14 @1.4', 'tennis/04 -14 @3.37+.4', 'tennis/23 -17 @4.48', 'tennis/00 -8 @4.87', 'tennis/24 -18 @5.28', 'tennis/01 -12 @5.65', 'tennis/23 -19 @5.95', 'tennis/17 -13 @6.37', 'tennis/23 -16 @7.47', 'tennis/01 -8 @7.87+.3']),
+ 'harbour': (0, 0, ['harbor/crane -12', 'harbor/quay -15', SEA]),
+ 'boat': ('boat', 'Speedboat', ['harbor/boat_run -9', 'harbor/boat_wash -11']),
+ 'cliffsRaven': ('coast', 'The cliffs', ['harbor/boat_wash -13 @0+6', 'water_splash -22 @1.2', SEA, 'bird_5 -19 @7.4', 'bird_2 -20 @9.8']),
+ 'balloonRound': ('balloon', 'The balloon', ['@morning_air -12', 'bird_2 -22 @2.6']),
+ 'hike': ('hike', 'Up the volcano', [*steps('crunch', 13, -17, .5), 'bird_7 -20 @3.7']),
+ 'crater': (0, 0, ['thunder_2 -20 @.2', 'thunder_3 -24 @2.2']),
+ 'nightRoad': ('night', 'The night', []),
+ 'barEve': (0, 0, ['party/crowd -14', SEA]),
+ 'bowling': (0, 0, ['party/roll -6', 'party/crowd -18', 'party/strike -15 @3.0', 'party/strike -9 @6.05']),
+ 'boarding': ('morning', 'Boarding', ['@city_air -12', *steps('hard', 6, -18, .8, .5)]),
+ 'tunThrough': ('tunnel', 'Through the mountain', []),
+ 'coastOne': ('road', 'On the road', []),
+ 'crash': (0, 0, ['engines/hatchback_04957_on -9 @.25+.5', *crash(.52, ('heavy_2', 0, -2), ('heavy_1', .025, -4), ('mid_7', 0, -6), ('mid_2', 1.13, -7), ('heavy_4', 1.27, -8), ('scrape_2', 1.4, -15), ('mid_5', 1.98, -13), ('mid_4', 2.4, -10), ('light_3', 2.62, -14))]),
+ 'riverRace': ('race', 'Down the river, into the race', []),
+ 'jetVolcano': ('flight', 'Flight and launch', ['jet_flyby_3 -10 @0']),
+ 'rocket': (0, 0, ['rocket_roar -6']),
+ 'chute': (0, 0, ['@morning_air -9', 'bird_5 -22 @2']),
+ 'mega': ('mega', 'The megalodon', ['mega_dread -8 @.5+2.8', 'mega_heart -8 @1.62', 'mega_heart -6 @2.15', 'mega_heart -5 @2.55', 'mega_heart -4 @2.90', 'mega_rush -4 @1.75+1.6',
+          'mega_crash -5 @3.32+1.0', 'crash/heavy_5 -7 @3.38']),                       # it comes, the jaws are round the lens: cut (nothing from inside it)
+}
+DUCK = {'mega': .12}                                  # how much of the score is left at a place
+def one_take():
+    import json
+    j = json.load(open('build/trshot/video/take/take.json')); q = [(s['clip'], s['scene'] / 60) for s in j['seq'] if 'scene' in s]; out = []; end = j['frames'] / 60
+    begin = [0.0] + [t - .4 for _, t in q[1:]] + [end]
+    for (name, t), a, b in zip(q, begin, begin[1:]):
+        c, title, snd = AT[name]
+        if c: out.append(('#', c, title, t - a))
+        out.append(('take', round(a * 60) / 60, round(b * 60) / 60 - round(a * 60) / 60, *(['+take -2'] if not out[1:] else []), *snd))
+    return out, {round(a * 60) / 60: DUCK[n] for (n, _), a in zip(q, begin) if n in DUCK}
+TAKE, DUCK = one_take()                               # (DUCK: from where in the take)
 CUT = [
  ('intro', 0, 72.5),
- ('#', 'space', 'From space'),
- ('spaceDown', .65, 10, 'rocket_roar -24 @3.5+5', '@city_air -12 @7.5'),       # on the score's drop: from space all the way down to the tower
- ('#', 'island', 'Island life'),
- ('isleMore', 14.2, 3),                                                        # the tower, the volcano behind it
- ('apartment', 1.0, 3),                                                          # the hero's flat on floor 33
- ('apartment', 6.0, 2),                                                          # and what hangs on his wall
- ('isleDay', 13.6, 2.5, SEA),                                                  # the beach
- ('isleDay', 7.0, 2.5, SEA),                                                   # the harbour
- ('quay', .3, 2.5, 'harbor/crane -12', 'harbor/quay -15'),                       # under the crane, a box comes down
- ('quay', 7.0, 1.5, 'harbor/crane -13', 'harbor/forklift -13'),
- ('isleDay', 35.4, 3, 'party/crowd -22', 'football/03 -12 @1.1'),              # football
- ('#', 'tennis', 'Tennis'),
- ('tennisServe', 1.2, 2.5, 'tennis/04 -9 @1.35+.4'),
- ('tennisRally', 4.1, 5.0, 'tennis/04 -14 @.2+.4', 'tennis/23 -17 @1.32', 'tennis/00 -6 @1.7', 'tennis/23 -19 @2.78', 'tennis/17 -15 @3.2', 'tennis/23 -16 @4.3', 'tennis/01 -6 @4.7+.3'),
- ('#', 'boat', 'Speedboat'),
- ('boat', 1.3, 3, 'harbor/boat_run -9', 'harbor/boat_wash -11'),
- ('boat', 7.1, 2, 'harbor/boat_run -11', 'harbor/boat_wash -12'),
- ('boat', 14.2, 3, 'harbor/boat_run -12', 'harbor/boat_wash -11'),
- ('#', 'coast', 'The cliffs'),
- ('cliffs', 0, 8, 'harbor/boat_wash -13 @0+4.5', 'water_splash -22 @.6', SEA),   # low over the sea along the wall, up its face and over the edge
- ('raven', .5, 5, SEA, 'bird_5 -19 @1.4'),                                       # round the lookout
- ('surf', .6, 3, 'harbor/boat_wash -12'),                                        # straight down on the breakers
- ('isleDay', 21.0, 3, SEA),                                                    # the lighthouse
- ('yacht', .5, 2.5, SEA),
- ('isleMorning', 14.6, 2.5, 'bird_2 -18 @.4', 'bird_5 -19 @1.7'),              # the chapel
- ('balloonRound', .4, 7),                                                        # once round the balloon, in to the people in its basket
- ('#', 'hike', 'Up the volcano'),
- ('hikeShed', 2.0, 5, 'bird_1 -17 @.8', 'bird_7 -19 @3.7'),                      # he stands at the shed, the camera goes round him and back
- ('hikeRock', 7.2, 4, *steps('crunch', 7, -17)),                                # up over the black stones
- ('craterFly', 6.0, 4.5, 'thunder_2 -22'),
- ('#', 'tunnel', 'Through the mountain'),
- ('tunDive', 0, 18, '=tunDive -2'),                                              # one take: from over the valley down behind the car, into the dark, and there round it
- ('tunOut2', 0, 7, '=tunOut2 -2'),                                               # before its nose towards the light, and up over the valley
- ('#', 'road', 'On the road'),
- ('coastRoad', 0, 7.5, '=coastRoad -3'),                                         # down from over the hill, the sea behind it, to its nose
- ('coastRoad', 7.6, 2.5, '=coastRoad -3'),                                       # from straight above
- ('coastRoad', 11.0, 2.5, '=coastRoad -2'),                                      # from the verge, as it comes past
- ('junction', 1.0, 2.5, '@city_air -8'),
- ('crashJunction', 0, 2, 'engines/hatchback_04957_on -9 @0+.35', *crash(.3, ('heavy_2', 0, -2), ('heavy_1', .025, -4), ('mid_7', 0, -6), ('mid_4', .95, -11))),
- ('crashHigh', .9, 2, 'engines/pickup_03900_on -12 @0+1', *crash(1.01, ('heavy_7', 0, -3), ('heavy_4', .02, -6), ('scrape_1', .35, -11), ('scrape_3', .65, -13))),
- ('isleMorning', 41.8, 2.5),                                                   # the airfield
- ('squad', .1, 2.5, *steps('hard', 7, -13, .1, .34)),                          # soldiers on the run
- ('nightRoad', .3, 5, '=nightRoad -3'),
- ('#', 'night', 'The night'),
- ('barEve', .5, 3, 'party/crowd -14', SEA),                                        # an evening at the beach bar
- ('bowling', 5.1, 3, 'party/roll -6', 'party/crowd -18', 'party/strike -10 @2.2'),
- ('#', 'race', 'Down the river, into the race'),
- ('riverRace', 0, 45, '=riverRace -1'),                                          # one take, no cut
- ('#', 'flight', 'Flight and launch'),
- ('boardA', 3.5, 3, '@city_air -12'),                                           # up the stairs, the volcano behind
- ('jetBeacon', .8, 2.5, 'jet_flyby_1 -9 @0'),
- ('jetVolcano', .2, 4, 'jet_flyby_3 -10 @0'),                                    # along the volcano's flank, over its back and in behind its engines
- ('jetLake', .8, 2, 'jet_flyby_2 -11 @0'),
- ('chute', 2.6, 3),
- ('rocketPad', .8, 3.5, 'rocket_roar -7'),
- ('rocketRide', .8, 2.5, 'rocket_roar -9'),
- ('rocketPad', 6.0, 3, 'rocket_roar -10'),
- *TOUR,
- ('#', 'mega', 'The megalodon'),
-
- ('megaBite', 2.88, 2.0, 'mega_dread -8 @0+1.95', 'mega_heart -8 @.3', 'mega_heart -6 @.8', 'mega_heart -5 @1.2', 'mega_heart -4 @1.55', 'mega_rush -4 @.4+1.6',
-  'mega_crash -5 @1.97+1.0', 'crash/heavy_5 -7 @2.03'),                        # it comes, the jaws are round the lens: cut (at 4.88 s; nothing from inside it)
+ *TAKE,
  ('logo', 0, 2 * BAR),                                                         # out of the black the name
  ('#', 'club', 'The club'),
  ('clubFloor', 19.8, 3 * BAR, 'party/crowd -16'),

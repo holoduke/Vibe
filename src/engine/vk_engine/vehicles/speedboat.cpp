@@ -17,6 +17,7 @@
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/yachts.h"
 #include "engine/vk_engine/systems/speedboats.h"
+#include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/state/speedboat.h"
 #include "engine/speedboat_wake.h"
 #include "engine/vk_engine/settings_types.h"
@@ -464,6 +465,7 @@ void SpeedboatsSys::boat_after(float dt) {
     // ---- THE VIEW
     auto& o = S.boats[S.at];
     const glm::vec3 fwd = -glm::vec3(o.drawn[2]), c(o.drawn[3]);
+    { glm::vec3 e, l; eng.sys<FilmSys>().follows(o.drawn, o.b.v, e, l); }      // (a film: written down, and what its camera is held to)
     const float yaw = std::atan2(fwd.x, -fwd.z), v = glm::length(o.b.v);
     glm::vec3 eye; float y = 0.0f, p = 0.0f;
     if (S.cam>=3 && S.cam<=9) {

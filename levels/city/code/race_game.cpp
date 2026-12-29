@@ -1587,7 +1587,7 @@ void RaceGameCity::minigame_tick(float dt) {
     if (const char* tm = test_mode()) {
         g.test_t += dt;
         const std::string mode = north_test() ? "results" : tm;
-        auto shot = [&](int k, const char* name) { if (!g.test_shot[k]) { g.test_shot[k] = true; eng.pending_screenshot_path_ = std::string("build/trshot/race_shot_") + name + ".png"; say("picture %s", eng.pending_screenshot_path_.c_str()); } };
+        auto shot = [&](int k, const char* name) { if (!g.test_shot[k] && eng.opts_.screenshot_burst <= 1) { g.test_shot[k] = true; eng.pending_screenshot_path_ = std::string("build/trshot/race_shot_") + name + ".png"; say("picture %s", eng.pending_screenshot_path_.c_str()); } };
         vibe::fn_part([&] {
         if (g.test_stage == 0 && g.test_t > 6.0f && g.g_ok && g.cars_found) {
             eng.player_.position = glm::vec3(g.circle.x, eng.sys<CarGroundSys>().people_ground(g.circle.x, g.circle.y) + 1.0f, g.circle.y); eng.player_.velocity = glm::vec3(0.0f);

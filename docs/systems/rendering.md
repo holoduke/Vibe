@@ -558,6 +558,8 @@ Measured (High, 3440 x 1440, frame / terrain pass): river view 17.8 / 11.0 -> 11
 
 `shaders/ground_haze.glsl ground_haze_air`: what is far away fades into the sky seen just over the horizon in that direction (the atmosphere's sky-view LUT), not into a fixed grey. The grey gave a far forest a hard outline against a brighter, bluer sky by day, and at night a band LIGHTER than the sky. The LUT is at binding 24 of the deferred lighting set (`deferred_lighting.cpp`) and binding 30 of the scene set (the terrain); the planet's far field in `compose.frag` uses the same colour. Without the sky model (`scene.atmo_params.x` 0) the old grey remains.
 
+The haze and the water of a picture read the LUT of the picture BEFORE (it is written later in the frame), the drawn sky its own. When what lights the sky changes (night <-> the sun under the horizon, 3:47 and 20:12 at home) the two are of different models for one picture: every night the whole land and the sea lit up for a 60th of a second. That picture now takes the dimmer level of the two (`environment.cpp`, `sky_k_last`; 2026-12-29, found in the film).
+
 ## The low-resolution terrain starts at the march too (2026-11-24)
 
 Seen while driving with the terrain below full size (plain or kept, and at 98 % as at 50 %): a tan strip of far field drawn across the wood beside the highway, IN FRONT of the trunks. A debug colour by distance (compose pass) put the strip about 100 m from the camera; from 15 m up there is no such bank, in either mode. With `terrain_rm_prepass = 0` the full-resolution picture shows the same strip.

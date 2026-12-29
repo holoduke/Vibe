@@ -46,7 +46,7 @@ static const film::Path& planned() {
 }
 bool FilmSys::on() { return !planned().empty(); }
 bool FilmSys::view(glm::vec3& eye, glm::vec3& look, float& fov) {
-    if (!on() || (planned().own && int(eng.frame_number_) < planned().first)) { roll = 0.0f; return false; }
+    if (!film::has(planned(), int(eng.frame_number_))) { roll = 0.0f; return false; }
     const film::Row r = film::path_at(planned(), int(eng.frame_number_), has_car ? &car : nullptr);
     eye = r.eye; look = r.look; fov = r.fov; roll = glm::radians(r.roll);
     return true;
@@ -67,7 +67,7 @@ void FilmSys::note(const glm::vec3& eye, const glm::mat4& view, float fov_deg) c
     if (eng.frame_number_ % 60 == 0) std::fflush(out);
 }
 bool FilmSys::follows(const glm::mat4& body, glm::vec3 vel, glm::vec3& eye, glm::vec3& look) {
-    car = glm::vec3(body[3]); has_car = true;
+    car = glm::vec3(body[3]); has_car = true; seen = eng.frame_number_;
     static std::FILE* out = [] { const char* e = std::getenv("VIBE_FILM_TRACK"); return e ? std::fopen(e, "w") : nullptr; }();      // VIBE_FILM_TRACK=<file>: where the driven car or flown aircraft goes, a line a frame; "o": the other cars that move (tools/video/moves.py reads it)
     if (out) {
         const glm::vec3 f = -glm::vec3(body[2]), u(body[1]);
@@ -81,6 +81,14 @@ bool FilmSys::follows(const glm::mat4& body, glm::vec3 vel, glm::vec3& eye, glm:
     const bool film = view(eye, look, fov);
     if (film && out) std::fprintf(out, "e %llu %.2f %.2f %.2f %.2f\n", static_cast<unsigned long long>(eng.frame_number_), double(eye.x), double(eye.y), double(eye.z), double(world_ground_height(eye.x, eye.z, eng.rt_.water_level, 7)));      // (the camera, and the ground under it)
     return film;
+}
+
+void FilmSys::walks(const glm::vec3& at) {
+    if (seen == eng.frame_number_) return;      // (he drives: the car is followed)
+    static glm::vec3 was = at;
+    glm::mat4 body(1.0f); body[3] = glm::vec4(at, 1.0f);
+    glm::vec3 eye, look; follows(body, (at - was) * 60.0f, eye, look);
+    was = at;
 }
 
 // The film camera this frame: its eye, the point it looks at, its lens (degrees across, 0: the game's). False: no film.

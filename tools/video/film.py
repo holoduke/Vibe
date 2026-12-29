@@ -3,7 +3,7 @@
 #   python tools/video/film.py sound      the sound alone (build/trshot/video/mix.wav)
 #   python tools/video/film.py film       sound and picture, two passes, under GitHub's 100 MiB a file
 #   python tools/video/film.py times      where the chapters begin
-# The clips are tools/video/capture.sh's of tools/video/shots.txt. Every shot plays at the speed it was recorded.
+# The clips are tools/video/capture.sh's of tools/video/shots.txt, and the one take between them (tools/video/one_take.py). Every shot plays at the speed it was recorded.
 # Needs numpy, scipy, ffmpeg. The score (music.mp3, 120 a minute) is not in the repository: VIDEO_MUSIC=<file>.
 import os, subprocess, sys
 import numpy as np
@@ -31,7 +31,7 @@ def find(n):
 def pieces():
     t = 0.0
     for name, at, n, *snd in CUT:
-        if name == '#': yield ('#', t, at, n, []); continue
+        if name == '#': yield ('#', t + (snd[0] if snd else 0), at, n, []); continue
         yield (name, t, at, n, snd); t += n
 def total(): return sum(p[2] for p in CUT if p[0] != '#')
 
@@ -72,6 +72,7 @@ def sound():
             w = s.split()
             if s[0] == '=':      # (a planned take's own sound, drive_sound.py: the same seconds of it)
                 x = load(f'{C}{w[0][1:]}.wav'); a = max(at - .15, 0); put(out, x[int(a * SR):int((at + n + .15) * SR)], t - (at - a), float(w[1]), .15, .3); continue
+            if s[0] == '+': put(out, load(f'{C}{w[0][1:]}.wav'), t - at, float(w[1])); continue      # (the whole of it from there on, whatever pieces it is shown in)
             x = echo(w[0][:-1]) if w[0].endswith('~') else load(find(w[0])); g = float(w[1]) + SOFT.get(name, FX)
             if len(w) > 2:
                 f, _, l = w[2][1:].partition('+'); put(out, x[:int(float(l) * SR)] if l else x, t + float(f), g, .003, .25 if l else .02)
@@ -88,7 +89,7 @@ def sound():
         tail = tail.copy(); r = np.linspace(0, 1, x)[:, None]; score[-x:] = score[-x:] * (1 - r) + tail[:x] * r; score = np.concatenate([score, tail[x:]])
     env = np.ones(need)      # (cut.py DUCK: it sinks under some pieces and is back with the next)
     for name, t, at, n, _ in pieces():
-        if name in DUCK: i = int((t - FILM0 + 9.23) * SR); env[i:i + int(n * SR)] = DUCK[name]
+        if name == 'take' and at in DUCK: i = int((t - FILM0 + 9.23) * SR); env[i:i + int(n * SR)] = DUCK[at]
     r = int(.4 * SR); c = np.cumsum(np.concatenate([np.ones(r), env])); score = score[:need] * ((c[r:] - c[:-r]) / r)[:need, None]
     score = score[:int((end - FILM0 + 9.23) * SR)]; put(out, score, FILM0 - 9.23, -3.3, 9.0, .06)
     k = load(song); k = k[int((drop - lead) * bar):int((drop + after) * bar + bar / 4)]; put(out, ending(k, BAR / 4), end, level, .02, .5)

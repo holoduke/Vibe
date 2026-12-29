@@ -44,7 +44,7 @@ def engine(kind, v, seed):
     return out
 
 def ear(path):
-    a = np.array([[float(v) for v in l.split()] for l in open(path)]); eye, look = a[:, 1:4], a[:, 4:7]
+    a = np.array([[float(v) for v in l.split()] for l in open(path) if l[0] != '#']); eye, look = a[:, 1:4], a[:, 4:7]
     d = look - eye; d /= np.linalg.norm(d, axis=1, keepdims=True); r = np.cross(d, [0, 1.0, 0]); r /= np.linalg.norm(r, axis=1, keepdims=True)
     return int(a[0, 0]), eye, d, r
 
