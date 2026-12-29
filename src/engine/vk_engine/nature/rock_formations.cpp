@@ -30,6 +30,7 @@
 // Nothing stands on a road or within 1.3 m of a verge, on a bridge, in the water, where the
 // caller says no (buildings, the car park, the castle), or through another formation.
 #include "engine/vk_engine/rock_formations.h"
+#include "engine/buried.h"
 #include "engine/cliff_assets.h"
 #include "engine/slab_beds.h"     // (thick slabs: the bank shelf's smallest scale)
 #include "engine/highway.h"
@@ -118,6 +119,18 @@ float belly_of(int piece) {
     if (it != known.end()) return it->second;
     const game::LevelMesh m = g_kit[size_t(piece)].lod[1].whole();
     return known[piece] = rockrule::belly(m.verts.size(), [&](size_t i) { return m.verts[i].p; });
+}
+
+// The points of a piece's surface, the highest first.
+const std::vector<glm::vec3>& points_down(int piece) {
+    static std::unordered_map<int, std::vector<glm::vec3>> known;
+    const auto [it, fresh] = known.try_emplace(piece);
+    if (fresh) {
+        const game::LevelMesh m = g_kit[size_t(piece)].lod[kLevels - 1].whole();
+        for (const auto& v : m.verts) it->second.push_back(v.p);
+        std::sort(it->second.begin(), it->second.end(), [](const glm::vec3& a, const glm::vec3& b) { return a.y > b.y; });
+    }
+    return it->second;
 }
 
 bool try_add(const Env& env, int piece, glm::vec2 c, float yaw, float scale, int why, float sink, bool checks = true, float wade = 0.0f) {
@@ -2303,10 +2316,18 @@ void place(const Env& env) {
     // THE LAST WORD (2026-12-11): every formation as it finally stands is asked again - a placer moves or swaps a piece
     // after its own test (place_river_worn: a pile by the water becomes a whaleback up to 2.5 times as wide, in the same
     // place; the stream's boulders are lowered or turned after try_add) - and what reaches a road is taken out.
+    // And one that ended up WHOLLY UNDER THE GROUND is taken out too (2026-12-29, the owner: "we don't have hidden objects under
+    // terrain"; engine/buried.h): 178 of 5200 were, each with its collider, its place in the ray scene and its share of every frame.
     {
-        size_t keep = 0;
+        size_t keep = 0, sunk = 0;
+        const auto depth = [&](const glm::vec3& p) { return env.ground(p.x, p.z) - p.y; };
         for (size_t k = 0; k < g_inst.size(); ++k) {
             const Inst& in = g_inst[k];
+            if (in.why != 5 && buried::wholly(depth, points_down(in.piece), transform(in))) {
+                ++sunk;
+                if (in.why >= 0 && in.why < 11) --g_why[in.why];
+                continue;
+            }
             glm::vec3 w(0.0f);
             if (in.why != 5 && in.why != 15 && !clear_of_roads(in, road_clear::kMargin, &w)) {      // (15: asked by its own measure, place_bluff)
                 road_clear::count(road_clear::kFormations);
@@ -2318,6 +2339,7 @@ void place(const Env& env) {
             g_inst[keep++] = in;
         }
         g_inst.resize(keep);
+        log::infof("[rocks] %zu left out: wholly under the ground", sunk);
     }
     log::infof("[rocks] %zu formations: %d at cuts beside a road, %d at the foot of a bank, %d beside a road, %d gates, %d on cliffs, %d in crag bands, %d of the sea cliff, %d in the test row",
                g_inst.size(), g_why[0], g_why[1], g_why[2], g_why[3], g_why[4], g_why[7], g_why[6], g_why[5]);

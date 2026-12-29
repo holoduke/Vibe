@@ -358,6 +358,7 @@ void VulkanEngine::pfx_create_passes() {
             VkImageSubresourceRange rr{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
             vkCmdClearColorImage(cb, P.trk_c.image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &rr);
             vkCmdClearColorImage(cb, P.trk_tmp.image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &rr);
+            P.trk_have = false;      // (empty: the next frame makes them whole)
             {      // ([marks2] the tiles: all cleared, the table all empty - slot -1)
                 VkImageMemoryBarrier2 ib{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
                 ib.srcStageMask = VK_PIPELINE_STAGE_2_NONE; ib.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
@@ -1179,7 +1180,8 @@ void VulkanEngine::post_fx_tracks(VkCommandBuffer cmd, const std::vector<glm::ve
     const float tex = PostFxState::kTrkTexel;
     const float half = 0.5f * float(PostFxState::kTrkN) * tex;
     const glm::vec2 prev = P.trk_have ? P.trk_org : glm::vec2(1e6f);
-    P.trk_org = glm::floor((glm::vec2(eye.x, eye.z) - glm::vec2(half)) / tex) * tex;
+    // (it moves half a metre at a time, eight texels: between two moves, with no new print, the picture stays as it is)
+    P.trk_org = glm::floor((glm::vec2(eye.x, eye.z) - glm::vec2(half)) / (8.0f * tex)) * (8.0f * tex);
     P.trk_have = true;
     // Refill, by the time since the frame before (not per frame): while snow falls the tracks
     // fill again slowly - a rut is about gone after 4 minutes of heavy snow, 15 of light
@@ -1250,6 +1252,7 @@ void VulkanEngine::post_fx_tracks(VkCommandBuffer cmd, const std::vector<glm::ve
     // holds - wears the field the wheels feel; its fade steps with the tiles'; the window's texels that changed go to the
     // buffer track_stamp.comp reads (flags.y = 1)
     bool soil_cpu = false;
+    size_t soil_new = 0;      // (texels of the window that changed)
     if (!P.trk_field && P.trk_soil_ptr) P.trk_field = new soil_tracks::Field();
     if (P.trk_field && physics_ && !P.trk_hooked) {
         // (the wheels: the cage car's rays and the rigid car's tester ask here where they meet the ground - physics_world.cpp)
@@ -1274,6 +1277,7 @@ void VulkanEngine::post_fx_tracks(VkCommandBuffer cmd, const std::vector<glm::ve
         const glm::ivec2 w0 = glm::ivec2(glm::round(P.trk_org / tex));
         const size_t wrote = P.trk_field->sync_window(P.trk_soil_ptr, N, w0.x, w0.y);
         if (wrote) vmaFlushAllocation(allocator_, P.trk_soil_alloc, 0, VK_WHOLE_SIZE);
+        soil_new = wrote;
         soil_cpu = true;
         static const bool log_soil = std::getenv("VIBE_LOG_TRACKS") != nullptr;
         if (log_soil && (frame_number_ % 300) == 0)
@@ -1360,6 +1364,8 @@ void VulkanEngine::post_fx_tracks(VkCommandBuffer cmd, const std::vector<glm::ve
         }
         pfx_barrier(cmd);      // (the fine window takes what re-enters it from here: track_stamp.comp)
     }
+    // Nothing new: no print, no fade's step, the window where it was - the picture of the frame before stands.
+    if (prev == P.trk_org && n_fine == 0 && decay == 1.0f && soil_new == 0) return;
     const uint32_t N = PostFxState::kTrkN;
     pfx_dispatch(cmd, P.p_trk_stamp, P.s_trk_stamp, glm::vec4(0.0f), N, N);
     pfx_barrier(cmd);

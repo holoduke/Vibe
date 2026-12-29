@@ -97,6 +97,7 @@ float gnd_near_share(float t) {
     float nr = 6.0 * px_m / (kGndSsdmMax * (clamp(t * 0.01, 0.0, 1.0) * 4.0 + 1.0));
     return 1.0 - clamp(nr, 0.0, 1.0) * smoothstep(0.10, 0.30, nr);
 }
+float g_snow_press = 0.0;                // ... and how hard it is trodden or driven flat there (snow_surface.glsl snow_light)
 float g_snow_lie = 0.0;                  // how much of this pixel lies under snow (0..1): the grass there is buried and casts no shade
 float g_gnd_ssdm_h = 0.0;                // metres, 0 = nothing to displace at this pixel
 // Two materials laid over each other by their heights (the reference game's blend: the one that
@@ -1278,6 +1279,10 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     //  the mesh's scale (`side`: g_patch_n); the others back out of a steep face)
     int  i = 0, side = -1;
     vec4 hs = vec4(0.0);
+    // (the quarry's benches are cut to a sharp lip: the mesh rounds it off by less than 30 cm, and the lip wore the flat ground's
+    //  picture drawn out down it. 2026-12-29. Near by only: farther off the mesh is coarser, and what stayed on it lay in the
+    //  formula's own shade - the sunlit lips were eaten away in patches)
+    float off = qr_in(p.xz) ? mix(0.05, 0.3, smoothstep(12.0, 28.0, t)) : 0.3;
     RM_ONE_COPY for (int n = 0; n < 17; ++n) {
         bool sides = side >= 0 && side < 4;
         float e = clamp(t * 0.02, 0.4, 4.0);
@@ -1287,14 +1292,14 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             hs[side] = h;
             if (++side < 4) continue;
             g_patch_n = normalize(vec3(hs.x - hs.y, 2.0 * e, hs.z - hs.w));
-            g_patch_steep = smoothstep(0.3, 0.8, abs(p.y - hp)) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
+            g_patch_steep = smoothstep(off, 2.6667 * off, abs(p.y - hp)) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
             if (g_patch_steep <= 0.0) break;
         } else hp = h;
         if (n == 0) {
             // (the ground's slope here from its neighbours on the screen: for the stones' march at the end)
             sdx = dFdx(p.xz); sdy = dFdy(p.xz);
             shx = dFdx(hp); shy = dFdy(hp);
-            if (abs(p.y - hp) <= 0.3) break;
+            if (abs(p.y - hp) <= off) break;
             side = 0;
             continue;
         }

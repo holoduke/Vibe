@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1507 hooks.
+1509 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -269,6 +269,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_BOMB` | `engine/vk_engine/fx.cpp` | VIBE_LOG_BOMB=1: a bomb stopped by a building's shell (where) | Sparks of a shot, a bomb on a roof, a crater in paving (2026-12-04) |
 | `VIBE_LOG_BRAKE` | `engine/vk_engine/vehicles/traffic_cars.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_LOG_BREAK` | `engine/vk_engine/places/roadside_break.cpp` | VIBE_LOG_BREAK=1: every break, the car's loss, the piece's way to rest | Vehicle impacts on structures |
+| `VIBE_LOG_BURIED` | `engine/vk_engine/places/buried.cpp` | VIBE_LOG_BURIED=1: how many triangles of what stands still lie under the ground | `src/engine/vk_engine/` by topic |
 | `VIBE_LOG_BUS` | `engine/vk_engine/vehicles/town_bus.cpp` |  | GH-08 regional jet |
 | `VIBE_LOG_CAGE` | `engine/physics_world.cpp` |  | Cars driven by the cage (2026-11-27, plan F) |
 | `VIBE_LOG_CAMP` | `engine/vk_engine/places/camp_fire.cpp` | VIBE_LOG_CAMP=1: the nearest camp once a second (places/camp_fire.cpp) | Walking trails (2026-12-24) |
@@ -1261,6 +1262,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_HORN` | `engine/vk_engine/vehicles/car_horn.cpp` |  |  |
 | `VIBE_TEST_HUD_BAR` | `engine/vk_engine/ui/ui_gamehud.cpp` | VIBE_TEST_HUD_BAR=1: the weapon bar never fades (pictures) | The HUD's look (2026-12-07) |
 | `VIBE_TEST_HUD_MODE` | `engine/vk_engine/ui/ui_hud.cpp` |  | "I want to change ..." -> open this |
+| `VIBE_TEST_ICE_HALO` | (not committed yet) `engine/vk_engine/render/environment.cpp` | VIBE_TEST_ICE_HALO=<0..1>: the ring round the winter sun, held | Lying snow: its surface, edge and colour (2026-12-22) |
 | `VIBE_TEST_INCIDENT` | `engine/vk_engine/people/security_world.cpp` | VIBE_TEST_INCIDENT=<frame>,<kind>,<x>,<z>[,<severity>] | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_INCIDENT_NEAR_POLICE` | `engine/vk_engine/people/security_world.cpp` | VIBE_TEST_INCIDENT_NEAR_POLICE=<frame>,<kind>[,<ahead m>,<aside m>[,<severity>]]: an incident just ahead of the first police unit | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_TEST_INSECT` | `engine/vk_engine/places/insects.cpp` |  |  |

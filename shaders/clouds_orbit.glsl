@@ -81,6 +81,8 @@ void planet_bake(ivec2 px) {
 }
 vec3 eye_to_planet(vec3 v) { return v + 2. * cross(pw.eye.xyz, cross(pw.eye.xyz, v) + pw.eye.w * v); }
 void window_bake(ivec2 px) {
+    // (a quarter of it a frame while the eye goes slowly: atmosphere.cpp; its nearest texels are hundreds of metres wide)
+    if (pc.params2.x < 128. && ((px.x/8 + 2*(px.y/8) + int(pc.params2.x)) & 3) != 0) return;
     vec2 m = pw_window_metres((vec2(px) + .5) / vec2(imageSize(out_window)));
     float d = max(length(m), .01), a = min(d / kPlanetR, 3.1);
     vec3 G = eye_to_planet(vec3(m.x / d * sin(a), cos(a), m.y / d * sin(a)));

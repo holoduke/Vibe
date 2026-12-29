@@ -27,6 +27,7 @@ struct VulkanEngine::CloudState {
     AtmoImage              planet, window;                 // the planet's weather, whole and round the eye (clouds.comp modes 11 and 12)
     VkBuffer               planet_ubo = VK_NULL_HANDLE; VmaAllocation planet_ubo_alloc = nullptr;      // planet_weather.glsl's block
     int                    planet_row = -1;                // the next strip of the map to make (-1: the whole of it)
+    bool                   window_whole = false;           // the window round the eye has been made whole once (after that a quarter a frame)
     AtmoImage              cells, forms, field, density, lighting, history, advection;
     AtmoImage              raw;                            // this frame's rays, before they are laid with the history (clouds.comp mode 10)
     uint32_t               layer_w = 0, layer_h = 0;       // the layer's own size: up to twice the rays' (w, h) a side

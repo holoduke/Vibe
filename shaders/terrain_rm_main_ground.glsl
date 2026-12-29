@@ -717,26 +717,33 @@
             {
                 float steep = smoothstep(0.56, 0.78, 1.0 - nor.y);
                 if (steep > 0.01) {
-                    // beds: bands a metre or two thick along the region's bedding (rock_structure.glsl:
-                    // level, dipping or upright), their line wandering along the face
-                    float along = dot(pos.xz, vec2(0.071, 0.053));
-                    float bed = rs_unfold(pos).y * 0.42 + 0.7 * tile_noise2(pos.xz, 0.021, vec2(3.0)) + 0.35 * sin(along);
-                    float bands = mix(0.80, 1.14, smoothstep(0.25, 0.75, fract(bed))) * mix(0.90, 1.08, fract(bed * 3.1 + 0.37));
-                    float patchy = mix(0.82, 1.16, tile_noise2(pos.xz + pos.y * 0.6, 0.045, vec2(9.0)));
-                    vec3  tone = mix(vec3(0.083, 0.081, 0.081), vec3(0.135, 0.127, 0.118), tile_noise2(pos.xz - pos.y * 0.4, 0.011, vec2(1.0)));
-                    rm_cliff_alb = tone * clamp(aK, vec3(0.45), vec3(1.9)) * bands * patchy;
                     rm_cliff = steep * dw;
+                    rm_cliff_sand = smoothstep(0.0, 0.35, sand_ground(pos.xz));     // (full in the country: its 28 m noise let the grey rock through - fourth pass)
+                    // (the grey rock's own colour is worked out only where some of it shows: on pure sandstone nothing of it is left)
+                    if (rm_cliff_sand < 0.999) {
+                        // beds: bands a metre or two thick along the region's bedding (rock_structure.glsl:
+                        // level, dipping or upright), their line wandering along the face
+                        float along = dot(pos.xz, vec2(0.071, 0.053));
+                        float bed = rs_unfold(pos).y * 0.42 + 0.7 * tile_noise2(pos.xz, 0.021, vec2(3.0)) + 0.35 * sin(along);
+                        float bands = mix(0.80, 1.14, smoothstep(0.25, 0.75, fract(bed))) * mix(0.90, 1.08, fract(bed * 3.1 + 0.37));
+                        float patchy = mix(0.82, 1.16, tile_noise2(pos.xz + pos.y * 0.6, 0.045, vec2(9.0)));
+                        vec3  tone = mix(vec3(0.083, 0.081, 0.081), vec3(0.135, 0.127, 0.118), tile_noise2(pos.xz - pos.y * 0.4, 0.011, vec2(1.0)));
+                        rm_cliff_alb = tone * clamp(aK, vec3(0.45), vec3(1.9)) * bands * patchy;
+                    }
                     // The breaker pattern and the colour strip by altitude, shared with the rock
                     // formations (rock_breaker.glsl): a formation and the cliff behind it carry the same beds.
+                    vec3 fr_g = vec3(0.0);
                     {
                         float rk_bm;
                         vec3  rk_tone = rk_breaker(pos, nor, t, fp, rm_cliff_grad, rk_bm);
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
-                        vec3 fr_g;
-                        rk_tone *= rk_fracture(pos, nor, fp, fr_g);
-                        rm_cliff_grad = 0.6 * rm_cliff_grad + fr_g;
+                        // (blocks and joints: the grey rock's only, as on the meshes. The sandstone and the red rock have their own
+                        //  colour, without the cracks' dark in it: the blocks' tilts met in hard edges with nothing between them, square
+                        //  patches on the quarry's walls - and with the dark laid over them the walls looked like masonry. 2026-12-29)
+                        if (rm_cliff_sand < 0.999) rk_tone *= rk_fracture(pos, nor, fp, fr_g);
+                        rm_cliff_grad = mix(0.6, 1.0, rm_cliff_sand) * rm_cliff_grad + fr_g * (1.0 - rm_cliff_sand);
 #endif
-                        rm_cliff_alb = rk_gradient(pos, rm_cliff_alb * rk_tone, 1.0 - clamp(nor.y, 0.0, 1.0), scene.water_params.y);
+                        if (rm_cliff_sand < 0.999) rm_cliff_alb = rk_gradient(pos, rm_cliff_alb * rk_tone, 1.0 - clamp(nor.y, 0.0, 1.0), scene.water_params.y);
                         rm_cliff_grad *= rm_cliff;
                     }
                     // In the WHITE SANDSTONE COUNTRY (sandstone_region.glsl sand_ground) the face is that
@@ -744,7 +751,6 @@
                     // formations' own palette (sand_key_colour) from the strata in the world
                     // (sand_strata_key), at the ground's scale of albedo; the scan's grain at a third.
                     // (2026-12-01: it was the dark rock above - grey cliffs among the white formations)
-                    rm_cliff_sand = smoothstep(0.0, 0.35, sand_ground(pos.xz));     // (full in the country: its 28 m noise let the grey rock through - fourth pass)
                     if (rm_cliff_sand > 0.001) {
                         vec3 sc = sand_key_colour(sand_strata_key(pos, nor, fp)) * 0.66 * mix(1.0, clamp(dot(aK, vec3(0.299, 0.587, 0.114)), 0.6, 1.5), 0.33);     // (the scan's luminance only - fourth pass)
                         rm_cliff_alb = mix(rm_cliff_alb, sc, rm_cliff_sand);
@@ -758,6 +764,7 @@
                         if (ck.z > 0.001) {
                             float grain = mix(1.0, clamp(dot(aK, vec3(0.299, 0.587, 0.114)), 0.55, 1.6), 0.45);
                             rm_cliff_alb = mix(rm_cliff_alb, red_rock_colour(sand_strata_key(pos, nor, fp)) * grain, ck.z);
+                            rm_cliff_grad -= fr_g * (rm_cliff * ck.z * (1.0 - rm_cliff_sand));
                             rm_cliff_sand = max(rm_cliff_sand, ck.z);
                         }
                     }
@@ -1269,7 +1276,10 @@
                 // the normal above is made from) and the prints pressed in.
                 if (gnd_h_on) {
                     float lump = 0.030 * g_snow * noise2(pos.xz * 2.6 + 3.0) * smoothstep(0.0, 0.4, snow_cov);
-                    float lvl = snow_cov * 0.11 + lump + 0.12 * smoothstep(0.35, 0.75, snow_cov);      // (deep snow buries the clods)
+                    // (deep snow buries the clods - and rises no higher than it needs to for that: a flat 12 cm more made a raised
+                    //  lip along every edge of the snow on bare sand, smeared into stripes by the displacement, 2026-12-30)
+                    float lvl = snow_cov * 0.09 + lump;
+                    lvl += clamp(gnd_h + 0.015 - lvl, 0.0, 0.14) * smoothstep(0.35, 0.75, snow_cov);
                     float in_low = smoothstep(-0.004, 0.008, lvl - gnd_h) * smoothstep(0.0, 0.08, snow_cov);
                     in_low = mix(in_low, 1.0, smoothstep(0.45, 0.80, snow_cov));      // (only a thin rim shows what is under it)
                     // (a full sheet needs no level of its own - only its lumps and a floor for the

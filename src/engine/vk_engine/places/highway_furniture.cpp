@@ -13,6 +13,7 @@
 // To add another kind of roadside object: make it in build_stretch(). No colliders yet.
 // What of it breaks (signs, lamps, reflector posts: 2026-12-04) is listed for roadside_break.cpp at "WHAT BREAKS".
 #include "engine/vk_engine/internal.h"
+#include "engine/buried.h"
 #include "engine/facade_glass.h"
 #include "engine/bus_line.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -1640,6 +1641,7 @@ void RoadFurnitureSys::hw_chunk_remake(int want) {
             if ((quick || sign_cell) && asks_levels(lm)) stash_mesh_lods(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size(), MeshLods{});
         } else if (k < pre->lods.size() && (pre->lods[k].levels > 0 || sign_cell || pre->chain[k].tier > 0) && asks_levels(lm))
             stash_mesh_lods(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size(), std::move(pre->lods[k]));
+        if (buried::on()) { buried::part(want >= kSignId ? "road signs and tracks" : "road and its furniture", lm, glm::translate(glm::mat4(1.0f), org)); }
         CastleMeshGpu g = eng.sys<PackagesSys>().make_mesh_part(lm);
         // (signs round 2: a sign is drawn whole at any distance - its lettering is geometry, and the coarser index
         //  levels of mesh_lod.h took triangles out of the letters from 18 m: boards could not be read)

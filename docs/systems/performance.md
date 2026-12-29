@@ -1054,3 +1054,24 @@ the ray is lower than that relief can stand (`g_gr_cap`). And whether one of the
 
 No gain, left as they were: separate variants of the final pass (without the underwater code 6 % smaller, without the other upscalers' paths 22 %: the same 128 registers), an early depth test for the far turf, a bounding box round the
 stream banks in the plants' placement.
+
+## 2026-12-29: nothing that lies wholly under the ground
+
+The owner: "It's really important that we don't have hidden objects under terrain. That's wasted cpu gpu right." The rule and its test
+are one small header, `src/engine/buried.h`: a triangle is buried when its corners and its middle are all under the ground, a body when
+every point of its surface is (asked from the highest point down: what shows is known after one or two). `VIBE_LOG_BURIED=1` counts it over
+everything that stands still, place by place and rock by rock (`places/buried.cpp`; it slows the loading, so not for timings or pictures).
+
+What was found and done:
+
+| | before | after |
+|---|---|---|
+| Large rocks wholly under the ground (each with a collider, a place in the ray scene and its share of every frame) | 178 of 5205 | taken out where every rock gets its last word, `rock_formations.cpp place` (162; the rest shows by a hand's width of doubt) |
+| Loose stones drawn, quarry | 21 700 | 16 800: over the last tenth of its reach a stone had sunk out of sight and was still placed, culled, drawn and put in the shadow map (`tuft_place.comp`, after `bury`) |
+| Gravestones by the chapel | 249 000 triangles, three corners each | 178 000, corners shared: the foot under the turf is not made (`level.cpp append_graves`) |
+
+The buildings, the roads and their furniture were fine: 0 to 7 % of their triangles, footings mostly. The loading and frame times do not
+change measurably by this on the main PC; the stones' share is in lists of tiny triangles.
+
+**The margin** (`kMargin`, 10 cm) is there because the drawn ground is not the CPU's to the centimetre. A new placer that lays things by a
+rule of its own asks `buried::wholly` before it keeps one.

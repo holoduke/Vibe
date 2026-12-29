@@ -28,6 +28,7 @@
 // all), VIBE_LOG_PLACE, VIBE_PLACE_LOD=<id>:<n>, VIBE_PLACE_NO_DETAIL, VIBE_PLACE_NO_CARS.
 #include "npc/shop_hours.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/buried.h"
 #include "engine/facade_glass.h"
 #include "engine/vk_engine/systems/live_screens.h"
 #include "engine/vk_engine/systems/hud.h"
@@ -1771,6 +1772,7 @@ void PackagesSys::pkg_stream_poll() {
                     }
                     batch_compact.push_back(it.car < 0);
                     if (it.design < 0 && it.car < 0) PackageStreamState::place_part(gpu, P.X, P.X, it.mesh.bmin, it.mesh.bmax);      // (a design's and a car kind's parts are templates: their copies are placed)
+                    if (buried::on() && it.design < 0 && it.car < 0) { buried::water(eng.rt_.water_level); buried::part(P.id.c_str(), part_tier ? tm : it.mesh, P.X); }
                     uint32_t mask = 0;
                     if (it.merged) mask = 1u << 16;
                     else if (it.design >= 0) mask = 0;                // (a design's part is drawn through its plots' copies only)

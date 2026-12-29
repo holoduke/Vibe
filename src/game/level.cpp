@@ -6,11 +6,14 @@
 #include <cstdint>
 #include <cstdlib>
 #include "game/mesh_pack.h"
+#include "engine/buried.h"
 #include "engine/cache_dir.h"
 #include "engine/resource.h"
 #include <filesystem>
 #include <system_error>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <glm/vec2.hpp>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -1201,6 +1204,18 @@ int append_graves(Level& lv, const std::vector<GravePlace>& stones, const std::f
             return p * cl + glm::cross(ax, p) * sl + ax * (glm::dot(ax, p) * (1.0f - cl));     // Rodrigues
         };
         glm::vec3 lo(1e9f), hi(-1e9f);
+        // (its foot is not drawn, and corners that are the same are kept once - 2026-12-29: 26 stones were 249 000 triangles,
+        //  half of them under the ground, and 24 MB of corners)
+        std::unordered_map<std::string_view, uint32_t> have;
+        std::vector<LevelVertex> corner;
+        corner.reserve(m.v.size());                        // (the keys look into it: it must not move)
+        const auto put = [&](const LevelVertex& q) {
+            corner.push_back(q);
+            const auto [it, fresh] = have.try_emplace(std::string_view(reinterpret_cast<const char*>(&corner.back()), sizeof(LevelVertex)), uint32_t(mesh.verts.size()));
+            if (fresh) mesh_push(mesh, q); else corner.pop_back();
+            return it->second;
+        };
+        const auto under = [&](const glm::vec3& p) { return ground(p.x, p.z) - p.y; };
         for (size_t t = 0; t + 2 < m.v.size(); t += 3) {
             LevelVertex v[3];
             for (int k = 0; k < 3; ++k) {
@@ -1212,10 +1227,10 @@ int append_graves(Level& lv, const std::vector<GravePlace>& stones, const std::f
             }
             const glm::vec3 g = glm::cross(v[1].p - v[0].p, v[2].p - v[0].p);
             const bool flip = glm::dot(g, v[0].n + v[1].n + v[2].n) < 0.0f;
-            const uint32_t b0 = uint32_t(mesh.verts.size());
-            mesh_push(mesh, v[0]); mesh_push(mesh, v[1]); mesh_push(mesh, v[2]);
-            if (flip) mesh.idx.insert(mesh.idx.end(), { b0, b0 + 2, b0 + 1 });
-            else      mesh.idx.insert(mesh.idx.end(), { b0, b0 + 1, b0 + 2 });
+            if (buried::least_depth(under, v[0].p, v[1].p, v[2].p) > 0.5f * buried::kMargin) continue;      // (the churchyard is levelled ground)
+            const uint32_t a = put(v[0]), b = put(v[1]), c = put(v[2]);
+            if (flip) mesh.idx.insert(mesh.idx.end(), { a, c, b });
+            else      mesh.idx.insert(mesh.idx.end(), { a, b, c });
         }
         // Collider: the part above the ground, a little slimmer than the stone.
         lo.y = gy - 0.2f;

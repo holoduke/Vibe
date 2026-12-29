@@ -79,6 +79,7 @@
 #include "engine/world_sound.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/footsteps.h"
+#include "engine/gpu_particles.h"
 #include "engine/frustum.h"
 #include "engine/gltf_loader.h"
 #include "engine/cpu_prof.h"
@@ -1073,8 +1074,8 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 if (!was_on_ground && player_.on_ground && pre_vel.y < -5.0f && !player_swimming_)
                     audio_->play_local(ClipID::Land, glm::clamp(-pre_vel.y / 15.0f, 0.3f, 1.0f), 0.06f, 0.08f);
             }
-            // Player only. Scripted scenes have their own sound mix.
-            if (audio_ && audio_->ok()) {
+            // Player only. Scripted scenes have their own sound mix. (without sound the steps still throw up snow)
+            if (const bool heard = audio_ && audio_->ok(); heard || env_->snow > 0.3f) {
                 static const bool muted = std::getenv("VIBE_NO_STEPS") != nullptr;
                 static footsteps::Cadence cadence;
                 const float speed = glm::length(glm::vec2(player_.velocity.x,player_.velocity.z));
@@ -1095,9 +1096,21 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     }
                     const auto surface=footsteps::surface(paved,feet-h,h-rt_.water_level,ny,season_w_[3]);
                     const float vol=glm::clamp(.132f+.022f*speed,.15f,.39f)*(1-.55f*player_.crouch_factor);
+                    // POWDER: the boot throws a little loose snow forwards and up, more of it at a run (snow_surface.glsl is the snow it lies in)
+                    if (surface==footsteps::Snow && gpup::on() && env_->ws.melt<.15f) {
+                        const float run=glm::smoothstep(1.2f,6.0f,speed);
+                        const glm::vec3 way=glm::vec3(player_.velocity.x,0,player_.velocity.z)/std::max(speed,.1f);
+                        gpup::Burst b; b.kind=gpup::Dust; b.count=uint32_t(3+int(9*run));
+                        b.pos=glm::vec3(x,feet+.05f,z)-way*.10f; b.pos_jit=glm::vec3(.09f,.03f,.09f);
+                        b.vel=way*(.35f*speed)+glm::vec3(0,.35f+.75f*run,0); b.vel_jit=.25f+.45f*run;
+                        b.size=.03f+.03f*run; b.size_jit=.5f; b.life=.55f+.5f*run; b.life_jit=.4f;
+                        // (over 1: a puff is lit at about half of what the snow under it gets, and at .9 it was a dark smudge on it)
+                        b.color=glm::vec3(1.62f,1.70f,1.80f); b.opacity=.30f+.25f*run; b.floor_y=feet-.03f;
+                        gpup::emit(b);
+                    }
                     const float wet = 1.0f - pin.wade_pace;      // (through water: the ground under it is dull, the leg splashes)
-                    audio_->play_local(ClipID(int(ClipID::StepFirst)+surface*footsteps::variants+variant),vol*(1.0f-0.9f*std::min(wet*4.0f,1.0f)),.045f,.085f);
-                    if (wet > 0.02f) world_sound_->play_effect(ClipID::Splash,glm::vec3(x,feet+0.1f,z),glm::clamp(.05f+.30f*wet,.05f,.20f)*glm::clamp(speed*.5f,.3f,1.0f),1.05f+.08f*float(variant),0.0f,3200.0f);
+                    if (heard) audio_->play_local(ClipID(int(ClipID::StepFirst)+surface*footsteps::variants+variant),vol*(1.0f-0.9f*std::min(wet*4.0f,1.0f)),.045f,.085f);
+                    if (heard && wet > 0.02f) world_sound_->play_effect(ClipID::Splash,glm::vec3(x,feet+0.1f,z),glm::clamp(.05f+.30f*wet,.05f,.20f)*glm::clamp(speed*.5f,.3f,1.0f),1.05f+.08f*float(variant),0.0f,3200.0f);
                     if (static const bool lg=std::getenv("VIBE_LOG_STEPS")!=nullptr; lg)
                         log::infof("[steps] %s %d at %.1f m/s",footsteps::names[surface],variant+1,double(speed));
                 }

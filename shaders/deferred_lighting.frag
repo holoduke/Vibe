@@ -148,6 +148,7 @@ vec3 sample_sky(vec3 dir) {
 #include "lp_hit.glsl"       // the rays, and what they met (shared with the reflections' pass, refl_trace.comp)
 #define WX_SHELTER_MAP
 #define WX_RAYS
+#include "snow_surface.glsl"         // what the sun does in snow: the ground's and a mesh's alike
 #include "weather_surface.glsl"      // weather on surfaces over time: wetness, streams, the ray up (wx_*)
 
 // Every local light near the player and its grid of cell lists (lights.cpp; scene.lp_flags bit 16):
@@ -723,7 +724,8 @@ void dl_main(ivec2 frag, float z_buf) {
         bool  wet_here = scene.weather.x > 0.01 && !scene_sheltered(world_pos);       // (dry under a listed roof)
         // Winter: snow on what faces up - roofs, wall tops, branches, stones.
         // (not on the player's own arms and gun: they are within a metre of the eye - they came out white)
-        float sc = wx_d < 1.3 || ploughed ? 0.0 : snow_cover(N, world_pos);
+        // (leaves and needles hold snow at a slant too, one on the other: lying flat only, a bush stood bright green in deep snow - 2026-12-30)
+        float sc = wx_d < 1.3 || ploughed ? 0.0 : snow_cover(leafy ? normalize(N + vec3(0.0, 0.40, 0.0)) : N, world_pos);
         // (2026-11-28, the owner: "in winter many inside places are white". Snow kept off only the listed
         //  shelters (scene_sheltered: the station, the airfield); every other roof - the office, the castle's
         //  halls, bridges, the mart's canopy - had snow on the floor under it. One ray straight up: if
@@ -799,6 +801,12 @@ void dl_main(ivec2 frag, float z_buf) {
     vec3 wp_safe = dls.wp_safe;
     vec3 Ng = dls.Ng;
     seed_stable = dls.seed;
+    // Snow on a thing that stands still has the snow's own surface, as on the ground beside it, not the tiles' or planks' under it.
+    const bool snow_still = wx_sc > 0.01 && wx_car < 0.0 && !foliage && !cpaint && (material_id == 1 || material_id == 16);
+    if (snow_still && cam_dist < 60.0) {
+        vec2 sr = snow_relief(world_pos.xz, cam_dist * 1.5 * scene.viewport.w, N.y).xy;
+        N = normalize(mix(N, normalize(mix(N, Ng, 0.7) - vec3(sr.x, 0.0, sr.y) * 0.7), wx_sc));
+    }
 
     // ---------------------------------------------------------------
     //  Sun direct
@@ -2163,6 +2171,18 @@ void dl_main(ivec2 frag, float z_buf) {
             if (material_id == 13) sun_term += cc_flake * cc_polish * 5.0 * mix(albedo, vec3(dot(albedo, vec3(0.333))), 0.4) / max(dot(albedo, vec3(0.333)), 0.08) * sun_rad;
         }
     }
+    // SNOW ON A MESH: lit as the ground's snow is (terrain_rm_main_gi.glsl; the formulas are one text: snow_surface.glsl).
+    // (and summer's old snow on the rocks up there: it is in their colour already)
+    float snow_l = wx_sc;
+    if (snow_l <= 0.01 && world_pos.y > kSnowLowest && !leafy && !pfx && !cpaint && metallic < 0.5 && N.y > 0.5)
+        snow_l = snow_of(diff_albedo) * smoothstep(0.5, 0.8, N.y);
+    if (snow_l > 0.01 && !leafy) {
+        float px_s = cam_dist * 1.5 * scene.viewport.w;
+        vec3 in_snow = diff_albedo * snow_light(Ng, N, Vv, L, 0.0);
+        if ((snow_still || wx_sc <= 0.01) && cam_dist < 30.0 && ndl > 0.02)
+            in_snow += vec3(2.4 * (1.0 - smoothstep(9.0, 30.0, cam_dist)) * snow_glint(world_pos, N, Vv, L, px_s));
+        sun_term += in_snow * sl_sun(snow_l * term_fade * (1.0 - shadow) * sun_gate);
+    }
     // ASPHALT ON A MESH (16): LIT AS THE GROUND LIGHTS ITS ROAD (2026-12-04). The ground has a light of its own
     // (terrain_rm_main_ground.glsl part 3, terrain_rm_main_gi.glsl; the formulas are ONE text since 2026-12-20:
     // surface_light.glsl): the sun by a wrapped cosine with the "terrain contrast" power, taken from the surface without
@@ -2834,6 +2854,11 @@ void dl_main(ivec2 frag, float z_buf) {
         //  raymarched ground: surface_light.glsl sl_ground_contrast_k, one formula for both)
         if (abs(scene.grass_rm_params2.w - 1.0) > 0.005)
             lit *= sl_ground_contrast_k(dot(lit, vec3(0.2126, 0.7152, 0.0722)), dot(diff_albedo, vec3(0.2126, 0.7152, 0.0722)), 1.0);
+    }
+    // The snow the wind drives over the ground goes over a mesh's road and a snowed roof as well (snow_surface.glsl; terrain_rm_main_gi.glsl).
+    if (road_mesh || (snow_still && wx_sc > 0.2)) {
+        float blown = Ng.y > 0.75 && sky_vis > 0.3 ? snow_blown(world_pos.xz, cam_dist, abs(dot(Ng, Vv))) * smoothstep(0.75, 0.95, Ng.y) * smoothstep(0.3, 0.7, sky_vis) : 0.0;
+        if (blown > 0.004) lit = mix(lit, snow_blown_light(Vv, L, sl_sun((1.0 - shadow) * sun_gate), ambient_combined), blown);
     }
     if (pfx) {
         const vec3 kYp = vec3(0.2126, 0.7152, 0.0722);

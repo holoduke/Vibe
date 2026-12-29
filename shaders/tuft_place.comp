@@ -929,6 +929,7 @@ void carpet_place(uint PB, uint idx) {
         w = mix(w, min(1., litter * sorted + .62 * foot * smoothstep(.02, .12, litter)), cone);
     }
     w *= 1.0 - P_FADE2.z * (1.0 - smoothstep(0.10, 0.30, sz));
+    w *= smoothstep(0.38, 0.60, Nn.y);      // (nothing loose lies on a wall: none over 67 degrees, all of them under 53 - 2026-12-29)
     // (near a cut-out edge - a road's verge - fewer: the gravel there is the debris')
     if (g_nf_ok && nf_inside(xz)) {
         float near_cut = 1.0;
@@ -995,6 +996,10 @@ void carpet_place(uint PB, uint idx) {
     bury = min(bury + 0.18 * (1.0 - smoothstep(0.45, 0.60, Nn.y)), 1.05);
     // Apply this last so even a shallow pebble finishes below the ground.
     bury = mix(1.05, bury, sink);
+    // WHOLLY UNDER THE GROUND: NOT DRAWN AT ALL (2026-12-29, the owner: "we don't have hidden objects under terrain. That's wasted
+    // cpu gpu"). Over the last tenth of its reach - a sixth of the area - a stone had gone down out of sight and was still placed,
+    // culled and drawn, for the picture and for the shadows. What stands out by less than a third of a pixel is not there.
+    if (0.8 * sz * (1.0 - bury) * P_PIX.x < 0.33 * dd) return;
     // the up axis: the slope's normal, tilted a little each its own way (a stone does not lie square to the slope)
     // (what broke off and rolled lies more askew)
     vec2 tj = (vec2(cl_hash01(cell_id, 0x36000000u + cand, kind_k), cl_hash01(cell_id, 0x37000000u + cand, kind_k)) - 0.5) * mix(0.36, 0.95, max(broken_k, max(cone, hole)));

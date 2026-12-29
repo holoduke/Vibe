@@ -321,7 +321,7 @@ void VulkanEngine::init_clouds() {
     make(cloud_->weather, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, kWeatherN, kWeatherN, 1, "cloud weather");
     make(cloud_->planet, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, kPlanetN, kPlanetN, 1, "planet weather");
     make(cloud_->window, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, kWindowN, kWindowN, 1, "planet weather round the eye");
-    cloud_->planet_row = -1;
+    cloud_->planet_row = -1; cloud_->window_whole = false;
     {
         VkBufferCreateInfo bi{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
         bi.size = sizeof(planet_weather::State); bi.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -737,7 +737,13 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
             pc.light_col = light;
             cloud_->planet_row = all ? 0 : (cloud_->planet_row + int(kPlanetStrip)) % int(kPlanetN);
         } break;
-        case 12: run(12,kWindowN/8,kWindowN/8,1); break;
+        case 12: {      // (a quarter of it a frame, all of it after a jump and at an aircraft's pace)
+            const float frame_no = pc.params2.x;
+            if (!continuous || !cloud_->window_whole || movement > 4.f) pc.params2.x += 128.f;
+            run(12,kWindowN/8,kWindowN/8,1);
+            pc.params2.x = frame_no;
+            cloud_->window_whole = true;
+        } break;
         case 5: case 6: run(float(pass.mode),16,5,128); break;
         case 7:
             // This pixel's ray through last frame's camera: columns 0, 1 and 2 make the ray one metre deep, column 3

@@ -972,7 +972,8 @@ void shadow_map(ivec2 px) {
     if (clear_layer()) { imageStore(o_shadow,px,vec4(1.)); return; }
     bool whole = pc.params2.x >= 128.;
     int frame = int(pc.params2.x), tile = px.x/8 + px.y/8;
-    bool near_ = whole || mod(pc.params2.x, 128.) < 64. || ((tile + frame) & 1) == 0;
+    // (a quarter of the near map a frame, an eighth of the wide one: the clouds go a metre in four frames, a texel is 16 m)
+    bool near_ = whole || mod(pc.params2.x, 128.) < 64. || ((tile + px.y/8 + frame) & 3) == 0;
     bool wide = whole || ((px.x/8 + 3*(px.y/8) + frame) & 7) == 0;
     if (!near_ && !wide) return;
     vec2 v = imageLoad(o_shadow, px).rg;

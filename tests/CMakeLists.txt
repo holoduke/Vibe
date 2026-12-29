@@ -124,6 +124,7 @@ add_executable(vibe_tests
     test_through.cpp
     test_footsteps.cpp
     test_gate.cpp
+    test_buried.cpp
     test_rock_rule.cpp
     test_shark.cpp
     test_place_poles.cpp
