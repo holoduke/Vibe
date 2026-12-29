@@ -66,8 +66,9 @@ bool g_rm_no_relief = false;
 float rm_gl_fix_stone(float t) { return GND_LAYERS ? RM_TEX_BIAS * (1.0 - smoothstep(12.0, 16.0, t)) : 0.0; }
 float rm_gl_fix_earth(float t, float lawn) { return GND_LAYERS ? RM_TEX_BIAS * (1.0 - smoothstep(4.0, 6.5, t)) * (1.0 - lawn) : 0.0; }
 #ifdef VIBE_BAKE
-#define RM_BAKE_FIX_S(t)       rm_gl_fix_stone(t)
-#define RM_BAKE_FIX_E(t, lawn) rm_gl_fix_earth(t, lawn)
+// (the two levels before the feet - texels under 7 mm - keep the bias: no grain is laid over them, g_bake_near)
+#define RM_BAKE_FIX_S(t)       (pc.model[0].z < 0.007 ? 0.0 : rm_gl_fix_stone(t))
+#define RM_BAKE_FIX_E(t, lawn) (pc.model[0].z < 0.007 ? 0.0 : rm_gl_fix_earth(t, lawn))
 #else
 #define RM_BAKE_FIX_S(t)       0.0
 #define RM_BAKE_FIX_E(t, lawn) 0.0
@@ -1363,10 +1364,9 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             if (nk <= 0.01) return t;
             float pw = (1.0 - plateauWeight(p.xz)) * (1.0 - smoothstep(0.3, 0.98, rw.y));
 
+            if (nk * pw <= 0.01) return t;
             float hmax = 0.17 * nk * pw;
             float back = min(hmax / -slope, min(1.2, t - 0.06));
-            int pm = g_peb_mode;
-            g_peb_mode = 2;
             vec4 gsite = vec4(0.0);                                  // (the open ground's relief joins the march where it is near: mole hills, clods, ruts)
 #if !defined(VIBE_LITE)
             bool gmarch = gr_march_begin(p, ro + rd * (t - back), inversesqrt(1.0 + dot(gr, gr)), t, gsite);
@@ -1384,31 +1384,25 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             int kS = gmarch && gsite.y > 0.01 ? 22 : (rmarch ? 14 : 12);
             float ta = t - back, dt = back / float(kS);
             float t0 = ta, t1 = -1.0;
-            for (int i = 0; i <= kS; ++i) {
-                float tt = ta + dt * float(i);
-                vec3  q  = ro + rd * tt;
-                float st = min(rm_pebbles(q.xz, tt), 0.17) * nk * pw;
+            // (how thick the stones lie: at the march's two ends and its middle, a parabola between)
+            vec4 da = vec4(0.0), db = vec4(0.0), dc = vec4(0.0);
+            RM_ONE_COPY for (int i = 0; i < 3; ++i) { da = db; db = dc; dc = peb_march_dens(ro.xz + rd.xz * (ta + 0.5 * back * float(i))); }
+            // (one loop for the steps and, once one is under a stone, the four halvings: one copy of the stones in the code)
+            int fine = 0;
+            RM_ONE_COPY for (int i = 0; i <= kS + 4; ++i) {
+                float tt  = fine > 0 ? 0.5 * (t0 + t1) : ta + dt * float(i), u = (tt - ta) / back;
+                vec3  q   = ro + rd * tt;
+                float top = q.y - (hp + dot(gr, q.xz - p.xz));                    // the ray's height over the ground's plane
+                float st  = min(peb_march(q.xz, tt, top / (nk * pw), mix(mix(da, db, 2.0 * u), mix(db, dc, 2.0 * u - 1.0), u)), 0.17) * nk * pw;
 #if !defined(VIBE_LITE)
                 if (gmarch) st = max(st, gr_march_step(q.xz, gsite) * nk);
-                if (rmarch) st = max(st, rk_march_step(q, rn_pl, rsite) * nk);
+                if (rmarch && top < 0.06 * nk * rsite.y) st = max(st, rk_march_step(q, rn_pl, rsite) * nk);
 #endif
-                if (q.y - (hp + dot(gr, q.xz - p.xz)) < st) { t1 = tt; break; }
-                t0 = tt;
+                if (top < st) t1 = tt; else t0 = tt;
+                if (fine > 0 ? ++fine > 4 : (t1 > 0.0 ? t1 >= t - 1e-4 : i == kS)) break;
+                if (t1 > 0.0 && fine == 0) fine = 1;
             }
-            if (t1 > 0.0 && t1 < t - 1e-4) {
-                for (int i = 0; i < 4; ++i) {
-                    float tm = 0.5 * (t0 + t1);
-                    vec3  q  = ro + rd * tm;
-                    float st = min(rm_pebbles(q.xz, tm), 0.17) * nk * pw;
-#if !defined(VIBE_LITE)
-                    if (gmarch) st = max(st, gr_march_step(q.xz, gsite) * nk);
-                    if (rmarch) st = max(st, rk_march_step(q, rn_pl, rsite) * nk);
-#endif
-                    if (q.y - (hp + dot(gr, q.xz - p.xz)) < st) t1 = tm; else t0 = tm;
-                }
-                t = t1;
-            }
-            g_peb_mode = pm;
+            if (fine > 4) t = t1;
         }
     }
     return t;

@@ -72,6 +72,10 @@
     // texel is 7.5 mm there, two to four pixels of the screen. Within three metres it is worked out per pixel - the scans at their own
     // sharpness - and hands over to the picture in a dither from 2.7 to 3.7 m, which the frames' gathering makes a fade: no pixel does both.
     bool gnd_near = t < 2.7 + vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 41.0) && !RMDBG(2);
+    // (2026-12-28: ... unless the picture has its two finer levels for it, src/engine/foot_ground.h: then they are read - a third to a
+    //  half of the frame was this, looking down. While they fade in, by a share of the pixels.)
+    rm_bake_near();
+    if (gnd_near && vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 17.0) < g_bake_near) gnd_near = false;
     if (g_bake_t0 > 0.0 && g_patch_steep <= 0.0 && !gnd_near) rm_baked = rm_bake_fetch(pos, t, nor, mate, hw_pave, hw_gloss, sand_cov);     // (not on a face the patch mesh cannot follow: the bake is top-down - rm_patch_hit)
     // THE GROUND IN TWO DRAWS (2026-12-25, the far level; terrain_water_pass.cpp THE GROUND THAT IS READ). The build that only
     // reads the baked picture (VIBE_GROUND_READ: a quarter of the code, compiled long before the other) draws every pixel the
@@ -124,6 +128,9 @@
             // No earth grain under a lawn (the turf layer's own rule): the floor under the grass stays as it was.
             float lawn = far_e > 0.0 ? smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)) : 0.0;
             float st   = smoothstep(0.15, 0.6, rockw);
+            // (nor before the feet, where the picture's own texels are finer than the pixel: g_bake_near. The layer is a guess, and on gravel
+            //  it laid the earth's twigs over the stones.)
+            if (g_bake_near > 0.0) { float nf = smoothstep(2.7, 3.7, t); far_s *= nf; far_e *= nf; }
             float w_sc = sm * far_s, w_rk = st * (1.0 - sm) * far_s, w_so = (1.0 - st) * (1.0 - sm) * far_e * (1.0 - lawn);
             // Loose earth's scanned clods shouldn't reappear on top of a cached beach.
             if (w_so > 0.0) w_so *= 1.0 - smoothstep(0.12, 0.45, rm_bay);
@@ -135,7 +142,7 @@
             // (2026-12-10, agent "polish": the two-levels-up read below only as far as the grain gives the detail
             //  back - where it gave back little (a lawn's edge, earth beyond 9 m) the slope was left soft and smooth:
             //  the "glassy" patch on a sunlit steep slope seen from 1 - 2 m)
-            float steep = (1.0 - smoothstep(0.58, 0.76, gm.y)) * (1.0 - smoothstep(20.0, 30.0, t)) * min(w_sc + w_rk + w_so, 1.0);
+            float steep = (1.0 - smoothstep(0.58, 0.76, gm.y)) * (1.0 - smoothstep(20.0, 30.0, t)) * min(w_sc + w_rk + w_so, 1.0) * smoothstep(-1.0, 0.0, blf);      // (none in the two finest levels: their texels are finer than the pixel down a slope too)
             if (steep > 0.02) {
                 float l2 = min(blf + 2.0, g_bake_top), l0 = floor(l2);
                 vec3  u0 = vec3(pos.xz / (float(kBakeSize) * kBakeTexel0 * exp2(l0)), l0);

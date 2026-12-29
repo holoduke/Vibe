@@ -19,7 +19,7 @@
     {
         // Slider-driven strength; skip the entire march when 0.
         float fogStrength = pc.grass_params.x;
-        bool  fogGodRays  = pc.grass_params.z > 0.5;
+        bool  fogGodRays  = mod(pc.grass_params.z, 2.0) > 0.5;      // (over it: the ground before the feet, rm_bake_near)
         if (fogStrength > 0.001) {
         // Distance-LOD on the fog march: full 12 steps near the
         // camera, drop to 4 past 150 m. Distant terrain pixels with

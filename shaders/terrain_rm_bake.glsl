@@ -30,6 +30,11 @@
 const int   kBakeLevels = 12;
 const int   kBakeSize   = 2048;
 const float kBakeTexel0 = 0.0075;
+// THE GROUND BEFORE THE FEET (2026-12-29): two levels finer than 0 - "-1" and "-2", 3.75 and 1.9 mm a texel - in the arrays' last
+// two layers, kept only while somebody looks at ground that near (src/engine/foot_ground.h, terrain_bake.cpp).
+const int   kBakeFine   = 2;
+float g_bake_fine = 0.0;        // how many of them may be read (0: none; between two while the finer one fades in)
+float g_bake_near = 0.0;        // the share of the pixels before the feet that read them (the rest is worked out per pixel)
 float g_bake_t0 = 0.0;          // the distance level 0 is made for (0 = no baked texture this frame); main()
 float g_bake_lmin = 0.0;        // the first level in use (the finest are left alone while the camera moves fast)
 bool  g_bake_fill = false;      // a fill is under way: ground nearer than the first level is worked out, not read from it
@@ -76,9 +81,22 @@ layout(set = 0, binding = 48) uniform sampler2DArray u_bake_m;
 // The material at `pos`, `t` from the eye, from the baked pictures. False: not there (too far,
 // a texel that may not be used, footprints near by - they change from step to step): the
 // caller works it out as before.
+void rm_bake_near() {
+    float q = floor(pc.grass_params.z * 0.5);
+    g_bake_fine = mod(q, 16.0) * 0.25; g_bake_near = floor(q / 16.0) / 15.0;
+}
+float bake_layer(float l) { return l < -0.5 ? float(textureSize(u_bake_m, 0).z - 1 - kBakeFine) - l : l; }
 bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate, out float hw_pave, out float hw_gloss, out float sand_cov) {
     nor = vec3(0.0, 1.0, 0.0); mate = vec3(0.0); hw_pave = 0.0; hw_gloss = 0.0; sand_cov = 0.0;
     float lf = log2(max(t / g_bake_t0, 1.0));
+    // Before the feet: a level finer than the pixel's own size (the frames' jitter resolves it, as the scans' bias does per pixel), as
+    // far as its window reaches; over to the pixel's own between 2.7 and 3.7 m.
+    bool fine = g_bake_near > 0.0 && t < 3.7 && min_a > 0.9;
+    if (fine) {
+        vec2  off = abs(pos.xz - scene.camera_pos.xz);
+        float x   = log2(max(max(off.x, off.y), 1e-3) / (0.47 * float(kBakeSize) * kBakeTexel0)), l = ceil(x);
+        lf = max(max(log2(max(t, 0.05) / g_bake_t0) - (1.0 + 0.25 * RM_TEX_BIAS) * (1.0 - smoothstep(2.7, 3.7, t)), -g_bake_fine), l + smoothstep(l - 0.25, l, x));
+    }
     if (lf > g_bake_top) {
         // Beyond the last level's distance: the last level itself, while the point lies in its window
         // (with the far levels only - out to about 3.5 km, a texel then up to two pixels; what the
@@ -89,28 +107,29 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
         lf = g_bake_top;
     }
     if (g_bake_fill && lf < g_bake_lmin) { g_bake_why = 1; return false; }
-    lf = max(lf, g_bake_lmin);
+    if (!fine) lf = max(lf, g_bake_lmin);
     float l0 = floor(lf), f = lf - l0;
     float span0 = float(kBakeSize) * kBakeTexel0 * exp2(l0);
-    vec3 u0 = vec3(pos.xz / span0, l0);
+    vec3 u0 = vec3(pos.xz / span0, bake_layer(l0));
     vec4 m = textureLod(u_bake_m, u0, 0.0);
     vec4 a = textureLod(u_bake_a, u0, 0.0);
     vec2 n = textureLod(u_bake_n, u0, 0.0).rg;
     if (f > 0.02 && l0 < g_bake_top - 0.5) {
-        vec3 u1 = vec3(pos.xz / (span0 * 2.0), l0 + 1.0);
+        vec3 u1 = vec3(pos.xz / (span0 * 2.0), bake_layer(l0 + 1.0));
         m = mix(m, textureLod(u_bake_m, u1, 0.0), f);
         a = mix(a, textureLod(u_bake_a, u1, 0.0), f);
         n = mix(n, textureLod(u_bake_n, u1, 0.0).rg, f);
     }
     g_bake_lf = lf;
-    if (m.a < min_a) {
+    if (fine && m.a >= 0.83) { }      // (a slope's texels, twice as long at 60 degrees, are still finer than the pixel)
+    else if (m.a < min_a) {
         // A SLOPE IS READ A LEVEL FINER (2026-12-23). A picture from above has 1 / ny too few texels down a slope, so ground over 44
         // degrees was worked out per pixel: a hillside close by cost 4 to 15 ms where flat ground costs 0.5. But the level under
         // the one a distance asks for reaches out to 2.4 times its own distance, and its texels are half as long: read from it
         // a slope of 60 degrees is as sharp as one of 44 was. Along the contour, where nothing is stretched, that would be too
         // fine for the pixel: two taps half a pixel apart there.
         g_bake_why = 4; g_bake_ma = m.a;
-        if (min_a < 0.9 || m.a < 0.83) return false;
+        if (min_a < 0.9 || m.a < 0.83 || fine) return false;
         vec2  off = abs(pos.xz - scene.camera_pos.xz);
         float x   = log2(max(max(off.x, off.y), 1e-3) / (0.47 * float(kBakeSize) * kBakeTexel0));      // (the finest level whose window holds the point)
         float l   = max(ceil(x), g_bake_lmin);

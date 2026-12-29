@@ -373,6 +373,7 @@ void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid, int 
                                   (plants_first::g_drawn ? 4.f : 0.f);
         if (sys<GroundSys>().terrain_patches_active()) pc.grass_params.y = sys<TerrainDataSys>().terrain_bake_readable() ? sys<TerrainDataSys>().terrain_bake_read_t0() : 0.0f;
         else if (sys<TerrainDataSys>().terrain_bake_readable()) pc.grass_params.y = -sys<TerrainDataSys>().terrain_bake_read_t0();      // (from the air: terrain_bake.cpp; negative - the flag above is never)
+        pc.grass_params.z += sys<TerrainDataSys>().terrain_bake_near();      // (the ground before the feet, over the fog's flag: terrain_rm_bake.glsl rm_bake_near)
         if (!grid) pc.grass_params.w += float(whose);      // (16, 32: which of the ground's two draws this is - terrain_rm_main_ground.glsl)
         vkCmdPushConstants(cmd, pipeline_layout_,
                            kPushConstantStages,

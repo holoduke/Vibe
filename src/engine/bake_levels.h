@@ -15,6 +15,7 @@
 //   * SPEED, in the air: the strips of level l and all coarser ones are about 4 x size x v / (texel0 x 2^l) texels a
 //     second; the finest level kept is the one that holds this under `rate`. What is given up is ground detail finer
 //     than the craft's own motion smears.
+// (The two levels finer than 0, for the ground before the feet, have their own rule: foot_ground.h.)
 // A level left out is not drawn; the terrain pass reads the next one in use (terrain_rm_bake.glsl g_bake_lmin).
 
 #include <algorithm>
@@ -55,6 +56,13 @@ inline int next_first_level(int cur, const In& in) {
     slack.h = in.h * 1.25f; slack.speed = in.speed * 1.25f;
     if (!flying(in.h)) slack.h = in.h;          // (landed: the fine levels come back at once)
     return std::min(cur, first_level(slack));
+}
+
+// ANOTHER RESOLUTION (2026-12-29): a level is made for the distance at which its texel is a pixel (`t0` for level 0), and its scans are read
+// with the upscaler's texture bias; both go with the render height, which the automatic scale changes every few seconds. A level is
+// read from its distance to twice that anyway, so a third of an octave is not seen: only beyond that is it worth drawing again.
+inline bool outgrown(float t0, float t0_made, float bias, float bias_made) {
+    return !(t0_made > 0.0f) || std::abs(std::log2(t0 / t0_made)) > 0.33f || std::abs(bias - bias_made) > 0.33f;
 }
 
 }  // namespace vibe::bake_levels

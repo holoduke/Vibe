@@ -441,7 +441,19 @@ The owner's "review once more the river system: mesh details, flow, proper stone
 - **One surface where three reaches meet** (`wc_stream_at` / `wc::at`): beside the joints of a winding stair the blend took two
   segments, and where the second changed the surface jumped by up to 32 cm. The hit's search ended on the jump: holes to the bed,
   torn banks, a green wedge beside a fall. Three segments are blended now, over a width that ends where a fourth begins. The bed is
-  carved from the same surface, so its cache is `channel-v2`. Test: "The surface is one piece where three reaches ... meet".
+  carved from the same surface, so its cache has a version (`channel-v3-`, `world.cpp`). Test: "The surface is one piece where three reaches ... meet".
+- **A brook's valley side is of one piece** (2026-12-29, `water_course.cpp` `blend_side`, `water_course.glsl` `wc_blend_side`: keep them in step). A black
+  crack ran down the hillside inside a bend. Past the water's reach the side was shaped by the one segment holding the point; up the
+  slope inside a bend that one changes to another place of the course, with another bank's width: a step of up to 0.9 m. Now every
+  segment about as near counts there, by how much further it is; the span grows with the distance from the water, and the level goes over
+  to the points' own, so a fall makes no step in the side either. Within the water's reach the bank's width comes blended from the search
+  itself (`At::bank`, by how far the point is past the bank seen from each of the three segments; the depth too): the water's edge had hard steps, and
+  the bank a tear at the waterline. The drawn ground is the shader's carve plus the difference of two
+  grids, so a change on the CPU alone does not show. Test: "the side of a stream's valley has no crack ...".
+- **No strip of sky along a steep bank** (2026-12-29, `terrain_rm_main_water.glsl`, the mirror's march): the mirrored ray's search starts half a
+  metre up the ray. At a steep bank that point lies in the ground already; the march found the land at distance 0, and 0 was read as "nothing".
+  A distance of 0 is a hit, -1 a miss. And the boulders along a brook have a rock's colour in the mirror (their own is in their picture, white
+  there), as along the big river and round the lake.
 - **Steep chutes** carry more air between their white strands and mirror less (`terrain_rm_main_water.glsl`): the mirror broke
   up into shards on them.
 - **A chute's mirror leans with it** (2026-12-22, `terrain_rm_main_water.glsl wt_mean_n`): the Fresnel's masking took the level for the

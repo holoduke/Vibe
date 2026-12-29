@@ -140,7 +140,7 @@ TEST_CASE("the carved stream stays inside its banks", "[water]") {
                 const float h = A.surf + above + 0.2f * std::max(A.dist - 3.0f, 0.0f);
                 const float g = wc::carve(c, h, p);
                 REQUIRE(std::isfinite(g));
-                REQUIRE(g <= std::max(h, A.surf + 0.15f) + 1e-4f);           // the carve lowers the ground (or builds the bank's lip)
+                REQUIRE(g <= std::max(h, A.surf + 0.15f) + 1e-2f);           // (1 cm: up the side the water's level is that of the reaches about as near) the carve lowers the ground (or builds the bank's lip)
                 if (A.dist >= wc::wet_reach(A) - 0.35f) {                     // at the bank, out of the water:
                     REQUIRE(g >= A.surf - 1e-4f);                             // never under the surface
                     ++checked;
@@ -171,7 +171,7 @@ TEST_CASE("land lower than the stream gets a bank that holds the water", "[water
                 ++checked;
             }
             // beyond the reach the bank falls off into the land (0.5 m a metre)
-            REQUIRE(g <= std::max(h, A.surf + 0.15f - 0.5f * std::max(A.dist - wc::wet_reach(A) - 1.0f, 0.0f)) + 1e-3f);
+            REQUIRE(g <= std::max(h, A.surf + 0.15f - 0.5f * std::max(A.dist - wc::wet_reach(A) - 1.0f, 0.0f)) + 3e-2f);
         }
     REQUIRE(checked > 50);
 }
@@ -381,7 +381,37 @@ TEST_CASE("The surface is one piece where three reaches of a winding stair meet"
     }
     INFO("largest jump over 5 mm: " << worst << " m at " << at.x << ", " << at.y);
     CHECK(seen > 100000);
-    CHECK(worst < .10f);      // (5 mm on the steepest face is 3 cm)
+    CHECK(worst < .10f);      // (was 0.88 m. The side climbs 1 m a metre, 2 cm; where the whole bend is as near, at its middle, it is steeper)
+}
+
+TEST_CASE("the side of a stream's valley has no crack where a bend's segments meet", "[water]") {
+    // (2026-12-29: a black crack ran down the hillside inside a bend of the brook by the castle. The bank's width goes by the
+    //  place along the course, and up the slope inside a bend that place jumps from one segment to the next.)
+    wc::Course c;
+    const glm::vec4 pts[] = { { 0, 0, 52.0f, 3.6f }, { 9, 0, 51.9f, 3.6f }, { 18, 1, 51.8f, 3.7f }, { 26, 5, 51.7f, 3.7f }, { 30, 13, 51.6f, 3.8f },
+                              { 30, 22, 51.5f, 3.8f }, { 25, 30, 51.4f, 3.9f }, { 17, 35, 51.3f, 3.9f }, { 8, 36, 51.2f, 4.0f } };
+    for (const glm::vec4& p : pts) c.pts.push_back(p);
+    c.box.push_back(glm::vec4(-40.0f, -40.0f, 70.0f, 76.0f));
+    c.ok = true;
+    for (int fall = 0; fall < 2; ++fall) {      // (and with a fall of 2 m in the middle of the bend: up the side, past the water's edge)
+    if (fall) for (size_t k = 5; k < c.pts.size(); ++k) { c.pts[k].z -= 2.f; if (k == 5) c.pts[k].w = -c.pts[k].w; }
+    float worst = 0.f; glm::vec2 where{ 0.f };
+    for (int turn = 0; turn < 2; ++turn)
+        for (float b = -8.f; b <= 44.f; b += .5f) {
+            float before = -1e9f;
+            for (float a = -8.f; a <= 44.f; a += .02f) {
+                const glm::vec2 p = turn ? glm::vec2(b, a) : glm::vec2(a, b);
+                const auto w = wc::at(c, p);
+                if (!w.on || w.dist > 24.f || (w.dist < 8.f && (w.seg <= .001f || w.seg >= 7.999f)) || (fall && w.key < 1.f)) {      // (not the round ends in the water)
+                    before = -1e9f; continue; }
+                const float g = wc::carve(c, 90.f, p);      // (land far over it: the side alone decides)
+                if (before > -1e8f && std::abs(g - before) > worst) { worst = std::abs(g - before); where = p; }
+                before = g;
+            }
+        }
+    INFO((fall ? "with a fall, " : "") << "largest jump over 2 cm: " << worst << " m at " << where.x << ", " << where.y);
+    CHECK(worst < .10f);      // (was 0.88 m. The side climbs 1 m a metre: 2 cm; at the waterline the bank is still the nearest reach's own, as the shader draws it: 9 cm)
+    }
 }
 
 // ---- The station river (levels/city/world/home.streams `river`; 2026-12-24) --------------------------

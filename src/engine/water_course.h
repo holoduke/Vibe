@@ -110,6 +110,8 @@ struct At {
     float ramp = 0.0f;                  // a river's valley level: the points' levels a point upstream, evenly between them - never under surf, no step at a fall
     float sseg = 0.0f;                  // a river's seg, blended over the segments whose regions meet here (as ramp and bend are): no step in the valley's side where they do
     float open = 1.0f;                  // 0 on the line where another reach's valley meets this one's, 1 from 25 m off it (its spurs and its bend's shape fade out toward it)
+    float bank = 0.0f;                  // a brook's half width at the bed on this side (the banks wander), blended where segments meet as surf is
+    float key = 0.0f;                   // m past the reach the water can have (< 0: within it) - the measure the segments are chosen by
     bool  big = false;
 };
 At at(const Course& c, glm::vec2 wp);
