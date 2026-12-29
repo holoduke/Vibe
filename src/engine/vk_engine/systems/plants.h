@@ -71,6 +71,16 @@ template<> struct VulkanEngine::Sys<PlantsSysTag> : SysBase {
     void  rebuild_scatter();
     void  build_edit_ui();
     WorldPropParams veg_place_params() const;
+    // The small plants' pipelines (scatter.frag "THREE BUILDS OF THIS FILE"; pipelines_setup.cpp init_scatter_pipeline): the grass and
+    // the heath, the loose stones, all the rest (the engine's scatter_plant_pipeline_).
+    struct ScatterBuild { VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE; VkPipeline pipeline = VK_NULL_HANDLE; };
+    ScatterBuild blades_, stones_;
+    VkPipeline scatter_pipeline(int species) const {
+        using S = ScatterSet;
+        if (species >= S::kStoneSpecies0 && species <= S::kStoneSpecies1) return stones_.pipeline;
+        const bool grass = species == 15 || species == 17 || species == 18 || species == S::kPlumeSpecies || species == S::kHeatherSpecies;
+        return grass ? blades_.pipeline : eng.scatter_plant_pipeline_;
+    }
 };
 
 } // namespace vibe

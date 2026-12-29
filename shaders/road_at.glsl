@@ -61,25 +61,39 @@ void rm_det_sample(int idx, vec2 uv, float lod, out vec4 n, out vec3 a) {
     n = rm_at_normal(idx, A, lod);
     a = rm_at_albedo(idx, A, lod);
 }
-// A SLOPE'S OWN PROJECTION for the rock and scree scans (2026-12-09). A scan laid from above is stretched down a
-// slope by 1 / n.y, one laid on the wall by 1 / sqrt(1 - n.y^2): at 45 degrees both are 1.4 times as long as wide
-// and their blend is a smear of two. So between the ground plane and the wall there is a third plane, tilted 45
-// degrees toward the slope's side (x or z, whichever the normal leans to more): the scan is stretched by a tenth at most
-// where the slope faces along an axis, by about a sixth where it faces between two. uv0 = the plane the normal is nearest to, uv1 / w1 = the next one and its share where two meet
-// (0: one sample). k0 / k1: how the scan's normal turns into the ground's frame (dT = x on the surface, dB = -z):
-// xy' = (k.x * n.x + k.y * n.y, k.z * n.x + k.w * n.y). The top plane is the old one: level ground is untouched.
+// A SLOPE'S OWN PROJECTION for the rock and scree scans (2026-12-09; the tilted planes without the height since 2026-12-29). A scan laid
+// from above is stretched down a slope by 1 / n.y. So between the ground plane and the wall there are two more, for slopes round 45 and
+// round 60 degrees, turned toward the slope's side (x or z, whichever the normal leans to more): the scan is drawn together down the slope
+// by 1.41 and by 2, which leaves it a fifth too long or too short at most. They go by the place on the map alone: with the height in it
+// (a true plane, as it was) every bump of a few centimetres pulled the stones about, and no stone of the scan was left whole.
+// n: the LAND's slope over a metre (never a pixel's own normal: neighbouring pixels then lie on different planes - a mush).
+// uv0 = the plane the normal is nearest to, uv1 / w1 = the next one and its share where two meet (0: one sample). k0 / k1: how the scan's
+// normal turns into the ground's frame (dT = x on the surface, dB = -z): xy' = (k.x * n.x + k.y * n.y, k.z * n.x + k.w * n.y).
 void rm_slope_proj(vec3 p, vec3 n, out vec2 uv0, out vec2 uv1, out float w1, out vec4 k0, out vec4 k1) {
-    bool  ax = abs(n.x) > abs(n.z);
+    float lean = abs(n.x) - abs(n.z);
+    bool  ax = lean > 0.0;
     float s  = ax ? (n.x < 0.0 ? -1.0 : 1.0) : (n.z < 0.0 ? -1.0 : 1.0);
-    vec2  dg = ax ? vec2(p.z, (p.y - s * p.x) * 0.70711) : vec2(p.x, (p.y - s * p.z) * 0.70711);
+    vec2  dg = ax ? vec2(p.z, -s * p.x) : vec2(p.x, -s * p.z);
     vec2  wl = ax ? p.zy : p.xy;
     vec4  kt = vec4(1.0, 0.0, 0.0, 1.0);
-    vec4  ks = ax ? vec4(0.0, s, -1.0, 0.0) : vec4(1.0, 0.0, 0.0, -s);       // (the tilted plane and the wall turn alike)
-    float a = smoothstep(0.86, 0.94, n.y);       // 1: the ground plane
-    float b = smoothstep(0.32, 0.44, n.y);       // 0: the wall
-    if (a > 0.5)      { uv0 = p.xz; k0 = kt; uv1 = dg; k1 = ks; w1 = 1.0 - a; }
-    else if (b > 0.5) { uv0 = dg; k0 = ks; if (a > 0.0) { uv1 = p.xz; k1 = kt; w1 = a; } else { uv1 = wl; k1 = ks; w1 = 1.0 - b; } }
-    else              { uv0 = wl; k0 = ks; uv1 = dg; k1 = ks; w1 = b; }
+    vec4  ks = ax ? vec4(0.0, s, -1.0, 0.0) : vec4(1.0, 0.0, 0.0, -s);       // (the tilted planes and the wall turn alike)
+    vec2  t1 = dg * vec2(1.0, 1.41421), t2 = dg * vec2(1.0, 2.0);
+    float a = smoothstep(0.87, 0.93, n.y);       // 1: the ground plane
+    float m = smoothstep(0.57, 0.63, n.y);       // 0: the steeper of the two between
+    float b = smoothstep(0.32, 0.40, n.y);       // 0: the wall
+    k0 = ks; k1 = ks;
+    if (a > 0.5)      { uv0 = p.xz; k0 = kt; uv1 = t1; w1 = 1.0 - a; }
+    else if (m > 0.5) { uv0 = t1; uv1 = t2; w1 = 1.0 - m; if (a > 0.0) { uv1 = p.xz; k1 = kt; w1 = a; } }
+    else if (b > 0.5) { uv0 = t2; uv1 = wl; w1 = 1.0 - b; if (m > 0.0) { uv1 = t1; w1 = m; } }
+    else              { uv0 = wl; uv1 = t2; w1 = b; }
+    // (a slope that faces between x and z: over from the one side's plane to the other's, where nothing else is blended)
+    float dgn = 0.5 - 6.0 * abs(lean) / max(abs(n.x) + abs(n.z), 1e-4);
+    if (dgn > w1 && a < 0.5 && b > 0.5) {
+        float so = ax ? (n.z < 0.0 ? -1.0 : 1.0) : (n.x < 0.0 ? -1.0 : 1.0);
+        uv1 = (ax ? vec2(p.x, -so * p.z) : vec2(p.z, -so * p.x)) * vec2(1.0, m > 0.5 ? 1.41421 : 2.0);
+        k1 = ax ? vec4(1.0, 0.0, 0.0, -so) : vec4(0.0, so, -1.0, 0.0);
+        w1 = dgn;
+    }
 }
 vec4 rm_slope_turn(vec4 n, vec4 k) {
     vec2 v = n.xy - 0.5;

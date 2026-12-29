@@ -933,7 +933,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         };
         // Flowers + ferns: per-species mesh, instance ranges in one buffer.
         if (scatter_.plant_buffer && scatter_plant_pipeline_) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scatter_plant_pipeline_);
+            VkPipeline bound = VK_NULL_HANDLE;
             PushConstants ppc = spc;
             ppc.grass_params = glm::vec4(std::max(45.0f, rt_.grass_distance * 0.9f), 1.0f,
                                          anim_time_, rt_.terrain_raymarch_enabled ? 1.0f : 0.0f);
@@ -947,6 +947,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
                 if (sp >= ScatterSet::kStoneSpecies0 && sp <= ScatterSet::kStoneSpecies1) continue;      // (THE STONE CARPET: after the ground's relief is raised - draw_stone_carpet)
                 if (scatter_.plant_count[sp] == 0 && sp == 16) continue;      // (the grass and THE WILD FLORA placed on the GPU are in no list here: species 0..15, 17.. may have none of their own)
                 if (veglod::hook_skip() & (sp == 15 ? 1u : sp == 17 ? 2u : sp == 18 ? 4u : (sp >= ScatterSet::kStoneSpecies0 && sp <= ScatterSet::kStoneSpecies1) ? 512u : (sp == ScatterSet::kPlumeSpecies || sp == ScatterSet::kHeatherSpecies) ? 256u : 8u)) continue;      // (VIBE_PLANT_SKIP: veg_lod.h; 256 = the heath's plume grass and heather, 512 = the stone carpet)
+                if (const VkPipeline p = sys<PlantsSys>().scatter_pipeline(sp); p != bound) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bound = p);
                 ppc.grass_params.x = plant_max_d(sp);   // per-group draw distance (settings)
                 // (the two grass meshes: height, blades, root radius, root depth - tuft_cd.glsl)
                 if (sp == 15 || sp == 17 || sp == 18) { const float* s = sp == 15 ? ScatterSet::kTuftShape : sp == 17 ? ScatterSet::kTurfShape : ScatterSet::kMeadowShape; ppc.tex_params = glm::vec4(s[0], s[1], s[2], s[3]); }
@@ -1009,7 +1010,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     // every larger stone, its foot under it. Now the clods and the stones meet as two shapes do.
     auto draw_stone_carpet = [&]() {
         if (!scatter_.plant_buffer || !scatter_plant_pipeline_ || (veglod::hook_skip() & 512u)) return;
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scatter_plant_pipeline_);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sys<PlantsSys>().scatter_pipeline(ScatterSet::kStoneSpecies0));
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
         PushConstants p{};
         p.mvp = vp; p.model = glm::mat4(1.0f); p.prev_mvp = prev_vp;

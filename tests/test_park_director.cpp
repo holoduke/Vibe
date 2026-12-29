@@ -173,6 +173,21 @@ TEST_CASE("who has to give way where two ways meet is let in after a while, and 
     CHECK(drives(16.0f) > 1e8f);
 }
 
+TEST_CASE("nobody is let in before a car on a fast road that cannot stop any more", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    const uint32_t one = 501, main = 77;
+    V.put(car_at(one, -9.0f, 5.0f, 1.5707963f));
+    const auto asks = [&](float s) { bool ok = false; for (float t = 0.0f; t < s; t += kDt) { ok = D.ask(car(one), 0.5f, join, true) || ok; D.tick(kDt, V); } return ok; };
+    V.put(car_at(main, 0.0f, 50.0f, 0.0f, 26.0f));      // (45 m off at 26 m/s: there in less than two seconds)
+    CHECK_FALSE(asks(5.0f));                             // (no gap, however long he has waited)
+    CHECK_FALSE(asks(20.0f));
+    V.put(car_at(main, 0.0f, 50.0f, 0.0f, 8.0f));       // (it has slowed for him)
+    CHECK(asks(1.0f));
+    D.release(car(one));
+    V.put(car_at(main, 0.0f, 250.0f, 0.0f, 26.0f));     // (and one that is far enough off is no hindrance)
+    CHECK(asks(1.0f));
+}
+
 TEST_CASE("nobody drives on to ground somebody waits for when there is no room beyond it", "[parkdirector]") {
     VehicleSpace V; ParkDirector& D = V.director();
     V.put(car_at(1, -9.0f, 5.0f, 1.5707963f)); V.put(car_at(5, 0.0f, 16.0f, 0.0f));
@@ -278,4 +293,45 @@ TEST_CASE("somebody between a parked car and the nose of one that turns in besid
     REQUIRE(StepAside(V, person(1), at, *V.get(car(1))).find(-1.83f, to));
     CHECK_FALSE(ParkDirector::on(*D.find(car(1)), vs_person(person(1), to, 0.0f)));
     CHECK(glm::distance(at, to) < 4.6f);
+}
+
+TEST_CASE("nobody backs out before a car that comes round the bend of the aisle", "[parkdirector]") {
+    // (the airfield's staff car park, world 6: 2 m before his ground at 3.7 m/s, half-way round the corner. Straight on it would have gone past)
+    const auto out = [] { return ParkDirector::sweep({ { 1399.2f, 0.0f, -462.0f }, { 1397.0f, 0.0f, -461.4f }, { 1395.7f, 0.0f, -460.0f }, { 1395.1f, 0.0f, -458.2f }, { 1395.2f, 0.0f, -456.8f } }, true, 2.35f, 0.95f); };
+    for (const bool bends : { true, false }) {
+        VehicleSpace V; ParkDirector& D = V.director();
+        V.put(vs_box(car(1), glm::vec3(1395.2f, 0.0f, -456.8f), 3.14159265f, 2.35f, 0.95f));
+        V.put(vs_box(car(2), glm::vec3(1405.8f, 0.0f, -462.04f), bends ? -0.86f : -0.90f, 2.35f, 0.95f, 3.7f));
+        V.put(vs_box(car(2), glm::vec3(1405.6f, 0.0f, -462.2f), -0.90f, 2.35f, 0.95f, 3.7f));
+        D.ask(car(1), 0.0f, out);
+        D.tick(0.1f, V);
+        CHECK(D.ask(car(1), 0.0f, out) == !bends);
+    }
+}
+
+TEST_CASE("who has pulled over beside a lorry is not in its way", "[parkdirector]") {
+    // (the coast road at the airfield, world 21: 17 cm between them, and the lorry asked for its way round the corner for a minute and more)
+    for (const float beside : { 2.07f, 0.9f }) {        // (m from middle to middle, across: beside it, and with half its width before it)
+        VehicleSpace V; ParkDirector& D = V.director();
+        V.put(vs_box(car(1), glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, 4.3f, 0.95f));
+        V.put(vs_box(car(2), glm::vec3(beside, 0.0f, beside > 1.9f ? 4.4f : -8.0f), 0.0f, 2.35f, 0.95f));
+        const auto way = [] { return ParkDirector::sweep({ { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, -6.0f }, { 0.3f, 0.0f, -12.0f }, { 1.4f, 0.0f, -18.0f } }, false, 4.3f, 0.95f); };
+        D.ask(car(1), 0.0f, way);
+        D.tick(0.1f, V);
+        CHECK(D.ask(car(1), 0.0f, way) == (beside > 1.9f));
+    }
+}
+
+TEST_CASE("somebody at the flank of a car that turns in finds the gap between the two bays", "[parkdirector]") {
+    // (the shops' car park, world 32: 70 cm between the parked car and the one that will stand beside it)
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(vs_box(car(9), glm::vec3(1321.0f, 0.0f, 1754.2f), 0.0f, 2.6f, 0.95f, 0.0f, kVsParked));
+    const VBox in = vs_box(car(1), glm::vec3(1322.1f, 0.0f, 1758.1f), 0.91f, 2.6f, 0.95f); V.put(in);
+    const auto rest = [] { return ParkDirector::sweep({ { 1321.5f, 0.0f, 1758.6f }, { 1322.1f, 0.0f, 1758.1f }, { 1322.9f, 0.0f, 1757.2f }, { 1323.4f, 0.0f, 1756.0f }, { 1323.6f, 0.0f, 1755.0f }, { 1323.6f, 0.0f, 1754.2f } }, false, 2.6f, 0.95f); };
+    D.moving(car(1), 0.8f, rest);
+    const glm::vec3 at(1322.21f, 0.0f, 1756.5f);
+    glm::vec3 to(0.0f);
+    REQUIRE(StepAside(V, person(1), at, *V.get(car(1))).find(-2.2f, to));
+    CHECK_FALSE(ParkDirector::on(*D.find(car(1)), vs_person(person(1), to, 0.0f), ParkDirector::kRoom));      // (not where the car itself goes)
+    CHECK(vs_gap(vs_person(person(1), to, 0.0f), *V.get(car(9))) > -0.05f);
 }

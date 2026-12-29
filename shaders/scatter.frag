@@ -2,10 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
 
-// Ground clutter fragment: rock-textured Lambert with the scene's sun +
-// shadow + sky ambient. Ships pre-shaded colour through the gbuffer as
-// material 5 (pass-through), same contract as grass.frag, so the
-// deferred pass keeps the forward look exactly.
+// The small plants, the grass and the loose stones: their colour, normal and roughness into the G-buffer. The lighting
+// pass (deferred_lighting.frag) lights them; without it they are lit here (at the end).
 
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vColor;
@@ -32,11 +30,14 @@ layout(push_constant) uniform PC {
     vec4 grass_params;   // .y = 1 for plants
 } pc;
 
-// (Stones are real geometry now; the depth write below is the raster depth.)
-#ifdef VIBE_REVZ
-layout(depth_less) out float gl_FragDepth;         // (it only ever moves away from the eye; reversed depth: depth_conv.glsl)
-#else
-layout(depth_greater) out float gl_FragDepth;
+// THREE BUILDS OF THIS FILE (2026-12-29; tools/cmake/shaders.cmake, pipelines_setup.cpp init_scatter_pipeline), each with only the code of
+// what it draws, so the compiler can drop the rest (docs/systems/rendering.md "The small plants in three builds"):
+//   VIBE_STONES  the loose stones (part 40): nothing is cut out of them, so their depth is tested and written before the shading
+//   VIBE_BLADES  the grass and the heath (parts 8, 10 .. 14)
+//   neither      all other plants, the debris and the sea's life
+// The depth is the triangle's own: a write of gl_FragDepth, even of the same value, costs the early depth write.
+#ifdef VIBE_STONES
+layout(early_fragment_tests) in;
 #endif
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec2 outMotion;
@@ -91,29 +92,31 @@ vec2 _octa_encode(vec3 n) {
 }
 
 void main() {
+#ifndef VIBE_STONES
     if (vCullKill > 0.5) discard;
+#endif
 
     vec3 N = normalize(vNormal);
-    bool plant = pc.grass_params.y > 0.5;
-    int part = plant ? int(vUv.x + 0.5) : -1;
-    bool carpet = part == 40;
+#if defined(VIBE_STONES)
+    const bool carpet = true, blade = false, gravel = false, photo = false;
+    int part = 40;
+#elif defined(VIBE_BLADES)
+    const bool carpet = false, blade = true, gravel = false, photo = false;
+    int part = int(vUv.x + 0.5);
+#else
+    const bool carpet = false, blade = false;
+    int part = int(vUv.x + 0.5);
     bool gravel = part == 22 || part == 26 || part == 27;
     bool photo = part == 76 || part == 77;      // (a photographed leaf or flower)
+#endif
     vec3 wpos = vWorldPos;
-    gl_FragDepth = gl_FragCoord.z;
-    if (plant && !carpet) {
+    if (!carpet) {
         // Two-sided cards / fronds: face the normal toward the viewer.
         vec3 V = normalize(scene.camera_pos.xyz - vWorldPos);
         if (dot(N, V) < 0.0) N = -N;
     }
 
-    // Rock albedo: the terrain rock layer (slot 7); on plants and gravel from two sides.
-    vec3 bw = abs(N);
-    float wA = bw.x + bw.z * 0.5;
-    float wB = bw.y;
-    vec3 tex = carpet ? vec3(1.0) : (texture(u_albedo[7], wpos.zy * 2.0).rgb * wA +
-                                     texture(u_albedo[7], wpos.xz * 2.0).rgb * wB) / max(wA + wB, 1e-3);
-    vec3 albedo = tex * vColor;
+    vec3 albedo = vColor;
     // Sample directly below the fragment. A single stone can span the edge of a clay patch.
     bool hasg = false;
     vec3 gcl = vec3(0.0);
@@ -289,19 +292,20 @@ void main() {
     }
     // (part 10 = a flowering stalk of the meadow: a grass blade in everything but its head)
     float stalk_u = 0.0;
-    bool  stalk = part == 10;
-    if (stalk) { part = 8; stalk_u = 2.0; }
+    bool  stalk = blade && part == 10;
+    if (stalk) stalk_u = 2.0;
     // (THE HEATH, 2026-12-06 - heath_region.glsl: 11 = a plume grass's stalk and plume, 12 = a heather sprig, 13 = a
     //  plume grass's leaf. Blades in how they stand, move and are lit; what they show is drawn below.)
-    bool  plume = part == 11, sprig = part == 12, hleaf = part == 13;
-    bool  spike = part == 14;      // (the meadow's stalk with its spike of small yellow flowers, a card: scatter_plant_meshes.inl build_meadow)
-    if (plume || sprig || hleaf || spike) { stalk_u = float(part) - 8.0; part = 8; }
+    bool  plume = blade && part == 11, sprig = blade && part == 12, hleaf = blade && part == 13;
+    bool  spike = blade && part == 14;      // (the meadow's stalk with its spike of small yellow flowers, a card: scatter_plant_meshes.inl build_meadow)
+    if (plume || sprig || hleaf || spike) stalk_u = float(part) - 8.0;
+    if (blade) part = 8;
     // (dissolve + 2: the instance's colour is the plant's own - scatter.vert, tuft_place.comp THE HEATH)
     float dis = vRotSeed.y;
     bool  own_col = false;
-    if (part == 8 && dis > 1.5) { own_col = true; dis -= 2.0; }
+    if (blade && dis > 1.5) { own_col = true; dis -= 2.0; }
     float ign = 1.0;       // (this pixel's number for the dissolve - and for the plume's haze)
-    if (part == 8 && (dis < 0.999 || plume || sprig)) {
+    if (blade && (dis < 0.999 || plume || sprig)) {
         // Grass tufts at the end of their range dissolve (the reference game's foliage pixel
         // shader: interleaved gradient noise against the instance's fade, a new pattern
         // every frame for the temporal filter to even out).
@@ -311,7 +315,7 @@ void main() {
         if (noise < 1.0 - dis) discard;
         ign = noise;
     }
-    if (plant && !carpet) {
+    if (!carpet) {
         // Part colours: stems / leaves green (ferns carry their own
         // tint), petals = instance colour, flower centre golden.
         bool fern = vColor.g > vColor.r * 1.5 && vColor.g > vColor.b * 1.5 && vColor.g < 0.35;
@@ -702,7 +706,7 @@ void main() {
             albedo = vColor * clamp(pet / max(pm, vec3(0.05)), vec3(0.5), vec3(1.4));
             albedo *= mix(0.80, 1.0, smoothstep(0.0, 0.35, pt));      // deeper toward the centre
         }
-        if (part == 8) {
+        if (blade) {
             // Grass tuft blade: the instance tint is the grass colour. Darker
             // and shaded toward the root (the clump shades itself), a pale
             // midrib, lighter and a little yellower toward the tip.
@@ -892,7 +896,7 @@ void main() {
     // lit. The half of the plant turned away from the sun sits in the
     // plant's own shade: darken it by where the point lies around the
     // plant's centre, seen from the sun.
-    if (plant && !carpet) {
+    if (!carpet) {
         float sc  = max(vInst.w, 0.05);
         // Horizontal offset from the plant's axis, against the sun's compass
         // direction: the far half of a flower head / fern is in shade even
@@ -934,8 +938,8 @@ void main() {
     // brightness kept, sqrt(ground x albedo) as the tufts' rule above), the soil itself at the very
     // foot, and the foot is in the plant's own shade. Not the lily rafts (parts 1, 2, 9: on the
     // water) nor the debris (>= 20: lying flat).
-    if (plant && part != 1 && part != 2 && part != 9 && part < 20) {
-        float zone = (part == 8 ? 0.09 : 0.14) * clamp(vInst.w, 0.4, 2.5);
+    if (part != 1 && part != 2 && part != 9 && part < 20) {
+        float zone = (blade ? 0.09 : 0.14) * clamp(vInst.w, 0.4, 2.5);
         float rb = 1.0 - smoothstep(0.0, zone, wpos.y - vInst.y);
         if (photo) rb *= 0.35;      // (low plants: they would be all foot)
         vec3 gcl;
@@ -946,11 +950,11 @@ void main() {
             albedo = mix(albedo, hued, 0.75 * rb);
             albedo = mix(albedo, gcl, 0.35 * rb * rb);
         }
-        if (part != 8) albedo *= mix(1.0, 0.72, rb);       // (a tuft's blade is shaded toward its root already)
+        if (!blade) albedo *= mix(1.0, 0.72, rb);       // (a tuft's blade is shaded toward its root already)
         // As individual blades become subpixel, blend their contrasting
         // flanks toward the canopy normal and the local ground colour.
         // Keep the dry patches, flower heads and coloured heath distinct.
-        if (part == 8 && !own_col && !stalk && !plume && !sprig && !hleaf && !spike && vDistToCam > 10.0) {
+        if (blade && !own_col && !stalk && !plume && !sprig && !hleaf && !spike && vDistToCam > 10.0) {
             float field = smoothstep(10.0, 46.0, vDistToCam);
             N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.32 * field));
             vec3 soil = clamp(vGround.rgb * 0.65, 0.55 * albedo, 1.65 * albedo);
@@ -987,30 +991,30 @@ void main() {
             }
         }
     }
-    // Half-Lambert wrap (same reason as grass.frag): hard Lambert on
-    // randomly-rotated faceted rocks floors half the faces to black.
-    float ndl_raw = dot(N, L);
-    float wrap = ndl_raw * 0.5 + 0.5;
-    float ndl = wrap * wrap;
-    float lit_sun = ndl * (1.0 - vSunShadow * 0.7) * cloud_shadow(vWorldPos);
-    vec3  amb = sky_irradiance(N) + land_light(N);      // (sky_light.glsl; the lighting pass lights it again)
-    vec3 lit = albedo * (scene.sun_color.rgb * scene.sun_color.a * lit_sun
-                          + amb);
-
-    outColor = vec4(lit, 1.0);
+    // Its light: the lighting pass's own, from the G-buffer (deferred_lighting.frag). Only where there is no such pass it is lit here
+    // (cube.frag "Deferred fast path": the same flag) - until 2026-12-29 every plant and stone was lit twice and this one thrown away.
+    outColor = vec4(0.0, 0.0, 0.0, 1.0);
+    if (scene.terrain_disp_params.w < 0.5) {
+        // Half-Lambert wrap (same reason as grass.frag): hard Lambert on
+        // randomly-rotated faceted rocks floors half the faces to black.
+        float wrap = dot(N, L) * 0.5 + 0.5;
+        float lit_sun = wrap * wrap * (1.0 - vSunShadow * 0.7) * cloud_shadow(vWorldPos);
+        vec3  amb = sky_irradiance(N) + land_light(N);      // (sky_light.glsl)
+        outColor.rgb = albedo * (scene.sun_color.rgb * scene.sun_color.a * lit_sun + amb);
+    }
     // Material 1: the deferred pass re-shades with RT sun shadows, AO and
     // GI like the rest of the world (was pre-lit material 5 with only
     // the coarse shadow map).
     // (material 2 = a grass tuft: lit as a leaf, with the game's back-light - deferred_lighting.frag)
     // (the sea's weed - sea grass, kelp, a raft's fronds - is lit as a leaf too: thin, the light comes through)
     bool sea_leaf = part == 31 || part == 32 || part == 35 || part == 61 || part == 62 || part == 64 || part == 72;
-    outGBuffer0 = vec4(clamp(albedo, vec3(0.0), vec3(1.0)), (part == 8 || sea_leaf ? 2.0 : 1.0) / 255.0);
+    outGBuffer0 = vec4(clamp(albedo, vec3(0.0), vec3(1.0)), (blade || sea_leaf ? 2.0 : 1.0) / 255.0);
     // Plants: flagged as leaves so the deferred pass lights them with the
     // foliage scattering model (wrap + transmission).
     // Mushrooms (parts 6 / 7) are solid vegetation: no leaf transmission.
     // Grass blades: glossier close by, matt with distance (the game's rule - a field of small
     // highlights far off turns to noise).
-    float rough = part == 8 ? min(vDistToCam * 0.005 + 0.45, 0.99) : (part >= 20 ? 0.8 : 0.6);
+    float rough = blade ? min(vDistToCam * 0.005 + 0.45, 0.99) : (part >= 20 ? 0.8 : 0.6);
     if (part == 25) rough = fract(vUv.x)>.34 ? .28 : .41;
     // (the strand line and the sea's life: wet wrack and weed glossy, shells half, driftwood dry and
     //  matt, fish sleek, a gull's feathers matt)
@@ -1061,12 +1065,12 @@ void main() {
                 float rk;
                 albedo = sw_bed_tint(albedo, below, clamp(scene.water_color.rgb * 2.5, vec3(0.01), vec3(0.9)), rk);
             }
-            outGBuffer0 = vec4(clamp(albedo, vec3(0.0), vec3(1.0)), (part == 8 ? 2.0 : 1.0) / 255.0);
+            outGBuffer0 = vec4(clamp(albedo, vec3(0.0), vec3(1.0)), 1.0 / 255.0);
         }
     }
     // (winter: the drift runs up a stone's foot - as on the rocks of cube.frag)
     if (carpet && scene_snow() > 0.02) N = normalize(mix(N, vStoneN, 0.9 * scene_snow() * (1.0 - smoothstep(0.30, 0.52, vUv.y))));
-    outGBuffer1 = vec4(_octa_encode(N), rough, carpet ? 0.0 : plant ? ((part == 6 || part == 7 || (part >= 20 && !sea_leaf)) ? 1.0 / 3.0 : 1.0) : 0.0);
+    outGBuffer1 = vec4(_octa_encode(N), rough, carpet ? 0.0 : (part == 6 || part == 7 || (part >= 20 && !sea_leaf)) ? 1.0 / 3.0 : 1.0);
     {
         vec2 current_uv = gl_FragCoord.xy * scene.viewport.zw;
         if (vPrevClip.w > 0.0) {

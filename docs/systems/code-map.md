@@ -138,7 +138,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | `terrain_raymarch.frag` | the raymarched ground AND the water (built twice, `VIBE_WATER`) | `terrain_rm_noise_road.glsl`, `terrain_rm_pebbles.glsl`, `terrain_rm_heightfield.glsl`, `terrain_rm_shading_helpers.glsl`, `terrain_rm_ground_relief.glsl` (+ `ground_relief_cells.glsl`, shared with `tuft_place.comp`), `terrain_rm_water.glsl` |
 | `deferred_lighting.frag` | sun, shadows, AO, GI for everything in the G-buffer (the flat ambient only where light gets in: "A closed room is dark"); its `DL_PASSTHRU` variant `deferred_lighting_pass.frag` draws first: the sky and pre-lit pixels, and the mask the lighting is depth-tested against | |
 | `grass_raymarch.frag` | the lawn (raymarched blades) | `grass_blades.glsl` |
-| `scatter.vert/.frag` | small plants, flowers, loose stones, water lilies | `rock_sdf.glsl` |
+| `scatter.vert/.frag` | small plants, flowers, water lilies; built twice more, as `scatter_blades` (grass, heath) and `scatter_stones` (loose stones) | `rock_sdf.glsl` |
 | `veg_cull.comp` | tree culling + LOD on the GPU | |
 | `froxel_fog.comp` | volumetric fog, lake mist | |
 | `compose.frag` | sky fill, fog apply, tonemap, final image | |

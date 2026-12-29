@@ -524,9 +524,19 @@
             if (bw > 0.005) {
                 float bfp = max(t, 0.05) * 2.0 * scene.viewport.w;
                 WbW W = wb_weights(pos.xz, bspeed, 0.0, nor.y, bfp);
-                vec2 btn;
-                float bhm;
-                vec4 M = wb_dominant(pos.xz, W, btn, bhm);   // (the dominant set: wb_material twice was too large)
+                // (the dominant set: wb_material twice was too large. On the slope's own planes, 2026-12-29: laid from above the gravel was
+                //  drawn out into streaks down every steep bank)
+                vec2 btn = vec2(0.0), bu[2];
+                float bhm = 0.0, bw1;
+                vec4 M = vec4(0.0), bk[2];
+                rm_slope_proj(pos, g_slope_n, bu[0], bu[1], bw1, bk[0], bk[1]);
+                RM_ONE_COPY for (int i = 0; i < 2; ++i) {
+                    float w = i == 0 ? 1.0 - bw1 : bw1, h1;
+                    vec2  t1;
+                    if (w < 0.02) continue;
+                    M += wb_dominant(bu[i], W, t1, h1) * w;
+                    btn += vec2(dot(bk[i].xy, t1), dot(bk[i].zw, t1)) * w; bhm += h1 * w;
+                }
                 bw = max(rm_height_blend(clamp(gnd_det_h, 0.0, 1.0), M.a, bw) * bpatch, 0.94 * rm_bank.island * bw);
                 mate = mix(mate, M.rgb * mix(0.85, 1.15, smoothstep(0.05, 0.9, hab)), bw);      // (wet and darker at the water, dry and paler up the bank)
                 nor = normalize(nor + vec3(btn.x, 0.0, -btn.y) * bw);

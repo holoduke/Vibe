@@ -124,7 +124,7 @@ void place_ramp_gores(game::LevelMesh& m, float wl) {
                     lift = 0.05f * glm::clamp(mu / 8.0f, 0.2f, 1.0f) + 0.012f;      // (the chord across the crown between the two lanes)
                 }
             }
-            h += lift;
+            h += lift + highway::ramp_lean(li, q.x, q.y);
         }
         else h = highway::ground(world_ground_height_natural(q.x, q.y, wl, 9), q.x, q.y) + 0.01f;      // (the road in the ground: as drawn)
         return true;
@@ -139,15 +139,16 @@ void place_ramp_gores(game::LevelMesh& m, float wl) {
         for (size_t k = 0; k < plans.size(); ++k) if (plan_line[k] != li) others.push_back({ &plans[k], highway::kPaved * highway::line_width(plan_line[k]), plan_line[k] });
         const float half = highway::kPaved * highway::line_width(li);
         for (const ramp_gore::Gore& G : ramp_gore::find(ramp, half, others)) {
-            // (each station at both surfaces' heights; 15 cm under each paving's edge, so no seam shows; not where the two
+            // (each station at both surfaces' heights; 15 cm under each paving's edge - a road's by kRimIn -, so no seam shows; not where the two
             //  lie at different levels - a flyover over the road it crosses)
             struct P3 { glm::vec3 a, b; };
             std::vector<P3> st;
+            bool cut = false;                // (it climbs away from the road: paved as far as that. All of it was dropped here, and grass grew under the chevrons; 2026-12-29)
             for (const ramp_gore::Station& S : G.st) {
                 const glm::vec2 dir = glm::normalize(S.b - S.a);
-                const glm::vec2 a = S.a - dir * 0.15f, b = S.b + dir * 0.15f;
+                const glm::vec2 a = S.a - dir * 0.15f, b = S.b + dir * (highway::line_is_ramp(S.other) ? 0.15f : highway::kRimIn);
                 float ya = 0.0f, yb = 0.0f;
-                if (!surf(li, a, ya) || !surf(S.other, b, yb) || std::abs(ya - yb) > 0.5f) { st.clear(); continue; }
+                if (!surf(li, a, ya) || !surf(S.other, b, yb) || std::abs(ya - yb) > 0.5f) { if (st.size() > 5) { cut = true; break; } st.clear(); continue; }
                 st.push_back({ glm::vec3(a.x, ya, a.y), glm::vec3(b.x, yb, b.y) });
             }
             if (st.size() < 2) continue;
@@ -165,7 +166,7 @@ void place_ramp_gores(game::LevelMesh& m, float wl) {
             for (size_t i = 0; i + 1 < st.size(); ++i) { tri(st[i].a, st[i].b, st[i + 1].b); tri(st[i].a, st[i + 1].b, st[i + 1].a); }
             // the nose: half a circle across the wedge's end, bulging the way the wedge widens
             for (int end = 0; end < 2; ++end) {
-                if (!(G.nose_at & (end ? 2 : 1))) continue;
+                if (!(G.nose_at & (end ? 2 : 1)) || (cut && !end)) continue;
                 const P3& E = end ? st.front() : st.back();
                 const P3& F = end ? st[1] : st[st.size() - 2];
                 const glm::vec3 c = 0.5f * (E.a + E.b);
@@ -549,7 +550,7 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                 }
                 // (under a flyover's first metres the field still holds the ramp's shelf - bridge_deck.h kShelfIn - and the step to
                 //  the other road goes on under the deck: the wall follows it there, its top at that ground's level, not the deck's)
-                float y = p.y + 0.05f - cf_edge;
+                float y = p.y + 0.05f - cf_edge + highway::ramp_lean(li, (p + rr * edge).x, (p + rr * edge).z);
                 if (deck) y = std::min(y, std::max({ g[0], g[1], g[2] }));
                 auto w = ramp_wall::find(g, o0, y, face_at);
                 // Continue the parapet across gentle banks too. Keep merge tapers and
@@ -643,7 +644,7 @@ void RoadFurnitureSys::place_bridges() {
         quad(m, c + ay - ax - az, c + ay - ax + az, c + ay + ax + az, c + ay + ax - az, ay, u0, glm::vec2(u2.x, u1.x));
         quad(m, c - ay - ax - az, c - ay - ax + az, c - ay + ax + az, c - ay + ax - az, -ay, u0, glm::vec2(u2.x, u1.x));
     };
-    struct St { glm::vec3 p; glm::vec3 t, r; float s; float w = 1.0f; float f[2] = { 1.0f, 1.0f }; float dy[3] = { 0.0f, 0.0f, 0.0f }; };      // w: a deck's end taper (bridge_deck::end_taper);      // f: a slip lane's taper - the share of its half width paved on the -r / +r side (engine/ramp_taper.h)
+    struct St { glm::vec3 p; glm::vec3 t, r; float s; float w = 1.0f; float f[2] = { 1.0f, 1.0f }; float dy[5] = {}; };      // dy: a sheet's height over its own section - middle, either edge, either knee      // w: a deck's end taper (bridge_deck::end_taper);      // f: a slip lane's taper - the share of its half width paved on the -r / +r side (engine/ramp_taper.h)
     // THE TAPERS (2026-12-12; engine/ramp_taper.h): where a ramp begins or ends as a lane on the course's or the south
     // highway's shoulder its sheet's outer edge runs out from the road's edge line over 50 m (it began square).
     // VIBE_NO_RAMP_TAPER=1: square ends, as before.
@@ -659,6 +660,7 @@ void RoadFurnitureSys::place_bridges() {
             taper_roads.push_back({ &taper_road_pts[q], highway::kPaved * highway::line_width(rl), highway::line_width(rl) });
         }
     }
+    constexpr float kKnee = 0.7f;                                     // a sheet's halves have a point here on their way to the edge (a share of the half)
     const float cf_road = highway::cross_fall(highway::kPaved);       // the asphalt's edge lies this far under the crown
     // THE RAMPS' MARKINGS ARE PAINT (2026-12-11; engine/road_paint.h): their edge lines are in levels/city/world/home.paint, which
     // vibe_roadbake writes with the gores where they leave and join the course and the south highway; here only the
@@ -735,6 +737,18 @@ void RoadFurnitureSys::place_bridges() {
             }
             if (tp.end[0].on || tp.end[1].on)
                 for (St& S : st) for (int q = 0; q < 2; ++q) S.f[q] = tp.half_at(glm::vec2(S.p.x, S.p.z), q ? 1.0f : -1.0f) / kPave;
+            // (... and one on a road's shoulder in that road's slope, begun just inside the rim of that road's asphalt: highway.h ramp_lean, as
+            //  the wheels feel it - deck_of)
+            for (St& S : st) {
+                float inner = 0.0f, side = 0.0f;
+                highway::ramp_lean(line, S.p.x, S.p.z, &inner, &side);
+                if (side != 0.0f) S.f[side > 0.0f ? 1 : 0] = glm::max(inner / kPave, 0.05f);
+                for (int q : { 0, 1 }) S.dy[3 + q] = glm::mix(S.dy[0], S.dy[1 + q], kKnee);
+                for (int q = 0; q < 5; ++q) {
+                    const glm::vec3 at = S.p + S.r * (q == 0 ? 0.0f : (q % 2 ? -S.f[0] : S.f[1]) * kPave * (q > 2 ? kKnee : 1.0f));
+                    S.dy[q] += highway::ramp_lean(line, at.x, at.z);
+                }
+            }
         }
         // (a slip lane: the side the road it runs beside is on - the line between the two is a broken one)
         // (per station: +1 / -1 the side a road runs close beside it on, 0 none)
@@ -758,8 +772,13 @@ void RoadFurnitureSys::place_bridges() {
         std::vector<Seg> prof;
         const float kHalf_w = kPave + (kHalf - kPave) * w, kerb_w = 0.15f * w;
         for (float sd : { -1.0f, 1.0f }) {
+            if (slab) {
+                prof.push_back({ 0.0f, 0.0f, sd * kPave * kKnee, -cf * kKnee, 0, { 0.0f, 1.0f }, 3.0f });
+                prof.push_back({ sd * kPave * kKnee, -cf * kKnee, sd * kPave, -cf, 0, { 0.0f, 1.0f }, 3.0f });
+                prof.push_back({ sd * kPave, -cf, sd * kPave, -cf - 0.5f, 0, { sd, 0.0f }, 3.0f });
+                continue;
+            }
             prof.push_back({ 0.0f, 0.0f, sd * kPave, -cf, cut ? 1 : 0, { 0.0f, 1.0f }, 3.0f });              // asphalt (a cut track: concrete)
-            if (slab) { prof.push_back({ sd * kPave, -cf, sd * kPave, -cf - 0.5f, 0, { sd, 0.0f }, 3.0f }); continue; }
             prof.push_back({ sd * kPave, -cf, sd * kPave, -cf + kerb_w, 1, { -sd, 0.0f }, 4.0f }); // kerb
             prof.push_back({ sd * kPave, -cf + kerb_w, sd * kHalf_w, -cf + kerb_w, 1, { 0.0f, 1.0f }, 4.0f });  // walkway
             if (fly) continue;      // (edge, soffit, beams: flyover_kit::deck_bay)
@@ -779,11 +798,11 @@ void RoadFurnitureSys::place_bridges() {
                 // (a slip lane's taper: that side's half narrower - its edge and skirt move in, on the same cross fall)
                 const int   hs = (g.o1 != 0.0f ? g.o1 : g.o0) > 0.0f ? 1 : 0;
                 const float fa = A.f[hs], fb = B.f[hs];
-                auto ty = [&](float y, float f) { return y == 0.0f ? 0.0f : y + cf * (1.0f - f); };
+                auto ty = [&](float y, float f, float o) { return y == 0.0f ? 0.0f : y + cf * (1.0f - f) * (std::abs(o) < 0.99f * kPave ? kKnee : 1.0f); };
                 // (... and a deck's end: each station its own section - ga, gb)
-                auto dy = [&](const St& S, float o) { return S.dy[o == 0.0f ? 0 : o < 0.0f ? 1 : 2]; };
-                const glm::vec3 a0 = A.p + A.r * (ga.o0 * fa) + up * (ty(ga.y0, fa) + dy(A, ga.o0)), a1 = A.p + A.r * (ga.o1 * fa) + up * (ty(ga.y1, fa) + dy(A, ga.o1));
-                const glm::vec3 b0 = B.p + B.r * (gb.o0 * fb) + up * (ty(gb.y0, fb) + dy(B, gb.o0)), b1 = B.p + B.r * (gb.o1 * fb) + up * (ty(gb.y1, fb) + dy(B, gb.o1));
+                auto dy = [&](const St& S, float o) { return S.dy[o == 0.0f ? 0 : (o < 0.0f ? 1 : 2) + (slab && std::abs(o) < 0.99f * kPave ? 2 : 0)]; };
+                const glm::vec3 a0 = A.p + A.r * (ga.o0 * fa) + up * (ty(ga.y0, fa, ga.o0) + dy(A, ga.o0)), a1 = A.p + A.r * (ga.o1 * fa) + up * (ty(ga.y1, fa, ga.o1) + dy(A, ga.o1));
+                const glm::vec3 b0 = B.p + B.r * (gb.o0 * fb) + up * (ty(gb.y0, fb, gb.o0) + dy(B, gb.o0)), b1 = B.p + B.r * (gb.o1 * fb) + up * (ty(gb.y1, fb, gb.o1) + dy(B, gb.o1));
                 const float w0 = (std::abs(g.o0) + std::abs(g.y0)) / g.tile, w1 = w0 + glm::distance(a0, a1) / g.tile;
                 quad(m, a0, b0, b1, a1, A.r * g.out.x + up * g.out.y, glm::vec2(w0, A.s / g.tile), glm::vec2(w1, B.s / g.tile));
             }

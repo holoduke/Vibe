@@ -86,25 +86,39 @@ void main() {
     float scale = inPosScale.w;
     float rot   = inRotTint.x;
     vec3  tint  = inRotTint.yzw;
+    // (three builds: scatter.frag. A build's own kind is known when it is compiled; what is not in it falls away.)
     // Grass tufts. Those placed on the GPU (tuft_place.comp) come with a negative size - they
     // are already faded by the placement - and with their dissolve packed into the red.
-    bool  tuft = pc.grass_params.y > 0.5 && (int(inUv.x + 0.5) == 8 || int(inUv.x + 0.5) == 10 || heath_part);        // (8 = a blade, 10 = a flowering stalk; 9 is the water lily's pad)
+#ifdef VIBE_BLADES
+    const bool tuft = true;         // (parts 8 = a blade, 10 = a flowering stalk, 11 .. 14; 9 is the water lily's pad)
+#else
+    const bool tuft = false;
+#endif
     bool  placed = tuft && scale < 0.0;
     // Small debris (species 19..26, parts 20..27: scatter_debris_meshes.inl, placed by tuft_place.comp):
     // always GPU-placed (no fade of its own), its colour plain, laid flat on the ground below.
-    bool debris = pc.grass_params.y > 0.5 && packed_ground_part(inUv.x);
+#if defined(VIBE_BLADES) || defined(VIBE_STONES)
+    const bool debris = false, sea = false;
+    const int  sea_part = 0;
+#else
+    bool debris = packed_ground_part(inUv.x);
+    int  sea_part = int(inUv.x + 0.5);
+    bool sea = (sea_part >= 31 && sea_part <= 35) || (sea_part >= 61 && sea_part <= 74);      // (61..74: the reef, 2026-12-25)
+#endif
     if (debris) { placed = true; scale = abs(scale); tint.r = tint.r / 0.99; }
     // The sea's life (parts 31..35, sea_life.glsl): always GPU-placed, no fade of its own.
-    int   sea_part = int(inUv.x + 0.5);
-    bool  sea = pc.grass_params.y > 0.5 && ((sea_part >= 31 && sea_part <= 35) || (sea_part >= 61 && sea_part <= 74));      // (61..74: the reef, 2026-12-25)
     if (sea) { placed = true; scale = abs(scale); }
     // THE STONE CARPET (part 40: engine/stone_carpet.h, placed by tuft_place.comp carpet_place): always GPU-placed, its own
     // transform below (tilted onto the slope, sunk by its share), its colour a factor round the ground's tone (scatter.frag).
-    bool  carpet = pc.grass_params.y > 0.5 && int(inUv.x + 0.5) == 40;
+#ifdef VIBE_STONES
+    const bool carpet = true;
+#else
+    const bool carpet = false;
+#endif
     if (carpet) { placed = true; scale = abs(scale); }
     // THE WILD FLORA (2026-12-13; tuft_place.comp flora_place): the flowers, ferns, shrubs it places in the lists of the hand-placed
     // plants come with a negative size and their dissolve packed into the red (as the tufts'); they shrink by it.
-    bool  flora = pc.grass_params.y > 0.5 && !tuft && !debris && !sea && !carpet && scale < 0.0;
+    bool  flora = !tuft && !debris && !sea && !carpet && scale < 0.0;
     float flora_fade = 1.0;
     if (flora) { placed = true; scale = abs(scale); flora_fade = (255.0 - floor(tint.r)) / 255.0; tint.r = fract(tint.r) / 0.99; tint.g = tint.g / 0.99; }
     float dissolve = 1.0;
@@ -168,7 +182,7 @@ void main() {
     // Plants on raymarched terrain: rise with its close-range ground
     // relief (whole turns of `rot` = lift in 4 mm steps, scatter.cpp),
     // faded over the same 10 - 26 m as terrain_raymarch.frag.
-    if (pc.grass_params.y > 0.5 && pc.grass_params.w > 0.5)
+    if (pc.grass_params.w > 0.5)
         base.y += max(floor(rot / 6.2831853), 0.0) * 0.004 * (1.0 - smoothstep(10.0, 26.0, dist));
     float max_d = max(pc.grass_params.x, 10.0);
     // Smooth shrink over the last 25% so the cull never pops; small
@@ -182,7 +196,7 @@ void main() {
     // away, chosen by a per-plant hash, and the rest grows a little so a
     // flower drift keeps its colour.
     if (placed) fade = flora ? flora_fade : 1.0;
-    else if (pc.grass_params.y > 0.5) {
+    else {
         float thin = smoothstep(reach * 0.35, reach * 0.9, dist) * 0.7;
         float ph = fract(sin(dot(base.xz, vec2(12.9898, 78.233))) * 43758.5453);
         fade *= smoothstep(thin - 0.10, thin + 0.02, ph + 0.02) * (1.0 + 0.6 * thin);
@@ -280,7 +294,7 @@ void main() {
         }
     }
     // Other plants: wind sway weighted by uv.y (0 at the root, 1 at the tips).
-    if (!tuft && !debris && !sea && !carpet && pc.grass_params.y > 0.5 && plant_sway > 0.0) {
+    if (!tuft && !debris && !sea && !carpet && plant_sway > 0.0) {
         float t = pc.grass_params.z;
         float ph = dot(base.xz, vec2(0.37, 0.23));
         vec2 wd = normalize(vec2(0.8, 0.45));
@@ -290,7 +304,7 @@ void main() {
     }
     // Broadleaf herbs and flowers use the same persistent, height-gated
     // footprint field as blades. Keep roots anchored and shorten as they bend.
-    if (!tuft && !debris && !sea && !carpet && pc.grass_params.y > 0.5 &&
+    if (!tuft && !debris && !sea && !carpet &&
         pc.emissive.w > 0.5 && dist < 48.0 && int(inUv.x+0.5) != 9) {
         vec2 uv = (base.xz - pc.emissive.xy)*pc.emissive.z;
         if (all(greaterThan(uv,vec2(0))) && all(lessThan(uv,vec2(1)))) {
@@ -333,8 +347,9 @@ void main() {
     // Hybrid sun shadow sampled at the rock's TOP, not its base — the
     // base sits exactly at the terrain depth in the shadow map, so a
     // base sample self-shadows (acne) and every rock rendered black.
+    // (Only where there is no lighting pass: nobody else reads it - scatter.frag.)
     float shadow = 0.0;
-    {
+    if (scene.terrain_disp_params.w < 0.5) {
         vec3 probe = base + vec3(0.0, scale + 0.08, 0.0);
         vec4 lc = scene.light_vp * vec4(probe, 1.0);
         vec3 lndc = lc.xyz / lc.w;

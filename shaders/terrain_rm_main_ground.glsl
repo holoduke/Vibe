@@ -107,11 +107,12 @@
     // gathered over time, and resolve the scans two mips finer than that. So within 30 m the layers' scans are
     // read once more per pixel and the part of them the baked texel could not hold is put back: colour x (the scan
     // at the pixel's mip / the scan at the baked texel's mip), the normal + the difference of the two. Which layer:
-    // by the layers' own rules from the baked normal three levels up (the slope with the relief's treads and risers,
-    // without the grain) - a guess: the bake's own choice is not stored. Rock and scree to 30 m, earth to 9 m and not
+    // by the layers' own rules (the scree's is rm_scree, one for both) from the baked normal three levels up (the slope
+    // with the relief's treads and risers, without the grain). Rock and scree to 30 m, earth to 9 m and not
     // under a lawn (the floor under the grass is round 1's). The bake leaves the sampler's bias out of exactly these
     // taps (rm_gl_fix_*, terrain_rm_heightfield.glsl). GND_LAYERS switches all of it.
-    if (rm_baked && GND_LAYERS && t < 30.0 && !water_only && hw_pave < 0.5 && sand_cov < 0.5 && g_snow < 0.3 && !RMDBG(1)) {
+    float grn_scree = 0.0;       // the share of scree here (rm_scree), within reach of its grain
+    if (rm_baked && GND_LAYERS && t < 32.0 && !water_only && hw_pave < 0.5 && sand_cov < 0.5 && g_snow < 0.3 && !RMDBG(1)) {
         vec3 gm;
         if (rm_bake_macro_n(pos, t, gm)) {
             float fpx   = t * 2.0 * scene.viewport.w;                                             // ~metres per pixel
@@ -123,8 +124,9 @@
             float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y);
             trk_rock = rockw;
             float far_s = 1.0 - smoothstep(20.0, 30.0, t), far_e = 1.0 - smoothstep(5.0, 9.0, t);
-            float sm = smoothstep(0.06, 0.32, rockw) * (1.0 - smoothstep(0.62, 0.95, rockw));
-            if (sm > 0.01) sm *= smoothstep(0.34, 0.60, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3);
+            float sm = rm_scree(pos, rockw), lw_;
+            if (sm > 0.01) sm *= 1.0 - rm_tidy(pos, t, lw_);
+            grn_scree = sm;
             // No earth grain under a lawn (the turf layer's own rule): the floor under the grass stays as it was.
             float lawn = far_e > 0.0 ? smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)) : 0.0;
             float st   = smoothstep(0.15, 0.6, rockw);
@@ -187,7 +189,7 @@
                 float k = min(gw, 1.0);
                 vec3 gak = ga / gw;
                 if (rm_dry_on()) gak = mix(gak, vec3(dot(gak, vec3(0.299, 0.587, 0.114))), smoothstep(0.40, 0.62, rm_dry(pos.xz)));      // (as below)
-                mate *= mix(vec3(1.0), gak, k) * (1.0 + 0.9 * gh / gw * k);                    // (and a little of the height: pits darker)
+                mate *= mix(vec3(1.0), gak, k) * (1.0 + (0.9 - 0.6 * w_sc / gw) * gh / gw * k);                    // (and a little of the height: pits darker)
                 vec3 dT = normalize(vec3(1.0, 0.0, 0.0) - gm * gm.x);
                 vec3 dB = cross(gm, dT);
                 nor = normalize(nor + (dT * gn.x + dB * gn.y) * (2.7 / gw * k));
@@ -204,7 +206,7 @@
         if (rm_bake_macro_n(pos, t, gm)) {
             float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y);
             // (from where the block above lets go: earth at 5 - 9 m, rock at 20 - 30. It began at 20 for both: earth between was the bare picture)
-            float ers  = smoothstep(0.15, 0.6, rockw);
+            float ers  = max(smoothstep(0.15, 0.6, rockw), grn_scree);
             float kf   = smoothstep(mix(5.0, 20.0, ers), mix(10.0, 32.0, ers), t) * (1.0 - smoothstep(1300.0, 2200.0, t));
             if (pos.y > kSnowLowest - 1.0) kf *= 1.0 - smoothstep(0.32, 0.48, mate.g) * (1.0 - smoothstep(-0.02, 0.03, mate.r - mate.b));      // (old snow: as above)
             if (rm_dry_on()) kf *= 1.0 - 0.96 * rm_bay;      // (nor on a dune: sand that has slid is smooth)
@@ -279,16 +281,8 @@
     float brunaLoose = smoothstep(5.4,7.,brunaLand.y);
     // The planted soil and its blades share the place package's lawn mask.
     // Fade back into the landscape inside the moving ground window.
-    float plantedTurf = 0.0, keptGround = 0.0;      // (keptGround: beside roads, between buildings - engine/kept_ground.h)
-    if (g_nf_ok && t < 400.0) {
-        vec2 cell = pos.xz - g_nf_org;
-        if (all(greaterThan(cell, vec2(3.0))) && all(lessThan(cell, vec2(kNfSide - 4.0)))) {
-            float near_by = 1.0 - smoothstep(300.0, 400.0, t);
-            keptGround = near_kept(u_normal[22], cell) * near_by;
-            if (near_lawn(u_normal[22], cell)) plantedTurf = near_by;
-        }
-    }
-    g_rm_tidy = max(plantedTurf, keptGround);
+    float plantedTurf;
+    g_rm_tidy = rm_tidy(pos, t, plantedTurf);
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
     g_grc_kept = g_rm_tidy;
 #endif
@@ -589,7 +583,14 @@
             //  terrain_rm_shading_helpers.glsl. The old rock scan above them keeps its two projections: it reaches to
             //  the horizon, and laid another way every far slope showed another pattern - measured, not sharper.)
             // (which plane: by the landscape's slope without its relief and stones, where the normal has it)
+            // (over a metre, 2026-12-29: by the pixel's own slope neighbouring pixels lay on different planes and the scans were a mush)
             vec3 slope_n = (g_nb_ok && g_patch_steep <= 0.0) ? normalize(vec3(g_nb.x, 1.0, g_nb.y)) : nor;
+#ifdef VIBE_BAKE
+            slope_n = normalize(vec3(-bake_sl.x, 2.0 * bake_le, -bake_sl.y));
+#elif !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_MARCH_ONLY)
+            if (g_patch_steep <= 0.0) { vec3 gmb; if (rm_bake_macro_n(pos, t, gmb, 0.0)) slope_n = gmb; }
+#endif
+            g_slope_n = slope_n;
             float tsS = float(textureSize(u_albedo[kSoil], 0).x), tsR = float(textureSize(u_albedo[kRock], 0).x);
             vec3 mS = rockw >= 0.99 ? vec3(1.0) : max(textureLod(u_albedo[kSoil], vec2(0.5), 12.0).rgb, vec3(0.02));
             vec3 mR = rockw <= 0.01 ? vec3(1.0) : max(textureLod(u_albedo[kRock], vec2(0.5), 12.0).rgb, vec3(0.02));
@@ -664,11 +665,9 @@
                     lay_own = rb * lay_lw;
                 }
                 // scree: where the slope is between turf and rock, in patches of a few metres
-                float sm = (1.0 - g_rm_tidy) * smoothstep(0.06, 0.32, rockw) * (1.0 - smoothstep(0.62, 0.95, rockw)) * (1.0 - rm_road.x - rm_road.y);
-                if (sm > 0.01) sm *= smoothstep(0.34, 0.60, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3);
-                // (the rich rocky stretches away from the volcano: stony_land.glsl - the same patches, on ground of any slope)
-                float land_s = rm_far_chart() ? 0.0 : (1.0 - g_rm_tidy) * rm_stony(pos) * (1.0 - smoothstep(0.62, 0.95, rockw)) * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0));
-                if (land_s > 0.01) sm = max(sm, 0.94 * land_s * smoothstep(0.30, 0.62, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3));
+                // (and in the rich rocky stretches away from the volcano, on ground of any slope: rm_scree, the frame's grain reads the same)
+                float sm = (1.0 - g_rm_tidy) * clamp(1.0 - rm_road.x - rm_road.y, 0.0, 1.0);
+                if (sm > 0.01) sm *= rm_scree(pos, 1.0 - smoothstep(0.5, 0.8, slope_n.y));
                 if (sm > 0.01) {
                     vec3 mC = max(textureLod(u_albedo[kGlScree], vec2(0.5), 12.0).rgb, vec3(0.02));
                     vec4 nC; vec3 aC;
@@ -779,6 +778,7 @@
             if (lay_lw > 0.01) {
                 vec3 tn = clamp(mix(vec3(1.0), aD, mix(0.55, 0.85, lay_lw)), vec3(0.45), vec3(1.8));
                 float cav2 = mix(cav, mix(0.50, 1.12, smoothstep(0.12, 0.80, nD.a)), lay_own);
+                cav2 = mix(cav2, mix(0.80, 1.06, smoothstep(0.12, 0.80, nD.a)), g_gl_scree_w);      // (the scree's photograph has the dark between its stones already)
                 rm_det_tint = mix(vec3(1.0), mix(tn, vec3(1.0), lay_own) * cav2, dw);
             }
             // (2026-12-28: a sea cliff's bare face between the scanned walls: the whole of the scan's light and dark, as they have it -

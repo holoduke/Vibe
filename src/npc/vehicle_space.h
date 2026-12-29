@@ -72,6 +72,7 @@ struct VBox {
     uint8_t   flags = 0;
     uint32_t  owner = 0;       // somebody on foot: the vehicle he belongs to (his car, its crew's ambulance, the bus he boards) -
                                // he may be at its door, in its outline: neither the guard nor the check counts that pair
+    float     turn = 0.0f;     // radians a metre it is turning just now (+ to its right; VehicleSpace::put reads it from how it moved)
     glm::vec2 fwd() const;
     glm::vec2 right() const;   // (cos yaw, sin yaw)
 };

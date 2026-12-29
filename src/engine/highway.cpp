@@ -496,7 +496,7 @@ float g_hill_km = kLaneWidth;      // ... and the lane's width class
 // same inputs - the shipped bake is then not used until `vibe_roadbake` has written it again (the test
 // [roadbake] "the shipped bake" fails while a bake that claims today's inputs is not today's search).
 // 6 adds the paved circuit and access roads branching off the power station road.
-constexpr uint32_t kBuilderVersion = 12;         // (12: a lane of its own for every turn at Shoreside's junction (2026-12-27); 11: `lanes 2` in a roads file, the airfield's road a road of its own (2026-12-27); 10: the tower's junction with four lanes, its road ends at the gate plaza (2026-12-27, gate_junction.h); 9: Shoreside's mouth has lights, no give-way dashes (2026-12-26); 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, levels/city/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
+constexpr uint32_t kBuilderVersion = 13;         // (13: a ramp on a road's shoulder lies in that road's slope, and climbs when it is clear of it (2026-12-29); 12: a lane of its own for every turn at Shoreside's junction (2026-12-27); 11: `lanes 2` in a roads file, the airfield's road a road of its own (2026-12-27); 10: the tower's junction with four lanes, its road ends at the gate plaza (2026-12-27, gate_junction.h); 9: Shoreside's mouth has lights, no give-way dashes (2026-12-26); 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, levels/city/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
 constexpr uint32_t kBakeMagic = 0x42525656u;          // "VVRB"
 constexpr uint32_t kBakeFormat = 1;
 const char* g_source = "";                             // roadnet::source()
@@ -536,7 +536,7 @@ template <typename IO> void walk(IO& io) {
     uint32_t n = uint32_t(g_lines.size());
     if (!io.count(n, 20)) return;
     if (IO::reading) g_lines.assign(n, Line{});
-    for (Line& L : g_lines) { io.vec(L.p); io.vec(L.s); io.v(L.k); io.vec(L.fly); io.flag(L.ramp); io.flag(L.square0); io.flag(L.flip); io.vec(L.sheet); }
+    for (Line& L : g_lines) { io.vec(L.p); io.vec(L.s); io.v(L.k); io.vec(L.fly); io.flag(L.ramp); io.flag(L.square0); io.flag(L.flip); io.vec(L.sheet); io.vec(L.lean); }
     walk_spans(io, g_spans);
     walk_spans(io, g_fly_spans);
     io.v(g_ramp_box); io.v(g_junction); io.v(g_tightest);
@@ -1657,12 +1657,44 @@ bool interchange(float len[4]) {
     for (int r = 0; r < 4; ++r) len[r] = g_ix_len[r];
     return true;
 }
+// (piece i of a ramp, tt along it, o metres to the side of its left normal; `half` its asphalt's half width)
+static float lean_at(const Line& L, size_t i, float tt, float o) {
+    if (L.lean.size() != L.p.size() || i + 1 >= L.p.size()) return 0.0f;
+    const glm::vec3 a = L.lean[i], b = L.lean[i + 1];
+    const float w = glm::mix(a.y, b.y, tt), side = a.y >= b.y ? a.x : b.x;
+    if (w <= 0.0f) return 0.0f;
+    const float half = kPaved * L.k, at = std::clamp(o * side, -half, half + 1.0f);       // (toward the road: +)
+    const float own = 0.05f - 0.02f * std::abs(at) / L.k;
+    const float road = 0.02f * at + glm::mix(0.012f, 0.05f, sstep(kPaved - kRimIn, kPaved - 0.2f, glm::mix(a.z, b.z, tt) - at));     // (a hair over the road at its rim)
+    return w * (road - own);
+}
+float ramp_lean(int line, float x, float z, float* inner, float* side) {
+    if (inner) *inner = 1e9f;
+    if (side) *side = 0.0f;
+    if (!line_is_ramp(line) || !ready()) return 0.0f;
+    const Line& L = g_lines[size_t(line)];
+    const glm::vec2 q(x, z);
+    float best = 1e30f, tt = 0.0f, o = 0.0f; size_t at = 0;
+    for (size_t i = 0; i + 1 < L.p.size(); ++i) {
+        const glm::vec2 a(L.p[i].x, L.p[i].z), ab = glm::vec2(L.p[i + 1].x, L.p[i + 1].z) - a;
+        const float l2 = std::max(glm::dot(ab, ab), 1e-6f), t = std::clamp(glm::dot(q - a, ab) / l2, 0.0f, 1.0f);
+        const glm::vec2 dv = q - (a + ab * t);
+        if (const float d2 = glm::dot(dv, dv); d2 < best) { best = d2; at = i; tt = t; o = glm::dot(dv, glm::vec2(-ab.y, ab.x)) / std::sqrt(l2); }
+    }
+    if (inner && at + 1 < L.lean.size() && std::max(L.lean[at].y, L.lean[at + 1].y) > 0.0f) {
+        const float half = kPaved * L.k;
+        *inner = glm::mix(L.lean[at].z, L.lean[at + 1].z, tt) - (kPaved - kRimIn);
+        if (*inner > half + kRimIn) *inner = half;      // (clear of the road: the wedge between them has its own paving - bridges.cpp place_ramp_gores)
+        if (side) *side = L.lean[at].x;
+    }
+    return lean_at(L, at, tt, o);
+}
 bool deck_of(int line, float x, float z, float& h) {
     if (!ready() || line < 0 || size_t(line) >= g_lines.size()) return false;
     const Line& L = g_lines[size_t(line)];
     if (L.fly.empty()) return false;
     const glm::vec2 q(x, z);
-    float best = 1e30f; bool found = false; size_t best_i = 0;
+    float best = 1e30f, best_t = 0.0f, best_o = 0.0f; bool found = false; size_t best_i = 0;
     // (a ramp's stretches - sheet, flyover, sheet - each run from one of its points to another: the piece between the last
     //  point of one and the first of the next belonged to neither. The car's ground had a hole 4 m long there - the
     //  wheels dropped 0.5 m between a sheet and a flyover's deck, "invisible walls" (2026-12-05, [probe]). A piece
@@ -1679,7 +1711,7 @@ bool deck_of(int line, float x, float z, float& h) {
         const float tt = std::clamp(glm::dot(q - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
         const glm::vec2 dv = q - (a + ab * tt);
         const float d2 = glm::dot(dv, dv);
-        if (d2 < best) { best = d2; best_i = i; h = glm::mix(L.p[i].y, L.p[i + 1].y, tt); found = true; }
+        if (d2 < best) { best = d2; best_i = i; best_t = tt; best_o = dv.y * ab.x - dv.x * ab.y; h = glm::mix(L.p[i].y, L.p[i + 1].y, tt); found = true; }
     }
     if (!found) return false;
     const float ad = std::sqrt(best);
@@ -1691,7 +1723,7 @@ bool deck_of(int line, float x, float z, float& h) {
     //  ramp's own measure - [roads 2026-12-05] it was that times the width class, 6 cm over both at the edge: where the
     //  car's ground took the ramp's deck in or left it out (on_line changing at a gore) the wheels met a 10 cm edge)
     h -= cross_fall(std::min(ad / L.k, kPaved));
-    if (!L.sheet.empty()) h += 0.05f;                   // (a sheet lies this far over its line: bridges.cpp)
+    if (!L.sheet.empty()) h += 0.05f + lean_at(L, best_i, best_t, best_o < 0.0f ? -ad : ad);      // (a sheet lies this far over its line: bridges.cpp)
     if (!L.fly[best_i]) {
         // (only where it lies ON that road's asphalt, within a wheel's step of its surface: beside the course, climbing,
         //  a sheet stands up to 0.9 m over the course's edge and its shelf, and there it IS the ground - without it the
@@ -1700,7 +1732,15 @@ bool deck_of(int line, float x, float z, float& h) {
         float d = 0.0f, h0 = 0.0f, s = 0.0f; int li = -1;
         if (nearest(x, z, kVerge, d, h0, s, li) && li >= 0 && li != line && !g_lines[size_t(li)].ramp && std::abs(d) < kPaved) {
             const float road = h0 - cross_fall(std::abs(d));
-            h = glm::mix(road, h, sstep(0.06f, 0.20f, h - road));
+            // (... but where it leans with the road it lies beside it is the ground as far as it is drawn - to kRimIn inside that road's asphalt:
+            //  at the mall's west entrance the side road was taken for the ground under it, and the wheel met a step of 11 cm. 2026-12-29)
+            float whole = 0.0f;
+            if (L.lean.size() == L.p.size() && best_i + 1 < L.p.size()) {
+                const glm::vec3 a = L.lean[best_i], b = L.lean[best_i + 1];
+                const float at = (best_o < 0.0f ? -ad : ad) * (a.y >= b.y ? a.x : b.x);
+                if (glm::mix(a.z, b.z, best_t) - at > kPaved - kRimIn) whole = glm::mix(a.y, b.y, best_t);
+            }
+            h = glm::mix(road, h, std::max(whole, sstep(0.06f, 0.20f, h - road)));
         }
     }
     return true;

@@ -140,12 +140,26 @@ def cell(X, Y, z0, z1, h=0.5):
     collide((X - h, Y - h, z0), (X + h, Y + h, z1))
 
 
+def slip_clear(x, z):
+    """How far (x, z) lies from the asphalt of the interchange's slip lanes (< 0: on it). One runs past the west entrance beside
+    the coast road, and the pavement round the mouth's corner lay across it (2026-12-29): it begins at the lane's far edge."""
+    best = 1e9
+    for rid, p in _NET.items():
+        if not rid.startswith('interchange/r'): continue
+        for a, b in zip(p, p[1:]):
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            t = min(max(((x - a[0]) * dx + (z - a[1]) * dz) / max(dx * dx + dz * dz, 1e-9), 0.0), 1.0)
+            best = min(best, math.hypot(x - a[0] - dx * t, z - a[1] - dz * t))
+    return best - 5.5 * 0.42      # (highway.h kPaved x city_roads.cpp kRampK)
+
+
 def pavement(road, s0, s1, side, d0, drops=(), ramp_end=False, width=PAVE_W, lamps=(), cells=(1, (0.27, 0.77), 0.62), nograss=False):
     """A kerbed pavement beside a road from s0 to s1 (metres along it), on its right (side 1) or left (-1), its kerb d0 from
     the centre line. drops: stretches (sa, sb) where the kerb is dropped (a crossing). ramp_end: it runs down to the
     paving at s1 (the plot's edge). d0 may be a function of s (round a mouth's corner, behind a lay-by). cells: its boxes
     for who walks on it - one every that many metres, at those shares of its width, that large."""
     d0f = d0 if callable(d0) else (lambda s: d0)
+    while s0 < s1 - 2.0 and min(slip_clear(*road.at(s0, side * (d0f(s0) + w))[0]) for w in (0.0, 0.5 * width, width)) < 0.1: s0 += 0.1
     n = max(2, int(round((s1 - s0) / 1.0)))
     st = []
     for i in range(n + 1):

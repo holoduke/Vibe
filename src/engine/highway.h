@@ -162,6 +162,12 @@ bool line_is_ramp(int line);        // (highway.cpp Line::ramp: its surface is a
 bool slip_lane_at(float x, float z, float reach);
 int  on_line(float x, float z, float y);
 bool deck_of(int line, float x, float z, float& h);
+// How much a ramp's sheet lies above (or under) its own crowned section at (x, z): on a road's shoulder it carries on that road's
+// slope, flush with it at the rim of the road's asphalt. 0 where it is a road by itself, and for any other line.
+// `inner`: the half width of the sheet toward that road - it begins kRimIn inside that asphalt's rim, not on top of the road - and
+// `side`, where that is (+1 the line's left normal's, -1 the other, 0 no road beside it).
+float ramp_lean(int line, float x, float z, float* inner = nullptr, float* side = nullptr);
+constexpr float kRimIn = 0.9f;      // (the road's asphalt is dusty and broken toward its rim)
 bool road_under(int line, float x, float z, float reach);
 // [roads 2026-12-05] For the road probe (vk_engine/places/bridges.cpp road_probe_log):
 // the surface of road `line` at (x, z) as its ground is made: the height of its NEAREST point less the cross-fall

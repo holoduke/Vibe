@@ -100,7 +100,7 @@ public:
     void views(std::vector<View>& out, int base) const;
     // Its cars on the course, for the world's traffic: metres along, right of the centre line, speed along
     // increasing s, half length and width.
-    struct OnCourse { float s, goff, v, hl, hw; int key; };
+    struct OnCourse { float s, goff, v, hl, hw; int key; bool forgood = false; };      // forgood: its driver is dead or has left it
     void on_course(std::vector<OnCourse>& out) const;
     const std::vector<float>& mouths() const;      // where other roads meet the course: metres along it
     // ... and its cars on the lanes that leave the course or join it (a turn in, a turn out - npc_world.cpp), while

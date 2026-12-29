@@ -1089,9 +1089,12 @@ are blended; the frame's own pixels are jittered, gathered over time and read wi
 switch `GND_LAYERS` except the stones' shape and number):
 - **The scans' grain over the baked ground.** Within 30 m (rock, scree) and 9 m (earth, not under a lawn) a baked pixel
   reads its layer's scan once more and puts back what the baked texel could not hold: colour x (scan at the pixel's mip
-  / scan at the baked texel's mip), the normal + the difference. Which layer: a GUESS by the layers' own rules from the
+  / scan at the baked texel's mip), the normal + the difference. Which layer: by the layers' own rules from the
   baked normal three levels up - the bake does not store its choice (its three pictures are full, and their layout was
-  not to be changed). Measured against origin/main: fine contrast at 1.8 m 22.8 -> 27.9 and 16.4 -> 20.8, on the slope at 1.5 m
+  not to be changed). **The scree's rule is one function for the bake, the grain and the march (`rm_scree`, 2026-12-29).** The
+  stony stretches (`stony_land.glsl`) had been added to the bake's copy only: there the bias was left out of the scree's taps and
+  the grain laid the earth's or the rock's fine part over them - a grey mush where the photograph has stones. A new rule for
+  where a layer lies goes into that function, or the ground loses its detail again. Measured against origin/main: fine contrast at 1.8 m 22.8 -> 27.9 and 16.4 -> 20.8, on the slope at 1.5 m
   16.8 -> 22.8; still 20 - 34 % under the per-pixel picture (part of that is the stones, which are fewer now).
 - **The bias out of the bake, only where the grain is put back.** With the sampler's bias a baked texel read the scans
   two mips finer than it can hold. Taken out of every tap: 11 - 13 % less fine contrast at 1.8 m and visibly less
@@ -1103,9 +1106,12 @@ switch `GND_LAYERS` except the stones' shape and number):
   the level baked for 25.6 m), fine contrast 5.8 -> 6.0. In the hand-over view of the final build: far hills 0.51 and
   0.53 (floors 0.49, 0.48), the slope behind the 39 m point 3.8 (floor 0.25), fine contrast 7.1 -> 7.3. The bits of the bias are in the bake's key (`rm_perf.x`
   256 .. 2048) - a bake INPUT change, nothing of its structure.
-- **Rock and scree on the slope's own plane** (`rm_slope_proj`): between the plane from above and the wall's a third,
-  tilted 45 degrees to the side the slope faces (x or z); the stretch is a tenth at most where the slope faces
-  along an axis, about a sixth where it faces between two. For the two LAYER scans only.
+- **Rock and scree on the slope's own plane** (`rm_slope_proj`): between the plane from above and the wall's two more, for
+  slopes round 45 and round 60 degrees, turned to the side the slope faces (x or z). Since 2026-12-29 they go by the place on the map
+  alone, drawn together 1.41 and 2 times down the slope (a stone comes out a fifth too long or short at most): with the height in the
+  projection every bump of a few centimetres pulled the stones about. The slope they are chosen by is the land's over a metre
+  (`g_slope_n`), never a pixel's own. The gravel along a brook's bank is laid by it too (it was laid from above: streaks down
+  every steep bank).
   On ground of 45 - 55 degrees the stones are no longer drawn out down the slope (fine contrast there 26.1 -> 29.9).
 - **The loose stones** (`peb_shape`): a broken piece - a tilted top and five faces of their own distance and pitch, the
   lowest is the surface, its slope constant on a facet - in place of a lens; fewer of the two larger sizes (0.10 + 0.55 d

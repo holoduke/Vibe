@@ -949,6 +949,22 @@ TEST_CASE("npc traffic: a car left on a straight road is gone round when nothing
     REQUIRE(w.traffic().overtakes == 1);
 }
 
+TEST_CASE("npc traffic: nobody overtakes a queue that creeps up", "[npc][traffic]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(3, 0);
+    w.add_car(200.0f, 1, 3.0f);
+    const int fast = w.add_car(120.0f, 1, 24.0f);
+    float nearest = 1e9f;
+    for (int i = 0; i < 10 * 60; ++i) {
+        w.update(npc::kStep);
+        nearest = std::min(nearest, nearest_pair(w.state()));
+        CHECK_FALSE((w.state()[size_t(fast)].style & npc::kCarOvertaking) != 0);
+    }
+    CHECK(w.traffic().overtakes == 0);
+    CHECK(nearest > 4.5f);
+}
+
 TEST_CASE("npc traffic: a car held up overtakes - after what comes the other way has passed", "[npc][traffic]") {
     npc::World w;
     w.set_road(oval_road());
