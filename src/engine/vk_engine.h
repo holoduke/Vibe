@@ -2050,7 +2050,7 @@ private:
         unsigned apartment_bit = 0; // separately culled furnishings, zero for shared geometry
         bool residential_shell = false;
         uint64_t plot_start = 0;
-        int plot_direction = 0;
+        int plot_direction = 0;      // -1 going out, 1 coming in for another level, 2 coming in from nothing (rocks: no shadow yet)
         static constexpr uint64_t kPlotFrames = 12;
         bool articulated = false;    // keep moving machinery out of static shadows even while stopped
         float uv_scale = 1.0f;

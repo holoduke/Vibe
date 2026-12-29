@@ -2,6 +2,7 @@
 // With VIBE_TEST_HOLD=1 the held player stands at the camera, so that the world loads round it; without it he goes his own
 // way (VIBE_TEST_TPS=1 draws him, VIBE_FILM_WALK walks him) and the camera flies round him.
 #include "engine/film_cam.h"
+#include "engine/globe.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/film.h"
@@ -45,11 +46,25 @@ static const film::Path& planned() {
     }();
     return p;
 }
+// A planned move is written in HOME's coordinates wherever on the planet it goes (the city at the mill lies 22 km out): in another chart
+// (engine/globe.h) its points are carried into that one, frame by frame, so a flight goes on through the change of chart.
+static glm::vec3 in_chart(const glm::vec3& p) {
+    const globe::Chart& c = globe::current();
+    if (c.home) return p;
+    const glm::dvec2 q = globe::to_chart(c, globe::to_planet(globe::Chart{}, double(p.x), double(p.z)));
+    return { float(q.x), p.y, float(q.y) };
+}
+static glm::vec3 at_home(const glm::vec3& p) {
+    const globe::Chart& c = globe::current();
+    if (c.home) return p;
+    const glm::dvec2 q = globe::to_chart(globe::Chart{}, globe::to_planet(c, double(p.x), double(p.z)));
+    return { float(q.x), p.y, float(q.y) };
+}
 bool FilmSys::on() { return !planned().empty(); }
 bool FilmSys::view(glm::vec3& eye, glm::vec3& look, float& fov) {
     if (!film::has(planned(), int(eng.frame_number_))) { roll = 0.0f; return false; }
     const film::Row r = film::path_at(planned(), int(eng.frame_number_), has_car ? &car : nullptr);
-    eye = r.eye; look = r.look; fov = r.fov; roll = glm::radians(r.roll);
+    eye = in_chart(r.eye); look = in_chart(r.look); fov = r.fov; roll = glm::radians(r.roll);
     return true;
 }
 void FilmSys::pace(float& dt, double& clock) {
@@ -58,7 +73,8 @@ void FilmSys::pace(float& dt, double& clock) {
     clock = film::clock_at(planned(), int(eng.frame_number_), clock + double(dt));
     if (const film::Row r = film::path_at(planned(), int(eng.frame_number_), nullptr); r.hour >= 0.0f) eng.rt_.time_of_day = std::fmod(r.hour, 24.0f);
 }
-void FilmSys::note(const glm::vec3& eye, const glm::mat4& view, float fov_deg) const {
+void FilmSys::note(const glm::vec3& eye_here, const glm::mat4& view, float fov_deg) const {
+    const glm::vec3 eye = at_home(eye_here);
     static std::FILE* out = [] { const char* e = std::getenv("VIBE_FILM_EYE"); return e ? std::fopen(e, "w") : nullptr; }();      // VIBE_FILM_EYE=<file>: where the camera is, whoever's it is, a line a frame: eye, ahead, up, lens (degrees across), hour, clock (tools/video/one_take.py)
     if (!out) return;
     const glm::mat3 m = glm::transpose(glm::mat3(view));
@@ -179,6 +195,10 @@ void VulkanEngine::film_tick(InputFrame& in, bool held) {
         // (the world round the next shot's first place comes in before the cut to it: stream_director.h Second)
         director::Second& second = director::the().second;
         second.on = false;
+        if (const film::Path& p = planned(); !p.empty()) {      // (a planned move: where it will be a while on, from the moment its first picture is waited for - a flight's end stands there when it is reached)
+            const size_t at = size_t(std::max(int(frame_number_) - p.first, 0)), to = std::min(p.rows.size() - 1, at + 1500);
+            if (const glm::vec3 there = in_chart(p.rows[to].eye); glm::distance(there, eye) > 25.0f) second = { true, there };
+        }
         const auto& S = shots();
         const size_t n = size_t(film::shot_at(S, float(frame_number_)) + 1);
         if (n < S.size() && S[n].from - float(frame_number_) < 240.0f && (S[n].mode == 'w' || S[n].mode == 'g')) {

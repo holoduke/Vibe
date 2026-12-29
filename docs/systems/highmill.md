@@ -1,4 +1,6 @@
-# Highmill, the city of towers beside the old mill (2026-12-29)
+# Neo City, the city of towers beside the old mill (2026-12-29)
+
+(The owner named it on the same day; until then it was Highmill, and its folder, files and the names in the code still are.)
 
 The owner asked for a small city of skyscrapers where the mill stands, about 1 x 1 km, of high quality and quick to draw. It began with one
 finished block of four towers. Having seen it they asked for **a district four times as large: more buildings, bends in the streets, a passage,

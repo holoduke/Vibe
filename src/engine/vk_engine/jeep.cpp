@@ -44,20 +44,26 @@ bool g_test_left = false;       // ([carsnd] VIBE_TEST_KEYS X got the driver out
 // [jx 2026-12-11] A road by its NAME as a test drive's route (VIBE_TEST_DRIVE=road:<id>[:<m/s>[:<metres>]] - highway::road_ids:
 // tower, hospital, shoreside/access, power_station/access, track/access ...): its centre line from its first point, the
 // whole of it or its first <metres>, at <m/s> (default 10). Needs no line number or chainage: it follows a rebake.
+static bool g_route_speeds = false;      // (the route's file says how fast: road_route)
 static bool road_route(const std::string& spec, std::vector<glm::vec4>& route) {
-    // VIBE_TEST_DRIVE=file:<m/s>:<path> (2026-12-28): any route, a point `x y z` a line (home coordinates) - the roads of places and between them
+    // VIBE_TEST_DRIVE=file:<m/s>:<path> (2026-12-28): any route, a point `x y z` a line (home coordinates) - the roads of places and between them;
+    // `x y z v`: there at v m/s, braked for as hard as the car can (a film's drive: brake, change down, and away)
     if (spec.rfind("file:", 0) == 0) {
         const size_t c = spec.find(':', 5);
         if (c == std::string::npos) return false;
         const float v = float(std::atof(spec.c_str() + 5));
         std::ifstream in(spec.substr(c + 1));
         route.clear();
-        float next = 0.0f; glm::vec3 a(0.0f), b(0.0f); bool first = true;
-        while (in >> b.x >> b.y >> b.z) {      // (every 3 m, as the driver measures it)
+        float next = 0.0f, va = v, vb = v; glm::vec3 a(0.0f), b(0.0f); bool first = true;
+        g_route_speeds = false;
+        for (std::string line; std::getline(in, line);) {      // (every 3 m, as the driver measures it)
+            const int n = std::sscanf(line.c_str(), "%f %f %f %f", &b.x, &b.y, &b.z, &vb);
+            if (n < 3) continue;
+            g_route_speeds = g_route_speeds || n == 4;
             const float length = first ? 0.0f : glm::distance(a, b);
-            for (; !first && next < length; next += 3.0f) route.emplace_back(glm::mix(a, b, next / length), v);
+            for (; !first && next < length; next += 3.0f) route.emplace_back(glm::mix(a, b, next / length), glm::mix(va, vb, next / length));
             if (!first) next -= length;
-            a = b; first = false;
+            a = b; va = vb; first = false;
         }
         return route.size() >= 4;
     }
@@ -285,6 +291,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                     p = glm::vec3(rx + std::cos(ry) * k, 0.0f, rz - std::sin(ry) * k); yaw = ry;      // (along the cars' right)
                 }
             }
+            film_car_at(int(i), p.x, p.z, yaw);
             p.y = world_ground_height(p.x, p.z, rt_.water_level, 9);
             for (const std::vector<collision::AABB>* set : { static_cast<const std::vector<collision::AABB>*>(&world_.aabbs), &sys<PackagesSys>().pkg_colliders() }) for (const auto& a : *set)      // (a slab it stands on: the apron)
                 if (p.x > a.min.x && p.x < a.max.x && p.z > a.min.z && p.z < a.max.z && a.max.y > p.y && a.max.y < p.y + 1.0f) p.y = a.max.y;
@@ -523,8 +530,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 const glm::vec2 f2 = glm::normalize(glm::vec2(f0.x, f0.z));
                 const glm::vec2 to = glm::normalize(glm::vec2(route[look].x - p.x, route[look].z - p.z) + glm::vec2(1e-6f, 0.0f));
                 steer_in = glm::clamp(std::atan2(f2.x * to.y - f2.y * to.x, glm::dot(f2, to)) * 2.5f, -1.0f, 1.0f);
-                float top = throttle * 30.0f;
-                for (size_t k = ri; k < std::min(route.size(), ri + 30); ++k) top = std::min(top, std::sqrt(route[k].w * route[k].w + 2.0f * 2.5f * 3.0f * float(k - ri)));
+                const bool own = g_route_speeds && drv_name.rfind("file:", 0) == 0;
+                float top = own ? 90.0f : throttle * 30.0f; const float brake = own ? 8.0f : 2.5f;
+                for (size_t k = ri; k < std::min(route.size(), ri + 30); ++k) top = std::min(top, std::sqrt(route[k].w * route[k].w + 2.0f * brake * 3.0f * float(k - ri)));
                 top = std::min(top, std::sqrt(2.0f * 2.5f * std::max(3.0f * float(route.size() - 1 - ri) - 4.0f, 0.0f)));      // (to a stop at its end)
                 const bool end = ri + 3 >= route.size();
                 if (end) top = 0.0f;

@@ -506,7 +506,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             const CastleMeshGpu* gp = parts[gi];
             const CastleMeshGpu& g = *gp;
             if (g.tex_albedo == -3) continue;
-            if (g.rock_piece >= 0 && g.plot_direction < 0) continue;  // outgoing rock is camera-only
+            if (g.rock_piece >= 0 && (g.plot_direction < 0 || g.plot_direction > 1)) continue;  // outgoing rock is camera-only, and one that comes in from nothing until it is there
             if (scl_->ready && g.cl_part >= 0 && size_t(g.cl_part) < scl_->parts.size()) continue;
             if (!aabb_visible(lf, g.bmin, g.bmax)) continue;
             const bool car = !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size();
@@ -629,7 +629,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
                 if (fade_on && g.plot_direction && frame_number_-g.plot_start<CastleMeshGpu::kPlotFrames) {
                     // Authored levels have different buffers. They share the
                     // same dither in the prepass and colour pass.
-                    I.lod_fade.x=float(g.plot_direction)*float(frame_number_-g.plot_start+1)/
+                    I.lod_fade.x=float((std::min)(g.plot_direction,1))*float(frame_number_-g.plot_start+1)/
                         float(CastleMeshGpu::kPlotFrames+1);
                 } else if (fade_on && lod_fade > 0.0f && n + nb + nfade + 2 < PartCullState::kCap) {
                     const int old = g.lod_from < part_lod_levels(g) ? g.lod_from : -1;     // (the mesh may have been swapped since)

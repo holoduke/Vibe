@@ -1026,7 +1026,7 @@ road's cross-section (`Line::crown_a`) and goes over into its own.
   across, with `kFlag` for "no dents" and "no paint"). A road of 6.5 m with both marks has its paint from the shader, any other from the model.
 - *One road for everybody*: it all hangs on whole-number hashes of the metres along the road, written twice (`dent_in`, `rw_dent`: change both), so the car drops into the dent
   that is drawn. A road starts counting at a number of its own (`Line::s0`, from its name); a link's pieces count on. `roads.ways` keeps it in its `worn` line; a road without one is as new.
-- A test car over it: `VIBE_TEST_JEEP=<share of 108 km/h>,9 VIBE_TEST_DRIVE=file:<m/s>:<points x y z, home coordinates> VIBE_LOG_CAR_RIDE=1`. Tests: `[wear]`.
+- A test car over it: `VIBE_TEST_JEEP=<share of 108 km/h>,9 VIBE_TEST_DRIVE=file:<m/s>:<points x y z, home coordinates; a fourth number: how fast there> VIBE_LOG_CAR_RIDE=1`. Tests: `[wear]`.
 
 **Traffic between places** (2026-12-28; [`npc/through.h`](../../src/npc/through.h), `npc/npc_through.cpp`). The road from the city to the mill is 36 km long and comes in pieces, a few round the player.
 `ThroughTrafficSys` (`places/through_traffic.cpp`) takes the middle lines of what is loaded (`PackagesSys::pkg_road_pieces`) and the city's own road that leads to them, and

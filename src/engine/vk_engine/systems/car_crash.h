@@ -5,6 +5,7 @@
 namespace vibe {
 
 using CarCrashSys = VulkanEngine::Sys<struct CarCrashSysTag>;
+bool film_car_at(int car, float& x, float& z, float& yaw);      // VIBE_FILM_CARS: where a film wants that car of the players' (film_stunts.cpp)
 
 template<> struct VulkanEngine::Sys<CarCrashSysTag> : SysBase {
     using SysBase::SysBase;
@@ -39,6 +40,7 @@ template<> struct VulkanEngine::Sys<CarCrashSysTag> : SysBase {
     void      car_npc_impact(int agent, glm::vec3 p, glm::vec3 n_out, float closing, bool tell);      // a blow to a car of the NPC world (p, the way out of it: world); tell: the other machines too
     void      car_impact_event(const net::Event& e);      // ... as another machine tells it (Event::CarImpact)
     float     car_wheel_grip(const JeepState& J, int wheel) const;      // what a wheel knocked out of line keeps of its grip
+    void      film_throw(JeepState& me);      // VIBE_FILM_THROW: a film's crashes, the driven car set on its way (film_stunts.cpp)
     void      car_deform_tests();      // VIBE_TEST_CAR_WALL / _NPC_HIT / _BLAST
     // LASER SHOTS AT CARS (car_shot.cpp, 2026-12-01): the first car on the segment a..b (every car shown: the
     // players', the NPC world's; its body as two boxes - below the windows and the cabin - and its wheels; a

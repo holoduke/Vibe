@@ -173,6 +173,7 @@ void CarCrashSys::cars_collide(float dt) {
         }
     }
 
+    if (sim) film_throw(me);
     // VIBE_TEST_CRASH=<frame>,<kind>,<km/h>: a staged crash at that frame; every blow is logged ([cars]).
     //   0  head-on, 1 into its left side (a T-bone): the simulated car is thrown at the nearest car of the traffic
     //      that drives (4 m/s and more, within 400 m), to meet it a second later (a third of a second from the side);

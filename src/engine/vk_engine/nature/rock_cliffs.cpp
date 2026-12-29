@@ -55,6 +55,7 @@
 #include <cstring>
 #include <future>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace vibe::rockf {
 
@@ -126,7 +127,12 @@ std::unordered_map<uint64_t, float> g_deferred;
 glm::vec2 g_settled(1e9f);
 glm::vec4 g_settled_second(0.0f);      // (the next shot's eye it was settled with)
 Job g_job;
-bool g_dropped = false;                                   // (cliff_ground_changed gave cells up: the slots changed)
+// Cells whose ground changed under them: their walls stand until the new ones are there (until 2026-12-29 they went at once, and as one
+// came near the sea cliffs, whose finer ground streams in then, 300 m of them stood bare and got their rock back a block at a time).
+std::unordered_set<uint64_t> g_old;
+struct Leaving { uint32_t slot; int frames; };
+std::vector<Leaving> g_leaving;                           // walls that make way for others, once those have faded in
+constexpr int kLeave = 20;                                // frames: the fade (CastleMeshGpu::kPlotFrames) and a few more
 
 uint32_t hash_u(uint32_t a, uint32_t b, uint32_t c) {
     uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
@@ -617,6 +623,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     return out;
 }
 
+void free_slot(uint32_t s) { g_slots[s].piece = -1; ++g_gen[s]; g_free.push_back(s); --g_live; }
 uint32_t take_slot(const Inst& in) {
     uint32_t s;
     if (!g_free.empty()) { s = g_free.back(); g_free.pop_back(); }
@@ -698,16 +705,14 @@ float cliff_steep_tan() { return steep_tan(); }
 
 // THE GROUND CHANGED (2026-12-13, round 2): a height tile came, went or changed (regions.cpp regions_ground_changed) -
 // the cells over that box were made on the ground before it (the sea cliffs' tiles stream in after the walls near the
-// start were made: walls on the old 40-degree slope). Their walls go; the streamer makes each again, nearest first; a
-// cell being made there now is thrown away when it comes.
+// start were made: walls on the old 40-degree slope). The streamer makes each again, nearest first, and its walls stand until
+// then (g_old); a cell being made there now is thrown away when it comes.
 void cliff_ground_changed(float x0, float z0, float x1, float z1) {
     auto over = [&](int cx, int cz) { return float(cx) * kCell < x1 && float(cx + 1) * kCell > x0 && float(cz) * kCell < z1 && float(cz + 1) * kCell > z0; };
     for (auto it = g_cells.begin(); it != g_cells.end();) {
         const int cx = int(int32_t(uint32_t(it->first >> 32))), cz = int(int32_t(uint32_t(it->first & 0xFFFFFFFFu)));
-        if (!over(cx, cz)) { ++it; continue; }
-        for (uint32_t s : it->second) { g_slots[s].piece = -1; ++g_gen[s]; g_free.push_back(s); --g_live; }
-        g_dropped = g_dropped || !it->second.empty();
-        it = g_cells.erase(it);
+        if (over(cx, cz)) g_old.insert(it->first);
+        ++it;
     }
     g_settled = glm::vec2(1e9f);
     if (g_job.live) for (auto c : g_job.cells)
@@ -719,7 +724,10 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     if (off || g_base < 0 || !env_for) return false;
     static const bool verbose = std::getenv("VIBE_LOG_CLIFFS") != nullptr || std::getenv("VIBE_LOG_ROCKS") != nullptr;
     bool changed = false;
-    if (g_dropped) { changed = true; g_dropped = false; }
+    std::erase_if(g_leaving, [&](Leaving& l) {
+        if (--l.frames > 0) return false;
+        free_slot(l.slot); return changed = true;
+    });
     const glm::vec2 here(eye.x, eye.z);
     const director::Second& second = director::the().second;
     if (!g_job.live && glm::distance(here, g_settled) < 12.f && g_settled_second == second.key()) return changed;
@@ -734,7 +742,8 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     for (auto it = g_cells.begin(); it != g_cells.end();) {
         const int cx = int(int32_t(uint32_t(it->first >> 32))), cz = int(int32_t(uint32_t(it->first & 0xFFFFFFFFu)));
         if (cell_dist(cx, cz, eye) <= release_range(cx, cz)) { ++it; continue; }
-        for (uint32_t s : it->second) { g_slots[s].piece = -1; ++g_gen[s]; g_free.push_back(s); --g_live; }
+        for (uint32_t s : it->second) free_slot(s);
+        g_old.erase(it->first);
         changed = changed || !it->second.empty();
         it = g_cells.erase(it);
     }
@@ -748,13 +757,20 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
             const auto [cx0, cz0] = g_job.cells[j];
             const uint64_t key = cell_key(cx0, cz0);
             const float d_new = cell_dist(cx0, cz0, eye);
-            if (d_new > release_range(cx0, cz0) || g_cells.count(key)) continue;
+            const bool again = g_old.contains(key);
+            if (d_new > release_range(cx0, cz0) || (g_cells.count(key) && !again)) continue;
             auto& res = batch[j];
             const auto t0 = std::chrono::steady_clock::now();
             // (slots full: the cells farther from the eye than this one give theirs up first - else a
             //  near cliff stayed bare, or half made and never made again, while far ones held the slots;
             //  a cell given up is made again when it is the nearest missing one)
-            while (g_live + res.walls.size() > kMaxSlots) {
+            const size_t standing = again ? g_cells[key].size() : 0, need = res.walls.size() - (std::min)(res.walls.size(), standing);
+            if (g_live + need > kMaxSlots) {      // (first the ones that were going anyway)
+                for (const Leaving& l : g_leaving) free_slot(l.slot);
+                changed = changed || !g_leaving.empty();
+                g_leaving.clear();
+            }
+            while (g_live + need > kMaxSlots) {
                 auto far_it = g_cells.end(); float far_d = d_new;
                 for (auto it = g_cells.begin(); it != g_cells.end(); ++it) {
                     const int cx = int(int32_t(uint32_t(it->first >> 32))), cz = int(int32_t(uint32_t(it->first & 0xFFFFFFFFu)));
@@ -762,27 +778,43 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
                     if (d > far_d && !it->second.empty()) { far_d = d; far_it = it; }
                 }
                 if (far_it == g_cells.end()) break;
-                for (uint32_t s : far_it->second) { g_slots[s].piece = -1; ++g_gen[s]; g_free.push_back(s); --g_live; }
+                for (uint32_t s : far_it->second) free_slot(s);
+                g_old.erase(far_it->first);
                 g_deferred[far_it->first] = far_d;
                 g_cells.erase(far_it);
                 changed = true;
             }
-            if (g_live + res.walls.size() > kMaxSlots) {
-                g_deferred[key] = d_new;
+            g_old.erase(key);
+            if (g_live + need > kMaxSlots) {
+                if (!again) g_deferred[key] = d_new;      // (else: the old ones stay)
                 continue;
             }
             auto& cell = g_cells[key];
+            std::vector<uint32_t> before = std::move(cell);
+            cell.clear();
+            size_t kept = 0;
+            std::vector<const Inst*> fresh;
             const bool coast = coastal_cell(cx0, cz0);
             for (Inst& in : res.walls) {
                 const glm::vec3 extent = in.hi - in.lo;
                 const float size = std::max(extent.y, .5f * std::max(extent.x, extent.z));
                 in.wall_far = rock_lod::wall_range(size, coast);
-                cell.push_back(take_slot(in));
+                // (one that stood there already, but for a hand's width: nothing is to be seen of it)
+                const auto same = std::find_if(before.begin(), before.end(), [&](uint32_t s) {
+                    const Inst& w = g_slots[s];
+                    return w.piece == in.piece && glm::distance(w.pos, in.pos) < .35f && std::abs(w.yaw - in.yaw) < .04f && std::abs(w.tilt - in.tilt) < .04f && std::abs(w.scale - in.scale) < .04f;
+                });
+                if (same != before.end()) { cell.push_back(*same); before.erase(same); ++kept; }
+                else fresh.push_back(&in);
             }
-            changed = changed || !cell.empty();
+            // (old and new stand together while the new ones fade in - where there are slots for both: never more than kMaxSlots)
+            const bool both = g_live + fresh.size() <= kMaxSlots;
+            for (uint32_t s : before) { if (both) g_leaving.push_back({ s, kLeave }); else free_slot(s); }
+            for (const Inst* in : fresh) cell.push_back(take_slot(*in));
+            changed = changed || cell.size() > kept;
             if (verbose && res.steep > 0) {
-                log::infof("[cliffs] cell (%d, %d): %zu steep samples on faces (%zu left bare, %zu heaps laid), %zu walls; made in %.2f ms on the worker, taken in %.3f ms; %zu walls stand; did not fit: buried %d, deep %d, off %d, back %d, top %d, water %d, kept out %d, formation %d",
-                           cx0, cz0, res.steep, res.bare, res.broken, cell.size(), res.ms,
+                log::infof("[cliffs] cell (%d, %d) at %.0f m: %zu steep samples on faces (%zu left bare, %zu heaps laid), %zu walls (%zu stood); made in %.2f ms on the worker, taken in %.3f ms; %zu walls stand; did not fit: buried %d, deep %d, off %d, back %d, top %d, water %d, kept out %d, formation %d",
+                           cx0, cz0, double(d_new), res.steep, res.bare, res.broken, cell.size(), kept, res.ms,
                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), g_live, res.why[0], res.why[1], res.why[2], res.why[3], res.why[4], res.why[5], res.why[6], res.why[7]);
                 for (uint32_t s : cell) {             // (where each stands: a place to look from)
                     const Inst& in = g_slots[s];
@@ -798,11 +830,14 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     const int radius = int(std::ceil(kHeadlandLoad / kCell)) + 1;
     auto missing = [](int x, int z) {
         const auto key = cell_key(x, z);
-        return !g_cells.contains(key) && !g_deferred.contains(key);
+        return (!g_cells.contains(key) || g_old.contains(key)) && !g_deferred.contains(key);
     };
     float best = 1e30f; int bx = 0, bz = 0;
-    for (const glm::vec3 from : { eye, second.on ? second.at : eye }) {
-    if (best < 1e29f) break;      // (round the camera first)
+    // (round the camera first, but every other time round the next shot's place: while the camera flies something is always missing round it)
+    static bool turn = false;
+    turn = !turn && second.on;
+    for (const glm::vec3 from : { turn ? second.at : eye, second.on && !turn ? second.at : eye }) {
+    if (best < 1e29f) break;
     const int ex = int(std::floor(from.x / kCell)), ez = int(std::floor(from.z / kCell));
     for (int dz = -radius; dz <= radius; ++dz)
         for (int dx = -radius; dx <= radius; ++dx) {

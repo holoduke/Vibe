@@ -504,7 +504,10 @@ void RocksSys::rockf_poll() {
                 // The batch uses complementary coverage in depth and colour.
                 // Keep the outgoing copy out of the ray-tracing structure.
                 g.plot_start = state.start;
-                g.plot_direction = direction;
+                // (One that comes in from nothing, 2, casts no shadow until it is all there: it stands metres before the ground it
+                //  covers, and that ground, still seen through the fade, went black under it - dark patches on a cliff.)
+                const bool arriving = direction > 0 && state.previous < 0;
+                g.plot_direction = arriving ? 2 : direction;
                 if (direction >= 0) {
                     // Preserve the smaller index-buffer transitions when another
                     // formation streams in and causes the draw list to be rebuilt.
@@ -522,7 +525,7 @@ void RocksSys::rockf_poll() {
                 // Fixed mountain formations need the same smooth outer
                 // edge as streamed walls, including their outgoing level.
                 g.show_m = candidate.range;
-                if (direction < 0 || !R.traced[i]) g.blas_addr = 0;
+                if (direction < 0 || arriving || !R.traced[i]) g.blas_addr = 0;
                 else traced_sig = (traced_sig ^ (uint64_t(i) * 8u + uint64_t(level) + 1u)) * 1099511628211ull;
                 if (in.look == 1) { g.tex_normal = -10; g.ssdm = rockf::cliff_wall_piece(in.piece) ? 0.0f : 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
                 if (in.look == 2) { g.tex_normal = -11; g.ssdm = 0.06f; }       // (white sandstone: its colour from the bake's key - rock_form.glsl rf_sand_colour)
