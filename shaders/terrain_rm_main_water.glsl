@@ -3336,6 +3336,7 @@
             float fa = distanceFogAmount(wpos, scene.camera_pos.xyz);
             col_w = mix(col_w, scene.distance_fog_color.rgb, fa);
         }
+        if (air_light_on()) col_w += air_light(scene.camera_pos.xyz, rd, t_water);      // (air_light.glsl: a city's light in the air before it - the far sea was a black line on the horizon)
 #ifndef VIBE_WATER
         // seen from below (compose adds the water fog); foam and bubbles on it: a grey-white cloth the daylight comes through
         if (cam_under) col_w = mix(under_col, (scene.sun_color.rgb * scene.sun_color.a * clamp(sunDirW.y, 0.0, 1.0) * 0.30 + scene.sky_color.rgb * 0.45) * vec3(0.80, 0.97, 0.95),

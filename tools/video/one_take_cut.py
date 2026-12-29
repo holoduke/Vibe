@@ -72,7 +72,7 @@ FLIGHTS = {
  ('nightRoad', 'barEve'): dict(s=2.6, down=-8, w=420, tail=48, sway=-.12, look=[(.4, -2), (.65, -6)]),        # along the coast
  ('barEve', 'bowling'): dict(s=2.4, more='VIBE_TEST_PARTY_HOUR=22.6', down=-16, w=420, sway=.12, look=[(.35, -3), (.62, -10)]),
  ('bowling', 'boarding'): dict(s=4.0, tail=66, down=-7, w=560, sway=.09, look=[(.35, 2), (.6, -5)], skip=(61.9, 64.2), more='VIBE_TEST_REGIONAL=183;VIBE_TEST_PARTY_HOUR=22.6'),   # (the night went over inside: out through the roof into the morning)
- ('boarding', 'tunThrough'): dict(s=4.8, down=-20, w=5200, lead=64, sway=.05, look=[(.24, 15), (.5, -4), (.74, -13)], more='VIBE_TEST_REGIONAL=192'),            # up through the clouds, and down through them again
+ ('boarding', 'tunThrough'): dict(s=4.8, down=-11, w=4600, lead=64, side=900, side_at=.5, look=[(.24, 12), (.5, -3), (.76, -8)], more='VIBE_TEST_REGIONAL=192'),            # up through the clouds, and down through them again
  ('tunThrough', 'neoCity'): dict(s=4.2, down=-9, w=1900, tail=70, lead=70, sway=.06, look=[(.3, -2), (.65, -6)]),       # up from the mountain road, and there it stands
  ('neoCity', 'coastOne'): dict(s=5.0, down=-13, w=4200, tail=70, lead=48, sway=-.07, look=[(.35, -3), (.65, -8)]),        # and home again
  ('coastOne', 'crash'): dict(s=2.2, down=-10, w=260, tail=44, sway=.12, look=[(.4, -4), (.65, -6)]),           # low along the road

@@ -15,6 +15,7 @@
 //                                                 crime (unless somebody stands in its way)
 //   target plate box x0 y0 z0 x1 y1 z1            something a shot can hit
 //   prop  door  at x y z [axis x|y|z] [hidden]    the parts of the place's models in the set `door`: logic may hide, move, turn them
+//         [spin <degrees a second>]               ... and it goes round by itself, by the clock alone: no rule, no steps, awake or not
 //   keep  best = 0                                a variable that is remembered between sessions
 //
 //   on enter yard by player                       an event, and what follows from it, up to the next `on`
@@ -70,7 +71,7 @@ enum class Ask : uint8_t { Say, Title, Task, Sound, Effect, Show, Hide, Move, Tu
 
 struct Area   { std::string name; bool disc = true; glm::vec4 b{0.0f}; float lo = -6.0f, hi = 40.0f; bool range = false; };      // (disc: x z r)
 struct Target { std::string name; glm::vec3 lo{0.0f}, hi{0.0f}; };
-struct Prop   { std::string name; glm::vec3 at{0.0f}; int axis = 1; bool hidden = false; };
+struct Prop   { std::string name; glm::vec3 at{0.0f}; int axis = 1; bool hidden = false; float spin = 0.0f; };
 struct Rule   { On on = On::Start; Who who = Who::Player; int about = -1; float param = 0.0f; int words = -1; uint32_t pc = 0; };
 struct Step   { uint8_t op = 0, a = 0; uint16_t b = 0; float f = 0.0f; };
 

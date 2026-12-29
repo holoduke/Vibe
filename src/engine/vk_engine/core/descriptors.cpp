@@ -1756,6 +1756,7 @@ void VulkanEngine::update_scene_ubo() {
     sys<PlantsSys>().prepare_tree_shadows(data);
     sys<WaterSys>().water_history_fill(data);
     sys<WaterSys>().water_mirror_fill(data);
+    sys<PackagesSys>().pkg_air_light(data.air_light);
     data.layout_end = glm::vec4(float(sizeof(SceneUBO)), 0.0f, 0.0f, 0.0f);
     // (the level's ground shapes are no longer in this block: ground_shapes.cpp, scene binding 78)
     // Hand flashlight.

@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1503 hooks.
+1504 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -529,6 +529,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_AIRFIELD` | `engine/highway.cpp`, `engine/island_traffic.cpp`, `engine/vk_engine/npc_world.cpp` +2 | VIBE_NO_AIRFIELD=1: no airfield - no model, people or aircraft (the ground stays), no lights at its mouth | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
 | `VIBE_NO_AIRFIELD_CARS` | `engine/vk_engine/vehicles/car_models.cpp` | VIBE_NO_AIRFIELD_CARS=1: none of them (the airfield shows no vehicles then) | Every vehicle with wheels is drivable (2026-12-05, protocol 40) |
 | `VIBE_NO_AIRFIELD_SIGNALS` | `engine/island_traffic.cpp`, `engine/vk_engine/places/signals.cpp` | VIBE_NO_AIRFIELD_SIGNALS=1: no traffic lights at the airfield's mouth (its turns give way, as before) | Traffic lights at the airfield's mouth (item 20) |
+| `VIBE_NO_AIR_LIGHT` | (not committed yet) `engine/vk_engine/places/package_stream.cpp` | VIBE_NO_AIR_LIGHT=1: the air over a city at night as dark as everywhere (to compare, to measure) | The light in the air at night |
 | `VIBE_NO_AMBIENT` | `engine/vk_engine/sound_env.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_ARM_CLEAR` | `engine/vk_engine/player_body.cpp` | a free arm round this body's own trunk, not the soldier's: build_fit.h Trunk - VIBE_NO_ARM_CLEAR=1: without, to compare | Skeleton round (2026-12-08, agent "skel2"): seats, the women's arms, a shoulder, the ragdoll on its own joints, free arms |
 | `VIBE_NO_ARM_HANG` | `engine/vk_engine/player_body.cpp` | VIBE_NO_ARM_HANG=1: a free hanging arm stays where the arm clearance and the limb guard pushed it (as before 2026-12-10, to compare) | The weapon holds, round 2: the gun comes to the arms, straight wrists, a lowered weapon (2026-12-10, agent "guns2") |

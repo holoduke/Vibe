@@ -304,6 +304,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   ship_wake[20];  // ship_wake.glsl
     vec4   tunnel_mouth[4];  // tunnel_mouth.glsl
     vec4   water_mirror;  // water_mirror.glsl: x 1 = the last frame's picture may be read, y which of the two
+    vec4   air_light[8];  // air_light.glsl: the light in the air over a city at night
     vec4   layout_end;
 } scene;
 

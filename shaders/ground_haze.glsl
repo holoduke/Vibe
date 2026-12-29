@@ -4,6 +4,8 @@
 // fades into the same air as the hill it stands on. Needs scene_ubo.glsl before it, and a
 // `sampler2D u_skyview` (the atmosphere's sky-view LUT) declared by the file that includes it.
 
+#include "air_light.glsl"      // (a city's light in the air at night)
+
 // The haze is tuned for the 1500 m seen from the ground. Beyond that it grows at 0.3 of its rate
 // (2026-12-20, "rsky": it was 0.004 - the haze all but stopped at 1500 m, and a ridge 10 km off stood as
 // crisp and as saturated as one at 1.5 km. At 0.3 a ridge at 5 km keeps 0.61 of its light, at 10 km 0.46,
@@ -115,5 +117,6 @@ vec3 ground_haze_colour(vec3 rd, vec3 sun_dir) {
 }
 vec3 ground_haze(vec3 col, float t, vec3 rd, vec3 sun_dir) {
     vec3 extinction = ground_haze_ext(t);
-    return col * extinction + ground_haze_colour(rd, sun_dir) * (1.0 - extinction);
+    vec3 seen = col * extinction + ground_haze_colour(rd, sun_dir) * (1.0 - extinction);
+    return air_light_on() ? seen + air_light(scene.camera_pos.xyz, rd, t) : seen;
 }

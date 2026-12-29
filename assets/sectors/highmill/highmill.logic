@@ -1,0 +1,24 @@
+vibe-logic 1
+# WHAT MOVES IN HIGHMILL (what these lines are: src/engine/sector_logic.h). Metres from the middle of the first square: x east, y up, z south.
+# The lanes of the craft between the towers: each is one part of air.mesh that goes round its circle's middle, by the clock alone.
+wake 1500
+
+# --- the lanes (made by `make_highmill.py lanes`)
+prop air1  at 90 34 140 axis y spin 12.0136
+prop air2  at -65 46 -5 axis y spin -10.6597
+prop air3  at 65 58 -5 axis y spin 11.3259
+prop air4  at -5 66 140 axis y spin -8.5169
+prop air5  at -50 84 -40 axis y spin 14.8969
+prop air6  at -5 96 20 axis y spin 10.1110
+prop air7  at 85 122 40 axis y spin -15.1665
+prop air8  at 10 136 140 axis y spin 10.4908
+prop dragon at 8 194 260 axis y hidden spin 13.3008
+# --- to here (lanes)
+
+# the dragon of lamps round the needle: it is there when the lamps are on
+on every 1
+  if night > 0.08
+    show dragon
+  else
+    hide dragon
+  end

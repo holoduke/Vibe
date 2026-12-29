@@ -3,6 +3,7 @@
 // the sun's own disc, and the land. P: the place on the glass, r: the mirrored ray. After car_paint.glsl and sky_light.glsl.
 #ifndef VIBE_FACADE_SKY_GLSL
 #define VIBE_FACADE_SKY_GLSL
+#include "air_light.glsl"
 vec3 fg_outside(vec3 P, vec3 r) {
     // (the land: its mean colour in this light, darker close under the tower than out at the horizon, where the haze lies on it)
     vec3  horizon = road_sky(normalize(vec3(r.x, 0.02, r.z))) * max(scene.atmo_params.w, 0.0);
@@ -13,7 +14,8 @@ vec3 fg_outside(vec3 P, vec3 r) {
     float c = max(dot(r, L), 0.0);
     // (the disc in the panes that catch it, and the glare round it: a coated pane is never quite clean)
     sky += scene.sun_color.rgb * scene.sun_color.a * step(0.0, L.y) * (cloud_shadow(P) * (22.0 * smoothstep(0.99992, 0.99999, c) + 0.9 * pow(c, 900.0) + 0.10 * pow(c, 40.0)));
-    return mix(land, sky, smoothstep(-0.03, 0.03, r.y));
+    vec3  o = mix(land, sky, smoothstep(-0.03, 0.03, r.y));
+    return air_light_on() ? o + air_light(P, r, r.y < -0.001 ? min(1.0e5, max(P.y - scene.air_light[0].y, 0.0) / -r.y) : 1.0e5) : o;
 }
 // ANOTHER TOWER'S GLASS, SEEN IN A MIRROR (refl_trace.comp: a ray that met a curtain wall - rt.cpp marks it). It mirrors in its turn: the sky,
 // by its angle, storey by storey; at night its windows are lit here and there. Without this a tower stood in the next one's glass as a black slab.

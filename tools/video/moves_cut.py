@@ -136,11 +136,11 @@ def neo_city(t):
         for i in range(n):
             u = i / (n - 1); a = math.radians(a0 + (a1 - a0) * u); r = r0 + (r1 - r0) * u; e = u * u * (3 - 2 * u)
             K.append((s0 + (s1 - s0) * u, mid[0] + r * math.sin(a), y0 + (y1 - y0) * e, mid[1] - r * math.cos(a), mid[0], l0 + (l1 - l0) * u, mid[1], 70))
-    ring(0, 5.6, 25, 168, 470, 345, 190, 120, 92, 96, 9)
+    ring(0, 5.6, 25, 168, 470, 345, 190, 120, 92, 158, 9)      # (up a little at last: the dragon of lamps round the needle)
     K += [(6.5, 60, 74, 405, 20, 62, 215, 70), (7.4, 41, 46, 358, -8, 34, 235, 74), (8.2, 35, 23, 312, -34, 24, 243, 76), (8.9, 36.5, 10.5, 276, -20, 15, 236, 78),
           (9.55, 33, 6.4, 250, 0, 8, 215, 80), (10.05, 23.5, 4.9, 236, 6, 5.4, 206, 82), (10.6, 11.2, 4.0, 226, -2, 4.7, 194, 82), (11.1, 3.6, 3.6, 208, -13, 4.7, 176, 82), (11.6, -7.6, 3.5, 190, -14, 4.8, 160, 82), (12.1, -14.2, 3.5, 169, -7, 5.0, 143, 82),
           (12.6, -8.6, 3.4, 147, 4, 5.2, 122, 82), (13.05, 1.0, 3.2, 128, 2, 7, 92, 80), (13.45, -1.6, 3.2, 116, 1, 10, 50, 78), (13.95, -2.6, 4.9, 98, 8, 17, 0, 76), (14.5, -7.6, 11.0, 70, 18, 26, -34, 74), (15.1, -9.5, 17, 24, 28, 33, -52, 72), (15.9, -6, 28, -22, 30, 42, -54, 72), (16.55, -4, 41, -52, 30, 48, -46, 72), (17.2, -3, 60, -96, 24, 60, -30, 72), (17.9, -4, 94, -172, 14, 76, 10, 72)]
-    ring(18.8, 24.0, 2, -166, 305, 455, 128, 190, 90, 92, 9)
+    ring(18.8, 24.0, 2, -166, 305, 455, 128, 190, 138, 92, 9)
     return film(None, f, 24 * 60 + 1, [(World([(f + FPS * k[0], *(np.array(k[1:4]) + NEO), *(np.array(k[4:7]) + NEO), k[7], 0) for k in K], soft=14), None)], shake=.4, lean=.45)
 
 MOVES = {'ship': ship, 'neoCity': neo_city, 'crater': crater, 'barEve': bar, 'apartment': apartment, 'sports': sports, 'harbour': harbour, 'bowling': bowling, 'boarding': boarding, 'coastOne': coast_one, 'rocket': rocket, 'riverRace': river_race, 'cliffsRaven': cliffs_raven, 'tunThrough': tunnel_through, 'nightRoad': night_road, 'jetLake': jet_lake, 'dirtRace': dirt_race}

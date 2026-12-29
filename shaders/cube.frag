@@ -786,6 +786,16 @@ void main() {
         return;
     }
 #endif
+#if !defined(VIBE_VEG_CARD) && !defined(VIBE_VEG_MESH)
+    // A pane of the home tower (.a 3, .r how much it is night): the room behind it; the lighting pass adds what it mirrors, as above, without rays.
+    if (KIT_BUILD && vEmissive.a > 2.5 && vEmissive.a < 3.5 && scene.terrain_disp_params.w > 0.5) {
+        vec3 n, through = interior_pane(vWorldPos, normalize(vNormal), vUv, vEmissive.r, n);
+        outColor = vec4(through, 1.0);
+        outGBuffer0 = vec4(kIwCoatTint, 5.0 / 255.0);
+        outGBuffer1 = vec4(octa_encode(n), kIwMirrorOnly + kIwCoat, 1.0);
+        return;
+    }
+#endif
     if (vEmissive.a > 0.5) {
         vec3 e = vColor + vEmissive.rgb;
         // (.a 3: a pane whose room is drawn here - interior_window.glsl; .r is how much it is night)
@@ -826,7 +836,7 @@ void main() {
         // dots in the deferred path because alpha=0 in the cleared gbuffer
         // round-trips to material_id=0 with non-zero noise, slipping past
         // the albedo guard.
-        outGBuffer0 = vec4(clamp(e, vec3(0.0), vec3(1.0)), 5.0 / 255.0);
+        outGBuffer0 = vec4(clamp(e, vec3(0.006), vec3(1.0)), 5.0 / 255.0);      // (never quite black: the lighting pass knows a pixel with no colour at all as the ground's, which has its haze already - black patches on a screen behind lit air)
         outGBuffer1 = vec4(octa_encode(N), 0.5, 0.0);
         return;
     }

@@ -524,6 +524,29 @@ float plant_cascades(vec3 lc, vec2 bias) {
     return mix(near_occ, far_occ, smoothstep(0.80, 0.97, r));
 }
 
+// THE WATER OVER AN OBJECT (2026-12-01; terrain_rm_main_water.glsl): where an object stands in the water
+// the water pass draws nothing and leaves its own light (rgb) and what of the object comes through it
+// in the terrain hit record, stamped with the frame: y = -1 - n (x z w the light), n = (frame & 15) + 16 x T (8 bits) + 4096 x the water's distance (dm). Here the lit object
+// is seen through it - a blend, not the old per-pixel random cut-out the upscalers could not average.
+// (Read before the object is lit, 2026-12-30: THE AIR'S HAZE ENDS AT THE WATER. The foot of a rock in the sea, metres under the surface, was given
+//  the haze of the air at its depth - the thickest there is - and stood under the horizon as a flat pale patch without a wave on it.)
+layout(set = 0, binding = 32, rgba32f) uniform readonly image2D u_terrain_hit;
+float g_over_t = -1.0, g_over_T = 1.0;      // how far the water is that lies before this pixel's object (-1: none), and what it lets through
+vec3  g_over = vec3(0.0);                   // ... and its own light
+void water_over(ivec2 px, float z_buf) {
+    ivec2 hs = imageSize(u_terrain_hit);
+    if (px.x >= hs.x || px.y >= hs.y) return;
+    vec4 h = imageLoad(u_terrain_hit, px);
+    if (!(h.y < -0.5)) return;
+    uint n = water_overlay_bits(h.y);
+    if ((n & 15u) != (uint(scene.rt_flags.w) & 15u)) return;      // (another frame's - or no water pass ran)
+    float t_w = float(n >> 12) * 0.1;
+    // (only what lies behind the water's surface: the gun or anything drawn in front of it keeps its own colour)
+    vec4 wp = pc.inv_vp * vec4(gl_FragCoord.xy * scene.viewport.zw * 2.0 - 1.0, z_buf, 1.0);
+    if (distance(wp.xyz / wp.w, scene.camera_pos.xyz) < t_w - 0.3) return;
+    g_over_t = t_w; g_over_T = float((n >> 4) & 255u) / 255.0; g_over = h.xzw;
+}
+
 void dl_main(ivec2 frag, float z_buf) {
     vec2 uv = gl_FragCoord.xy * scene.viewport.zw;
     // seed_base — matches cube.frag exactly (FragCoord int + frame & 7
@@ -555,10 +578,11 @@ void dl_main(ivec2 frag, float z_buf) {
         vec3 sc = texelFetch(u_scene_color, frag, 0).rgb;
         if (all(lessThan(abs(sc - vec3(0.55, 0.72, 0.95)), vec3(0.004))))
             sc = scene.sky_color.rgb;
-        if (scene.flash_pos.w > 0.0) {   // flashlight beam against the sky
+        if (scene.flash_pos.w > 0.0 || air_light_on()) {   // flashlight beam against the sky, a city's light in the air before it
             vec4 wfar = pc.inv_vp * vec4(vUv * 2.0 - 1.0, dz_buf(1.0), 1.0);
             vec3 rd_sky = normalize(wfar.xyz / wfar.w - scene.camera_pos.xyz);
-            sc += flashlight_beam(scene.camera_pos.xyz, rd_sky, 1.0e6,
+            if (air_light_on()) sc += air_light(scene.camera_pos.xyz, rd_sky, 1.0e5);
+            if (scene.flash_pos.w > 0.0) sc += flashlight_beam(scene.camera_pos.xyz, rd_sky, 1.0e6,
                                   hash12(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 7.31, 3.7)));
         }
         outColor = vec4(sc, 1.0);
@@ -632,8 +656,9 @@ void dl_main(ivec2 frag, float z_buf) {
             if (fg.a > 0.9) {
                 vec3  Nf = octa_decode(fg.xy), Vf = -pre_to / max(pre_d, 1e-3), Rf = reflect(-Vf, Nf);
                 if (dot(Rf, Nf) < 0.01) Rf = normalize(Rf + Nf * (0.02 - dot(Rf, Nf)));
-                vec3  kf = g0.rgb * fg_mirror(fg.b, dot(Vf, Nf));
-                bool  rays = scene.rt_flags.x != 0 && (scene.rt_flags2.y & 1) != 0 && (ft.enabled & 4u) != 0u;
+                bool  plain = fg.b > 0.5;      // (the home tower's panes: the sky alone, no rays - interior_window.glsl kIwMirrorOnly)
+                vec3  kf = g0.rgb * fg_mirror(plain ? fg.b - 0.5 : fg.b, dot(Vf, Nf));
+                bool  rays = !plain && scene.rt_flags.x != 0 && (scene.rt_flags2.y & 1) != 0 && (ft.enabled & 4u) != 0u;
                 float near_k = rays ? 1.0 - smoothstep(kFgRays0, kFgRays1, pre_d) : 0.0;
                 if (near_k > 0.01) {
                     g_rf_rec = rf_ask(lv_oct(Nf), 0.03, 1.0, kRfFacade, vec3(0.0), 0.0);
@@ -2972,7 +2997,8 @@ void dl_main(ivec2 frag, float z_buf) {
     // Keep the weather's own fog and the distant terrain/forest match.
     float clear_air = 1.0 - smoothstep(1.0, 2.5, scene.atmo_params.z);
     float haze_dist = cam_dist * (1.0 - 0.55 * woodland * clear_air * smoothstep(0.0, 0.3, L.y));
-    lit = ground_haze(lit, haze_dist, normalize(world_pos - cam_pos), normalize(scene.sun_direction.xyz));
+    if (g_over_t >= 0.0) lit *= ground_haze_ext(min(haze_dist, g_over_t));      // (under water: the water in front of it has the haze - water_over)
+    else lit = ground_haze(lit, haze_dist, normalize(world_pos - cam_pos), normalize(scene.sun_direction.xyz));
     float ld_fog = 0.0;      // (what the fog below takes of the surface's light: THE LAMPS' SHADOW, FILTERED)
 
     {
@@ -2981,7 +3007,7 @@ void dl_main(ivec2 frag, float z_buf) {
         vec3 view_dir = normalize(world_pos - cam_pos);
         float fog_t   = 0.0;
         vec3  fog_rgb = dfog_col.rgb;
-        if (dfog_col.a > 1e-3) {
+        if (dfog_col.a > 1e-3 && g_over_t < 0.0) {
             float density = max(0.0, dfog_par.x);
             float start_d = max(0.0, dfog_par.y);
             float h_top   = dfog_par.z;
@@ -3060,31 +3086,14 @@ void dl_main(ivec2 frag, float z_buf) {
 }
 
 
-// THE WATER OVER AN OBJECT (2026-12-01; terrain_rm_main_water.glsl): where an object stands in the water
-// the water pass draws nothing and leaves its own light (rgb) and what of the object comes through it
-// in the terrain hit record, stamped with the frame: y = -1 - n (x z w the light), n = (frame & 15) + 16 x T (8 bits) + 4096 x the water's distance (dm). Here the lit object
-// is seen through it - a blend, not the old per-pixel random cut-out the upscalers could not average.
-layout(set = 0, binding = 32, rgba32f) uniform readonly image2D u_terrain_hit;
-float water_over(ivec2 px, float z_buf) {      // (gives what the water lets through of the object)
-    ivec2 hs = imageSize(u_terrain_hit);
-    if (px.x >= hs.x || px.y >= hs.y) return 1.0;
-    vec4 h = imageLoad(u_terrain_hit, px);
-    if (!(h.y < -0.5)) return 1.0;
-    uint n = water_overlay_bits(h.y);
-    if ((n & 15u) != (uint(scene.rt_flags.w) & 15u)) return 1.0;      // (another frame's - or no water pass ran)
-    float T = float((n >> 4) & 255u) / 255.0;
-    float t_w = float(n >> 12) * 0.1;
-    // (only what lies behind the water's surface: the gun or anything drawn in front of it keeps its own colour)
-    vec4 wp = pc.inv_vp * vec4(gl_FragCoord.xy * scene.viewport.zw * 2.0 - 1.0, z_buf, 1.0);
-    if (distance(wp.xyz / wp.w, scene.camera_pos.xyz) < t_w - 0.3) return 1.0;
-    outColor.rgb = outColor.rgb * T + h.xzw;
-    if (scene.water_fft.y > 2.5) outColor.rgb = mix(outColor.rgb, vec3(1.0, 0.0, 1.0), 0.6);      // (VIBE_DEBUG_WATER_OVER=1)
-    return T;
-}
 void main() {
     ivec2 px = ivec2(gl_FragCoord.xy);
     float z_buf = texelFetch(u_depth, px, 0).r;
+    water_over(px, z_buf);
     dl_main(px, z_buf);
-    float through = water_over(px, z_buf);
-    rf_store(px, through);      // (the mask draw too: a curtain wall's mirror)
+    if (g_over_t >= 0.0) {
+        outColor.rgb = outColor.rgb * g_over_T + g_over;
+        if (scene.water_fft.y > 2.5) outColor.rgb = mix(outColor.rgb, vec3(1.0, 0.0, 1.0), 0.6);      // (VIBE_DEBUG_WATER_OVER=1)
+    }
+    rf_store(px, g_over_T);      // (the mask draw too: a curtain wall's mirror)
 }

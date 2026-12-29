@@ -25,6 +25,7 @@
 //                                [own <r> <g> <b>] a little light of its own (a lit room's wall), not a lamp
 //                                [day] as bright by day (a sign indoors) [nolod] no coarser levels (thin strips)
 //                                [clean] not pasted into the ground at its foot (it stands on paving: ground_paste.glsl)
+//                                [untraced] no ray meets it: small things, and what moves all the time
 //                                [bedrock] project the landscape rock scan in world space (slot 7)
 //                                [inside <shade 0..1> <x> <y> <z>] glass (slot -3): the shade of a tinted pane while the eye
 //                                is on the room's side of it; the point lies in that room (Material::inside)
@@ -52,6 +53,9 @@
 //   doors <file>                 the doors of a place that stands once (places/doors.cpp: hung at the place's `at`, at start-up)
 //   traffic <file>               who drives here, when, and the ways round its car park (engine/place_traffic.h)
 //   logic <file>                 what happens there: rules that wait for events and ask things of the game (engine/sector_logic.h)
+//   air <x> <y> <z> <radius> <height> <r> <g> <b>
+//                                the light its lamps leave in the air at night (shaders/air_light.glsl): a dome of that radius and height (m)
+//                                round the point; the colour is what a look through its middle adds. Four at most
 //   film <file>                  a film (.mp4, H.264, 2048 a side at most) its screens play: a material of slot -100 shows the manifest's first,
 //                                -101 the second .. -107 (systems/live_screens.h)
 //   shelf <file>                 where a shop's goods stand (places/shop_goods.cpp)
@@ -164,6 +168,7 @@ struct Material {
     glm::vec3 night_v{0.0f};                // window, room: the light; lamp: x off, y on; windows: x the group, y the strength
     float near_m = 0.0f;                    // `near <m>`: its groups are fine detail, drawn only that near (cut into tiles by the loader)
     bool  blast = false;                    // `blast`: its triangles stop a falling bomb (engine/blast_solids.h) while its file is in
+    bool  untraced = false;                 // `untraced`: it has no part in the ray-traced scene
     float point = 0.0f;                     // `point <k>`: a small lamp seen from far (an obstruction light: its glow sprite, that strong)
     // RELIEF (2026-12-10: the chapel's stone). `relief <0..1>`: how deep the surface's own height texture is taken - the
     // parallax relief of masonry, and (for the wall textures that have a height picture) the screen-space displacement
@@ -202,6 +207,9 @@ struct PlotRules {
     bool props_traced = true;                         // (`untraced`: the props have no part in the ray-traced scene)
     float rooms_in = 0, rooms_out = 0, rooms_read = 0, rooms_free = 0;                                  // the rooms: shown by the distance to the plot's roofs; their files by the package's plot
 };
+// THE LIGHT IN THE AIR over a place full of lamps, at night (shaders/air_light.glsl).
+struct AirLight { glm::vec3 at{0.0f}; float radius = 0.0f, height = 0.0f; glm::vec3 colour{0.0f}; };
+constexpr size_t kAirLights = 4;
 struct Colour { int set = 0; std::string material; int tex = -1; glm::vec3 tint{1.0f}; };
 struct FileSum { std::string path; uint64_t bytes = 0, sum = 0; };
 
@@ -225,6 +233,7 @@ struct Package {
     std::vector<Plot> plots;
     PlotRules plot_rules;
     std::vector<Colour> colours;
+    std::vector<AirLight> air;
     int colour_sets = 0;                                      // (the highest set named + 1)
     int design_at(std::string_view name) const;
     const Colour* colour(int set, std::string_view material) const;      // a plot's own colour of a material (nullptr: the material's)

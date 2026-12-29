@@ -204,6 +204,7 @@ void p_dress(const Package& pk, PItem& it, const std::string& name, glm::vec3 ba
     it.mt = mt;
     if (!mt) mt = &kDefault;
     game::LevelMesh& m = it.mesh;
+    m.untraced = mt->untraced;
     m.tex_albedo = mt->tex;
     if (facade::film_wall(mt->tex)) {      // (the place's n-th film -> its number in the game; none left, or no such film: liquid light)
         const int slot = film_slot(pk, facade::kFilm - mt->tex);
@@ -387,7 +388,7 @@ std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base,
                 p_dress(*pk, it, g.name, glm::vec3(0.0f));
                 it.design = int(di); it.mirror = mi;
                 it.role = rooms ? kRooms : it.set == R.props ? kProps : it.set == R.plain ? kPlain : it.set == R.box ? kBox : kShell;
-                it.mesh.untraced = it.role == kProps && !R.props_traced;
+                it.mesh.untraced |= it.role == kProps && !R.props_traced;
                 if (it.role == kBox && (skyline || D.skyline.empty()))
                     for (size_t pi = 0; pi < pk->plots.size(); ++pi) {
                         const place_package::Plot& q = pk->plots[pi];
@@ -1070,6 +1071,31 @@ void PackagesSys::pkg_logic_list(std::vector<PkgLogic>& out) const {
     for (const uint32_t slot : eng.pkgs_->active) {
         const auto& P = eng.pkgs_->pkgs[slot];
         if (P.side == PackageStreamState::kSideIn && P.logic && P.serial == globe::chart_serial()) out.push_back({ &P.id, P.logic.get(), P.X, P.Xi });
+    }
+}
+
+// The light in the air at night (`air` lines) of the nearest place that has any: scene.air_light - for each its middle and radius, its colour and height.
+void PackagesSys::pkg_air_light(glm::vec4 (&out)[2 * place_package::kAirLights]) const {
+    for (glm::vec4& v : out) v = glm::vec4(0.0f);
+    const float night = eng.env_ ? glm::clamp(eng.env_->night, 0.0f, 1.0f) : 0.0f;
+    if (!eng.pkgs_ || night <= 0.0f) return;
+    static const bool off = std::getenv("VIBE_NO_AIR_LIGHT") != nullptr;      // VIBE_NO_AIR_LIGHT=1: the air over a city at night as dark as everywhere (to compare, to measure)
+    if (off) return;
+    constexpr float kFrom = 3800.0f, kTo = 5300.0f;      // m: it comes up as somebody comes near, before the place's files are given back
+    const glm::vec3 eye = eng.current_frame_view_.eye_pos;
+    float best = kTo;
+    for (const uint32_t slot : eng.pkgs_->active) {
+        const auto& P = eng.pkgs_->pkgs[slot];
+        if (P.side != PackageStreamState::kSideIn || !P.p || P.p->air.empty() || P.serial != globe::chart_serial()) continue;
+        const float d = glm::distance(eye, glm::vec3(P.X[3]));
+        if (d >= best) continue;
+        best = d;
+        const float k = night * (1.0f - glm::smoothstep(kFrom, kTo, d));
+        for (size_t i = 0; i < place_package::kAirLights; ++i) {
+            const bool is = i < P.p->air.size();
+            out[2 * i]     = is ? glm::vec4(glm::vec3(P.X * glm::vec4(P.p->air[i].at, 1.0f)), P.p->air[i].radius) : glm::vec4(0.0f);
+            out[2 * i + 1] = is ? glm::vec4(P.p->air[i].colour * k, P.p->air[i].height) : glm::vec4(0.0f);
+        }
     }
 }
 

@@ -91,6 +91,18 @@ vec3 iw_glass(vec3 room, vec3 d, vec3 Ng, float night, float glint) {
     return room * pow(kIwGlassT, vec3(2.0 - clamp(night, 0.0, 1.0))) * (1.0 - F) + env * F * mix(1.0, 0.25, night);
 }
 
+// THE HOME TOWER MIRRORS THE REAL SKY (2026-12-30; seen in the film: its side away from the sun stood there as a black slab against a bright
+// sea). iw_glass has the surroundings as two colours, 6 % of them head-on. Its panes are coated now, as the towers' of Neo City are
+// (facade_glass.glsl): the lighting pass lays the sky with its clouds and the land in them (facade_sky.glsl fg_outside), and each hangs a
+// little out of true. No rays: gbuffer1.b over 0.5 says so (kIwMirrorOnly + the share head-on).
+const float kIwMirrorOnly = 0.5, kIwCoat = 0.15;
+const vec3  kIwCoatTint = vec3(0.86, 0.95, 1.0);
+// The light that comes through the glass from the room; n: the pane as it hangs.
+vec3 iw_through(vec3 room, vec3 d, vec3 n, float night) {
+    float F = kIwCoat + (1.0 - kIwCoat) * pow(1.0 - clamp(dot(-d, n), 0.0, 1.0), 5.0);
+    return room * pow(kIwGlassT, vec3(2.0 - clamp(night, 0.0, 1.0))) * (1.0 - F);
+}
+
 // A box in the plane of a piece of furniture: inside [lo, hi] (x, y of the room's box).
 bool  iw_in(vec2 q, vec2 lo, vec2 hi) { return all(greaterThanEqual(q, lo)) && all(lessThanEqual(q, hi)); }
 
@@ -333,6 +345,17 @@ vec3 interior_room(vec3 P, vec3 Ng, vec2 uv, float night, float foot, out float 
     // smaller mips would. (The far card of the tower, part_imp.frag, shows the same average.)
     far_k = smoothstep(0.12, 0.5, foot);      // (all of it once a storey is two pixels or less)
     return mix(room, iw_far_room(night, Ng, P), far_k);
+}
+// The same pane for a frame with a lighting pass: its room's light, and in n how it hangs (uv: one whole number a pane).
+vec3 interior_pane(vec3 P, vec3 Ng, vec2 uv, float night, out vec3 n) {
+    float far_k;
+    vec2  w = max(fwidth(uv), vec2(1e-5)), id = floor(uv);
+    vec3  room = interior_room(P, Ng, uv, night, max(w.x * 0.5, w.y), far_k), d = normalize(P - scene.camera_pos.xyz);
+    vec2  tilt = (vec2(iw_hash(id + 3.3), iw_hash(id + 57.7)) - 0.5) * 2.0;
+    tilt *= abs(tilt) * 0.0050 * (1.0 - smoothstep(0.10, 0.45, max(w.x, w.y)));      // (most hang nearly true, a few do not; none once a pane is a few pixels)
+    vec3  T = normalize(cross(vec3(0.0, 1.0, 0.0), Ng) + vec3(1e-6, 0.0, 0.0));
+    n = normalize(Ng + T * tilt.x + cross(Ng, T) * tilt.y);
+    return iw_through(room, d, n, night);
 }
 vec3 interior_window(vec3 P, vec3 Ng, vec2 uv, float night) {
     float far_k;
