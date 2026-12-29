@@ -4,7 +4,7 @@
 
 Vibe is an open-world game for Windows with its own C++20 and Vulkan engine. The goal is to build a planet you can explore from street level to orbit, with the detail and real-time lighting of a modern AAA game.
 
-**AI agents write all of Vibe’s own code**, from the renderer and physics to the gameplay, tools and tests. The agents run primarily on **Astra 6.3, Fable 5.2 and DeepSeek**.
+**AI agents write all of Vibe’s own code**, from the renderer and physics to the gameplay, tools and tests. The agents run primarily on **Astra 6.3, Opus 5.6, Fable 5.2 and DeepSeek**. we also used some uncensored Gemma 4 models to create few things other models refused to create.
 
 We play the game, describe what feels wrong and tell the agents in plain language what to try next. The agents also build locations, script Blender models, assemble animations and design sound. The [credits](#credits) list the libraries, recordings and assets the project builds on.
 
