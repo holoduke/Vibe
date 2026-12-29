@@ -157,8 +157,10 @@ TEST_CASE("bake levels: the ground before the feet is kept only while it is look
     CHECK(seen(1.7f, 0.1f, 0.4f) > seen(1.7f, 0.1f, 0.0f)); // ground that rises ahead comes nearer
     CHECK(seen(3.5f, 0.9f, 0.0f) == 0.0f);                  // a camera above and behind: none of it
     // At the edge neither flickers.
-    CHECK(worth(true, 0.08f));
-    CHECK_FALSE(worth(false, 0.08f));
+    CHECK(worth(true, 0.003f));
+    CHECK_FALSE(worth(false, 0.003f));
+    CHECK(worth(false, 0.03f));                             // (upright, looking ahead)
+    CHECK_FALSE(worth(true, 0.0f));
     CHECK(allowed(0, 1.6f) == 2);
     CHECK(allowed(2, 3.4f) == 2);
     CHECK(allowed(1, 3.4f) == 1);

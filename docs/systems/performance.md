@@ -978,6 +978,8 @@ What they were, each cured at its cause:
    Tied to the library's version it was read from; with another one the library's way takes over.
 6. **The plants' packed lists growing** (13 ms, one to three times a drive): new buffers and the second of two descriptor sets, the old ones freed when their frames are over - no wait. And a list
    grows when it is over 7/8 full, not first when plants have been dropped (`plant_lists::next_room`).
+7. **A place's file coming in, seen from the air** (12 - 15 ms, a flight at 85 m/s and 320 m): not its uploads, which keep to their budget, but giving back what the worker had read - a few hundred
+   meshes, freed on the frame's thread. On a worker now (`package_stream.cpp p_items_free`). The sections `+pkg-file`, `+pkg-side`, `+pkg-phys` and `+pkg-glass` name what is left of it.
 
 To measure it again: a route `VIBE_TEST_DRIVE=line:<road>:<from m>:<to m>:<m/s>` **with `VIBE_TEST_JEEP=1,9`** (without it the car stands still), `VIBE_LOG_FRAME_MS=<file>`, and the card for this run alone - another program's
 work on it shows in every compute pass at once (the upscaler 2.4 -> 5.6 ms) and goes away by itself.

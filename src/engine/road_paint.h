@@ -18,7 +18,7 @@ namespace vibe::highway::roadnet {
 
 constexpr const char* kPaintFile = "asset:world/home.paint";
 
-struct PaintStats { int edge_lines = 0, gores = 0, ramps = 0, tapers = 0, mouths = 0; };      // gores: each two hatched halves (chevrons); tapers: slip lane ends whose outer line runs out from the road's own; mouths: stretches of a ramp's line broken across a side road's mouth
+struct PaintStats { int edge_lines = 0, gores = 0, chevrons = 0, ramps = 0, tapers = 0, mouths = 0; };      // chevrons: the gores', a polyline of three points each; tapers: slip lane ends whose outer line runs out from the road's own; mouths: stretches of a ramp's line broken across a side road's mouth
 
 // Today's network (search or bake read in) as a `vibe-paint 1` file; empty without the interchange.
 std::string paint_text(PaintStats* stats = nullptr);

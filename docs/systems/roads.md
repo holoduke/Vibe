@@ -760,6 +760,10 @@ data to check it from yet):
 | 9 | The ground is level across a joint: no step over 4.5 cm (side road), a ramp's sheet comes down to 1 cm over the road it ends on | *checked* for side roads, dirt roads, lanes and plot ends; a merge's sheet *by eye* |
 | 10 | The NPC traffic's lanes are where the paint says: a lane leaving for a ramp has reached the ramp's middle 35 m in, inside the taper's paving | *by rule* (`commute.cpp kBlend` 35 m against `ramp_taper::kLen` 50 m: worked out, not run); the turns at mouths: `[roadfit]` |
 
+**The chevrons one by one (2026-12-29).** They were two hatched halves of the wedge with their stripes counted along one straight direction: where a ramp bends away the wedge's
+middle bends too, and the halves met half a metre beside each other. Now `road_paint.cpp` lays each as a polyline of three points, its point on the middle line, its arms out to the
+two edges. And no verge grass on a gore's paving: the near-ground bake asks `ramp_gore_at` (`veg_stream.cpp`), else the two roads' verges met there with blades in the asphalt.
+
 **THE INVENTORY** (34 places: the 32 arms of the ruler, the service station's two ways as one, the tower's car park).
 "ok" = keeps the standard by the check and by the pictures there are; *game* = not looked at in the game this round.
 

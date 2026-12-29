@@ -21,7 +21,7 @@ constexpr float kBeside = 0.3f;         // a ramp lies on its road's paving whil
 constexpr float kGoreOpen = 3.0f;       // a gore ends where this much ground lies between the two asphalts ...
 constexpr float kGoreStep = 0.35f;      // ... or where the two lie this far apart in height (its asphalt ends at 0.5 m: bridges.cpp place_ramp_gores)
 constexpr float kGoreLong = 45.0f;      // ... or this far from where they part
-constexpr float kHatchW = 0.30f, kHatchGap = 2.0f;
+constexpr float kHatchW = 0.30f, kChevron = 2.8f;      // a chevron's arm, and from one to the next along the wedge
 
 // The nearest point of a polyline to (x, z): its distance, the point (with its height), the line's way there, and
 // whether it is inside the line (not held at an end - beyond a road's end there is no gore to lay).
@@ -213,31 +213,48 @@ std::string paint_text(PaintStats* stats) {
                 if (twice) { o += "#   (the same wedge as a gore above: not laid twice)\n"; continue; }
                 gore_points.push_back(g0);
             }
-            // the wedge: along the ramp's inner edge, back along the road's edge (its first point where the two meet)
-            // THE CHEVRONS (2026-12-12): the wedge in two halves either side of its middle line - the ramp's half and the
-            // road's -, each hatched 45 degrees off the way, mirrored: stripes that meet in a V on the middle line, its
-            // point toward the traffic that comes at the gore (where a ramp LEAVES: toward where the edges part; where
-            // it JOINS: toward the nose). It was one hatch at 45 degrees - stripes, not chevrons.
+            // THE CHEVRONS (2026-12-12; one by one since 2026-12-29): a V every kChevron metres along the wedge's middle line, its point ON
+            // that line and toward the traffic that comes at the gore (where a ramp LEAVES: toward where the edges part; where it
+            // JOINS: toward the nose), its arms 45 degrees off the line's own way there, out to the two edges. (They were two hatched
+            // halves with their stripes counted along one straight direction from the wedge's point: where the ramp bends away the
+            // middle line bends too, and the halves' stripes met half a metre beside each other.)
             std::vector<glm::vec3> mid(ramp_edge.size());
             for (size_t k = 0; k < ramp_edge.size(); ++k) mid[k] = k == 0 ? ramp_edge[0] : 0.5f * (ramp_edge[k] + road_edge[k]);
-            const glm::vec2 t = A[size_t(i0)].t * float(step);                  // (from where the edges part toward the nose)
-            const glm::vec2 x0(P[size_t(i0)].x, P[size_t(i0)].z);
-            const glm::vec2 to_ramp = glm::normalize(x0 - glm::vec2(A[size_t(i0)].nr.q.x, A[size_t(i0)].nr.q.z));
             const bool leaves = (end == 0) == (r < 2);                          // (ramp_line: 0 and 1 are driven along their points, 2 and 3 against)
-            const glm::vec2 flow = leaves ? t : -t;
-            for (int half = 0; half < 2; ++half) {
-                const std::vector<glm::vec3>& edge = half == 0 ? ramp_edge : road_edge;
-                std::vector<glm::vec3> poly;
-                poly.push_back(ramp_edge[0]);
-                for (size_t k = 1; k < edge.size(); ++k) poly.push_back(edge[k]);
-                for (size_t k = mid.size(); k-- > 1;) poly.push_back(mid[k]);
-                const glm::vec2 d = flow + to_ramp * (half == 0 ? 1.0f : -1.0f);
-                // (both halves' stripes counted from the wedge's point: they meet on the middle line - paint.h `anchor`)
-                char b[160];
-                std::snprintf(b, sizeof b, "hatch %.2f %.2f %.1f white wear 0.25 anchor %.3f %.3f", double(kHatchW), double(kHatchGap), double(std::atan2(d.y, d.x) * 57.29578f),
-                              double(ramp_edge[0].x), double(ramp_edge[0].z));
-                o += b;
-                put_pts(o, poly);
+            const auto xz = [](const glm::vec3& p) { return glm::vec2(p.x, p.z); };
+            // (from `m` along `d` to the edge `E`: the point on it; false where the arm runs out of the wedge's end first)
+            const auto reach = [&](const std::vector<glm::vec3>& E, glm::vec2 m, glm::vec2 d, glm::vec3& at) {
+                float best = 1e9f;
+                for (size_t k = 0; k + 1 < E.size(); ++k) {
+                    const glm::vec2 a = xz(E[k]), e = xz(E[k + 1]) - a, w = a - m;
+                    const float det = e.x * d.y - e.y * d.x;
+                    if (std::abs(det) < 1e-6f) continue;
+                    const float u = (e.x * w.y - e.y * w.x) / det, v = (d.x * w.y - d.y * w.x) / det;
+                    if (u > 0.0f && u < best && v >= 0.0f && v <= 1.0f) { best = u; at = glm::vec3(m.x + d.x * u, E[k].y + (E[k + 1].y - E[k].y) * v, m.y + d.y * u); }
+                }
+                return best < 1e8f;
+            };
+            float s = 0.0f, next = 0.0f;
+            for (size_t k = 0; k + 1 < mid.size(); ++k) {
+                const glm::vec2 a = xz(mid[k]), ab = xz(mid[k + 1]) - a;
+                const float len = glm::length(ab);
+                if (len < 1e-3f) continue;
+                const glm::vec2 way = ab / len, flow = leaves ? way : -way;      // (from where the edges part toward the nose; the arms' way)
+                glm::vec2 side(-way.y, way.x);
+                if (glm::dot(xz(ramp_edge[k + 1]) - xz(road_edge[k + 1]), side) < 0.0f) side = -side;
+                for (; next < s + len; next += kChevron) {
+                    const float u = (next - s) / len;
+                    const glm::vec2 m = a + ab * u;
+                    glm::vec3 p0, p1;
+                    if (!reach(ramp_edge, m, (flow + side) * 0.70710678f, p0) || !reach(road_edge, m, (flow - side) * 0.70710678f, p1)) continue;
+                    if (glm::length(xz(p0) - m) < 2.0f * kHatchW || glm::length(xz(p1) - m) < 2.0f * kHatchW) continue;      // (the wedge's point: a blot)
+                    char b[80];
+                    std::snprintf(b, sizeof b, "polyline %.2f white wear 0.25", double(kHatchW));
+                    o += b;
+                    put_pts(o, { p0, glm::vec3(m.x, mid[k].y + (mid[k + 1].y - mid[k].y) * u, m.y), p1 });
+                    ++st.chevrons;
+                }
+                s += len;
             }
             ++st.gores;
         }

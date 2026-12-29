@@ -76,7 +76,9 @@
     //  half of the frame was this, looking down. While they fade in, by a share of the pixels.)
     rm_bake_near();
     if (gnd_near && vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 17.0) < g_bake_near) gnd_near = false;
-    if (g_bake_t0 > 0.0 && g_patch_steep <= 0.0 && !gnd_near) rm_baked = rm_bake_fetch(pos, t, nor, mate, hw_pave, hw_gloss, sand_cov);     // (not on a face the patch mesh cannot follow: the bake is top-down - rm_patch_hit)
+    g_bake_face = g_snow > 0.0 ? 1e9 : 60.0 + 20.0 * vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 23.0);      // (a face far off: from the picture too - terrain_rm_bake.glsl)
+    if (g_bake_t0 > 0.0 && (g_patch_steep <= 0.0 || t > g_bake_face) && !gnd_near) rm_baked = rm_bake_fetch(pos, t, nor, mate, hw_pave, hw_gloss, sand_cov);     // (not on a face the patch mesh cannot follow: the bake is top-down - rm_patch_hit)
+    if (rm_baked && g_patch_steep > 0.0) nor = normalize(mix(nor, g_patch_n, g_patch_steep));      // (a far face the patch mesh cannot follow: shaded as the mesh draws it, as per pixel below)
     // THE GROUND IN TWO DRAWS (2026-12-25, the far level; terrain_water_pass.cpp THE GROUND THAT IS READ). The build that only
     // reads the baked picture (VIBE_GROUND_READ: a quarter of the code, compiled long before the other) draws every pixel the
     // picture covers; the full build then draws the rest. Each tells by the same fetch whose a pixel is, so there is no line
