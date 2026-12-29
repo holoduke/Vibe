@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1495 hooks.
+1496 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -61,6 +61,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_BODY_FRONT` | `engine/vk_engine/player_body.cpp` | looked at from outside by the test hook or in third person: as others see it | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_BODY_RELOAD` | `engine/vk_engine/player_body.cpp` |  |  |
 | `VIBE_BODY_REST` | `engine/vk_engine/player_body.cpp` |  |  |
+| `VIBE_BODY_RT_ANEW` | `engine/vk_engine/render/body_rt.cpp` | a new build in every frame, to compare | Round of 2026-11-25, night: what the continued checks found |
 | `VIBE_BODY_RT_INSET` | `engine/vk_engine/render/body_rt.cpp` |  |  |
 | `VIBE_BODY_RT_ONE` | `engine/vk_engine/player_body.cpp` | VIBE_BODY_RT_ONE=1: everybody's ray-traced copy is the soldier in his kit, as before 2026-12-06 (to compare) | People: the plate at the neck, flickering skin, lying down (2026-12-06, night) |
 | `VIBE_BODY_RT_TEST` | `engine/vk_engine/render/body_rt.cpp` | Test hook: VIBE_BODY_RT_TEST=<n> adds n copies of the nearest soldier, a metre apart (the cost of n more). |  |

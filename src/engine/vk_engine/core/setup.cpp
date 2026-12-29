@@ -168,6 +168,7 @@ void VulkanEngine::init_vulkan() {
     f13.synchronization2 = VK_TRUE;
     f13.shaderDemoteToHelperInvocation = VK_TRUE;   // GLSL demote (alpha-tested shaders)
     f13.privateData = VK_TRUE;   // Streamline (DLSS) private data slots
+    f13.maintenance4 = VK_TRUE;  // (every 1.3 card has it: a work group whose size is set as the pipeline is made)
 
     VkPhysicalDeviceVulkan12Features f12{};
     f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;

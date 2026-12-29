@@ -41,6 +41,46 @@ namespace {
 const float kRange = 40.0f;         // metres from the camera
 constexpr int kRtBodiesOut = 10;    // how many of the nearest; in a crowd under many lamps all there is room for (2026-12-22, the owner: "people in
                                     // the club not casting shadows" - ten of forty dancers did)
+
+// Whose copy lies in which of a frame slot's structures (2026-12-29). A copy was built from nothing in every frame: 0.5 -
+// 1.7 ms of the compute queue for ten people. The same body in its next pose only needs its boxes moved (an update in
+// place: the same triangles, so the same picture), and every kRebuild-th time a new build, before the tree of boxes made
+// for an older pose costs the rays more than it saves.
+struct Place { const void* who = nullptr; uint32_t kind = UINT32_MAX, age = 0; uint64_t used = 0; };
+Place copy_places[kFrameOverlap][64];
+constexpr uint32_t kRebuild = 8;    // (of its own slot: every 16th frame)
+
+// The structures themselves: kRtBodiesOut of them from the start, the crowd's other 38 when there is a crowd (0.5 MB each and
+// their build space, twice: they lay there unused by everybody who never went dancing).
+uint32_t ready = 0;
+VkDeviceSize as_bytes = 0, scratch_bytes = 0;
+template <class Body>
+void make_places(VkDevice device, VmaAllocator allocator, const uint32_t (&families)[2], bool shared, Body& slots, uint32_t upto) {
+    auto make = [&](VkDeviceSize size, VkBufferUsageFlags usage, VkBuffer& b, VmaAllocation& alloc) {
+        VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+        bci.size = size;
+        bci.usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        bci.sharingMode = shared ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
+        bci.queueFamilyIndexCount = shared ? 2u : 0u;
+        bci.pQueueFamilyIndices = shared ? families : nullptr;
+        VmaAllocationCreateInfo aci{};
+        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        vk_check(vmaCreateBuffer(allocator, &bci, &aci, &b, &alloc, nullptr), "body blas buffer");
+    };
+    for (; ready < upto; ++ready)
+        for (auto& slot : slots) {
+            auto& b = slot[ready];
+            make(as_bytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, b.buf, b.alloc);
+            VkAccelerationStructureCreateInfoKHR ci{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR };
+            ci.buffer = b.buf;
+            ci.size = as_bytes;
+            ci.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+            vk_check(g_rt.create_as(device, &ci, nullptr, &b.as), "body blas");
+            b.addr = as_device_address(device, b.as);
+            make(scratch_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, b.scratch, b.scratch_alloc);
+            b.scratch_addr = scratch_device_address(device, b.scratch);
+        }
+}
 }
 
 std::vector<RtBodyPoint>& rt_body_points() {
@@ -115,7 +155,7 @@ void VulkanEngine::init_body_rt() {
     for (const RtBodyKind& k : kinds) { body_rt_verts_ = std::max(body_rt_verts_, k.vcount); body_rt_tris_ = std::max(body_rt_tris_, k.icount / 3); }
     const uint32_t slot_verts = body_rt_verts_;
 
-    // Size of one soldier's BLAS (built from scratch every frame: fast build, no update).
+    // Size of one soldier's BLAS (`copy_places`: updated in place, built anew now and then).
     VkAccelerationStructureGeometryKHR geom{};
     geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
     geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
@@ -128,10 +168,12 @@ void VulkanEngine::init_body_rt() {
     VkAccelerationStructureBuildGeometryInfoKHR bgi{};
     bgi.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
     bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-    bgi.flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
+    bgi.flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
     bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
     bgi.geometryCount = 1;
     bgi.pGeometries = &geom;
+    static_assert(kRtBodies <= std::size(copy_places[0]));
+    for (auto& slot : copy_places) for (Place& p : slot) p = Place{};
     VkAccelerationStructureBuildSizesInfoKHR sizes{};
     sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
     g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &body_rt_tris_, &sizes);
@@ -139,21 +181,11 @@ void VulkanEngine::init_body_rt() {
     for (uint32_t s = 0; s < kFrameOverlap; ++s) {
         body_rt_out_buf_[s] = make(sizeof(glm::vec4) * slot_verts * kRtBodies, ssbo | as_in, false, body_rt_out_alloc_[s], nullptr);
         body_rt_out_addr_[s] = buffer_device_address(device_, body_rt_out_buf_[s]);
-        for (uint32_t k = 0; k < kRtBodies; ++k) {
-            RtBody& b = body_rt_[s][k];
-            b.buf = make(sizes.accelerationStructureSize,
-                         VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false, b.alloc, nullptr);
-            VkAccelerationStructureCreateInfoKHR ci{};
-            ci.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-            ci.buffer = b.buf;
-            ci.size = sizes.accelerationStructureSize;
-            ci.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-            vk_check(g_rt.create_as(device_, &ci, nullptr, &b.as), "body blas");
-            b.addr = as_device_address(device_, b.as);
-            b.scratch = make(sizes.buildScratchSize + kAsScratchPad, ssbo | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false, b.scratch_alloc, nullptr);
-            b.scratch_addr = scratch_device_address(device_, b.scratch);
-        }
     }
+    ready = 0;
+    as_bytes = sizes.accelerationStructureSize;
+    scratch_bytes = std::max(sizes.buildScratchSize, sizes.updateScratchSize) + kAsScratchPad;
+    make_places(device_, allocator_, shared_families, compute_queue_distinct_, body_rt_, kRtBodiesOut);
     body_rt_index_addr_ = buffer_device_address(device_, body_rt_index_buf_);
 
     // The skinning pass.
@@ -214,8 +246,8 @@ void VulkanEngine::init_body_rt() {
     cci.stage.pName = "main";
     cci.layout = body_rt_layout_;
     vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &body_rt_pipeline_), "body rt pipeline");
-    log::infof("[body] ray-traced soldiers: up to %u within %.0f m, %u triangles each (%.0f kB of acceleration structure a body)",
-               kRtBodies, double(kRange), body_rt_tris_, double(sizes.accelerationStructureSize) / 1024.0);
+    log::infof("[body] ray-traced soldiers: up to %u within %.0f m, %u triangles each (%.0f + %.0f kB a body, twice; room for %u until there is a crowd)",
+               kRtBodies, double(kRange), body_rt_tris_, double(as_bytes) / 1024.0, double(scratch_bytes) / 1024.0, ready);
 }
 
 void VulkanEngine::destroy_body_rt() {
@@ -251,7 +283,7 @@ void VulkanEngine::destroy_body_rt() {
 void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     body_rt_list_.clear();
     if (!body_rt_pipeline_ || !game_.player_body) return;
-    struct Cand { float d2; glm::mat4 model, prev; int palette; uint32_t person; uint8_t dress, build, outfit; bool own = false; };
+    struct Cand { float d2; glm::mat4 model, prev; int palette; uint32_t person; uint8_t dress, build, outfit; bool own = false; const void* who = nullptr; };
     Cand cand[1 + net::kMaxPlayers + 8 + 72];
     int nc = 0;
     const glm::vec3 eye = current_frame_view_.eye_pos;
@@ -260,29 +292,29 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     //  model alone: the bartender's head 8 cm too high, the smallest women's 19 cm, standing out of the drawn face and
     //  shoulders, so a ray from the skin met the copy's own chin or cheek from the front. A body that fell has the
     //  scale in its pose.)
-    auto add = [&](const glm::mat4& model, const glm::mat4& prev, int palette, uint32_t person = 0, uint8_t dress = 0, uint8_t build = 0, bool built_in = false, uint8_t outfit = 0) {
+    auto add = [&](const glm::mat4& model, const glm::mat4& prev, int palette, uint32_t person = 0, uint8_t dress = 0, uint8_t build = 0, bool built_in = false, uint8_t outfit = 0, const void* who = nullptr) {
         if (palette < 0 || nc >= int(std::size(cand))) return;
         const glm::vec3 d = glm::vec3(model[3]) + glm::vec3(0.0f, 0.9f, 0.0f) - eye;
         const float d2 = glm::dot(d, d);
         if (d2 > kRange * kRange) return;
         glm::mat4 S(1.0f);
         if (person && !built_in && people_ && people_->ok) { const PersonLook L = people_look(person, dress); S = glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width)); }
-        cand[nc++] = { d2, model * S, prev * S, palette, person, dress, build, outfit };
+        cand[nc++] = { d2, model * S, prev * S, palette, person, dress, build, outfit, false, who };
     };
-    if (body_drawn_) { const int before = nc; add(body_model_, body_model_, body_palette_, 0u, 0u, uint8_t(player_build_), false, uint8_t(sys<BodySys>().player_outfit_now())); if (nc > before) cand[before].own = true; }      // (at the wheel the player is not where the camera is: no body, no shadow of one)
+    if (body_drawn_) { const int before = nc; add(body_model_, body_model_, body_palette_, 0u, 0u, uint8_t(player_build_), false, uint8_t(sys<BodySys>().player_outfit_now())); if (nc > before) { cand[before].own = true; cand[before].who = &body_model_; } }      // (at the wheel the player is not where the camera is: no body, no shadow of one)
     if (net_)
         for (const MpAvatar& a : mp_->avatars)
-            if (a.id && a.drawn) add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, a.outfit);
+            if (a.id && a.drawn) add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, a.outfit, &a);
     for (const Corpse& c : corpses_)
         if (c.rag && c.av.drawn) {
-            add(c.av.model, c.av.model, c.av.palette, c.av.person, c.av.dress, c.av.build, true, c.av.outfit);
-            for (const auto& p : c.av.pieces) add(c.av.model, c.av.model, p.palette, c.av.person, c.av.dress, c.av.build, true, c.av.outfit);
+            add(c.av.model, c.av.model, c.av.palette, c.av.person, c.av.dress, c.av.build, true, c.av.outfit, &c);
+            for (const auto& p : c.av.pieces) add(c.av.model, c.av.model, p.palette, c.av.person, c.av.dress, c.av.build, true, c.av.outfit, &p);
         }
     // The people of the NPC engine (npc_world.cpp): the same rule - within kRange, the nearest
     // kRtBodies of everybody are in the ray-traced scene (they cast the sun's sharp shadow and
     // show in reflections); further off, the small-object shadow map has them (clutter_shadow.cpp).
     for (const MpAvatar& a : npc_bodies_)
-        if (a.id && a.drawn) add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse);
+        if (a.id && a.drawn) add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, 0, &a);
     // Test hook: VIBE_BODY_RT_TEST=<n> adds n copies of the nearest soldier, a metre apart (the cost of n more).
     static const int kTest = std::getenv("VIBE_BODY_RT_TEST") ? std::atoi(std::getenv("VIBE_BODY_RT_TEST")) : 0;
     for (int i = 0; i < kTest && nc > 0 && nc < int(std::size(cand)); ++i) {
@@ -295,7 +327,11 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     if (nc == 0) return;
     std::sort(cand, cand + nc, [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
     const bool crowd = sys<PartySys>().party_crowd();
-    const uint32_t n = uint32_t(std::min(nc, crowd ? int(kRtBodies) : kRtBodiesOut));
+    if (crowd && ready < kRtBodies) {      // (four a frame: nobody misses a dancer's shadow for ten frames)
+        const uint32_t families[2] = { graphics_queue_family_, compute_queue_family_ };
+        make_places(device_, allocator_, families, compute_queue_distinct_, body_rt_, std::min(ready + 4u, uint32_t(kRtBodies)));
+    }
+    const uint32_t n = uint32_t(std::min(nc, crowd ? int(ready) : kRtBodiesOut));
     const uint32_t slot = frame_number_ % kFrameOverlap;
     static const float kInset = std::getenv("VIBE_BODY_RT_INSET") ? float(std::atof(std::getenv("VIBE_BODY_RT_INSET"))) : 0.012f;
 
@@ -305,6 +341,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     // the copy or outside it. (The soldier's for everybody had a slender or bare-armed person standing inside it.)
     const std::vector<RtBodyKind>& kinds = rt_body_kinds();
     RtBodyKind kind[kRtBodies]{};
+    uint32_t kind_no[kRtBodies]{}, at[kRtBodies]{};      // (`at`: its place in this frame slot)
     PersonLook looks[kRtBodies];         // (their colours, for a mirror: shaders/hit_surface.glsl)
     for (uint32_t k = 0; k < n; ++k) {
         const Cand& c = cand[k];
@@ -322,8 +359,31 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
             }
         }
         kind[k] = kinds[ki];
+        kind_no[k] = ki;
+    }
+    // Everybody keeps the place they had two frames ago; who is new gets the one unused the longest.
+    bool taken[kRtBodies]{}, update[kRtBodies]{};
+    static const bool kAnew = std::getenv("VIBE_BODY_RT_ANEW") != nullptr;      // (a new build in every frame, to compare)
+    for (uint32_t k = 0; k < n; ++k) {
+        at[k] = UINT32_MAX;
+        for (uint32_t p = 0; p < ready; ++p)
+            if (!taken[p] && cand[k].who && copy_places[slot][p].who == cand[k].who && copy_places[slot][p].kind == kind_no[k]) { at[k] = p; taken[p] = true; break; }
+    }
+    for (uint32_t k = 0; k < n; ++k) {
+        const bool stays = at[k] != UINT32_MAX;
+        if (!stays) {
+            for (uint32_t p = 0; p < ready; ++p)
+                if (!taken[p] && (at[k] == UINT32_MAX || copy_places[slot][p].used < copy_places[slot][at[k]].used)) at[k] = p;
+            taken[at[k]] = true;
+        }
+        Place& p = copy_places[slot][at[k]];
+        update[k] = stays && p.age < kRebuild && !kAnew;
+        p = { cand[k].who, kind_no[k], update[k] ? p.age + 1u : at[k] % kRebuild, frame_number_ };      // (`at`: not all in the same frame)
+    }
+    for (uint32_t k = 0; k < n; ++k) {
+        const Cand& c = cand[k];
         static const int kHeadBone = sys<BodySys>().body_bone("Head"), kFaceLast = sys<BodySys>().body_bone("RightBrow");      // (the face's front pulled in deeper - skin_rt.comp)
-        struct { uint32_t palette, count, dst; float inset; uint32_t src, head, face_last; } pc{ uint32_t(c.palette), kind[k].vcount, k * body_rt_verts_, kInset, kind[k].vfirst,
+        struct { uint32_t palette, count, dst; float inset; uint32_t src, head, face_last; } pc{ uint32_t(c.palette), kind[k].vcount, at[k] * body_rt_verts_, kInset, kind[k].vfirst,
                                                                                     uint32_t(kHeadBone < 0 ? 0xFFFF : kHeadBone), uint32_t(kFaceLast < 0 ? 0 : kFaceLast) };
         vkCmdPushConstants(cmd, body_rt_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, (kind[k].vcount + 63u) / 64u, 1, 1);
@@ -354,25 +414,26 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         auto& tri = geom[k].geometry.triangles;
         tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
         tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-        tri.vertexData.deviceAddress = body_rt_out_addr_[slot] + VkDeviceAddress(k) * body_rt_verts_ * sizeof(glm::vec4);
+        tri.vertexData.deviceAddress = body_rt_out_addr_[slot] + VkDeviceAddress(at[k]) * body_rt_verts_ * sizeof(glm::vec4);
         tri.vertexStride = sizeof(glm::vec4);
         tri.maxVertex = kind[k].vcount - 1;
         tri.indexType = VK_INDEX_TYPE_UINT32;
         tri.indexData.deviceAddress = body_rt_index_addr_ + VkDeviceAddress(kind[k].ifirst) * sizeof(uint32_t);
         bgi[k].sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
         bgi[k].type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-        bgi[k].flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
-        bgi[k].mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-        bgi[k].dstAccelerationStructure = body_rt_[slot][k].as;
+        bgi[k].flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+        bgi[k].mode = update[k] ? VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR : VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+        bgi[k].srcAccelerationStructure = update[k] ? body_rt_[slot][at[k]].as : VK_NULL_HANDLE;
+        bgi[k].dstAccelerationStructure = body_rt_[slot][at[k]].as;
         bgi[k].geometryCount = 1;
         bgi[k].pGeometries = &geom[k];
-        bgi[k].scratchData.deviceAddress = body_rt_[slot][k].scratch_addr;
+        bgi[k].scratchData.deviceAddress = body_rt_[slot][at[k]].scratch_addr;
         range[k].primitiveCount = kind[k].icount / 3;
         ranges[k] = &range[k];
         // (2026-12-22, the flat's mirror: the player's OWN copy is a warm neutral - skin and plain clothes averaged - to a
         //  reflection ray. Every copy was the soldier atlas' olive mean: he met a green figure in his bathroom mirror.
         //  Everybody else's copy keeps that colour.)
-        body_rt_list_.push_back({ cand[k].model, cand[k].prev, body_rt_[slot][k].addr });
+        body_rt_list_.push_back({ cand[k].model, cand[k].prev, body_rt_[slot][at[k]].addr });
         if (cand[k].own || crowd) body_rt_list_.back().color = glm::vec3(0.34f, 0.29f, 0.26f);
         if (people_ && people_->ok) {
             RtBodyInstance& in = body_rt_list_.back();
