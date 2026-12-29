@@ -107,11 +107,19 @@ void VulkanEngine::init_vulkan() {
     uint32_t loader_ver = VK_API_VERSION_1_0;
     vkEnumerateInstanceVersion(&loader_ver);
     const bool want14 = std::getenv("VIBE_VK_13") == nullptr && loader_ver >= VK_API_VERSION_1_4;
+#ifdef VIBE_NO_RT      // (macOS: the loader the game is linked with; vk-bootstrap looks for one by a bare name)
+    vkb::InstanceBuilder builder(vkGetInstanceProcAddr);
+#else
     vkb::InstanceBuilder builder = sl_->gipa ? vkb::InstanceBuilder(sl_->gipa) : vkb::InstanceBuilder();
+#endif
     auto& b = builder.set_app_name("Vibe")
                   .request_validation_layers(vk_validation_enabled())
                   .require_api_version(1, want14 ? 4 : 3, 0)
                   .enable_extension("VK_EXT_swapchain_colorspace")
+#ifdef __APPLE__      // (MoltenVK 1.4.1 breaks the handle of the queue or device it has a message about, and the next call with it ends the game; its messages go to stderr)
+                  ;
+    if (vk_validation_enabled()) b
+#endif
                   .set_debug_callback(&debug_callback)
                   .set_debug_messenger_severity(
                       VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
@@ -173,14 +181,18 @@ void VulkanEngine::init_vulkan() {
     VkPhysicalDeviceVulkan12Features f12{};
     f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     f12.bufferDeviceAddress = VK_TRUE;
+#ifndef VIBE_NO_RT      // (macOS: tools/cmake/macos.cmake)
     f12.drawIndirectCount = VK_TRUE;   // cluster LOD: one indirect draw with a GPU-written count
+#endif
     f12.descriptorIndexing = VK_TRUE;
     f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;   // deferred_lighting.frag: nonuniformEXT into a sampler array
     f12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;   // texture streaming: a slot's image is swapped while frames are in flight (tex_stream_gpu.cpp)
     f12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
     f12.shaderFloat16 = VK_TRUE;   // some shaders declare Float16
     f12.timelineSemaphore = VK_TRUE;   // frames in flight: gfx -> next TLAS build
+#ifndef VIBE_NO_RT
     f12.shaderBufferInt64Atomics = VK_TRUE;   // screen-space displacement: 64-bit atomic max (ssdm_raster.comp)
+#endif
 
     VkPhysicalDeviceAccelerationStructureFeaturesKHR as_features{};
     as_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
@@ -215,7 +227,9 @@ void VulkanEngine::init_vulkan() {
     base_feats.fragmentStoresAndAtomics = VK_TRUE;
     base_feats.shaderInt16 = VK_TRUE;
     base_feats.shaderInt64 = VK_TRUE;   // screen-space displacement: 64-bit words (ssdm_raster.comp)
+#ifndef VIBE_NO_RT
     base_feats.pipelineStatisticsQuery = VK_TRUE;   // (VIBE_LOG_PRIMS: triangles by kind - prim_stats.cpp)
+#endif
     base_feats.textureCompressionBC = VK_TRUE;      // packed textures (BC7, engine/tex_pack.h), the rock bake (BC5)
 
     vkb::PhysicalDeviceSelector selector{ vkb_inst };
@@ -223,8 +237,10 @@ void VulkanEngine::init_vulkan() {
                         .set_required_features(base_feats)
                         .set_required_features_13(f13)
                         .set_required_features_12(f12)
+#ifndef VIBE_NO_RT
                         .add_required_extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)
                         .add_required_extension(VK_KHR_RAY_QUERY_EXTENSION_NAME)
+#endif
                         .add_required_extension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
                         // FSR3 (FidelityFX SDK 1.1.4) backend looks up Vulkan
                         // functions via the KHR-suffixed names (e.g.
@@ -245,8 +261,10 @@ void VulkanEngine::init_vulkan() {
                         // Without it the SDK gets NULL and AVs in
                         // ffxCreateContext (proven via procaddr-trace shim).
                         .add_required_extension(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME)
+#ifndef VIBE_NO_RT
                         .add_required_extension_features(as_features)
                         .add_required_extension_features(rq_features)
+#endif
                         .set_surface(surface_)
                         .select();
     if (!phys_ret) throw std::runtime_error("vkb device select: " +
@@ -1423,6 +1441,15 @@ void VulkanEngine::apply_vendor_upscaler_defaults(bool auto_pick) {
     const int runs = t_none ? upscale_plan::kNone
                             : upscale_plan::resolve(asked, fsr3_dll_usable(), fsr2_ok, nv && dlss_->supported);
     fsr3_->no_upscaler = runs == upscale_plan::kNone;
+#ifdef __APPLE__      // (no FSR or DLSS on macOS: the engine's own temporal upscaler, at the render scale of the settings)
+    if (fsr3_->no_upscaler && !t_none) {
+        fsr3_->no_upscaler = false;
+        rt_.fsr2_enabled = false;
+        rt_.taau_enabled = true;
+        log::infof("[upscaler] macOS: internal TAAU at render scale %.2f", rt_.render_scale);
+        return;
+    }
+#endif
     if (fsr3_->no_upscaler) {
         rt_.fsr2_enabled = false;     // (for this run: no sub-pixel motion, no texture bias meant for an upscaler)
         log::warn("[upscaler] THIS BUILD HAS NO UPSCALER (built without external/FidelityFX-SDK, or its DLLs are not next to "

@@ -64,6 +64,9 @@ constexpr Source frame_source(bool enabled, int backend, bool dlss, bool fsr3, b
     return taau ? Source::Taau : Source::Taa;
 }
 constexpr bool external(Source s) {
+#ifdef __APPLE__      // (TAAU is the upscaler there, with everything an upscaler is given: the sub-pixel offset, the finished picture - shaders/taau_metal.glsl)
+    if (s == Source::Taau) return true;
+#endif
     return s == Source::Fsr2 || s == Source::Fsr3 || s == Source::Dlss;
 }
 

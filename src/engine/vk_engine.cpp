@@ -908,7 +908,11 @@ void VulkanEngine::run() {
         }
         last = now;
         const float real_dt = std::min(frame_dt, 2.0f);
+#ifdef __APPLE__      // (the 15 steps of loop_simulate)
+        if (frame_dt > 1.0f / 8.0f) frame_dt = 1.0f / 8.0f;
+#else
         if (frame_dt > 1.0f / 15.0f) frame_dt = 1.0f / 15.0f;
+#endif
         if (frame_dt < 1e-6f)        frame_dt = 1.0f / 240.0f;
         // Headless captures (--frames N --screenshot) need bit-stable physics
         // and spawn timing across runs; wallclock-derived dt varies by ~30%

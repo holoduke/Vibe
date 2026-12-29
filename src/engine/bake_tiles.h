@@ -1,6 +1,10 @@
 #pragma once
 
 #include "engine/clipmap_scroll.h"
+#ifdef __APPLE__
+#include <algorithm>
+#include <cstdlib>
+#endif
 
 namespace vibe::bake_tiles {
 
@@ -29,7 +33,12 @@ inline int schedule(clipmap::Updates& updates, std::span<Level> levels, int firs
     const uint32_t area = uint32_t(tile * tile);
     // A move large enough to expose most of a level can also refresh
     // shadows and visibility in this frame. Save headroom on that frame.
+#ifdef __APPLE__
+    static const int kFew = [] { const char* e = std::getenv("VIBE_BAKE_TILES"); return e ? std::max(1, std::atoi(e)) : 1; }();
+    const int move_limit = flying ? kFew : 2 * kFew;
+#else
     const int move_limit = flying ? 4 : 8;
+#endif
     uint32_t texels = updates.texels();
     const bool jump = texels > move_limit * area;
     while (texels > move_limit * area) {
@@ -49,13 +58,21 @@ inline int schedule(clipmap::Updates& updates, std::span<Level> levels, int firs
         texels -= most;
     }
 
+#ifdef __APPLE__      // (a laptop's GPU: a jump's fill takes longer, and no frame of it is four times as long)
+    const int limit = flying ? kFew : (jump ? move_limit : 4 * kFew);
+#else
     const int limit = flying ? 4 : (jump ? move_limit : 16);
+#endif
     int spent = int((texels + area - 1) / area);
     for (int l = int(levels.size()) - 1; l >= first; --l) {
         auto& pending = levels[l].pending;
         // The four finest levels shade substantially more material per texel (near a road or a paved yard 9 ms a frame at
         // eight tiles, for half a second after every jump); the coarser ones are read meanwhile, so these may take twice as long.
+#ifdef __APPLE__
+        const int cap = l < 4 ? std::min(limit, kFew) : limit;
+#else
         const int cap = l < 4 ? std::min(limit, 4) : limit;
+#endif
         while (pending) {
             if (spent >= cap) return 0;
             const int i = std::countr_zero(pending);

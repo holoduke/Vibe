@@ -1,4 +1,7 @@
 #include "engine/vk_pipelines.h"
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include "engine/release_data.h"
 #include "engine/cache_dir.h"
 
@@ -387,6 +390,13 @@ const std::string& shader_dir() {
         wchar_t buf[1024];
         const DWORD n = GetModuleFileNameW(nullptr, buf, 1024);
         if (n > 0 && n < 1024) {
+            const std::filesystem::path p = std::filesystem::path(buf).parent_path() / "shaders";
+            if (std::filesystem::is_directory(p, ec)) d = p.generic_string();
+        }
+#elif defined(__APPLE__)
+        char buf[1024];
+        uint32_t size = sizeof(buf);
+        if (_NSGetExecutablePath(buf, &size) == 0) {
             const std::filesystem::path p = std::filesystem::path(buf).parent_path() / "shaders";
             if (std::filesystem::is_directory(p, ec)) d = p.generic_string();
         }

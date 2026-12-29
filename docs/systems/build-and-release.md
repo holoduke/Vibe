@@ -139,6 +139,20 @@ functions they ask for, so nobody keeps a list. `tools/release/stage.sh` ships i
 
 **Hooks**: `VIBE_TEST_NO_CLOSE` (`window.cpp`: a close from outside is ignored - a measuring run that a window-closing script must not end; `--frames` and the menu still end it), `VIBE_PROF_ALWAYS=1` (the GPU pass times once a second in every state).
 
+## macOS (2026-12-29)
+
+The game builds and runs on Apple silicon through MoltenVK, without ray tracing (Metal's is not in MoltenVK). `tools/mac/build.sh` builds
+into `build_mac/` (its first lines say what to install), `tools/mac/play.sh` starts the game; the first start puts lighter settings in
+`vibe_settings.cfg` (`tools/mac/light_settings.sh`) and keeps the old ones as `vibe_settings.cfg.before-light`.
+
+- **Windows compiles none of it.** The Mac's own files are `src/platform/macos/`, `tools/cmake/macos.cmake` and `macos_targets.cmake`
+  (included under `if(APPLE)`) and `shaders/taau_metal.glsl`. In a shared file a difference stands behind `__APPLE__`, `VIBE_NO_RT` or
+  (shaders) `VIBE_METAL`: chosen by the compiler, never while the game runs.
+- `vulkan_no_rt.cpp` answers the ray tracing calls with nothing and keeps destroyed objects for a second; the shaders' ray queries are
+  defined as "meets nothing" (`macos.cmake`). `platform.cpp` sets the lighter defaults.
+- TAAU is the upscaler: its own shader there, with the camera's jitter as for DLSS and FSR (`upscale_plan.h external`).
+- Not there yet: the movie recorder and the films on Neo City's screens (`video_rec_off.cpp`, `video_play_off.cpp`).
+
 ## Build speed
 
 **Four things make it fast.**
@@ -348,6 +362,15 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      a flight's `look` is what it sees on its way (degrees above the horizon, or a list along the way) apart from where it hangs (`down`); `w` small and `down` near 0
      is low over the sea, the woods or the road, large is up through the clouds; `sway` bends its line, and it leans into that bend. After a change:
      `one_take.py plan`, then look at the whole take small (640x360, `PARTS=2`) before it is filmed at its size.
+   - **Crashes, one after the other** (2026-12-29, the owner: "add more crash scenes ... at least 5, quick action shots"): `crash_cut.py` is a list of them - what is hit
+     and from where, which car, how fast, how far sideways - staged by the two hooks above, the crash itself the game's own; the camera looks after the car as far as `follow` says
+     (from its first run, `drive=1`). Between them is no flight but `whip`: the head is thrown round and comes to rest elsewhere, both halves out of the scenes' own runs, the streaks laid
+     on by `one_take.py film`. `VIBE_NO_BUS_RIDERS=1` keeps people out of a bus shelter that is wrecked.
+   - **Time that runs faster** for a while: a scene's `ramp` says how many of its run's pictures go into one of the film's, picture by picture (the kilometre and a half of
+     tunnel in three seconds, its lamps streaks); its engine is heard as fast without a higher pitch. A drive's own speeds: a route file's fourth number (places.md).
+     `VIBE_FILM_FLAMES="<frame>,<size>;..."` lets the race car's exhausts flame when the film needs it (in the game it is chance), and `bang=` gives each its crack.
+   - `capture.sh` begins no run while less than 6 GB of memory is free (`VIDEO_FREE=<GB>`): other work on the machine goes first.
+- **`one_take.py check`** after the filming: every driven scene writes down where its car really went (`<name>.got`) and is laid beside the plan; one that was more than 6 m off, or not filmed since it was planned, is named. The camera goes by pictures: a car that set off late is simply not in them. (It happened: put down on a mountain road before that had come in, the car hung wedged and left five seconds late. A `VIBE_TEST_DRIVE_GO` car is now put down again in the last 480 frames until it stands on its four wheels.) `VIBE_LOG_DRIVE_ROAD=1` also names what the driven car's body met from the side, frame by frame.
    - **What a scene needs to happen on time**: `VIBE_FILM_BALL=1` lets the camera follow the football of the match; `VIBE_TEST_PARTY_ROLL=<lane>,<clock>` begins a
      guest's throw at a second of the film's clock (`{clock:<picture>}` in a scene's `more` is worked out by the plan) and it is a strike; `VIBE_TEST_PARTY_HOUR=<h>`
      keeps the party centre open while the sky's clock runs a night; `VIBE_TEST_PILOT_PATH` takes a turn rate and a height a waypoint, for a jet that banks.

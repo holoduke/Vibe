@@ -1,5 +1,5 @@
 # THE SOUND OF A PLANNED TAKE (docs/systems/build-and-release.md "The trailer"): what a microphone on the film camera hears.
-#   python tools/video/drive_sound.py <take> <track> <path> <engine> [tunnel=<from>,<to>]     -> build/trshot/video/clips/<take>.wav
+#   python tools/video/drive_sound.py <take> <track> <path> <engine> [tunnel=<from>,<to>] [bang=<frame>,<size>:..]     -> build/trshot/video/clips/<take>.wav
 # <track>, <path>: as moves.py reads and writes them. Every car of the track plays the game's own engine loops (assets/sounds/engines) at the revs its
 # speed gives, from where it is: as loud as it is near, from its side, its pitch falling as it goes by. The wind is the camera's own speed, the water
 # is heard low over it. tunnel: the frames between which car and camera are in a tunnel. cut.py plays it with the picture: '=<take> <dB>'.
@@ -77,6 +77,14 @@ def main(take, track, path, kind, *more):
         h = np.gradient(np.unwrap(np.arctan2(*np.gradient(gaussian_filter1d(at, 6, axis=0), axis=0)[:, [0, 2]].T))) * FPS; pull = np.abs(gaussian_filter1d(h, 6)) * v
         roll = wav('assets/sounds/tyre_roll.wav'); roll = np.tile(roll, n // len(roll) + 1)[:n]; sq = wav('assets/sounds/tyre_squeal.wav'); sq = np.tile(sq, n // len(sq) + 1)[(i * 7000) % len(sq):][:n]; sq = np.pad(sq, (0, n - len(sq)))
         out += from_there(roll * up(np.clip(v / 45, 0, 1)) * .55 + sq * up(np.clip((pull - 13) / 9, 0, 1) * (v > 8)) * .16, at, eye, look, right, 5.0, .7)
+    if 'bang' in opt:      # the driven car's flames, each with its crack
+        x = np.zeros(n); a = np.array(cars[-1]); at = np.stack([np.interp(F, a[:, 0], a[:, c]) for c in (1, 2, 3)], 1)
+        for i, q in enumerate(opt['bang'].split(':')):
+            w, s = (float(v) for v in q.split(',')); j = int((w - first) / FPS * SR); m = int(.34 * SR); t = np.arange(m) / SR
+            if j < 0 or j + m > n: continue
+            z = noise(m, 400 + i, 160, 1500); z /= np.sqrt((z ** 2).mean()); y = noise(m, 500 + i, 1200, 6500); y /= np.sqrt((y ** 2).mean())
+            x[j:j + m] += s ** 1.3 * np.minimum(1, t / .0012) * (z * np.exp(-t / .034) * 1.0 + y * np.exp(-t / .012) * .55 + np.sin(2 * math.pi * (95 * t - 60 * t * t)) * np.exp(-t / .06) * 1.5)
+        out += from_there(x * 1.5, at, eye, look, right, 7.0, .7)
     if 'tunnel' in opt:      # between its walls: the sound and the noise of its thousand echoes, dying away over two seconds
         a, b = (float(q) for q in opt['tunnel'].split(',')); t = np.arange(int(2.2 * SR)) / SR; r = np.random.default_rng(5).standard_normal((len(t), 2)) * (np.exp(-t / .5) * np.minimum(1, t / .012))[:, None]
         h = .5 * r * np.exp(-t / .12)[:, None] + sosfilt(butter(2, (140, 2600), 'band', fs=SR, output='sos'), r, axis=0); h /= np.sqrt((h ** 2).sum(0)); inside = up(gaussian_filter1d(((F >= a) & (F <= b)).astype(float), 7))[:, None]

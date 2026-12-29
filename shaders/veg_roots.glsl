@@ -28,6 +28,9 @@ int vr_source(vec2 xz) {
 }
 vec2 vr_nf_origin() {
     vec3 na = texelFetch(u_normal[22], ivec2(0, 0), 0).rgb * 255.0, nb = texelFetch(u_normal[22], ivec2(1, 0), 0).rgb * 255.0;
+#ifdef VIBE_METAL      // (a byte read back is not quite whole on Apple's GPUs: times 65536 the window lay tens of metres off)
+    na = round(na); nb = round(nb);
+#endif
     return (vec2(na.r * 65536.0 + na.g * 256.0 + na.b, nb.r * 65536.0 + nb.g * 256.0 + nb.b) - 8388608.0) * 64.0;
 }
 float vr_nf_texel(ivec2 i) {

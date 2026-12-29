@@ -2476,7 +2476,7 @@ struct PhysicsWorld::VehicleImpl {
             // the car's origin, wider than 0.48 m both ways and longer than 4 m one way, or a static triangle that faces up
             // (a top) and lies under that line, is no wall to the body - the patch and the wheels' rays carry the car.
             const float floor_line = P[3].y + 0.45f;
-            auto floor_edge = [&](const JPH::CollideShapeResult& r) {
+            auto floor_edge = [&](const JPH::CollideShapeResult& r, JPH::Vec3* way_up = nullptr) {      // (way_up: that floor's own)
                 if (r.mBodyID2 == v->obstacles || r.mBodyID2 == v->patch) return false;
                 for (const auto& kv : v->cars) if (kv.second.id == r.mBodyID2) return false;
                 JPH::BodyLockRead lock(impl->system.GetBodyLockInterfaceNoLock(), r.mBodyID2);
@@ -2490,6 +2490,7 @@ struct PhysicsWorld::VehicleImpl {
                     JPH::SubShapeID rem2;
                     const JPH::AABox bb = ts.mShape->GetSubShapeTransformedShape(r.mSubShapeID2, JPH::Vec3(ts.mShapePositionCOM), ts.mShapeRotation, ts.GetShapeScale(), rem2).GetWorldSpaceBounds();
                     const JPH::Vec3 h = 0.5f * bb.GetSize();
+                    if (way_up) *way_up = JPH::Vec3::sAxisY();
                     return bb.mMax.GetY() < floor_line && h.GetX() > 0.24f && h.GetZ() > 0.24f && (h.GetX() > 2.0f || h.GetZ() > 2.0f);
                 }
                 if (leaf->GetSubType() == JPH::EShapeSubType::Mesh) {
@@ -2499,6 +2500,7 @@ struct PhysicsWorld::VehicleImpl {
                     const JPH::Vec3 fn = (face[1] - face[0]).Cross(face[2] - face[0]);
                     if (fn.LengthSq() < 1e-12f || std::abs(fn.Normalized().GetY()) < 0.7f) return false;
                     float top = -1e30f; for (const JPH::Vec3& q : face) top = std::max(top, q.GetY());
+                    if (way_up) { *way_up = fn.Normalized(); if (way_up->GetY() < 0.0f) *way_up = -*way_up; }
                     return top < floor_line;
                 }
                 return false;
@@ -2593,6 +2595,12 @@ struct PhysicsWorld::VehicleImpl {
                 }
                 if (floor) continue;      // (a contact from above - the car on a floor - stays: it carries it)
                 JPH::Vec3 nn = n;
+                // (.. but it carries straight up. Seen from a low body a hand over it, a floor's edge has a normal that leans back at the car: under 45
+                //  degrees it was left out above, at 44 it was a blow - a race car at 45 m/s lost 4 m/s and its tail on the seam between two pieces of a
+                //  flat road, once in a few passes, as the step happened to fall. 2026-12-29)
+                JPH::Vec3 way_up;
+                const bool carried = n.GetY() >= 0.7f && n.GetY() < 0.999f && floor_edge(r, &way_up);
+                if (carried) nn = way_up;
                 cage_car::Contact c;
                 c.ground=r.mBodyID2!=v->obstacles;
                 if (!seam_fix(r, nn, c)) continue;
@@ -2600,7 +2608,7 @@ struct PhysicsWorld::VehicleImpl {
                 c.p = glm::vec3(float(r.mContactPointOn1.GetX()), float(r.mContactPointOn1.GetY()), float(r.mContactPointOn1.GetZ()));
                 c.q = glm::vec3(float(r.mContactPointOn2.GetX()), float(r.mContactPointOn2.GetY()), float(r.mContactPointOn2.GetZ()));
                 c.n = glm::vec3(nn.GetX(), nn.GetY(), nn.GetZ());
-                c.depth = r.mPenetrationDepth;
+                c.depth = carried ? glm::dot(c.q - c.p, c.n) : r.mPenetrationDepth;
                 // A separated hull can see the edge of a terrain triangle
                 // as a standing face. Use the actual track below the hull,
                 // keeping speculative contacts for landings and all rails.

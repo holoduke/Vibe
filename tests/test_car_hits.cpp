@@ -5292,6 +5292,59 @@ TEST_CASE("Bruna descent keeps the tyres and chassis on the surveyed asphalt acr
     descend(false,true);
 }
 
+// A race car's floor is a hand over the road; the seams between a road's pieces are millimetres high. Whatever the step's phase at the
+// seam, it goes over: before 2026-12-29 one pass in a few met the edge as a slope across its way (4 m/s and its tail lost, the tunnel).
+TEST_CASE("A low race car crosses the seams of a road's pieces at speed","[road_seam][body_grip]") {
+    const Kind spec{"comet27","car.json",1325.f};
+    const auto model=build(spec.dir,1,&spec);
+    REQUIRE(model.real);
+    auto d=model.p.d;
+    northbank::race_tune(d,false);
+    d.cage=true;
+    d.cage_nodes=model.p.nodes;
+    d.cage_beams=model.p.beams;
+    load_car_boxes("comet27",d.boxes);
+    PhysicsWorld world;
+    // pieces of 20 m, each a few millimetres higher or lower than the last
+    std::vector<glm::vec3> tri;
+    for (int k=0;k<14;++k) {
+        const float z0=40.f-20.f*k,z1=z0-20.f,h=(k&1) ? .02f:.004f;
+        for (const glm::vec3 p:{glm::vec3(-6,h,z0),{6,h,z0},{6,h,z1},{-6,h,z0},{6,h,z1},{-6,h,z1}}) tri.push_back(p);
+    }
+    world.static_set_triangles(1,tri.data(),tri.size());
+    const PhysicsWorld::StreamPlace here{{0,0,-60},400.f,400.f};
+    world.static_stream(&here,1);
+    world.vehicle_create(d);
+    REQUIRE(world.vehicle_is_cage());
+    using namespace vehicle_ground;
+    auto install=[&](float z) {
+        const auto origin=glm::round(glm::vec2(0,z)/16.f)*16.f-half_extent;
+        world.vehicle_set_ground(std::vector<float>(samples*samples,.0f),samples,origin,spacing);
+    };
+    float worst=0,turned=0;
+    for (int phase=0;phase<12;++phase) {
+        install(20.f);
+        world.vehicle_teleport({0,.05f,30.f-.04f*phase},0.f);
+        for (int i=0;i<90;++i) world.step(kDt);
+        PhysicsWorld::VehicleState s;
+        REQUIRE(world.vehicle_state(s));
+        world.vehicle_push(d.mass*(glm::vec3(0,0,-45.f)-s.velocity));
+        world.step(kDt);
+        REQUIRE(world.vehicle_state(s));
+        for (int i=0;i<300 && s.body[3].z>-150.f;++i) {
+            if (i%20==0) install(s.body[3].z);
+            const float v=-s.velocity.z;
+            world.step(kDt);
+            REQUIRE(world.vehicle_state(s));
+            worst=std::max(worst,v+s.velocity.z);
+            turned=std::max(turned,std::abs(s.body[2].x));
+        }
+    }
+    std::printf("[road_seam] most speed lost in a step %.2f m/s, turned %.3f\n",worst,turned);
+    CHECK(worst<.6f);
+    CHECK(turned<.05f);
+}
+
 TEST_CASE("Only loose rocks get a yielding crown and rounded outline","[roadrock]") {
     const collision::AABB trunk{{-.35f,-.5f,-.35f},{.35f,4,.35f},1};
     const auto tree=road_rock::collider(trunk);

@@ -20,6 +20,7 @@ def lay(x, frame, fi=.4, fo=.4):
     j = max(-i, 0); m = min(len(x), N - i); out[i + j:i + m] += x[j:m]
 
 def air(q, seed):
+    if 'streak' in q: q = dict(q, pace=q['streak'], turn=np.array(q['streak']) * np.sign(sum(q['turn'][:len(q['turn']) // 3])) * FPS)      # (a head thrown round: a whoosh from side to side)
     n = int(q['frames'] / FPS * SR); f = np.arange(n) / SR * FPS; up = lambda v: np.interp(f, np.arange(len(v)), v)
     pace = gaussian_filter1d(np.array(q['pace']), 4); turn = gaussian_filter1d(np.array(q['turn']), 6); a = up(np.clip(pace / max(pace.max(), 1e-6), 0, 1)); x = f / q['frames']
     side = np.tanh(up(turn) * .8) * .55
@@ -35,8 +36,17 @@ def air(q, seed):
         y += (z * g)[:, None]
     y = np.stack([y[:, 0] * np.sqrt(1 - side), y[:, 1] * np.sqrt(1 + side)], 1)
     lay(y * .72, q['start'], .05, .12)      # (under the score: the owner wants the effects low)
+    if 'streak' in q: return
     m = int(1.1 * SR); t = np.arange(m) / SR; low = np.sin(2 * math.pi * (41 * t + 46 * .09 * (1 - np.exp(-t / .09)))) * np.exp(-t / .26) * np.minimum(1, t / .004)
     lay(np.repeat((low * .20)[:, None], 2, 1), q['start'] + q['frames'] - 5, .002, .3)
+
+def quicker(x, parts):
+    """A sound whose time runs faster where `parts` pictures of it go into one: its pitch stays, what happens in it goes by."""
+    at = np.r_[0, np.cumsum(parts)] / FPS * SR; n = int(len(parts) / FPS * SR); g = int(.09 * SR); h = g // 2; w = np.hanning(g + 1)[:g, None]; y = np.zeros((n + g, 2)); x = np.pad(x, ((0, 2 * g), (0, 0)))
+    for i in range(-h, n, h):
+        k = int(np.interp((i + h) / SR * FPS, np.arange(len(at)), at)) - h; a = max(-i, 0, -k); m = min(g, len(x) - k, len(y) - i)
+        if m > a: y[i + a:i + m] += x[k + a:k + m] * w[a:m]
+    return y[:n]
 
 def drive(s):
     """Its run's cars, as the camera hears them."""
@@ -48,7 +58,7 @@ if __name__ == '__main__':
     by = {s['name']: s for s in SCENES}
     for q in J['seq']:
         s = by.get(q['clip'])
-        if s and 'engine' in s: x = wavfile.read(f"{C}_{q['clip']}.wav")[1].astype(np.float64); lay(x * 10 ** (s.get('loud', 0) / 20), q['start'], .6, .6)
+        if s and 'engine' in s: x = wavfile.read(f"{C}_{q['clip']}.wav")[1].astype(np.float64); x = quicker(x, q['parts']) if isinstance(q['parts'], list) else x; lay(x * 10 ** (s.get('loud', 0) / 20), q['start'], .6, .6)
     for i, q in enumerate(J['flights']): air(q, i + 1)
     p = np.abs(out); lim = .7; o = p > lim; out[o] = np.sign(out[o]) * (lim + .25 * np.tanh((p[o] - lim) / .25))
     wavfile.write(C + 'take.wav', SR, out[:int(J['frames'] / FPS * SR)].astype(np.float32)); print(f"take.wav: {J['frames'] / FPS:.1f} s, {len(J['flights'])} flights")

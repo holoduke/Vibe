@@ -383,6 +383,14 @@ void CarCrashSys::car_smoke_tick(float dt) {
             F.burn_test = 0.0f; static int turn = 0;
             f.size = 0.35f + 0.325f * float(++turn % 3); f.rich = turn % 3 == 2;
         }
+        static const char* film = std::getenv("VIBE_FILM_FLAMES");      // VIBE_FILM_FLAMES="<frame>,<size 0..1>;...": the driven race car's flames at those pictures and no others (over .75: with a yellow tip)
+        if (film && c.driving) {
+            f = {};
+            for (const char* q = film; q && *q; q = std::strchr(q, ';'), q = q ? q + 1 : nullptr) {
+                int at = -1; float size = 0.0f;
+                if (std::sscanf(q, "%d,%f", &at, &size) == 2 && uint64_t(at) == eng.frame_number_) { f.size = glm::clamp(size, 0.0f, 1.0f); f.rich = size > 0.75f; }
+            }
+        }
         if (f.size > 0.0f) {
             F.burn = f; F.burn_t = 0.04f + 0.06f * f.size; F.burn_acc = 1.0f;
             F.burn_side = f.size > 0.7f ? 0 : (r01() < 0.5f ? -1 : 1);       // (a small one is one bank's)

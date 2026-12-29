@@ -555,7 +555,11 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
 // flying), collisions, the rigid bodies - and once a second the statistics line of the log.
 void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
     constexpr float kFixedDt = 1.0f / 120.0f;  // 120 Hz physics
+#ifdef __APPLE__      // (slower frames there: with 6 the world ran in slow motion under 20 frames a second)
+    constexpr int   kMaxTicksPerFrame = 15;
+#else
     constexpr int   kMaxTicksPerFrame = 6;
+#endif
     auto step_world = [&] {
         if (!physics_) return;
         { CPU_SCOPE("+physics"); physics_->step(kFixedDt); }

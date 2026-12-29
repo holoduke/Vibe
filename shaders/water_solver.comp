@@ -69,6 +69,9 @@ vec2 nf_org() {
     vec3 m = texelFetch(u_nf, ivec2(2, 0), 0).rgb * 255.0;
     if (abs(m.r - 77.0) > 0.5 || abs(m.g - 123.0) > 0.5 || abs(m.b - 201.0) > 0.5) return vec2(1e9);
     vec3 a = texelFetch(u_nf, ivec2(0, 0), 0).rgb * 255.0, b = texelFetch(u_nf, ivec2(1, 0), 0).rgb * 255.0;
+#ifdef VIBE_METAL      // (a byte read back is not quite whole on Apple's GPUs: times 65536 the window lay tens of metres off)
+    a = round(a); b = round(b);
+#endif
     return (vec2(a.r * 65536.0 + a.g * 256.0 + a.b, b.r * 65536.0 + b.g * 256.0 + b.b) - 8388608.0) * 64.0;
 }
 float nf_ground(vec2 wp, vec2 org) {
