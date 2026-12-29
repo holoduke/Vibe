@@ -60,6 +60,7 @@ Look look_of(const place_package::Package& p, const std::string& set, const std:
     else if (m->night == place_package::Material::kWindow) k.light = 0.5f * std::max(m->night_v.x, std::max(m->night_v.y, m->night_v.z));
     else if (m->night == place_package::Material::kLamp) k.light = 0.5f * m->night_v.y;
     else k.light = 0.2f * std::max(m->glow.x, std::max(m->glow.y, m->glow.z));
+    if (tex <= -92 && tex >= -95) k.light = 0.03f;      // (its lit rooms, seen through a coated pane: as facade_glass.glsl has them from afar)
     return k;
 }
 }  // namespace
@@ -82,6 +83,7 @@ glm::vec3 slot_colour(int slot) {
         { 50, .486f, .414f, .348f }, { 51, .613f, .613f, .613f }, { 52, .325f, .204f, .096f }, { 57, .018f, .018f, .019f }, { 58, .294f, .211f, .185f }, { 63, .371f, .363f, .336f },
         { 64, .575f, .575f, .587f }, { 65, .032f, .033f, .033f }, { 80, .181f, .210f, .224f }, { 82, .121f, .127f, .124f }, { 89, .339f, .316f, .308f }, { 90, .509f, .464f, .410f },
         { 91, .433f, .269f, .149f }, { 92, .222f, .232f, .244f }, { 94, .274f, .224f, .129f } };
+    if (slot <= -92 && slot >= -95) return { .125f, .165f, .215f };      // (a wall of glass: what it mirrors, shaders/facade_glass.glsl)
     if (slot < 0) return glm::vec3(1.0f);
     for (const S& s : k) if (s.slot == slot) return { s.r, s.g, s.b };
     return glm::vec3(0.32f);
@@ -239,7 +241,8 @@ bool of_package(const std::string& folder, Card& out, std::string* error, const 
         }
         const auto road = [&](int s) { return s >= 0 && size_t(s) < p.streams.size() && p.streams[size_t(s)].file.ends_with(".ways"); };
         if (p.plots.empty() && !by.empty() && std::all_of(by.begin(), by.end(), [&](const auto& b) { return road(b.first); })) return bad("");      // (a road between places: too thin to be seen from afar)
-        for (const auto& [s, sets] : by) if (s >= 0 && size_t(s) < p.streams.size() && !p.streams[size_t(s)].file.empty() && !draw(p.streams[size_t(s)].file, sets, -1, nullptr)) return false;
+        for (const auto& [s, sets] : by) if (s >= 0 && size_t(s) < p.streams.size() && !road(s) &&      // (its roads are no model, and too thin: a place that had some had no card at all, 2026-12-29)
+                                               !p.streams[size_t(s)].file.empty() && !draw(p.streams[size_t(s)].file, sets, -1, nullptr)) return false;
         for (const place_package::Plot& q : p.plots) {
             const place_package::Design& d = p.designs[size_t(q.design)];
             const plots::Placement on{ q.at, q.turns, q.mirror };

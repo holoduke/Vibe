@@ -23,10 +23,11 @@ layout(location = 0) out vec3 vWorld;
 layout(location = 1) flat out vec3 vNormal;
 layout(location = 2) flat out vec3 vColor;
 layout(location = 3) flat out vec2 vCover;       // x how much of the pixel's width it fills, y its light
+layout(location = 4) out vec3 vRooms;            // a tower's side: xy along the wall and up it (m), z how much it is a tower (0: its light is one spark)
 
 void main() {
     gl_Position = vec4(0.0, 0.0, -1.0, 1.0);     // (nothing)
-    vWorld = vec3(0.0); vNormal = vec3(0.0, 1.0, 0.0); vColor = vec3(0.0); vCover = vec2(0.0);
+    vWorld = vec3(0.0); vNormal = vec3(0.0, 1.0, 0.0); vColor = vec3(0.0); vCover = vec2(0.0); vRooms = vec3(0.0);
     int nx = int(pc.cells.z & 255u), nz = int(pc.cells.z >> 8);
     bool cols = (pc.cells.w & 4u) != 0u;
     int a = gl_InstanceIndex % (cols ? nz : nx), b = gl_InstanceIndex / (cols ? nz : nx);
@@ -80,6 +81,13 @@ void main() {
     if (side == 0) vColor = mix(vColor, vec3(0.80, 0.83, 0.88), 0.85 * pc.light.y);
     // its light: that of its lit panes together (m2), as a point of light is seen - by the root of its share of the pixel, not by the share
     float spark = clamp(1.7 * cell * sqrt(fs_light(q)) / max(wide, 1.0), 0.0, 1.0);
-    vCover = vec2(clamp(fill, 0.0, 1.0), near * spark * pc.light.x * (side == 0 ? 0.6 : 1.0));
+    // A TOWER (2026-12-29): its light is spread over a wall far higher than its cell is wide. Taken as one spark a block of towers was a
+    // single white slab in the night from 6 km; it is so much light to each m2 of the wall, and far_sectors.frag puts the lit rooms in it.
+    float tower = smoothstep(24.0, 34.0, high);
+    // (and stronger the further off: a skyline is found by the eye long after its windows are too small to be told apart)
+    float wall_l = mix(1.3, 4.0, smoothstep(5000.0, 22000.0, d)) * fs_light(q) * cell / max(high, 1.0) * pow(min(half_ / (0.5 * px), 1.0), 0.45);
+    spark = mix(spark * (side == 0 ? 0.6 : 1.0), side == 0 ? 0.0 : wall_l, tower);
+    vRooms = vec3(side == 1 ? m.y + l.z : m.x + l.x + 517.0, l.y, side == 0 ? 0.0 : tower);
+    vCover = vec2(clamp(fill, 0.0, 1.0), near * spark * pc.light.x);
     gl_Position = pc.mvp * vec4(w, 1.0);
 }

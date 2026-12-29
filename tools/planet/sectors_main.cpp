@@ -440,6 +440,7 @@ int main(int n, char** v) {
     if (cmd == "roads" && n >= 3) return roads(v[2]);
     if (cmd == "link" && n >= 5) return link_two(v[2], v[3], v[4], n > 5 ? v[5] : "");
     if (cmd == "way" && n >= 8) return way(std::atof(v[2]), std::atof(v[3]), std::atof(v[4]), std::atof(v[5]), std::atof(v[6]), std::atof(v[7]), n > 8 ? v[8] : "");
+    if (cmd == "overview" || cmd == "card") res::mount("village_kit", res::where("asset:kits/village"));      // (a place may be built of its pieces: a village of the kit had no far picture, 2026-12-29)
     if (cmd == "overview" && n >= 3) return overview(v[2]);
     if (cmd == "card" && n >= 4) return card(v[2], v[3]);
     if (cmd == "check" && n >= 3) return check(v[2]);

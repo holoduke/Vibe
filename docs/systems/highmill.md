@@ -63,6 +63,13 @@ GPU, 2560 x 1440, the usual settings (2026-12-29; `VIBE_TEST_VIEWS`, medians), a
 
 At home nothing changed: the same six places before and after, day and night, within 0.25 ms either way. Until somebody comes near only its card is there (`root.cards`).
 
+## From far away
+
+The far model is drawn from 1.7 to 6.2 km, its card's blocks beyond that ([places.md](places.md), "Places seen from far away"). **After a change of a
+tower: `vibe_sectors overview assets/sectors`.** At night the lit rooms are drawn at every distance, taken together in clusters of about two pixels:
+`fg_clusters` in the real glass, `fs_rooms` in the blocks. So a building with a curtain wall gets no baked far card (`part_imp_rules.h imp_keeps_group`): that has one
+light for all its panes, and the towers stood as grey blocks from 1.5 km on.
+
 ## What it changed elsewhere
 
 - **Blotches on walls beyond 24 m** (`dl_vis.glsl`, the far occlusion rays): their turn stood still on the surface, and Ray Reconstruction could
