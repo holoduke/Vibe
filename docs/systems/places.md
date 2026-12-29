@@ -902,6 +902,7 @@ within their `wake` of the player. The game announces, the place listens; the pl
 
 - **An event to announce** from a system: `if (eng.sys<SectorsSys>().heard(On::Shot)) eng.sys<SectorsSys>().event(On::Shot, where)` - one bit when nobody waits.
 - **Props**: a set of the package's model with the name of a `prop` is drawn at the prop's pose; `box .. prop <name>` in the sidecar is solid while it stands still.
+  `spin <degrees a second>` on the `prop` line: it goes round by itself, by the clock alone, without a rule (the lanes over Neo City: [highmill.md](highmill.md)).
 - **Cost**: 6,000 steps a frame for all places together, 1,500 for one; people and cars are looked at five times a second, one kind a turn.
   `VIBE_LOG_LOGIC=1` logs what is asked for and, every 600 frames, the cost (about 1 microsecond a frame at the mill).
 - `keep` variables: `cache/logic/kept.txt`.
@@ -3974,8 +3975,10 @@ parked take <far> <near> with <stream>
                                   the game's car models on the sidecar's bays (the share taken: far rows .. by the doors)
 roomlights <fade0> <fade1> [from <box>] [night [near <m>] | near <m>]
                                   the sidecar's `lightin` lamps while the nearest level is drawn (`night`: only at night, as lanterns within fade1)
-material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>] [own <r> <g> <b>] [day] [nolod] [near <m>] [blast] [point <k>] [relief <0..1>] [ssdm <m>] [inside <shade 0..1> <x> <y> <z>]
+material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>] [own <r> <g> <b>] [day] [nolod] [near <m>] [blast] [point <k>] [relief <0..1>] [ssdm <m>] [inside <shade 0..1> <x> <y> <z>] [untraced]
          [night window <r> <g> <b> | room <r> <g> <b> | lamp <off> <on>]
+air <x> <y> <z> <radius> <height> <r> <g> <b>
+                                  the light its lamps leave in the air at night, four at most (shaders/air_light.glsl; highmill.md)
 design <name> model <file> col <file> [rooms <file>] [doors <file>]
 plot <design> <mirror 0|1> <colours> <quarter turns> <x> <y> <z> [<number>]
 plots read <m> free <m> shell <set> <in> <out> props <set> <in> <out> plain <set> <in> <out> box <set>

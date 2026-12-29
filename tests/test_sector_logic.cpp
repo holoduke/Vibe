@@ -162,6 +162,23 @@ TEST_CASE("logic: what goes round for ever keeps its speed", "[sector][logic]") 
     CHECK(std::abs(last) < 800.0f);
 }
 
+// What only goes round (`spin`) needs no rule: where it is follows from the clock, at any moment of a long day, awake or not.
+TEST_CASE("logic: a part that spins by itself", "[sector][logic]") {
+    auto P = std::make_shared<sector_logic::Program>();
+    std::string err;
+    REQUIRE(sector_logic::parse("vibe-logic 1\nprop lane at 10 50 0 axis y spin -12\nprop door at 1 0 0 axis y\n", *P, &err));
+    CHECK(P->props[0].spin == -12.0f); CHECK(P->props[1].spin == 0.0f); CHECK(P->rules.empty());
+    const sector_logic::Place p(P);
+    const auto where = [&](double t) { return glm::vec3(p.motions()[0].pose(P->props[0], t) * glm::vec4(10, 50, 20, 1)); };
+    CHECK(glm::length(where(0.0) - glm::vec3(10, 50, 20)) < 1e-3f);
+    CHECK(glm::length(where(7.5) - glm::vec3(-10, 50, 0)) < 1e-3f);           // (a quarter turn, the other way round)
+    CHECK(glm::length(where(30.0 * 100000) - glm::vec3(10, 50, 20)) < 1e-2f);  // (and after 100 000 rounds still in step)
+    CHECK(p.motions()[1].pose(P->props[1], 99.0) == glm::mat4(1.0f));
+    sector_logic::Program bad;
+    CHECK_FALSE(sector_logic::parse("vibe-logic 1\nprop lane at 0 0 0 spin fast\n", bad, &err));
+    CHECK_FALSE(sector_logic::parse("vibe-logic 1\nprop lane at 0 0 0 spin 9000\n", bad, &err));
+}
+
 // The shooting range's rules (levels/city/places/gallery/gallery.logic) stand round the targets the game itself sets out.
 TEST_CASE("logic: the range's score knows every target of its lanes", "[sector][logic][gallery]") {
     const res::Blob b = res::read("asset:places/gallery/gallery.logic");

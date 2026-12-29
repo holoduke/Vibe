@@ -5,6 +5,7 @@
 // ready, and hands each folder to the package loader (pkg_stream_arrive), which has its own worker and its own share of
 // the frame. Nothing here waits for a file or a server on the frame thread.
 #include "engine/vk_engine/systems/sectors.h"
+#include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/settings_types.h"
@@ -21,6 +22,7 @@
 #include "engine/settlements.h"
 #include "engine/terrain.h"
 #include "engine/world_sources.h"
+#include <GLFW/glfw3.h>
 
 #include <algorithm>
 #include <chrono>
@@ -145,7 +147,7 @@ void SectorsSys::stop() {
 }
 
 void SectorsSys::tick(float dt) {
-    time_ += double(dt);
+    time_ = eng.sys<FilmSys>().on() ? glfwGetTime() : time_ + double(dt);      // (a film has one clock for everything, whichever of its runs this is)
     events_tick(dt);
     SectorPlan& P = *plan_;
     if (P.off || !eng.pkgs_) return;

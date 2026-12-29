@@ -66,6 +66,12 @@ void main() {
         // (interior_window_room_mean, the same the mesh fades to), the sky mirrored by the angle.
         vec3  V = normalize(pc.cam.xyz - surf);
         // (the glass and what it mirrors as the mesh has them: interior_window.glsl iw_glass)
+        if (scene.terrain_disp_params.w > 0.5 && pc.params.y <= 0.5) {      // (what it mirrors: the lighting pass, as for the mesh - interior_window.glsl interior_pane)
+            outColor = vec4(iw_through(iw_far_room(night, nrm, surf), -V, nrm, night) + 1e-4, 1.0);
+            outGBuffer0 = vec4(kIwCoatTint, 5.0 / 255.0);
+            outGBuffer1 = vec4(octa_encode(nrm), kIwMirrorOnly + kIwCoat, 1.0);
+            return;
+        }
         e = iw_glass(iw_far_room(night,nrm,surf), -V, nrm, night, 0.0) + 1e-4;
     }
     // (VIBE_PART_IMP_DEBUG=1: the baked colour unlit, 2: the normal, 3: the sun on the normal)
@@ -73,7 +79,7 @@ void main() {
                              : pc.params.y > 1.5 ? nrm * 0.5 + 0.5 : col + 1e-4;
     if (dot(e, e) > 0.0) {
         outColor = vec4(e, 1.0);
-        outGBuffer0 = vec4(clamp(e, vec3(0.0), vec3(1.0)), 5.0 / 255.0);
+        outGBuffer0 = vec4(clamp(e, vec3(0.006), vec3(1.0)), 5.0 / 255.0);
         outGBuffer1 = vec4(octa_encode(nrm), 1.0, 0.0);
         return;
     }

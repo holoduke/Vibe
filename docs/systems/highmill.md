@@ -24,6 +24,7 @@ Everything comes from `tools/planet/make_highmill.py` (no Blender, under a minut
 | `highmill_street.py` | what stands on the squares: food stall, terrace, shelter, electric pods, bikes and scooters, info pillars and vending machines |
 | `highmill_fine.py` | the small things on what others made: the passage's lanterns, cables, tables and trees, awnings and units on fronts, a roof's machines, gutters, gratings, strings of lamps |
 | `highmill_screens.py` | the great screens that play a film, and where such a film goes in a wall; `screen_films.sh` makes their files |
+| `highmill_air.py` | the craft that fly between the towers, and their lanes; run by itself it measures how far each lane stays from every wall |
 | `highmill_ground.py` | paving, trees, beds, street lamps, pool, the works of art, and the people's ways (`nav`) |
 
 After a change of a tower: `make_highmill.py <design>`, then `vibe_sectors overview assets/sectors` for the view from afar. After a change of the plan, in this
@@ -59,6 +60,30 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
   passage: every ray went through thirty pieces of cables, slats and cups. Without them the passage costs 22.0 ms instead of 25.1, and looks the same. A thin thing seen from both sides (a parasol, a chair's shell) is `highmill_lib.cloth`: two faces lying on one another the loader's
   coarser levels take for nothing, and the chairs stood there without a seat.
 - 64 people live there and walk the squares and the passage; the ring street has 12 cars. The south street is where the road to Brook Farm begins.
+
+## What flies
+
+104 small craft and buses in eight lanes, 34 to 136 m up, between the towers and round them (2026-12-30). **A lane is a circle and all its craft are one
+part of `air.mesh`**, which goes round the circle's middle: `prop air4 at -5 66 140 axis y spin -8.5` in `highmill.logic`. `spin` needs no rule and no step
+of the logic: where a craft is follows from the clock alone, so the whole of it is eight matrices a frame, and two runs of a film agree on it. The
+materials are `untraced`: no ray meets them.
+
+The circles were looked for: `python tools/planet/highmill_air.py` lays every tower, screen and bridge out in cells of 2 m and says how near each lane
+comes to one (7 m at least), and whether two lanes cross at one height. Run it after a new building. Their colours: `fly_*` in `place.pkg`.
+
+**The dragon of lamps** (`highmill_air.py dragon()`): some 1,440 small lights in the shape of a dragon, 194 m up, once round the needle in 28 seconds. One
+part again (`prop dragon ... spin`), shown by a rule of `highmill.logic` when the night has come and hidden by day. Its materials: `dr_*`.
+
+## The light in the air at night
+
+A city's lamps light the haze they stand in. Without that the sky behind the towers was as black as in the mountains, an unlit wall was the same black, and
+a tower had no outline. `air <x> <y> <z> <radius> <height> <r> <g> <b>` in `place.pkg` lays a dome of light over a place, four at most: here the
+streets' warm pink, the violet dome over the whole city, cyan and magenta off to the sides where the great screens hang.
+
+`shaders/air_light.glsl` has the sum along a ray in closed form - no steps, no texture. It is added before the sky, to everything the haze is laid over
+(`ground_haze.glsl`), in what the glass mirrors (`fg_outside`), so that the dark panes show the glow, and before the clouds and the far land that
+`compose.frag` lays over the picture (`air_before`). It comes up with the night and between 5.3 and
+3.8 km from the place (`package_stream.cpp pkg_air_light`); everywhere else it is one test a pixel. `VIBE_NO_AIR_LIGHT=1` leaves it out.
 
 ## Walls of light
 
@@ -128,6 +153,8 @@ GPU, 2560 x 1440, the usual settings (2026-12-29; `VIBE_TEST_VIEWS`, medians), a
 | the needle's square | 17.7 | 18.2 |
 
 That is what the first block of four towers cost (17.5 - 19.8). The passage is the dearest: light through a glass roof, mirrors in floor and panes.
+
+The craft, the dragon and the light in the air (2026-12-30) are not to be found in it: the air 19.1 ms at 22 h, the passage 22.3.
 
 At home nothing changed: the same six places before and after, day and night, within 0.25 ms either way. Until somebody comes near only its card is there (`root.cards`).
 

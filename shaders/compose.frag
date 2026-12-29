@@ -121,11 +121,18 @@ layout(std430, set = 0, binding = 14) readonly buffer LensFx {
     vec4 sh_info;
     vec4 src[32];
     vec4 plume[34];    // the volcano's smoke (render/lens_fx.cpp): [2i] from the eye, w radius; [2i+1] x density, y fade
-    vec4 land_hit;     // xy the part of u_land_hit that is filled (texels)
+    vec4 land_hit;     // xy the part of u_land_hit that is filled (texels), z the frame's stamp in it (water_overlay.glsl)
     vec4 cloud_shade;  // xy the camera's place in the clouds' shadow map (m), z how dark they are
     uvec4 far_cards;   // xy the address of the places seen from far away (far_sectors.glsl); 0: none in sight
     vec4 ice;          // x the ring of ice crystals round a winter sun (weather_forecast.h ice_halo)
+    vec4 air[8];       // the light in the air over a city at night (air_light.glsl)
 } lfx;
+#define AIR_LIGHT lfx.air
+#include "air_light.glsl"
+#include "water_overlay.glsl"
+// That light before something this pass lays over the picture along dir - a cloud, the far land: it hangs nearer than either. Without it a
+// cloud over the horizon was a black cut-out in the glow, and the far edge of the land a black line.
+vec3 air_before(vec3 dir) { return air_light_on() ? air_light(lfx.cam.xyz, dir, 1.0e5) : vec3(0.0); }
 
 // What the volcano's smoke lets through along `dir` (0 .. 1): fx_volume.frag's ash without its noise. The far haze is laid
 // over the finished picture, smoke and all: without this the horizon shone through the column (the owner, 2026-12-26).
@@ -874,6 +881,7 @@ void main() {
     vec4 cl = alt_m < u_exposure.misc2.x ? textureLod(u_clouds, cuv, 0.0) : sky_cloud(cuv);
     if (cl.a <= 0.0) discard;
     if (fog_closed() > 0.0) { vec4 air4 = fog_before(view_ray(cuv)); cl.rgb = mix(cl.rgb, cl.rgb * air4.a + air4.rgb * cl.a, fog_closed()); }      // (the far edge of a deck, seen under it through its rain)
+    cl.rgb += air_before(view_ray(cuv)) * cl.a;
     outColor = cl;
     {
         vec3 dir = view_ray(cuv);
@@ -1164,6 +1172,13 @@ void main() {
     // the object's own depth (the sky radiance already contains it).
     vec2 uvp = gl_FragCoord.xy * pc.viewport.zw;
     float obj_dist = (obj_w > 0.0) ? eye_dist(uvp, obj_depth) : 0.0;
+    // (AN OBJECT UNDER WATER, 2026-12-30: the picture there is the water's surface, laid over the object by deferred_lighting.frag water_over, while
+    //  the depth is the object's. Under the horizon that is several times as far, and the foot of a rock in the sea wore the haze of all that
+    //  way: a pale patch with its outline on the water. The air ends at the surface.)
+    if (obj_dist > 1.0) {
+        float mark = texelFetch(u_land_hit, ivec2(uvp * lfx.land_hit.xy), 0).y;
+        if (mark < -0.5) { uint n = water_overlay_bits(mark); if ((n & 15u) == uint(lfx.land_hit.z)) obj_dist = min(obj_dist, float(n >> 12) * 0.1); }
+    }
     if (!uw && pc.atmo.x > 0.5 && obj_w > 0.0) {
         // (no further than the terrain's depth reaches on the ground, ~1.2 km: above 1 km altitude the
         // far plane moves out and the same clamped depth meant three times the distance - the land
@@ -1240,6 +1255,7 @@ void main() {
                         over = over * (1.0 - cl.a) + cl.rgb;
                     }
                     if (fog_closed() > 0.0) { vec4 air4 = fog_before(dir); over = mix(over, over * air4.a + air4.rgb, fog_closed()); }      // (and the rain's air, as the plain)
+                    over += air_before(dir);
                     ltm_strength *= 1.0 - gone * (1.0 - smoothstep(1.05, 1.85, land.x / max(reach, 1.0))) * smoothstep(220.0, 1200.0, alt_m);
                     hdr_obj = mix(hdr_obj, over * obj_w, gone);
                     planet_w = gone * obj_w;
@@ -1322,6 +1338,7 @@ void main() {
                     }
                     // (and in the rain behind the same air as the land before it and the sky over it)
                     if (fog_closed() > 0.0) { vec4 air4 = fog_before(pdir); tgt = mix(tgt, tgt * air4.a + air4.rgb, fog_closed()); }
+                    tgt += air_before(pdir);
                     hdr_obj = mix(hdr_obj, tgt * obj_w, wf);
                     if (rim) hdr_sky = mix(hdr_sky,tgt * edge_w,wf);
                     planet_w = max(planet_w, wf * obj_w);

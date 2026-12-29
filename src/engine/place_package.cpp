@@ -146,6 +146,7 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                 else if (w == "day") m.by_day = true;
                 else if (w == "nolod") m.nolod = true;
                 else if (w == "clean") m.clean = true;
+                else if (w == "untraced") m.untraced = true;
                 else if (w == "bedrock") {
                     if (m.tex != 7) return fail("bedrock needs the landscape rock texture (slot 7)");
                     m.bedrock = true;
@@ -170,6 +171,12 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             if (!mat_ok(m.name)) return fail("material: `" + m.name + "` is not a name (a word, or <set>.<word>)");
             if (p.material(m.name)) return fail("material " + m.name + " given twice");
             p.materials.push_back(m);
+        } else if (kw == "air") {
+            AirLight a;
+            if (!(ls >> a.at.x >> a.at.y >> a.at.z >> a.radius >> a.height >> a.colour.x >> a.colour.y >> a.colour.z) || !(a.radius >= 5.0f) || !(a.height >= 5.0f) || std::min({ a.colour.x, a.colour.y, a.colour.z }) < 0.0f)
+                return fail("air <x> <y> <z> <radius, 5 m or more> <height, 5 m or more> <r> <g> <b>");
+            if (p.air.size() >= kAirLights) return fail("air: " + std::to_string(kAirLights) + " at most");
+            p.air.push_back(a);
         } else if (kw == "lamps") {
             std::string w;
             if (!(ls >> w) || w != "code") return fail("lamps code");

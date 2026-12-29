@@ -25,7 +25,7 @@ AT = {
  'crater': (0, 0, ['thunder_2 -20 @.2', 'thunder_3 -24 @2.2']),
  'nightRoad': ('night', 'The night', []),
  'barEve': (0, 0, ['party/crowd -14', SEA]),
- 'bowling': (0, 0, ['party/crowd -18', 'party/strike -20 @-.6+2.4', 'party/roll -5 @1.98+2.0', 'party/strike -5 @2.80']),
+ 'bowling': (0, 0, ['party/crowd -18', 'party/strike -20 @-.6+2.4', 'party/drop -9 @1.72', 'party/roll -5 @1.74+2.6', 'party/strike -4 @4.33']),
  'boarding': ('morning', 'Boarding', ['@city_air -12', *steps('hard', 6, -18, .8, .5)]),
  'tunThrough': ('tunnel', 'Through the mountain', []),
  'neoCity': ('neo', 'Neo City', ['@city_air -10', 'lift_hum -26 @7+8', 'party/crowd -24 @10+4']),

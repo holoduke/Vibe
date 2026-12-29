@@ -186,7 +186,7 @@ def plan(names=None):
         a, b = pre + n - 20 if s.get('own') else 0, pre + 1 if s.get('then_own') else N      # (the pictures its path has: the rest are the game's own camera's)
         rows(s['name'], first + a, [k[a:b] for k in (eye, eye + fwd * 30, fov, roll, hold, car, hour, CLOCK + (start + when) / FPS)], own=bool(s.get('own')), then=bool(s.get('then_own')))
         held = s.get('held', 1); p = s.get('at') or (eye[pre][0], eye[pre][1], eye[pre][2], 0, 0); more = told(s) + (s['cam'][1:] + ';' if s.get('cam', '')[:1] == '=' else '')
-        more = re.sub(r'\{clock:(\d+)\}', lambda m: f'{CLOCK + (start + when[int(m[1]) - first]) / FPS:.3f}', more)
+        more = re.sub(r'\{clock:(\d+)\}', lambda m: f'{CLOCK + (start + (when[int(m[1]) - first] if int(m[1]) >= first else int(m[1]) - first)) / FPS:.3f}', more)
         gotten = f"VIBE_FILM_TRACK={T}/{s['name']}.got;" if s.get('drive') else ''      # (`check` lays it beside the plan)
         shots.append(f"{s['name']} {' '.join(f'{v:g}' for v in p)} {first} {N} {held} {more}{gotten}VIBE_FILM_PATH={T}/{s['name']}.path;cfg:time_of_day={float(hour[0]) % 24:.3f}")
         seq.append(dict(clip=s['name'], start=start, frames=pre + c.pics + post, parts=[1] * pre + c.parts + [1] * post if s.get('ramp') else 1, scene=at, core=c.pics, first=first)); at += c.pics

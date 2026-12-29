@@ -69,6 +69,19 @@ TEST_CASE("packages: the manifest, and what it refuses", "[package]") {
     CHECK(!place_package::parse("vibe-place 1\nversion 2\n", p, &err));              // no id
 }
 
+TEST_CASE("packages: the light in the air over a city, and a part no ray meets", "[package]") {
+    namespace pp = vibe::place_package;
+    pp::Package p; std::string err;
+    const std::string head = "vibe-place 2\nid lit\n";
+    REQUIRE(pp::parse(head + "air 0 12 60 210 50 0.03 0.01 0.02\nair 130 40 -40 150 90 0 0.01 0.01\nmaterial hull -6 1 1 1 untraced\nmaterial wall -1 1 1 1\n", p, &err));
+    REQUIRE(p.air.size() == 2);
+    CHECK(p.air[0].at == glm::vec3(0, 12, 60)); CHECK(p.air[0].radius == 210.0f); CHECK(p.air[0].height == 50.0f); CHECK(p.air[1].colour.y == 0.01f);
+    CHECK(p.material("", "hull")->untraced); CHECK_FALSE(p.material("", "wall")->untraced);
+    std::string five = head;
+    for (int i = 0; i < 5; ++i) five += "air 0 0 0 100 50 1 1 1\n";
+    for (const std::string& s : { five, head + "air 0 0 0 100 50 1 1\n", head + "air 0 0 0 0 50 1 1 1\n", head + "air 0 0 0 100 50 -1 0 0\n" }) { pp::Package q; CHECK_FALSE(pp::parse(s, q, &err)); CHECK_FALSE(err.empty()); }
+}
+
 TEST_CASE("packages: a sealed package outside assets/ loads through pkg: URIs; a changed byte refuses it", "[package]") {
     const std::string d = tmp_dir("seal");
     make_pkg(d + "/kiosk", "kiosk", 1, 100.0f, 200.0f);

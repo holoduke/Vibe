@@ -209,6 +209,7 @@ struct Reader {
         if (take("at") && (!number(p.at.x) || !number(p.at.y) || !number(p.at.z))) return fail("prop <name> at x y z");
         if (take("axis")) { if (!word(k) || k.size() != 1 || k[0] < 'x' || k[0] > 'z') return fail("axis x, y or z"); p.axis = k[0] - 'x'; }
         if (take("hidden")) p.hidden = true;
+        if (take("spin") && (!number(p.spin) || !(std::abs(p.spin) <= 720.0f))) return fail("spin <degrees a second, 720 at most>");
         P.props.push_back(p);
         return true;
     }
@@ -415,7 +416,7 @@ float Motion::angle(double t) const {
 glm::mat4 Motion::pose(const Prop& p, double t) const {
     const glm::mat4 T = glm::translate(glm::mat4(1.0f), p.at + offset(t));
     glm::vec3 axis(0.0f); axis[p.axis] = 1.0f;
-    const float a = angle(t);
+    const float a = angle(t) + (p.spin != 0.0f ? float(std::fmod(double(p.spin) * t, 360.0)) : 0.0f);
     return glm::translate(a == 0.0f ? T : glm::rotate(T, glm::radians(a), axis), -p.at);
 }
 

@@ -41,6 +41,7 @@ template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     bool      pkg_arriving() const;      // one is on its way (its worker has it, or it waits its turn)
     bool      pkg_slot_drop(uint32_t slot);      // (package_stream.cpp) a late place far behind gives everything back
     int       pkg_slot_of(std::string_view id) const;      // -1: no such place in the level now
+    void      pkg_air_light(glm::vec4 (&out)[8]) const;      // (package_stream.cpp) the light in the air at night over the nearest place that has any (place_package.h `air`)
     void      pkg_logic_list(std::vector<PkgLogic>& out) const;      // (package_stream.cpp) the places within reach whose rules are read
     void      pkg_lists_sync();      // (package_stream.cpp) the sidecars' roofs, pads, grass cuts, beds and walks in the chart the engine is in
     const std::vector<glm::vec3>& pkg_road_triangles() const;      // (package_stream.cpp) the hosted places' roads near here, for the physics: changes with pkg_lists_gen
