@@ -27,8 +27,9 @@ constexpr int   kPieces = 7;            // the kit's variants
 constexpr float kEdge = 2.0f;           // the edge's line: where the ground is this far under the plain
 constexpr float kMinDrop = 13.0f;       // it is a bluff where the ground falls at least so far within kSpan
 constexpr float kSpan = 17.0f;
+constexpr float kFoot = 17.6f;          // so far out the wall goes into the ground at its foot
 // The mean section (BANK_SEC): metres over the plain -> metres out from the plain's edge.
-constexpr float kSec[][2] = { { -33.0f, 30.0f }, { -24.0f, 21.5f }, { -20.6f, 16.0f }, { -20.2f, 15.3f }, { -16.6f, 14.3f }, { -15.5f, 10.9f },
+constexpr float kSec[][2] = { { -33.0f, 19.0f }, { -24.0f, 17.4f }, { -20.6f, 16.0f }, { -20.2f, 15.3f }, { -16.6f, 14.3f }, { -15.5f, 10.9f },
                               { -15.1f, 10.6f }, { -8.9f, 9.4f }, { -7.8f, 6.1f }, { -7.4f, 5.8f }, { 0.0f, 4.4f }, { 1.0f, 4.3f } };
 inline float section(float h) {
     constexpr int n = int(sizeof(kSec) / sizeof(kSec[0]));
@@ -100,6 +101,17 @@ template <class G> std::vector<glm::vec2> trace(const G& ground, glm::vec2 from,
 
 inline glm::vec2 out_of(glm::vec2 t) { return { t.y, -t.x }; }
 
+// NO GAP BETWEEN TWO PIECES, DOWN TO THE FOOT (2026-12-29). Where the line of nodes turns at a node away from the outside (a nose), the two
+// pieces there open like a fan: at the foot each has to reach kFoot * tan(half the turn) past the node. So far over what they do reach
+// (kHalf less half the way to the other node) the turn at b is, in radians; <= 0: closed.
+inline float opens(glm::vec2 a, glm::vec2 b, glm::vec2 c) {
+    const float l0 = glm::length(b - a), l1 = glm::length(c - b);
+    if (l0 < 1e-3f || l1 < 1e-3f) return 0.0f;
+    const glm::vec2 t0 = (b - a) / l0, t1 = (c - b) / l1;
+    const float turn = std::atan2(t0.x * t1.y - t0.y * t1.x, glm::dot(t0, t1));
+    return turn - 2.0f * std::atan(std::fmax(kHalf - 0.5f * std::fmax(l0, l1), 0.0f) / kFoot);
+}
+
 // How far the edge's line has to be moved out for the section to stand clear of the ground, looking `out` from p.
 template <class G> float need(const G& ground, glm::vec2 p, glm::vec2 out, float plain) {
     float n = -3.0f;
@@ -155,12 +167,27 @@ template <class G> std::vector<Placed> lay(const G& ground, const std::vector<gl
             worst = std::fmin(worst, 5.0f);
             node[size_t(k)] += o * worst * 0.6f; node[size_t(k + 1)] += o * worst * 0.6f;
         }
-    // Both ends of the bluff die into the hill: drawn back until the end's section lies in the ground (at least 7.5 m).
-    // The section is the one the end piece will have there, so it is asked again with every step (the piece turns with it).
+    // ... and none so far out of its neighbours' line that the wall opens there: the neighbours come out as well (the deck
+    // reaches 13 m back over the plain).
+    std::vector<float> extra(size_t(m), 0.0f);
+    for (int pass = 0; pass < 240; ++pass) {
+        bool open = false;
+        for (int k = 1; k + 1 < m; ++k) {
+            if (opens(node[size_t(k - 1)], node[size_t(k)], node[size_t(k + 1)]) <= 0.0f) continue;
+            for (const int j : { k - 1, k + 1 })
+                if (extra[size_t(j)] < 7.0f) { node[size_t(j)] += normal[size_t(j)] * 0.1f; extra[size_t(j)] += 0.1f; open = true; }
+        }
+        if (!open) break;
+    }
+    // Both ends of the bluff die into the hill: the last piece SWINGS inland round its inner node until the end's section lies in the
+    // ground. The section is the one the end piece will have there, so it is asked again with every step (the piece turns with it).
+    // Swung by `turn` it stands so near the next node that the two still close at the foot (opens) and no nearer: what a piece
+    // reaches past a node stands out there with its cut end. (2026-12-29: the end was drawn straight back, up to 18 m; where the
+    // line's last stretch was short the piece stood across it, seven metres of its end in the open.)
     const auto bury = [&](glm::vec2& end, glm::vec2 next, glm::vec2 nrm, float hand) {
-        const glm::vec2 from = end;
-        for (float back = 7.5f; back <= 18.0f; back += 0.75f) {
-            end = from - nrm * back;
+        const glm::vec2 from = glm::normalize(end - next), in_ = -glm::normalize(nrm - from * glm::dot(nrm, from));
+        for (float turn = 0.25f; turn <= 1.0f; turn += 0.05f) {
+            end = next + (from * std::cos(turn) + in_ * std::sin(turn)) * (2.0f * (kHalf - kFoot * std::tan(0.5f * turn)) - 0.4f);
             const glm::vec2 o = out_of(glm::normalize(next - end) * hand);
             bool in = true;
             for (const float h : { -3.0f, -5.0f, -7.4f, -10.5f, -13.0f, -15.1f }) {
@@ -190,12 +217,12 @@ template <class G> std::vector<Placed> lay(const G& ground, const std::vector<gl
     return out;
 }
 
-// Whether a circle at p touches a piece's footprint (its deck behind the edge, its apron in front).
+// Whether a circle at p touches a piece's footprint (its deck behind the edge, its foot in front).
 inline bool covers(const std::vector<Placed>& L, glm::vec2 p, float r) {
     for (const Placed& P : L) {
         const glm::vec2 o(std::sin(P.yaw), std::cos(P.yaw)), t(o.y, -o.x), d = p - P.at;
         const float x = glm::dot(d, t), z = glm::dot(d, o);
-        if (std::abs(x) < kHalf + r && z > -4.0f - r && z < 24.0f + r) return true;
+        if (std::abs(x) < kHalf + r && z > -4.0f - r && z < kFoot + r) return true;
     }
     return false;
 }

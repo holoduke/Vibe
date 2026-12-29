@@ -206,7 +206,7 @@ void RocksSys::rockf_poll() {
             // (the hand-made places that keep rocks off: levels/city/world/home.places, layer "rocks" -
             //  the castle, its car park, the station, the launch site, the airfield, the quarry
             //  were named here one by one; engine/world_places.h)
-            if (rockf::bluff_covers(x, z, r)) return true;                     // (the river's bluff is a wall of its own)
+            if (rockf::bluff_covers(x, z, 0.35f * r)) return true;             // (the river's bluff is a wall of its own; the hill's rock closes up to its ends)
             const places::Registry& PL = places::home();
             static const int rocks_layer = PL.layer("rocks");
             if (PL.blocked(rocks_layer, x, z, r)) return true;
