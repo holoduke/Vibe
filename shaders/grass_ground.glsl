@@ -24,6 +24,7 @@ float gg_eligibility(vec2 xz, float y) {      // = terrain_rm_shading_helpers.gl
     return mg.r * slope_w * alt_w * underwater;
 }
 
+#include "shore_turf.glsl"
 // (`dry`: climate_read.glsl rm_dry there)
 vec3 grass_ground_colour(vec3 p, float cam_d, float alt_dry, float dry) {
     float local = tile_noise2(p.xz, 0.04, vec2(0.0));
@@ -33,6 +34,8 @@ vec3 grass_ground_colour(vec3 p, float cam_d, float alt_dry, float dry) {
     vec3 col = grass_alt_tint(mix(scene.rm_ground_dry.rgb, scene.rm_ground_green.rgb, gmix), alt_dry);
     col = upland_soil(col, smoothstep(42.0, 78.0, p.y), upland_exposure(p.y, broad, local));
     if (dry > 0.0) col = dry_grass(col, dry, dry_patches(p.xz));
+    if (p.y < scene.water_params.y + kShoreTurfTop && scene.water_params.x > 0.5 && (scene.globe_info.x > 0.5 || max(abs(p.x), abs(p.z)) > 1024.0))
+        col = mix(col, vec3(0.330, 0.270, 0.140) * mix(0.85, 1.12, local), 0.80 * (1.0 - shore_turf(p.xz, p.y - scene.water_params.y)));      // (dry as straw toward the sand)
     float grass_amt = gg_eligibility(p.xz, p.y);
     float red_amt = scene.rm_ground_green.w * (1.0 - smoothstep(0.36, 0.56, dry));
     if (red_amt > 1e-3 && p.y < 80.0) {
