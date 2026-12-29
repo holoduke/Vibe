@@ -195,7 +195,15 @@ std::string paint_text(PaintStats* stats) {
                 ramp_edge.push_back(glm::vec3(re.x, P[size_t(k)].y, re.y));
                 road_edge.push_back(glm::vec3(ro.x, a.nr.q.y, ro.y));
                 if (k != i0) along += glm::length(x - glm::vec2(P[size_t(k - step)].x, P[size_t(k - step)].z));
-                if (a.gap >= kGoreOpen || along >= kGoreLong) break;
+                if (a.gap >= kGoreOpen) {      // (as far as the paving, not to the line's next point: up to 4 m on, the last chevron lay in the grass behind the nose)
+                    if (const float g0 = k != i0 ? A[size_t(k - step)].gap : a.gap; g0 < kGoreOpen) {
+                        const float f = (kGoreOpen - g0) / (a.gap - g0);
+                        ramp_edge.back() = glm::mix(ramp_edge[ramp_edge.size() - 2], ramp_edge.back(), f);
+                        road_edge.back() = glm::mix(road_edge[road_edge.size() - 2], road_edge.back(), f);
+                    }
+                    break;
+                }
+                if (along >= kGoreLong) break;
             }
             {
                 char c[160];

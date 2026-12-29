@@ -515,7 +515,7 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
             lvl = mix(lvl, 1.35 - 0.22*cured, in_p);
             float seam = (1.0 - smoothstep(0.012, 0.012 + fw, abs(sd))) * min(1.0, 0.03 / fw);     // its tarred joint
             a = mix(a, vec3(0.012), seam * 0.85);
-            gloss = mix(gloss, 0.75, seam);
+            gloss = mix(gloss, 0.42, seam);      // (weathered tar is dull)
             lvl *= 1.0 - seam;
         }
     }
@@ -527,7 +527,7 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
             x += near * 0.10 * (noise2(vec2(ar * 5.5, cell + 9.0)) - 0.5);
             float cr = (1.0 - smoothstep(0.012, 0.012 + fw, abs(x))) * min(1.0, 0.03 / fw) * ext * original;
             a = mix(a, vec3(0.013), cr * 0.9);
-            gloss = mix(gloss, 0.8, cr);
+            gloss = mix(gloss, 0.42, cr);
             lvl *= 1.0 - cr;
         }
     }

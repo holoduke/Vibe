@@ -8,6 +8,7 @@
 #include "engine/race_track.h"    // (the dirt race track's loop and access road - build_tracks)
 #include "engine/cut_track.h"     // (the hill track: its plan, heights and cross-section - build_hill_track)
 #include "engine/gate_junction.h" // (the tower's junction and its gate plaza: how wide, where the road ends)
+#include "engine/ramp_gore.h"        // (how wide a wedge between a ramp and its road is paved: a ramp leans with the road as far)
 #include "engine/road_profile.h"
 #include "engine/resource.h"
 #include "engine/log.h"
@@ -982,7 +983,9 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
             y += kUp * up;
             L.p.push_back(glm::vec3(P[i].x, y, P[i].y));
             // (R2 goes on so for 20 m beside R4, which climbs: falling away from it, its edge lay under the land between the two)
-            const float beside = before_B ? 1.0f - sstep(20.0f, 32.0f, b.d) : 1.0f - sstep(0.0f, 4.0f, d_road - half - kPaved);
+            // (all of it as far as the wedge between the two is paved, ramp_gore.h kGoreW: let go from the first metre, the ramp's inner edge went under the
+            //  road's verge, and grass lay over the chevrons and the edge line where R1 leaves and R2 joins the coast road)
+            const float beside = before_B ? 1.0f - sstep(20.0f, 32.0f, b.d) : 1.0f - sstep(ramp_gore::kGoreW, ramp_gore::kGoreW + 7.0f, d_road - half - kPaved);
             L.lean.push_back({ side, beside * low * (1.0f - lip), d_road });
         }
         finish_line(L, kSouthS0 + 30000.0f + 3000.0f * float(r));

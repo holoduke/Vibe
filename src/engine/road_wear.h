@@ -21,7 +21,8 @@
 namespace vibe::road_wear {
 
 constexpr float kUv = 12288.0f;      // m, added to the metres along in the model: "this is a road" (nothing else has coordinates that high)
-constexpr float kFlag = 64.0f;       // m, added to the metres across: once for "no dents here", twice for "no paint here"
+constexpr float kFlag = 64.0f;       // m, added to the metres across: once for "no dents here", twice for "no paint here", four times for "one lane, a ramp's"
+constexpr float kRamp = 7.0f * kFlag;      // a ramp of the interchange (2026-12-29; bridges.cpp): no dents, its paint is home.paint's, one lane wide
 constexpr float kCell = 17.0f;       // m of a lane that have at most one dent
 constexpr float kDentMost = 0.065f, kSagUp = 0.070f, kSagDown = 0.046f;
 

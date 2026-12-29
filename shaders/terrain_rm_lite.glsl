@@ -151,6 +151,11 @@ void lite_main(vec3 ro, vec3 rd, float t_water_plane) {
         vec2 road = g_far_chart ? vec2(0.0) : roadWeights(pos.xz, ruv, rdir);
         alb = mix(alb, vec3(0.115, 0.095, 0.070), road.y);
         alb = mix(alb, vec3(0.20, 0.20, 0.19) * mix(0.85, 1.1, v), road.x);
+        if (!g_far_chart && rm_hw_in(pos.xz)) {      // (the highways' asphalt, ploughed in winter: cars drove over a meadow, or over snow, until the full build came)
+            float hd = abs(rm_hw_dh(pos.xz).x), px = max(t * 0.003, 0.05);
+            float slush = 0.7 * g_snow * smoothstep(3.2, 5.0, hd + 2.0 * (v - 0.5));
+            alb = mix(alb, mix(vec3(0.062, 0.062, 0.063) * mix(0.9, 1.1, v), vec3(0.62, 0.65, 0.70), slush), 1.0 - smoothstep(5.5 - px, 5.5 + px, hd));
+        }
         float dif = max(dot(nor, scene.sun_direction.xyz), 0.0) * sun_horizon_lit(u_sun_horizon, pos);
         vec3 lin = dif * scene.sun_color.rgb * scene.sun_color.a + shade_l * (0.45 + 0.35 * up) * scene.sky_color.rgb * 0.75;
         if (FLAT_GROUND) lin = flat_light();        // ("simplest shading")

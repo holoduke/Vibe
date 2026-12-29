@@ -1579,7 +1579,10 @@ void main() {
 #ifndef VIBE_VEG_ONLY
         if (road_mesh) {
             vec3 ng = normalize(vNormal);
-            albedo = road_mesh_surface(vWorldPos, gl_FrontFacing ? ng : -ng, albedo_idx_raw == 38 ? vUv * 3.0 : vec2(0.0), N, road_gloss);      // (the places' roads: tile 3.0)
+            // (the places' roads: tile 3.0; and the interchange's ramps - road_wear.h kRamp -, whose asphalt is the other set's)
+            vec2 ruv = vUv * 3.0;
+            if (albedo_idx_raw != 38 && !(ruv.x >= RW_UV && ruv.x < RW_UV + 4096.0 && abs(ruv.y - 7.0 * RW_FLAG) < 0.5 * RW_FLAG)) ruv = vec2(0.0);
+            albedo = road_mesh_surface(vWorldPos, gl_FrontFacing ? ng : -ng, ruv, N, road_gloss);
             // (in a tunnel - its tint alone is over 1.9, sector_roads_land.h -: never rained on nor bleached, paler with dust, and polished by the tyres)
             // (paler over its first ten metres, not at once: all of it from the portal on made a dark band a metre wide of the portal's own shadow
             //  before it, right across the road; 2026-12-28)
@@ -1588,7 +1591,7 @@ void main() {
                 albedo = mix(albedo * mix(vec3(0.85, 0.85, 0.87), vColor.rgb, deep), albedo, smoothstep(0.18, 0.32, pt)); road_gloss = min(road_gloss + 0.16 * deep, 0.62);
             }
 #ifndef VIBE_SUMMER
-            else if (albedo_idx_raw == 38 && scene_snow() > 0.01) road_plough(vUv * 3.0, scene_snow(), albedo);
+            else if (scene_snow() > 0.01) road_plough(ruv, scene_snow(), albedo);
 #endif
         }
         // Hotel car park. The two triangles of the slab carry local metre

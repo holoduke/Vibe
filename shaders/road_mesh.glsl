@@ -70,12 +70,14 @@ float road_ploughed_rough(float rough) { return 0.75 + 0.5 * (rough - 0.25); }
 void road_plough(vec2 ruv, float snow, inout vec3 a) {
     if (snow <= 0.01 || ruv.x < RW_UV) return;
     g_road_ploughed = true;
-    float x = abs(ruv.y - floor(ruv.y / RW_FLAG + 0.5) * RW_FLAG);
+    float f = floor(ruv.y / RW_FLAG + 0.5), x = abs(ruv.y - f * RW_FLAG);
+    if (f > 3.5) x += 1.8 * max(x - 2.31, 0.0);      // (beside a ramp's edge - the gore, the foot of its wall - nobody drives: the plough leaves it there)
     vec2  p = vec2(ruv.x - RW_UV, ruv.y) * 1.7;
     float pn = noise2(p * 0.8 + 4.0) * 0.55 + noise2(p * 2.7 + 11.0) * 0.30 + noise2(p * 9.0) * 0.15;
     float cov = smoothstep(0.40, 0.56, pn) * (0.10 + 0.75 * smoothstep(2.35, 3.15, x) + 0.40 * (1.0 - smoothstep(0.2, 0.8, x)));
     cov = max(cov, smoothstep(2.95, 3.35, x + 0.5 * (pn - 0.5)));      // (the plough's bank begins at the edge)
-    a = mix(a * mix(1.0, 0.74, smoothstep(0.05, 0.4, snow)), vec3(0.70, 0.73, 0.78), cov * smoothstep(0.15, 0.6, snow));
+    cov = smoothstep(0.15, 0.55, cov);      // (lying snow is there or not, as on the highway: half of it was a grey veil)
+    a = mix(a * mix(1.0, 0.74, smoothstep(0.05, 0.4, snow)), vec3(0.78, 0.81, 0.86), cov * smoothstep(0.15, 0.6, snow));
 }
 
 // pos: the surface point; ng: the mesh's own normal there (up-facing). Out: n the normal with the scan's
@@ -98,10 +100,10 @@ vec3 road_mesh_surface(vec3 pos, vec3 ng, vec2 ruv, out vec3 n, out float gloss)
     // (where on which road: the field's, and a junction's own - as the ground asks)
     float near_w = 0.0, d = 64.0, s = 0.0, wk = 1.0;
     vec2 marks = vec2(-1.0, 0.0);
-    bool own = ruv.x >= RW_UV, dents = false;
+    bool own = ruv.x >= RW_UV, dents = false, ramp = false;      // (ramp: one lane, city_roads.cpp kRampK, with the highway's asphalt as it is - no rw_mend)
     if (own) {
         float flag = floor(ruv.y / RW_FLAG + 0.5), x = ruv.y - flag * RW_FLAG;
-        wk = 0.8; d = x / wk; s = ruv.x - RW_UV; near_w = 1.0;
+        ramp = flag > 3.5; wk = ramp ? 0.42 : 0.8; d = x / wk; s = ruv.x - RW_UV; near_w = 1.0;
         marks = vec2(flag > 1.5 ? -1.0 : 1.0, 0.0);
         dents = mod(flag, 2.0) < 0.5; g_hw_holes = false;
     } else if (rm_hw_in(wp)) {
@@ -130,7 +132,7 @@ vec3 road_mesh_surface(vec3 pos, vec3 ng, vec2 ruv, out vec3 n, out float gloss)
     if (own) {
         plot_w = 0.0;
         vec2 lean = vec2(0.0);
-        rw_mend(s, d * wk, t, a, gl, lean);
+        if (!ramp) rw_mend(s, d * wk, t, a, gl, lean);
         if (t < 60.0) {
             // which way along and across lie in the world
             vec3  dpx = dFdx(pos), dpy = dFdy(pos);
