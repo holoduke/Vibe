@@ -1188,6 +1188,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     // (each named in the hitch log: streaming that stalls a frame showed as "unaccounted")
     { CPU_SCOPE("regions"); sys<TerrainDataSys>().regions_update(); }                        // (regions.cpp: the height tiles round the camera; before what reads the ground)
     { CPU_SCOPE("wv-nf"); sys<PlantsSys>().wv_nf_poll(); }
+    { CPU_SCOPE("mirror"); sys<WaterSys>().mirror_land_poll(); }                     // (the land the water mirrors: water_mirror.cpp)
     { CPU_SCOPE("hw"); sys<RoadFurnitureSys>().hw_poll(); }
     { CPU_SCOPE("hw-objects"); sys<RoadFurnitureSys>().hw_objects_poll(); }
     { CPU_SCOPE("rockf"); sys<RocksSys>().rockf_poll(); }                            // (rock formations near the player: rock_formations_gpu.cpp)

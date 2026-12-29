@@ -1200,3 +1200,31 @@ the rest sliding back. Test: `[water]` in `tests/test_surf.cpp`.
 - **Islands** are gravel all over (`river_bank.glsl`, `shore_wet.glsl` `island`).
 - **Mouth**: the station river's colour goes over into the sea's while its surface comes down the last 0.75 m; before, a straight line lay in the water.
 - **Volcano smoke and the horizon**: the far haze is laid over the finished picture, so `compose.frag plume_open` works out what the smoke hides of it.
+
+## The water mirrors the picture itself (2026-12-29)
+
+The owner: "I don't see reflection of the terrain far away in the river". Two causes.
+
+**Every facet of a river seen low was turned up to the sky** (`terrain_rm_main_water.glsl` `nv_min`). A rule made for steep runs (2026-12-22) tilted a facet
+toward the eye until it faced it by 0.15, on level water too: seen lower than 9 degrees - all of a river from some 60 m on - the water mirrored the
+sky 15 degrees up, over the hills behind it. No further than the stretch of water itself faces the eye, now; the steep runs keep the rule. The debug
+picture that showed it: the depth read at each point's plain mirror image had the hill, the ray itself never pointed at it.
+
+**A mirrored ray knew too little.** It had the stored heights of the land, which end some 500 m from the eye (`nf_height_lin`), and the ray-tracing
+scene, where every object has one colour: a layered rock wall was a brown sheet.
+
+- **The picture first** (`shaders/water_mirror.glsl wm_march`): where the mirrored ray stays inside the picture, it is followed across it - equal
+  steps in pixels, the first ones short, then the crossing is halved down to a pixel - against the depth of everything drawn (the stop depth: objects,
+  trees, small plants; the hit record: the bare ground, near and far). What it meets has its own colour in the last frame's finished picture (scene
+  binding 89: the upscaler's output, read a frame later - no copy, no memory). No random start: the same ray gives the same answer every frame.
+- **The rays for the rest**: outside the picture, and more and more over its outermost strip, the land's heights and the ray-tracing scene
+  answer as before. An object that a ray finds and the picture shows takes its colour from there too.
+- **Open sky, seen all the way** (`wm_march` -2): no land to look for, the march over the heights is left out.
+- **The land 4 km each way** (`water_mirror.cpp mirror_land_poll`, binding 90): a height every 16 m, 512 KB, worked out on a low-priority thread when the eye has
+  gone 512 m; read by `mirrorLand` past the near ground. For the hill that stands above the frame when one looks down at the river.
+- After a camera jump the last picture is of another place: that frame has the rays alone. `VIBE_NO_WATER_MIRROR=1`: always so. `VIBE_LOG_NF=1` logs the
+  land's making (0.2 - 0.4 s of one low-priority thread).
+
+The whole frame, 3440 x 1400, before -> after (ms): river low toward the hill 18.31 -> 18.43, from the bank down the river 15.00 -> 15.11 and
+14.83 -> 15.02, by night 16.16 -> 16.21, up the river 18.63 -> 18.52, under a cut bank 14.71 -> 14.63 and 17.46 -> 17.08: the march across the picture costs about what the
+left-out rays save. On the open sea, where there is little to mirror, some 0.2 - 0.3 ms more (17.01 -> 17.23, 13.05 -> 13.38), with the long steps there (`wt_seak`).

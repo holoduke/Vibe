@@ -958,6 +958,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/water/water_wet.cpp
     src/engine/vk_engine/water/water_grid.cpp
     src/engine/vk_engine/water/terrain_water_pass.cpp
+    src/engine/vk_engine/water/water_mirror.cpp
     src/engine/vk_engine/render/ssdm.cpp
     src/engine/vk_engine/player/flashlight.cpp
     src/engine/vk_engine/player/sleep.cpp
