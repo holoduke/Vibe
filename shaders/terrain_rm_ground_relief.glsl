@@ -317,8 +317,7 @@ bool rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site) {
     if (rockw < 0.05) return false;
     if (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 0.3) return false;
     if (rm_hw_in(p.xz) && rm_hw_ad(p.xz, rm_hw_dh(p.xz).x) < 9.0) return false;
-    float sm = smoothstep(0.06, 0.32, rockw) * (1.0 - smoothstep(0.62, 0.95, rockw));
-    if (sm > 0.01) sm *= smoothstep(0.34, 0.60, tile_noise2(p.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(p.xz, 0.71, vec2(11.0)) * 0.3);
+    float sm = rm_scree(p, rockw);          // (the ground's own rule: the stones that stand up are the ones that are painted)
     bool scree = sm > 0.5;
     // (not on steep faces: marched there - 45 - 55 degrees - the relief's risers stretched the scan into streaks and steps,
     //  worse than the displacement alone; seen in the first two tries)

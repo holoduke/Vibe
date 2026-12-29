@@ -377,6 +377,26 @@ float rm_stony(vec3 p) {
     return stonyLand(tile_noise2(p.xz, 1.0 / 520.0, vec2(91.0, 17.0)), tile_noise2(p.xz, 1.0 / 170.0, vec2(7.0, 53.0)),
                      tile_noise2(p.xz, 1.0 / 47.0, vec2(29.0, 3.0)), p.y - scene.water_params.y, p.x, p.z);
 }
+// WHERE SCREE LIES, 0 .. 1 (rockw: the share of rock by the slope): in patches where the slope is between turf and rock, and on ground of
+// any slope in the stony stretches (stony_land.glsl). ONE rule for the bake, which lays it, and for the frame, which puts its fine grain
+// back per pixel (2026-12-29: that one did not know the stony stretches and gave their stones the earth's grain - a mush).
+float rm_scree(vec3 p, float rockw) {
+    float top = 1.0 - smoothstep(0.62, 0.95, rockw), w = smoothstep(0.06, 0.32, rockw) * top;
+    float st = rm_far_chart() ? 0.0 : rm_stony(p) * top;
+    if (w <= 0.01 && st <= 0.01) return 0.0;
+    float n = tile_noise2(p.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(p.xz, 0.71, vec2(11.0)) * 0.3;
+    return max(w * smoothstep(0.34, 0.60, n), 0.94 * st * smoothstep(0.30, 0.62, n));
+}
+// Kept or planted ground here, 0 .. 1 (engine/kept_ground.h; the moving window of the near ground); lawn: planted, x of it.
+float rm_tidy(vec3 p, float t, out float lawn) {
+    lawn = 0.0;
+    if (!g_nf_ok || t >= 400.0) return 0.0;
+    vec2 cell = p.xz - g_nf_org;
+    if (any(lessThanEqual(cell, vec2(3.0))) || any(greaterThanEqual(cell, vec2(kNfSide - 4.0)))) return 0.0;
+    float near_by = 1.0 - smoothstep(300.0, 400.0, t);
+    if (near_lawn(u_normal[22], cell)) lawn = near_by;
+    return max(lawn, near_kept(u_normal[22], cell) * near_by);
+}
 float grassEligibility(vec2 worldXZ, float terrainY) {
     if (terrainY >= 75.0 || (scene.water_params.x > 0.5 && terrainY <= scene.water_params.y + 0.22)) return 0.0;
     vec2 mask_uv = (worldXZ / kHeightmapSide) + vec2(0.5);
@@ -672,6 +692,7 @@ void snow_ground(vec2 p, bool old_snow) {      // (winter's sheet lies everywher
 #endif
 // The ground layers close by (terrain_rm_main_ground.glsl "GROUND LAYERS"): the rock layer's colour and how far it
 // stands in for the palette's rock, the scree's colour and share, the turf scan round its mean and its share.
+vec3  g_slope_n = vec3(0.0, 1.0, 0.0);      // the land's slope over a metre: the plane the scans are laid on (rm_slope_proj)
 float g_gl_lw = 0.0, g_gl_scree_w = 0.0, g_gl_turf_w = 0.0;
 vec3  g_gl_rock_c = vec3(0.0), g_gl_scree_c = vec3(0.0), g_gl_turf_k = vec3(1.0);
 #include "sandstone_region.glsl"   // where the white sandstone is (sand_ground): getMaterial's sandy-cream ground

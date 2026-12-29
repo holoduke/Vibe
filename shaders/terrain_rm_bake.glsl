@@ -200,20 +200,21 @@ bool rm_bake_fetch(vec3 pos, float t, out vec3 nor, out vec3 mate, out float hw_
 // the same pictures three levels coarser (a texel 8 times as wide, made for 8 times the distance - what the
 // material fades with distance has faded in them), two levels blended so that no ring shows where the level
 // changes. For light that grazes the ground (a car's lamps: terrain_rm_main_gi.glsl). False: not there.
-bool rm_bake_macro_n(vec3 pos, float t, out vec3 n_out) {
+bool rm_bake_macro_n(vec3 pos, float t, out vec3 n_out, float min_a) {
     n_out = vec3(0.0, 1.0, 0.0);
     if (g_bake_t0 <= 0.0 || (g_bake_fill && t < g_bake_t0 * exp2(g_bake_lmin))) return false;
     float lf = min(max(log2(max(t / g_bake_t0, 1.0)), g_bake_lmin) + 3.0, g_bake_top);
     float l0 = floor(lf), f = lf - l0;
     float span0 = float(kBakeSize) * kBakeTexel0 * exp2(l0);
     vec3 u0 = vec3(pos.xz / span0, l0);
-    if (textureLod(u_bake_m, u0, 0.0).a < 0.995) return false;
+    if (min_a > 0.0 && textureLod(u_bake_m, u0, 0.0).a < min_a) return false;
     vec2 n = textureLod(u_bake_n, u0, 0.0).rg;
     if (f > 0.02 && l0 < g_bake_top - 0.5) n = mix(n, textureLod(u_bake_n, vec3(pos.xz / (span0 * 2.0), l0 + 1.0), 0.0).rg, f);
     n = n * 2.0 - 1.0;
     n_out = normalize(vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.04)), n.y));
     return true;
 }
+bool rm_bake_macro_n(vec3 pos, float t, out vec3 n_out) { return rm_bake_macro_n(pos, t, n_out, 0.995); }
 // How much of the sun the raised ground around leaves the point at `pos` (1 = all): the stones
 // the screen-space displacement lifts shade each other - cobbles, the soil's stones, kerbs. A
 // short march toward the sun over the baked height (u_bake_a.a), the ray starting on the
