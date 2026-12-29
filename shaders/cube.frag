@@ -177,7 +177,7 @@ layout(set = 0, binding = 25, std430) readonly buffer VoxShapeDir {
 const uint kVoxEmpty = 0xFFFFFFFFu;
 
 // Bound texture arrays (must match kTextureCount on the C++ side).
-const int kTextureCount = 95;     // +1 for kTexProcGrass (slot 12); 55, 56: the MetaHuman identities (vk_engine.h kTexMetaHuman); 57, 58, 59: the shopping centre (kTexMall: granite, atlas, brand atlas)
+const int kTextureCount = 96;     // +1 for kTexProcGrass (slot 12); 55, 56: the MetaHuman identities (vk_engine.h kTexMetaHuman); 57, 58, 59: the shopping centre (kTexMall: granite, atlas, brand atlas)
 // Procedurally-baked terrain material slots (see bake_terrain_materials
 // in world.cpp). Must match kTexRock/.. in vk_engine.h.
 const int kMatRock  = 7;
@@ -1235,7 +1235,14 @@ void main() {
         (g_gp_self_rock || (gp_on && material != -8 && material != -7 && material != -9))) {
         vec3 Ngp = normalize(vNormal);
         bool built = !g_gp_self_rock;
+        // (a built wall: the ground IN FRONT of it. One that holds up a bank has the high side's ground right under its face - the map has a
+        //  height a metre -, and its lowest half metre counted as buried: grass colour drawn out down the concrete, black in the shade; 2026-12-29)
         if (!built || Ngp.y < 0.7) gg = gp_ground(vWorldPos, g_gp_rock_above);
+        if (built && gg.source != 0 && gg.above < gp_reach(gp_z)) {
+            vec3  o = 0.8 * vec3(Ngp.x, 0.0, Ngp.z);
+            float a1 = gp_ground(vWorldPos + o, 0.0).above, a2 = gp_ground(vWorldPos + 2.0 * o, 0.0).above;
+            gg.above = max(gg.above, max(a1, a2) - 0.22);      // (land that only slopes away: as it was)
+        }
         if (gg.above < gp_reach(gp_z)) {
             bool indoor = false;
             if (built) {

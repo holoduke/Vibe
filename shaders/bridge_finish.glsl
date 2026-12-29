@@ -12,6 +12,11 @@
 
 bool bf_any(int i) { return i == -71 || i == -72; }
 
+// The grain (2026-12-29): a scan of a cast wall - pinholes, the boards' marks, the cement's skin -, without its stains, mean kBfMean
+// (tools/textures/make_cast_scan.py). Each panel or pour has its own piece of it, so nothing comes back along a wall.
+const int   kBfScan = 95;             // (vk_engine.h kTexCast)
+const float kBfTile = 2.4, kBfMean = 0.35;
+
 // How much of a pixel `foot` metres wide a dark line of half width hw covers, d metres from its middle.
 float bf_line(float d, float hw, float foot) {
     float w = max(hw, 0.5 * foot);
@@ -20,6 +25,7 @@ float bf_line(float d, float hw, float foot) {
 
 void bf_surface(int idx, vec3 wp, vec2 uv, inout vec3 N, inout vec3 albedo) {
     float foot = max(length(dFdx(wp)), length(dFdy(wp)));
+    vec2  gx = dFdx(uv) / kBfTile, gy = dFdy(uv) / kBfTile;
     float k_grain = 1.0 - smoothstep(0.002, 0.010, foot), k_fine = 1.0 - smoothstep(0.02, 0.10, foot);
     if (idx == -72) {
         float spangle = mix(0.5, kit_n3(wp * 55.0), k_grain), bloom = smoothstep(0.50, 0.85, mix(0.5, kit_n3(wp * 7.0), k_fine));
@@ -31,8 +37,8 @@ void bf_surface(int idx, vec3 wp, vec2 uv, inout vec3 N, inout vec3 albedo) {
     int   cls = int(floor((uv.y + 1.0) / 100.0));
     float d = max(uv.y - 100.0 * float(cls), 0.0), s = uv.x;
     float upright = smoothstep(0.35, 0.75, 1.0 - abs(N.y));
-    float broad = kit_n3(wp * 0.21), mid = kit_n3(wp * 0.93), fine = mix(0.5, kit_n3(wp * 6.1), k_fine), grain = mix(0.5, kit_n3(wp * 75.0), k_grain);
-    vec3  col = albedo * (1.0 + 0.24 * (broad - 0.5) + 0.20 * (mid - 0.5) + 0.12 * (fine - 0.5) + 0.16 * (grain - 0.5));
+    float broad = kit_n3(wp * 0.21), mid = kit_n3(wp * 0.93), fine = mix(0.5, kit_n3(wp * 6.1), k_fine);
+    vec3  col = albedo * (1.0 + 0.24 * (broad - 0.5) + 0.20 * (mid - 0.5) + 0.12 * (fine - 0.5));
 
     // joints, and the tone of what lies between them
     float jd = 1e3, tone = 0.5, hole = 0.0;
@@ -85,11 +91,12 @@ void bf_surface(int idx, vec3 wp, vec2 uv, inout vec3 N, inout vec3 albedo) {
         float px = abs(fract(s * 0.5 + 0.5) - 0.5) * 2.0, some = step(0.62, mf_hash(vec2(floor(s * 0.5 + 0.5), 11.0)));
         col = mix(col, vec3(0.24, 0.13, 0.065), 0.45 * some * exp(-px * px / 0.0016) * exp(-d / 0.16) * k_fine);
     }
-    float pin = smoothstep(0.74, 0.80, kit_n3(wp * 33.0)) * smoothstep(0.45, 0.62, mid) * k_grain;
-    col *= 1.0 - 0.45 * pin;
+    vec2 g = vec2(s, d) / kBfTile + vec2(tone * 7.31, tone * 23.7);
+    col *= pow(textureGrad(u_albedo[kBfScan], g, gx, gy).rgb / kBfMean, vec3(1.25));
     col *= 1.0 - 0.62 * max(joint, 0.85 * hole);
-    vec3 tilt = vec3(kit_n3(wp * 24.0), kit_n3(wp * 24.0 + 17.0), kit_n3(wp * 24.0 + 41.0)) - 0.5;
-    N = normalize(N + 0.16 * k_grain * tilt);
+    vec2 slope = textureGrad(u_normal[kBfScan], g, gx, gy).xy * 2.0 - 1.0;
+    vec3 T = normalize(abs(N.y) < 0.9 ? vec3(-N.z, 0.0, N.x) : vec3(1.0, 0.0, 0.0));
+    N = normalize(N + 3.0 * k_grain * (T * slope.x + cross(N, T) * slope.y));
     albedo = clamp(col, vec3(0.02), vec3(0.85));
     g_kit_rm = vec2(clamp(0.88 - 0.10 * (tone - 0.5), 0.7, 0.95), 0.0);
 }

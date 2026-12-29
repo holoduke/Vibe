@@ -747,7 +747,8 @@ private:
     static constexpr int kTexCase            = 88;    // the evidence wall of apartment 3304 and its pictures: one sheet (2026-12-25; levels/city/places/tower/tex/case.jpg, tools/tower/make_case_tex.py)
     static constexpr int kTexBusStation      = 89;    // the airbase's bus station (2026-12-27; levels/city/places/airfield_gate/tex, tools/airfield/make_station_tex.py): 89 granite slabs, 90 terrazzo, 91 oak, 92 zinc, 93 its printed sheet (posters, a map, machines, screens)
     static constexpr int kTexVerge           = 94;    // the soil beside a road (2026-12-27; assets/terrain_pbr/grass_path_2, tools/textures/make_verge_scan.py): terrain_rm_main_ground.glsl hw_soil
-    static constexpr int kTerrainMatCount    = 88;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
+    static constexpr int kTexCast            = 95;    // the grain of cast concrete (2026-12-29; assets/terrain_pbr/Concrete046, tools/textures/make_cast_scan.py): bridge_finish.glsl
+    static constexpr int kTerrainMatCount    = 89;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.

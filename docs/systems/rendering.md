@@ -1197,6 +1197,9 @@ waiting for the CPU: not done.
 3. Town, deferred_lighting 2.15 (windows and lamps): not opened in this round.
 4. trail_wind 0.25 to 0.3 in every view, also where nothing moves the air or the grass: a skip when no force has been
    near for a while, about 0.2 ms; it needs a "the field is at rest" test, so only with care.
+   (2026-12-29, two marks now: `trail` 0.17 to 0.22 and `wind_field` 0.06 to 0.11. The trail is mostly the two passes of the tyre and
+   foot tracks, 1024 x 1024 each. An exact skip is possible only while the 64 m round the eye hold no wear at all: 0.1 ms, and never
+   where people walk. Left.)
 5. On the upscaler paths the TAA pass still runs for the bloom's input: 0.11 ms, left.
    (2026-12-19: gone - bloom reads the upscaler's output, see "Anti-aliasing, bloom source, exposure and grade"
    at the end of this page.)

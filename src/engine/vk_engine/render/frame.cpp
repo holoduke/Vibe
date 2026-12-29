@@ -567,7 +567,7 @@ void VulkanEngine::record_camera_culls(FrameData& frame) {
     { CPU_SCOPE("+occlusion"); sys<PlantsSys>().occlusion_begin(frame.command_buffer);
       prof_mark(frame.command_buffer, "occl_pyramids");
       sys<GroundSys>().terrain_patches_early(frame.command_buffer);
-      prof_mark(frame.command_buffer, "patch_depth_early"); }
+      prof_mark(frame.command_buffer, "patch_pyramid"); }
     { CPU_SCOPE("+veg-cull");      // (by step: +vc-*, 2026-12-05 - 11 - 15 ms frames in a low flight)
       { CPU_SCOPE("+vc-veg"); sys<PlantsSys>().cull_vegetation(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_veg");
       { CPU_SCOPE("+vc-clusters"); cull_clusters(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_clusters");
@@ -654,7 +654,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
     { CPU_SCOPE("+rec-sims");
     { CPU_SCOPE("+sim-trail"); sys<GroundSys>().grass_trail_update(frame.command_buffer); }   // where people and cars have just been, for the plants (grass_trail.cpp)
     { CPU_SCOPE("+sim-wind"); sys<GroundSys>().wind_fluid_update(frame.command_buffer); }    // the air people and cars stir up, for the plants (wind_fluid.cpp)
-    prof_mark(frame.command_buffer, "trail_wind");
+    prof_mark(frame.command_buffer, "wind_field");
     { CPU_SCOPE("+sim-water"); sys<WaterSys>().water_sim_update(frame.command_buffer); }     // the wind sea's cascades, the ripple field (water_sim.cpp)
     prof_mark(frame.command_buffer, "water_sim");
     { CPU_SCOPE("+sim-solver"); sys<WaterSys>().water_solver_update(frame.command_buffer); }  // the local shallow-water solver round the camera (water_solver.cpp)

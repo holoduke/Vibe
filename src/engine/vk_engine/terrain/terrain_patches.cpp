@@ -674,7 +674,9 @@ void GroundSys::terrain_patches_early(VkCommandBuffer cmd) {
     // mesh water plane may never be requested on this rendering path.
     if (!eng.terrain_detail_ready()) return;
     eng.wm_cache_bake(cmd);
+    eng.prof_mark(cmd, "patch_fields");
     render_terrain_patch_depth(cmd);
+    eng.prof_mark(cmd, "patch_draw");
     eng.tp_->drawn_early = true;
     if (!eng.sys<PartySys>().party_sealed()) eng.sys<PlantsSys>().build_terrain_hiz(cmd);      // (no ground drawn: nothing it could hide)
 }
