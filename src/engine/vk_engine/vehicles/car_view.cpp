@@ -2,6 +2,7 @@
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/sector_tunnel.h"
+#include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/systems/tunnels.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/car_seats.h"
@@ -594,6 +595,10 @@ void CarSeatsSys::jeep_after_sim(float dt) {
     if (J.boost_k > 0.01f) {
         const float t = float(eng.frame_clock_s_);
         shake = glm::vec3(std::sin(t * 37.0f) + 0.6f * std::sin(t * 71.0f + 1.3f), std::sin(t * 43.0f + 0.7f) + 0.5f * std::sin(t * 83.0f), 0.0f) * (0.012f * J.boost_k * glm::smoothstep(8.0f, 30.0f, speed));
+    }
+    if (glm::vec3 eye, at; eng.sys<FilmSys>().follows(B, J.st.velocity, eye, at)) {      // (a film: the world comes in round its camera, wherever the car is)
+        J.cam_pos = eye; shake = glm::vec3(0.0f);
+        eng.player_.yaw = last_yaw = std::atan2(at.x - eye.x, eye.z - at.z); eng.player_.pitch = last_pitch = std::atan2(at.y - eye.y, std::hypot(at.x - eye.x, at.z - eye.z));
     }
     eng.player_.position = J.cam_pos + shake - (eng.player_.eye_position() - eng.player_.position);
     // [marks2 2026-12-05] VIBE_TEST_JEEP_CAM_AT=<x>,<y>,<z>,<yaw>,<pitch>: while the car stands (after its test route), the view stands there (world, radians - tests: a whole lap's tyre marks from above)

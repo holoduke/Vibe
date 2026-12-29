@@ -64,6 +64,9 @@ struct Bore {
     std::string name;                  // over its portals: A-Z 0-9 - . and spaces
 };
 
+// A STRETCH OVER A RIVER (sector_bridge.h): from, to, and how high the water stands under it (as the line's own heights).
+struct Bridge { float a = 0, b = 0, water = 0; };
+
 // A road as it lies: its middle line (y: over the place's origin; a loop's last point is its first), half as wide as `w` there.
 struct Line {
     std::string name;
@@ -80,6 +83,7 @@ struct Line {
     std::vector<Rail>  rails;
     std::vector<Board> boards;
     std::vector<Bore>  bores;
+    std::vector<Bridge> bridges;
     float posts = 0.0f;                          // a white post either side every so many metres (0: none)
     float crown(float u, float len) const;       // ... at `u` metres of `len`
     float length() const;
@@ -96,7 +100,7 @@ uint64_t    source_of(std::string_view roads_text);
 std::string mesh_text(const std::vector<Line>& lines);      // sets s (near), l2 (far); materials r_asphalt r_dirt r_verge r_paint
 // ... and out of a `ways` file: `stream roads <file>.ways` - the game makes the model where it reads it (game/mesh_pack.h), so that a kilometre
 // of road is 15 KB to host and to fetch, not 1.2 MB. kModelMade: counts up when mesh_text makes another model of the same line.
-constexpr int kModelMade = 11;
+constexpr int kModelMade = 13;
 std::string mesh_of_ways(const std::string& file);
 std::string col_text(const std::vector<Line>& lines);       // `deck` strips: no grass on it
 
@@ -118,8 +122,8 @@ public:
     // The surface as it is drawn, its verges too; false: no road there.
     bool floor(float x, float z, float& h, bool* dirt = nullptr) const;
 private:
-    struct Seg { glm::vec2 a, b; float ya, yb, wa, wb; bool dirt; float sa, sb; uint32_t line; bool bore = false; };
-    struct Spot { float s = 0, x = 0; uint32_t line = 0; bool bore = false; };      // (where on which road: metres along and to the right of its middle)
+    struct Seg { glm::vec2 a, b; float ya, yb, wa, wb; bool dirt; float sa, sb; uint32_t line; bool bore = false, bridge = false; };
+    struct Spot { float s = 0, x = 0; uint32_t line = 0; bool bore = false, bridge = false; };      // (where on which road: metres along and to the right of its middle)
     bool find(float x, float z, float& out, float& y, bool* dirt, Spot* spot) const;
     static uint64_t key(int cx, int cz) { return (uint64_t(uint32_t(cx)) << 32) | uint32_t(cz); }
     std::vector<Seg> seg_;

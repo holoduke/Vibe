@@ -48,6 +48,11 @@ inline constexpr const char* kTunnelLines =
     "material t_far      -1 0.34 0.335 0.32 own 0.075 0.073 0.067 clean\nmaterial t_farwall  -1 0.70 0.69 0.65 own 0.17 0.165 0.15 clean\n";
 
 
+// ... and of its bridges (sector_bridge.h): the portals' granite, a walkway of the same
+inline constexpr const char* kBridgeLines =
+    "material b_stone    -91 0.430 0.422 0.408 clean\nmaterial b_stone2   -91 0.355 0.350 0.342 clean\nmaterial b_stone3   -91 0.500 0.488 0.468 clean\nmaterial b_dressed  -91 0.500 0.490 0.472 clean\n"
+    "material b_mortar   -91 0.330 0.318 0.296 clean\nmaterial b_walk     -91 0.420 0.412 0.398 clean\n";
+
 inline std::vector<std::string> lines_of(const std::string& t) {
     std::vector<std::string> v; std::istringstream in(t); std::string l;
     while (std::getline(in, l)) { if (!l.empty() && l.back() == '\r') l.pop_back(); v.push_back(l); }

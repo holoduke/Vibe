@@ -263,6 +263,7 @@ void load_cup(const mg::Def& d,const places::Place& place,glm::vec2 at) {
         cup.weekend.format=race::Format::Championship;
     cup.def=d; cup.circle=at; cup.paved=true;
     cup.cfg.countdown=d.countdown;
+    if (static const char* tc = std::getenv("VIBE_TEST_RACE_COUNT"); tc && test_mode()) cup.cfg.countdown = float(std::atof(tc));      // VIBE_TEST_RACE_COUNT=<seconds>: how long a test's race counts down (a film: the world comes in round a camera that starts far from the grid)
     if (north_test()) cup.cfg.results_max=1e9f;
     cup.pit=true; cup.pit_at=xz(place.at)+glm::vec2(0,44);
     cup.pit_y=place.at.y; cup.pit_f={1,0}; cup.pit_r={0,1};

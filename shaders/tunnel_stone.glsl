@@ -11,6 +11,7 @@ const float TS_TOP = 8.3, TS_HALF = 7.6, TS_WALL = 2.9, TS_VAULT = 3.3;      // 
 
 void ts_surface(vec3 wp, vec2 uv, inout vec3 N, inout vec3 albedo) {
     float id = floor((uv.x + 16.0) / 32.0), k8 = floor((uv.y + 16.0) / 64.0), X = max(k8 / 8.0, 3.0);
+    bool  bridge = k8 < -0.5;      // (2026-12-29: a bridge's, sector_bridge.cpp - heights over the river's water, -4 * its wall's top over that for the opening's width)
     vec2  p = uv - vec2(32.0 * id, 64.0 * k8);
     bool  dressed = id > 47.5 && id < 59.5, mortar = id > 59.5 && id < 60.5, sill = id > 60.5 && id < 61.5, plate = id > 61.5; float keep = plate ? 0.30 : 1.0;      // (a slab with letters on it is washed now and then)
     float up = smoothstep(0.30, 0.80, N.y);
@@ -23,11 +24,11 @@ void ts_surface(vec3 wp, vec2 uv, inout vec3 N, inout vec3 albedo) {
     vec4  tx = texture(u_albedo[45], st);
     float broad = kit_n3(wp * 0.55), mid = kit_n3(wp * 2.1 + 3.0), fine = mix(0.5, kit_n3(wp * 9.0), k_fine), grain = mix(0.5, kit_n3(wp * 130.0), k_grain);
     // how far under the coping, how far from the opening
-    float top = TS_TOP - max(abs(p.x) - TS_HALF, 0.0), below = max(top - p.y, 0.0);
-    float arch = p.y < TS_WALL ? abs(p.x) - X : (length(vec2(p.x / X, (p.y - TS_WALL) / TS_VAULT)) - 1.0) * TS_VAULT; arch = max(arch, 0.0);
+    float top = bridge ? -0.25 * k8 : TS_TOP - max(abs(p.x) - TS_HALF, 0.0), below = max(top - p.y, 0.0);
+    float arch = p.y < TS_WALL ? abs(p.x) - X : (length(vec2(p.x / X, (p.y - TS_WALL) / TS_VAULT)) - 1.0) * TS_VAULT; arch = bridge ? 1e3 : max(arch, 0.0);
 
     // ---- where moss can live: at the foot beside the road, under the coping's drip, on what looks up, in the joints
-    float beside = smoothstep(X + 0.4, X + 2.6, abs(p.x));
+    float beside = bridge ? 1.0 : smoothstep(X + 0.4, X + 2.6, abs(p.x));
     float damp_at = clamp(0.95 * exp(-max(p.y + 0.2, 0.0) / (0.45 + 1.1 * broad)) * (0.25 + 0.75 * beside) + 0.55 * exp(-below / 0.35) + 0.75 * up + (mortar ? 0.30 : 0.0), 0.0, 1.0);
     // the photograph: its own moss stays where moss can live, elsewhere the stone goes on under it
     float lum = dot(tx.rgb, vec3(0.30, 0.55, 0.15)), green = smoothstep(0.0, 0.05, tx.g - tx.r) + (1.0 - smoothstep(0.03, 0.11, lum)) * 0.8; green = clamp(green, 0.0, 1.0);
@@ -54,9 +55,11 @@ void ts_surface(vec3 wp, vec2 uv, inout vec3 N, inout vec3 albedo) {
     // rust: under the lamps' arms, under the drains, under a railing post here and there
     float lx = abs(abs(p.x) - X - 1.55), rust = exp(-lx * lx / 0.006) * step(p.y, 4.02) * exp(-max(4.02 - p.y, 0.0) / 1.0);
     for (int i = 0; i < 2; ++i) { float qx = abs(p.x) - (i == 0 ? 7.3 : 10.1), w = 0.0030 + 0.010 * max(1.02 - p.y, 0.0); rust = max(rust, 1.1 * exp(-qx * qx / w) * step(p.y, 1.04) * step(-0.6, p.y)); }
+    if (bridge) rust = 0.0;
     col = mix(col, vec3(0.150, 0.072, 0.030) * (0.7 + 0.6 * s3), 0.62 * rust * (0.45 + 0.75 * s2) * outer);
     // soot: out of the opening's crown and up the wall over it
     float soot = exp(-arch / (0.35 + 0.75 * mid)) * smoothstep(1.6, 5.4, p.y) + 0.75 * exp(-p.x * p.x / 7.0) * smoothstep(5.6, 6.4, p.y) * exp(-max(p.y - 6.2, 0.0) / 1.5) * (0.4 + 0.9 * s1);
+    if (bridge) soot = 0.0;
     soot = clamp(soot * (0.55 + 0.75 * mid), 0.0, 1.0) * keep; col = mix(col, col * vec3(0.34, 0.325, 0.30), 0.74 * soot);
     // the foot: wet, and grey with what the wheels throw up
     float spray = exp(-max(p.y, 0.0) / (0.30 + 0.75 * mid)) * (1.0 - 0.6 * beside) * (sill ? 0.35 : 1.0), wet = exp(-max(p.y + 0.1, 0.0) / (0.25 + 0.6 * broad));

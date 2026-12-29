@@ -1,5 +1,6 @@
 // THE FILM CAMERA (engine/film_cam.h): shots read from text, moves without a jump, a walker who follows his line.
 #include "engine/film_cam.h"
+#include "engine/film_path.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -50,4 +51,32 @@ TEST_CASE("film: a walker follows his line to its end", "[film]") {
     CHECK(steps < 1700);
     CHECK(glm::distance(p, glm::vec2(30.0f, -20.0f)) < 0.7f);
     CHECK(film::parse_walk("5:run:1,2").run);
+}
+
+TEST_CASE("film: a planned move is read a row a frame, and goes with the car as firmly as it says", "[film]") {
+    std::istringstream in("# made by moves.py\n100 0 5 0 0 0 -10 60 0 0 1 0 0\n101 1 5 0 1 0 -10 58 3 0.5 2 0 0\n102 2 5 0 2 0 -10 56 6 1 3 0 0\n104 9 9 9 9 9 9 50 0 1 0 0 0\n");
+    int bad = -1;
+    const film::Path p = film::read_path(in, &bad);
+    CHECK(p.first == 100); CHECK(p.rows.size() == 3); CHECK(bad == 5);      // (frame 103 is missing)
+    const glm::vec3 car(4.0f, 0.0f, 0.0f), far_off(900.0f, 0.0f, 0.0f);
+    CHECK(film::path_at(p, 7, nullptr).eye.x == 0.0f);
+    CHECK(film::path_at(p, 500, nullptr).fov == 56.0f);
+    CHECK(film::path_at(p, 100, &car).eye.x == 0.0f);                       // (not held: the car's own way does not matter)
+    CHECK(film::path_at(p, 101, &car).eye.x == 2.0f);                       // (half of the 2 m it lies off)
+    CHECK(film::path_at(p, 102, &car).look.x == 3.0f);
+    CHECK(film::path_at(p, 102, &far_off).eye.x == 2.0f);                   // (another race than the one written down: left alone)
+}
+
+TEST_CASE("film path: the sun and the clock of a flight, and its parts of a picture", "[film]") {
+    std::istringstream in("# parts 8\n# own\n600 0 10 0 0 10 -5 70 0 0 0 0 0 14.5 50\n601 0 11 0 0 11 -5 70 0 0 0 0 0 14.6 50.1\n");
+    int bad = 0; const film::Path p = film::read_path(in, &bad);
+    REQUIRE(bad == 0); REQUIRE(p.rows.size() == 2); CHECK(p.parts == 8); CHECK(p.own);
+    CHECK(std::abs(p.rows[1].hour - 14.6f) < 1e-4f);
+    CHECK(std::abs(film::clock_at(p, 601, 0.0) - 50.1) < 1e-9);
+    CHECK(std::abs(film::clock_at(p, 599, 0.0) - (50.0 - 1.0 / 480.0)) < 1e-9);      // (before it the clock runs up to it)
+    CHECK(film::clock_at(p, 603, 0.0) > 50.1);
+    CHECK(film::clock_at(film::Path{}, 5, 7.0) == 7.0);
+    // (rows without them: as they were)
+    std::istringstream old("10 0 10 0 0 10 -5 70 0 0 0 0 0\n"); const film::Path q = film::read_path(old, &bad);
+    REQUIRE(q.rows.size() == 1); CHECK(q.rows[0].hour < 0.0f); CHECK(q.parts == 1); CHECK(film::clock_at(q, 10, 3.0) == 3.0);
 }

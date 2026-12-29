@@ -13,6 +13,8 @@
 //      the other side. It costs what kTunnel says, so there is one where it saves a climb worth more than that, and through a spur the
 //      road would otherwise have to be cut into deep.
 //      Then it is moved sideways, some metres up or down the slope, wherever that saves digging (kAside), but not before a tunnel's mouth (kStraightIn).
+//      And it is pulled straight, as far as its cuttings and banks allow: long bends through rolling land, tight ones only on a mountain's side.
+//   A BRIDGE is a step as well: straight over a river from bank to bank.
 //   3. ITS HEIGHTS: the land's, evened out, no steeper than kSteep (kSteepBend in a tight bend), no crest or dip sharper than a car takes.
 //
 // Pure (no planet, no files): tests/test_mountain_way.cpp. It is a tool's: nothing of it runs in the game.
@@ -31,10 +33,17 @@ constexpr double kDeepest = 9.0;                                           // m,
 constexpr double kBeside = 1000.0, kStep = 2.5, kTurnBack = 45.0;      // (kTurnBack: metres of road an arc of a hairpin costs besides)
 constexpr double kCover = 9.5;                                              // m of land over the road: from there on it is a tunnel, not a cutting
 constexpr double kLongest = 1500.0, kShortest = 45.0;                      // m, of a tunnel
+constexpr double kHillock = 170.0, kHillockHigh = 24.0;                      // m long, m of land: what is less than both is gone over, not under
 constexpr double kStraightIn = 40.0;                                       // m before its mouths that stay as they were planned: the way straight in
 constexpr double kTunnelOnce = 5000.0, kTunnel = 3.0;                      // metres of road a tunnel costs: once (the second three times over: one good tunnel, not a string of them), and each metre of it
-constexpr int    kAside = 16;                                              // times it is moved so and its heights worked out again
+constexpr int    kAside = 48;                                              // times it is moved so and its heights worked out again
 constexpr int    kPasses = 6;                                              // that are tried
+// ROLLING LAND (2026-12-29): how steep the country lies over 300 m round, where it is that and where it is a mountain; the tightest bend there, what turning costs (m a radian),
+// how far the line may lie over or under the land before it is moved (kBand..), and how long the wiggles are that are pulled out of it a round (kStiff..; m)
+constexpr double kRolling = 0.23, kSteepLand = 0.40, kGoesOn = 0.13, kGoesOnUp = 0.24, kTightLow = 105.0, kTurn = 260.0;
+constexpr double kBandLow = 3.2, kBandHigh = 2.6, kStiffLow = 85.0, kStiffHigh = 20.0;
+// A BRIDGE: the longest river, how high over the water it lies, how far onto the land it goes, what it costs (metres of road): once, and each metre
+constexpr double kBridgeLongest = 95.0, kOverWater = 6.4, kOnLand = 7.0, kBridgeOnce = 700.0, kBridge = 45.0;
 
 struct Ask {
     glm::dvec2 a{0.0}, b{0.0};              // from, to: metres on a flat map
@@ -42,6 +51,7 @@ struct Ask {
     double ya = 0.0, yb = 0.0;              // the heights it has there
     std::function<double(double, double)> height;
     std::function<bool(double, double)>   shut;
+    std::function<double(double, double)> river;      // the level of a river's water where it stands (and its wet bank); -1e9: none there. Unset: no rivers
     double water = -1e9, half = 3.25;
 };
 struct Way {
@@ -50,6 +60,8 @@ struct Way {
     double metres = 0.0, up = 0.0, highest = 0.0, steepest = 0.0, tightest = 1e9, cut = 0.0, fill = 0.0, crest = 1e9;      // crest: the sharpest rounding of its heights (m)
     std::vector<double>     off;            // how much land lies over it (negative: how high it is banked); in a tunnel 0
     std::vector<glm::dvec2> tunnels;        // from, to: metres along it
+    std::vector<glm::dvec2> bridges;        // ... over rivers
+    std::vector<double>     waters;         // ... how high the water stands under each
     int    hairpins = 0;
     double mouths = 1e9;                    // the tightest bend in its tunnels and 40 m before them (m)
     struct Pass { double top = 0.0, cost = 0.0; };

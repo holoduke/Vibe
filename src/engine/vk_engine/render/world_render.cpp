@@ -7,6 +7,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // casings and magazines (2026-12-14)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/ground.h"
@@ -160,9 +161,10 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     // THE FILM CAMERA (film_view.cpp; the trailer's captures): over everything but a story scene.
     float film_fov = 0.0f;
     glm::vec3 film_eye(0.0f), film_look(0.0f);
-    static const bool filming = std::getenv("VIBE_FILM_CAM") != nullptr;
+    static const bool filming_eye = std::getenv("VIBE_FILM_EYE") != nullptr;
+    static const bool filming = std::getenv("VIBE_FILM_CAM") != nullptr || FilmSys::on();
     const bool film_cam = filming && !story_cam && film_view(fv.render_pos, film_eye, film_look, film_fov);
-    if (film_cam) { fv.eye_pos = film_eye; const glm::dvec3 e(film_eye); fv.view = glm::mat4(glm::lookAt(e, glm::dvec3(film_look), glm::dvec3(0.0, 1.0, 0.0))); }
+    if (film_cam) { fv.eye_pos = film_eye; const glm::dvec3 e(film_eye); fv.view = glm::mat4(glm::lookAt(e, glm::dvec3(film_look), glm::dvec3(0.0, 1.0, 0.0))); if (const float r = sys<FilmSys>().roll; r != 0.0f) fv.view = glm::rotate(glm::mat4(1.0f), r, glm::vec3(0.0f, 0.0f, 1.0f)) * fv.view; }
     player_.position = saved;
     player_.step_smooth_offset = saved_ease;
     // From the air the far plane moves out (the near plane stays: the weapon in the hand).
@@ -205,6 +207,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
         if (box_cam) view_fov_deg_ = box_fov;
         if (film_cam && film_fov > 1.0f) view_fov_deg_ = glm::degrees(2.0f * std::atan(std::tan(glm::radians(film_fov) * 0.5f) * (9.0f / 16.0f)));
     }
+    if (filming_eye) sys<FilmSys>().note(fv.eye_pos, fv.view, view_fov_deg_);
 #ifdef VIBE_REVZ
     // (reversed depth: the same two planes the other way round - the near plane at 1, the far at 0. The
     //  buffer then holds exactly 1 - what it held, and resolves the distance: shaders/depth_conv.glsl)

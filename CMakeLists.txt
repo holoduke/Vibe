@@ -1073,6 +1073,7 @@ add_library(vibe_engine STATIC
     src/engine/sector_tunnel.cpp
     src/engine/sector_tunnel_kit.cpp
     src/engine/sector_tunnel_portal.cpp
+    src/engine/sector_bridge.cpp
     src/engine/sector_tunnel_tube.cpp
     src/engine/sector_tunnel_fine.cpp
     src/engine/mountain_way.cpp

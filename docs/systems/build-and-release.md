@@ -313,9 +313,20 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
    While it films, the world loads as in a story scene: twice as far, and round the next shot before the cut to it
    (loading-and-streaming.md "Cinematic scenes"). `capture.sh` sets `VIBE_TEST_CINEMA=1`, so the shots by the car's and the aircraft's cameras do too.
    `VIBE_FILM_WALK` walks the player along a line of places, so that one walk is filmed by several cameras in one run.
-3. **The cut and the sound**: `tools/video/cut.py` (pieces, sounds, chapters), `python tools/video/film.py sheet | sound | film | times`.
+3. **Moves worked out beforehand** (2026-12-28, the owner: "real master camera work, as in films"; `tools/video/moves.py`, the moves themselves in
+   `tools/video/moves_cut.py`, `src/engine/film_path.h`, `FilmSys`): one take that flies down a river, over a hill, into a field of racing cars and stays
+   locked behind one of them. Two runs of the same: the first with `VIBE_FILM_TRACK=<file>` writes down where the driven car (or the flown aircraft) goes,
+   a line a frame, and the cars near it; `python tools/video/moves.py <move> <track> <out.path>` lays the camera's way along it, a row a frame; the second
+   flies it with `VIBE_FILM_PATH=<out.path>`. A move is made of rigs that go over into each other: `River` (down a river's course), `Fly`, `World`, `Watch` (from the
+   ground, turning after the car), `Car` and `Orbit` (with the car, round it). A row says how far the camera is held to the car: the few centimetres by which the
+   second run differs are given back to it, so nothing trembles. Test cars go a fixed 60th of a second a frame, so both runs are the same drive.
+   Keep the camera clear of the ground: the second run's track file says at every frame (`e`) how high the ground under it lies.
+   Its sound is made from the same two files: `python tools/video/drive_sound.py <take> <track> <path> <engine>` is what a microphone on the camera hears -
+   every car's own engine at the revs its speed gives, near or far, left or right, falling in pitch as it goes by, echoing in a tunnel (`tunnel=<from>,<to>`), and
+   the wind of the camera's flight. In `cut.py`: `'=<take> <dB>'`. `VIBE_TEST_CAR_PAINT=<car>:<r>,<g>,<b>` gives a car another colour for a take.
+4. **The cut and the sound**: `tools/video/cut.py` (pieces, sounds, chapters), `python tools/video/film.py sheet | sound | film | times`.
    The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its drop on the first picture of the dance floor, the
    cuts on its bars, the end on a beat with an echo). A file in the repository's host stays under 100 MiB, so the bitrate follows from the length.
-4. **The closing card and the cover**: `python tools/video/cards.py title`, `python tools/video/cards.py poster <frame.png> <m:ss>`.
+5. **The closing card and the cover**: `python tools/video/cards.py title`, `python tools/video/cards.py poster <frame.png> <m:ss>`.
 
 Then: a new `?v=` tag, the length and the chapters' seconds in `README.md` and `docs/video/index.html`.

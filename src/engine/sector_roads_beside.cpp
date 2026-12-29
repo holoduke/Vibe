@@ -49,6 +49,7 @@ void beside(Text& T, const Where& place) {
     if (l.posts > 0.0f) for (float g = std::ceil(l.s0 / l.posts) * l.posts; g < l.s0 + len; g += l.posts) for (const float e : { -1.0f, 1.0f }) {
         const float u = g - l.s0;
         if (std::any_of(l.bores.begin(), l.bores.end(), [&](const Bore& b) { return u > b.a - 6.0f && u < b.b + 6.0f; })) continue;
+        if (std::any_of(l.bridges.begin(), l.bridges.end(), [&](const Bridge& b) { return u > b.a - 2.0f && u < b.b + 2.0f; })) continue;
         if (std::any_of(l.rails.begin(), l.rails.end(), [&](const Rail& q) { return q.side == e && u > q.a - 1.0f && u < q.b + 1.0f; })) continue;
         const At a = spot(u, e);
         box(T, "s.r_post", a, 1.0f, 0.0f, 0.055f, 0.04f, -0.9f, 0.62f, false); box(T, "s.r_black", a, 1.0f, 0.0f, 0.055f, 0.04f, 0.62f, 0.80f, false); box(T, "s.r_post", a, 1.0f, 0.0f, 0.055f, 0.04f, 0.80f, 0.92f, true);
