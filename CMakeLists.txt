@@ -861,6 +861,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/vehicles/car_taking.cpp
     src/engine/vk_engine/vehicles/traffic_cars.cpp
     src/engine/vk_engine/vehicles/car_crash.cpp
+    src/engine/vk_engine/vehicles/film_stunts.cpp
     src/engine/vk_engine/vehicles/police_cars.cpp
     src/engine/vk_engine/car_damage.cpp
     src/engine/vk_engine/core/live_world.cpp

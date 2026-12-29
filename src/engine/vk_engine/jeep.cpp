@@ -285,6 +285,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                     p = glm::vec3(rx + std::cos(ry) * k, 0.0f, rz - std::sin(ry) * k); yaw = ry;      // (along the cars' right)
                 }
             }
+            film_car_at(int(i), p.x, p.z, yaw);
             p.y = world_ground_height(p.x, p.z, rt_.water_level, 9);
             for (const std::vector<collision::AABB>* set : { static_cast<const std::vector<collision::AABB>*>(&world_.aabbs), &sys<PackagesSys>().pkg_colliders() }) for (const auto& a : *set)      // (a slab it stands on: the apron)
                 if (p.x > a.min.x && p.x < a.max.x && p.z > a.min.z && p.z < a.max.z && a.max.y > p.y && a.max.y < p.y + 1.0f) p.y = a.max.y;

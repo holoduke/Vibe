@@ -321,6 +321,10 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
    ground, turning after the car), `Car` and `Orbit` (with the car, round it). A row says how far the camera is held to the car: the few centimetres by which the
    second run differs are given back to it, so nothing trembles. Test cars go a fixed 60th of a second a frame, so both runs are the same drive.
    Keep the camera clear of the ground: the second run's track file says at every frame (`e`) how high the ground under it lies.
+   A path is written in home's coordinates wherever it goes (`film_view.cpp` carries it into the chart the camera is in), and the place it
+   reaches 1500 rows further on is loaded ahead (the second eye).
+   A crash is staged with two more (`vehicles/film_stunts.cpp`): `VIBE_FILM_CARS` puts players' cars where the scene wants them, `VIBE_FILM_THROW` sets the
+   driven car down at a frame, as new, and sends it off at a speed, sideways or tipped over if asked. What happens then is the game's own crash.
    Its sound is made from the same two files: `python tools/video/drive_sound.py <take> <track> <path> <engine>` is what a microphone on the camera hears -
    every car's own engine at the revs its speed gives, near or far, left or right, falling in pitch as it goes by, echoing in a tunnel (`tunnel=<from>,<to>`), and
    the wind of the camera's flight. In `cut.py`: `'=<take> <dB>'`. `VIBE_TEST_CAR_PAINT=<car>:<r>,<g>,<b>` gives a car another colour for a take.

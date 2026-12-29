@@ -389,6 +389,13 @@ Every cliff wall, sea stack, crag and fallen block is photo-scanned rock: 13 wal
 - **Drawing** (`rock_scans.cpp`, `shaders/rock_breaker.glsl rk_scan`, `gfx.scan`): the photograph's colour is divided by its own mean, so a wall takes the colour of the place it stands in (black basalt at the sea, sand in the sandstone country) and only its light and dark, its stains and its fine normal come from the picture. `VIBE_NO_ROCK_SCANS=1` draws without them.
 - **Between the walls** the ground shows the same stone: the landscape's rock layer is a scan too (`assets/terrain_pbr/RockFace03`, made by `tools/textures/make_rock_scan.py`) and the sea cliffs' bare ground takes its full light and dark (`terrain_rm_main_ground.glsl rm_sea_face`). `rock_cliffs.cpp` counts a sample of the slope as covered only where the piece's surface really stands before the ground (`Relief`), so gaps are filled.
 - **The layers run together and bend** (the owner: "the direction of sediments must be a bit more the same ... bended slightly over a distance of 100 m"). `engine/rock_folds.h` is one height field of gentle folds for the whole world (under 28 degrees, a bend one way over about 115 m), `shaders/rock_structure.glsl` its twin (the test compares the numbers). A wall knows how its own beds climb (`load_cliff_kit`'s table, measured from its relief); it is chosen among those within 26 degrees of the folds and turned on the face by the difference (`Inst::roll`, also in the physics body). Which kind of rock it is (massive, blocks, thin beds) goes by the bed it lies in, 13 m thick, so a band of one kind runs along the cliff. The bands of colour, the joints and the breaker pattern are drawn in the unfolded space (`rs_unfold`). In the white sandstone country the beds stay level, as its colours are. This replaced the regions of 600 m with a dip each (below, "Cliff walls as geology", points 1 and 3).
+- **Rock that stays while its ground gets finer** (2026-12-29; the owner: "some minor popping in of rocks at cliffs"). The sea cliffs stand on
+  stored ground whose finest tiles come in 1.8 km before them. Each tile that came threw away all the walls over it, and they were made again a
+  cell at a time: at speed one saw the bare slope and the rock coming back in blocks. Now a cell whose ground changed keeps its walls
+  (`g_old`) until the new ones are made; a new wall that is the old one but for a hand's width keeps its slot, the others fade in while the
+  old ones stand 20 frames longer (`g_leaving`). Never more than `kMaxSlots` stand: with no room for both, the old ones go at once. A
+  rock that is fading in casts no shadow yet (it put dark patches on the ground it was about to cover), and the place a film flies to
+  next gets every other job. `VIBE_LOG_CLIFFS=1` says per cell how far off it was made and how many of its walls "stood" already.
 - **Cost** (2026-12-28, 1280 x 720, four views of the coast and the highway, one run each): GPU 7.1 / 6.3 / 5.7 / 6.9 ms, before 7.4 / 6.3 / 5.7 / 7.2; video memory +73 MB.
 
 #### The cliff's foot in the sea, and its rim (2026-12-28)
@@ -2171,8 +2178,9 @@ it. make it realistic and nice. maybe the water below more blueish because of sa
   scl_colour*: the near face (`terrain_rm_main_ground.glsl`) gives its colour share up to `getMaterial` in the zone
   (a second inlined call ran the terrain shader out of the compiler's ids again); the water pass takes a flat
   sandstone tone there. *Cliff walls on new ground*: `rockf::cliff_ground_changed` (called from
-  `regions_ground_changed`) drops the cells over a tile that came, went or changed - the streamer makes them again,
-  nearest first; a cell in the making there is thrown away.
+  `regions_ground_changed`) marks the cells over a tile that came, went or changed - the streamer makes them again,
+  nearest first; a cell in the making there is thrown away. Their walls stand until the new ones are there (see "Rock that stays
+  while its ground gets finer").
 ### The wild flora, round 2 (2026-12-14, agent "flora")
 - **Coast**: a wider band - the sea's weight and up to 30 - 55 m over the water (grassy slopes, the sandstone clifftops at
   z -2400 .. -1400); more thrift (weight 3) and sea campion (1.5), density 0.70; marram only on the dunes (< 8 - 16 m up),

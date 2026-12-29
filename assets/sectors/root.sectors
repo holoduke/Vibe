@@ -4,7 +4,7 @@ vibe-sectors 1
 # Everything not named here is left to the planet's own rule (src/engine/settlements.h).
 
 place 2-9-254-255 old-mill 4 old-mill name "Old Mill"
-place 2-12-2038-2047 highmill 1 highmill name "Highmill"
+place 2-12-2038-2047 highmill 1 highmill name "Neo City"
 overview root.cards
 place 2-12-2038-2049 brook-farm 1 brook-farm name "Brook Farm"
 
