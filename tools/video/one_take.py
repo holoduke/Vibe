@@ -16,7 +16,7 @@ sys.argv, ARGS = sys.argv[:1] + ['', '-', ''], sys.argv[1:]
 exec(open('tools/video/moves.py', encoding='utf8').read().split("if __name__ == '__main__':")[0])
 
 T = os.environ.get('TAKE', 'build/trshot/video/take')
-PARTS, OVER, CLOCK, BEAT = int(os.environ.get('PARTS', 8)), 8, 100.0, 30      # parts of a flight's picture; pictures two runs are laid over each other; the score's beat, in pictures; the film's first second on the world's clock
+PARTS, OVER, CLOCK, BEAT = int(os.environ.get('PARTS', 8)), 8, 440.0, 30      # parts of a flight's picture; pictures two runs are laid over each other; the score's beat, in pictures; the film's first second on the world's clock
 ease = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
 ang = lambda a: (a + math.pi) % (2 * math.pi) - math.pi
 def way(yaw, pitch): return np.stack([np.sin(yaw) * np.cos(pitch), np.sin(pitch), -np.cos(yaw) * np.cos(pitch)], -1)
@@ -51,7 +51,7 @@ class Core:
         F = self.eye + self.fwd * np.where(np.arange(len(self.far))[:, None] >= 0, far, 0); yaw = np.unwrap(np.arctan2(self.fwd[:, 0], -self.fwd[:, 2])); pit = np.arcsin(np.clip(self.fwd[:, 1], -1, 1))
         rate = lambda v: np.polyfit(np.arange(9) / FPS, v[g], 1)[0]
         return dict(F=F[i], w=float(far), yaw=float(yaw[i]), pitch=float(pit[i]), fov=float(self.fov[i]), roll=float(self.roll[i]), hour=float(self.hour[i]),
-                    vF=np.array([rate(F[:, k]) for k in range(3)]), vyaw=rate(yaw), vpitch=rate(pit), vfov=rate(self.fov), vroll=rate(self.roll))
+                    vF=np.array([rate(F[:, k]) for k in range(3)]), eye=self.eye[i], vE=np.array([rate(self.eye[:, k]) for k in range(3)]), vyaw=rate(yaw), vpitch=rate(pit), vfov=rate(self.fov), vroll=rate(self.roll))
 
 def arc(w0, w1, D, W):
     """Out from w0 to about W, over D, in to w1: u and w along it, and how long it is."""
@@ -123,6 +123,21 @@ def flight(A, B, o):
     print(f"  {o['name']}: {D:.0f} m in {n / FPS:.1f} s, up to {eye[:, 1].max() - 20:.0f} m over the sea at {speed:.0f} m/s, over land {(eye[:, 1] + lift - g)[12:-12].min():.0f} m or more, lifted {lift.max():.0f} m, at most {np.abs(np.diff(lift)).max() / (n / 240):.2f} a picture, hour {A['hour']:.1f} -> {(A['hour'] + ((B['hour'] - A['hour']) % 24 if o.get('hours') is None else o['hours'])):.1f}")
     return n, whole
 
+def whip(A, B, o):
+    """From one place to another without a way between them: the head thrown round, and where it comes to rest it is elsewhere (o['whip']: degrees to the right).
+    Both halves are pictures of the scenes' own runs; the streaks they are made of are laid on in film_it."""
+    n = int(round(o['s'] * FPS)); half = math.radians(o['whip']) / 2; tau = .2
+    def side(E, last):
+        def path(t):
+            t = np.asarray(t, float); sec = (t if last else t - n) / FPS; d = np.sign(sec) * tau * (1 - np.exp(-np.abs(sec) / tau)); x = np.clip(t / n if last else 1 - t / n, 0, 1); a = half * (2 * x) ** 3 * (1 if last else -1)
+            yaw = E['yaw'] + d * E['vyaw'] + a; pitch = E['pitch'] + d * E['vpitch']
+            return E['eye'] + d[:, None] * E['vE'], way(yaw, pitch), E['fov'] + d * E['vfov'], E['roll'] + d * E['vroll'], np.full(len(t), E['hour']), np.full(len(t), E['w'])
+        return path
+    out, into = side(A, True), side(B, False)
+    def path(t):
+        t = np.asarray(t, float); a, b = out(t), into(t); k = t <= n / 2; return tuple(np.where(k[:, None] if np.ndim(u) == 2 else k, u, v) for u, v in zip(a, b))
+    path.out, path.into = out, into; print(f"  {o['name']}: thrown round in {n / FPS:.2f} s"); return n, path
+
 exec(open('tools/video/one_take_cut.py', encoding='utf8').read())      # SCENES, FLIGHTS, EVERY
 
 def rows(name, first, cols, parts=1, own=False, then=False):
@@ -153,15 +168,16 @@ def plan(names=None):
     for i in range(len(S) - 1):
         o = dict(FLIGHTS.get((S[i]['name'], S[i + 1]['name']), {})); o.setdefault('s', 2.6); o['name'] = f"{S[i]['name']} -> {S[i + 1]['name']}"
         at += C[i].pics; m = round((at - 1 + o['s'] * FPS) / BEAT) * BEAT - at + 1; o['s'] = m / FPS; at += m - 1      # (every scene begins on the score's beat)
-        F.append((o, *flight(C[i].end(True), C[i + 1].end(False), o)))
+        if o.get('whip'): o['tail'], o['lead'] = m // 2, m - m // 2
+        F.append((o, *(whip if o.get('whip') else flight)(C[i].end(True), C[i + 1].end(False), o)))
     at = 0
     for i, (s, c) in enumerate(zip(S, C)):
         n = len(c.f); pre, post = 0, 0; cols = [[c.eye], [c.fwd], [c.fov], [c.roll], [c.hold], [c.car], [c.hour]]
         def add(path, t, car, hold, front):
-            e, f, fov, roll, h, w = path(t); new = [e, f, fov, roll, hold, car, h]
+            path = getattr(path, 'into' if front else 'out', path); e, f, fov, roll, h, w = path(t); new = [e, f, fov, roll, hold, car, h]
             for k, v in zip(cols, new): k.insert(0, v) if front else k.append(v)
         if i:
-            o, m, path = F[i - 1]; pre = min(int(o.get('lead', 34)), m // 2) + OVER; t = np.arange(m - pre, m)
+            o, m, path = F[i - 1]; pre = min(int(o.get('lead', 34)), m - m // 2) + OVER; t = np.arange(m - pre, m)
             car = c.track.at(np.arange(int(c.f[0]) - pre, int(c.f[0])), pos=.01)[0] if c.track else np.repeat(c.car[:1], pre, 0); add(path, t, car, c.hold[0] * ease((np.arange(pre) + 1) / pre), True)
         if i < len(F):
             o, m, path = F[i]; post = min(int(o.get('tail', 30)), m // 2) + OVER; t = np.arange(1, post + 1)
@@ -174,14 +190,15 @@ def plan(names=None):
         shots.append(f"{s['name']} {' '.join(f'{v:g}' for v in p)} {first} {N} {held} {more}VIBE_FILM_PATH={T}/{s['name']}.path;cfg:time_of_day={float(hour[0]) % 24:.3f}")
         seq.append(dict(clip=s['name'], start=start, frames=pre + c.pics + post, parts=[1] * pre + c.parts + [1] * post if s.get('ramp') else 1, scene=at, core=c.pics, first=first)); at += c.pics
         if i < len(F):
-            o, m, path = F[i]; a, b = min(int(o.get('tail', 30)), m // 2), m - min(int(o.get('lead', 34)), m // 2); t = np.arange((b - a) * PARTS) / PARTS + a + 1 - .5 + .5 / PARTS      # (picture k: what the shutter saw round the time k)
-            e, f, fov, roll, h, w = path(t); name = f'fly_{s["name"]}'; z = np.zeros((len(t), 3))
-            rows(name, FLY, [e, e + f * 30, fov, roll, np.zeros(len(t)), z, h, CLOCK + (at - 1 + t) / FPS], PARTS)
-            shots.append(f"{name} {e[0][0]:.2f} {e[0][1]:.2f} {e[0][2]:.2f} 0 0 {FLY} {len(t)} 1 {o['more'] + ';' if o.get('more') else ''}VIBE_FILM_PATH={T}/{name}.path;cfg:time_of_day={float(h[0]) % 24:.3f};cfg:motion_blur=1")
-            seq.append(dict(clip=name, start=at + a, frames=(b - a), parts=PARTS))
+            o, m, path = F[i]; a, b = min(int(o.get('tail', 30)), m // 2), m - min(int(o.get('lead', 34)), m - m // 2); t = np.arange((b - a) * PARTS) / PARTS + a + 1 - .5 + .5 / PARTS      # (picture k: what the shutter saw round the time k)
+            if b > a:
+                e, f, fov, roll, h, w = path(t); name = f'fly_{s["name"]}'; z = np.zeros((len(t), 3))
+                rows(name, FLY, [e, e + f * 30, fov, roll, np.zeros(len(t)), z, h, CLOCK + (at - 1 + t) / FPS], PARTS)
+                shots.append(f"{name} {e[0][0]:.2f} {e[0][1]:.2f} {e[0][2]:.2f} 0 0 {FLY} {len(t)} 1 {o['more'] + ';' if o.get('more') else ''}VIBE_FILM_PATH={T}/{name}.path;cfg:time_of_day={float(h[0]) % 24:.3f};cfg:motion_blur=1")
+                seq.append(dict(clip=name, start=at + a, frames=(b - a), parts=PARTS))
             t = np.arange(m + 1); e, f, fov, roll, h, w = path(t); F_ = e + f * w[:, None]; yaw = np.unwrap(np.arctan2(f[:, 0], -f[:, 2]))      # (how fast the picture goes: one_take_sound.py)
             pace = np.hypot(np.linalg.norm(np.diff(F_, axis=0), axis=1) / w[1:], np.diff(np.log(w))) * FPS + .5 * np.abs(np.diff(yaw)) * FPS
-            air.append(dict(name=o['name'], start=at - 1, frames=m, pace=[round(float(v), 3) for v in pace], turn=[round(float(v), 3) for v in np.diff(yaw) * FPS])); at += m - 1
+            air.append(dict(name=o['name'], start=at - 1, frames=m, pace=[round(float(v), 3) for v in pace], turn=[round(float(v), 3) for v in np.diff(yaw) * FPS], **({'streak': [round(float(v), 4) for v in np.abs(np.diff(np.unwrap(np.r_[np.arctan2(path.out(t[:m // 2 + 1])[1][:, 0], -path.out(t[:m // 2 + 1])[1][:, 2])]))).tolist() + np.abs(np.diff(np.unwrap(np.arctan2(path.into(t[m // 2:])[1][:, 0], -path.into(t[m // 2:])[1][:, 2])))).tolist()], 'fov': 62} if o.get('whip') else {}))); at += m - 1
     open(f'{T}/take.shots', 'w', newline='\n').write('every ' + EVERY + '\n' + '\n'.join(shots) + '\n'); json.dump(dict(frames=at, seq=seq, flights=air), open(f'{T}/take.json', 'w'), indent=1)
     g = ground(np.concatenate([c.eye[:, [0, 2]] for c in C])); k = 0
     for s, c in zip(S, C):      # (a camera under the hill sees the world from below)
@@ -208,6 +225,9 @@ def film_it(out, size='1920x1080'):
     W, H = map(int, size.split('x')); j = json.load(open(f'{T}/take.json')); seq = j['seq']; total = j['frames']
     enc = subprocess.Popen(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', size, '-r', '60', '-i', '-', '-c:v', 'libx264', '-preset', 'fast', '-crf', '12', '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
     n = 0; live = []; k = 0; last = None
+    streak = {q['start'] + i: v for q in j.get('flights', []) for i, v in enumerate(q.get('streak', []))}      # (a head thrown round: radians a picture)
+    def smear(a, wide):
+        wide = int(wide) | 1; c = np.cumsum(LIN[np.pad(a, ((0, 0), (wide // 2 + 1, wide // 2), (0, 0)), 'edge')], axis=1, dtype=np.float64); return GAMMA[np.clip((c[:, wide:] - c[:, :-wide]) / wide * 4095 + .5, 0, 4095).astype(np.uint16)]
     while n < total:
         while k < len(seq) and seq[k]['start'] <= n: live.append((seq[k], frames_of(seq[k]['clip'], seq[k]['parts'], W, H), max(0, n - seq[k]['start']))); k += 1
         pic = None; keep = []
@@ -220,6 +240,8 @@ def film_it(out, size='1920x1080'):
             else: x = min(1.0, (n - q['start'] + 1) / (OVER + 1)); pic = a if x >= 1 else (pic * (1 - x) + a * x + .5).astype(np.uint8)
         live = keep; pic = last if pic is None else pic
         if pic is None: pic = np.zeros((H, W, 3), np.uint8)
+        px = streak.get(n, 0) * W / (2 * math.tan(math.radians(62) / 2) * 16 / 9) * .8
+        if px > 6: pic = smear(pic, min(px, W / 3))
         enc.stdin.write(pic.tobytes()); last = pic; n += 1
     enc.stdin.close(); enc.wait(); print(f'{out}: {n} pictures, {n / FPS:.1f} s')
 

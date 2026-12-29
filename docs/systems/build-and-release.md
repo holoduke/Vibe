@@ -348,6 +348,14 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      a flight's `look` is what it sees on its way (degrees above the horizon, or a list along the way) apart from where it hangs (`down`); `w` small and `down` near 0
      is low over the sea, the woods or the road, large is up through the clouds; `sway` bends its line, and it leans into that bend. After a change:
      `one_take.py plan`, then look at the whole take small (640x360, `PARTS=2`) before it is filmed at its size.
+   - **Crashes, one after the other** (2026-12-29, the owner: "add more crash scenes ... at least 5, quick action shots"): `crash_cut.py` is a list of them - what is hit
+     and from where, which car, how fast, how far sideways - staged by the two hooks above, the crash itself the game's own; the camera looks after the car as far as `follow` says
+     (from its first run, `drive=1`). Between them is no flight but `whip`: the head is thrown round and comes to rest elsewhere, both halves out of the scenes' own runs, the streaks laid
+     on by `one_take.py film`. `VIBE_NO_BUS_RIDERS=1` keeps people out of a bus shelter that is wrecked.
+   - **Time that runs faster** for a while: a scene's `ramp` says how many of its run's pictures go into one of the film's, picture by picture (the kilometre and a half of
+     tunnel in three seconds, its lamps streaks); its engine is heard as fast without a higher pitch. A drive's own speeds: a route file's fourth number (places.md).
+     `VIBE_FILM_FLAMES="<frame>,<size>;..."` lets the race car's exhausts flame when the film needs it (in the game it is chance), and `bang=` gives each its crack.
+   - `capture.sh` begins no run while less than 6 GB of memory is free (`VIDEO_FREE=<GB>`): other work on the machine goes first.
    - **What a scene needs to happen on time**: `VIBE_FILM_BALL=1` lets the camera follow the football of the match; `VIBE_TEST_PARTY_ROLL=<lane>,<clock>` begins a
      guest's throw at a second of the film's clock (`{clock:<picture>}` in a scene's `more` is worked out by the plan) and it is a strike; `VIBE_TEST_PARTY_HOUR=<h>`
      keeps the party centre open while the sky's clock runs a night; `VIBE_TEST_PILOT_PATH` takes a turn rate and a height a waypoint, for a jet that banks.

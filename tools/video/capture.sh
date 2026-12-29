@@ -24,6 +24,8 @@ B=${VIDEO_BUILD:+build_$VIDEO_BUILD}; B=${B:-build}; EXE=${VIDEO_EXE:-$B/vibe.ex
 BL=build/trshot/.buildlock${VIDEO_BUILD:+_$VIDEO_BUILD}
 W=build/trshot/video
 mkdir -p $W/clips $W/raw $W/look
+# (a run takes 3 to 4 GB: none begins while less than 6 is free - VIDEO_FREE=<GB> - other work on the machine goes first)
+room() { [ "$(awk '/^MemFree/{print int($2 / 1048576)}' /proc/meminfo 2>/dev/null || echo 99)" -ge "${VIDEO_FREE:-6}" ]; }
 every=""
 grep -v '^#' ${SHOTS:-tools/video/shots.txt} | while read n x y z yaw pitch after frames hold more; do
   [ -z "$n" ] && continue
@@ -45,7 +47,8 @@ grep -v '^#' ${SHOTS:-tools/video/shots.txt} | while read n x y z yaw pitch afte
   [ "$more" != "-" ] && set -- "$@" $(echo "$more" | tr ';' ' ' | xargs -n1 | grep -v '^cfg:' | tr '|' ';')
   hud=VIBE_SHOT_NO_HUD=1; case "$more" in *HUD=1*) hud=VIBE_SHOT_HUD=1;; esac
   body=VIBE_SHOT_NO_BODY=1; case "$more" in *TPS*|*BODY=1*) body=VIBE_SHOT_BODY=1;; esac
-  until mkdir "$R" 2>/dev/null; do
+  until room && mkdir "$R" 2>/dev/null; do
+    room || { ping -n 10 127.0.0.1 > /dev/null; continue; }
     if bash tools/dev/run_lock_stale.sh "$R"; then rmdir "$R" 2>/dev/null; continue; fi
     ping -n 2 127.0.0.1 > /dev/null
   done
