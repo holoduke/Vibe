@@ -39,6 +39,8 @@ using namespace live_screens;
 
 namespace {
 constexpr int   kAhead = 4;                 // frames read ahead of the picture, each in a buffer of its own
+constexpr int   kLeast = 5;                 // (the coarsest first level a frame is sent from)
+constexpr size_t kAtOnce = 9u << 20;         // (bytes) that much goes to the card in one picture; a film over it waits for the next
 constexpr float kFar = 900.0f;              // (m) a screen further off stands still
 constexpr double kPatience = 20.0;          // (s) out of the picture that long: its reader is given back
 struct Pic { VkImage image = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; VkImageView view = VK_NULL_HANDLE; };
@@ -61,6 +63,7 @@ struct Film {
     Pic pic[2];
     // (the frame thread's)
     bool in_view = false, first = true, bound = false;
+    int need = kLeast, sent = 0;           // the finest level a screen in the picture can show (this frame), and the finest one the last frame came with
     double due = 0.0;
     glm::vec3 light{ 0.0f };
 };
@@ -75,7 +78,7 @@ struct LiveScreensSys::State {
     std::condition_variable cv;
     std::thread worker;
     bool stop = false;
-    double read_ms = 0.0; uint64_t read_n = 0, copied = 0; double t = 0.0, said = 0.0;
+    double read_ms = 0.0; uint64_t read_n = 0, copied = 0; double t = 0.0, bytes = 0.0; int turn = 0;
 
     Pic picture(int w, int h, int levels, VkFormat f) {
         Pic p;
@@ -180,7 +183,7 @@ void LiveScreensSys::destroy() {
     { std::lock_guard<std::mutex> l(s->m); s->stop = true; }
     s->cv.notify_all();
     if (s->worker.joinable()) s->worker.join();
-    if (s->read_n) log::infof("[screens] %llu frames read, %.2f ms each on the reading thread; %llu copied", (unsigned long long)s->read_n, s->read_ms / double(s->read_n), (unsigned long long)s->copied);
+    if (s->read_n) log::infof("[screens] %llu frames read, %.2f ms each on the reading thread; %llu copied, %.2f MB each", (unsigned long long)s->read_n, s->read_ms / double(s->read_n), (unsigned long long)s->copied, s->bytes / 1048576.0 / double(std::max<uint64_t>(s->copied, 1)));
     const auto drop = [&](Pic& p) { if (p.view) vkDestroyImageView(s->device, p.view, nullptr); if (p.image) vmaDestroyImage(s->alloc, p.image, p.alloc); p = Pic{}; };
     for (Film& f : s->film) { for (Pic& p : f.pic) drop(p); for (Buf& b : f.buf) if (b.buffer) vmaDestroyBuffer(s->alloc, b.buffer, b.alloc); }
     for (Pic& p : s->dark) drop(p);
@@ -193,7 +196,7 @@ float LiveScreensSys::shown(int slot, const glm::vec3& lo, const glm::vec3& hi) 
     std::lock_guard<std::mutex> l(s->m);
     Film& f = s->film[size_t(slot)];
     if (f.dead) return 0.0f;
-    if (!f.in_view) {
+    {
         // (a box all of whose corners lie past one side of the picture is out of it; the eye within 25 m counts as seeing it - in a mirror)
         const auto& fv = eng.current_frame_view_;
         const float d = glm::distance(fv.eye_pos, glm::clamp(fv.eye_pos, lo, hi));
@@ -207,7 +210,11 @@ float LiveScreensSys::shown(int slot, const glm::vec3& lo, const glm::vec3& hi) 
             in = true;
             for (int k : out) if (k == 8) in = false;
         }
-        f.in_view = in;
+        f.in_view |= in;
+        if (in && f.made) {      // (how many lines of the film there are to a line of the picture, there where the screen is nearest: one level finer than that)
+            const float px = 0.5f * float(eng.swapchain_extent_.height) * std::abs(fv.proj[1][1]) * (hi.y - lo.y) / std::max(d, 0.5f);
+            f.need = std::min(f.need, std::clamp(int(std::floor(std::log2(std::max(float(f.layout.plane[0][0].h) / std::max(px, 1.0f), 1.0f)))) - 1, 0, kLeast));
+        }
     }
     return f.bound ? 4.0f + float(slot) : 4.0f + float(kFilms);
 }
@@ -215,6 +222,9 @@ float LiveScreensSys::shown(int slot, const glm::vec3& lo, const glm::vec3& hi) 
 glm::vec3 LiveScreensSys::light(int slot) const {
     return s && slot >= 0 && slot < kFilms ? s->film[size_t(slot)].light : glm::vec3(0.0f);
 }
+
+// The first level of a film's plane that is sent when its brightness goes from level `from` on (a plane never without its last).
+static int level(const Film& f, int plane, int from) { return std::min(from, int(f.layout.plane[plane].size()) - 1); }
 
 void LiveScreensSys::record(VkCommandBuffer cmd, float dt) {
     if (!s) return;
@@ -228,24 +238,31 @@ void LiveScreensSys::record(VkCommandBuffer cmd, float dt) {
     const double step = std::clamp(double(dt), 0.0, 0.1);
     s->t += step;
     std::array<Buf*, kFilms> go{};
+    std::array<int, kFilms> from{};
+    size_t sum = 0;
     {
         std::lock_guard<std::mutex> l(s->m);
-        for (int i = 0; i < kFilms; ++i) {
+        s->turn = (s->turn + 1) % kFilms;
+        for (int n = 0; n < kFilms; ++n) {
+            const int i = (n + s->turn) % kFilms;
             Film& f = s->film[size_t(i)];
             f.wanted = f.in_view; f.idle = f.in_view ? 0.0 : f.idle + step;
             for (Buf& b : f.buf) if (b.state == Buf::kOnCard && b.until <= done) b.state = Buf::kFree;
             if (!f.in_view || !f.made) continue;
             f.in_view = false;
             f.due -= step;
-            if (f.due > 0.0) continue;
+            const int lv = f.first ? 0 : f.need;
+            if (f.due > 0.0 && lv >= f.sent) continue;      // (somebody came nearer: the finer levels at once)
+            const size_t bytes = f.layout.bytes >> (2 * lv);
+            if (sum && sum + bytes > kAtOnce) continue;
             Buf* next = nullptr;
             for (Buf& b : f.buf) if (b.state == Buf::kReady && (!next || b.order < next->order)) next = &b;
             if (!next) { f.due = 0.0; continue; }      // (the reader is behind: the film waits, it does not skip)
             next->state = Buf::kOnCard; next->until = eng.gfx_timeline_value_ + 1;
             f.due = std::max(f.due + 1.0 / f.fps, 0.0);
-            go[size_t(i)] = next;
+            go[size_t(i)] = next; from[size_t(i)] = f.sent = lv; sum += bytes;
         }
-        for (Film& f : s->film) f.in_view = false;
+        for (Film& f : s->film) { f.in_view = false; f.need = kLeast; }
         if (!s->worker.joinable()) s->worker = std::thread([st = s.get()] { jobs::LowPriority low; st->run(); });
     }
     s->cv.notify_one();
@@ -259,18 +276,19 @@ void LiveScreensSys::record(VkCommandBuffer cmd, float dt) {
             br[p].dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT; br[p].dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
             br[p].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED; br[p].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;      // (the whole picture is written)
             br[p].srcQueueFamilyIndex = br[p].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            br[p].image = f.pic[p].image; br[p].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, 1 };
+            br[p].image = f.pic[p].image; br[p].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, uint32_t(level(f, p, from[size_t(i)])), VK_REMAINING_MIP_LEVELS, 0, 1 };
         }
         VkDependencyInfo dep{}; dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO; dep.imageMemoryBarrierCount = 2; dep.pImageMemoryBarriers = br;
         vkCmdPipelineBarrier2(cmd, &dep);
         for (int p = 0; p < 2; ++p) {
             std::array<VkBufferImageCopy, 16> cp{};
             const auto& lv = f.layout.plane[p];
-            for (size_t k = 0; k < lv.size() && k < cp.size(); ++k) {
-                cp[k].bufferOffset = lv[k].at; cp[k].imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, uint32_t(k), 0, 1 };
-                cp[k].imageExtent = { uint32_t(lv[k].w), uint32_t(lv[k].h), 1 };
+            uint32_t n = 0;
+            for (size_t k = size_t(level(f, p, from[size_t(i)])); k < lv.size() && n < cp.size(); ++k) {
+                cp[n].bufferOffset = lv[k].at; cp[n].imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, uint32_t(k), 0, 1 };
+                cp[n++].imageExtent = { uint32_t(lv[k].w), uint32_t(lv[k].h), 1 };
             }
-            vkCmdCopyBufferToImage(cmd, go[size_t(i)]->buffer, f.pic[p].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(std::min(lv.size(), cp.size())), cp.data());
+            vkCmdCopyBufferToImage(cmd, go[size_t(i)]->buffer, f.pic[p].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, n, cp.data());
             br[p].srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT; br[p].srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
             br[p].dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT; br[p].dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
             br[p].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; br[p].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -278,7 +296,7 @@ void LiveScreensSys::record(VkCommandBuffer cmd, float dt) {
         vkCmdPipelineBarrier2(cmd, &dep);
         const video_play::Mean q = go[size_t(i)]->mean;
         f.light = f.first ? glm::vec3(q.r, q.g, q.b) : glm::mix(f.light, glm::vec3(q.r, q.g, q.b), 0.35f);      // (a cut in the film: the street's light follows in a few frames)
-        f.first = false; ++s->copied;
+        f.first = false; ++s->copied; s->bytes += double(f.layout.bytes >> (2 * from[size_t(i)]));
         if (!f.bound) { s->bind(eng.scene_desc_set_, i, f.pic); f.bound = true; }      // (until now no part was told to read this one: `shown`)
     }
 }

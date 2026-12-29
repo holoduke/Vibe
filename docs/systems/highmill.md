@@ -52,8 +52,9 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
   above them, two bridges, three lines of light that wind along under the vault, gardens on the roofs of its houses.
 - **The avenue** comes in from the road from home through a row of leaning neon frames. A koi of cloth and wire hangs over the pool; by the
   needle stands a garden of thin rods of light.
-- **At eye level** each thing's small parts are in part `p` of its design (`place.pkg`: `props p 120 140`): there from 120 - 140 m, and none of it costs
-  anything from further. A thin thing seen from both sides (a parasol, a chair's shell) is `highmill_lib.cloth`: two faces lying on one another the loader's
+- **At eye level** each thing's small parts are in part `p` of its design (`place.pkg`: `props p 120 140 untraced`): there from 120 - 140 m, and none of it costs
+  anything from further. **`untraced`: no ray meets them.** Each material of a design is one piece of the ray-traced scene, and in the passage all of them are as long as the
+  passage: every ray went through thirty pieces of cables, slats and cups. Without them the passage costs 22.0 ms instead of 25.1, and looks the same. A thin thing seen from both sides (a parasol, a chair's shell) is `highmill_lib.cloth`: two faces lying on one another the loader's
   coarser levels take for nothing, and the chairs stood there without a seat.
 - 64 people live there and walk the squares and the passage; the ring street has 12 cars. The south street is where the road to Brook Farm begins.
 
@@ -81,7 +82,8 @@ the lattice towers, a robot cook and a flight between towers on the stacks, a sw
   A film is H.264, a side of 2048 at most, and is fetched like a model: when somebody comes near. So a place hosted elsewhere can have its own.
 - **Reading** (`engine/video_play.h`, Windows' own decoder, loaded when the first film is needed) is done by one thread of low priority, a few pictures ahead: 1.6 ms a picture.
   **Playing** (`systems/live_screens.h`, `places/live_screens.cpp`): only screens **in view and within 900 m** go on; a film nobody has seen for 20 s is
-  let go with its memory. The frame thread never waits for a picture: is the next one not there, the last one stays.
+  let go with its memory. The frame thread never waits for a picture: is the next one not there, the last one stays. **What goes to the card is as fine as the screen is
+  seen**: the levels from one finer than the picture can show (0.7 MB a film on average instead of 4), and at most 9 MB in one picture of the game. Whole, with eight screens in view, that was 1.3 ms a frame.
 - **Drawing** (`media_wall.glsl mw_film`): close by the three coloured bars of each lamp and the seams of the cabinets, further off the picture; now and then a tear of a few lines.
 - **Its light**: a lamp's line that ends in `glow film <n>` has the mean colour of what film n shows now, so the paving before a screen changes with it. The same mean
   is what mirrors and the ray-traced scene get.

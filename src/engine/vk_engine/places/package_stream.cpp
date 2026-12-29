@@ -387,6 +387,7 @@ std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base,
                 p_dress(*pk, it, g.name, glm::vec3(0.0f));
                 it.design = int(di); it.mirror = mi;
                 it.role = rooms ? kRooms : it.set == R.props ? kProps : it.set == R.plain ? kPlain : it.set == R.box ? kBox : kShell;
+                it.mesh.untraced = it.role == kProps && !R.props_traced;
                 if (it.role == kBox && (skyline || D.skyline.empty()))
                     for (size_t pi = 0; pi < pk->plots.size(); ++pi) {
                         const place_package::Plot& q = pk->plots[pi];

@@ -47,7 +47,7 @@ design scr_whale model scr_whale.mesh col scr_whale.col
 design scr_oracle model scr_oracle.mesh col scr_oracle.col
 design scr_skull model scr_skull.mesh col scr_skull.col
 design scr_racer model scr_racer.mesh col scr_racer.col
-plots read 5400 free 6200 shell s 430 480 props p 120 140 plain l1 1500 1700 box l2
+plots read 5400 free 6200 shell s 430 480 props p 120 140 untraced plain l1 1500 1700 box l2
 # --- the plots (made by `make_highmill.py plots`: design, mirrored, colours, quarter turns, where, number)
 plot twist    0 0 0  -46 0 44 1
 plot lattice  0 0 0  54 0 44 2

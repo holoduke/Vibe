@@ -153,7 +153,7 @@ VulkanEngine::CastleMeshGpu PackagesSys::make_mesh_part(const game::LevelMesh& l
         }
         g.emissive = glm::vec4(lm.emissive, lm.full_emissive ? (lm.lit_by_day ? 2.0f : 1.0f) : 0.0f);      // (.a 2: as bright by day)
         g.point_lamp = lm.point_lamp;
-        g.show_m = lm.show_m;
+        g.show_m = lm.show_m; g.untraced = lm.untraced;
         return g;
     }
 }
@@ -240,7 +240,7 @@ void PackagesSys::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool c
     builds.reserve(parts.size());
     VkDeviceSize scratch_total = 0;
     for (auto& g : parts) {
-        if (g.blas || !g.mesh.vertex_buffer) continue;      // (no buffers: a place's part that is not in - state/place_stream.h)
+        if (g.blas || !g.mesh.vertex_buffer || g.untraced) continue;      // (no buffers: a place's part that is not in - state/place_stream.h)
         // (compacted: asked for by the caller, and for this part - a record built here starts without a number)
         const bool ask_this = ask_compact && (!compact_only || (size_t(&g - parts.data()) < compact_only->size() && (*compact_only)[size_t(&g - parts.data())]));
         g.blas_id = 0; g.blas_live_gen = 0;

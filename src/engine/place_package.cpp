@@ -202,10 +202,11 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                     else if (w == "free") ok = bool(ls >> r.free_m);
                     else if (w == "shell") ok = bool(ls >> r.shell >> r.shell_in >> r.shell_out) && r.shell_out > r.shell_in;
                     else if (w == "props") ok = bool(ls >> r.props >> r.props_in >> r.props_out) && r.props_out > r.props_in;
+                    else if (w == "untraced") { r.props_traced = false; ok = true; }
                     else if (w == "plain") ok = bool(ls >> r.plain >> r.plain_in >> r.plain_out) && r.plain_out > r.plain_in;
                     else if (w == "box") ok = bool(ls >> r.box);
                     else if (w == "rooms") ok = bool(ls >> r.rooms_in >> r.rooms_out >> r.rooms_read >> r.rooms_free) && r.rooms_out > r.rooms_in && r.rooms_free > r.rooms_read && r.rooms_read > r.rooms_out;
-                    if (!ok) return fail("plots read <m> free <m> shell <set> <in> <out> props <set> <in> <out> plain <set> <in> <out> box <set> [rooms <in> <out> <read> <free>]");
+                    if (!ok) return fail("plots read <m> free <m> shell <set> <in> <out> props <set> <in> <out> [untraced] plain <set> <in> <out> box <set> [rooms <in> <out> <read> <free>]");
                 }
                 if (!(r.read > 0.0f) || !(r.free_m > r.read) || !(r.shell_in > 0.0f) || !(r.plain_in > r.shell_out) || !(r.read > r.plain_out)) return fail("plots: read, free beyond it; the shell, the plain model beyond the shell's `out`, all within `read`");
                 r.on = true;

@@ -90,11 +90,12 @@
 //   plot <design> <mirror 0|1> <colours> <turns> <x> <y> <z> [<number>]
 //                                one of that design there, turned by quarter turns (never an angle), mirrored or not, in
 //                                that colour set; everything of the design's sidecar is carried to it
-//   plots read <m> free <m> shell <set> <in> <out> props <set> <in> <out> plain <set> <in> <out> box <set>
+//   plots read <m> free <m> shell <set> <in> <out> props <set> <in> <out> [untraced] plain <set> <in> <out> box <set>
 //         [rooms <in> <out> <read> <free>]
 //                                the designs' models are read within `read` of the package's plot. What is drawn of ONE plot
 //                                goes by the distance to its own box, with slack: the shell within its `in`, the props on top
-//                                within theirs, the rooms within theirs of its roofs (their files read within <read>), the
+//                                within theirs (`untraced`: small things only - no ray meets them: a group of cables or
+//                                cups as long as its street costs every ray there), the rooms within theirs of its roofs (their files read within <read>), the
 //                                plain model to its `out`, the box beyond. A level that says `merged` draws the boxes of
 //                                all plots as one model merged by colour. Optional far files load with the first
 //                                stream of the merged level, otherwise boxes load with the designs.
@@ -198,6 +199,7 @@ struct PlotRules {
     float read = 0, free_m = 0;                       // the designs' models: read within, given back beyond (from the package's plot)
     std::string shell = "s", props = "p", plain = "l1", box = "l2";      // which set of a design's model is which
     float shell_in = 0, shell_out = 0, props_in = 0, props_out = 0, plain_in = 0, plain_out = 0;      // by the distance to the plot's own box
+    bool props_traced = true;                         // (`untraced`: the props have no part in the ray-traced scene)
     float rooms_in = 0, rooms_out = 0, rooms_read = 0, rooms_free = 0;                                  // the rooms: shown by the distance to the plot's roofs; their files by the package's plot
 };
 struct Colour { int set = 0; std::string material; int tex = -1; glm::vec3 tint{1.0f}; };
