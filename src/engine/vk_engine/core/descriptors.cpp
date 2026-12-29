@@ -1100,11 +1100,12 @@ void VulkanEngine::update_scene_ubo() {
         for (int i = 0; i < 9; ++i) data.sky_sh[i] = glm::vec4(sh.c[size_t(i)], 0.0f);
         data.sky_sh[0].w = up_l.r; data.sky_sh[1].w = up_l.g; data.sky_sh[2].w = up_l.b; data.sky_sh[3].w = in.overcast;
         const glm::vec3 land = sky_light::ground_bounce(sun, sun_rgb * rt_.sun_intensity, up_l);
-        data.sky_ground = glm::vec4(land, rt_.sky_light_gain);
-        data.sky_canopy = glm::vec4(sky_light::canopy_fill(sun, sun_rgb * rt_.sun_intensity, up_l), 0.0f);
+        const float snow = glm::clamp(env_->snow, 0.0f, 1.0f);
+        data.sky_ground = glm::vec4(sky_light::ground_bounce(sun, sun_rgb * rt_.sun_intensity, up_l, sky_light::land_albedo(snow)), rt_.sky_light_gain);
+        data.sky_canopy = glm::vec4(sky_light::canopy_fill(sun, sun_rgb * rt_.sun_intensity, up_l, snow), 0.0f);
         // (VIBE_WOOD_SHADE=<k>: how much of the wood's hue its shade gets, 0 none .. 1)
         static const float wood_gain = [] { const char* e = std::getenv("VIBE_WOOD_SHADE"); return e ? glm::clamp(float(std::atof(e)), 0.0f, 1.0f) : 1.0f; }();
-        data.sky_canopy.a = pfx_ ? pfx_->wood_shade * wood_gain : 0.0f;
+        data.sky_canopy.a = pfx_ ? pfx_->wood_shade * wood_gain * (1.0f - 0.9f * snow) : 0.0f;
         // (the flat light off the ground - scene.ambient - follows the same light's LEVEL by day; its hue stays
         //  `ground_ambient`'s: with the land's green in it the inside of the concrete turbine hall went green-cyan)
         const glm::vec3 amb_day = rt_.ground_ambient * (glm::dot(land, kLumS) / std::max(glm::dot(glm::vec3(0.18f, 0.20f, 0.24f), kLumS), 1e-4f));

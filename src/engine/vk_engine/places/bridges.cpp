@@ -62,9 +62,13 @@ ramp_wall::SlideLine ramp_wall::slide_line;
 road_walk::Floor g_road_walk_floor;
 const road_walk::Floor& road_walk_floor() { return g_road_walk_floor; }
 sector_roads::Field& sector_road_floor() { static sector_roads::Field f; return f; }
+// The paving between two ramps, or a ramp and its road (place_ramp_gores): the land under it lies as the lower of the two.
+road_walk::Floor g_ramp_gore_floor;
+bool ramp_gore_at(float x, float z, float& h) { return globe::current().home && g_ramp_gore_floor.at(x, z, h); }
 bool road_floor_at(float x, float z, float& h) {
     bool hit = globe::current().home && g_road_walk_floor.at(x, z, h);      // (the pavements are home's; the places' roads are kept in the chart the player is in)
     if (float r = 0.0f; sector_road_floor().floor(x, z, r) && (!hit || r > h)) { h = r; hit = true; }
+    if (float g = 0.0f; ramp_gore_at(x, z, g) && (!hit || g > h)) { h = g; hit = true; }
     return hit;
 }
 bool sector_road_paved(float x, float z, float y) { float h; bool dirt = false; return sector_road_floor().floor(x, z, h, &dirt) && !dirt && !sector_roads::near_tubes().over(x, z, y); }
@@ -126,6 +130,7 @@ struct RampSurface {
 // or joins a road (or another ramp), at the two surfaces' heights, with the ramps' sheets' tone; a round nose where the
 // wedge grows wider than ramp_gore::kGoreW. VIBE_NO_GORE_PAVING=1: none (the wedge is the ground's verge, as before).
 void place_ramp_gores(game::LevelMesh& m, float wl) {
+    g_ramp_gore_floor.clear();
     if (std::getenv("VIBE_NO_GORE_PAVING")) return;
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     auto xz = [](glm::vec3 p) { return glm::vec2(p.x, p.z); };
@@ -181,6 +186,7 @@ void place_ramp_gores(game::LevelMesh& m, float wl) {
                 const uint32_t i0 = uint32_t(m.verts.size());
                 for (const glm::vec3& p : { p0, p1, p2 }) m.verts.push_back({ p, n, p.x / 3.0f, p.z / 3.0f });      // (world-anchored: no seam to the sheet)
                 m.idx.insert(m.idx.end(), { i0, i0 + 1, i0 + 2 });
+                g_ramp_gore_floor.add(p0, p1, p2);
                 area += 0.5f * glm::length(glm::cross(p1 - p0, p2 - p0));
             };
             for (size_t i = 0; i + 1 < st.size(); ++i) { tri(st[i].a, st[i].b, st[i + 1].b); tri(st[i].a, st[i + 1].b, st[i + 1].a); }

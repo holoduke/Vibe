@@ -15,7 +15,7 @@
 // own: order, then file order; between sources the one that came first), culled on the CPU (the side planes, each
 // box's own range - paint::draw_range -, its finest feature at least kMinFeaturePx), copied into this frame's buffer; the G-buffer's two images copied (the shader reads the
 // material and the normal while it writes the G-buffer); one instanced draw of the boxes' back faces
-// (shaders/paint.vert / .frag) into the scene colour (x: the pre-lit ground's tint), the G-buffer's colour (blended)
+// (shaders/paint.vert / .frag) into the scene colour (the pre-lit ground, from a copy of it), the G-buffer's colour (blended)
 // and its roughness (blended to paint's own, 0.55 .. 0.8). GPU mark `paint`.
 // Switches: VIBE_NO_PAINT=1 (none), VIBE_LOG_PAINT=1 (sources as they come and go; boxes drawn every 2 s).
 
@@ -90,8 +90,9 @@ void ps_place(Src& s) {
         r.u = glm::vec4(glm::normalize(R * d.u), d.hu);
         r.v = glm::vec4(glm::normalize(R * d.v), d.hv);
         r.s = d.s;
-        r.k = glm::vec4(d.slope, d.wear, d.seed, 0.0f);
-        r.p = glm::uvec4(uint32_t(d.shape) | (d.any ? 256u : 0u), glm::packUnorm4x8(glm::vec4(glm::clamp(d.colour, glm::vec3(0.0f), glm::vec3(1.0f)), 1.0f)),
+        const float aged = std::min(1.0f, PaintConst::kMostBack / std::max({ d.colour.r, d.colour.g, d.colour.b, 1e-3f }));
+        r.k = glm::vec4(d.slope, d.wear, d.seed, aged);
+        r.p = glm::uvec4(uint32_t(d.shape) | (d.any ? 256u : 0u), glm::packUnorm4x8(glm::vec4(glm::clamp(d.colour * aged, glm::vec3(0.0f), glm::vec3(1.0f)), 1.0f)),
                          layer | (slot << 16), uint32_t(d.order + 32768));
         const float hy = d.hy + std::abs(d.slope) * d.hu;
         s.recs.push_back(r);
@@ -208,17 +209,17 @@ bool ps_init(VkDevice dev, VmaAllocator al, PS& S, VkFormat scene_fmt, VkFormat 
     S.mods[0] = vkpipe::load_shader_module(dev, sd + "/paint.vert.spv");
     S.mods[1] = vkpipe::load_shader_module(dev, sd + "/paint.frag.spv");
     if (!S.mods[0] || !S.mods[1]) return false;
-    VkDescriptorSetLayoutBinding b[5]{};
-    for (uint32_t i = 0; i < 5; ++i) {
+    VkDescriptorSetLayoutBinding b[6]{};
+    for (uint32_t i = 0; i < 6; ++i) {
         b[i].binding = i;
         b[i].descriptorType = i == 0 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         b[i].descriptorCount = 1;
         b[i].stageFlags = i == 0 ? (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT) : VK_SHADER_STAGE_FRAGMENT_BIT;
     }
     VkDescriptorSetLayoutCreateInfo lci{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-    lci.bindingCount = 5; lci.pBindings = b;
+    lci.bindingCount = 6; lci.pBindings = b;
     if (vkCreateDescriptorSetLayout(dev, &lci, nullptr, &S.set_layout) != VK_SUCCESS) return false;
-    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kFrameOverlap }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 * kFrameOverlap } };
+    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kFrameOverlap }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 * kFrameOverlap } };
     VkDescriptorPoolCreateInfo pci{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
     pci.maxSets = kFrameOverlap; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
     if (vkCreateDescriptorPool(dev, &pci, nullptr, &S.pool) != VK_SUCCESS) return false;
@@ -238,15 +239,12 @@ bool ps_init(VkDevice dev, VmaAllocator al, PS& S, VkFormat scene_fmt, VkFormat 
     c.front_face = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     c.depth_test = false;
     c.depth_write = false;
-    VkPipelineColorBlendAttachmentState mul{}, over{};
-    mul.blendEnable = VK_TRUE;                // dst x src: the scene's tint, the roughness factor
-    mul.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO; mul.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR; mul.colorBlendOp = VK_BLEND_OP_ADD;
-    mul.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; mul.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE; mul.alphaBlendOp = VK_BLEND_OP_ADD;
+    VkPipelineColorBlendAttachmentState over{};
     over.blendEnable = VK_TRUE;               // the paint's colour over the G-buffer's
     over.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA; over.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; over.colorBlendOp = VK_BLEND_OP_ADD;
     over.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; over.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE; over.alphaBlendOp = VK_BLEND_OP_ADD;
     const VkColorComponentFlags rgb = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
-    VkPipelineColorBlendAttachmentState scene = mul, g0 = over, g1 = over;      // (g1: paint's roughness over the surface's, by the paint's amount)
+    VkPipelineColorBlendAttachmentState scene = over, g0 = over, g1 = over;      // (g1: paint's roughness over the surface's, by the paint's amount)
     scene.colorWriteMask = rgb;
     g0.colorWriteMask = rgb;                  // (alpha: the material id - kept)
     g1.colorWriteMask = VK_COLOR_COMPONENT_B_BIT;      // (the roughness only: the normal and the flags kept)
@@ -433,35 +431,40 @@ void VulkanEngine::paint_render(VkCommandBuffer cmd) {
             { gbuffer1_image_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL },
             { S.g0c.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL },
             { S.g1c.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL },
+            { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL },
+            { scene_copy_image_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL },      // (the glass's copy, made again there: fx.cpp)
         };
-        vkinit::transition_images_batch(cmd, pre, 4);
+        vkinit::transition_images_batch(cmd, pre, 6);
         VkImageCopy r{};
         r.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         r.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         r.extent = { W, H, 1 };
         vkCmdCopyImage(cmd, gbuffer0_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, S.g0c.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
         vkCmdCopyImage(cmd, gbuffer1_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, S.g1c.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+        vkCmdCopyImage(cmd, world_color_image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
         const vkinit::ImageTransition post[] = {
             { S.g0c.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { S.g1c.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { gbuffer0_image_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
             { gbuffer1_image_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
-            { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
+            { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
+            { scene_copy_image_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         };
-        vkinit::transition_images_batch(cmd, post, 5);
+        vkinit::transition_images_batch(cmd, post, 6);
     }
     {
-        VkDescriptorImageInfo ii[4] = {
+        VkDescriptorImageInfo ii[5] = {
             { linear_sampler_, depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { linear_sampler_, S.g0c.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { linear_sampler_, S.g1c.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-            { S.sampler, S.atlas.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
-        VkWriteDescriptorSet w[4]{};
-        for (uint32_t i = 0; i < 4; ++i) {
+            { S.sampler, S.atlas.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+            { linear_sampler_, scene_copy_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+        VkWriteDescriptorSet w[5]{};
+        for (uint32_t i = 0; i < 5; ++i) {
             w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = F.set; w[i].dstBinding = 1 + i;
             w[i].descriptorCount = 1; w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = &ii[i];
         }
-        vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
+        vkUpdateDescriptorSets(device_, 5, w, 0, nullptr);
     }
     PaintPC pc{};
     pc.vp = fv.vp;

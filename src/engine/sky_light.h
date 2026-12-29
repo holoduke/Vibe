@@ -300,8 +300,12 @@ inline glm::vec3 ground_bounce(const glm::vec3& sun_dir, const glm::vec3& sun_li
 // direct flecks (the sun's own shadow rays) and a tenth or more as scattered green light, and the lit leaves and
 // trunks round a place in a wood throw theirs on as well (at 0.12 and 0.20 the inside of a wood read near black:
 // 2026-12-20 pictures).
-inline glm::vec3 canopy_fill(const glm::vec3& sun_dir, const glm::vec3& sun_light, const glm::vec3& sky_up) {
-    return glm::vec3(0.80f, 1.0f, 0.45f) * 0.30f * (sun_light * (0.5f * std::max(sun_dir.y, 0.0f)) + sky_up);
+// `snow` (0..1, how much lies): on the leaves and on the wood's floor it is snow that throws the light on, and snow has
+// no colour. (The snow under the trees was mint green, 2026-12-29.) As bright as it was.
+inline glm::vec3 canopy_fill(const glm::vec3& sun_dir, const glm::vec3& sun_light, const glm::vec3& sky_up, float snow = 0.0f) {
+    return glm::mix(glm::vec3(0.80f, 1.0f, 0.45f), glm::vec3(0.88f, 0.92f, 1.0f), 0.9f * snow) * 0.30f * (sun_light * (0.5f * std::max(sun_dir.y, 0.0f)) + sky_up);
 }
+// What the land throws back: grass and soil, or the snow on it (a share of it: the woods and the rock faces stay dark).
+inline glm::vec3 land_albedo(float snow) { return glm::mix(glm::vec3(0.20f, 0.23f, 0.14f), glm::vec3(0.44f, 0.46f, 0.49f), snow); }
 
 }  // namespace vibe::sky_light

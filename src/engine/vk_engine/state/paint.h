@@ -20,7 +20,7 @@ struct GpuPaintRec {
     glm::vec4  u;      // unit axis along, w half length
     glm::vec4  v;      // unit axis across, w half width
     glm::vec4  s;      // rect: dash on, off, phase; tile: the hatch's normal in (u, v), spacing, stripe width
-    glm::vec4  k;      // x slope (rise per metre along u), y wear, z seed
+    glm::vec4  k;      // x slope (rise per metre along u), y wear, z seed, w how far its colour was brought down (kMostBack)
     glm::uvec4 p;      // x shape | any << 8; y colour RGBA8 (linear); z atlas layer | tile slot << 16
 };
 static_assert(sizeof(GpuPaintRec) == 96, "paint.glsl PaintRec");
@@ -33,6 +33,10 @@ struct PaintConst {
     static constexpr uint32_t kUploadLayers = 4;     // layers sent a frame at most (the staging buffer's room)
     // (how far a box is drawn: its own range - paint::draw_range, `range R` or by its size)
     static constexpr float    kMinFeaturePx = 0.2f;  // a box whose finest feature is under this many pixels is not drawn
+    // The colours of the files are fresh paint (white: 0.83 of the light back, as snow). On the road it is some years old: on the ramps and the car
+    // parks every line burnt out in the sun, with a halo round it. No paint gives more than this back in its brightest colour. (By how much it was
+    // brought down goes along in the record's k.w: on the pre-lit ground, which is tinted, all stays as it was. 2026-12-29)
+    static constexpr float    kMostBack = 0.45f;
 };
 struct PaintImg { VkImage image = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; VkImageView view = VK_NULL_HANDLE; };
 

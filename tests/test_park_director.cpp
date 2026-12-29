@@ -201,6 +201,21 @@ TEST_CASE("nobody drives on to ground somebody waits for when there is no room b
     CHECK(drives() > 1e8f);
 }
 
+// (2026-12-29, the shopping centre: one stood 8 m before his bay with his turn given, for one who wanted to back out on to the same place and waited for him)
+TEST_CASE("who turns off before the end of the queue needs no room beyond the ground somebody waits for", "[parkdirector]") {
+    VehicleSpace V; ParkDirector& D = V.director();
+    V.put(car_at(1, -9.0f, 5.0f, 1.5707963f)); V.put(car_at(5, 0.0f, 16.0f, 0.0f));
+    V.put(car_at(6, 0.0f, -4.8f, 0.0f, 0.0f));       // (the queue ends right behind it)
+    ParkDirector::Mind mind;
+    const auto drives = [&](float stands) { return D.drive(mind, *V.get(car(5)), 11.0f, stands, kDt, V, [&](float d) { return car_at(5, 0.0f, 16.0f - d, 0.0f); }); };
+    D.ask(car(5), 8.0f, [] { return turn(0.0f); }); D.tick(kDt, V);
+    REQUIRE(D.find(car(5))->given);
+    D.ask(car(1), 0.5f, join, true); D.tick(kDt, V);
+    REQUIRE_FALSE(D.find(car(1))->given);             // (it waits for him)
+    CHECK(drives(11.0f) > 1e8f);
+    CHECK(drives(1e9f) < 11.0f);                      // (who goes straight on keeps it clear)
+}
+
 TEST_CASE("a turn that has come to a stand holds the cars, not the people on foot", "[parkdirector]") {
     VehicleSpace V; ParkDirector& D = V.director();
     V.put(car_at(1, 0.0f, 9.0f, 0.0f)); V.put(person_at(3, 3.0f, 4.0f));

@@ -945,7 +945,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
                                0, sizeof(PushConstants), &ppc);
             for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) {
                 if (sp >= ScatterSet::kStoneSpecies0 && sp <= ScatterSet::kStoneSpecies1) continue;      // (THE STONE CARPET: after the ground's relief is raised - draw_stone_carpet)
-                if (scatter_.plant_count[sp] == 0 && sp == 16) continue;      // (the grass and THE WILD FLORA placed on the GPU are in no list here: species 0..15, 17.. may have none of their own)
+                if (sp == 16 && (scatter_.plant_count[sp] == 0 || season_w_[3] > 0.60f)) continue;      // (water lilies: none in winter, scatter.vert.) (the grass and THE WILD FLORA placed on the GPU are in no list here: species 0..15, 17.. may have none of their own)
                 if (veglod::hook_skip() & (sp == 15 ? 1u : sp == 17 ? 2u : sp == 18 ? 4u : (sp >= ScatterSet::kStoneSpecies0 && sp <= ScatterSet::kStoneSpecies1) ? 512u : (sp == ScatterSet::kPlumeSpecies || sp == ScatterSet::kHeatherSpecies) ? 256u : 8u)) continue;      // (VIBE_PLANT_SKIP: veg_lod.h; 256 = the heath's plume grass and heather, 512 = the stone carpet)
                 if (const VkPipeline p = sys<PlantsSys>().scatter_pipeline(sp); p != bound) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bound = p);
                 ppc.grass_params.x = plant_max_d(sp);   // per-group draw distance (settings)

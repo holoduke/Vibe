@@ -145,7 +145,32 @@ bool own_reference(const Line& L, float& ref) {
 struct Joint { glm::vec2 j{0.0f}; uint32_t line[2] = {}, i0[2] = {}, i1[2] = {}; };       // the road that goes through and the one that leaves it, and the segments of each near J
 std::vector<Joint> g_joints;
 constexpr float kJoinPass = 8.0f, kJoinFull = 30.0f, kJoinEnd = 45.0f;       // (the road's own measure; metres from J)
-float joined_height(const std::vector<Line>& lines, const Joint* js, size_t n, const glm::vec2 q, uint32_t li, float d, float h) {
+// BETWEEN TWO RAMPS THE LAND FOLLOWS THE LOWER ONE (2026-12-29). A ramp's land lies under its sheet and is its nearest ramp's; the picture's
+// field has a texel every 4 m, so where two run side by side at different heights the higher one's land came out through the lower one's sheet
+// up to there: grass on the asphalt beside the wall where the south highway begins. Under a sheet the land may lie lower - its side hides kSkirt.
+float beside_lower_ramp(const std::vector<Line>& lines, const glm::vec2 q, uint32_t li, float h) {
+    constexpr float kSkirt = 0.50f, kReach = kFieldCell;      // (the texels a sheet's edge is drawn from)
+    const Line& own = lines[li];
+    const float lowest = h - kSkirt;
+    float low = h;
+    for (const Line& L : lines) {
+        if (!L.ramp || &L == &own) continue;
+        const float reach = kPaved * L.k + kReach;
+        for (size_t i = 0; i + 1 < L.p.size(); ++i) {
+            if (std::min(L.p[i].y, L.p[i + 1].y) >= low || (!L.fly.empty() && L.fly[i])) continue;
+            const glm::vec2 a(L.p[i].x, L.p[i].z), rel = q - a;
+            if (std::abs(rel.x) > 24.0f || std::abs(rel.y) > 24.0f) continue;
+            const glm::vec2 ab = glm::vec2(L.p[i + 1].x, L.p[i + 1].z) - a;
+            const float t = std::clamp(glm::dot(rel, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+            const glm::vec2 v = rel - ab * t;
+            if (glm::dot(v, v) < reach * reach) low = std::min(low, std::max(glm::mix(L.p[i].y, L.p[i + 1].y, t), lowest));
+        }
+    }
+    return low;
+}
+float joined_height(const std::vector<Line>& lines, const Joint* js, size_t n, const glm::vec2 q, uint32_t li, float d, float h, bool texel = false) {
+    // (no mouth's record joins a slip lane. Under its own sheet only a texel lies lower: whoever stands on the sheet asks for the land there)
+    if (lines[li].ramp) return texel || std::abs(d) > kPaved ? beside_lower_ramp(lines, q, li, h) : h;
     float best_t = 0.0f, best_h = h;
     const float d1 = std::abs(d), here = h - cross_fall(d1);
     for (size_t k = 0; k < n; ++k) {
@@ -1392,7 +1417,7 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
                 const glm::vec2 a(L.p[hit.i].x, L.p[hit.i].z), ab = glm::vec2(L.p[hit.i + 1].x, L.p[hit.i + 1].z) - a;
                 hit.t = std::clamp(glm::dot(q - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
                 resolve(lines, q, hit, d, h, s);
-                h = joined_height(lines, joints.data(), joints.size(), q, hit.li, d, h);
+                h = joined_height(lines, joints.data(), joints.size(), q, hit.li, d, h, true);
                 d = std::clamp(d, -kFieldMaxD, kFieldMaxD);
                 wk = L.k;
                 sr = ref_of(int(hit.li));

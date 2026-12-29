@@ -16,9 +16,10 @@ layout(set = 0, binding = 1) uniform sampler2D u_depth;
 layout(set = 0, binding = 2) uniform sampler2D u_g0c;          // (copies made just before this pass)
 layout(set = 0, binding = 3) uniform sampler2D u_g1c;
 layout(set = 0, binding = 4) uniform sampler2DArray u_atlas;
+layout(set = 0, binding = 5) uniform sampler2D u_scenec;       // (the scene's colour, copied with them)
 
 layout(location = 0) flat in uint v_i;
-layout(location = 0) out vec4 o_scene;      // multiplied in (the pre-lit ground's tint; 1 elsewhere)
+layout(location = 0) out vec4 o_scene;      // blended over the scene (the pre-lit ground as painted; alpha 0 elsewhere)
 layout(location = 1) out vec4 o_g0;         // blended over the colour (alpha: how much paint)
 layout(location = 2) out vec4 o_g1;         // its blue: paint's roughness over the surface's (alpha: how much paint)
 
@@ -104,12 +105,25 @@ void main() {
 
     vec3 col = unpackUnorm4x8(d.p.y).rgb;
     if (pre) {
-        // the raymarched ground is lit already: its lit colour tinted by paint against the ground's own (pc.params.x)
-        o_scene = vec4(mix(vec3(1.0), min(col / pc.params.x, vec3(8.0)), a), 1.0);
+        // the raymarched ground is lit already: its lit colour tinted by paint against the ground's own (pc.params.x; k.w: paint.h kMostBack). From the ground as it
+        // was, not what lies there by now: multiplied in, two stripes that cross were tinted twice, a glaring dot on every crossing (2026-12-29)
+        vec3 bare = texelFetch(u_scenec, ip, 0).rgb;
+        // ... and a stripe over one the road's own shader drew: from the asphalt on both sides of it, or its dashes shone through a solid line
+        if (shape == 0u && d.v.w < 0.3) {
+            vec3 side[2];
+            for (int k = 0; k < 2; ++k) {
+                vec4 q = pc.vp * vec4(wp + d.v.xyz * ((k == 0 ? d.v.w + 0.14 : -d.v.w - 0.14) - lv), 1.0);
+                side[k] = textureLod(u_scenec, clamp(q.xy / q.w * 0.5 + 0.5, vec2(0.0), vec2(1.0)), 0.0).rgb;
+            }
+            const vec3 lum = vec3(0.2126, 0.7152, 0.0722);
+            float most = max(dot(side[0], lum), dot(side[1], lum));
+            bare = mix(bare, 0.5 * (side[0] + side[1]), smoothstep(1.5, 2.2, dot(bare, lum) / max(most, 1e-5)));
+        }
+        o_scene = vec4(bare * min(col / (pc.params.x * d.k.w), vec3(8.0)), a);
         o_g0 = vec4(col, 0.0);
         o_g1 = vec4(0.0);      // (alpha 0: the roughness kept)
     } else {
-        o_scene = vec4(1.0);
+        o_scene = vec4(0.0);
         o_g0 = vec4(col, a);
         // PAINT'S ROUGHNESS (2026-12-11): an absolute range, road paint is fairly rough - the surface's own, held to
         // pc.params.y .. z (0.55 .. 0.8). Was "x 0.8 of the surface": on a smooth surface that made a mirror. A mesh's

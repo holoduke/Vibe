@@ -256,6 +256,12 @@ Rules that came out of it:
   it, there was a gutter with a black slit between the two, and grass on the lane. Paving and arrows end where the two lie 0.5 / 0.35 m apart in height
   (`place_ramp_gores`, `road_paint.cpp kGoreStep`). `RampSurface` (bridges.cpp) is the height of a sheet at a point; the gores take theirs from it. The mall's pavement at its west entrance begins at the slip lane's far edge (`mall_roads.py slip_clear`:
   it lay across the lane); after a change of the ramps run `tools/mall/make_mall.py` again. A change here: raise `kBuilderVersion` and bake with `vibe_roadbake`.
+  **The land between two ramps** (2026-12-29, `highway.cpp beside_lower_ramp`) follows the LOWER sheet, one field cell (4 m) round it and at most 0.5 m
+  down: it followed the nearest, and between a high and a low ramp grass stood through the asphalt. Test `[rampland]`: the land as drawn, along every ramp.
+  **The wheels feel the gores as well** (`road_walk::ramp_gore_at`, filled by `place_ramp_gores`; `car_ground.cpp`): at a wedge's end they fell 11 cm to the land under it.
+  **Paint is some years old, and laid once** (2026-12-29, `state/paint.h kMostBack`, `shaders/paint.frag`): the files' white gave 0.83 of the light back, and
+  every line on a mesh road burnt out with a halo; no colour gives more than 0.45 back now. On the ground the raymarch lights, paint is laid over a copy of the
+  bare road instead of multiplied into what lies there: stripes that cross had a glaring dot on each crossing, and the road's own dashes shone through a solid line.
 - **The south highway climbs before the hospital** (2026-12-29, `build_south_highway`). It followed the land 8 m below the hospital's plot, and the
   49 m of side road rose 31 %. Where that road leaves, the highway lies no lower than the side road can climb at about 10 %, and from there it goes on
   to the tower's gate at one even 2.3 %. The probe (`VIBE_LOG_ROAD_PROBE=1`) reads a grade over 20 % as "a step under a wheel".

@@ -132,6 +132,7 @@ namespace sector_roads { class Field; }
 sector_roads::Field& sector_road_floor();
 // What a foot stands on there: the higher of the two; false: neither.
 bool road_floor_at(float x, float z, float& h);
+bool ramp_gore_at(float x, float z, float& h);      // the paving of a gore, between two ramps (bridges.cpp place_ramp_gores): for wheels too
 bool sector_road_paved(float x, float z, float y = -1e9f);      // on the asphalt of such a road (y: his height - not on the mountain over its tunnel)
 bool on_dirt_road(float x, float z);      // on a dirt road: home's (highway::on_dirt) or a place's
 }
