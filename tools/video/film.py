@@ -4,6 +4,8 @@
 #   python tools/video/film.py film       sound and picture, two passes, each file under GitHub's 100 MiB: trailer_av1.mp4 (1080p, what the page plays first) and
 #                                         trailer.mp4 (H.264, 720p: for who cannot play the other; at this length and pace 1080p in H.264 falls to blocks:
 #                                         VMAF 48 against 59 at 720p and 71 of AV1 at 1080p, all of the same size)
+#   python tools/video/film.py dips [<film>]   where the picture goes dark for less than a second and lights up again (the take, before it is cut): each has to have a
+#                                         reason one sees (a fade, a lamp gone by), and none may go to black on the way from one place to another
 #   python tools/video/film.py times      where the chapters begin
 # The clips are tools/video/capture.sh's of tools/video/shots.txt, and the one take between them (tools/video/one_take.py). Every shot plays at the speed it was recorded.
 # Needs numpy, scipy, ffmpeg. The score (music.mp3, 120 a minute) is not in the repository: VIDEO_MUSIC=<file>.
@@ -147,4 +149,8 @@ def times():
         if name == '#': print(f'{int(t // 60)}:{t % 60:04.1f}  t={t:g}  {at}')
     print('total', total())
 
-{'sheet': sheet, 'sound': sound, 'film': lambda: (sound(), film()), 'times': times}[sys.argv[1] if len(sys.argv) > 1 else 'times']()
+def dips(film=C + 'take.mp4', ratio=.8, near=60):
+    v = np.frombuffer(subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', film, '-vf', 'scale=160:90:flags=area,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout, np.uint8).reshape(-1, 90 * 160).mean(1)
+    low = [i for i in range(1, len(v) - 1) if v[i] < min(v[max(0, i - near):i].max(), v[i + 1:i + 1 + near].max()) * ratio - 1]; runs = np.split(low, np.where(np.diff(low) > 5)[0] + 1) if low else []
+    for r in runs: k = r[np.argmin(v[r])]; print(f"{int(k / 3600)}:{k / 60 % 60:05.2f} (picture {k}) {v[k]:.0f} between {v[max(0, k - near):k].max():.0f} and {v[k + 1:k + 1 + near].max():.0f}, {len(r) / 60:.2f} s")
+{'sheet': sheet, 'sound': sound, 'film': lambda: (sound(), film()), 'times': times, 'dips': lambda: dips(*sys.argv[2:3])}[sys.argv[1] if len(sys.argv) > 1 else 'times']()

@@ -11,6 +11,7 @@
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/log.h"
 #include "npc/npc.h"
+#include "npc/football.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -83,8 +84,12 @@ bool FilmSys::follows(const glm::mat4& body, glm::vec3 vel, glm::vec3& eye, glm:
     return film;
 }
 
-void FilmSys::walks(const glm::vec3& at) {
+void FilmSys::walks(const glm::vec3& walker) {
     if (seen == eng.frame_number_) return;      // (he drives: the car is followed)
+    glm::vec3 at = walker;
+    static const bool ball = std::getenv("VIBE_FILM_BALL") != nullptr;      // VIBE_FILM_BALL=1: who is filmed (VIBE_FILM_TRACK, VIBE_FILM_PATH) is the ball of the match on the big pitch, not the player
+    if (ball) for (const npc::View& v : eng.npc_views_)
+        if (v.kind == npc::Kind::Person && v.style == npc::football::pitch && npc::football::action(v.act_t) != npc::football::Move::Rest) { at = v.aim; break; }
     static glm::vec3 was = at;
     glm::mat4 body(1.0f); body[3] = glm::vec4(at, 1.0f);
     glm::vec3 eye, look; follows(body, (at - was) * 60.0f, eye, look);

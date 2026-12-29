@@ -333,9 +333,21 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
    hour and the world's clock: all the runs share one clock, so the clouds and the waves are the same where two of them are laid over each other. To make it:
    - `one_take.py scout` + `SHOTS=build/trshot/video/take/scout.shots capture.sh` (small): where the cars go (`VIBE_FILM_TRACK`) and what the game's own cameras
      do (`VIBE_FILM_EYE=<file>`: the eye of any run, a line a frame). Again only for a scene whose run is changed.
-   - `one_take.py plan` (says of every flight how fast, how high and how close to the land), `SHOTS=.../take.shots capture.sh $(one_take.py runs)`, `one_take.py film
+   - `one_take.py plan` (says of every flight how fast, how high and how close to the land, and which scene's camera is under it: a lower camera soon goes through a hill), `SHOTS=.../take.shots capture.sh $(one_take.py runs)`, `one_take.py film
      build/trshot/video/clips/take.mp4`, `one_take_sound.py` (the cars, and the air of the flights). `one_take.py plan a,b,c` for a few scenes; `TAKE=<folder>` puts it elsewhere.
-5. **The cut and the sound**: `tools/video/cut.py` (what is heard at each place, chapters), `python tools/video/film.py sheet | sound | film | times`.
+   - **No picture goes dark in passing** (the owner: "in a few shots it got dark for a second and normal again"): a flight from the afternoon to the next morning
+     ran a whole night in half a second, black in the middle. The sun goes back instead (`hours` below 0), or the night goes over where nobody sees it (the bowling
+     alley has no windows: in at dusk, out in the morning); a roof is gone through between two pictures (`skip`), what hangs before the lens is passed (`nudge`), and
+     the eye gets used to the tunnel sooner (`cfg:exposure_speed_up`). `python tools/video/film.py dips` lists every such moment that is left: look at each.
+     The plan knows the land, the water and the roads, not the trees and the lamp posts: a dip or a jump in the middle of a scene is mostly one of those before the lens.
+   - **The camera looks where it goes** (the owner: "it may move more beautifully, not always pointed down", "sometimes less high from place to place, sometimes high"):
+     a flight's `look` is what it sees on its way (degrees above the horizon, or a list along the way) apart from where it hangs (`down`); `w` small and `down` near 0
+     is low over the sea, the woods or the road, large is up through the clouds; `sway` bends its line, and it leans into that bend. After a change:
+     `one_take.py plan`, then look at the whole take small (640x360, `PARTS=2`) before it is filmed at its size.
+   - **What a scene needs to happen on time**: `VIBE_FILM_BALL=1` lets the camera follow the football of the match; `VIBE_TEST_PARTY_ROLL=<lane>,<clock>` begins a
+     guest's throw at a second of the film's clock (`{clock:<picture>}` in a scene's `more` is worked out by the plan) and it is a strike; `VIBE_TEST_PARTY_HOUR=<h>`
+     keeps the party centre open while the sky's clock runs a night; `VIBE_TEST_PILOT_PATH` takes a turn rate and a height a waypoint, for a jet that banks.
+5. **The cut and the sound**: `tools/video/cut.py` (what is heard at each place, chapters), `python tools/video/film.py sheet | sound | film | times | dips`.
    The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its drop on the first picture of the dance floor, the
    cuts on its bars, the end on a beat with an echo). A file in the repository's host stays under 100 MiB, so the bitrate follows from the length: 2.3 Mbit/s for 5:34. At that rate 1080p in H.264 fell to blocks in the forests (VMAF 48 on eight pieces of the take); AV1 keeps it (71 and up), and the H.264 one is 720p (59).
 6. **The closing card and the cover**: `python tools/video/cards.py title`, `python tools/video/cards.py poster <frame.png> <m:ss>`.

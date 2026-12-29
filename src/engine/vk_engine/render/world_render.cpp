@@ -162,7 +162,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     float film_fov = 0.0f;
     glm::vec3 film_eye(0.0f), film_look(0.0f);
     static const bool filming_eye = std::getenv("VIBE_FILM_EYE") != nullptr;
-    static const bool filming = std::getenv("VIBE_FILM_CAM") != nullptr || FilmSys::on();
+    static const bool filming = std::getenv("VIBE_FILM_CAM") != nullptr || std::getenv("VIBE_FILM_BALL") != nullptr || FilmSys::on();
     if (filming) sys<FilmSys>().walks(fv.render_pos);
     const bool film_cam = filming && !story_cam && film_view(fv.render_pos, film_eye, film_look, film_fov);
     if (film_cam) { fv.eye_pos = film_eye; const glm::dvec3 e(film_eye); fv.view = glm::mat4(glm::lookAt(e, glm::dvec3(film_look), glm::dvec3(0.0, 1.0, 0.0))); if (const float r = sys<FilmSys>().roll; r != 0.0f) fv.view = glm::rotate(glm::mat4(1.0f), r, glm::vec3(0.0f, 0.0f, 1.0f)) * fv.view; }

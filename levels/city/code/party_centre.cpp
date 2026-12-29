@@ -162,6 +162,19 @@ glm::mat4 pin_at(const Centre& P, int lane, const party::Pin& p, float lift) {
     return M;
 }
 // the guests' ball: in the hand, over the line, down the boards, into the pit
+// (the film's camera runs down the lane behind the ball: how much a lane's clock is ahead)
+double thrown_then(int lane) {
+    static const auto told = [] {
+        std::pair<int, double> r{ -1, 0.0 }; int k = -1; double at = 0.0;
+        if (const char* e = std::getenv("VIBE_TEST_PARTY_ROLL"); e && std::sscanf(e, "%d,%lf", &k, &at) == 2)      // VIBE_TEST_PARTY_ROLL=<lane>,<second of anim_time_>: that lane's guest begins a throw then, and every pin goes over
+            for (int i = 0; i < 400; ++i) {
+                const double off = double(i) * double(party::kBall) - double(party::roll_at(k, at).t) + 1e-3;
+                if (const party::Roll q = party::roll_at(k, at + off); q.ball == 0 && party::fall(0x3FFu, party::shot_of(q.key, 0, 0x3FFu)) == 0u) { r = { k, off }; break; }
+            }
+        return r;
+    }();
+    return told.first == lane ? told.second : 0.0;
+}
 bool guest_ball(const Centre& P, int k, const party::Lane& L, const party::Roll& r, glm::vec3 feet, glm::mat4& M) {
     if (L.idle() || r.t > party::kRelease + party::kRollS + 0.55f) return false;
     if (r.t < 0.3f) return false;
@@ -470,6 +483,7 @@ void PartyCity::party_tick(float dt) {
         return;
     }
     P.t += double(dt); P.hours = eng.rt_.time_of_day;
+    if (static const char* th = std::getenv("VIBE_TEST_PARTY_HOUR"); th) P.hours = float(std::atof(th));      // VIBE_TEST_PARTY_HOUR=<h>: the hour the party centre's guests and lamps keep, whatever the sky's clock says (the film: a night goes over while they bowl)
     P.indoors = in_plan(e) && (e.x > -11.0f || e.y < party::kUpstairs);
     P.eye = in_plan(e) && e.y < 0.1f ? Zone::Club : in_plan(e) && e.y > party::kUpstairs ? Zone::Top : in_plan(e) ? Zone::Hall : Zone::Street;
     P.night = eng.env_ && eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
@@ -525,7 +539,7 @@ void PartyCity::party_tick(float dt) {
     const bool hall_near = P.eye != Zone::Club && glm::distance(P.eyep, mid) < kPinsEye;
     vibe::fn_part([&] {
     for (size_t k = 0; k < P.lanes.size(); ++k) {
-        P.rolls[k] = party::roll_at(int(k), double(eng.anim_time_));
+        P.rolls[k] = party::roll_at(int(k), double(eng.anim_time_) + thrown_then(int(k)));
         const party::Roll& r = P.rolls[k];
         const bool played = P.thrown_on[k] && P.hall > 0.5f && P.alarm < 0.0f && party::there(party::Cast{ Role::Bowl, Zone::Hall, {}, 0, {}, int(k), 0 }, 0, P.hours);
         if (!hall_near || !played) { P.last_t[k] = r.t; if (!played) { P.lanes[k].key = ~0u; P.lanes[k].ball = 0; P.lanes[k].before = P.lanes[k].after = 0x3FFu; P.lanes[k].rack.set(); } continue; }

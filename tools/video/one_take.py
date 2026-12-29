@@ -9,7 +9,7 @@
 # and Nuij, "smooth and efficient zooming and panning": as fast as the eye can follow, all the way), the sun running ahead meanwhile. Its first
 # and last half second belong to the scenes' own runs, so what goes on there goes on; between them it is a run of its own whose pictures are made of PARTS
 # (engine/film_path.h). All runs have one clock: the clouds and the waves of the one are those of the other where they meet.
-import json, math, os, subprocess, sys
+import json, math, os, re, subprocess, sys
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 sys.argv, ARGS = sys.argv[:1] + ['', '-', ''], sys.argv[1:]
@@ -33,6 +33,7 @@ class Core:
             f = a[:, 0].astype(int); eye, fwd, up, fov = a[:, 1:4], a[:, 4:7], a[:, 7:10], a[:, 10]; far = np.full(len(f), 15.0); hold = np.zeros(len(f)); self.car = np.zeros((len(f), 3))
             if t: self.car = t.at(f, pos=.01)[0]; hold = np.ones(len(f))      # (held to what it is written down with: a boat goes otherwise over other waves)
             r = unit(np.cross(fwd, [0, 1.0, 0])); u = np.cross(r, fwd); roll = np.degrees(np.arctan2(-(up * r).sum(1), (up * u).sum(1)))
+        if s.get('nudge'): k, wide, m = s['nudge']; eye = eye + fwd * (m * np.cos(np.clip((f - k) / wide, -1, 1) * math.pi / 2) ** 2)[:, None]
         a, b = s['cut'] or (f[0], f[-1] + 1); i = slice(int(a - f[0]), int(b - f[0]))      # (its run's pictures a .. b)
         self.f, self.eye, self.fwd, self.fov, self.roll, self.hold, self.car = f[i], eye[i], fwd[i], fov[i], roll[i], hold[i], self.car[i]
         self.far = far[i] if 'far' not in s else np.full(len(self.f), float(s['far']))
@@ -72,7 +73,13 @@ def sun(h0, h1, x):
 def flight(A, B, o):
     """From the end A to the beginning B in o['s'] seconds: a function of the time in pictures (0: A's last, n: B's first)."""
     n = int(round(o['s'] * FPS)); D = float(np.linalg.norm((B['F'] - A['F'])[[0, 2]])); W = o.get('w', min(max(.32 * D, 60.0), 2600.0)); W = max(W, 1.05 * max(A['w'], B['w']))
-    S, U, Z = arc(A['w'], B['w'], max(D, 1.0), W); soft = o.get('soft', .27)
+    S, U, Z = arc(A['w'], B['w'], max(D, 1.0), W); soft = o.get('soft', .27); one = np.linspace(0, 1, 241)
+    # (WHERE IT LOOKS IS NOT WHERE IT HANGS: `down` is how steep it hangs over where it goes, `look` how it looks - over the land, the horizon in the picture,
+    #  or up at the sky and down again: degrees, or [(how far along, degrees) ..]. The owner: "not always pointed downwards")
+    pa, pb = math.degrees(A['pitch']), math.degrees(B['pitch']); k = o.get('look', -8); k = [(.36, k), (.6, k)] if np.ndim(k) == 0 else k
+    gaze = PchipInterpolator(*np.array([(0, pa)] + list(k) + [(1, pb)], float).T)(one)
+    gaze = gaussian_filter1d(gaze, 11, mode='nearest'); gaze += (pa - gaze[0]) * (1 - ease(one / .2)) + (pb - gaze[-1]) * ease((one - .8) / .2)
+    sway = o.get('sway', 0.0)      # (a bend to its right, that far of the way: out in the first half, back in the second; it looks into it and leans, as a bird)
     head = o.get('yaw'); head = math.atan2(B['F'][0] - A['F'][0], -(B['F'][2] - A['F'][2])) if head is None else math.radians(head)
     turn0, turn1 = ang(head - A['yaw']) + 2 * math.pi * o.get('spin_out', 0), ang(B['yaw'] - head) + 2 * math.pi * o.get('spin_in', 0); down = math.radians(o.get('down', -34))
     def path(t):
@@ -86,19 +93,25 @@ def flight(A, B, o):
         p0, p1 = ease(x / o.get('tip_out', .34)), ease((x - 1 + o.get('tip_in', .42)) / o.get('tip_in', .42)); pitch = A['pitch'] + (down - A['pitch']) * p0 + (B['pitch'] - down) * p1 + rest('vpitch')
         wide = o.get('fov', 78); fov = A['fov'] + (wide - A['fov']) * ease(x / .3) + (B['fov'] - wide) * ease((x - .7) / .3) + rest('vfov')
         lean = o.get('roll', 0) * np.sin(math.pi * x) ** 2; roll = A['roll'] * (1 - ease(x / .35)) + B['roll'] * ease((x - .65) / .35) + rest('vroll') + lean
-        f = way(yaw, pitch); eye = F - f * w[:, None]; go = B['F'] - A['F']; b = o.get('side_at', .4); aside = o.get('side', 0) * ease(x / b) * ease((1 - x) / (1 - b))      # (round what stands in the way, to its right)
+        eye = F - way(yaw, pitch) * w[:, None]; go = B['F'] - A['F']; b = o.get('side_at', .4); aside = o.get('side', 0) * ease(x / b) * ease((1 - x) / (1 - b))      # (round what stands in the way, to its right)
         eye[:, [0, 2]] += aside[:, None] * np.array([-go[2], go[0]]) / max(D, 1.0)
+        eye[:, [0, 2]] += (sway * np.sin(math.pi * u) ** 2)[:, None] * np.array([-go[2], go[0]]); see = yaw + o.get('into', .8) * np.arctan(sway * math.pi * np.sin(2 * math.pi * u))
+        f = way(see, np.radians(np.interp(x, one, gaze)) + rest('vpitch')); roll = roll + np.interp(x, one, leans)
         h = sun(A['hour'], A['hour'] + ((B['hour'] - A['hour']) % 24 if o.get('hours') is None else o['hours']), ease((x - .08) / .8))
         return eye, f, fov, roll, h, w
     # (never into the land: what lies in the way lifts it, a second before and after. How far it has to stay off: the more, the further out it is, and
     #  nothing at either end, where the scene's own camera knows its way. The lift itself comes and goes as slowly as the flight allows)
-    t = np.linspace(0, n, 241); eye, f, *_, w = path(t); g = ground(eye[:, [0, 2]]); x = t / n; out = w - (A['w'] * (1 - ease((x - .3) / .4)) + B['w'] * ease((x - .3) / .4))
+    leans = np.zeros(241); t = np.linspace(0, n, 241); f = path(t)[1]; turn = np.gradient(gaussian_filter1d(np.unwrap(np.arctan2(f[:, 0], -f[:, 2])), 5)) * 240 / n * FPS      # (radians a second)
+    leans = gaussian_filter1d(o.get('lean', 17.0) * np.tanh(turn / 1.4), 7) * ease(np.minimum(one, 1 - one) / .16)
+    eye, f, *_, w = path(t); g = ground(eye[:, [0, 2]]); x = t / n; out = w - (A['w'] * (1 - ease((x - .3) / .4)) + B['w'] * ease((x - .3) / .4))
     clear = np.clip(.45 * out, 0, o.get('clear', 30.0)); need = np.where(out > .25 * min(A['w'], B['w']), np.maximum(g + clear - eye[:, 1], 0), 0); lift = np.zeros(241); fade = ease(np.minimum(x, 1 - x) / .24)
     for _ in range(40):
         short = np.maximum(need - lift, 0) * np.minimum(fade * 4, 1)
         if short.max() < 1: break
         lift = lift + gaussian_filter1d(maximum_filter1d(short, 9), 9) * fade
     def whole(tt):
+        if o.get('skip'):      # (a little slower to it and from it, over it in no time)
+            q = np.linspace(0, .6 * n, 4001); y = path(q)[0][:, 1] + np.interp(q, t, lift); a, b = (float(q[np.argmax(y > h)]) for h in o['skip']); tt = np.asarray(tt, float); m = math.floor((a + b) / 2) + .5; tt = np.where(tt < m, np.interp(tt, [0, a - 14, m], [0, a - 14, a]), np.interp(tt, [m, b + 14, n], [b, b + 14, n]))
         e, f, fov, roll, h, w = path(tt); up = np.interp(tt, t, lift); e = e.copy(); e[:, 1] += up; return e, f, fov, roll, h, w
     speed = np.linalg.norm(np.diff(eye, axis=0), axis=1).max() / (n / 240 / FPS)
     print(f"  {o['name']}: {D:.0f} m in {n / FPS:.1f} s, up to {eye[:, 1].max() - 20:.0f} m over the sea at {speed:.0f} m/s, over land {(eye[:, 1] + lift - g)[12:-12].min():.0f} m or more, lifted {lift.max():.0f} m, at most {np.abs(np.diff(lift)).max() / (n / 240):.2f} a picture, hour {A['hour']:.1f} -> {(A['hour'] + ((B['hour'] - A['hour']) % 24 if o.get('hours') is None else o['hours'])):.1f}")
@@ -117,7 +130,7 @@ SCENE = {s['name']: s for s in SCENES}
 def told(s): return s['more'] + ';' if s.get('more') else ''
 def scout(names=None):
     os.makedirs(T, exist_ok=True); L = []; at = {}
-    if os.path.exists(f'{T}/take.json'): at = {q['clip']: (q['first'], q['start']) for q in json.load(open(f'{T}/take.json'))['seq'] if 'first' in q and SCENE[q['clip']].get('waves')}
+    if os.path.exists(f'{T}/take.json'): at = {q['clip']: (q['first'], q['start']) for q in json.load(open(f'{T}/take.json'))['seq'] if 'first' in q and SCENE.get(q['clip'], {}).get('waves')}
     for s in SCENES:
         if (names and s['name'] not in names) or not (s.get('drive') or s.get('cam') or 'move' not in s): continue
         e = [f"VIBE_FILM_TRACK={T}/{s['name']}.trk"] if s.get('drive') else []
@@ -151,6 +164,7 @@ def plan(names=None):
         a, b = pre + n - 20 if s.get('own') else 0, pre + 1 if s.get('then_own') else N      # (the pictures its path has: the rest are the game's own camera's)
         rows(s['name'], first + a, [k[a:b] for k in (eye, eye + fwd * 30, fov, roll, hold, car, hour, CLOCK + (start + np.arange(N)) / FPS)], own=bool(s.get('own')), then=bool(s.get('then_own')))
         held = s.get('held', 1); p = s.get('at') or (eye[pre][0], eye[pre][1], eye[pre][2], 0, 0); more = told(s) + (s['cam'][1:] + ';' if s.get('cam', '')[:1] == '=' else '')
+        more = re.sub(r'\{clock:(\d+)\}', lambda m: f'{CLOCK + (start + int(m[1]) - first) / FPS:.3f}', more)
         shots.append(f"{s['name']} {' '.join(f'{v:g}' for v in p)} {first} {N} {held} {more}VIBE_FILM_PATH={T}/{s['name']}.path;cfg:time_of_day={float(hour[0]) % 24:.3f}")
         seq.append(dict(clip=s['name'], start=start, frames=N, parts=1, scene=at, core=n, first=first)); at += n
         if i < len(F):
@@ -163,6 +177,10 @@ def plan(names=None):
             pace = np.hypot(np.linalg.norm(np.diff(F_, axis=0), axis=1) / w[1:], np.diff(np.log(w))) * FPS + .5 * np.abs(np.diff(yaw)) * FPS
             air.append(dict(name=o['name'], start=at - 1, frames=m, pace=[round(float(v), 3) for v in pace], turn=[round(float(v), 3) for v in np.diff(yaw) * FPS])); at += m - 1
     open(f'{T}/take.shots', 'w', newline='\n').write('every ' + EVERY + '\n' + '\n'.join(shots) + '\n'); json.dump(dict(frames=at, seq=seq, flights=air), open(f'{T}/take.json', 'w'), indent=1)
+    g = ground(np.concatenate([c.eye[:, [0, 2]] for c in C])); k = 0
+    for s, c in zip(S, C):      # (a camera under the hill sees the world from below)
+        d = c.eye[:, 1] - g[k:k + len(c.f)]; k += len(c.f)
+        if d.min() < .3 and not s.get('under'): print(f"  {s['name']}: its camera is UNDER THE LAND: {d.min():.1f} m over it at picture {int(c.f[d.argmin()])}, {(d < .3).sum()} pictures")
     print(f"{len(S)} scenes, {len(F)} flights, {at / FPS:.1f} s")
 
 FLY = 520
