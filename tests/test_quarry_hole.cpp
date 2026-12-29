@@ -276,3 +276,31 @@ TEST_CASE("a lorry whose road the others found closed stops in good time and tur
     INFO("after it was opened: nearest " << r2.nearest << " m");
     REQUIRE(r2.beyond);
 }
+
+// (2026-12-29: a tipper that had made way for a siren steered back into its lane beside a queue, its nose into the car next to it; neither could go on.)
+TEST_CASE("A tipper on the shoulder comes back into its lane when nobody is beside it", "[quarry][drivingai]") {
+    npc::VehicleSpace space;
+    npc::Quarry q;
+    hole_site(q, space);
+    space.set_eyes({ { 98.1f, 0.f, 400.f } }, { glm::vec2(0) });
+    const auto siren = npc::vs_key(npc::VSys::Medic, 1), car = npc::vs_key(npc::VSys::Commute, 2);
+    std::vector<npc::Quarry::Unit> u;
+    auto step = [&] { q.update(0.1f); space.director().tick(0.1f, space); q.units(u); REQUIRE_FALSE(u.empty()); return u[0].pos; };
+    glm::vec3 p(0.f);
+    for (int i = 0; i < 3000 && !(p.x > 90.f && p.z > 300.f); ++i) p = step();
+    REQUIRE(p.z > 300.f);
+    for (int i = 0; i < 200 && p.x > 97.1f; ++i) { space.put(npc::vs_box(siren, { 100.2f, 0.f, p.z - 25.f }, 3.1416f, 2.6f, 1.f, 8.f, npc::kVsSiren)); p = step(); }
+    CHECK(p.x < 97.2f);                                     // over on the shoulder
+    space.drop(siren);
+    // a car beside it that sets off with it, and stops after a while
+    float z = p.z;
+    for (int i = 0; i < 600 && p.z < z + 30.f; ++i) {
+        const float to = i < 80 ? p.z : z;
+        if (const npc::VBox c = npc::vs_box(car, { 99.3f, 0.f, to }, 3.1416f, 2.33f, 0.94f); space.may_move(c)) { space.put(c); z = to; }
+        p = step();
+    }
+    INFO(q.describe()); INFO("the tipper at (" << p.x << ", " << p.z << "), the car at " << z);
+    CHECK(p.z > z + 20.f);                                  // it drove on
+    for (int i = 0; i < 80; ++i) p = step();
+    CHECK(std::abs(p.x - 98.1f) < 0.3f);                    // and is back in its lane
+}

@@ -436,6 +436,17 @@ void build_south_highway(float wl) {
             if (glm::distance(pts[i], pts[0]) < 20.0f) lo[i] = hi[i] = J.y - 0.25f;
             else if (glm::distance(pts[i], gate) < 40.0f) lo[i] = hi[i] = kTowerH + 0.06f;
         }
+        // (where the hospital's road leaves, it lies no lower than that road can climb at 10 % to the plot: the land falls away there, the
+        //  highway followed it 8 m down and the ambulances' road rose 30 %, 2026-12-29)
+        if (const glm::vec2 hg(kHospitalRect[2], kHospitalZ); !std::getenv("VIBE_NO_HOSPITAL")) {
+            float hd = 1e18f; size_t at = 0;
+            for (size_t i = 0; i < m; ++i) if (const float d = glm::distance(pts[i], hg); d < hd) { hd = d; at = i; }
+            const float climb = std::max(hd - 7.0f - 12.0f, 0.0f);      // (from the highway's edge to the level stretch before the gate: side_road below)
+            const float low = kTowerH + 0.06f + cross_fall(7.0f) - 0.10f * 0.7f * climb;
+            size_t up = at;
+            while (up < m && lo[up] < kTowerH) ++up;                    // (where the level stretch at the tower's gate begins: up to there at one even grade, no hump)
+            if (up < m) for (size_t i = at; i < up; ++i) lo[i] = glm::mix(low, kTowerH + 0.06f, (sa[i] - sa[at]) / (sa[up] - sa[at]));
+        }
         const float g = 0.075f;
         for (size_t i = 1; i < m; ++i) { lo[i] = std::max(lo[i], lo[i - 1] - g * (sa[i] - sa[i - 1])); hi[i] = std::min(hi[i], hi[i - 1] + g * (sa[i] - sa[i - 1])); }
         for (size_t i = m - 1; i-- > 0;) { lo[i] = std::max(lo[i], lo[i + 1] - g * (sa[i + 1] - sa[i])); hi[i] = std::min(hi[i], hi[i + 1] + g * (sa[i + 1] - sa[i])); }
@@ -923,11 +934,11 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
         // lane 4 cm over the road's crown, 5.8 m out, stood 5 to 9 cm over the road's asphalt along its whole inner edge - a dark
         // lip beside the edge line -, hung as far over the ground on its outer side, and where the ground beside it went over to
         // the ramp's shelf there was a ledge of 0.3 m; R4 climbed 0.3 m while it still lay on the coast road.
-        // (Beside a road, not end to end with it: the highway's first metres lie between R1 and R4.)
+        // (Beside a road, not end to end with it: the highway's first metres lie between R1 and R4. R2 lies beside them, and beside R4 before them.)
         const float half = kPaved * kRampK;
         auto beside_of = [&](size_t i, float& side) {
             const LineNear a = line_near(H, P[i]), b = line_near(B, P[i]);
-            const bool on_b = b.s > S0 + 40.0f && b.d < a.d;
+            const bool on_b = (r == 1 || b.s > S0 + 40.0f) && b.d < a.d;
             const LineAt R = on_b ? line_at(B, b.s) : line_at(H, a.s);
             const glm::vec2 way = P[std::min(i + 1, n - 1)] - P[i > 0 ? i - 1 : 0];
             side = glm::dot(R.p - P[i], glm::vec2(-way.y, way.x)) >= 0.0f ? 1.0f : -1.0f;
@@ -958,7 +969,8 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
             const float dmin = std::min(a.d, b.d);
             float side = 1.0f;
             const float d_road = beside_of(i, side), up = climb(i, b), low = 1.0f - sstep(0.02f, 0.15f, up);
-            float y = (a.h * wa + b.h * wb) / (wa + wb) - 0.02f * std::min(d_road, 10.0f) * (1.0f - sstep(10.0f, 25.0f, d_road)) * low;
+            const bool before_B = r == 1 && b.s < S0 + 1.0f && b.d < a.d;      // (R2 past the highway's first point: beside R4)
+            float y = (a.h * wa + b.h * wb) / (wa + wb) - 0.02f * std::min(d_road, 10.0f) * (1.0f - sstep(before_B ? 6.0f : 10.0f, before_B ? 16.0f : 25.0f, d_road)) * low;
             // ([roads 2026-12-05] ON THE LIP - R1's and R4's 14 m that are a lane of the highway - the ground is the ramp's
             //  where it is the nearest road, from 2.2 m to the asphalt's edge: there its crown falls 4.8 % either way (its
             //  width class) over a highway that falls 2 % outwards, and behind the highway's first point (the nose between
@@ -969,7 +981,9 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
             y = glm::mix(y, b.h, lip);
             y += kUp * up;
             L.p.push_back(glm::vec3(P[i].x, y, P[i].y));
-            L.lean.push_back({ side, (1.0f - sstep(0.0f, 4.0f, d_road - half - kPaved)) * low * (1.0f - lip), d_road });
+            // (R2 goes on so for 20 m beside R4, which climbs: falling away from it, its edge lay under the land between the two)
+            const float beside = before_B ? 1.0f - sstep(20.0f, 32.0f, b.d) : 1.0f - sstep(0.0f, 4.0f, d_road - half - kPaved);
+            L.lean.push_back({ side, beside * low * (1.0f - lip), d_road });
         }
         finish_line(L, kSouthS0 + 30000.0f + 3000.0f * float(r));
         // What each stretch is (Span::kind): a flyover over what it crosses, beside a road while it is climbing, and

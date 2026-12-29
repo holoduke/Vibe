@@ -64,8 +64,9 @@ inline Ride way_in(int k, glm::vec3 from, const Kerb& kerb) {
     }
     Point q[kInside];
     inside(k,kerb,q);
-    for (const auto& p:q) w.to(p.at,p.pace);
-    o.door=o.clear=o.trip.passes(w.n-(kInside-1));
+    int in_door=0;      // (counted here: before a front seat two of the points inside are one)
+    for (int i=0;i<kInside;++i) { w.to(q[i].at,q[i].pace); if (i==1) in_door=w.n-1; }
+    o.door=o.clear=o.trip.passes(in_door);
     return o;
 }
 // Somebody who is already on his way to the door does not stop to begin: the way as if he had set off a little further back, and

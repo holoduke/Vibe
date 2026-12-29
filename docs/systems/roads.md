@@ -252,8 +252,13 @@ Rules that came out of it:
   (`bridges.cpp`), the barrier's top, and the ground the wheels feel (`deck_of`) all ask it. The sheet begins `kRimIn` inside the road's
   asphalt, whose rim is dusty and broken; the wedge between the two (`ramp_gore.h`) is paved as far as the ramp stays level with the road.
   R4 comes down 8.4 m beside the coast road and moves onto its edge from J + 235 to J + 287; its lane ends at J + 350. The climbs are one
-  even grade with bent ends (`grade`). The mall's pavement at its west entrance begins at the slip lane's far edge (`mall_roads.py slip_clear`:
-  it lay across the lane); after a change of the ramps run `tools/mall/make_mall.py` again. A change here: raise `kBuilderVersion` (13) and bake with `vibe_roadbake`.
+  even grade with bent ends (`grade`). R2 leans with the south highway to its very first point and 20 m on beside R4 (`before_B`): falling away from
+  it, there was a gutter with a black slit between the two, and grass on the lane. Paving and arrows end where the two lie 0.5 / 0.35 m apart in height
+  (`place_ramp_gores`, `road_paint.cpp kGoreStep`). `RampSurface` (bridges.cpp) is the height of a sheet at a point; the gores take theirs from it. The mall's pavement at its west entrance begins at the slip lane's far edge (`mall_roads.py slip_clear`:
+  it lay across the lane); after a change of the ramps run `tools/mall/make_mall.py` again. A change here: raise `kBuilderVersion` and bake with `vibe_roadbake`.
+- **The south highway climbs before the hospital** (2026-12-29, `build_south_highway`). It followed the land 8 m below the hospital's plot, and the
+  49 m of side road rose 31 %. Where that road leaves, the highway lies no lower than the side road can climb at about 10 %, and from there it goes on
+  to the tower's gate at one even 2.3 %. The probe (`VIBE_LOG_ROAD_PROBE=1`) reads a grade over 20 % as "a step under a wheel".
 - **Signs.** The field's distance is signed; a blend between texels of opposite signs passes through zero and
   reads as a road's middle. `rm_hw_dh` (terrain_rm_noise_road.glsl) guards it: four texels of both signs none
   of which is inside 5.6 are read without signs (the shelf stays, no asphalt). It tells a ramp by its width

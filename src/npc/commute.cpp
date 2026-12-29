@@ -2707,6 +2707,16 @@ struct Commute::Impl {
         else c.stuck_look = 12.0f;
     }
     // A red light's bar or a boom at that place (the one space has them under no system)?
+    // Does a stop line's bar lie right before its nose (a red light, a zebra in use)?
+    bool at_bar(const Car& c) const {
+        const float hl = box_of(c).hl;
+        std::vector<const VBox*> at;
+        for (float d = hl; d < hl + 4.0f; d += 1.0f) {
+            space->around(xz(path_at(*c.path, c.s + d)), 2.0f, at);
+            for (const VBox* v : at) if (vs_stop_line(v->key)) return true;
+        }
+        return false;
+    }
     bool bar_at(glm::vec3 p) const {
         if (!space) return false;
         std::vector<const VBox*> at;
@@ -3163,9 +3173,14 @@ struct Commute::Impl {
                 }
             }
             const float stops_in = c.v * c.v / (2.0f * kPlanBrake) + 0.6f;
+            // (WHO STANDS AT A RED LIGHT HAS NO JUNCTION. A left turn into the shopping centre had been given its way over the crossroads, and the
+            //  light went red before it: it stood there and the way stayed its own; the car that came out of the side road at green waited for it
+            //  in the middle until the main road had green, and drove into a lorry's flank: the road stood for four minutes. 2026-12-29)
+            const bool red = c.v < 0.5f && c.ev < P.ev.size() && at_bar(c);
+            if (red && c.join_s >= 0.0f && c.s < P.ev[c.ev].s_conf) { D.release(me); c.join_s = -1.0f; c.join_go = c.committed = false; }
             // ... and so is the place where his way runs into or over another way of the site
             if (c.join_s >= 0.0f && c.s > c.join_to) { c.join_s = -1.0f; D.release(me); }
-            if (c.join_s < 0.0f && !P.rev && !c.committed && turn_at > 0.0f && c.ev < P.ev.size() && P.ev[c.ev].s_stop - c.s < ParkDirector::kAsk && P.ev[c.ev].s_conf < c.s + turn_at &&
+            if (c.join_s < 0.0f && !red && !P.rev && !c.committed && turn_at > 0.0f && c.ev < P.ev.size() && P.ev[c.ev].s_stop - c.s < ParkDirector::kAsk && P.ev[c.ev].s_conf < c.s + turn_at &&
                 // (and at any other road once he has stood there so long: the director asks who comes along the main road to let him in, and some do)
                 (on_site(c, P.ev[c.ev]) || (c.waiting && c.still_t > kLetInAfter))) {
                 c.join_s = std::max(c.s, P.ev[c.ev].s_stop); c.join_to = std::min(past_place(P, c.ev), c.s + turn_at); c.join_go = false;
@@ -3305,6 +3320,7 @@ struct Commute::Impl {
                     // (the way over is his from here until he is past it, whoever keeps him in the middle of it: the director tells the others. A car on
                     //  the main road closed up before one that had stopped for people running by, and neither could go on; 2026-12-27)
                     const auto goes = [&] {
+                        if (space && c.v < 0.5f && at_bar(c)) return false;
                         if (space) {
                             c.join_s = c.s; c.join_to = past_place(P, c.ev);
                             c.join_go = space->director().go(key_of(c), 0.0f, [&] { return join_ground(c); }, *space);
@@ -3901,6 +3917,15 @@ struct Commute::Impl {
                 Car& o = cars[size_t(vs_index(c.gblock))];
                 const ParkDirector::Ground* turn = space->director().find(key_of(c));
                 if (o.present && !o.dead && o.path && !o.path->rev && o.v < 0.1f && o.stand > 2.0f && ((!P.rev && o.q_by == k) || (turn && turn->moving)) && o.back_left <= 0.0f && !o.man.on && !o.passing) { o.back_left = 1.2f; o.back_asked = true; }
+            }
+            // ... and before any other system's as well: a bus at the airfield's junction could not go on for the corner of a car that had stopped
+            // for it at its flank, and nobody told that car (2026-12-29)
+            if (ok && !P.rev && c.v < 0.1f && c.still_t > 4.0f && (c.at_ground || c.waiting) && c.back_left <= 0.0f && !c.man.on && !c.passing) {
+                static thread_local std::vector<const VBox*> by_me;
+                space->around(to.c, 9.0f, by_me);
+                for (const VBox* o : by_me)
+                    if (vs_sys(o->key) != VSys::Commute && !(o->flags & (kVsPerson | kVsParked | kVsPhysical)) && std::abs(o->y - to.y) < 2.0f && space->blocked_for(o->key) > 3.0f &&
+                        glm::dot(to.c - o->c, o->fwd()) < 0.0f && glm::dot(to.fwd(), o->fwd()) > 0.5f && vs_gap(to, *o) < 0.25f) { c.back_left = 1.2f; c.back_asked = true; break; }
             }
             if (!ok) {
                 c.pos = g_pos; c.rear = g_rear; c.yaw = g_yaw; c.s = g_s; c.steer = g_steer; c.yl = g_yl; c.v = 0.0f; c.line_off = g_off; c.line_yaw = g_off_yaw;

@@ -19,6 +19,7 @@ constexpr float kEdgeIn = ramp_taper::kEdgeIn;      // an edge line's middle thi
 constexpr float kEdgeW = 0.14f;
 constexpr float kBeside = 0.3f;         // a ramp lies on its road's paving while the ground between them is under this
 constexpr float kGoreOpen = 3.0f;       // a gore ends where this much ground lies between the two asphalts ...
+constexpr float kGoreStep = 0.35f;      // ... or where the two lie this far apart in height (its asphalt ends at 0.5 m: bridges.cpp place_ramp_gores)
 constexpr float kGoreLong = 45.0f;      // ... or this far from where they part
 constexpr float kHatchW = 0.30f, kHatchGap = 2.0f;
 
@@ -190,6 +191,7 @@ std::string paint_text(PaintStats* stats) {
                     const Near pn = near_on_any(line_points(prev), ro);
                     if (std::abs(pn.d - kPaved * line_width(prev)) > 1.0f) break;
                 }
+                if (std::abs(P[size_t(k)].y - a.nr.q.y) > kGoreStep) break;      // (one climbs away from the other: no paving between them from here)
                 ramp_edge.push_back(glm::vec3(re.x, P[size_t(k)].y, re.y));
                 road_edge.push_back(glm::vec3(ro.x, a.nr.q.y, ro.y));
                 if (k != i0) along += glm::length(x - glm::vec2(P[size_t(k - step)].x, P[size_t(k - step)].z));

@@ -126,6 +126,7 @@ struct Lorry {
     float     lat = 0.0f, lat_to = 0.0f;         // metres right of its way: making way for a siren (drive_step)
     float     lat_slope = 0.0f;                  // d lat / d s: it moves over by steering (npc/lane_shift.h), the tangent of its angle to its way
     float     back_m = 0.0f;                     // metres it still backs, straightening, to get room to pull out round a hole (drive_step)
+    bool back_own = false;                       // ... straight back along its own length, its wheels straight (its nose at the car beside it)
     glm::vec2 axle{0.0f}; bool axle_ok = false;  // its rear axle on the ground plan: dragged after its middle - its heading follows (npc/lane_shift.h drag_rear)
     TruckRecovery recovery;
     float     held = 0.0f;                       // seconds it has stood where it would drive
@@ -672,10 +673,22 @@ struct Quarry::Impl {
                 });
                 if (room < 1e8f) vmax = std::min(vmax, std::sqrt(2.0f * kBrake * 0.8f * std::max(room - 0.5f, 0.0f)));
             }
+            // (its flank at a car's that stands as well - where a slip lane runs into a queue: one of the two must give way, and it can see to back up.
+            //  In a queue it stops 1.4 m behind; nearer than that is beside. 2026-12-29)
+            if (h.hit && h.d < 0.6f && L.held > 5.0f && L.back_m <= 0.0f && !D.reverse && !passing && !in_turn && D.at > 6.0f && !in_yard(L.pos) &&
+                !(h.flags & (kVsParked | kVsPerson)) && !hole)
+                L.back_m = 4.0f, L.back_own = true;
             // (a siren behind on its way, or coming toward it: to the shoulder, slowly; stopped when it is close)
             //  (not stopped while still in its way, nor for a siren that itself stands: npc/commute.cpp A SIREN)
             const bool narrow = D.narrow_at(D.at) || in_yard(L.pos);
             L.lat_to = (sd > 0.0f || for_drop) && !narrow ? 1.1f : 0.0f;
+            // (back from the shoulder when nobody is where it goes: beside a queue it turned its nose into the car next to it, and the two stood
+            //  there for good, each in the other's way; 2026-12-29)
+            if (!passing && !in_turn && !narrow && L.lat_to < L.lat - 0.3f)
+                for (float d : { -kHalfL, 0.0f, kHalfL, 2.0f * kHalfL }) {
+                    glm::vec2 q; float y = 0.0f;
+                    if (way_at(D, std::clamp(D.at + d, 0.0f, D.length()), L.lat_to, q, y) && !space->free(vs_box(key_of(L), glm::vec3(q.x, L.pos.y, q.y), y, kHalfL, kHalfW), 0.3f)) { L.lat_to = L.lat; break; }
+                }
             const bool stop = !passing && !in_turn && siren_speed > 1.0f && !space->in_way(key_of(L)) && (narrow || std::abs(L.lat - L.lat_to) < 0.15f);
             if (sd > 0.0f) vmax = std::min(vmax, sd < 45.0f && stop ? 0.0f : 4.0f);
             if (L.pass_until > D.at) L.lat_to = L.pass_lat;      // (round a hole)
@@ -695,14 +708,21 @@ struct Quarry::Impl {
         LaneShift sh{ L.lat, L.lat_slope };
         const float slope0 = L.lat_slope;
         const bool backing = L.back_m > 0.0f && !D.reverse;
+        float want0 = L.yaw;
         if (backing) {
             // (no room left to pull out - the guard, below: back a few metres along its own length, straightening)
             const float ds = std::min({ 0.8f * kDt, L.back_m, D.at });
             D.at -= ds; L.back_m = ds > 1e-4f ? L.back_m - ds : 0.0f;
-            sh.lat -= sh.slope * ds;
-            sh.slope -= std::clamp(sh.slope, -curv * ds, curv * ds);
+            if (glm::vec2 mid, side; L.back_own && way_at(D, D.at, 0.0f, mid, want0) && way_at(D, D.at, 1.0f, side, want0)) {
+                sh.lat = glm::dot(xz(L.pos) - fwd_of(L.yaw) * ds - mid, side - mid);
+                sh.slope = std::tan(std::clamp(std::remainder(L.yaw - want0, 6.2831853f), -1.0f, 1.0f));
+            } else {
+                sh.lat -= sh.slope * ds;
+                sh.slope -= std::clamp(sh.slope, -curv * ds, curv * ds);
+            }
             v = L.back_m > 0.0f ? ds / kDt : 0.0f;
         } else {
+            L.back_own = false;
             D.at = std::min(D.at + v * kDt, D.length());
             lane_shift_step(sh, L.lat_to, D.at - at0, curv);
         }
@@ -738,6 +758,7 @@ struct Quarry::Impl {
                 //  until 2026-12-04 it went sideways alone, standing. Stopped while backing: it waits where it is.)
                 if (backing) L.back_m = 0.0f;
                 else if (round_hole && std::abs(L.lat_to - lat0) > 0.3f) L.back_m = 5.0f;
+                else if (!D.reverse && L.held > 4.0f && L.lat > 0.3f && L.lat_slope < -0.05f) L.back_m = 3.0f, L.back_own = true;      // (its nose already at the car beside it: back onto the shoulder)
             }
             publish(L);
             L.held = std::abs(L.speed) < 0.2f && !D.done() && !L.waiting ? L.held + kDt : 0.0f;
