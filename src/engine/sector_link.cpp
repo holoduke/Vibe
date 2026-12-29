@@ -350,7 +350,8 @@ bool make(const std::string& folder, const std::string& from, const std::string&
     }
     for (const sr::Entry& q : reg.entries) if (q.what == sr::Entry::Place && q.id != S[0].name && q.id != S[1].name) {
         Side o; std::string w;
-        if (!q.hosted() && read_side(q.from, wl, o, w)) discs.push_back({ M.local(o.W.G), 400.0 }); else if (globe::ground_distance(sector::centre(q.sector), M.G) < around + 5000.0) discs.push_back({ M.local(sector::centre(q.sector)), 700.0 });
+        if (!q.hosted() && read_side(q.from, wl, o, w)) discs.push_back({ M.local(o.W.G), std::min(400.0, o.grounds() + 40.0) });      // (by its own size: a road may begin beside a place - 2026-12-29)
+        else if (globe::ground_distance(sector::centre(q.sector), M.G) < around + 5000.0) discs.push_back({ M.local(sector::centre(q.sector)), 700.0 });
     }
     for (const Side& s : S) {
         discs.push_back({ M.local(s.W.G), s.grounds() });

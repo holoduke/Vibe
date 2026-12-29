@@ -207,7 +207,9 @@ TEST_CASE("packages: a sidecar's lamp inside - all round, or a spot with its axi
     CHECK(L.reach == 0.f);
     REQUIRE(place_package::parse_lightin("lightin 1 14 3 2 spot 8 -4 0 18 42 night reach 57", L));
     CHECK(L.night_only);
-    CHECK(L.reach == 57.f);
+    CHECK(L.reach == 57.f); CHECK(!L.warm);
+    REQUIRE(place_package::parse_lightin("lightin 1 14 3 2 spot 0 1 0 18 42 night reach 57 warm", L)); CHECK(L.warm); CHECK(L.reach == 57.f);
+    CHECK_FALSE(place_package::parse_lightin("lightin 1 14 3 2 spot 0 1 0 18 42 night warm", L));      // (`warm` is a floodlight's)
     CHECK_FALSE(place_package::parse_lightin("lightin 0 12 0 night reach 57", L));
     CHECK_FALSE(place_package::parse_lightin("lightin 0 12 0 spot 1 -1 0 15 38 night reach -4", L));
     CHECK_FALSE(place_package::parse_lightin("lightin 0 12 0 spot 1 -1 0 15 38 night reach 999", L));

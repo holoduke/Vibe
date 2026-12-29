@@ -10,6 +10,7 @@
 // SPOM, corner softening, shell extrusion).
 
 #include "engine/vk_engine.h"
+#include "engine/facade_glass.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/town_bus.h"
 #include "engine/vk_engine/systems/rocks.h"
@@ -81,7 +82,7 @@ VulkanEngine::CastleMeshGpu PackagesSys::make_mesh_part(const game::LevelMesh& l
         MeshLods lods;
         // (-7, windows with rooms behind them: every pane is a quad of its own, and a coarser level can only leave panes OUT -
         //  the skyscraper was seen through from a kilometre off, 2026-12-23. They are two triangles each: whole at any distance)
-        if (!no_lod && !lm.sway && lm.tex_albedo != -3 && lm.tex_albedo != -7 && !lm.full_emissive)
+        if (!no_lod && !lm.sway && lm.tex_albedo != -3 && !facade::draws_itself(lm.tex_albedo) && !lm.full_emissive)
             lods = build_mesh_lods_cached(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size());
         if (lods.levels > 0) {
             std::vector<uint32_t> all(lm.idx.begin(), lm.idx.end());
@@ -170,7 +171,7 @@ void PackagesSys::init_castle_meshes() {
             if (eng.pstream_->lm_place[i]>=0 && lm.show_m>0 && lm.show_m<eng.pstream_->r_in &&
                 glm::distance(eng.startup_focus_,glm::clamp(eng.startup_focus_,lm.bmin,lm.bmax))>150.f &&
                 !std::getenv("VIBE_RELEASE_COOK")) continue;
-            if (!lm.verts.empty() && !lm.idx.empty() && !no_lod && !lm.sway && lm.tex_albedo != -3 && lm.tex_albedo != -7 && !lm.full_emissive)
+            if (!lm.verts.empty() && !lm.idx.empty() && !no_lod && !lm.sway && lm.tex_albedo != -3 && !facade::draws_itself(lm.tex_albedo) && !lm.full_emissive)
                 asks.push_back({ reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size() });
         }
         prepare_mesh_lods_many(asks);
@@ -659,6 +660,11 @@ void PackagesSys::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
     if (g.tex_albedo == -7) {          // (a pane whose room the shader draws - cube.frag interior_window: .r how much it is night)
         const float night7 = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
         emissive = glm::vec4(night7, 0.0f, 0.0f, 3.0f);
+    }
+    if (facade::curtain_wall(g.tex_albedo)) {  // (a curtain wall: facade_glass.glsl - .g which glass, .b a seed, so that two towers of one design are not lit alike)
+        const float nightf = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
+        const glm::vec2 c = glm::floor(glm::vec2(g.xf[3].x, g.xf[3].z) / 8.0f);
+        emissive = glm::vec4(nightf, float(facade::kFirst - g.tex_albedo), glm::fract(c.x * 0.1031f + c.y * 0.1717f), 4.0f);
     }
     if (g.emissive.a > 0.5f && g.emissive.a < 1.5f && (g.emissive.r < 3.5f || g.emissive.a > 1.2f)) {       // (flames burn at full strength by day too; .a 1.25: a bright lamp that is dimmed by day all the same - the airfield's runway lights, airfield.cpp)
         const float night = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);

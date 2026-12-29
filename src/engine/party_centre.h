@@ -296,7 +296,8 @@ inline Machine machine_at(float t) {
     return m;
 }
 
-// ------------------------------------------------------------------ the throw's right hand (model space: x right, y up, -z ahead)
+// ------------------------------------------------------------------ the throw as the player's own eyes see his right hand (model space: x right, y up, -z ahead;
+// from outside it is the clip's: party_bowler.h, people/bowler_pose.h)
 // t: seconds before (-) and after (+) the ball leaves. Held at the chest with both hands, the swing back past the hip, down and
 // through; the hand goes on up to the shoulder's height and sinks.
 struct Swing { glm::vec3 hand{ 0.0f }; float weight = 0.0f; bool both = false; };

@@ -79,6 +79,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/people/fishing_kit.h"
 #include "engine/vk_engine/people/beach_play.h"      // (friends on the beach: their clips, the ball, the disc)
 #include "engine/vk_engine/people/tennis_pose.h"
+#include "engine/vk_engine/people/bowler_pose.h"
 #include "engine/vk_engine/people/party_play.h"      // (the party centre's guests and staff: their clips, the bowler's hand, the cue)
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
@@ -246,7 +247,7 @@ int npc_emotion(const npc::View& v, uint32_t id, double now, bool player_close, 
     if (partyplay::at_it(v)) {      // (the party centre: a good evening - and the DJ at his desk)
         if (v.style == partyplay::kDance) return pick({ kEHappy, kELaughing, kEHappy, kEAmused, kEContent, kELaughing, kEProud, kEHappy });
         if (v.style == partyplay::kDj) return pick({ kEContent, kEFocused, kEHappy, kEAmused });
-        if (v.style == partyplay::kSway || v.style == partyplay::kCheer || v.style == partyplay::kThrowGood) return pick({ kEHappy, kELaughing, kEContent });
+        if (v.style == partyplay::kSway || v.style == partyplay::kCheer) return pick({ kEHappy, kELaughing, kEContent });
     }
     if (v.pose == npc::Pose::Run) return pick({ kEFocused, kETired, kEFocused, kEPain });      // (at part strength, for a moment: face_life.h)
     if (v.pose == npc::Pose::Drive) return pick({ kENeutral, kEFocused, kEBored, kEContent });
@@ -3292,7 +3293,7 @@ void NpcsSys::npc_pose(float dt) {
                 if (party_mirror >= 0) in.action_mirror = party_mirror == 1;
                 if (pastime) in.action_mirror = false;      // (what he holds is in the right hand)
             }
-            in.action_in_place = loop_walk || beach_at;
+            in.action_in_place = loop_walk || beach_at || (party_at && partyplay::bowls(v.style));
             if (loop_walk) {
                 in.walk_rate=rate;
                 if (!a.fresh_pose && !kNoLife && a.unarmed && a.lod<=1)
@@ -3985,6 +3986,17 @@ void NpcsSys::npc_pose(float dt) {
             in.hold_hands = uint8_t(hands); if (hands) { in.hold_halflife = 0.06f; in.fidgets = 0.0f; }
             for (int h = 0; h < 2; ++h) if (hands & (1 << h)) { in.hold_grip[h] = glm::vec3(inv * glm::vec4(og[h], 1.0f)); in.hold_fingers[h] = glm::normalize(glm::mat3(inv) * of[h]); in.hold_palm[h] = glm::normalize(glm::mat3(inv) * op[h]); in.hold_curl[h] = 0.85f; }
         }
+        // A BOWLER'S BALL (people/bowler_pose.h): both hands round it, then the arm that swings it - where the clip's own hands are, turned to the ball
+        const auto bowler_holds = [&] {
+            const PersonLook L = people_look(a.person, a.dress); const glm::vec3 own = eng.people_ && eng.people_->ok ? glm::vec3(L.width, L.height, L.width) : glm::vec3(1.0f);
+            const auto& rtm = *eng.anim_set_.runtime;
+            const bowler_grip::Grip& grip = bowler_grip::of(eng.anim_set_, a.build, in.body_rest, (2.0f * own.x + own.y) / 3.0f);      // (his own fingers in the holes)
+            eng.sys<PartySys>().party_bowler_size(int(v.id), own, grip);
+            const bowler_pose::Held h = v.style == partyplay::kTake ? bowler_pose::taken(bowler_pose::take(rtm, 1), v.act_t, glm::vec3(0.0f, party::kReturnY, -party::kTakeReach) / own, grip)
+                                                                    : bowler_pose::swung(bowler_pose::take(rtm, 0), v.style == partyplay::kThrow ? v.act_t : 0.0f, grip);
+            bowler_pose::put(in, h, v.style == partyplay::kThrow ? 0.03f : 0.08f);
+        };
+        if (v.style == partyplay::kCarry && v.kind == npc::Kind::Person && npc::mood_of(v.mood) == npc::Mood::Calm) bowler_holds();
         if (party_at) { vibe::fn_part([&] {
             if (v.style == partyplay::kDj) rf.model[3] = glm::vec4(v.pos + party::dj::kCloser * glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)), 1.0f);      // (a body is drawn 11 cm behind its place, as a player's is behind his eyes: at the desk that was what his arms came short)
             const glm::mat4 inv = glm::inverse(rf.model);
@@ -4010,12 +4022,8 @@ void NpcsSys::npc_pose(float dt) {
             }
             auto& prop = g_carry_shown[size_t(body_of[k])];
             vibe::fn_part([&] {
-            if (v.style <= partyplay::kThrowBad) {      // (the ball: held, swung, let go - the ball itself is levels/city/code/party_centre.cpp's, from the same numbers)
-                const partyplay::Hand h = partyplay::bowler(v.act_t);
-                if (h.weight > 0.02f) {
-                    in.hold_hands = h.both ? 3 : 2; in.hold_halflife = 0.035f; in.hold_curl[1] = 0.35f; in.hold_grip[1] = h.grip; in.hold_fingers[1] = h.fingers; in.hold_palm[1] = h.palm;
-                    in.hold_grip[0] = h.ball + glm::vec3(-0.12f, -0.02f, 0.0f); in.hold_fingers[0] = glm::vec3(0.0f, 0.1f, -1.0f); in.hold_palm[0] = glm::vec3(1.0f, 0.15f, 0.0f); in.hold_curl[0] = 0.25f;
-                }
+            if (partyplay::bowls(v.style)) {      // (the ball: taken, held, swung, let go - the ball itself is levels/city/code/party_centre.cpp's, from the same clip)
+                bowler_holds();
             } else if (v.style == partyplay::kPool || v.style == partyplay::kCue) {
                 const partyplay::CueNow c = partyplay::cue(v, glm::clamp(v.aim.y - v.pos.y, 0.7f, 0.9f));
                 in.hold_hands = c.hands; in.hold_halflife = 0.06f; in.hold_curl[0] = 0.15f; in.hold_curl[1] = 0.85f;

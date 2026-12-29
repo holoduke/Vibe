@@ -54,7 +54,9 @@ layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // sunlight th
 float road_rough_to_gloss_d(float r) { return clamp((0.70 - r) / 0.45, 0.0, 1.0); }      // (road_mesh.glsl road_gloss_to_rough, back)
 #include "sun_horizon.glsl"
 #include "road_sky.glsl"        // the sky-view picture (binding 24) and the sky in a direction
+#include "facade_glass.glsl"    // a curtain wall's mirror (fg_mirror)
 #include "car_paint.glsl"
+#include "facade_sky.glsl"      // (fg_outside)
 #include "ground_haze.glsl"
 #include "sandstone_region.glsl"   // where the white sandstone is: the bounce off its sand ground (sand_ground)
 #include "contact_shadow.glsl"
@@ -623,6 +625,23 @@ void dl_main(ivec2 frag, float z_buf) {
         // tower's panes kept their colour while its frames and the land round it were hazed - a
         // speckle of the haze's colour on a dark facade (2026-12-01; possible since there is one
         // haze: ground_haze.glsl ground_haze_ext).
+        // A CURTAIN WALL (facade_glass.glsl): cube.frag left the light that comes through the glass; here is what the glass mirrors - within
+        // kFgRays of the eye the reflections' pass sends a ray (its record: rf_store), beyond that the sky with its clouds over the land.
+        if (material_id == 5 && dot(g0.rgb, vec3(1.0)) >= 1e-4) {
+            vec4 fg = texelFetch(u_gbuffer1, frag, 0);
+            if (fg.a > 0.9) {
+                vec3  Nf = octa_decode(fg.xy), Vf = -pre_to / max(pre_d, 1e-3), Rf = reflect(-Vf, Nf);
+                if (dot(Rf, Nf) < 0.01) Rf = normalize(Rf + Nf * (0.02 - dot(Rf, Nf)));
+                vec3  kf = g0.rgb * fg_mirror(fg.b, dot(Vf, Nf));
+                bool  rays = scene.rt_flags.x != 0 && (scene.rt_flags2.y & 1) != 0 && (ft.enabled & 4u) != 0u;
+                float near_k = rays ? 1.0 - smoothstep(kFgRays0, kFgRays1, pre_d) : 0.0;
+                if (near_k > 0.01) {
+                    g_rf_rec = rf_ask(lv_oct(Nf), 0.03, 1.0, kRfFacade, vec3(0.0), 0.0);
+                    g_rf_k = kf * near_k * ground_haze_ext(pre_d);
+                }
+                if (near_k < 0.99) pre_c += kf * (1.0 - near_k) * fg_outside(world_pos, Rf);
+            }
+        }
         if (material_id == 5 && dot(g0.rgb, vec3(1.0)) >= 1e-4)
             pre_c = ((int(scene.globe_info.w) & 402653184) == 402653184)          // (VIBE_RM_SKIP=402653184: the haze's own colour - it must match the sky behind)
                   ? ground_haze_colour(pre_to / max(pre_d, 1e-3), normalize(scene.sun_direction.xyz))
@@ -3067,7 +3086,5 @@ void main() {
     float z_buf = texelFetch(u_depth, px, 0).r;
     dl_main(px, z_buf);
     float through = water_over(px, z_buf);
-#ifndef DL_PASSTHRU
-    rf_store(px, through);
-#endif
+    rf_store(px, through);      // (the mask draw too: a curtain wall's mirror)
 }

@@ -1,5 +1,6 @@
 // state/tier_pool.h: models drawn through copies, held at the detail their nearest copy asks for.
 #include "engine/vk_engine/state/tier_pool.h"
+#include "engine/facade_glass.h"
 
 #include "engine/cache_dir.h"
 #include "engine/cpu_prof.h"
@@ -24,7 +25,7 @@ constexpr uint64_t kKey = uint64_t(1) << 61;
 
 VulkanEngine::CastleMeshGpu VulkanEngine::TierPool::add(VulkanEngine& E, const std::string& name, const game::LevelMesh& lm) {
     static const bool off = std::getenv("VIBE_NO_CHUNK_TIERS") != nullptr || std::getenv("VIBE_NO_MESH_LOD") != nullptr;
-    if (off || lm.sway || lm.tex_albedo == -3 || lm.tex_albedo == -7 || lm.full_emissive || lm.idx.size() < chunks::kLeastTris * 3) return E.sys<PackagesSys>().make_mesh_part(lm);
+    if (off || lm.sway || lm.tex_albedo == -3 || facade::draws_itself(lm.tex_albedo) || lm.full_emissive || lm.idx.size() < chunks::kLeastTris * 3) return E.sys<PackagesSys>().make_mesh_part(lm);
     const Vertex* v = reinterpret_cast<const Vertex*>(lm.verts.data());
     MeshLods lods = build_mesh_lods_cached(v, lm.verts.size(), lm.idx.data(), lm.idx.size());
     const std::vector<chunks::Source> src{ { v, lm.verts.size(), lm.idx.data(), lm.idx.size(), &lods } };

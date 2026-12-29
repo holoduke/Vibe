@@ -1,6 +1,7 @@
 // Rebuild or refit the frame's ray-tracing scene. Resource setup, terrain
 // refits and static brush baking live in rt_setup.cpp.
 #include "engine/hit_geometry.h"
+#include "engine/facade_glass.h"
 #include "engine/veg_lod.h"
 #include "engine/forest_groves.h"
 #include "engine/vk_engine/settings_types.h"
@@ -727,7 +728,15 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     for (const CastleMeshGpu* gp : parts_pick) {
         const CastleMeshGpu& g = *gp;
         if (partblas::pending(g)) continue;
-        if (g.emissive.a > 0.5f) {
+        if (facade::curtain_wall(g.tex_albedo)) {
+            // The whole side of a tower: it stops the sun and stands in other mirrors - by day in its glass's colour, at night by its windows' light.
+            glm::vec4 k[4];
+            sys<PackagesSys>().mesh_part_consts(gp, k);
+            const bool lit = k[1].r > 0.5f;
+            put(kept, g, far_mask(0xFFu, g.bmin, g.bmax, n_far_masked), glm::vec4(g.tint * (lit ? 0.02f : 0.30f), lit ? 1.0f : 0.0f),
+                lit ? glm::vec4(0.13f, 0.108f, 0.078f, 1000.0f) : glm::vec4(0.0f, 0.0f, 0.0f, 1000.0f), kNoTex);      // (.w 1000: a curtain wall, to a mirror's ray - refl_trace.comp hit_light)
+            gp = nullptr;  // this slot is already complete
+        } else if (g.emissive.a > 0.5f) {
             // A lamp reflects its daytime colour without blocking the sun.
             glm::vec4 k[4];
             sys<PackagesSys>().mesh_part_consts(gp, k);

@@ -33,6 +33,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/rel_view.h"
+#include "engine/vk_engine/people/bowler_pose.h"
 #include "engine/vk_engine/people/party_play.h"
 #include "engine/road_walk.h"
 #include "engine/vk_engine/ground_close.h"
@@ -677,6 +678,8 @@ void BodySys::pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnima
 
 // The local player's body for this frame. Called once the frame's camera is known (the body
 // rides on the interpolated camera, like the flashlight).
+const bowler_grip::Grip& BodySys::own_grip() const { return bowler_grip::of(eng.anim_set_, eng.player_build_, eng.people_ ? eng.people_->rest_of(eng.player_build_) : std::span<const glm::vec3>(), game::Player::kBodyScale); }
+
 void BodySys::update_player_body(float dt) {
     eng.body_drawn_ = false;
     eng.anim_ms_ = eng.skin_ms_ = 0.0f;
@@ -784,7 +787,7 @@ void BodySys::update_player_body(float dt) {
             // cannot hide a valid floor underneath it.
             return anim_ground_height(foot_center.x+x, foot_center.z+z, foot_center.y + .18f - .60f);
         });
-    const bool pace_on = tps && eng.game_.tps_pace && walk_mode && drv.grounded && std::getenv("VIBE_BODY_WALK") == nullptr;
+    const bool pace_on = tps && eng.game_.tps_pace && walk_mode && drv.grounded && !eng.sys<PartySys>().party_player_bowl().throws && std::getenv("VIBE_BODY_WALK") == nullptr;
     {
         anim::PaceParams pp;
         pp.start_time = eng.game_.tps_pace_start; pp.stop_time = eng.game_.tps_pace_stop; pp.turn_rate = eng.game_.tps_pace_turn;
@@ -1087,19 +1090,19 @@ void BodySys::update_player_body(float dt) {
             in.velocity = in.desired_velocity = glm::vec3(0.0f); in.held = anim::HeldItem::None; in.aiming = false; in.first_person = false; in.has_look_at = false;
         }
     }
-    // BOWLING (levels/city/code/party_centre.cpp): empty hands, the ball in them, and on E the guests' throw
+    // BOWLING (levels/city/code/party_centre.cpp): empty hands, the ball in them, and on E the guests' own delivery, walked up to the line
     if (const PlayerBowl pb = eng.sys<PartySys>().party_player_bowl(); pb.on && !entering && !eng.body_seated_ && !lying && !pseat.active) {
         in.held = anim::HeldItem::None; in.aiming = false;
-        if (const anim::ClipId id = pb.throws && !in.first_person ? eng.anim_set_.runtime->find_clip("kimodo_party_bowl_throw_b") : anim::ClipId(-1); id >= 0) {
-            in.action_clip = id; in.action_time = std::clamp(pb.t + partyplay::kClipRelease, 0.0f, eng.anim_set_.runtime->clip(id).duration); in.action_mirror = true; in.action_in_place = true;
-            in.velocity = in.desired_velocity = glm::vec3(0.0f); in.has_look_at = false;
-        }
-        const partyplay::Hand h = partyplay::own_bowler(pb.t, in.first_person);
-        if (h.weight > 0.02f) {
-            in.hold_hands = h.both ? 3 : 2; in.hold_halflife = 0.035f;
-            in.hold_grip[1] = h.grip; in.hold_fingers[1] = h.fingers; in.hold_palm[1] = h.palm; in.hold_curl[1] = 0.35f;
-            in.hold_grip[0] = h.ball + glm::vec3(-0.12f, -0.02f, 0.0f); in.hold_fingers[0] = glm::vec3(0.0f, 0.1f, -1.0f); in.hold_palm[0] = glm::vec3(1.0f, 0.15f, 0.0f); in.hold_curl[0] = 0.25f;
-        }
+        if (!in.first_person) {
+            const auto& rtm = *eng.anim_set_.runtime; const float t = pb.t + party::kThrowRelease;
+            if (const anim::ClipId id = pb.throws ? rtm.find_clip(bowler_pose::kClip[0]) : anim::ClipId(-1); id >= 0) {
+                in.action_clip = id; in.action_time = std::clamp(t, 0.0f, rtm.clip(id).duration); in.action_mirror = false; in.action_in_place = true;
+                in.velocity = in.desired_velocity = glm::vec3(0.0f); in.has_look_at = false;
+            }
+            if (pb.throws || pb.t < 0.0f) {
+                bowler_pose::put(in, bowler_pose::swung(bowler_pose::take(rtm, 0), pb.throws ? t : 0.0f, own_grip()), pb.throws ? 0.03f : 0.08f);
+            }
+        } else if (const partyplay::Hand h = partyplay::own_bowler(pb.t, true); h.weight > 0.02f) bowler_pose::put(in, bowler_pose::seen(h.grip, h.fingers, h.palm, h.weight, h.both, pb.t, own_grip()), 0.035f);
     }
     {
         // THE LIMB GUARD (people/limb_guard.cpp) on the body seen from outside - third person, at a wheel or beside the

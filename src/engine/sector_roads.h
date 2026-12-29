@@ -52,6 +52,8 @@ struct Road {
     std::vector<glm::vec2> via;
 };
 bool parse(std::string_view text, std::vector<Road>& out, std::string* error = nullptr);
+// `meets <folder>` in it: another place, seen from this one's folder, whose roads lie there already (sector_roads_make.cpp Neighbours).
+std::vector<std::string> meets_of(std::string_view text);
 
 // WHAT STANDS BESIDE A ROAD OVER A MOUNTAIN (sector_link.cpp says where; metres from the line's first point; side: 1 right of the way it runs, -1 left).
 struct Rail  { float side = 1, a = 0, b = 0; bool ends_a = true, ends_b = true; };      // a guard rail; where it ends it goes down into the ground (else the next piece of road has the rest)

@@ -12,6 +12,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -181,5 +182,28 @@ TEST_CASE("place roads: made into a place's files, the game's readers take them,
     // made again: letter for letter, and the ground does not add up
     REQUIRE(sr::make(root, 20.9f, made, &err));
     CHECK(text("place.pkg") == p1); CHECK(text("old-mill.places") == q1);
+    fs::remove_all(dir, ec);
+}
+
+// (2026-12-29: the city's avenue began 25 cm under the road from home, and a mound of earth lay across that road: both places had raised the land)
+TEST_CASE("place roads: joined to a road of another place at its height, and no earth on either", "[sector][roads][settlements]") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("vibe_t_meets_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::error_code ec; fs::create_directories(dir / "city-old-mill", ec);
+    for (const char* who : { "highmill", "old-mill", "city-old-mill/26" }) { fs::copy(fs::path("assets/sectors") / who, dir / who, fs::copy_options::recursive, ec); REQUIRE_FALSE(ec); }
+    const std::string root = (dir / "highmill").generic_string(); std::string err;
+    const auto text = [&](const std::string& f) { const res::Blob b = res::read("file:" + f); return std::string(b.text()); };
+    const std::string said_so = text(root + "/highmill.roads");
+    REQUIRE(sr::meets_of(said_so) == std::vector<std::string>{ "../city-old-mill/26", "../old-mill" });
+    const auto lies_near = [&](sr::Made& made) { INFO(err); REQUIRE(sr::make(root, 20.9f, made, &err)); return std::any_of(made.said.begin(), made.said.end(), [](const std::string& s) { return s.find("the land comes within") != std::string::npos; }); };
+    sr::Made made; CHECK_FALSE(lies_near(made));
+    // the avenue's end: level with the asphalt of the road it joins (a hair under it)
+    std::vector<sr::Line> own, home; REQUIRE(sr::parse_ways(text(root + "/roads.ways"), own, nullptr, &err)); REQUIRE(sr::parse_ways(text((dir / "city-old-mill/26/roads.ways").generic_string()), home, nullptr, &err));
+    const auto stands = [&](const std::string& f) { places::Registry R; REQUIRE(R.parse(text(f), &err)); return glm::vec3(R.all()[0].at); };
+    const glm::vec3 off = stands((dir / "city-old-mill/26/road.places").generic_string()) - stands(root + "/highmill.places");
+    const auto avenue = std::find_if(own.begin(), own.end(), [](const sr::Line& l) { return l.name == "avenue"; }); REQUIRE(avenue != own.end());
+    float best = 1e9f, y = 0.0f;
+    for (const auto& q : home[0].p) if (const float d = glm::distance(glm::vec2(q.x + off.x, q.z + off.z), glm::vec2(avenue->p[0].x, avenue->p[0].z)); d < best) { best = d; y = q.y + off.y; }
+    CHECK(best < home[0].half); CHECK(std::abs(avenue->p[0].y - y) < 0.05f);
     fs::remove_all(dir, ec);
 }

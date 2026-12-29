@@ -7,6 +7,7 @@
 
 #include <functional>
 
+namespace vibe::bowler_grip { struct Grip; }      // people/bowler_grip.h
 namespace vibe {
 
 using PartySys = VulkanEngine::Sys<struct PartySysTag>;
@@ -26,6 +27,8 @@ template<> struct VulkanEngine::Sys<PartySysTag> : SysBase {
     virtual bool party_dancing() const { return false; }                                    // the player dances (E on the club's floor): player_body.cpp, tps.cpp
     virtual PlayerDance party_player_dance() const { return {}; }
     virtual PlayerBowl party_player_bowl() const { return {}; }                          // player_body.cpp, tps.cpp
+    virtual void party_steer(game::PlayerInput&, float) {}                               // a tick of his feet while he bowls: to the mark behind the line, and the run-up itself (core/game_loop.cpp)
+    virtual void party_bowler_size(int, glm::vec3, const bowler_grip::Grip&) {}                                // how tall and broad view `id` is drawn: the ball goes with that hand (npc_world.cpp)
     virtual uint8_t party_dance_net() const { return 0; }                               // the same for the network (PlayerState::dance: 0 none, 1 + which) ...
     virtual PlayerDance party_dance_of(uint8_t, uint32_t) const { return {}; } // ... and what another player who sent that does, on the beat heard here: net/multiplayer.cpp
     virtual bool party_dressed(int) const { return false; }                              // is view `id` one of its guests who dressed up (club, restaurant, the queue): npc_world.cpp, wear.txt "club"

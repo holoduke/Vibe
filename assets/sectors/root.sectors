@@ -4,15 +4,9 @@ vibe-sectors 1
 # Everything not named here is left to the planet's own rule (src/engine/settlements.h).
 
 place 2-9-254-255 old-mill 4 old-mill name "Old Mill"
+place 2-12-2038-2047 highmill 1 highmill name "Highmill"
 overview root.cards
 place 2-12-2038-2049 brook-farm 1 brook-farm name "Brook Farm"
-
-# --- old-mill-brook-farm: the road from old-mill to brook-farm (made by `vibe_sectors link`: change it by making it again)
-road 2-9-254-255 old-mill-brook-farm-1 7 old-mill-brook-farm/1
-road 2-9-254-255 old-mill-brook-farm-2 7 old-mill-brook-farm/2
-road 2-9-254-256 old-mill-brook-farm-3 7 old-mill-brook-farm/3
-road 2-9-254-256 old-mill-brook-farm-4 7 old-mill-brook-farm/4
-# --- to here (old-mill-brook-farm)
 
 # --- city-old-mill: the road from home to old-mill (made by `vibe_sectors link`: change it by making it again)
 road 2-9-255-255 city-old-mill-1 4 city-old-mill/1
@@ -42,3 +36,10 @@ road 2-9-254-255 city-old-mill-24 4 city-old-mill/24
 road 2-9-254-255 city-old-mill-25 4 city-old-mill/25
 road 2-9-254-255 city-old-mill-26 4 city-old-mill/26
 # --- to here (city-old-mill)
+
+# --- highmill-brook-farm: the road from highmill to brook-farm (made by `vibe_sectors link`: change it by making it again)
+road 2-9-254-255 highmill-brook-farm-1 2 highmill-brook-farm/1
+road 2-9-254-255 highmill-brook-farm-2 2 highmill-brook-farm/2
+road 2-9-254-256 highmill-brook-farm-3 2 highmill-brook-farm/3
+road 2-9-254-256 highmill-brook-farm-4 2 highmill-brook-farm/4
+# --- to here (highmill-brook-farm)

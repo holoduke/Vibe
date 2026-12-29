@@ -19,6 +19,8 @@ template<> struct VulkanEngine::Sys<PartyCityTag> final : PartySys {      // (a 
     bool party_dancing() const override;
     PlayerDance party_player_dance() const override;
     PlayerBowl party_player_bowl() const override;
+    void party_steer(game::PlayerInput& pin, float dt) override;
+    void party_bowler_size(int id, glm::vec3 own, const bowler_grip::Grip& grip) override;
     uint8_t party_dance_net() const override;
     PlayerDance party_dance_of(uint8_t dance, uint32_t who) const override;
     bool party_dressed(int id) const override;
@@ -29,5 +31,6 @@ template<> struct VulkanEngine::Sys<PartyCityTag> final : PartySys {      // (a 
     void party_lights_add_all(glm::vec3 eye, float night) const override;
     void party_centre_fx(glm::vec3 eye, const std::function<void(glm::vec3, glm::vec3, float, float, float, float, glm::vec3)>& beam, const std::function<void(glm::vec3, float, glm::vec3)>& blob) const override;
     float party_cellar_lamps(const glm::vec3& at) const override;
+    glm::mat4 player_ball(const PlayerBowl& b, bool first_person) const;      // the ball in his hand, in the world: where, and how it is turned
 };
 } // namespace vibe

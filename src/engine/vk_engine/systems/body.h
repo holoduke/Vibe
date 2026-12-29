@@ -2,6 +2,7 @@
 // player_body.cpp, player/animlab.cpp, player/tps.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
 
+namespace vibe::bowler_grip { struct Grip; }      // people/bowler_grip.h
 namespace vibe {
 
 using BodySys = VulkanEngine::Sys<struct BodySysTag>;
@@ -50,6 +51,7 @@ template<> struct VulkanEngine::Sys<BodySysTag> : SysBase {
     void init_player_body();
     void destroy_player_body();
     int  body_bone(const char* name) const;
+    const bowler_grip::Grip& own_grip() const;      // the player's own fingers on a bowling ball
     void update_player_body(float dt);
     void draw_player_body(VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam);
     bool tps_active() const;      // the setting is on and the player is on foot / swimming

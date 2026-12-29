@@ -705,6 +705,7 @@ struct CharacterAnimationInput {
     // model space - eased in and out by the animator (hold_halflife); hold_curl: how far its fingers
     // close round it (0 open .. 1 a fist). A hand let go goes back to what the layers below have.
     uint8_t   hold_hands = 0;
+    bool      hold_exact = false;      // the grips are the clip's own hands' places (a bowler's ball): followed to the letter, not eased - at six metres a second the ease was a hand's length late
     glm::vec3 hold_grip[2]{};
     glm::vec3 hold_fingers[2]{ glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 0.0f, -1.0f) };
     glm::vec3 hold_palm[2]{ glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f) };

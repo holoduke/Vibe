@@ -322,6 +322,9 @@ layout(push_constant) uniform PC {
 #include "crater_cut.glsl"     // a bomb's crater through paving that is a mesh (2026-12-04): the same pixels as cube_depth.frag drops
 #include "rock_breaker.glsl"   // the rock kit's bake, the breaker pattern, the colour strip by altitude (rk_*): the rock branch of cube_main_surfaces.glsl
 #include "interior_window.glsl"   // the room behind a window, by arithmetic (the tower's panes)
+#define FG_SURFACE
+#include "sky_light.glsl"
+#include "facade_glass.glsl"      // a curtain wall: mullions, spandrels and panes on one quad (texture index -92 .. -95)
 #include "people.glsl"         // skinned characters: regions, the look block, skin / hair materials (people_surface; the skinned branch of cube_main_surfaces.glsl)
 #include "shark_skin.glsl"     // the shark's skin (normal index -17; vk_engine/sharks.cpp)
 #include "car_plate.glsl"
@@ -770,6 +773,18 @@ void main() {
         N = normalize(mix(N1, vec3(0.0, 1.0, 0.0), max(0.0, -Vd.y) * 0.1 + 0.1));
     }
 
+#if !defined(VIBE_VEG_CARD) && !defined(VIBE_VEG_MESH)
+    // A CURTAIN WALL (facade_glass.glsl; .a 4: .r how much it is night, .g which glass, .b the seed of its rooms): what comes through the glass;
+    // the lighting pass adds what it mirrors (gbuffer1.a 1 on a self-lit pixel marks it).
+    if (KIT_BUILD && vEmissive.a > 3.5) {
+        FgPixel g = facade_glass(vWorldPos, N, vUv, vEmissive.r, int(vEmissive.g + 0.5), vEmissive.b, vColor);
+        if (scene.terrain_disp_params.w <= 0.5) g.light += iw_environment(reflect(normalize(vWorldPos - scene.camera_pos.xyz), g.n)) * g.mirror;      // (no lighting pass in this frame)
+        outColor = vec4(g.light, 1.0);
+        outGBuffer0 = vec4(clamp(g.tint, vec3(0.02), vec3(1.0)), 5.0 / 255.0);
+        outGBuffer1 = vec4(octa_encode(g.n), g.mirror, 1.0);
+        return;
+    }
+#endif
     if (vEmissive.a > 0.5) {
         vec3 e = vColor + vEmissive.rgb;
         // (.a 3: a pane whose room is drawn here - interior_window.glsl; .r is how much it is night)

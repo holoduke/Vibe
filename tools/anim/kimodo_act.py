@@ -9,6 +9,7 @@ yaw in degrees, + to the right; 30 pictures a second.
   LH, RH  [(from, to, r, u, f)] or [(frame, r, u, f)]   a wrist: held there; four numbers: a point of a path the hand runs smoothly
   LK, RK  [(from, to, r, u, f)]                   a knee held there (kneeling)
   loop    True: the end is the beginning (the table's too)
+  legs    "R", "L" or "LR": that leg solved to the ankle of the table (the generator keeps a leg that trails behind bent)
   back    how much of the table's back is put on the take afterwards (0 .. 1; class Body), grip: the same for the hands; elbows="down": they hang under a hand that is at the face
 The tables count a standing person's hips at .94; this body's are at .99 with its knees at ease (.94 bent them by 50 degrees). `Act` adds what is missing by how high the hips are over the lower foot.
 Writes <name>_<seed><a, b ..>.bvh, `count` takes a seed made in one go (soma_to_smplh.pl, then vibe_animcook --kimodo-pack), and prints how well each take kept to the table; `best.txt` has the best take of each."""
@@ -77,6 +78,15 @@ class Body:
             for j in arm: G[:, j] = r1.as_matrix() @ G[:, j]
             for j in fore: G[:, j] = r2.as_matrix() @ G[:, j]
             fk(sorted(arm - {a}))
+        for side in act.d.get('legs', ''):      # (a leg the generator does not stretch as far as the table asks: solved to its ankle, the foot's own turn kept)
+            from scipy.interpolate import PchipInterpolator
+            side = {'L': 'Left', 'R': 'Right'}[side]; a, b, c = J[side + 'Leg'], J[side + 'Shin'], J[side + 'Foot']; pts = act.points[side + 'Foot']; ks = sorted(pts); v = np.array([gen(pts[k]) for k in ks])
+            goal = smooth(PchipInterpolator(ks, v)(np.clip(np.arange(T), ks[0], ks[-1])), .7); la, lb = np.linalg.norm(P[:, b] - P[:, a], axis=1), np.linalg.norm(P[:, c] - P[:, b], axis=1)
+            d = goal - P[:, a]; D = np.linalg.norm(d, axis=1); far = np.minimum(D, .992 * (la + lb)); u = d / D[:, None]; goal = P[:, a] + u * far[:, None]
+            pole = P[:, b] - P[:, a]; pole -= u * (pole * u).sum(1, keepdims=True); pole = smooth(pole, 2); pole -= u * (pole * u).sum(1, keepdims=True); pole /= np.maximum(np.linalg.norm(pole, axis=1, keepdims=True), 1e-6)
+            x = np.clip((la ** 2 - lb ** 2 + far ** 2) / (2 * far), -la, la); y = np.sqrt(np.maximum(la ** 2 - x ** 2, 0)); el = P[:, a] + u * x[:, None] + pole * y[:, None]
+            r1 = rot_between(P[:, b] - P[:, a], el - P[:, a], 1.); r2 = rot_between(P[:, c] - P[:, b], goal - el, 1.)
+            G[:, a] = r1.as_matrix() @ G[:, a]; G[:, b] = r2.as_matrix() @ G[:, b]; fk(sorted(self.under(a) - {a}))
         self.still(P, G, L, bool(act.d.get('loop'))); fk(range(len(par)))
         return dict(o, posed_joints=P.astype(np.float32), global_rot_mats=G.astype(np.float32))
     def still(self, P, G, L, loop):

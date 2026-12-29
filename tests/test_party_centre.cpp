@@ -1,4 +1,5 @@
 // [party] engine/party_centre.h: the rig, the hours, the pins, the score, the throw.
+#include "engine/party_bowler.h"
 #include "engine/party_centre.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -69,6 +70,33 @@ TEST_CASE("a lane's clock, its machine and the throw go together", "[party]") {
     for (float t = -3.3f; t < 1.2f; t += 0.02f) REQUIRE(glm::distance(party::swing(t).hand, party::swing(t + 0.02f).hand) < 0.11f);      // ... and never a jump
     const party::Shot sh{ 0.1f, -0.04f, 7.5f };
     REQUIRE(party::ball_x(sh, 0.3f, 0.0f) == Catch::Approx(0.3f)); REQUIRE(party::ball_x(sh, 0.3f, 1.0f) == Catch::Approx(0.1f));
+}
+
+TEST_CASE("a bowler takes the ball, runs up, throws and walks back without a jump", "[party]") {
+    using Does = party::Bowler::Does; const glm::vec2 went(0.0f, 2.88f);
+    for (int lane = 0; lane < 2; ++lane) {
+        // a strike, the turn without a ball, a ball that leaves some, the one after them
+        struct Turn { bool idle, more; }; const Turn turns[] = { { false, false }, { true, true }, { false, true }, { false, true } };
+        party::Bowler last = party::bowler_at(party::kBall - 1e-3f, lane, false, true, went); bool ball = true;
+        for (const Turn& q : turns) {
+            int seen = 0;
+            for (float t = 0.0f; t < party::kBall; t += 0.01f) {
+                const party::Bowler b = party::bowler_at(t, lane, q.idle, q.more, went); seen |= 1 << int(b.does);
+                glm::vec2 at = b.at, was = last.at;      // (in the throw he goes with the clip: `went` at its end)
+                if (last.does == Does::Throw && b.does != Does::Throw) was += glm::vec2(went.x, -went.y);
+                REQUIRE(glm::distance(at, was) < 0.02f); REQUIRE(std::abs(b.yaw - last.yaw) < 0.10f);
+                const bool holds = b.does == Does::Hold || b.does == Does::Throw || b.does == Does::Carry || b.does == Does::Take;
+                if (b.does == Does::Hold || b.does == Does::Carry) REQUIRE(ball);
+                if (b.does == Does::Take) ball = true;
+                if (!holds) ball = false;
+                last = b;
+            }
+            REQUIRE(((seen >> int(Does::Throw)) & 1) == (q.idle ? 0 : 1)); REQUIRE(((seen >> int(Does::Take)) & 1) == (q.more ? 1 : 0));
+        }
+        const glm::vec3 r = party::returned(lane), start = party::returned(lane, party::kReturnAt);
+        REQUIRE(std::abs(r.x) < party::kReturnX); REQUIRE(start.z > r.z);
+        REQUIRE(party::kRunUp + party::kBehind - went.y - 0.2f > 0.02f);      // the shoe stops behind the line
+    }
 }
 
 TEST_CASE("who works the bar goes his round without a jump", "[party]") {
