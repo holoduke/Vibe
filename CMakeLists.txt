@@ -7,6 +7,9 @@ if(VIBE_SHADERS_ONLY)
     return()
 endif()
 project(vibe CXX)
+if(APPLE)
+    include(tools/cmake/macos.cmake)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -1403,3 +1406,6 @@ endif()
 
 # --- The compile cache every work folder shares ---
 include(tools/cmake/vibe_cc.cmake)
+if(APPLE)
+    include(tools/cmake/macos_targets.cmake)
+endif()

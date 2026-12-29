@@ -590,6 +590,9 @@ void VulkanEngine::create_taau_targets() {
     for (int s = 0; s < kHistorySlots; ++s) {
         VkDescriptorImageInfo i_cur   { linear_sampler_, history_view_[s],
                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+#ifdef __APPLE__      // (the upscaler of the frame there: it reads the scene itself, taau_metal.glsl)
+        i_cur.imageView = scene_color_view_;
+#endif
         VkDescriptorImageInfo i_prev  { linear_sampler_, taau_->view[1 - s],
                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo i_depth { linear_sampler_, depth_view_,

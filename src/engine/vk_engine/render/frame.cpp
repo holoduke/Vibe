@@ -4,6 +4,9 @@
 // Split out of vk_engine.cpp (maintainability pass).
 
 #include "engine/vk_engine/systems/live_screens.h"
+#ifdef __APPLE__
+#include "engine/upscale_inputs.h"
+#endif
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/tunnels.h"
@@ -1902,7 +1905,9 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
         // tone.x: tonemap mode, +32 = TAAU weighted transmittance, +8 = colour is DLSS output whose alpha
         // carries exact sky coverage (deferred writes geometry alpha 0).
         pc_data.tone = glm::vec4(float(rt_.tonemap_mode) +
+#ifndef __APPLE__      // (there TAAU resolves the finished picture, like FSR)
                                      (compose_->source == ComposeState::Source::Taau ? 32.0f : 0.0f) +
+#endif
                                      (sky_filled_this_frame_ ? (compose_->source == ComposeState::Source::Dlss ? 8.0f : 16.0f) : 0.0f),
                                  (rt_.fog_volumetric && fog_->pipeline) ? std::max(20.0f, rt_.fog_max_dist) : 0.0f,
                                  hdr_active_ ? std::max(80.0f, rt_.hdr_paper_nits) : 0.0f,
@@ -2046,6 +2051,14 @@ void VulkanEngine::write_pass_ubos() {
         u.params = glm::vec4(rt_.taa_history_blend,
                              (prev_view_proj_valid_ && taau_->history_valid) ? 1.0f : 0.0f,
                              std::getenv("VIBE_NO_WATER_TAA") ? 0.0f : 1.0f, 0.0f);      // (z: water keeps less history, taau.frag)
+#ifdef __APPLE__      // (taau_metal.glsl: the sub-pixel offset in render pixels; a camera cut starts the history again)
+        static glm::vec3 last_eye(0.0f);
+        const glm::vec3 e = current_frame_view_.eye_pos, de = e - last_eye;
+        last_eye = e;
+        const bool cut = upscale_inputs::camera_cut(prev_view_proj_valid_, de.x, de.y, de.z, last_frame_dt_, e.y);
+        u.params = glm::vec4(0.5f * current_frame_view_.jitter.x * u.lr_vp.x, 0.5f * current_frame_view_.jitter.y * u.lr_vp.y,
+                             taau_->history_valid && !cut ? 1.0f : 0.0f, 0.0f);
+#endif
         VmaAllocationInfo ai{};
         vmaGetAllocationInfo(allocator_, taau_->ubo_alloc, &ai);
         upload(taau_->ubo_buffer, 0, &u, sizeof(u), ai.pMappedData);

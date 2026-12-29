@@ -2,6 +2,9 @@
 #include "depth_conv.glsl"
 #include "finite.glsl"
 #include "temporal_history.glsl"
+#ifdef VIBE_METAL
+#include "taau_metal.glsl"
+#else
 
 // Temporal Anti-Aliasing Upsample (TAAU). Runs AFTER the standard TAA
 // pass; consumes its LR history output and a previous-frame native-res
@@ -144,3 +147,4 @@ void main() {
 
     outColor = vec4(mix(cur, prev_clamped, alpha), 0.0);
 }
+#endif

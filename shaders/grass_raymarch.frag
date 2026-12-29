@@ -208,6 +208,9 @@ void nf_setup() {
     if (!g_nf_ok) return;
     vec3 a = texelFetch(u_normal[22], ivec2(0, 0), 0).rgb * 255.0;
     vec3 b = texelFetch(u_normal[22], ivec2(1, 0), 0).rgb * 255.0;
+#ifdef VIBE_METAL      // (a byte read back is not quite whole on Apple's GPUs: times 65536 the window lay tens of metres off)
+    a = round(a); b = round(b);
+#endif
     g_nf_org = (vec2(a.r * 65536.0 + a.g * 256.0 + a.b, b.r * 65536.0 + b.g * 256.0 + b.b) - 8388608.0) * 64.0;
 }
 bool nf_inside(vec2 wp) {

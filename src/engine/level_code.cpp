@@ -13,6 +13,9 @@
 #define NOMINMAX
 #include <windows.h>
 #endif
+#ifdef __APPLE__
+namespace vibe::level_code { extern int (*mac_city_code)(uint64_t); }      // (src/platform/macos/city_entry.cpp)
+#endif
 
 namespace vibe::level_code {
 uint64_t stamp() { return VIBE_ENGINE_STAMP; }
@@ -54,6 +57,12 @@ bool load() {
     }
     g_module = lib;
     log::infof("[level] %s: %d parts of the game are the level's own code", file.string().c_str(), parts);
+    return true;
+#elif defined(__APPLE__)      // (macOS: the city's code is linked into the game itself, tools/cmake/macos_targets.cmake)
+    const auto enter = name == "city.dll" ? mac_city_code : nullptr;
+    const int parts = enter ? enter(stamp()) : 0;
+    if (parts <= 0) { log::errorf("[level] %s: its own code is not in this game", name.c_str()); return false; }
+    log::infof("[level] %s: %d parts of the game are the level's own code", name.c_str(), parts);
     return true;
 #else
     log::errorf("[level] a level's own code (%s) is not loaded on this system yet", name.c_str());

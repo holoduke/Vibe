@@ -527,6 +527,10 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         flying = kRate > 0.0f && bake_levels::flying(in.h);
         S.fly_min = kRate > 0.0f ? bake_levels::next_first_level(S.fly_min, in) : 0;
         S.want_min = std::max(S.speed_min, S.fly_min);
+#ifdef __APPLE__      // (at this size of picture level 0 is for ground nearer than 1.6 m, level 1 than 3.2 m: under the feet, and three quarters of what a walk drew)
+        static const int kFirst = [] { const char* e = std::getenv("VIBE_BAKE_FIRST"); return e ? std::atoi(e) : 2; }();
+        if (S.t0 < 2.4f) S.want_min = std::max(S.want_min, kFirst);
+#endif
     }
     // Gather all movement and edits before spending the rest of the frame on fills.
     const int T = N / 8;
@@ -744,6 +748,15 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         VkRenderingInfo ri{};
         ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
         ri.renderArea = { { 0, 0 }, { uint32_t(N), uint32_t(N) } };
+#ifdef __APPLE__      // (a GPU that works in tiles read and wrote the whole staging picture for a strip; nothing outside the strips is read)
+        static const bool kPart = !std::getenv("VIBE_BAKE_WHOLE");
+        if (kPart && S.bc) {
+            glm::ivec4 bb(N, N, 0, 0);
+            for (const auto& r : rects) if (r.level == l) bb = glm::ivec4(std::min(bb.x, r.box.x), std::min(bb.y, r.box.y), std::max(bb.z, r.box.z), std::max(bb.w, r.box.w));
+            ri.renderArea = { { bb.x, bb.y }, { uint32_t(bb.z - bb.x), uint32_t(bb.w - bb.y) } };
+            for (auto& a : att) a.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        }
+#endif
         ri.layerCount = 1;
         ri.colorAttachmentCount = 3;
         ri.pColorAttachments = att;

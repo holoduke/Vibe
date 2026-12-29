@@ -8,6 +8,9 @@ struct LiveEngine::Impl {};
 LiveEngine::LiveEngine() = default;
 LiveEngine::~LiveEngine() = default;
 bool LiveEngine::available() { return false; }
+#ifdef __APPLE__
+void LiveEngine::bang(float) {}
+#endif
 std::unique_ptr<LiveEngine> LiveEngine::create(const std::string&) { return nullptr; }
 bool LiveEngine::ready() const { return false; }
 bool LiveEngine::failed() const { return true; }
