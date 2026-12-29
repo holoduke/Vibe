@@ -270,6 +270,21 @@ float rm_pebbles_g(vec2 wp, float t, out vec2 grad) {
     }
     return h;
 }
+// THE SAME FOR THE NEAR MARCH (mode 2 of rm_pebbles; rm_patch_hit), whose 12 - 22 steps cover a metre at most: how thick the stones lie comes in
+// `dens` (peb_march_dens: a ray's own three points, 2.2 m is the pattern's shortest wave - it was half the march's work, worked out
+// at every step), and a size is looked up only where the ray is low enough to meet it: `top`, the height left over the ground, against
+// what its tallest stone can reach (cell x 0.525 x 1.17).
+vec4 peb_march_dens(vec2 wp) {
+    float bay = beach_sand(wp);
+    return vec4(peb_density(wp, bay), peb_cobble_density(wp, bay));
+}
+float peb_march(vec2 wp, float t, float top, vec4 dens) {
+    float fp = max(t, 0.05) * 2.0 * scene.viewport.w, h = 0.0, best = 0.0;
+    float wA = smoothstep(2.5, 6.0, 0.110 / fp), wB = smoothstep(2.5, 6.0, 0.034 / fp) * (1.0 - smoothstep(2.0, 3.5, t));
+    if (top < 0.067 * wA) h = wA * peb_layer(wp, 0.110, dens.x, 1.0, 1.0, best);
+    if (top < 0.021 * wB) h = max(h, wB * peb_layer(wp + 3.7, 0.034, dens.y, 2.0, 1.0, best));
+    return max(h, peb_layer(wp + 17.3, 0.420, dens.w, 4.0, 0.78, best));
+}
 float rm_pebbles_march(vec2 wp, float t) {
     if (t > 6.0 || g_peb_mode < 0) return 0.0;
     int m = g_peb_mode;

@@ -965,6 +965,19 @@ than the pixel (the frames' jitter resolves it, as the scans' bias does per pixe
   9.2 -> 7.9 (9.4 -> 5.9), scree 13.9 -> 10.9 (20.0 -> 9.2), roadside 9.2 -> 8.2 (13.2 -> 6.7), beach 14.2 -> 10.4. Walking along the roadside 16.2 -> 12.7. In third person
   nothing: the camera is too far off. Shimmer over 14 pictures (`tools/perf/flicker.sh`): scree 0.77 -> 0.61, roadside 0.65 -> 0.69.
 
+**The march through the small stones (2026-12-29).** The hit pass follows the ray through the pebbles in front of the ground it found
+(`rm_patch_hit`), 12 to 22 steps and four halvings, and this one counts in third person too. Half of it was the question how thick the
+stones lie, worked out at every step: the steps cover a metre at most, the shortest wave of that pattern is 2.2 m. `peb_march_dens` now asks it at three
+points of the ray, a parabola between. A size of stone is looked up only where the ray is low enough to meet its tallest one
+(`peb_march`), the rock's scan likewise; steps and halvings are one loop, one copy of the stones in the code.
+- *Measured* (RTX 4080, camera 2.8 m up, 3440 x 1400 at half scale, `terrain_hit` in ms, before -> after): meadow 2.31 -> 1.66, scree 2.16 -> 1.60, by the brook
+  4.36 -> 3.53, wood 1.51 -> 1.08, asphalt 0.84 -> 0.73. The same picture: 0.001 % of the pixels differ visibly.
+- *Tried, not kept:* reading faces of 60 to 70 degrees from the baked picture, two levels finer. The picture was the same, but the finer level is
+  seldom there: 0.1 ms on scree, nothing elsewhere.
+- *The full ground build's fixed cost:* 0.8 to 1.4 ms however few pixels it has (half of them: 0.1 to 0.7 ms less). Drawing it before the reading build
+  changed nothing. The sweep (`VIBE_PROF_SWEEP_ONLY=terrain`) says it is the height formula: 1.82 -> 1.01 ms with six octaves, 1.49 with the
+  normal from the screen, nothing from the shadows.
+
 ## The ground close up: material layers (2026-12-09, agent "ground2")
 The owner: "work on terrain ground close-up. We need much better quality. How is the reference game doing this ... the
 rocky terrain, grass terrain. So not the foliage but the terrain itself."

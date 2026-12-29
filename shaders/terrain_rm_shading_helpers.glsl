@@ -108,7 +108,8 @@ vec3 calcNormal(vec3 pos, float t) {
     // (the three taps in one loop: one copy of the relief in the compiled shader)
     d3 = vec3(0.0);
     float stone_keep = 1.0;
-    RM_ONE_COPY for (int i = 0; i < (RMDBG(1048576) ? 1 : 3); ++i) {
+    // (none at all where the slope leaves nothing of it)
+    RM_ONE_COPY for (int i = 0; i < (kf <= 0.0 ? 0 : RMDBG(1048576) ? 1 : 3); ++i) {
         float keep;
         float dd = rm_ground_detail(i == 0 ? pos.xz : pos.xz + (i == 1 ? vec2(eps, 0.0) : vec2(0.0, eps)), t, i == 0 ? bC : (i == 1 ? bR : bU), keep);
         if (i == 0) { d3.x = dd; stone_keep = keep; }

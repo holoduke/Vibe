@@ -167,7 +167,7 @@ static float bend_pt(const Course& c, const Run& R, int k) {
 At at(const Course& c, glm::vec2 wp) {
     At r;
     if (!c.ok) return r;
-    float best = 1e18f, bkey = 1e18f;
+    float best = 1e18f, bkey = 1e18f, near2 = 1e18f;      // (near2: to the nearest segment, whichever holds wp)
     int bk = -1; float bu = 0.0f; int br = -1;
     float bkey2 = 1e18f, bu2 = 0.0f; int bk2 = -1;      // (the runner-up: blended with at the seam)
     float wkey = 1e18f, wu = 0.0f, okey = 1e18f, ou = 0.0f; int wk = -1, ok = -1;
@@ -195,6 +195,7 @@ At at(const Course& c, glm::vec2 wp) {
                 const float u = std::clamp(glm::dot(wp - a, ab) / (std::max)(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
                 const glm::vec2 dv = wp - (a + ab * u);
                 const float d2 = glm::dot(dv, dv);
+                near2 = (std::min)(near2, d2);
                 float key = d2;
                 if (reach_pick) {
                     const float ra = glm::mix(std::abs(c.pts[size_t(k)].w), std::abs(c.pts[size_t(k) + 1].w), u) +
@@ -214,8 +215,9 @@ At at(const Course& c, glm::vec2 wp) {
     }
     if (bk < 0) return r;
     const Run R = c.runs.empty() ? run_of(c, 0) : c.runs[size_t(br)];
-    if (best > R.reach * R.reach) return r;
+    if ((R.big() ? best : near2) > R.reach * R.reach) return r;      // (a brook's side ends 40 m from the course, one round line)
     r = seg_at(c, R, wp, bk, bu, best);
+    r.key = reach_pick ? bkey : 0.0f;
     // (A RIVER's valley is wide: on the inside of a bend the segments' regions meet at an angle, and what goes by the way along
     //  - the ramp, the bend, the noises' place - jumped there: a thin step up the whole slope. Blended over all the segments
     //  within 12 m of the nearest, by how much further they are: the same from either side. water_course.glsl, the same)
@@ -244,6 +246,11 @@ At at(const Course& c, glm::vec2 wp) {
     // (the seam: within 1.2 m of where the next segment's region begins the two surfaces are blended,
     //  half and half on the seam - one continuous surface; water_course.glsl wc_stream_at, the same)
     r.surf1 = r.surf2 = r.surf;
+    // (the bank likewise: by how far wp is PAST it, seen from each segment - its width goes by the place along the course, and that
+    //  jumps up the inside of a bend: a tear in the bank there, a step in the water's edge, 2026-12-29)
+    const auto side_w = [](const At& A) { return A.half_w * (0.85f + 0.4f * n1(A.seg * 0.7f + (A.lat >= 0.0f ? 37.0f : 0.0f))); };
+    const auto past = [&](const At& A, int k, float u) { return glm::distance(wp, glm::mix(glm::vec2(c.pts[size_t(k)]), glm::vec2(c.pts[size_t(k) + 1]), u)) - side_w(A); };
+    r.bank = side_w(r);
     if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.2f) {
         const At o = seg_at(c, run_of(c, bk2), wp, bk2, bu2, best);
         // (and the third: on a winding stair three segments' regions meet beside each joint, and where the runner-up
@@ -262,6 +269,8 @@ At at(const Course& c, glm::vec2 wp) {
         r.relief = (r.relief + w2 * o.relief + w3 * p.relief) * ws;
         r.foot = (r.foot + w2 * o.foot + w3 * p.foot) * ws;
         r.sslope = (r.sslope + w2 * o.sslope + w3 * p.sslope) * ws;
+        r.bank = r.dist - (r.dist - r.bank + w2 * past(o, bk2, bu2) + (third ? w3 * past(p, bk3, bu3) : 0.0f)) * ws;
+        if (!r.big) r.depth = (r.depth + w2 * (o.first == r.first ? o.depth : r.depth) + w3 * (p.first == r.first ? p.depth : r.depth)) * ws;
     }
     // (the bank between two reaches: only one that is not a neighbour - two segments meeting at a step
     //  differ by its drop too; the runner-up, or else the third. water_course.glsl, the same)
@@ -363,8 +372,8 @@ static At seg_at(const Course& c, const Run& R, glm::vec2 wp, int bk, float bu, 
 // The channel's half width at the bed on this side (the banks wander in and out by up to a third
 // of the width, each side its own way: no straight-walled trench).
 static float bank_hw(const At& A) {
+    if (!A.big) return A.bank;
     const float side = A.lat >= 0.0f ? 37.0f : 0.0f;
-    if (!A.big) return A.half_w * (0.85f + 0.4f * n1(A.seg * 0.7f + side));
     // (a river's shore: its width breathes over 50 m, with coves and points of some 12 m and nicks of 4 m in it)
     const float q = A.sseg - float(A.first), small = std::clamp(A.half_w / 20.0f, 0.35f, 1.0f);
     return A.half_w * (0.85f + 0.4f * n1(q * 0.7f + side)) + small * (4.2f * (n1(q * 3.1f + 2.0f * side + 5.0f) - 0.5f) + 1.6f * (n1(q * 8.3f + side + 71.0f) - 0.5f));
@@ -373,8 +382,9 @@ static float bank_hw(const At& A) {
 // metre from 0.65 x depth under the surface) up to the surface, plus a margin. Beyond it nothing
 // is water; within it the ground decides (it stands above the surface where the bank has risen
 // out of the water: carve).
+static float wet_reach(const At& A, float hw) { return hw + 0.65f * A.depth / 0.55f + 0.35f; }
 float wet_reach(const At& A) {
-    return bank_hw(A) + 0.65f * A.depth / 0.55f + 0.35f;
+    return wet_reach(A, bank_hw(A));
 }
 
 // BEDROCK IN A RIVER'S FALLS (water_course.glsl wc_river_rock, keep in step): up to four humps of it across each, long the way
@@ -511,10 +521,10 @@ static float river_carve(const Course& c, const At& A, float h, glm::vec2 wp) {
 // 0.5 m a metre beyond it into the land: the water's edge is the bank's, wandering with it. Not at
 // the mouth (within 0.2 - 0.6 m of the last point's surface): no dam across the confluence.
 // (water_course.glsl wc_bank_lift: keep the two in step.)
-static float bank_lift(const Course& c, const At& A, float cap) {
+static float bank_lift(const Course& c, const At& A, float hw, float cap) {
     const float k = sstep(0.2f, 0.6f, A.surf - c.pts[size_t(A.last)].z);
     if (k <= 0.0f) return -1e9f;
-    const float top = A.surf + 0.15f - 0.5f * (std::max)(A.dist - wet_reach(A) - 1.0f, 0.0f);      // (flat for 1 m past the reach: the ground grid is up to 1 m - bilinear between the bank and the land the edge sank under the water)
+    const float top = A.surf + 0.15f - 0.5f * (std::max)(A.dist - wet_reach(A, hw) - 1.0f, 0.0f);      // (flat for 1 m past the reach: the ground grid is up to 1 m - bilinear between the bank and the land the edge sank under the water)
     return (std::min)(cap, top) - (1.0f - k) * 1.0f;      // (fading: sunk a metre - under the land)
 }
 // THE CARVE RUNS OUT INTO THE LAND (2026-11-27, the owner's "a clear cut in the mountain"): the
@@ -527,11 +537,59 @@ static float bank_lift(const Course& c, const At& A, float cap) {
 // (water_course.glsl wc_stream_carve: the same.)
 static float rim_rise(float e) { const float r = (std::max)(e - 24.0f, 0.0f); return 0.25f * r * r; }
 static float reach_fade(float dist) { return sstep(kBoxPad - 6.0f, kBoxPad, dist); }
+// THE VALLEY'S SIDE IS OF ONE PIECE (2026-12-29, a black crack down the hillside inside a bend of the brook by the castle):
+// past the water's reach the side was shaped by the ONE segment that holds the point, and up the slope inside a bend that
+// segment - its bank's width and depth - changes from one place of the course to another a few metres on: a step of
+// up to 0.9 m, straight up the slope. There all the segments about as near count, by how much further they are; the
+// span grows with the distance from the water. Within the water's reach nothing changes; the
+// level the side stands on goes over to the points' own a few metres up (falls make no steps in the side). (water_course.glsl wc_blend_side: keep
+// the two in step - the drawn ground is the shader's carve plus what the height grid differs from the CPU's.)
+// Returns the distance to the nearest point of the course, for the side's end.
+static float blend_side(const Course& c, glm::vec2 wp, At& A, float& hw) {
+    if (A.key <= 0.0f) return A.dist;
+    const float span = 1.2f + 0.3f * A.key;
+    glm::vec4 sum(0.0f);
+    float ws = 0.0f, dmin = A.dist;
+    const int nruns = c.runs.empty() ? 1 : int(c.runs.size());
+    for (int ri = 0; ri < nruns; ++ri) {
+        const Run R = c.runs.empty() ? run_of(c, 0) : c.runs[size_t(ri)];
+        if (R.big() || wp.x < R.bb.x || wp.y < R.bb.y || wp.x > R.bb.z || wp.y > R.bb.w) continue;
+        const float inv_n = 1.0f / float((std::max)(R.last - R.first, 1));
+        for (int k = R.first; k < R.last; ++k) {
+            if ((k - R.first) % kSegsPerBox == 0) {
+                const glm::vec4 B = c.box[size_t(R.box0 + (k - R.first) / kSegsPerBox)];
+                if (wp.x < B.x || wp.y < B.y || wp.x > B.z || wp.y > B.w) { k += kSegsPerBox - 1; continue; }
+            }
+            const glm::vec4 P = c.pts[size_t(k)], Q = c.pts[size_t(k) + 1];
+            const glm::vec2 a(P), ab = glm::vec2(Q) - a;
+            const float u = std::clamp(glm::dot(wp - a, ab) / (std::max)(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+            const float d = glm::distance(wp, a + ab * u), half = glm::mix(std::abs(P.w), std::abs(Q.w), u);
+            const float key = d - (half + 1.18f * glm::mix(R.depth0, R.depth1, (float(k - R.first) + u) * inv_n) + 0.35f);      // (at()'s)
+            dmin = (std::min)(dmin, d);
+            const float w = 1.0f - sstep(0.0f, span, key - A.key);
+            if (w <= 0.0f) continue;
+            const float lat = glm::dot(wp - a, glm::vec2(-ab.y, ab.x)) / (std::max)(glm::length(ab), 1e-4f);
+            const float q = (float(k) + u) * 0.7f;
+            const float bank = half * (0.85f + 0.4f * glm::mix(n1(q), n1(q + 37.0f), sstep(-2.5f, 2.5f, lat)));      // (bank_hw's; round the course's ends the two sides meet)
+            sum += w * glm::vec4(d, bank, glm::mix(depth_pt(c, R, k), depth_pt(c, R, k + 1), u), glm::mix(P.z, Q.z, u));
+            ws += w;
+        }
+    }
+    if (ws <= 0.0f) return dmin;
+    sum /= ws;
+    const float in = sstep(0.0f, 0.6f, A.key);
+    A.dist = glm::mix(A.dist, sum.x, in);
+    hw = glm::mix(hw, sum.y, in);
+    A.depth = glm::mix(A.depth, sum.z, in);
+    A.surf = glm::mix(A.surf, sum.w, sstep(0.5f, 6.0f, A.key));
+    return dmin;
+}
 float carve(const Course& c, float h, glm::vec2 wp) {
-    const At A = at(c, wp);
+    At A = at(c, wp);
     if (!A.on) return h;
     if (A.big) return river_carve(c, A, h, wp);
-    const float hw = bank_hw(A);
+    float hw = bank_hw(A);
+    const float from = blend_side(c, wp, A, hw);
     const float e = (std::max)(A.dist - hw, 0.0f);
     const float bed = A.surf - A.depth * (1.0f - 0.35f * sstep(0.5f, 1.0f, A.dist / (std::max)(hw, 0.1f)));
     const float cap = bed + e * 0.55f + (std::max)(e - 2.5f, 0.0f) * 0.45f + rim_rise(e);
@@ -547,7 +605,7 @@ float carve(const Course& c, float h, glm::vec2 wp) {
     // standing between them
     if (A.seam < 1.6f && std::abs(A.surf1 - A.surf2) > 0.35f)
         r = (std::max)(r, glm::mix(r, (std::max)(A.surf1, A.surf2) + 0.2f, (1.0f - sstep(0.7f, 1.6f, A.seam)) * sstep(0.35f, 0.6f, std::abs(A.surf1 - A.surf2))));
-    return glm::mix((std::max)(r, bank_lift(c, A, cap)), h, reach_fade(A.dist));
+    return glm::mix((std::max)(r, bank_lift(c, A, hw, cap)), h, reach_fade(from));
 }
 
 int clear_fall_beds(const Course& st, std::vector<float>& heights, int stride, glm::vec2 origin, float cell) {

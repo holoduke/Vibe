@@ -1605,8 +1605,10 @@
             if (highLake) t_r = brunaLakeReflection(r_ro,refl);
             else t_r = water_only ? raymarchReflectMesh(r_ro, refl)
                                   : raymarchReflectHM(r_ro, refl, smoothstep(120.0, 320.0, t_water));
-            if (t_r > 0.0) {
-                refl_terrain_t = t_r;
+            // (0 is a hit too: half a metre up the ray it starts under the bank it is about to meet. Taken for a miss it put the bright
+            //  sky there, a pale strip along a brook's steep bank with hard steps in it, 2026-12-29)
+            if (t_r >= 0.0) {
+                refl_terrain_t = t_r + 0.5;
                 vec3 r_pos = r_ro + refl * t_r;
                 // (the slope of what the march met: the heights it marched over)
                 vec3 r_nor;
@@ -1803,8 +1805,8 @@
                             float ln = noise2(hit_pos.xz * 0.23);
                             albedo = mix(mix(vec3(0.042, 0.058, 0.022), vec3(0.085, 0.082, 0.040), ln), vec3(0.10, 0.095, 0.085) * (0.6 + 0.7 * ln), smoothstep(0.7, 1.2, lsl));
                         } else albedo *= materials[r_mi].tex.x >= 0.0 ? 0.24 : 0.55;      // (a crag, a boulder: its colour is in its picture, white here - real rock gives back an eighth)
-                    } else if (highLake && materials[r_mi].tex.x >= 0.0 && max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b)) < 0.10) {
-                        albedo *= 0.13;      // (the boulders round the lake, the same: they stood in its mirror as white blots)
+                    } else if ((highLake || wt_in_stream) && materials[r_mi].tex.x >= 0.0 && max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b)) < 0.10) {
+                        albedo *= highLake ? 0.13 : 0.24;      // (the boulders round the lake and along a brook, the same: they stood in the mirror as white blots)
                     }
                 }
                 if (use_vox) {
