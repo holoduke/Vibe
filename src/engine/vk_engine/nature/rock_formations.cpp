@@ -1495,7 +1495,7 @@ void place_banks(std::vector<BankSite>& sites, const Env& env) {
         // A newly exposed face can share the same hydraulic conditions
         // as a mature notch. Vary its age independently of site ranking.
         float maturity=.34f+.66f*float((site.seed>>8)&255u)/255.f;
-        cutbank::Survey bank{site.half,site.wear*maturity,float(site.seed%10000u)*.01f,{}};
+        cutbank::Survey bank{site.half,site.wear*maturity,float(site.seed%10000u)*.01f,{},cutbank::order_of(int(g_kit.size()))};
         bool valid = true;
         for (int i=0; i<=16; ++i) {
             glm::vec2 p = site.p + along * (bank.half*(float(i)/8.f-1.f));

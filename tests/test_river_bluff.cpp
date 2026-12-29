@@ -46,7 +46,7 @@ TEST_CASE("the bluff runs along the whole wall without a gap, its beds level", "
         CHECK(len < 2.0f * bluff::kHalf + 0.6f);                              // (no gap: a piece reaches from node to node)
         if (i) CHECK(glm::length(P[i].a - P[i - 1].b) < 1e-3f);
         if (i) CHECK(P[i].piece != P[i - 1].piece);
-        if (i > 1) CHECK(P[i].piece != P[i - 2].piece);
+        for (size_t j = 1; j <= 4 && j <= size_t(i); ++j) CHECK(P[i].piece != P[i - j].piece);
     }
 }
 

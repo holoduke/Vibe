@@ -29,6 +29,7 @@ struct Section {
 struct Survey {
     float half, wear, phase;
     std::array<Section, 17> line;
+    int order = 0;                  // which beds it was cut through (0 .. kOrders-1): bed_place
 };
 
 inline Section sample(const Survey& bank, float t) {
@@ -149,11 +150,17 @@ inline game::LevelMesh coarse(const Survey& bank, int level) {
 // The beds. The shader colours the same ones (cube_main_surfaces.glsl cb_bed - keep in step). x along the bank, h over the
 // water: .x how far the bed stands out (-1 washed back .. 1), .y the place within the bed 0..1.
 inline constexpr std::array<float, 12> kBed{ .55f, -.80f, .15f, .90f, -.45f, .30f, -1.f, .70f, -.20f, .45f, -.65f, 1.f };
-inline float bed_place(float x, float h) {
-    return 3.6f*(h + .075f*std::sin(.62f*x) + .035f*std::sin(1.9f*x+1.3f)) + .75f*std::sin(2.1f*h+.4f) + 12.f;
+// (2026-12-29: each bank its own `order` - where in the row of beds it starts, how thick they are and how they lie to its
+//  length; all of them showed the same twelve. The shader reads it from the bank's shade: shade_of.)
+inline constexpr int kOrders = 12;
+inline int order_of(int piece) { return ((piece*5)%kOrders + kOrders)%kOrders; }
+inline float shade_of(int order) { return .87f + .02f*float(order); }
+inline float bed_place(float x, float h, int order = 0) {
+    const float o = float(order);
+    return (3.6f - .14f*o)*(h + (.075f + .012f*o)*std::sin(.62f*x + o) + .035f*std::sin(1.9f*x+1.3f)) + .75f*std::sin(2.1f*h+.4f+1.7f*o) + 12.f + 5.f*o;
 }
-inline float bed_out(float x, float h) {
-    const float c = bed_place(x,h), i = std::floor(c), f = c-i;
+inline float bed_out(float x, float h, int order = 0) {
+    const float c = bed_place(x,h,order), i = std::floor(c), f = c-i;
     const auto at = [](float k) { return kBed[size_t(((int(k)%12)+12)%12)]; };
     // flat faces with a short step between two beds
     return glm::mix(at(i),at(i+1.f),glm::smoothstep(.80f,1.f,f));
@@ -201,7 +208,7 @@ inline std::array<Point, close_rows> relief(const Survey& bank, float t) {
         const float bare = end*glm::smoothstep(-.30f,.12f,h)*(1.f-mat);
         const glm::vec3 w(q,o.p.y,o.p.z);
         const float clod = .15f*noise3(w*glm::vec3(.95f,1.3f,.95f)+9.f) + .11f*noise3(w*glm::vec3(2.3f,3.1f,2.3f)) + .060f*noise3(w*6.3f+3.f) + .026f*noise3(w*13.7f);
-        const float out_by = bare*(.105f*bed_out(x,h)*(.65f+.6f*noise3({.8f*q,2.f*h,5.f})) + clod - .30f*rill*glm::smoothstep(.05f,.6f,h));
+        const float out_by = bare*(.105f*bed_out(x,h,bank.order)*(.65f+.6f*noise3({.8f*q,2.f*h,5.f})) + clod - .30f*rill*glm::smoothstep(.05f,.6f,h));
         o.p.z += n.x*out_by; o.p.y += .55f*n.y*out_by;
         // the mat hangs: the further out, the lower; its underside ragged with root felt
         o.p.z += end*mat*(1.f-rim)*(fringe+.055f*noise3(w*8.1f));

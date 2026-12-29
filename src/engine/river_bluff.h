@@ -23,7 +23,7 @@ namespace vibe::bluff {
 constexpr float kPlain = 60.0f;         // the circuit's levelled plain (circuit.places "ground flat 60")
 constexpr float kH = 25.0f;             // m from the plain down to a piece's origin (make_formations.py BANK_H)
 constexpr float kHalf = 15.0f;          // half a piece's length
-constexpr int   kPieces = 7;            // the kit's variants
+constexpr int   kPieces = 9;            // the kit's variants
 constexpr float kEdge = 2.0f;           // the edge's line: where the ground is this far under the plain
 constexpr float kMinDrop = 13.0f;       // it is a bluff where the ground falls at least so far within kSpan
 constexpr float kSpan = 17.0f;
@@ -199,7 +199,8 @@ template <class G> std::vector<Placed> lay(const G& ground, const std::vector<gl
     };
     bury(node.front(), node[1], normal.front(), 1.0f);
     bury(node.back(), node[size_t(m - 2)], normal.back(), -1.0f);
-    int before = -1, before2 = -1;
+    int used[kPieces];                  // (where in the row each variant stood last: none again within four)
+    for (int& u : used) u = -99;
     for (int k = 0; k + 1 < m; ++k) {
         const glm::vec2 a = node[size_t(k)], b = node[size_t(k + 1)], o = out_of(glm::normalize(b - a));
         Placed P;
@@ -210,8 +211,8 @@ template <class G> std::vector<Placed> lay(const G& ground, const std::vector<gl
         uint32_t h = uint32_t(int(std::floor(P.at.x))) * 73856093u ^ uint32_t(int(std::floor(P.at.y))) * 19349663u;
         h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
         P.piece = int(h % uint32_t(kPieces));
-        while (P.piece == before || P.piece == before2) P.piece = (P.piece + 1) % kPieces;
-        before2 = before; before = P.piece;
+        while (k - used[P.piece] <= 4) P.piece = (P.piece + 1) % kPieces;
+        used[P.piece] = k;
         out.push_back(P);
     }
     return out;

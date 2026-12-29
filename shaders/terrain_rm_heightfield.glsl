@@ -1215,6 +1215,7 @@ vec2 roadWeights(vec2 q, out vec2 road_uv, out vec2 r_dir);      // (terrain_rm_
 #if !defined(VIBE_LITE)
 bool  gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site);      // (terrain_rm_ground_relief.glsl: the open ground's relief in the stones' march below)
 float gr_march_step(vec2 q, vec4 site);
+float g_gr_cap = 0.0;      // (gr_march_begin: no higher than this does that relief stand here)
 bool  rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site);       // (... and the rock's and the scree's scanned relief)
 float rk_march_step(vec3 q, vec3 n_pl, vec4 site);
 #endif
@@ -1387,15 +1388,19 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             // (how thick the stones lie: at the march's two ends and its middle, a parabola between)
             vec4 da = vec4(0.0), db = vec4(0.0), dc = vec4(0.0);
             RM_ONE_COPY for (int i = 0; i < 3; ++i) { da = db; db = dc; dc = peb_march_dens(ro.xz + rd.xz * (ta + 0.5 * back * float(i))); }
+            // (the parabola stands at most an eighth of its bend over its highest point)
+            bool cobble = peb_cobble_near(ro.xz + rd.xz * ta, ro.xz + rd.xz * t, max(da.w, max(db.w, dc.w)) + 0.125 * abs(da.w - 2.0 * db.w + dc.w) + 1e-4);
             // (one loop for the steps and, once one is under a stone, the four halvings: one copy of the stones in the code)
             int fine = 0;
             RM_ONE_COPY for (int i = 0; i <= kS + 4; ++i) {
                 float tt  = fine > 0 ? 0.5 * (t0 + t1) : ta + dt * float(i), u = (tt - ta) / back;
                 vec3  q   = ro + rd * tt;
                 float top = q.y - (hp + dot(gr, q.xz - p.xz));                    // the ray's height over the ground's plane
-                float st  = min(peb_march(q.xz, tt, top / (nk * pw), mix(mix(da, db, 2.0 * u), mix(db, dc, 2.0 * u - 1.0), u)), 0.17) * nk * pw;
+                vec4  dn  = mix(mix(da, db, 2.0 * u), mix(db, dc, 2.0 * u - 1.0), u);
+                if (!cobble) dn.w = -1.0;
+                float st  = min(peb_march(q.xz, tt, top / (nk * pw), dn), 0.17) * nk * pw;
 #if !defined(VIBE_LITE)
-                if (gmarch) st = max(st, gr_march_step(q.xz, gsite) * nk);
+                if (gmarch && top < g_gr_cap * nk) st = max(st, gr_march_step(q.xz, gsite) * nk);
                 if (rmarch && top < 0.06 * nk * rsite.y) st = max(st, rk_march_step(q, rn_pl, rsite) * nk);
 #endif
                 if (top < st) t1 = tt; else t0 = tt;

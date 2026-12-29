@@ -958,7 +958,7 @@ void PlantsSys::wv_nf_poll() {
             size_t cut = 0;
             for (size_t k = size_t(N) * 4; k + 3 < px.size(); k += 4) cut += px[k + 3] < 128 ? 1 : 0;
             log::infof("[near-field] bake round (%.0f, %.0f) landed: %zu of %d texels without grass, %zu worked out anew in %.0f ms%s; %zu cut boxes known at home; %.2f s a bake, its middle %.0f m from the eye at %.0f m/s",
-                       S.nf_job_center.x, S.nf_job_center.y, cut, N * N, bake.made, double(bake.ms), bake.wrong ? " - AND SOME WRONG" : "", eng.home_grass_cuts_.size(), double(S.nf_took),
+                       S.nf_job_center.x, S.nf_job_center.y, cut, N * N, bake.made, double(bake.ms), !bake.wrong ? "" : S.nf_dug.empty() ? " - AND SOME WRONG" : " (the ground changed meanwhile: made anew next)", eng.home_grass_cuts_.size(), double(S.nf_took),
                        double(glm::distance(S.nf_job_center, glm::vec2(eye.x, eye.z))), double(glm::length(S.eye_v)));
         }
         if (S.nf_job_chart != &globe::current()) return;      // (baked for another part of the planet: re-anchored meanwhile)

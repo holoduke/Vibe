@@ -682,11 +682,13 @@
             float wash = rf_vn(p.xz*.87);
             float runoff = rf_vn(vec2(wall.x*2.7 + wash,wall.y*.47));
             float grooves = rf_vn(vec2(wall.x*9.7 + 1.8*runoff,wall.y*1.1));
-            float warp = .31*wash+.072*grooves+.085*runoff;
+            // (domain warping: the last term is itself moved by the two before it - the layers flow and pinch out)
+            float warp = .31*wash+.072*grooves+.085*runoff + .15*rf_vn(vec2(wall.x*.9+2.6*runoff,wall.y*2.3+3.0*wash));
             float layer = rf_vn(vec2(.43*wall.x,(p.y+warp)*8.0));
             float seam = rf_vn(vec2(wall.x*.87,(p.y+warp)*28.0));
             // The same beds as the close mesh's relief (engine/cut_bank.h bed_place): .x how hard, .y the place in the bed.
-            vec2 bed = cb_bed(vObjectPos.x, vUv.x);
+            float order = clamp(floor((vColor.r - .87)*50.0 + .5), 0.0, 11.0);      // (cut_bank.h shade_of)
+            vec3 bed = cb_bed(vObjectPos.x, vUv.x, order);
             vec2 st = wall*.68+vec2(.08*wash,warp*.26);
             vec3 grain = texture(u_albedo[kMatSand],st*1.83).rgb;
             grain = mix(grain, texture(u_albedo[kMatSand],mat2(.73,.68,-.68,.73)*st*3.13).rgb, wash);
@@ -699,13 +701,18 @@
             float grey = dot(grain,vec3(.333));
             sand = mix(sand, vec3(.185,.152,.115)*(.55+.9*grey+.25*seam), smoothstep(.35,.75,bed.x)*(.18+.42*wash));
             sand = mix(sand, vec3(.40,.315,.21)*(.55+.75*grey), smoothstep(-.40,-.75,bed.x)*(.08+.34*runoff));
+            // No two beds of one colour: warmer or greyer each, now and then a dark one of old soil (a marsh that was
+            // buried), and under some a rusty line where the water in the ground stood (2026-12-29).
+            float tone = rf_h21(vec2(bed.z, order*3.1 + 1.0)), kind = rf_h21(vec2(bed.z*1.7 + 9.0, order + 4.0));
+            sand *= mix(vec3(1.20,1.03,.80), vec3(.80,.87,.96), tone);
+            sand = mix(sand, vec3(.115,.088,.062)*(.6+.9*grey), step(.86,kind)*(.55+.35*runoff));
+            float rust = smoothstep(.30,.0,bed.y+.16*grooves) * step(kind,.42) * (.35+.65*wash);
+            sand = mix(sand, vec3(.37,.175,.062)*(.55+.8*grey), .62*rust);
             float gravel = smoothstep(.14,.0,abs(bed.x-.30)) * fine;
             if (gravel > .01) {
-                vec2 g = vec2(wall.x,p.y)*21.0; g.y *= 1.35;
-                vec2 gi = floor(g), gf = fract(g)-.5; float gh = rf_h21(gi);
-                float peb = 1.0-smoothstep(.20,.42,length(gf+.22*vec2(gh-.5,fract(gh*7.3)-.5))/(.62+.38*gh));
-                vec3 pc_ = mix(vec3(.23,.215,.20),vec3(.47,.43,.37),fract(gh*13.7));
-                sand = mix(sand*mix(1.0,.72,gravel), pc_, peb*gravel);
+                // (the river's own stones, from the scan the high bluff has: drawn one to a cell they stood in rows like a net)
+                vec3 gst = texture(u_albedo[kRfBluffStones],vec2(vObjectPos.x,p.y)*1.15+vec2(.37*order,.61*order)).rgb;
+                sand = mix(sand, gst*vec3(1.42,1.20,.96), gravel*(.86-.30*grooves));
             }
             // The shadowed step under a bed that stands out.
             sand *= 1.0-.38*fine*smoothstep(.78,.97,bed.y)*smoothstep(1.0,.97,bed.y);
@@ -721,7 +728,7 @@
             vec3 bump;
             RfMat scan = rf_material_b(p,N,dFdx(p),dFdy(p),cam_dist,bump);
             N = normalize(N + bump*(.17+.19*fine));
-            albedo *= .82 + .34*scan.h;
+            albedo *= (.82 + .34*scan.h) * vColor;
             g_rf_rough = mix(1.13,.77,wet);
             if (vUv.y < -1.0) {
                 // Short grass along the rim and the ends of exposed roots.
@@ -800,6 +807,7 @@
             } else if (rf_sand) {
                 float rf_key = rf_sand_lvl ? sand_strata_key(vWorldPos, rf_ng, 0.5 * (length(dFdx(vWorldPos)) + length(dFdy(vWorldPos)))) : rb.w;
                 albedo = rf_sand_colour(rf_key, vWorldPos, rf_ng, N, rf, rb.ao, rf_curv, rf_hgt) * vColor;
+                N = rf.nrm = normalize(N + g_rf_bank_bump);       // (the river's bluff: the stones in its gravel)
                 if (!rf_sand_lvl) rb.w = 0.0;                     // (the key is not a weight for the ground on its tops; a cliff wall's bake has the weight)
             } else {
                 // The breaker pattern and the colour strip by altitude, as on the terrain's cliffs

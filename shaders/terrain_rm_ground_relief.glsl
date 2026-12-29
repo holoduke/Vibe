@@ -199,18 +199,34 @@ float gr_height(vec2 p, GrSite S, out GrPt P) { return gr_height_k(p, S, P, true
 // gr_march_begin, ONCE a pixel (the hit p and the march's start q0): false when nothing of it can be met there - no mole
 // hill or burrow in their cells, or the relief's own exclusions; gr_march_step, at each step: the height
 // (m; no scan, no crack pattern, no outcrop - a mesh). (Measured: asked at every step it cost up to 0.6 ms at 640 x 360.)
+// WHERE THE MOLE HILL OR THE BURROW IS (2026-12-29): middle and reach, for the march's fade round it. It ran over the heap's whole cell, 3.2 m
+// wide, for a thing half a metre across: 1.2 of the hit pass's 3.7 ms on a meadow slope. At the reach's end it fades: the hummocks marched
+// with it stop without an edge (they stopped at the cell's border before).
+vec3 g_gr_heap = vec3(0.0);
+float gr_heap_near(vec2 a, vec2 b, int k, vec2 c, float R) {      // -> its reach, 0: this ray does not come there
+    float r = k == 1 ? 1.45 * R + 0.10 : 2.8 * R + 0.10;
+    vec2  o = c - a, ab = b - a;
+    o -= ab * clamp(dot(o, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+    return k != 0 && dot(o, o) < 2.56 * r * r ? r : 0.0;
+}
 bool gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site) {      // (site = ny, worn, fpx, mk: no struct before this file)
     GrSite S;
     site = vec4(ny, 0.0, 0.0, 0.0);
     S.ny = ny; S.dry = 0.0; S.worn = 0.0; S.fpx = t * 2.0 * scene.viewport.w;
     S.mk = (1.0 - smoothstep(9.0, 12.0, t)) * smoothstep(0.55, 0.65, ny);
     if (!GND_RELIEF || S.mk <= 0.0) return false;
-    vec2 c; float R, H;
+    vec2 c, c1; float R, H, R1, H1;
     // (only where a mole hill or a burrow is in reach: worn earth lies everywhere in a patch, and marched it cost +0.3 ms in
     //  terrain_hit at 640 x 360 across a patch - its clods and ruts keep the displacement and the normal)
     // Use the spare site channel for near clay. March the same plate edges as the colour pass.
     float clay = t < 5.0 ? grc_dry(p.xz, ny) * (1.0 - smoothstep(3.0, 5.0, t)) : 0.0;
-    if (clay <= 0.01 && grc_heap(p.xz, 1.0, c, R, H) == 0 && grc_heap(q0.xz, 1.0, c, R, H) == 0) return false;
+    int k0 = grc_heap(p.xz, 1.0, c, R, H), k1 = grc_heap(q0.xz, 1.0, c1, R1, H1);
+    float r0 = gr_heap_near(p.xz, q0.xz, k0, c, R), r1 = gr_heap_near(p.xz, q0.xz, k1, c1, R1);
+    if (clay <= 0.01 && r0 + r1 <= 0.0) return false;
+    g_gr_heap = clay > 0.01 ? vec3(0.0) : (r0 > 0.0 ? vec3(c, r0) : vec3(c1, r1));
+    // (what gr_height_k can come to: hummocks 7 cm, a plate 6.6 with its tilt and curl, a burrow's rim 7.7, a mole hill's height, its lumps and the ground
+    //  under it. A ray still higher asks nothing: the plates' two crack patterns at each of 22 steps were half this march's cost)
+    g_gr_cap = max(0.08, max(H, H1) + 0.045);
     S.worn = 0.0;
     if (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 2.6) return false;
     if (sand_ground(p.xz) > 0.05 || heath_open(p.xz) > 0.05) return false;
@@ -221,7 +237,7 @@ bool gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site) {      //
 float gr_march_step(vec2 q, vec4 site) {
     GrSite S; S.ny = site.x; S.worn = 0.0; S.fpx = site.z; S.mk = site.w; S.dry = site.y;
     GrPt P;
-    return gr_height_k(q, S, P, false) * S.mk;
+    return gr_height_k(q, S, P, false) * S.mk * (g_gr_heap.z > 0.0 ? 1.0 - smoothstep(1.0, 1.6, distance(q, g_gr_heap.xy) / g_gr_heap.z) : 1.0);
 }
 
 // The relief's slope (dh/dx, dh/dz) at the pixel, and its height and parts there.

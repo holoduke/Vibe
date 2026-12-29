@@ -26,6 +26,7 @@
 #include "engine/vk_engine/state/rock_formations.h"
 #include "engine/vk_engine/state/regions.h"
 #include "engine/crater_stones.h"
+#include "engine/cut_bank.h"
 #include "engine/cliff_assets.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/highway.h"
@@ -536,6 +537,7 @@ void RocksSys::rockf_poll() {
                 const float t0 = float(h & 255u) / 255.0f, t1 = float((h >> 8) & 255u) / 255.0f;
                 g.tint = glm::mix(glm::vec3(1.04f, 1.0f, 0.94f), glm::vec3(0.96f, 0.99f, 1.03f), t0) * glm::mix(0.90f, 1.08f, t1);
                 if (in.why >= 6 && in.why != 9 && in.why != 12 && in.why != 14) g.tint = glm::vec3(1.0f);       // (the pieces of a run are one rock; boulders and the sandstone keep their own shade)
+                if (in.why == 13) g.tint = glm::vec3(cutbank::shade_of(cutbank::order_of(in.piece)));      // (a cut bank: its shade tells the shader the order of its beds)
                 R.staging.push_back(g);
                 R.tris += L.tris;
             };
