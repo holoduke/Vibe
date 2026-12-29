@@ -70,7 +70,11 @@ TEST_CASE("film: a planned move is read a row a frame, and goes with the car as 
 TEST_CASE("film path: the sun and the clock of a flight, and its parts of a picture", "[film]") {
     std::istringstream in("# parts 8\n# own\n600 0 10 0 0 10 -5 70 0 0 0 0 0 14.5 50\n601 0 11 0 0 11 -5 70 0 0 0 0 0 14.6 50.1\n");
     int bad = 0; const film::Path p = film::read_path(in, &bad);
-    REQUIRE(bad == 0); REQUIRE(p.rows.size() == 2); CHECK(p.parts == 8); CHECK(p.own);
+    REQUIRE(bad == 0); REQUIRE(p.rows.size() == 2); CHECK(p.parts == 8); CHECK(p.own); CHECK_FALSE(p.then_own);
+    CHECK_FALSE(film::has(p, 599)); CHECK(film::has(p, 600)); CHECK(film::has(p, 900));      // (the last row holds on, unless the run goes on by itself)
+    std::istringstream on("# then own\n600 0 10 0 0 10 -5 70 0 0 0 0 0 14.5 50\n");
+    const film::Path go = film::read_path(on, &bad);
+    CHECK(go.then_own); CHECK(film::has(go, 10)); CHECK(film::has(go, 600)); CHECK_FALSE(film::has(go, 601));
     CHECK(std::abs(p.rows[1].hour - 14.6f) < 1e-4f);
     CHECK(std::abs(film::clock_at(p, 601, 0.0) - 50.1) < 1e-9);
     CHECK(std::abs(film::clock_at(p, 599, 0.0) - (50.0 - 1.0 / 480.0)) < 1e-9);      // (before it the clock runs up to it)

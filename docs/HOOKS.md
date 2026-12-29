@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1489 hooks.
+1490 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -149,7 +149,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FFMPEG` | `engine/video_rec.cpp` | VIBE_FFMPEG=<path to ffmpeg.exe>: the movie recorder's encoder program (else next to vibe.exe, tools/ffmpeg/, PATH) | Movie recorder (F6 / F7, 2026-12-14, agent "rec") |
 | `VIBE_FIELD_LIM_VIEW` | `engine/vk_engine/core/descriptors.cpp` | VIBE_FIELD_LIM_VIEW=1: the meadow's limit for the ground by the frame's field of view, as before 2026-12-07 (to compare: the baked ground is then made again ... | Levels of detail, grouping, streaming and the woods' culling: measured, one cause fixed (2026-12-07) |
 | `VIBE_FILM_CAM` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_CAM="<frame>:<seconds>:<w/g/p/c/r>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h) | The trailer |
-| `VIBE_FILM_EYE` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_EYE=<file>: where the camera is, whoever's it is, a line a frame: eye, ahead, up, lens (degrees across), hour, clock (tools/video/one_take.py) |  |
+| `VIBE_FILM_EYE` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_EYE=<file>: where the camera is, whoever's it is, a line a frame: eye, ahead, up, lens (degrees across), hour, clock (tools/video/one_take.py) | The trailer |
 | `VIBE_FILM_PATH` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_FILM_PATH=<file>: the film camera flies the file's rows, one a frame (tools/video/moves.py) | The trailer |
 | `VIBE_FILM_TRACK` | `engine/vk_engine/film_view.cpp` | VIBE_FILM_TRACK=<file>: where the driven car or flown aircraft goes, a line a frame; "o": the other cars that move (tools/video/moves.py reads it) | The trailer |
 | `VIBE_FILM_WALK` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_FILM_WALK="<frame>:<walk/run/0..1>:<x>,<z>/<x>,<z>/...": the player walks through those places (film captures) | The trailer |
@@ -1356,6 +1356,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_ROCKET` | `levels/city/code/rocket.cpp`, `main.cpp` | VIBE_TEST_ROCKET=<s>: press the button after that many seconds (captures). | Leaving the planet (state: 2026-11-18) |
 | `VIBE_TEST_ROCKET_CAM` | `levels/city/code/rocket.cpp` |  | Leaving the planet (state: 2026-11-18) |
 | `VIBE_TEST_ROCKET_T` | `levels/city/code/rocket.cpp` |  | Leaving the planet (state: 2026-11-18) |
+| `VIBE_TEST_ROCKET_UP` | `levels/city/code/rocket.cpp` | VIBE_TEST_ROCKET_UP=<s>: the rocket has left that many seconds ago when the game begins (a film's next run of the same launch: tools/video/one_take.py) |  |
 | `VIBE_TEST_ROCKS` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/world_props.cpp` | VIBE_TEST_ROCKS=x,z: the whole kit in a row from there, along the hillside, fronts down the slope. | Rock contacts |
 | `VIBE_TEST_ROCK_DROP` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_TEST_ROCK_ROADS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |

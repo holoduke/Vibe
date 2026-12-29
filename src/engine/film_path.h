@@ -5,7 +5,7 @@
 // and, both or none, <the hour of the day> <the world's clock, seconds>: so the sun can run ahead in a flight from one place to the next, and two runs
 // that show one take have the same clouds and waves where the one is cut into the other. A line "# parts <n>" before the rows: a picture of the film
 // is made of n of them, each a 60th of a second / n (tools/video/one_take.py lays them over each other: what moves fast is blurred as by a shutter).
-// "# own": before its first row the run's own camera is shown.
+// "# own": before its first row the run's own camera is shown; "# then own": after its last one.
 // `hold`: how firmly the camera is fixed to the car. A run is never the last one to the centimetre; what the car lies off its
 // written-down place the camera lies off too, by that much. No engine types: tests/test_film_cam.cpp.
 #include <algorithm>
@@ -25,7 +25,7 @@ struct Path {
     int first = 0;
     std::vector<Row> rows;      // one a frame from `first` on
     int parts = 1;
-    bool own = false;
+    bool own = false, then_own = false;
     bool empty() const { return rows.empty(); }
 };
 
@@ -38,6 +38,7 @@ inline Path read_path(std::istream& in, int* bad = nullptr) {
         ++n;
         if (l.rfind("# parts ", 0) == 0) p.parts = std::clamp(std::atoi(l.c_str() + 8), 1, 32);
         if (l.rfind("# own", 0) == 0) p.own = true;
+        if (l.rfind("# then own", 0) == 0) p.then_own = true;
         if (l.empty() || l[0] == '#') continue;
         std::istringstream s(l);
         int f = 0; Row r;
@@ -49,6 +50,9 @@ inline Path read_path(std::istream& in, int* bad = nullptr) {
     }
     return p;
 }
+
+// Whether the camera is the path's in that frame.
+inline bool has(const Path& p, int frame) { return !p.empty() && !(p.own && frame < p.first) && !(p.then_own && frame >= p.first + int(p.rows.size())); }
 
 // The camera in a frame (before the first row the first one, after the last the last); `car`: where it is now, null: there is none.
 inline Row path_at(const Path& p, int frame, const glm::vec3* car) {

@@ -10,11 +10,12 @@ template<> struct VulkanEngine::Sys<FilmSysTag> : SysBase {
     static bool on();                                                          // a planned move is flown in this run
     // Who is driven or flown, as it is drawn in this frame. True: the camera is the film's - `eye`, and the point it looks at.
     bool follows(const glm::mat4& body, glm::vec3 vel, glm::vec3& eye, glm::vec3& look);
+    void walks(const glm::vec3& at);                                           // the same of the player himself: on foot, in a balloon's basket, under a parachute
     bool view(glm::vec3& eye, glm::vec3& look, float& fov);                    // the row of this frame
     // The frame's step and the clock of water, wind and clouds, and the hour, where the path says them (a run with VIBE_SHOT_CLOCK).
     void pace(float& dt, double& clock);
     void note(const glm::vec3& eye, const glm::mat4& view, float fov_deg) const;      // VIBE_FILM_EYE: where the camera was
     float roll = 0.0f;                                                         // about the line of sight, radians
-    glm::vec3 car{ 0.0f }; bool has_car = false;
+    glm::vec3 car{ 0.0f }; bool has_car = false; uint64_t seen = ~0ull;      // (in which frame somebody was followed last)
 };
 }  // namespace vibe

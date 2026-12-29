@@ -302,9 +302,9 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
 
 ## The trailer
 
-(2026-12-25.) `docs/video/trailer.mp4`, what the README and `docs/video/index.html` play, can be made again from the repository:
+(2026-12-25.) `docs/video/trailer_av1.mp4` and `trailer.mp4`, what `docs/video/index.html` plays (the second where the first cannot be), can be made again from the repository:
 
-1. **The shots**: `tools/video/shots.txt`, filmed by `tools/video/capture.sh` (hidden, through the run lock, a 60th of a second a frame,
+1. **The shots**: the opening and the club in `tools/video/shots.txt`, everything between them one take (4 below); all filmed by `tools/video/capture.sh` (hidden, through the run lock, a 60th of a second a frame,
    at the normal speed of things). `VIDEO_SIZE=640x360` for a quick look; a sheet of each take lands in `build/trshot/video/look`.
 2. **The film camera** (`src/engine/film_cam.h`, `src/engine/vk_engine/film_view.cpp`): `VIBE_FILM_CAM` holds one or more shots, each a
    few keys - the eye, what it looks at, the lens - flown through as one smooth, eased move. Keys are places of the world (`w`), heights
@@ -324,9 +324,20 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
    Its sound is made from the same two files: `python tools/video/drive_sound.py <take> <track> <path> <engine>` is what a microphone on the camera hears -
    every car's own engine at the revs its speed gives, near or far, left or right, falling in pitch as it goes by, echoing in a tunnel (`tunnel=<from>,<to>`), and
    the wind of the camera's flight. In `cut.py`: `'=<take> <dB>'`. `VIBE_TEST_CAR_PAINT=<car>:<r>,<g>,<b>` gives a car another colour for a take.
-4. **The cut and the sound**: `tools/video/cut.py` (pieces, sounds, chapters), `python tools/video/film.py sheet | sound | film | times`.
+4. **One take** (2026-12-29, the owner: "the entire promo as one shot, with the camera quickly moving to new locations ... when the time of day needs to
+   change we do that also sped up"; `tools/video/one_take.py`): everything between the opening and the name. `one_take_cut.py` lists the scenes - each a run of the
+   game with something going on and a camera of its own - and the flights from one to the next: out, up, over the land and down (van Wijk and Nuij's way of
+   zooming and panning, as fast as the eye can follow all the way), the sun running ahead meanwhile, landing on a beat of the score. The first and the last half
+   second of a flight are filmed in the scenes' own runs, so a car drives on while the camera leaves it; between them it is a run of its own whose pictures are made of
+   eight parts each (`# parts 8` in its path; the world's clock slowed as much), added up as light, which gives the blur of a shutter. A row of a path may say the
+   hour and the world's clock: all the runs share one clock, so the clouds and the waves are the same where two of them are laid over each other. To make it:
+   - `one_take.py scout` + `SHOTS=build/trshot/video/take/scout.shots capture.sh` (small): where the cars go (`VIBE_FILM_TRACK`) and what the game's own cameras
+     do (`VIBE_FILM_EYE=<file>`: the eye of any run, a line a frame). Again only for a scene whose run is changed.
+   - `one_take.py plan` (says of every flight how fast, how high and how close to the land), `SHOTS=.../take.shots capture.sh $(one_take.py runs)`, `one_take.py film
+     build/trshot/video/clips/take.mp4`, `one_take_sound.py` (the cars, and the air of the flights). `one_take.py plan a,b,c` for a few scenes; `TAKE=<folder>` puts it elsewhere.
+5. **The cut and the sound**: `tools/video/cut.py` (what is heard at each place, chapters), `python tools/video/film.py sheet | sound | film | times`.
    The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its drop on the first picture of the dance floor, the
-   cuts on its bars, the end on a beat with an echo). A file in the repository's host stays under 100 MiB, so the bitrate follows from the length.
-5. **The closing card and the cover**: `python tools/video/cards.py title`, `python tools/video/cards.py poster <frame.png> <m:ss>`.
+   cuts on its bars, the end on a beat with an echo). A file in the repository's host stays under 100 MiB, so the bitrate follows from the length: 2.3 Mbit/s for 5:34. At that rate 1080p in H.264 fell to blocks in the forests (VMAF 48 on eight pieces of the take); AV1 keeps it (71 and up), and the H.264 one is 720p (59).
+6. **The closing card and the cover**: `python tools/video/cards.py title`, `python tools/video/cards.py poster <frame.png> <m:ss>`.
 
 Then: a new `?v=` tag, the length and the chapters' seconds in `README.md` and `docs/video/index.html`.

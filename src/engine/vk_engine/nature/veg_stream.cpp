@@ -38,6 +38,7 @@
 #include "engine/trails.h"
 #include "engine/camps.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/plants.h"
@@ -1295,7 +1296,8 @@ void PlantsSys::wv_update(glm::vec3 eye) {
     //  cost a fraction of a millisecond each and what is in range stays while new ones come. Only what crosses the whole circle
     //  of trees in under a second outruns them.)
     static const float kOutrun = [] { const char* e = std::getenv("VIBE_WVEG_OUTRUN"); return e ? float(std::atof(e)) : 5000.0f; }();      // VIBE_WVEG_OUTRUN=<m/s>: the speed the streamed woods are given up at (900: as before 2026-12-25)
-    fast_s = speed > kOutrun ? fast_s + step : 0.0f;
+    const bool film = FilmSys::on();      // (a planned flight is filmed picture by picture: it may be as fast as it likes, its woods stay)
+    fast_s = speed > kOutrun && !film ? fast_s + step : 0.0f;
     const float eye_h = volcano::snags::eye_height(eye,eng.rt_.water_level);
     const float height = eye_h+60.f;
     // (given up well above where the last tree fades, taken up again lower: going up and down through one height does not
@@ -1342,7 +1344,7 @@ void PlantsSys::wv_update(glm::vec3 eye) {
     }
     if (!moved && !S.dirty) return;
     // At most ten scans a second (a scan walks every cell in range).
-    if (!S.parked && std::chrono::duration<float>(now - S.scan_t).count() < 0.1f) { S.dirty = true; return; }
+    if (!S.parked && !film && std::chrono::duration<float>(now - S.scan_t).count() < 0.1f) { S.dirty = true; return; }
     S.parked = false;
     S.scan_t = now;
     S.scan_eye = eye; S.scan_far = far_m; S.dirty = false;

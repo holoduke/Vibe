@@ -334,6 +334,22 @@ void RocketCity::tick_rocket(float dt) {
         if (const char* skip = std::getenv("VIBE_TEST_ROCKET_T")) R.test_skip = std::atof(skip);
     }
 
+    if (static const char* up = std::getenv("VIBE_TEST_ROCKET_UP"); up && R.stage == 0 && !R.test_done) {      // VIBE_TEST_ROCKET_UP=<s>: the rocket has left that many seconds ago when the game begins (a film's next run of the same launch: tools/video/one_take.py)
+        R.test_done = true;
+        const double ago = std::atof(up);
+        S.liftoff();
+        while (S.t < ago - 40.0 && S.phase == RocketSim::Ascent) S.step();
+        R.stage = 2; R.acc = 0.0; R.warp = 1.0f; R.thr_vis = 1.0f;
+        R.px = S.x; R.py = S.y; R.pux = S.ux; R.puy = S.uy;
+        R.trail.clear();
+        while (S.t < ago && S.phase == RocketSim::Ascent) {      // (the last seconds as the game does them: their smoke hangs there, as old as it is)
+            tick_rocket(1.0f / 60.0f);
+            for (auto& p : R.trail) p.t -= 1.0f / 60.0f;
+        }
+        R.trail_acc = 0.0f;
+        for (auto& p : R.trail) p.t -= now - float(eng.frame_clock_s_);      // (the game's first picture takes seconds: by the clock of the next ones)
+    }
+
     // The host simulates pedestrians, including when a guest pressed the button.
     if (eng.npc_ && !eng.sys<SectorPeopleSys>().here()) {
         auto& pad=eng.npc_->launch_pad();
@@ -374,7 +390,7 @@ void RocketCity::tick_rocket(float dt) {
             R.stage = 2; R.acc = 0.0; R.warp = 1.0f;
             R.px = S.x; R.py = S.y; R.pux = S.ux; R.puy = S.uy;
             R.trail.clear();
-            log::info("[rocket] lift-off");
+            log::infof("[rocket] lift-off (frame %d)", int(eng.frame_number_));
             if (std::getenv("VIBE_TEST_ROCKET_CAM") && !R.cam) rocket_toggle_camera();
             if (R.test_skip > 0.0) { while (S.t < R.test_skip && S.phase != RocketSim::Landed && S.phase != RocketSim::Crashed) S.step(); R.px = S.x; R.py = S.y; R.pux = S.ux; R.puy = S.uy; R.test_skip = 0.0; }
         }
@@ -841,7 +857,9 @@ void RocketCity::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<Rocket
             // cut off, still a fifth opaque, twelve seconds of trail at a time.)
             st.w.push_back(min_w(p, (6.0f + 9.0f * std::sqrt(age) + 0.25f * age) * (0.35f + 0.65f * amt) * s, 1.0f));
             const float life = glm::clamp(1.0f - age / 80.0f, 0.0f, 1.0f);
-            st.a.push_back(life * life * std::min(1.0f, age * 1.5f) * (0.25f + 0.75f * thin) * (0.3f + 0.7f * amt) * 0.95f);
+            // (what is blown down to the apron bends away along it: too sharply for so broad a ribbon, which folded over itself there. The pad's own clouds are there)
+            const float clear = glm::smoothstep(0.0f, 1.0f, (wp.y - eng.launch_pad_.y) / (6.0f + 9.0f * std::sqrt(age)));
+            st.a.push_back(life * life * std::min(1.0f, age * 1.5f) * (0.25f + 0.75f * thin) * (0.3f + 0.7f * amt) * 0.95f * clear);
         }
         strips.push_back(std::move(st));
     }

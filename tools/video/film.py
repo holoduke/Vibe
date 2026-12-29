@@ -1,9 +1,11 @@
 # The trailer, cut and mixed: docs/video/trailer.mp4 and its poster (2026-12-25; docs/systems/build-and-release.md "The trailer").
 #   python tools/video/film.py sheet      two pictures of every piece (build/trshot/video/cut.jpg): is each what it should be
 #   python tools/video/film.py sound      the sound alone (build/trshot/video/mix.wav)
-#   python tools/video/film.py film       sound and picture, two passes, under GitHub's 100 MiB a file
+#   python tools/video/film.py film       sound and picture, two passes, each file under GitHub's 100 MiB: trailer_av1.mp4 (1080p, what the page plays first) and
+#                                         trailer.mp4 (H.264, 720p: for who cannot play the other; at this length and pace 1080p in H.264 falls to blocks:
+#                                         VMAF 48 against 59 at 720p and 71 of AV1 at 1080p, all of the same size)
 #   python tools/video/film.py times      where the chapters begin
-# The clips are tools/video/capture.sh's of tools/video/shots.txt. Every shot plays at the speed it was recorded.
+# The clips are tools/video/capture.sh's of tools/video/shots.txt, and the one take between them (tools/video/one_take.py). Every shot plays at the speed it was recorded.
 # Needs numpy, scipy, ffmpeg. The score (music.mp3, 120 a minute) is not in the repository: VIDEO_MUSIC=<file>.
 import os, subprocess, sys
 import numpy as np
@@ -11,7 +13,7 @@ import numpy as np
 W = 'build/trshot/video/'; C = W + 'clips/'; SR = 48000
 MUSIC = os.environ.get('VIDEO_MUSIC', '../quake-like/build/trshot/video/music.mp3')
 CARDS = ('logo', 'title')      # (still pictures: cards.py; each once in the film)
-OUT = 'docs/video/trailer.mp4'; LIMIT = 103_000_000
+LIMIT = 103_000_000
 
 exec(open('tools/video/cut.py', encoding='utf8').read())      # CUT: the pieces and their sounds; INTRO; CLUB, the club's music
 
@@ -31,7 +33,7 @@ def find(n):
 def pieces():
     t = 0.0
     for name, at, n, *snd in CUT:
-        if name == '#': yield ('#', t, at, n, []); continue
+        if name == '#': yield ('#', t + (snd[0] if snd else 0), at, n, []); continue
         yield (name, t, at, n, snd); t += n
 def total(): return sum(p[2] for p in CUT if p[0] != '#')
 
@@ -72,6 +74,7 @@ def sound():
             w = s.split()
             if s[0] == '=':      # (a planned take's own sound, drive_sound.py: the same seconds of it)
                 x = load(f'{C}{w[0][1:]}.wav'); a = max(at - .15, 0); put(out, x[int(a * SR):int((at + n + .15) * SR)], t - (at - a), float(w[1]), .15, .3); continue
+            if s[0] == '+': put(out, load(f'{C}{w[0][1:]}.wav'), t - at, float(w[1])); continue      # (the whole of it from there on, whatever pieces it is shown in)
             x = echo(w[0][:-1]) if w[0].endswith('~') else load(find(w[0])); g = float(w[1]) + SOFT.get(name, FX)
             if len(w) > 2:
                 f, _, l = w[2][1:].partition('+'); put(out, x[:int(float(l) * SR)] if l else x, t + float(f), g, .003, .25 if l else .02)
@@ -88,7 +91,7 @@ def sound():
         tail = tail.copy(); r = np.linspace(0, 1, x)[:, None]; score[-x:] = score[-x:] * (1 - r) + tail[:x] * r; score = np.concatenate([score, tail[x:]])
     env = np.ones(need)      # (cut.py DUCK: it sinks under some pieces and is back with the next)
     for name, t, at, n, _ in pieces():
-        if name in DUCK: i = int((t - FILM0 + 9.23) * SR); env[i:i + int(n * SR)] = DUCK[name]
+        if name == 'take' and at in DUCK: i = int((t - FILM0 + 9.23) * SR); env[i:i + int(n * SR)] = DUCK[at]
     r = int(.4 * SR); c = np.cumsum(np.concatenate([np.ones(r), env])); score = score[:need] * ((c[r:] - c[:-r]) / r)[:need, None]
     score = score[:int((end - FILM0 + 9.23) * SR)]; put(out, score, FILM0 - 9.23, -3.3, 9.0, .06)
     k = load(song); k = k[int((drop - lead) * bar):int((drop + after) * bar + bar / 4)]; put(out, ending(k, BAR / 4), end, level, .02, .5)
@@ -114,12 +117,16 @@ def film():
         g.append(f'{src}trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,fps=60,scale=1920:1080,format=yuv420p,setsar=1{look}{fx}[s{j}]')
     g.append(''.join(f'[s{j}]' for j in range(len(seg))) + f'concat=n={len(seg)}:v=1[v]')
     open(W + 'film.graph', 'w').write(';\n'.join(g))
-    kb = int((LIMIT * 8 / total() / 1000 - 164) * .985)
-    enc = ['-c:v', 'libx264', '-preset', 'slower', '-b:v', f'{kb}k', '-maxrate', '9000k', '-bufsize', '18M', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-r', '60',
-           '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-passlogfile', W + 'pass']
-    ff(*inp, '-/filter_complex', W + 'film.graph', '-map', '[v]', *enc, '-pass', '1', '-an', '-f', 'null', '-')
-    ff(*inp, '-i', W + 'mix.wav', '-/filter_complex', W + 'film.graph', '-map', '[v]', '-map', f'{len(names) + len(CARDS)}:a', *enc, '-pass', '2', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', W + 'trailer.mp4')
-    print(os.path.getsize(W + 'trailer.mp4'), 'bytes,', kb, 'kbit/s,', total(), 's')
+    kb = int((LIMIT * 8 / total() / 1000 - 164) * .985); n = len(names) + len(CARDS); bt = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
+    # (the cut once, all but lossless: both are made from it, two passes each)
+    ff(*inp, '-/filter_complex', W + 'film.graph', '-map', '[v]', '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '10', *bt, '-r', '60', W + 'master.mp4')
+    def make(out, *enc):
+        for k in (1, 2):
+            snd = ['-an', '-f', 'null', '-'] if k == 1 else ['-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]
+            ff('-i', W + 'master.mp4', '-i', W + 'mix.wav', *enc, '-b:v', f'{kb}k', *bt, '-r', '60', '-passlogfile', out + '.pass', '-pass', k, *snd)
+        print(out, os.path.getsize(out), 'bytes,', kb, 'kbit/s,', total(), 's')
+    make(W + 'trailer_av1.mp4', '-pix_fmt', 'yuv420p10le', '-c:v', 'libsvtav1', '-preset', '3', '-g', '300', '-svtav1-params', 'tune=0')
+    make(W + 'trailer.mp4', '-vf', 'scale=1280:720:flags=lanczos', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'slower', '-profile:v', 'high', '-maxrate', '9000k', '-bufsize', '18M')
 
 def sheet():
     seg = [p for p in pieces() if p[0] not in ('#', *CARDS, 'intro')]; os.makedirs(W + 'cut', exist_ok=True)

@@ -639,10 +639,15 @@ void VulkanEngine::apply_environment(float dt) {
 
     // A change of what lights the sky (sun under the horizon <-> moon / night
     // glow) swaps the whole sky model: fade the new one in over a few seconds.
+    const bool new_sky = env_->sky_init && sky_real != env_->sky_real;
     env_->sky_real = sky_real;
     env_->sky_init = true;
     if (!sky_model_night) env_->sky_ease = std::min(1.0f, env_->sky_ease + dt / 6.0f);     // by day: nothing to hide
     sky_k *= glm::mix(0.15f, 1.0f, glm::smoothstep(0.0f, 1.0f, env_->sky_ease));
+    // (the haze and the water of a picture are drawn with the sky table of the one before, the sky itself with its own: one of the two is still the other
+    //  model's. The night's table is drawn bright and shown dim, the twilight's the other way round: the dimmer level of the two, or the whole land
+    //  and the sea light up for one picture, every night at a quarter to four)
+    { const float k = sky_k; if (new_sky) sky_k = std::min(sky_k, env_->sky_k_last); env_->sky_k_last = k; }
     env_->sky_pitch = std::max(sky_e, -14.0f);
     env_->sky_yaw = sky_yaw;
     env_->golden = golden_k;
