@@ -1042,5 +1042,11 @@ All of the day's work on the sea together, 3440 x 1400, before -> after (ms, the
 | looking down at the beach | 20.55 -> 17.27 | 2.52 -> 0.59 | 1.60 -> 1.14 | 4.67 -> 3.92 |
 | out to sea over the sand | 19.46 -> 16.81 | 2.08 -> 0.53 | 2.34 -> 1.76 | 3.30 -> 2.58 |
 
+**The near ground's window is not made anew at every 64 m** (2026-12-29; `veg_stream.cpp` `wv_nf_poll`, `NearInputs`). Beyond the home tile the grass, the plants, the small stones and the ground's sun shadow stand on a bake of 1024 x 1024 m
+round the eye. It is asked for again after 64 m, when a height tile comes in and when a place's footprints do: each time a million heights, 4 s of one core in 0.7 s on six threads. A metre keeps its texel now while nothing it was made from
+changed: 27 - 68 ms while driving, 5 ms when only a footprint came. `VIBE_LOG_NF=1` says how many metres were made; `VIBE_TEST_NF_CHECK=1` makes every bake whole as well and compares.
+**And after a jump it is made at the frame's own priority.** At the loaders', on a computer busy with something else, the player stood for 15 s in a wood without a blade of grass, on ground that cost 6.2 ms instead of 1.4 (its sun shadow fell back to the
+height formula). A survey that finds one dear place: look at its picture first - and at the log's seconds, a held view need not have settled.
+
 No gain, left as they were: separate variants of the final pass (without the underwater code 6 % smaller, without the other upscalers' paths 22 %: the same 128 registers), an early depth test for the far turf, a bounding box round the
 stream banks in the plants' placement.
