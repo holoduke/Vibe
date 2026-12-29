@@ -707,7 +707,8 @@ void World::populate(uint32_t seed, int traffic) {
             w.car_on_road(c);
             w.agents.push_back(c);
         }
-        for (int i = 0; i < 7 * int(w.bus_hint.size()) && int(w.agents.size()) < crowdLimit; ++i) {
+        static const bool no_riders = std::getenv("VIBE_NO_BUS_RIDERS") != nullptr;      // VIBE_NO_BUS_RIDERS=1: nobody waits at the bus stops or rides (a film that wrecks one)
+        for (int i = 0; !no_riders && i < 7 * int(w.bus_hint.size()) && int(w.agents.size()) < crowdLimit; ++i) {
             Agent a; a.kind = Kind::Person; a.role = Commuter; a.look = dressed(uint8_t(w.hrng.pick(256)), Commuter);
             a.cm_place = i % int(w.bus_hint.size());
             w.commuter_plan(a);
