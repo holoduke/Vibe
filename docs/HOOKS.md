@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1494 hooks.
+1495 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -941,6 +941,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_PART_IMP_DEBUG` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_PART_IMP_OLD` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_PART_IMP_OLD=1: far cards only for the four lists of before 2026-12-04 | World sound and live engines (2026-11-30) |
 | `VIBE_PART_IMP_PX` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
+| `VIBE_PATCH_FRESH` | `engine/vk_engine/terrain/terrain_patches.cpp` | every height every frame: to compare | 2026-12-29: the ground patches' heights are kept, and what looked like a saving but was none |
 | `VIBE_PATCH_MESH` | `engine/vk_engine/core/setup.cpp` |  |  |
 | `VIBE_PEBBLE_QUALITY` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_PEBBLE_QUALITY=<0..3>: wins over the setting | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_PEOPLE_CAPS_DEBUG` | `engine/vk_engine/people/people_caps.cpp` |  | People's light: patches, contact shade, clothes through limbs (2026-12-07, agent "plight") |

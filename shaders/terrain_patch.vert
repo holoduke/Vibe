@@ -27,31 +27,15 @@ layout(location = 0) in vec4 inPatch;   // corner x, corner z, vertex spacing (m
 layout(location = 1) in vec4 inView;    // camera height, low, high, tile base vertex (zero for a full patch)
 
 #endif
-// Same block as terrain_raymarch.frag (the height formula reads the plateau, the octave count
-// and the distances of its level of detail from it). `model` is, for this shader, the
-// projection times the view's rotation: positions are worked out relative to the camera.
-layout(push_constant) uniform PC {
-    mat4 mvp;
-    mat4 model;
-    mat4 prev_mvp;
-    vec4 color;
-    vec4 emissive;
-    vec4 tex_params;
-    vec4 grass_params;
-} pc;
-
-layout(set = 0, binding = 8)  uniform sampler2D u_terrain_height;
-layout(set = 0, binding = 17) uniform sampler2D u_terrain_height_full;
-const int kRmTextureCount = 55;         // = terrain_raymarch.frag
-layout(set = 0, binding = 3) uniform sampler2D u_albedo[kRmTextureCount];
-layout(set = 0, binding = 4) uniform sampler2D u_normal[kRmTextureCount];
-
-#include "terrain_rm_height_tex.glsl"
+#ifdef VIBE_PATCH_MESH
+// THE HEIGHTS ARE KEPT (2026-12-29): terrain_patch_heights.comp works them out, 65 x 65 a patch, and this shader reads them.
+// Working the formula out here, 49 vertices a block and every frame, was 0.65 ms of the pass's 0.72.
+layout(set=1,binding=4,std430) readonly buffer Heights { float patch_h[]; };
+layout(push_constant) uniform PC { mat4 mvp; mat4 model; mat4 prev_mvp; vec4 color; vec4 emissive; vec4 tex_params; vec4 grass_params; } pc;
 #include "scene_ubo.glsl"
-#include "terrain_rm_noise_road.glsl"
-#include "terrain_rm_pebbles.glsl"
-#include "terrain_rm_heightfield.glsl"
-
+#else
+#include "terrain_patch_formula.glsl"
+#endif
 
 const int kPatchN = 64;                 // quads a side (= TerrainPatchState::kN)
 
@@ -77,11 +61,9 @@ void main() {
     vec4 inPatch = instanceData.pat, inView = instanceData.view;
 #else
     const int row = kPatchN + 3;
-    int vertex = gl_VertexIndex + int(inView.w);
+    int vertex = gl_VertexIndex + (int(inView.w) & 4095);      // (above: the place of its kept heights, the mesh patches' own)
     ivec2 ij = ivec2(vertex % row, vertex / row) - 1;
 #endif
-    g_far_chart = scene.globe_info.x > 0.5;
-    foot_bounds_init();                 // (the snow amount and the footprints: both are in the height)
     ivec2 g  = clamp(ij, ivec2(0), ivec2(kPatchN));
     bool skirt = any(notEqual(ij, g));
     vec2 wxz = inPatch.xy + vec2(g) * inPatch.z;
@@ -91,7 +73,13 @@ void main() {
     // its own ground, not this vertex's height: the same number for the vertices two patches
     // share, whatever their levels.
     float t = length(vec3(dxz, inView.x));
+#ifdef VIBE_PATCH_MESH
+    float h = patch_h[(uint(inView.w) / 4096u) * 4225u + uint(g.y * (kPatchN + 1) + g.x)];
+#else
+    g_far_chart = scene.globe_info.x > 0.5;
+    foot_bounds_init();                 // (the snow amount and the footprints: both are in the height)
     float h = rm_patch_height(wxz, t, true);
+#endif
     if (skirt) h -= 30.0 * clamp(t / 2048.0, 0.0, 1.0) + 0.05;
 #ifdef VIBE_PATCH_MESH
     gl_MeshVerticesEXT[lane].gl_Position = pc.model * vec4(dxz.x, h - cam.y, dxz.y, 1.0);

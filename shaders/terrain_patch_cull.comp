@@ -66,7 +66,7 @@ void main() {
         if (mask == 0u) continue;
         Inst I = src[pc.info.y + t * batch + j];
         if (mesh) {
-            I.view.w = float(mask);
+            I.view.w += float(mask);      // (on top of the place of its kept heights x 4096)
             dst[start + at++] = I;
             continue;
         }

@@ -1,5 +1,7 @@
 // Loading stalls while travelling (2026-12-05, "stall2"): the pure rules that keep streaming work off the
 // frame thread - the patch terrain's node boxes (engine/terrain_patch_nodes.h).
+#include <map>
+#include <set>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
@@ -43,6 +45,49 @@ TEST_CASE("a parent's box holds its children's ground (what a child borrows unti
                 }
             }
     }
+}
+
+TEST_CASE("a patch keeps its place and its heights are worked out in turn", "[stall][terrain_patch]") {
+    tpnodes::HeightCache c;
+    // 200 patches standing still: every one worked out when it is new, then each level at its own pace, spread over the frames.
+    const auto level = [](uint32_t i) { return int(i / 25u); };
+    std::vector<uint32_t> at(200), made(200, 0);
+    for (uint32_t f = 1; f <= 64; ++f) {
+        uint32_t due = 0;
+        std::set<uint32_t> used;
+        for (uint32_t i = 0; i < 200; ++i) {
+            const auto p = c.place(1000u + i, level(i), f, false);
+            if (f == 1) { CHECK(p.due); at[i] = p.at; }
+            CHECK(p.at == at[i]);
+            CHECK(p.at < tpnodes::HeightCache::kPlaces);
+            used.insert(p.at);
+            if (p.due) { made[i] = f; ++due; }
+            CHECK(f - made[i] < tpnodes::HeightCache::period(level(i)));      // (never older than its pace allows)
+        }
+        CHECK(used.size() == 200u);
+        if (f > 1) { CHECK(due >= 50u); CHECK(due <= 70u); }                    // (25 + 25/2 + 25/4 + 125/8 = 59)
+    }
+}
+
+TEST_CASE("patches coming and going never share a place, and one that comes back is worked out again", "[stall][terrain_patch]") {
+    tpnodes::HeightCache c;
+    for (uint32_t f = 1; f <= 300; ++f) {      // a camera on its way: 400 patches a frame, 13 of them new
+        std::map<uint32_t, uint64_t> owner;
+        for (uint32_t i = 0; i < 400; ++i) {
+            const uint64_t node = uint64_t(f) * 13u + i;
+            const auto p = c.place(node, 6, f, false);
+            CHECK(owner.emplace(p.at, node).second);
+            if (i >= 387u) CHECK(p.due);
+        }
+    }
+    CHECK(c.place(1u, 6, 301, false).due);
+    // the whole room at once, a cut and a change of chart
+    c.clear();
+    for (uint32_t i = 0; i < tpnodes::HeightCache::kPlaces; ++i) CHECK(c.place(i, 7, 400, false).due);
+    std::set<uint32_t> places;
+    for (uint32_t i = 0; i < tpnodes::HeightCache::kPlaces; ++i) places.insert(c.place(9000u + i, 7, 401, false).at);
+    CHECK(places.size() == tpnodes::HeightCache::kPlaces);
+    CHECK(c.place(9000u, 7, 401, true).due);
 }
 
 TEST_CASE("the walk ahead starts where the camera will be, scaled by speed and capped", "[stall][terrain_patch]") {

@@ -680,9 +680,9 @@ void VulkanEngine::init_descriptors() {
         .bindingCount = uint32_t(all_bindings.size()), .pBindings = all_bindings.data(),
     };
     if (patch_mesh_draw_) {
-        // The mesh variant includes exactly the same terrain height code as the vertex path.
+        // The mesh patches' heights come from the terrain height code of the vertex path, in a compute pass (terrain_patch_heights.comp).
         for (auto& b : all_bindings)
-            if (b.stageFlags & VK_SHADER_STAGE_VERTEX_BIT) b.stageFlags |= VK_SHADER_STAGE_MESH_BIT_EXT;
+            if (b.stageFlags & VK_SHADER_STAGE_VERTEX_BIT) b.stageFlags |= VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_COMPUTE_BIT;
     }
     if (!scene_desc_set_layout_)
     vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr,

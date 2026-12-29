@@ -686,9 +686,11 @@ void place_ramp_sides(game::LevelMesh& m, float wl) {
                 }
                 run.clear();
             };
-            for (float s = s_lo + 1.0f; s <= s_hi - 1.0f; s += kStep) {
+            // (`gore`: the paved nose lies where the face would stand)
+            auto station = [&](float s, St& S, bool& gore) {
                 glm::vec3 p; glm::vec2 d;
-                if (!highway::point_on(li, s, p, d)) { flush(); continue; }
+                gore = false;
+                if (!highway::point_on(li, s, p, d)) return false;
                 bool taken = false;
                 for (int b = 0; b < highway::span_count() && !taken; ++b) {
                     int l; float a0, a1; highway::span(b, l, a0, a1);
@@ -701,14 +703,33 @@ void place_ramp_sides(game::LevelMesh& m, float wl) {
                 for (float o : { 0.2f, kOut, kOut + 0.4f }) {
                     const glm::vec3 q = in + rr * o;
                     float d1, h1, s1; int l1 = -1;
-                    taken = taken || (o <= kOut && ramp_gore_at(q.x, q.z, h)) ||
-                            (highway::nearest(q.x, q.z, 8.0f, d1, h1, s1, l1) && l1 != li && !highway::line_is_ramp(l1) && std::abs(d1) * highway::line_width(l1) < highway::kPaved + 0.1f);
+                    gore = gore || (o <= kOut && ramp_gore_at(q.x, q.z, h));
+                    taken = taken || (highway::nearest(q.x, q.z, 8.0f, d1, h1, s1, l1) && l1 != li && !highway::line_is_ramp(l1) && std::abs(d1) * highway::line_width(l1) < highway::kPaved + 0.1f);
                 }
-                if (taken || !surf(li, glm::vec2(in.x, in.z), y)) { flush(); continue; }
+                if (taken || !surf(li, glm::vec2(in.x, in.z), y)) { gore = false; return false; }
                 in.y = y;
                 for (float o : { kOut, kOut + 0.4f, kOut + 0.8f }) land = std::min(land, world_drawn_ground_height(in.x + rr.x * o, in.z + rr.z * o, wl, 9));
-                if (y - land < kLow || y - land > 3.0f) { flush(); continue; }
-                run.push_back({ in, rr, glm::vec3(d.x, 0.0f, d.y), s, land });
+                S = { in, rr, glm::vec3(d.x, 0.0f, d.y), s, land };
+                return !gore && y - land >= kLow && y - land <= 3.0f;
+            };
+            // Where a face meets the nose it ends in it, not at the last whole metre: there was a dark gap between the two.
+            auto to_gore = [&](float free, float in_gore) {
+                St S{}; bool gore = false;
+                for (int k = 0; k < 6; ++k) { const float mid = 0.5f * (free + in_gore); station(mid, S, gore); (gore ? in_gore : free) = mid; }
+                station(in_gore + (in_gore > free ? 0.06f : -0.06f), S, gore);
+                if (gore) { if (in_gore > free) run.push_back(S); else run.insert(run.begin(), S); }
+            };
+            bool gore_before = false;
+            for (float s = s_lo + 1.0f; s <= s_hi - 1.0f; s += kStep) {
+                St S{}; bool gore = false;
+                if (station(s, S, gore)) {
+                    run.push_back(S);
+                    if (run.size() == 1 && gore_before) to_gore(s, s - kStep);
+                } else {
+                    if (gore && !run.empty()) to_gore(s - kStep, s);
+                    flush();
+                }
+                gore_before = gore;
             }
             flush();
         }

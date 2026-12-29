@@ -12,6 +12,8 @@ template<> struct VulkanEngine::Sys<GroundSysTag> : SysBase {
     void init_terrain_patches();
     void destroy_terrain_patches();
     void update_terrain_patches();      // pick this frame's patches (before update_scene_ubo)
+    void init_patch_heights();      // the pass that works out the heights the mesh patches stand at
+    uint32_t place_patch_heights(uint32_t slot);      // this frame's patches get their places in them: how many are due
     void render_terrain_patch_depth(VkCommandBuffer cmd);      // their depth picture, in a pass of its own
     bool terrain_patches_on() const;      // the setting is on and the renderer can run
     bool terrain_patches_active() const;      // ... and this frame's ground comes from it

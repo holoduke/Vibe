@@ -1,0 +1,22 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "depth_conv.glsl"
+#define VIBE_PATCH_VS 1
+// THE PATCH TERRAIN'S HEIGHTS, KEPT (2026-12-29; terrain_patches.cpp, docs/systems/rendering.md "Patch terrain"): 65 x 65 a
+// patch, at the very points and with the very formula terrain_patch.vert uses for the indexed patches. Dispatched for
+// the patches that are due (engine/terrain_patch_nodes.h HeightCache): one group a 64 vertices, one row of groups a patch.
+layout(local_size_x = 64) in;
+layout(set = 1, binding = 0, std430) readonly buffer Due { vec4 due[]; };              // corner x, corner z, vertex spacing, place
+layout(set = 1, binding = 4, std430) writeonly buffer Heights { float patch_h[]; };
+#include "terrain_patch_formula.glsl"
+
+void main() {
+    uint v = gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex;
+    if (v >= 4225u) return;
+    vec4 P = due[uint(pc.grass_params.x) + gl_WorkGroupID.y];
+    g_far_chart = scene.globe_info.x > 0.5;
+    foot_bounds_init();                 // (the snow amount and the footprints: both are in the height)
+    vec2 wxz = P.xy + vec2(v % 65u, v / 65u) * P.z;
+    float t = length(vec3(wxz - scene.camera_pos.xz, pc.grass_params.y));      // (as in terrain_patch.vert; .y: the camera above its ground)
+    patch_h[uint(P.w) * 4225u + v] = rm_patch_height(wxz, t, true);
+}

@@ -983,3 +983,28 @@ What they were, each cured at its cause:
 
 To measure it again: a route `VIBE_TEST_DRIVE=line:<road>:<from m>:<to m>:<m/s>` **with `VIBE_TEST_JEEP=1,9`** (without it the car stands still), `VIBE_LOG_FRAME_MS=<file>`, and the card for this run alone - another program's
 work on it shows in every compute pass at once (the upscaler 2.4 -> 5.6 ms) and goes away by itself.
+
+## 2026-12-29: the ground patches' heights are kept, and what looked like a saving but was none
+
+| view (1280 x 720, render scale 0.5) | ground patches before | after |
+|---|---|---|
+| highway by the retaining wall | 0.73 ms | 0.21 |
+| highway, 12 m further | 0.77 | 0.23 |
+| street | 0.73 | 0.21 |
+| wood | 0.77 | 0.20 |
+| valley road | 0.78 | 0.25 |
+
+(`patch_heights` + `patch_draw` + `patch_pyramid`; how it works: rendering.md, "The heights are kept".) The whole frame gains 0.25 to 0.36 ms of 12 to 15: the plants' placement and the ray scene come to their turn sooner and wait a little
+longer for the compute queue. The picture is the same: held still, old against new differs as much as old against old; at 30 m/s along the highway, twelve pictures of the same frames, kept against fresh (`VIBE_PATCH_FRESH=1`) 1.0 of 255, fresh against
+fresh 1.6. How it was found, and what to know before looking again:
+
+- **The first compute pass after a draw seems to cost 0.2 ms.** `patch_pyramid`, an empty dispatch in its place, the vertex pipeline in place of the mesh one: always 0.21. It is the tail of the draw before it, which the
+  time stamp at the end of the draw does not wait for: with nothing drawn it is gone. Add the two marks together.
+- **Passes without a barrier between them run at the same time, and their marks show who finishes last.** The far turf's placement (`c_place_turf_far`) read 0.38 ms at the highway and 0.03 - 0.10 elsewhere; made to do nothing it read 0.14,
+  and the stones' pass behind it went from 0.13 to 0.33. Only the sum of the `c_place_*` marks says anything.
+- **A changed descriptor layout makes every shader new to the driver.** The first run after it draws the ground the plain way while the landscape's shaders compile: its times and pictures are not those of the build. `warm.sh` first.
+- **To find what a vertex costs, give it a cheap answer**: the same patches on the plain height map took 0.08 ms, so the formula was the rest. Testing each block of 6 x 6 quads against the view and the depth pyramid before
+  its heights were worked out - the obvious way - gave 0.00 to 0.16.
+
+No gain, left as they were: separate variants of the final pass (without the underwater code 6 % smaller, without the other upscalers' paths 22 %: the same 128 registers), an early depth test for the far turf, a bounding box round the
+stream banks in the plants' placement.

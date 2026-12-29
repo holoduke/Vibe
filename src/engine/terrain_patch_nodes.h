@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 namespace tpnodes {
@@ -114,6 +115,45 @@ inline glm::vec3 lead_point(const glm::vec3& eye, const glm::vec3& vel, float le
     const float d = std::min(s * lead_s, max_m);
     return eye + v * (d / s);
 }
+
+// THE HEIGHTS OF A PATCH ARE KEPT (2026-12-29; shaders/terrain_patch_heights.comp works them out): the place each patch
+// has in the buffer, and which patches are due this frame. The formula's detail goes by the distance from the eye and the ground
+// near by changes underfoot, so nothing is kept for good: the nearest patches are worked out every frame, those from
+// about 25 m on every second, from 50 m every fourth, from 100 m every eighth - each in its own turn, not all at once.
+class HeightCache {
+public:
+    static constexpr uint32_t kPlaces = 512;                // (patches a frame: 140 to 250 as a rule)
+    static constexpr uint32_t kHeights = 65 * 65;           // a patch
+    struct Place { uint32_t at; bool due; };
+    static constexpr uint32_t period(int level) { return level <= 0 ? 1u : level == 1 ? 2u : level == 2 ? 4u : 8u; }
+    void clear() { index_.clear(); places_.assign(kPlaces, {}); hand_ = 0; }
+    // A patch drawn this frame (each once, at most kPlaces a frame). `fresh`: worked out whatever its age.
+    Place place(uint64_t node, int level, uint32_t frame, bool fresh) {
+        if (places_.empty()) clear();
+        auto [it, added] = index_.try_emplace(node, 0u);
+        if (added) {
+            // The next place no patch used last frame either; when there is none, one not yet used in this frame.
+            for (uint32_t n = 0; n < 2 * kPlaces; ++n, hand_ = (hand_ + 1) % kPlaces)
+                if (!places_[hand_].taken || frame - places_[hand_].used >= (n < kPlaces ? 2u : 1u)) break;
+            if (places_[hand_].taken) index_.erase(places_[hand_].node);
+            places_[hand_] = { node, frame, frame, true };
+            it->second = hand_;
+            hand_ = (hand_ + 1) % kPlaces;
+            return { it->second, true };
+        }
+        auto& p = places_[it->second];
+        p.used = frame;
+        const uint32_t every = period(level);
+        const bool due = fresh || frame - p.made >= every || ((frame + it->second) & (every - 1)) == 0;
+        if (due) p.made = frame;
+        return { it->second, due };
+    }
+private:
+    struct Slot { uint64_t node = 0; uint32_t used = 0, made = 0; bool taken = false; };
+    std::unordered_map<uint64_t, uint32_t> index_;
+    std::vector<Slot> places_;
+    uint32_t hand_ = 0;
+};
 
 constexpr float kLeadS    = 2.0f;     // seconds ahead the boxes are asked for
 constexpr float kLeadMax  = 700.0f;   // m: at most this far (half the patches' reach)
