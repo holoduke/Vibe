@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1500 hooks.
+1501 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -359,7 +359,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_NAV` | `engine/vk_engine/people/nav_glue.cpp` | VIBE_LOG_NAV=1: every tile's build time and a line of the nav's costs every 10 s | Navigation (2026-12-10; `src/nav`, `vk_engine/people/nav_glue.cpp`) |
 | `VIBE_LOG_NET` | `engine/net/net.cpp`, `engine/vk_engine/net/multiplayer.cpp`, `engine/vk_engine/net/net_audit.cpp` +1 |  | `src/engine/vk_engine/` by topic |
 | `VIBE_LOG_NET_CAR` | `engine/net/net.cpp` |  | Cars: drawn between physics steps, and on the network (2026-11-23, night) |
-| `VIBE_LOG_NF` | `engine/vk_engine/nature/veg_stream.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
+| `VIBE_LOG_NF` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/water/water_mirror.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_LOG_NPC` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/npc_hits.cpp`, `engine/town_voice.cpp` | and the moments somebody begins to sit down, get up, get in or out | Gestures around town |
 | `VIBE_LOG_NPC_ANIM` | `engine/vk_engine/npc_anim_log.h` |  | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_LOG_NPC_ARMS` | `engine/vk_engine/npc_world.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |
@@ -863,6 +863,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_WANTED` | `engine/vk_engine/people/wanted_world.cpp` | VIBE_NO_WANTED=1: no stars, no hunt, no fire | Wanted: stars, the police hunt, armed people who fire (2026-12-10, agent "wanted") |
 | `VIBE_NO_WATER_FROXEL` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_NO_WATER_GROWTH` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
+| `VIBE_NO_WATER_MIRROR` | `engine/vk_engine/water/water_mirror.cpp` | VIBE_NO_WATER_MIRROR=1: the water's reflections from the rays alone, without the picture (to compare, to measure) | The water mirrors the picture itself (2026-12-29) |
 | `VIBE_NO_WATER_REFRACT` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_WATER_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp` |  | The stream, running water, rocks in the water (2026-11-26, later) |
 | `VIBE_NO_WATER_SKY_AMB` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |

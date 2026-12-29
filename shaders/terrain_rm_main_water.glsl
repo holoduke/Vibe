@@ -1438,8 +1438,11 @@
         vec3 wt_mean_n = vec3(0.0, 1.0, 0.0);
         if (wt_in_stream) {
             wt_mean_n = normalize(vec3(wt_st.fdir.x * wt_st.sslope, 1.0, wt_st.fdir.y * wt_st.sslope));
-            float nv = -dot(rd, wnor);
-            if (!cam_under && nv < 0.15) wnor = normalize(wnor - rd * (0.15 - nv));
+            // (2026-12-29, the owner: "I don't see reflection of the terrain far away in the river": the 0.15 held on level water too.
+            //  Seen lower than 9 degrees - all of a river from 60 m on - every facet was turned to the eye until it mirrored the sky
+            //  15 degrees up, over the hills behind it. No further than the stretch of water itself faces the eye, now.)
+            float nv = -dot(rd, wnor), nv_min = clamp(-dot(rd, wt_mean_n), 0.004, 0.15);
+            if (!cam_under && nv < nv_min) wnor = normalize(wnor - rd * (nv_min - nv));
         }
         float cosV = clamp(-dot(rd, wnor), 0.0, 1.0);
         const float F0 = 0.02;
@@ -1573,6 +1576,20 @@
                             wt_obs_foam <= 0.01 && wt_riv_foam <= 0.01 && wt_depth > 0.4;
 #endif
         float refl_terrain_t = 1e9;     // terrain hit along the reflection (objects behind it stay hidden)
+        // THE PICTURE FIRST (water_mirror.glsl): where the mirrored ray stays in the picture, the place it meets there has its own
+        // colour - the far hills, the layers of a river's wall, leaves. wm_k: how much of the answer is the picture's (less toward its
+        // edges); wm_t -2: open sky, seen all the way - no land to look for.
+        float wm_k = 0.0, wm_t = -1.0;
+        vec3  wm_col = vec3(0.0);
+#ifdef VIBE_WATER_PASS
+        MirrorView wm_v = wm_view();
+        bool wm_on = scene.water_mirror.x > 0.5 && (int(pc.grass_params.w) & 1) != 0 && !water_only && !cam_under && !WSKIP(5);
+        if (wm_on) {
+            vec3 m_ro = wpos + vec3(0.0, 0.03, 0.0);
+            wm_t = wm_march(wm_v, m_ro, refl, max(smoothstep(120.0, 320.0, t_water), wt_seak));      // (long steps at sea: its waves break the picture up)
+            if (wm_t >= 0.0) wm_col = wm_colour(m_ro + refl * wm_t, wm_k);
+        }
+#endif
         // RT-style FBM-march reflection — picks up the actual mountain
         // / valley silhouettes in the water surface. Cheap because
         // we use a reduced-quality march; if it misses (refl ray
@@ -1584,7 +1601,7 @@
         //  bright horizon: a white strip along the far bank and white patches round every swimmer.)
         float refl_low = highLake ? 0.003 : mix(0.02, 0.003, wt_sk);
         bool do_rt_refl = scene.water_params.x > 0.5 &&
-                          (int(pc.grass_params.w) & 1) != 0 && refl.y > refl_low && !WSKIP(5);
+                          (int(pc.grass_params.w) & 1) != 0 && refl.y > refl_low && !WSKIP(5) && wm_k < 0.999 && wm_t > -1.5;
         if (do_rt_refl) {
             // Lift the origin slightly along refl so we don't
             // immediately self-intersect the wave bumps below the
@@ -1720,6 +1737,9 @@
             }
             // miss → keep sky_refl
         }
+        // (toward the picture's edge the rays go on for the part it does not answer; the two are laid together below)
+        if (wm_k >= 0.999) { reflCol = wm_col; refl_terrain_t = wm_t + 0.5; }
+        float refl_t = refl_terrain_t;      // how far off what the rays found stands
 
         // TLAS reflection — ray-query against castle / cubes / dyn
         // props (mask 0x02 skips the terrain BLAS). If the TLAS hit
@@ -1774,7 +1794,16 @@
                 r_nor = normalize(mix(r_nor, vec3(0.0, 1.0, 0.0), 0.25));
                 // Only near hits get a sun-shadow ray, and it dims rather than
                 // blacks out (a reflected forest is mostly leaves in half light).
-                float sun_vis = (scene.sun_color.a != 0.0 && t_use < 120.0 && any_hit_shadow_caster(hit_pos + r_nor * 0.08, sunDirW, 200.0)) ? 0.35 : 1.0;
+                // (the picture shows this very place: its own colour, water_mirror.glsl)
+                float wm_ok = 0.0;
+                vec3  wm_oc = vec3(0.0);
+#ifdef VIBE_WATER_PASS
+                if (wm_on) {
+                    vec4 hc = pc.mvp * vec4(hit_pos, 1.0);
+                    if (hc.w > 0.1 && all(lessThan(abs(hc.xy), vec2(hc.w))) && abs(wm_depth(wm_v, hc.xy / hc.w) - hc.w) < 0.03 * hc.w + 0.6) wm_oc = wm_colour(hit_pos, wm_ok);
+                }
+#endif
+                float sun_vis = (scene.sun_color.a != 0.0 && t_use < 120.0 && wm_ok < 0.999 && any_hit_shadow_caster(hit_pos + r_nor * 0.08, sunDirW, 200.0)) ? 0.35 : 1.0;
                 float r_dif = (0.35 + 0.65 * max(dot(r_nor, sunDirW), 0.0)) * sun_vis;
                 float r_amb = 0.5 + 0.5 * r_nor.y;
                 vec3 stone = vec3(0.55, 0.52, 0.48);
@@ -1827,10 +1856,12 @@
                 vec3 r_fog = scene.crater_info.w * mix(vec3(0.55, 0.55, 0.58),
                                   vec3(1.0, 0.7, 0.3),
                                   0.3 * rfL8);
-                r_col = r_col * r_ext + r_fog * (1.0 - r_ext);
+                r_col = mix(r_col * r_ext + r_fog * (1.0 - r_ext), wm_oc, wm_ok);
                 reflCol = mix(reflCol, r_col, tl_k * mix(1.0, smoothstep(0.02, 0.14, refl.y), wt_seak));      // (over a few degrees on the sea, as the land above)
+                refl_t = t_use;
             }
         }
+        if (wm_k > 0.0 && wm_k < 0.999 && refl_t > wm_t * 0.96 - 0.6) reflCol = mix(reflCol, wm_col, wm_k);
 
         // Shore-aware base colour. We compute the actual water depth
         // at this surface point — water_level minus the FBM terrain

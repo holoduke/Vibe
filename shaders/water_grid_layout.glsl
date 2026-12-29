@@ -10,6 +10,8 @@ float wg_sea_level() { return scene.water_params.y + (SW_ON(8192) ? scene.water_
 #ifdef WG_WITH_POINTS
 // What the waves do to each point: x the push aside (x, z; two halves), y the height over the sea's level (a float).
 layout(buffer_reference, std430, buffer_reference_align = 8) buffer WgPoints { uvec2 at[]; };
+// (an address out of two floats, one at a time: from a vec2 at once the optimiser makes a pointer straight of the floats, which SPIR-V does not allow)
+#define WG_ADDRESS(v) uvec2(floatBitsToUint((v).x), floatBitsToUint((v).y))
 #endif
 
 ivec2 wg_tiles(ivec2 cells) { return (cells + WG_TILE - 1) / WG_TILE; }

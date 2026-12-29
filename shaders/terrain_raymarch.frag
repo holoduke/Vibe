@@ -710,6 +710,7 @@ vec3 sample_sky(vec3 dir) {
 #include "terrain_rm_heightfield.glsl"   // Terrain height (FBM + ground relief) and the ray march against it
 #ifdef VIBE_WATER_PASS
 #include "water_history.glsl"
+#include "water_mirror.glsl"         // the water mirrors the last frame's picture
 #endif
 #include "dry_ground.glsl"           // the ground's colour from green land to desert
 #include "snow_surface.glsl"         // lying snow: relief, edge, colour, glints
