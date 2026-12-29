@@ -1886,7 +1886,8 @@ SAND_ALL = SAND + [
 #     height in all of them and runs on from piece to piece. Gravel, clay, silt and sand, 15 cm to two
 #     metres thick, crisp borders: soft sand eaten back, clay and gravel standing out.
 #   * three risers with a bench of clay between them (BANK_SEC, the mean section: as steep as the valley's
-#     side under it, 55 degrees), rills down them, cones of what ran out on the benches, an apron at the foot.
+#     side under it, 55 degrees), rills down them, cones of what ran out on the benches and here and there at the foot, which
+#     goes straight down into the ground: the land itself, with its grass and stones, lies against the wall (2026-12-29).
 #   * the topsoil and its turf hang over the edge (roots under the lip: bank_fringe, after the bake).
 #   * what fell: slumped blocks with their turf on, stones.
 #   * BOTH ENDS OF EVERY PIECE ARE THE SAME SECTION, drawn back a little: any piece joins any other in
@@ -1906,10 +1907,11 @@ BANK_COLUMN = [      # from the plain down: (thickness m, key, how far it stands
     (0.20, K_IRON, 0.12, "s"), (0.70, K_SILT, 0.03, "c"), (0.30, K_CLAY, 0.17, "c"), (1.60, K_SAND, -0.18, "s"),
     (1.45, K_CLAY, 0.10, "c"),                                            # (the second's: 14.8 - 16.3)
     (0.85, K_GRAV, 0.14, "g"), (0.90, K_SILT, 0.03, "c"), (0.17, K_IRON, 0.10, "s"), (1.25, K_PALE, -0.18, "s"), (0.90, K_GRAV, 0.12, "g"),
-    (30.0, K_CLAY, 0.02, "c")]
+    (0.70, K_CLAY, 0.10, "c"), (0.55, K_SILT, 0.02, "c"), (1.15, K_SAND, -0.14, "s"), (0.18, K_IRON, 0.10, "s"), (0.95, K_GRAV, 0.12, "g"),
+    (0.60, K_SILT, 0.02, "c"), (1.40, K_PALE, -0.12, "s"), (30.0, K_CLAY, 0.02, "c")]
 _BT = np.cumsum([b[0] for b in BANK_COLUMN]); _BK = np.array([b[1] for b in BANK_COLUMN]); _BO = np.array([b[2] for b in BANK_COLUMN])
 _BG = np.array([b[3] == "g" for b in BANK_COLUMN]); _BC = np.array([b[3] == "c" for b in BANK_COLUMN]); _BS = np.array([b[3] == "s" for b in BANK_COLUMN])
-BANK_SEC = [(-33.0, 30.0), (-24.0, 21.5), (-20.6, 16.0), (-20.2, 15.3), (-16.6, 14.3), (-15.5, 10.9), (-15.1, 10.6), (-8.9, 9.4), (-7.8, 6.1), (-7.4, 5.8), (0.0, 4.4), (1.0, 4.3)]      # (metres over the plain, metres out from its edge)
+BANK_SEC = [(-33.0, 19.0), (-24.0, 17.4), (-20.6, 16.0), (-20.2, 15.3), (-16.6, 14.3), (-15.5, 10.9), (-15.1, 10.6), (-8.9, 9.4), (-7.8, 6.1), (-7.4, 5.8), (0.0, 4.4), (1.0, 4.3)]      # (metres over the plain, metres out from its edge)
 _SD = np.array([s[0] for s in BANK_SEC]); _SO = np.array([s[1] for s in BANK_SEC])
 BANK_FOOTS = [(-8.9, 0), (-16.6, 1)]      # (the outer edge of each bench)
 
@@ -1969,7 +1971,8 @@ def bank_front(x, z, P, seed, talus=False):
     base = o
     for lv, (zb, r) in enumerate(BANK_FOOTS + [(-24.9, 2)]):
         cov = sstep(0.40, 0.80, n1(x, 0.19, seed + 50 + r)) * 0.8 + 0.7 * bank_fan(x, P)
-        cov = cov * k + 0.25 * (1.0 - k) if r < 2 else 0.45 + 0.75 * cov
+        cov = cov * k + 0.25 * (1.0 - k) if r < 2 else (0.25 + 0.80 * cov) * k      # (the foot goes straight down into the ground, which lies against it: an apron
+                                                                                    #  of its own stood 30 m out and gaped like a fan between two pieces on a nose)
         lo = np.interp(zb, _SD, _SO) + (0.0 if r < 2 else 0.6)
         oc = lo - np.where(h > zb, 1.33, 0.95) * (h - zb) - 2.9 * np.maximum(1.0 - cov * P.get("talus", 1.0), 0.0)
         on = h > zb - (0.3 if r < 2 else 99.0)
@@ -2008,18 +2011,18 @@ def bank(half=15.0, dense=3400000, lods=(78000, 17000, 3200), blocks=5, stones=1
         # what fell: blocks of the bank lying on the benches and at its foot, tipped, their turf still on them; stones
         late = bmesh.new(); B = []; R = []
         def at(x, z): return float(bank_front(np.array([x]), np.array([z]), P, seed)[0])
-        shelf = [BANK_H - 8.6, BANK_H - 16.3, 2.6, 1.2]
+        shelf = [BANK_H - 8.6, BANK_H - 16.3]                                       # (on the benches only: the foot lies in the ground)
         for k in range(blocks):
             x = rng.uniform(-half + 4.0, half - 4.0); s = rng.uniform(0.8, 1.7)
             size = np.array([s * rng.uniform(1.2, 2.1), s * rng.uniform(0.8, 1.1), s * rng.uniform(0.7, 1.0)])
             r = (rng.uniform(0.25, 0.75), rng.uniform(-0.3, 0.3), rng.uniform(-0.5, 0.5))
-            z = shelf[k % 4] + rng.uniform(-0.1, 0.4)
+            z = shelf[k % 2] + rng.uniform(-0.1, 0.4)
             c = (x, -(at(x, z) - 0.1 * size[1]), z + 0.12 * size[2])
             Mx = Matrix.Translation(Vector(c)) @ rot(*r)
             lump_m(late, rng, Mx, (0.62 * size[0], 0.62 * size[1], 0.62 * size[2]), chops=9, sub=4, boxy=0.72)
             B.append((np.array(Mx.inverted()), size))
         for k in range(stones):
-            x = rng.uniform(-half + 3.0, half - 3.0); s = rng.uniform(0.22, 0.85); z = rng.choice([shelf[0], shelf[1], 3.2, 2.0, 1.0, 0.4]) + rng.uniform(-0.1, 0.3)
+            x = rng.uniform(-half + 3.0, half - 3.0); s = rng.uniform(0.22, 0.85); z = rng.choice(shelf) + rng.uniform(-0.1, 0.3)
             c = (x, -(at(x, z) - 0.05 * s), z + 0.05 * s)
             lump(late, rng, c, (s * rng.uniform(0.9, 1.4), s * rng.uniform(0.7, 1.0), s * rng.uniform(0.55, 0.8)), chops=7, sub=3)
             R.append((np.array(c), 1.15 * s))
@@ -2083,11 +2086,11 @@ def geology_bank_fine(co, no, P, seed):
     i, f, e = bank_bed(x, z, seed)
     apron = (bank_talus_at(co, P, seed) > 0.5) & (blk < 0) & ~st
     under = d > 0.30                                                            # (nothing of the beds shows through the sod)
-    grav = ((_BG[i] & under) | (apron & under)) & (blk < 0) & ~st
+    grav = _BG[i] & under & ~apron & (blk < 0) & ~st      # (not on what ran out: a head-sized stone is two triangles there - splinters standing in the turf)
     dh = 0.03 * (fbm(co / 0.16, seed + 16, 2) - 0.5)
     k = np.nonzero(grav)[0]
     if len(k):
-        # (stones by the size of a fist to a head, in the beds of gravel and strewn over the cones)
+        # (stones by the size of a fist to a head, in the beds of gravel)
         F1, F2 = worley(co[k] * np.array([1.0, 1.0, 1.35]) / 0.26, seed + 17)
         big = hash3(np.floor(co[k, 0] / 0.26), np.floor(co[k, 1] / 0.26), np.floor(co[k, 2] / 0.193), seed + 18)
         dh[k] += (0.12 * sstep(0.62, 0.10, F1) * (0.35 + 0.65 * big) - 0.03)
@@ -2113,7 +2116,7 @@ def bank_tone(pos, nrm, P, seed):
     # what ran out: everything mixed, sandy, stones in it; the benches' tops the same, thinner
     ta = bank_talus_at(pos, P, seed)
     a = np.maximum(ta, 0.75 * sstep(0.55, 0.8, nrm[:, 2])) * (d > 1.0)
-    k = k * (1 - a) + a * (0.58 + 0.34 * (pick(pos) - 0.5) + 0.16 * (fbm(pos * 0.7, seed + 22, 2) - 0.5))
+    k = k * (1 - a) + a * (0.58 + 0.10 * (pick(pos) - 0.5) + 0.26 * (fbm(pos * 0.7, seed + 22, 2) - 0.5))
     # (the turf in patches on them is the shader's: rock_form.glsl rf_bank_colour - in the key it had a dark line round it)
     # topsoil along the crest, its lower edge ragged; sod on top
     ts = 0.42 + 0.26 * n1(x, 1.1, seed + 23) + 0.16 * n1(x, 5.0, seed + 24)

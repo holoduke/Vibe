@@ -349,7 +349,8 @@ vec3 rf_bank_colour(float key, vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, flo
     c *= 1.0 - 0.22 * lies;
     float tn = 0.46 * rf_vn(wp.xz * 0.14) + 0.32 * rf_vn(wp.xz * 0.47 + 7.0) + 0.22 * rf_vn(wp.xz * 1.9 + 3.0);
     float low = 1.0 - smoothstep(kRfBluffPlain - 24.0, kRfBluffPlain - 14.0, wp.y);
-    float turf = lies * smoothstep(0.42, 0.60, tn + 0.20 * low + 0.16 * (grain - 1.0));
+    // (only on what ran out and on the benches, 0.40 .. 0.76 in the key, bank_tone: not on a ledge a hand wide within a bed of sand)
+    float turf = lies * smoothstep(0.42, 0.60, tn + 0.20 * low + 0.16 * (grain - 1.0)) * smoothstep(0.34, 0.42, key) * (1.0 - smoothstep(0.76, 0.84, key));
     // turf: the ground's own colour where it lies, so the plain runs out over the edge without a line
     float sod = max(1.0 - smoothstep(0.035, 0.075, key), turf);
     if (sod > 0.004) {

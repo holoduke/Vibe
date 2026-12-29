@@ -889,6 +889,14 @@ and wide enough". What was ugly is not the bank at the water but the wall over i
 - **The look** (`look` 6): the white sandstone's branch (the colour's key is in the bake), told apart by the soil's texture index; colours in
   `rock_form.glsl` `rf_bank_colour`. Turf on the lip, the benches and the apron takes the ground's own colour (on the last two by noise in the world, not by the
   key: scaled over the key's range its border had a dark line), and grass grows on it (`rockf_tops_poll`).
+- **The foot goes into the ground** (2026-12-29). The pieces had an apron of their own, 30 m out: close by it stood full of splinters (head-sized stones in the
+  relief are two triangles each after the decimation, and only their steep sides kept the bed's colour), it hung a metre over the bank, and on every nose two aprons
+  gaped like a fan. Now the wall goes down steeply (`BANK_SEC`, `kFoot` 17.6 m out) and the land itself lies against it with its grass and stones; a few cones of what ran out
+  stand at its foot, none at a piece's ends. Seven beds more under the 20th metre, where the apron used to hide one of plain clay.
+- **No gap between two pieces** (`bluff::opens`): at a node that stands out of its neighbours' line each piece has to reach `kFoot * tan(half the turn)` past it. Where
+  they do not, the neighbours come out too (up to 7 m: the deck reaches back 13 m). The line used to zigzag by up to 25 degrees. At both ends the last piece swings
+  into the hill round its inner node (it was drawn straight back, and stood across the line with seven metres of its cut end in the open).
+- Turf only where the key says bench or cone: ledges a hand wide within a bed had green strips. The hill's own cliff walls come up to the ends (0.35 of their radius).
 - After a change of `BANK_SEC` or `BANK_H` change `river_bluff.h` too (a test compares them). `VIBE_NO_RIVER_BLUFF=1`: without it. Tests: `[river_bluff]`.
 
 ## Tree roots: grown with the tree, laid on the ground (2026-12-12, agent "roots")

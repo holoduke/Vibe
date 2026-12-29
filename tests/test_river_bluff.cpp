@@ -50,6 +50,20 @@ TEST_CASE("the bluff runs along the whole wall without a gap, its beds level", "
     }
 }
 
+TEST_CASE("the bluff's pieces close down to their foot, also on a nose", "[river_bluff]") {
+    const Land g{ GENERATE(0.0f, 25.0f, 45.0f, 70.0f) };
+    const auto P = laid(g);
+    REQUIRE(P.size() >= 20);
+    for (size_t i = 1; i + 2 < P.size(); ++i) CHECK(bluff::opens(P[i].a, P[i].b, P[i + 1].b) < 0.03f);
+    // by the pieces themselves: straight down the join, at the foot, one of the two is there
+    for (size_t i = 1; i + 2 < P.size(); ++i) {
+        const auto front = [](const bluff::Placed& Q) { return glm::vec2(std::sin(Q.yaw), std::cos(Q.yaw)); };
+        const glm::vec2 o = glm::normalize(front(P[i]) + front(P[i + 1])), q = P[i].b + o * 16.5f;
+        const auto within = [&](const bluff::Placed& Q) { const glm::vec2 f = front(Q); return std::abs(glm::dot(q - Q.at, glm::vec2(f.y, -f.x))) < bluff::kHalf + 0.5f; };
+        CHECK((within(P[i]) || within(P[i + 1])));
+    }
+}
+
 TEST_CASE("the bluff's section covers the ground behind it", "[river_bluff]") {
     const Land g{ GENERATE(0.0f, 25.0f, 45.0f) };
     const auto P = laid(g);

@@ -2159,7 +2159,7 @@ void place_bluff() {
         const glm::vec2 o(std::sin(b.yaw), std::cos(b.yaw)), t(o.y, -o.x);
         for (int i = 0; i <= 10 && !road; ++i)
             for (int j = 0; j <= 6 && !road; ++j) {
-                const glm::vec2 q = b.at + t * (bluff::kHalf * (float(i) * 0.2f - 1.0f)) + o * (4.0f * float(j));
+                const glm::vec2 q = b.at + t * (bluff::kHalf * (float(i) * 0.2f - 1.0f)) + o * (3.0f * float(j));
                 road = road_clear::on_road(q.x, q.y, 0.0f, b.y, b.y + bluff::kH + 0.3f, 0.5f);
             }
         if (road) { log::warnf("[rocks] river bluff: a piece at (%.0f, %.0f) left out - a road runs there", double(b.at.x), double(b.at.y)); continue; }
