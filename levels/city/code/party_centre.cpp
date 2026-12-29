@@ -18,6 +18,7 @@
 // VIBE_TEST_PARTY_LOOK=<0..7> (that look of party_show.h alone: sweep red blue flash laser uv strobe smoke; 8: the drop;
 // 9: one after the other, 210 frames each from frame 1400), VIBE_TEST_PARTY_DANCE=<frame> (the player dances from then on).
 #include "engine/vk_engine.h"
+#include "anim/character_animator.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/story.h"
@@ -26,6 +27,7 @@
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/people/bowler_pose.h"
 #include "engine/vk_engine/people/party_play.h"
 #include "engine/vk_engine/state/lights.h"
 #include "engine/vk_engine/state/package_whole.h"
@@ -118,7 +120,8 @@ struct Flight { uint32_t request = 0; std::vector<glm::vec3> path; size_t next =
 struct Game {                                            // the player's own
     enum class At : uint8_t { None, Aim, Swing, Rolls, Over } at = At::None;      // (Swing: E pressed, the ball still in the hand)
     int lane = -1; party::Score score; party::Rack rack; party::Shot shot; uint32_t standing = 0x3FFu;
-    float t = 0.0f, x0 = 0.0f, roll_s = 2.5f, away = 0.0f, meter = 0.0f; bool counted = false, by = false; int last = -1; double said = -100.0; std::string say;
+    float t = 0.0f, x0 = 0.0f, roll_s = 2.5f, away = 0.0f, meter = 0.0f, run = 0.0f, yaw = 0.0f; glm::vec2 from{ 0.0f }; glm::vec3 ball{ 0.0f }; PlayerBowl shown;      // (run: seconds into the throw's clip, from: where it began, shown: what his body was posed by)
+    bool counted = false, by = false; int last = -1; double said = -100.0; std::string say;
 };
 enum class What : uint8_t { Pin, Stripe, Ball, Sweep, HeadBox, Lens, Mirror, Tile, Column, Ring, Strobe, UvTube, UvPaint, Shaker, Glass, Plate, Knob, Fader, Meter };
 struct Use { What what; int n = 0, m = 0; };
@@ -127,7 +130,8 @@ struct Centre {
     bool read = false, there = false; glm::vec3 at{ 0.0f }; party::Rig rig; std::vector<char> thrown_on;      // (which lanes a guest bowls on)
     bool whole = false;      // the building is all on the card: until then its cellar hides nothing (party_sealed)
     double beats = 0.0; float hours = 12.0f, night = 0.0f, show = 0.0f, club = 0.0f, hall = 0.0f; Zone eye = Zone::Street; bool indoors = false; float away = 1e9f;
-    std::vector<party::Lane> lanes; std::vector<party::Roll> rolls; std::vector<float> last_t;
+    std::vector<party::Lane> lanes; std::vector<party::Roll> rolls; std::vector<glm::vec3> own;      // (own: how broad and tall the lane's bowler is drawn)
+    std::vector<float> last_t;
     glm::vec3 head_dir[12]{}, head_col[12]{}, head_hit[12]{}, par_col[8]{}, speck[kDrops]{}, eyep{ 0.0f };
     party::Show now; int record = 0; bool smoking = false;      // (the light show on this beat; the fog machines hold the smoke volume)
     float turn = 0.0f, acc[16]{}; double t = 0.0;
@@ -175,14 +179,36 @@ double thrown_then(int lane) {
     }();
     return told.first == lane ? told.second : 0.0;
 }
-bool guest_ball(const Centre& P, int k, const party::Lane& L, const party::Roll& r, glm::vec3 feet, glm::mat4& M) {
-    if (L.idle() || r.t > party::kRelease + party::kRollS + 0.55f) return false;
-    if (r.t < 0.3f) return false;
-    const partyplay::Hand h = partyplay::bowler(std::min(r.t, party::kRelease));
-    const glm::vec3 hand = feet + h.ball;                                       // (they all face down the lane: yaw 0)
-    if (r.t <= party::kRelease) { M = glm::translate(glm::mat4(1.0f), hand); return true; }
+// A GUEST WHO BOWLS: where he is on his turn (engine/party_bowler.h), and the body as it is drawn there
+struct Turn { party::Bowler b; glm::vec3 feet{ 0.0f }; glm::mat4 body{ 1.0f }; bool idle = false, more = true; };
+Turn guest_turn(const Centre& P, int k, const anim::IAnimationRuntime& rt) {
+    const party::Lane& L = P.lanes[size_t(k)]; const party::Roll& r = P.rolls[size_t(k)]; const glm::vec3 own = P.own[size_t(k)];
+    const bowler_pose::Take& c = bowler_pose::take(rt, 0); const glm::vec3 end = c.ok() ? own * c.go.back() : glm::vec3(0.0f);
+    Turn g; g.idle = L.idle(); g.more = r.ball == 1 || L.after != 0;
+    g.b = party::bowler_at(r.t, k, g.idle, g.more, { end.x, -end.z });
+    g.feet = P.at + P.rig.lanes[size_t(k)] + glm::vec3(g.b.at.x, 0.0f, g.b.at.y);
+    if (g.b.does == party::Bowler::Does::Throw && c.ok()) g.feet += own * c.at(c.go, g.b.t);
+    g.body = glm::rotate(glm::translate(glm::mat4(1.0f), g.feet), -g.b.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, party::kBehind));
+    return g;
+}
+bool guest_ball(const Centre& P, int k, const party::Lane& L, const party::Roll& r, const anim::IAnimationRuntime& rt, glm::mat4& M) {
+    using Does = party::Bowler::Does;
+    const Turn g = guest_turn(P, k, rt); const glm::vec3 own = P.own[size_t(k)], line = P.at + P.rig.lanes[size_t(k)];
+    const bowler_pose::Take& c = bowler_pose::take(rt, 0);
+    const auto in_hand = [&](const bowler_pose::Held& h) { M = glm::translate(glm::mat4(1.0f), glm::vec3(g.body * glm::vec4(own * h.ball, 1.0f))); return true; };
+    if (g.b.does == Does::Take) return in_hand(bowler_pose::taken(bowler_pose::take(rt, 1), g.b.t, glm::vec3(0.0f, party::kReturnY, -party::kTakeReach) / own));
+    if (g.b.does == Does::Hold || g.b.does == Does::Carry) return in_hand(bowler_pose::swung(c, 0.0f));
+    if (g.b.does == Does::Throw && g.b.t < party::kThrowRelease) return in_hand(bowler_pose::swung(c, g.b.t));
+    // (on the return: out of the hood, till it is taken - and through a turn without a ball)
+    if (g.idle || r.t > party::kReturnAt) {
+        const glm::vec3 q = party::returned(k, g.idle ? 1e9f : r.t);
+        M = glm::rotate(glm::translate(glm::mat4(1.0f), line + q), (q.z - party::returned(k).z) / party::kBallR, glm::vec3(1.0f, 0.0f, 0.0f)); return true;
+    }
+    if (r.t > party::kRelease + party::kRollS + 0.55f) return false;
+    // (where it left the hand: the body at that moment)
+    const glm::vec3 from = P.at + P.rig.lanes[size_t(k)] + glm::vec3(party::kBowlerX, 0.0f, party::kRunUp + party::kBehind);
+    const glm::vec3 hand = c.ok() ? from + own * (c.at(c.go, party::kThrowRelease) + bowler_pose::swung(c, party::kThrowRelease).ball) : from + glm::vec3(0.0f, 0.3f, -3.1f);
     const float u = (r.t - party::kRelease) / party::kRollS;
-    const glm::vec3 line = P.at + P.rig.lanes[size_t(k)];
     glm::vec3 p;
     if (u < 1.0f) {
         const float gone = line.z - hand.z, dist = party::kHeadAt - 0.45f, d = gone + (dist - gone) * (0.94f * u + 0.06f * u * u);
@@ -248,21 +274,49 @@ void club_smoke(Centre& P, float dt) {
 double PartyCity::party_beats() const { return S().beats; }
 party::dj::Now PartyCity::party_dj_now() const { const Centre& P = S(); return party::dj::now(P.beats, energy_of(P) == party::Energy::Drop, P.desk); }
 bool PartyCity::party_dancing() const { return S().dances; }
-// THE PLAYER BOWLS: the guests' own throw (partyplay::bowler, their clip). While he aims the ball lies at the chest in both hands; E starts
-// the swing kSwingS before the ball leaves.
-constexpr float kSwingS = 1.5f;
+// THE PLAYER BOWLS as the guests do (people/bowler_pose.h). While he aims he stands at the mark behind the line, the ball before him in both hands
+// (party_steer walks him there; back lets him off); E starts the run-up, `kRunFrom` into the clip - the standing still before it is his aiming.
+constexpr float kRunFrom = 0.5f;
+constexpr float kHandX = 0.22f;                                   // (how far to his right the ball leaves the hand)
 PlayerBowl PartyCity::party_player_bowl() const {
-    const Game& G = S().game; PlayerBowl b;
-    if (!G.by || (G.at != Game::At::Aim && G.at != Game::At::Swing && G.at != Game::At::Rolls)) return b;
-    b.on = true; b.t = G.at == Game::At::Aim ? -1.6f : G.at == Game::At::Swing ? G.t - kSwingS : G.t;
-    b.throws = G.at != Game::At::Aim && b.t < 1.6f;
-    return b;
+    Game& G = S().game; PlayerBowl b;
+    if (!G.by || (G.at != Game::At::Aim && G.at != Game::At::Swing && G.at != Game::At::Rolls)) return G.shown = b;
+    b.on = true; b.throws = G.at != Game::At::Aim && G.run < party::kThrowS;
+    // (between two ticks of his feet, as he is drawn)
+    b.t = G.at == Game::At::Aim ? -party::kThrowRelease : b.throws ? std::max(kRunFrom, G.run - (1.0f / 120.0f) + eng.physics_accumulator_) - party::kThrowRelease : G.t;
+    return G.shown = b;
 }
-// the ball in the player's hand, in the world
-static glm::vec3 player_ball(glm::vec3 feet, float yaw, bool first_person, float t) {
-    const partyplay::Hand h = partyplay::own_bowler(t, first_person);
-    return feet + glm::mat3(glm::rotate(glm::mat4(1.0f), -yaw, glm::vec3(0.0f, 1.0f, 0.0f))) * h.ball;
+void PartyCity::party_bowler_size(int id, glm::vec3 own) {
+    Centre& P = S(); const int i = id - hotel_cast::party;
+    if (i >= 0 && i < int(P.rig.cast.size()) && P.rig.cast[size_t(i)].role == Role::Bowl && size_t(P.rig.cast[size_t(i)].a) < P.own.size()) P.own[size_t(P.rig.cast[size_t(i)].a)] = own;
 }
+void PartyCity::party_steer(game::PlayerInput& pin, float dt) {
+    Centre& P = S(); Game& G = P.game;
+    if (!P.there || !G.by || G.lane < 0 || (G.at != Game::At::Aim && G.at != Game::At::Swing && G.at != Game::At::Rolls)) return;
+    const auto still = [&] { pin.fwd = pin.back = pin.left = pin.right = pin.jump = pin.sprint = pin.crawl = false; pin.ax = pin.ay = 0.0f; };
+    glm::vec3& at = eng.player_.position; const float c = std::cos(eng.player_.yaw), s = std::sin(eng.player_.yaw);
+    if (G.at != Game::At::Aim && G.run < party::kThrowS) {        // the run-up: his feet go as the clip's do
+        still(); G.run += dt; eng.player_.yaw += std::remainder(G.yaw - eng.player_.yaw, 6.2831853f) * std::min(1.0f, 7.0f * dt);
+        const bowler_pose::Take& k = bowler_pose::take(*eng.anim_set_.runtime, 0); if (!k.ok()) return;
+        const glm::vec3 go = game::Player::kBodyScale * (k.at(k.go, G.run) - k.at(k.go, kRunFrom)); const float cy = std::cos(G.yaw), sy = std::sin(G.yaw);
+        at.x = G.from.x + cy * go.x - sy * go.z; at.z = G.from.y + sy * go.x + cy * go.z;
+        eng.player_.velocity.x = eng.player_.velocity.z = 0.0f;
+        return;
+    }
+    const glm::vec3 d = at - P.at - P.rig.lanes[size_t(G.lane)]; const glm::vec2 keys = pin.move_axis();
+    if (G.at == Game::At::Aim && keys.y < -0.5f && c > 0.7f && d.z > party::kRunUp - 0.15f) { G = {}; return; }      // (he walks off)
+    glm::vec2 w(0.0f, party::kRunUp - d.z);                       // to the mark; aside as he likes, over his own lane
+    if (d.x < -0.62f || d.x > 0.22f) w.x = std::clamp(party::kBowlerX - d.x, -0.4f, 0.4f); else w.x = 0.35f * keys.x * (c > 0.0f ? 1.0f : -1.0f);
+    if (std::abs(w.y) < 0.03f) w.y = 0.0f;
+    const float far_ = glm::length(w); still();
+    if (far_ > 0.02f) { w *= std::clamp(far_ * 2.0f, 0.16f, 0.8f) / far_; pin.ax = w.x * c + w.y * s; pin.ay = w.x * s - w.y * c; }
+}
+// the ball in the player's hand, in the world, on the body as it was just posed
+glm::vec3 PartyCity::player_ball(const PlayerBowl& b, bool first_person) const {
+    if (!first_person) return glm::vec3(eng.body_model_ * glm::vec4(bowler_pose::swung(bowler_pose::take(*eng.anim_set_.runtime, 0), b.throws ? b.t + party::kThrowRelease : 0.0f).ball, 1.0f));
+    return eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f) + glm::mat3(glm::rotate(glm::mat4(1.0f), -eng.player_.yaw, glm::vec3(0.0f, 1.0f, 0.0f))) * partyplay::own_bowler(b.t, true).ball;
+}
+float aim_x(float x) { return std::clamp(x + kHandX, -0.48f, 0.48f); }      // (where over the line the ball goes, from where he stands)
 constexpr int kDanceOrder[] = { 29, 27, 31, 33, 35, 37, 4, 6, 11, 14, 12, 8, 5, 15, 9, 16, 13, 10, 18, 22 }, kDances = int(sizeof(kDanceOrder) / sizeof(kDanceOrder[0]));      // (party_floor.h kMoves: a groove first, the wilder ones as he asks for the next)
 uint8_t PartyCity::party_dance_net() const { const Centre& P = S(); return P.dances ? uint8_t(1 + P.dance_n % kDances) : uint8_t(0); }
 PlayerDance PartyCity::party_dance_of(uint8_t dance, uint32_t who) const {
@@ -400,10 +454,24 @@ void PartyCity::party_people_views(std::vector<npc::View>& views, float dt) {
             const size_t k = size_t(std::clamp(c.a, 0, int(P.lanes.size()) - 1));
             if (k >= P.lanes.size()) break;
             const party::Lane& L = P.lanes[k]; const party::Roll& r = P.rolls[k];
-            const bool good = L.after == 0, landed = r.t > party::kRelease + party::kRollS + 0.5f;
-            v.act_t = r.t;
-            if (c.b == 0) v.style = L.idle() ? kWatch : !landed ? kThrow : good ? kThrowGood : party::count(L.before & ~L.after) < 5 ? kThrowBad : kThrow;
-            else { v.style = kWatch; if (landed && good && !L.idle() && r.t < kThrowEnds + 3.9f && r.t > kThrowEnds) { v.style = kCheer; v.act_t = r.t - kThrowEnds; } }
+            const bool good = L.after == 0 && !L.idle(), poor = party::count(L.before & ~L.after) < 5; const float landed = party::kRelease + party::kRollS + 0.5f;
+            if (c.b == 0 && eng.anim_set_.runtime) {
+                using Does = party::Bowler::Does;
+                const Turn g = guest_turn(P, int(k), *eng.anim_set_.runtime);
+                v.pos = g.feet; v.yaw = g.b.yaw; v.act_t = g.b.t;
+                switch (g.b.does) {
+                case Does::Hold: v.style = kThrow; v.act_t = 0.0f; break;
+                case Does::Throw: v.style = kThrow; break;
+                case Does::React: v.style = good ? kCheer : poor ? kMiss : kWatch; break;
+                case Does::Take: v.style = kTake; break;
+                case Does::Carry: v.style = kCarry; v.act_t = 0.0f; v.pose = npc::Pose::Walk; v.speed = g.b.speed; break;
+                case Does::Walk: v.style = 0; v.act_t = 0.0f; v.pose = npc::Pose::Walk; v.speed = g.b.speed; break;
+                case Does::Turn: v.style = 0; v.act_t = 0.0f; break;      // (a stand's clock says what he passes the time with, npc/pastime.h: half a second into the turn he had a cigarette)
+                default: v.style = kWatch; break;
+                }
+                if (g.b.does == Does::Take) v.aim = P.at + P.rig.lanes[k] + party::returned(int(k)); else if (g.b.does >= Does::Turn) v.aim = v.pos + glm::vec3(3.0f * std::sin(v.yaw), 1.4f, -3.0f * std::cos(v.yaw));
+            }
+            else { v.style = kWatch; if (good && r.t > landed && r.t < landed + 3.9f) { v.style = kCheer; v.act_t = r.t - landed; } }
             break; }
         default: break;
         }
@@ -461,7 +529,7 @@ void PartyCity::party_tick(float dt) {
         for (const glm::vec2 c : { glm::vec2(12.9f, -30.2f), glm::vec2(13.2f, -35.6f), glm::vec2(-4.5f, -26.0f), glm::vec2(6.6f, -25.4f), glm::vec2(1.2f, -24.9f) }) P.floor.block.push_back(glm::vec3(c, 0.32f));      // (the standing tables)
         P.floor.room_lo = { -5.6f, -41.6f }; P.floor.room_hi = { 11.6f, -26.6f };           // (the four columns with their shelves)
         for (size_t k = 0; k < P.rig.cast.size(); ++k) if (P.rig.cast[k].role == Role::Dj) P.dj = int(k);
-        P.lanes.resize(P.rig.lanes.size()); P.rolls.resize(P.rig.lanes.size()); P.last_t.assign(P.rig.lanes.size(), 0.0f); P.thrown_on.assign(P.rig.lanes.size(), 0);
+        P.lanes.resize(P.rig.lanes.size()); P.rolls.resize(P.rig.lanes.size()); P.own.assign(P.rig.lanes.size(), glm::vec3(1.0f)); P.last_t.assign(P.rig.lanes.size(), 0.0f); P.thrown_on.assign(P.rig.lanes.size(), 0);
         for (const auto& c : P.rig.cast) if (c.role == Role::Bowl && c.b == 0 && size_t(c.a) < P.thrown_on.size()) P.thrown_on[size_t(c.a)] = 1;
         if (int(P.rig.cast.size()) > hotel_cast::partySize) log::warnf("[party] %zu people in the rig, room for %d", P.rig.cast.size(), hotel_cast::partySize);
         log::infof("[party] %zu people, %zu lanes, %zu show lamps", P.rig.cast.size(), P.rig.lanes.size(), P.rig.heads.size() + P.rig.pars.size());
@@ -566,9 +634,8 @@ void PartyCity::party_tick(float dt) {
         const bool by = std::abs(foot.x) < 3.2f && foot.z > -1.5f && foot.z < 7.5f && std::abs(foot.y) < 2.5f;
         G.away = by ? 0.0f : G.away + dt; G.by = by;
         G.t += dt; G.meter = 0.5f - 0.5f * std::cos(G.t * 2.6f);
-        if (G.at == Game::At::Swing && G.t >= kSwingS) {
-            P.let_go = player_ball(eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), eng.player_.yaw, !eng.sys<BodySys>().tps_active(), 0.0f);
-            G.t = 0.0f; G.at = Game::At::Rolls;
+        if (G.at == Game::At::Swing && G.run >= party::kThrowRelease) {
+            P.let_go = G.ball; G.t = 0.0f; G.at = Game::At::Rolls;
             if (eng.world_sound_ && P.clips) { eng.world_sound_->play_at(ClipID::PartyDrop, lane_at(P, G.lane, 0.0f, 0.5f, 0.1f), 0.7f); eng.world_sound_->play_at(ClipID::PartyRoll, lane_at(P, G.lane, 0.0f, 5.0f, 0.1f), 1.0f); }
         }
         if (G.at == Game::At::Rolls) {
@@ -695,17 +762,16 @@ void PartyCity::party_tick(float dt) {
     if (!parts) return;
     std::vector<glm::mat4> balls(P.lanes.size(), glm::mat4(0.0f));
     for (const auto& c : P.rig.cast)
-        if (hall_near && c.role == Role::Bowl && c.b == 0 && size_t(c.a) < P.lanes.size() && P.lanes[size_t(c.a)].key != ~0u) { glm::mat4 M; if (guest_ball(P, c.a, P.lanes[size_t(c.a)], P.rolls[size_t(c.a)], P.at + c.at, M)) balls[size_t(c.a)] = M; }
-    if (G.at == Game::At::Aim && G.lane >= 0) {
-        balls[size_t(G.lane)] = glm::translate(glm::mat4(1.0f), player_ball(eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), eng.player_.yaw, !eng.sys<BodySys>().tps_active(), -1.6f));
-    } else if (G.at == Game::At::Swing && G.lane >= 0) {
-        balls[size_t(G.lane)] = glm::translate(glm::mat4(1.0f), player_ball(eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), eng.player_.yaw, !eng.sys<BodySys>().tps_active(), G.t - kSwingS));
+        if (hall_near && c.role == Role::Bowl && c.b == 0 && size_t(c.a) < P.lanes.size() && P.lanes[size_t(c.a)].key != ~0u) { glm::mat4 M; if (eng.anim_set_.runtime && guest_ball(P, c.a, P.lanes[size_t(c.a)], P.rolls[size_t(c.a)], *eng.anim_set_.runtime, M)) balls[size_t(c.a)] = M; }
+    if ((G.at == Game::At::Aim || G.at == Game::At::Swing) && G.lane >= 0 && G.shown.on) {
+        G.ball = player_ball(G.shown, !eng.sys<BodySys>().tps_active()); balls[size_t(G.lane)] = glm::translate(glm::mat4(1.0f), G.ball);
     } else if (G.at == Game::At::Rolls && G.lane >= 0) {
-        const float hit = G.t - G.roll_s, k = std::clamp(G.t / G.roll_s, 0.0f, 1.0f);
-        const float x = hit < 0.0f ? G.x0 + (G.shot.x - G.x0) * k : G.rack.ball.x, d = hit < 0.0f ? (party::kHeadAt - 0.45f) * k : party::kHeadAt + G.rack.ball.y;
+        const float hit = G.t - G.roll_s, k = std::clamp(G.t / G.roll_s, 0.0f, 1.0f); const glm::vec3 from = P.let_go - lane_at(P, G.lane, 0.0f, 0.0f, 0.0f);
+        // (from the hand: on at the speed it has, down as it falls, over to the line it was aimed along)
+        const float x = hit < 0.0f ? glm::mix(from.x, G.x0 + (G.shot.x - G.x0) * k, glm::smoothstep(0.0f, 0.3f, k)) : G.rack.ball.x, d = hit < 0.0f ? -from.z + (party::kHeadAt - 0.45f + from.z) * k : party::kHeadAt + G.rack.ball.y;
         const bool gut = std::abs(x) > party::kHalfLane;
-        const float out = glm::smoothstep(0.0f, 0.4f, G.t);      // (from the hand onto the boards)
-        if (d < party::kHeadAt + party::kDeckEnd) balls[size_t(G.lane)] = glm::rotate(glm::translate(glm::mat4(1.0f), glm::mix(P.let_go, lane_at(P, G.lane, gut ? std::copysign(0.64f, x) : x, d, party::kBallR + (gut ? -0.07f : 0.35f * std::max(0.0f, 1.0f - G.t * 6.0f))), out)), -d / party::kBallR, glm::vec3(1.0f, 0.0f, 0.0f));
+        const float up = std::max(party::kBallR - (gut ? 0.07f : 0.0f), from.y - 4.9f * G.t * G.t);
+        if (d < party::kHeadAt + party::kDeckEnd) balls[size_t(G.lane)] = glm::rotate(glm::translate(glm::mat4(1.0f), lane_at(P, G.lane, gut ? std::copysign(0.64f, x) : x, d, up)), -d / party::kBallR, glm::vec3(1.0f, 0.0f, 0.0f));
     }
     vibe::fn_part([&] {
     for (size_t i = 0; i < parts->size() && i < P.use.size(); ++i) {
@@ -938,7 +1004,7 @@ int lane_near(const Centre& P, glm::vec3 p) {      // a lane nobody bowls on, fr
     if (!P.there || P.hall < 0.5f || P.alarm >= 0.0f) return -1;
     for (int k = 0; k < int(P.rig.lanes.size()); ++k) {
         const glm::vec3 d = p - P.at - P.rig.lanes[size_t(k)];
-        if (std::abs(d.x) < 0.85f && d.z > -0.3f && d.z < 3.2f && std::abs(d.y) < 1.2f && !P.thrown_on[size_t(k)]) return k;
+        if (std::abs(d.x) < 0.85f && d.z > -0.3f && d.z < 4.4f && std::abs(d.y) < 1.2f && !P.thrown_on[size_t(k)]) return k;
     }
     return -1;
 }
@@ -957,8 +1023,10 @@ bool PartyCity::party_use() {
     if (near_lane != G.lane) return false;
     if (G.at != Game::At::Aim) return true;
     const glm::vec3 f = eng.player_.forward(); const glm::vec3 d = eng.player_.position - P.at - P.rig.lanes[size_t(G.lane)];
+    if (std::abs(d.z - party::kRunUp) > 0.35f) return true;      // (still on his way to the mark)
     const float angle = std::clamp(std::atan2(f.x, -f.z), -0.10f, 0.10f);
-    G.x0 = std::clamp(d.x + 0.12f, -0.48f, 0.48f); G.shot.angle = angle; G.shot.speed = 5.6f + 3.6f * G.meter;
+    G.run = kRunFrom; G.yaw = angle; G.from = { eng.player_.position.x, eng.player_.position.z };
+    G.x0 = aim_x(d.x + std::tan(angle) * party::kRunUp); G.shot.angle = angle; G.shot.speed = 5.6f + 3.6f * G.meter;
     G.shot.x = std::clamp(G.x0 + std::tan(angle) * party::kHeadAt, -1.2f, 1.2f);
     G.roll_s = party::kHeadAt / G.shot.speed; G.rack.set(G.standing); G.rack.roll(G.shot); G.t = 0.0f; G.counted = false; G.at = Game::At::Swing;
     return true;
@@ -1000,7 +1068,7 @@ void PartyCity::party_hud() {
     const auto px = [&](float x) { return lx + lw * 0.5f + x / party::kHalfLane * lw * 0.5f; };
     const auto py = [&](float d) { return ly + lh - d / party::kHeadAt * lh; };
     for (int i = 0; i < 10; ++i) if ((G.standing >> i) & 1u) { const auto q = party::spot(i); dl->AddCircleFilled(ImVec2(px(q.x), ly - q.y * 20 * s), 3.2f * s, hud::kText); }
-    const glm::vec3 f = eng.player_.forward(); const float ang = std::clamp(std::atan2(f.x, -f.z), -0.10f, 0.10f), bx = std::clamp(eng.player_.position.x - P.at.x - lane_x(P, G.lane) + 0.12f, -0.48f, 0.48f);
+    const glm::vec3 f = eng.player_.forward(); const float ang = std::clamp(std::atan2(f.x, -f.z), -0.10f, 0.10f), bx = aim_x(eng.player_.position.x - P.at.x - lane_x(P, G.lane) + std::tan(ang) * party::kRunUp);
     float d1 = party::kHeadAt; if (const float e = std::abs(bx + std::tan(ang) * d1); e > party::kHalfLane && std::abs(ang) > 1e-4f) d1 = std::min(d1, (party::kHalfLane - std::copysign(1.0f, ang) * bx) / std::tan(std::abs(ang)));
     dl->AddLine(ImVec2(px(bx), py(0.0f)), ImVec2(px(bx + std::tan(ang) * d1), py(d1)), hud::kGood, 2.0f * s); dl->AddCircleFilled(ImVec2(px(bx), py(0.0f)), 5.0f * s, IM_COL32(210, 40, 60, 255));
     dl->AddRectFilled(ImVec2(lx + lw + 16 * s, ly), ImVec2(lx + lw + 28 * s, ly + lh), hud::kLine); dl->AddRectFilled(ImVec2(lx + lw + 16 * s, ly + lh * (1.0f - G.meter)), ImVec2(lx + lw + 28 * s, ly + lh), hud::mix(hud::kGood, hud::kBad, G.meter));

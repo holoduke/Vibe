@@ -615,6 +615,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             pin.aiming = body_aim_;
             pin.gravity = game_.gravity;
             if (sys<StrongboxSys>().strongbox_busy() && (pin.fwd || pin.back || pin.left || pin.right || pin.jump || std::abs(pin.ax) + std::abs(pin.ay) > .4f)) sys<StrongboxSys>().strongbox_walk_away();
+            sys<PartySys>().party_steer(pin, kFixedDt);
             if (sys<RestSys>().sleep_busy() || sys<RestSys>().seat_busy() || sys<StrongboxSys>().strongbox_busy()) { pin.fwd = pin.back = pin.left = pin.right = pin.jump = pin.sprint = pin.crawl = false; pin.ax = pin.ay = 0.0f; }      // (in a bed: player/sleep.cpp; on a seat: player/seat.cpp)
             if (fly_mode_ || sys<RestSys>().seat_busy() || sys<RestSys>().sleep_busy()) player_.traversal = {};
             if (player_.traversal.bracing()) {

@@ -132,6 +132,8 @@ static int kimodo_main(int argc, char** argv) {
         if (src.name.starts_with("kimodo_tennis_")) { src.close_loop = src.plant_toes = true; src.separate_arms = src.despike = src.clean_skate = false; }
         // (into and out of a car: once each; the ground is where he stands before he gets in, or when he is out)
         if (src.name.starts_with("kimodo_car_")) src.climb = src.name.starts_with("kimodo_car_in") ? 1 : -2;
+        // (bowling: the sliding shoe slides, the arm swings at six metres a second past the leg - as the table has it, tools/anim/acts_bowling.py)
+        if (src.name.starts_with("kimodo_bowl_")) src.separate_arms = src.despike = src.clean_skate = false;
         if (src.name.starts_with("kimodo_work_")) src.close_loop = true;
         if (src.name.starts_with("kimodo_walk_")) { src.close_loop = src.plant_toes = true; src.separate_arms = false; }      // (kimodo_walks.py cut it at a whole stride; a hand in a pocket is no arm in the body)
         src.settle_feet = src.name.starts_with("kimodo_bag_");      // (the bag is in his left hand)

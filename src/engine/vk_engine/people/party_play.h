@@ -2,7 +2,7 @@
 // THE PARTY CENTRE'S PEOPLE AS THEY ARE DRAWN (engine/party_centre.h says who and when; levels/city/code/party_centre.cpp makes their
 // views): the clip of assets/character/party_motion.qanim somebody plays and where in it, and what the hands hold - a bowling
 // ball on its swing, a cue. Everything follows View::act_t and the club's beat; nothing is remembered here.
-#include "engine/party_centre.h"
+#include "engine/party_bowler.h"
 #include "engine/party_floor.h"
 #include "engine/party_hands.h"
 #include "npc/npc.h"
@@ -11,21 +11,18 @@
 
 namespace vibe::partyplay {
 // View::style of a member of the centre's cast (after the lounge's, engine/solstice.h; posed as Stand)
-enum Style : uint8_t { kThrow = 90, kThrowGood, kThrowBad, kWatch, kCheer, kArcade, kPool, kCue, kShake, kTap, kDance, kSway, kDj, kFold, kClasp, kStop, kWave, kServe, kShelf, kWash, kLast = kWash };
+enum Style : uint8_t { kThrow = 90, kTake, kMiss, kWatch, kCheer, kArcade, kPool, kCue, kShake, kTap, kDance, kSway, kDj, kFold, kClasp, kStop, kWave, kServe, kShelf, kWash, kLast = kWash, kCarry };      // (kCarry: on his way with the ball before him - he walks as anybody does)
+inline bool bowls(uint8_t style) { return style == kThrow || style == kTake; }      // (these move over the floor by their own clip: the caller carries the body along)
 inline bool at_it(const npc::View& v) {
     return v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.style >= kThrow && v.style <= kLast && v.pose == npc::Pose::Stand &&
            v.act == npc::Act::None && npc::mood_of(v.mood) == npc::Mood::Calm;
 }
-constexpr float kClipRelease = 1.30f;        // (in the throw's clip the body is lowest here: the ball leaves then)
-constexpr float kThrowEnds = party::kRelease + 3.25f;
 struct Clip { const char* name = nullptr; float t = -1.0f, share = -1.0f; int mirror = -1; };      // t: seconds into it, share: 0..1 of it (neither: its own clock); mirror 0 / 1 (-1: the person's own)
 inline Clip clip(const npc::View& v, double beats) {
     switch (v.style) {
-    case kThrow: case kThrowGood: case kThrowBad:
-        if (v.act_t < kThrowEnds) return { "kimodo_party_bowl_throw_b", std::max(0.02f, v.act_t - party::kRelease + kClipRelease), -1.0f, 1 };
-        if (v.style == kThrow || v.act_t > kThrowEnds + 4.0f) return { "kimodo_party_bowl_watch" };
-        if (v.style == kThrowBad) return { "kimodo_party_bowl_miss_a", v.act_t - kThrowEnds, -1.0f, 0 };
-        return { v.id % 2 ? "kimodo_party_bowl_cheer_a" : "kimodo_party_bowl_cheer_b", v.act_t - kThrowEnds, -1.0f, 0 };
+    case kThrow: return { "kimodo_bowl_throw", std::max(0.0f, v.act_t), -1.0f, 0 };
+    case kTake: return { "kimodo_bowl_take", std::max(0.0f, v.act_t), -1.0f, 0 };
+    case kMiss: return { "kimodo_party_bowl_miss_a", v.act_t, -1.0f, 0 };
     case kWatch: return { "kimodo_party_bowl_watch" };
     case kCheer: return { v.id % 2 ? "kimodo_party_bowl_cheer_b" : "kimodo_party_bowl_cheer_a", v.act_t, -1.0f, 0 };
     case kArcade: return { "kimodo_party_arcade_play", -1.0f, -1.0f, 0 };
@@ -47,7 +44,7 @@ inline Clip clip(const npc::View& v, double beats) {
 }
 
 inline glm::mat4 stands(const npc::View& v) { return glm::translate(glm::mat4(1.0f), v.pos) * glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f)); }
-// ---- the bowler's right hand (model space): where the palm is, how it lies, and the ball in it
+// ---- the bowler's right hand as his own eyes see it (model space): where the palm is, how it lies, and the ball in it
 struct Hand { glm::vec3 grip{ 0.0f }, fingers{ 0.0f, 0.0f, -1.0f }, palm{ 0.0f, 1.0f, 0.0f }, ball{ 0.0f }; float weight = 0.0f; bool both = false; };
 inline Hand bowler(float act_t) {
     const float t = act_t - party::kRelease;

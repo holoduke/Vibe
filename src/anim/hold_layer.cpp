@@ -88,7 +88,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         //  it in a jump - an item that changes, a cup that went from the mouth to the waist in one frame -
         //  moves the hand quickly, never in one frame)
         if (want > 0.0f) {
-            const bool fresh = hold_w_[side] <= 0.0f || !started_ || in.teleported || in.hold_point[side];      // (a pointing hand: the caller's path as it is - "press")
+            const bool fresh = hold_w_[side] <= 0.0f || !started_ || in.teleported || in.hold_exact || in.hold_point[side];      // (a pointing hand: the caller's path as it is - "press")
             const float g = fresh ? 1.0f : 1.0f - std::exp(-dt * 0.69314718f / CharacterAnimationInput::kGripHalflife);
             auto dir = [&](glm::vec3 from, glm::vec3 to) { const glm::vec3 m = glm::mix(from, to, g); return glm::length(m) > 1e-4f ? glm::normalize(m) : to; };
             hold_grip_[side] = glm::mix(hold_grip_[side], in.hold_grip[side], g);

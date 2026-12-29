@@ -530,7 +530,17 @@ crawl did not come out and is not used. `tests/anim/test_beach_motion.cpp` holds
 
 `assets/character/party_motion.qanim`: 22 clips `kimodo_party_*` made from text: six club dances with low hands, a bowler's throw, cheer, miss and wait, arcade, pool,
 a barkeeper shaking and pouring, two of a DJ, four of door staff. `people/party_play.h` picks the clip and its time: dances by the beat (a loop is so many
-beats long: `party::kDances`), a throw by its lane's clock. The bowler's right hand (`party::swing`) and the cue (`partyplay::cue`) are held on top of the clip.
+beats long: `party::kDances`). The cue (`partyplay::cue`) is held on top of the clip.
+
+**The bowler (2026-12-29; the owner: "the bowling throw animation. It looks off. It's a wrong weird throw").** The body played a clip made from a sentence, the arm followed a curve drawn by
+hand, and the player walked on the spot. `assets/character/bowl_motion.qanim` has two clips from a table (`tools/anim/acts_bowling.py`): `kimodo_bowl_throw` - the push away, four steps, the backswing to the
+shoulder, the slide, the ball let go beside the sliding shoe at 2.6 s, the arm up through, 4.66 s - and `kimodo_bowl_take`, a ball lifted off the return with both hands.
+
+- **One motion.** The body goes over the floor as the clip goes (`action_in_place` with the caller moving it by the clip's own way), and the ball lies where the clip's own hand is:
+  `people/bowler_pose.h` reads both clips once at 60 a second (way, wrists, forearms). The palm stands square on the forearm - under the ball at the chest, behind it at the bottom, over it at the top.
+  `CharacterAnimationInput::hold_exact`: a grip that is followed to the letter; eased, a hand at 6 m/s was its own length late.
+- **`legs='LR'`** in a table of `kimodo_act.py`: the legs are solved to the table's ankles after the generator is done. The trailing leg of the slide knelt on the boards without it, whatever the table asked.
+- **Remake**: `kimodo_act.py --set bowling --out <dir> --count 6 --seeds 0,1`, `soma_to_smplh.pl`, `vibe_animcook --kimodo-pack <dir> assets/character/soldier.qanim assets/character/bowl_motion.qanim`.
 
 ## What people do while they stand about (2026-12-23)
 
