@@ -539,12 +539,17 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 const bool pass=drv_name.rfind("road:bruna",0)==0;
                 if (end && pass && sp<3.f) { hand=1.f; steer_in=0.f; } // hold on the downhill grade
                 throttle = sp < top ? 1.0f : (sp > top + 1.5f ? -0.6f : 0.0f);
+                if (own) {      // (its foot takes a fifth of a second: the route's speeds go by steps of three metres, and its brake lamps flickered with them)
+                    static float foot = 0.0f;
+                    foot += (glm::clamp((top - sp) * 0.6f, -0.8f, 1.0f) - foot) * std::min(1.0f, dt * 5.0f);
+                    throttle = foot < 0.0f && foot > -0.06f ? 0.0f : foot;
+                }
                 // VIBE_TEST_DRIVE_GO=<frame>: it stands on its brake till then (how long the ground under it takes to come in differs from run to run; a film's cameras go by frames)
                 static const long go = std::getenv("VIBE_TEST_DRIVE_GO") ? std::atol(std::getenv("VIBE_TEST_DRIVE_GO")) : 0;
                 // (put down before the road there had come in, it hung in the hill, was pushed out through it, scratched, or stayed wedged and set off seconds late:
-                //  in the last 240 frames it is put on its route's start again, as new, until it stands on its four wheels there; the frames take their time meanwhile, so what is on its way comes in)
+                //  in the last 480 frames it is put on its route's start again, as new, until it stands on its four wheels there; the frames take their time meanwhile, so what is on its way comes in)
                 static bool stands = false; static int puts = 0;
-                if (const long left = go - long(frame_number_); go > 0 && left > 0 && left <= 240 && ri < 3 && !stands) {
+                if (const long left = go - long(frame_number_); go > 0 && left > 0 && left <= 480 && ri < 3 && !stands) {
                     if (left % 60 == 0) {
                         const glm::vec2 t = glm::normalize(glm::vec2(route[3].x - route[0].x, route[3].z - route[0].z));
                         sys<CarCrashSys>().car_damage_reset(J);
@@ -568,6 +573,10 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                         n += std::snprintf(b + n, sizeof(b) - size_t(n), " | %.3f %.3f %.3f %d", rh.hit ? double(rh.position.y - fh) : 9.0, double(q.y - fh), double(J.st.suspension[w]), int(J.st.wheel_contact[w]));
                     }
                     log::infof("%s", b);
+                    static float sp0 = 0.0f;
+                    std::vector<std::string> walls; physics_->vehicle_debug_walls(walls);      // (what its body met from the side since the last frame)
+                    for (const std::string& t : walls) log::infof("[under] frame %llu, %.1f -> %.1f m/s: %s", static_cast<unsigned long long>(frame_number_), double(sp0), double(sp), t.c_str());
+                    sp0 = sp;
                 }
                 if (frame_number_ % 60 == 0)
                     log::infof("[drive] at (%.1f, %.1f, %.1f) point %zu of %zu, %.2f m off the route, body %.2f m over its surface, %.1f m/s, on line %d", p.x, p.y, p.z, ri, route.size(), double(off), double(dy), double(sp), highway::on_line(p.x, p.z, p.y));

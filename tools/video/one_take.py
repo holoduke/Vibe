@@ -216,7 +216,8 @@ def check(names=None):
         try: got = {int(l.split()[1]): [float(v) for v in l.split()[2:5]] for l in open(f"{T}/{s['name']}.got") if l.startswith('c ')}
         except FileNotFoundError: got = {}
         if not got or os.path.getmtime(f"{T}/{s['name']}.got") < os.path.getmtime(f"{T}/{s['name']}.path"): print(f"  {s['name']}: not filmed since it was planned"); bad += 1; continue
-        want = {int(l.split()[0]): [float(v) for v in l.split()[10:13]] for l in open(f"{T}/{s['name']}.path") if l[0] != '#'}
+        rows = [l.split() for l in open(f"{T}/{s['name']}.path") if l[0] != '#']; held = [r for r in rows if float(r[9]) > .02] or rows      # (while the camera is with him)
+        want = {int(r[0]): [float(v) for v in r[10:13]] for r in held}
         both = sorted(set(got) & set(want)); d = np.linalg.norm(np.array([got[f] for f in both]) - np.array([want[f] for f in both]), axis=1) if both else np.array([1e9])
         ok = d.max() < 6 and len(both) > .98 * len(want); bad += not ok
         print(f"  {s['name']}: at most {d.max():.2f} m off, half the time under {np.median(d):.2f} m, {len(both)} of {len(want)} frames{'' if ok else '      <- WRONG'}")

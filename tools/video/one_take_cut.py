@@ -19,7 +19,8 @@ _u = np.linspace(0, 1, 241); _s = _u * 24; _e = lambda x: np.clip(x, 0, 1) ** 2 
 NEO_HOUR = list(zip(_u, np.where(_s < 12, sun(16.4, 24.0, _e((_s - .6) / 6.4)), sun(24.0, 32.8, _e((_s - 16.8) / 6.4)))))
 exec(open('tools/video/crash_cut.py', encoding='utf8').read())      # crash()
 # (the race car's flames: he lifts, the gears go down one after the other, and off he goes)
-TUN_FLAMES = [(1374, .95), (1382, .5), (1393, .8), (1405, .4), (1419, .9), (1438, .6), (1456, 1), (1469, .45), (1491, .85), (1513, .5), (1535, 1), (1558, .7), (1576, .95), (1640, .6), (1716, .7), (3112, .8), (3126, .5)]
+TUN = (1028, 1377, 1626, 2950)      # (the pictures `plan` names: he is in, he lifts, he is slowest, he is out)
+TUN_FLAMES = [(TUN[1] + a, b) for a, b in [(6, .95), (14, .5), (25, .8), (37, .4), (51, .9), (70, .6), (88, 1), (101, .45), (123, .85), (145, .5), (167, 1), (190, .7), (208, .95), (226, .5), (244, 1)]] + [(TUN[2] + 61, .6), (TUN[2] + 137, .7), (TUN[3] - 63, .8), (TUN[3] - 49, .5)]
 RACE_FLAMES = [(2655, .95), (2664, .5), (2677, .8), (2695, .6), (2712, 1), (2731, .5), (2752, .85), (2775, .6), (2800, .95), (2826, .7)]      # (and in the race: he brakes for the first corner, the camera behind his pipes)
 SCENES = [
  dict(name='space', cut=(600, 1180), hour=14.6, own=1, far=420, at=(1700, 60, 4080, 0, 0),
@@ -40,9 +41,9 @@ SCENES = [
  dict(name='barEve', move='barEve', cut=(760, 1140), hour=19.4, far_in=24, far_out=16, at=(2040, 26, 2690, 0, 0), more='VIBE_TEST_BEACH=21.6,1;VIBE_TEST_BEACH_FULL=1'),
  dict(name='bowling', move='bowling', cut=(1120, 1420), hour=[(0, 19.6), (.2, 19.6), (.9, 31), (1, 31)], far_in=10, far_out=6, at=(485, 58, 1651, 0, 0), more='VIBE_TEST_PARTY_LOOK=1;VIBE_TEST_PARTY_HOUR=22.6;VIBE_TEST_PARTY_ROLL=3,{clock:1011}'),
  dict(name='boarding', move='boarding', cut=(860, 1130), hour=10.2, far_out=14, at=(1330, 67, -500, 0, 0), more='VIBE_TEST_REGIONAL=174'),
- dict(name='tunThrough', under=1, move='tunThrough', drive=1, engine='comet27 tunnel=1050,3174 bang=' + ':'.join(f'{a},{b}' for a, b in TUN_FLAMES), cut=None, till=3400, hour=[(0, 10.9), (.3, 10.9), (.7, 15.2), (1, 15.2)], held=0, far_out=260, ramp=[(1670, 1), (1790, 9), (3000, 9), (3110, 1)],
+ dict(name='tunThrough', under=1, move='tunThrough', drive=1, engine=f'comet27 tunnel={TUN[0]},{TUN[3]} bang=' + ':'.join(f'{a},{b}' for a, b in TUN_FLAMES), cut=None, till=3400, hour=[(0, 10.9), (.3, 10.9), (.7, 15.2), (1, 15.2)], held=0, far_out=260, ramp=[(TUN[2] + 91, 1), (TUN[2] + 211, 9), (TUN[3] - 175, 9), (TUN[3] - 65, 1)],
       at=(float(ROUTE[0]), float(ROUTE[1]) + 1.6, float(ROUTE[2]), 0, 0),
-      more=f'VIBE_TEST_CAR=43;VIBE_TEST_JEEP_AT={ROUTE[0]},{ROUTE[2]};VIBE_TEST_DRIVE_GO=600;VIBE_TEST_DRIVE=file:20:tools/video/tunnel.route;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in TUN_FLAMES) + ';cfg:exposure_speed_up=3;' + DRIVE),
+      more=f'VIBE_TEST_CAR=46;VIBE_TEST_JEEP_AT={ROUTE[0]},{ROUTE[2]};VIBE_TEST_DRIVE_GO=600;VIBE_TEST_DRIVE=file:20:tools/video/tunnel.route;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in TUN_FLAMES) + ';cfg:exposure_speed_up=3;' + DRIVE),
  dict(name='neoCity', under=1, move='neoCity', cut=(900, 2341), hour=NEO_HOUR, held=0, far_in=430, far_out=430, at=(-22666, 51.4, -1900, 0, 0)),      # the city of towers through a day and a night
  dict(name='coastOne', move='coastOne', drive=1, engine='sportscar', loud=-1, cut=(760, 1150), hour=15.2, held=0, at=(1556, 70, -330, 0, 0), more='VIBE_TEST_CAR=1;VIBE_TEST_JEEP_AT=road,11000;' + DRIVE),
  dict(name='crash', cut=(600, 800), hour=16.0, held=0, nudge=(630, 21, 2.2), far=11, at=(1490, 60, 2024, 0, 0),
