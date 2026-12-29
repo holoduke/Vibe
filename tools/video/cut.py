@@ -30,7 +30,7 @@ AT = {
  'tunThrough': ('tunnel', 'Through the mountain', []),
  'coastOne': ('road', 'On the road', []),
  'crash': (0, 0, ['engines/hatchback_04957_on -9 @.25+.5', *crash(.52, ('heavy_2', 0, -2), ('heavy_1', .025, -4), ('mid_7', 0, -6), ('mid_2', 1.13, -7), ('heavy_4', 1.27, -8), ('scrape_2', 1.4, -15), ('mid_5', 1.98, -13), ('mid_4', 2.4, -10), ('light_3', 2.62, -14))]),
- 'riverRace': ('race', 'Down the river, into the race', []),
+ 'riverRace': ('race', 'River and race', []),
  'jetVolcano': ('flight', 'Flight and launch', ['jet_flyby_3 -10 @0']),
  'rocket': (0, 0, ['rocket_roar -6']),
  'chute': (0, 0, ['@morning_air -9', 'bird_5 -22 @2']),

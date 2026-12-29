@@ -302,7 +302,7 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
 
 ## The trailer
 
-(2026-12-25.) `docs/video/trailer.mp4`, what the README and `docs/video/index.html` play, can be made again from the repository:
+(2026-12-25.) `docs/video/trailer_av1.mp4` and `trailer.mp4`, what `docs/video/index.html` plays (the second where the first cannot be), can be made again from the repository:
 
 1. **The shots**: the opening and the club in `tools/video/shots.txt`, everything between them one take (4 below); all filmed by `tools/video/capture.sh` (hidden, through the run lock, a 60th of a second a frame,
    at the normal speed of things). `VIDEO_SIZE=640x360` for a quick look; a sheet of each take lands in `build/trshot/video/look`.
@@ -337,7 +337,7 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      build/trshot/video/clips/take.mp4`, `one_take_sound.py` (the cars, and the air of the flights). `one_take.py plan a,b,c` for a few scenes; `TAKE=<folder>` puts it elsewhere.
 5. **The cut and the sound**: `tools/video/cut.py` (what is heard at each place, chapters), `python tools/video/film.py sheet | sound | film | times`.
    The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its drop on the first picture of the dance floor, the
-   cuts on its bars, the end on a beat with an echo). A file in the repository's host stays under 100 MiB, so the bitrate follows from the length.
+   cuts on its bars, the end on a beat with an echo). A file in the repository's host stays under 100 MiB, so the bitrate follows from the length: 2.3 Mbit/s for 5:34. At that rate 1080p in H.264 fell to blocks in the forests (VMAF 48 on eight pieces of the take); AV1 keeps it (71 and up), and the H.264 one is 720p (59).
 6. **The closing card and the cover**: `python tools/video/cards.py title`, `python tools/video/cards.py poster <frame.png> <m:ss>`.
 
 Then: a new `?v=` tag, the length and the chapters' seconds in `README.md` and `docs/video/index.html`.
