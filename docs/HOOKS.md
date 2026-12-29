@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1489 hooks.
+1490 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1356,7 +1356,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_ROCKET` | `levels/city/code/rocket.cpp`, `main.cpp` | VIBE_TEST_ROCKET=<s>: press the button after that many seconds (captures). | Leaving the planet (state: 2026-11-18) |
 | `VIBE_TEST_ROCKET_CAM` | `levels/city/code/rocket.cpp` |  | Leaving the planet (state: 2026-11-18) |
 | `VIBE_TEST_ROCKET_T` | `levels/city/code/rocket.cpp` |  | Leaving the planet (state: 2026-11-18) |
-| `VIBE_TEST_ROCKET_UP` | (not committed yet) `levels/city/code/rocket.cpp` | VIBE_TEST_ROCKET_UP=<s>: the rocket has left that many seconds ago when the game begins (a film's next run of the same launch: tools/video/one_take.py) |  |
+| `VIBE_TEST_ROCKET_UP` | `levels/city/code/rocket.cpp` | VIBE_TEST_ROCKET_UP=<s>: the rocket has left that many seconds ago when the game begins (a film's next run of the same launch: tools/video/one_take.py) |  |
 | `VIBE_TEST_ROCKS` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/world_props.cpp` | VIBE_TEST_ROCKS=x,z: the whole kit in a row from there, along the hillside, fronts down the slope. | Rock contacts |
 | `VIBE_TEST_ROCK_DROP` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_TEST_ROCK_ROADS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
