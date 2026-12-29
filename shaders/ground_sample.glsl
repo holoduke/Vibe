@@ -17,7 +17,8 @@ bool gp_bake(vec3 wp, float dist, bool detail, bool rock, out vec3 alb, out floa
     float lf = max(log2(max(dist / t0, 1.0)), gfx.paste.z);
     // Rocks stay in view beyond the near cache. Use only layers that
     // actually exist, including when the optional far cache is disabled.
-    float top = rock ? float(textureSize(u_gp_bake_m, 0).z - 1) : 6.0;
+    // (the last two layers are the ground before the feet: terrain_rm_bake.glsl kBakeFine)
+    float top = rock ? float(textureSize(u_gp_bake_m, 0).z - 3) : 6.0;
     if (!rock && lf > top) return false;
     lf = min(lf, top);
     float l0 = floor(lf), f = lf - l0;

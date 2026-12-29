@@ -97,7 +97,7 @@ void TerrainDataSys::init_terrain_bake() {
         ici.format = S.format[i];
         ici.extent = { uint32_t(TerrainBakeState::kSize), uint32_t(TerrainBakeState::kSize), 1 };
         ici.mipLevels = 1;
-        ici.arrayLayers = uint32_t(S.levels);
+        ici.arrayLayers = uint32_t(S.layers());
         ici.samples = VK_SAMPLE_COUNT_1_BIT;
         ici.tiling = VK_IMAGE_TILING_OPTIMAL;
         ici.usage = S.bc ? (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT) : (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
@@ -113,14 +113,14 @@ void TerrainDataSys::init_terrain_bake() {
         vci.image = S.image[i];
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
         vci.format = S.format[i];
-        vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, uint32_t(S.levels) };
+        vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, uint32_t(S.layers()) };
         VkImageViewUsageCreateInfo vu{};       // (a BC view is only sampled; the storage use is the block view's)
         vu.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
         vu.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
         vci.pNext = S.bc ? &vu : nullptr;
         vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &S.array_view[i]), "terrain bake view");
         vci.pNext = nullptr;
-        for (int l = 0; l < S.levels; ++l) {
+        for (int l = 0; l < S.layers(); ++l) {
             vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
             vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, uint32_t(l), 1 };
             if (S.bc) {
@@ -197,13 +197,13 @@ void TerrainDataSys::init_terrain_bake() {
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         lci.bindingCount = 6; lci.pBindings = b;
         vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &S.bc_set_layout), "terrain bake bc set layout");
-        const uint32_t nl = uint32_t(S.levels);
+        const uint32_t nl = uint32_t(S.layers());
         VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * nl }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * nl } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pci.maxSets = nl; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
         vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &S.bc_pool), "terrain bake bc pool");
-        for (int l = 0; l < S.levels; ++l) {
+        for (int l = 0; l < S.layers(); ++l) {
             VkDescriptorSetAllocateInfo dai{};
             dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
             dai.descriptorPool = S.bc_pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &S.bc_set_layout;
@@ -252,9 +252,9 @@ void TerrainDataSys::init_terrain_bake() {
             {std::string(VIBE_SHADER_DIR) + "/terrain_bake.frag.spv",4454148});
     }
     const double mtex = double(TerrainBakeState::kSize) * TerrainBakeState::kSize / (1024.0 * 1024.0);
-    log::infof("[terrain] baked ground texture: %d levels of %d x %d texels (3 pictures, %.0f MB%s), level 0 at %.2f cm a texel",
-               S.levels, TerrainBakeState::kSize, TerrainBakeState::kSize,
-               S.bc ? double(S.levels) * mtex * 3.0 + mtex * 12.0 : double(S.levels) * mtex * 12.0,
+    log::infof("[terrain] baked ground texture: %d levels and %d finer ones of %d x %d texels (3 pictures, %.0f MB%s), level 0 at %.2f cm a texel",
+               S.levels, TerrainBakeState::kFine, TerrainBakeState::kSize, TerrainBakeState::kSize,
+               S.bc ? double(S.layers()) * mtex * 3.0 + mtex * 12.0 : double(S.layers()) * mtex * 12.0,
                S.bc ? ": BC7 / BC5 / BC3 + 48 MB staging" : ", uncompressed",
                double(TerrainBakeState::kTexel0) * 100.0);
 }
@@ -344,7 +344,7 @@ void TerrainDataSys::terrain_bake_signature(const SceneUBO& d) {
     const float skip_bits = float(int(d.globe_info.w) & ~(4 | 8 | 16 | 32));
     const float q[] = { d.water_params.x, d.water_params.y, std::floor(d.ripple_info.z), d.globe_info.x, skip_bits,
                         std::round(d.season.x * 64.0f), std::round(d.season.y * 64.0f), std::round(d.season.z * 64.0f), std::round(d.season.w * 64.0f),
-                        d.viewport.w, d.rm_perf.normal_px,
+                        d.rm_perf.normal_px,
                         float(eng.rt_.terrain_raymarch_octaves), float(eng.rt_.terrain_raymarch_normal_octaves),
                         // (the formula's distances grow with the camera's height over the water - in steps
                         //  here: read to the last digit they changed every frame of a drive over a hill, and
@@ -352,13 +352,16 @@ void TerrainDataSys::terrain_bake_signature(const SceneUBO& d) {
                         eng.rt_.terrain_raymarch_lod_near_m, eng.rt_.terrain_raymarch_lod_far_m, kbake_steps ? std::round(std::log2(std::max(eng.rm_air_lod_k_, 1.0f)) * 2.0f) : 0.0f,
                         float(eng.rt_.terrain_raymarch_lod_min_octaves), float(globe::chart_serial()), eng.rt_.textures_enabled ? 1.0f : 0.0f };
     add(q, 9 * sizeof(float)); group();
-    const int flags = d.rm_perf.flags & (2 | 64 | 128 | 3840 | 4096 | 8192 | 16384 | 65536);
+    // (not the render height, nor the texture bias that goes with it - bits 256..2048: a changed resolution moves the distance the levels
+    //  are made for a little, no more. update_terrain_bake draws a level again in place when it has moved far enough)
+    const int flags = d.rm_perf.flags & (2 | 64 | 128 | 4096 | 8192 | 16384 | 65536);
     add(&flags, sizeof(flags));
-    add(q + 9, 2 * sizeof(float)); group();
+    add(q + 9, sizeof(float)); group();
+    eng.tb_->bias_now = float((d.rm_perf.flags >> 8) & 15) * 0.25f;
     // The woodland tint is baked at the far levels. Only the draw
     // distance affects it. Never hash the address, camera or moving sun.
     add(&d.tree_shadow_map.z, sizeof(d.tree_shadow_map.z));
-    add(q + 11, sizeof(q) - 11 * sizeof(float)); group();
+    add(q + 10, sizeof(q) - 10 * sizeof(float)); group();
     // (the height factor is not in the hash: what it changes - each level's octaves - is followed level by level,
     //  engine/bake_octaves.h; update_terrain_bake draws a level whose count changed again in place)
     {
@@ -388,6 +391,12 @@ void TerrainDataSys::terrain_bake_signature(const SceneUBO& d) {
 VkDescriptorImageInfo TerrainDataSys::terrain_bake_picture(int i) const { return { eng.tb_->sampler, eng.tb_->array_view[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }; }
 bool TerrainDataSys::terrain_bake_ready() const { return eng.tb_ && eng.tb_->ready && (eng.sys<GroundSys>().terrain_patches_active() || eng.tb_->air); }
 bool TerrainDataSys::terrain_bake_readable() const { return eng.tb_ && (eng.tb_->ready || eng.tb_->filling) && (eng.sys<GroundSys>().terrain_patches_active() || eng.tb_->air); }
+// The ground before the feet (engine/foot_ground.h) for the terrain pass, in one even number: how many levels finer than 0 may be
+// read, in quarters, and by what share of the pixels, in fifteenths (terrain_rm_bake.glsl rm_bake_near takes them apart).
+float TerrainDataSys::terrain_bake_near() const {
+    if (!eng.tb_ || !eng.tb_->ready || !eng.sys<GroundSys>().terrain_patches_active()) return 0.0f;
+    return 2.0f * (std::floor(eng.tb_->near_levels * 4.0f) + 16.0f * std::floor(eng.tb_->near_on * 15.0f));
+}
 // (with the first level in use this frame in the eights: terrain_raymarch.frag takes the two apart)
 float TerrainDataSys::terrain_bake_t0() const { return eng.tb_ ? eng.tb_->t0 + 8.0f * float(eng.tb_->lmin) : 0.0f; }
 // The same for the terrain pass, plus 4 when the far levels are not there (VIBE_NO_GROUND_VT=1;
@@ -464,10 +473,10 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         }
         updates.wrap(level, N, {x0, z0, x1, z1});
     };
-    for (int l = 0; l < S.levels; ++l) {
+    for (int l = 0; l < S.layers(); ++l) {
         const TerrainBakeState::Level& lv = S.level[l];
         if (lv.full_redraw()) continue;
-        const double texel = double(TerrainBakeState::kTexel0) * double(1 << l);
+        const double texel = double(TerrainBakeState::kTexel0) * S.scale(l);
         const glm::ivec2 w0 = lv.c - H;
         for (const glm::vec4& cr : redo) {
             const double reach = 3.0 * double(std::max(cr.w, 0.5f)) + 1.0;
@@ -477,10 +486,10 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         }
     }
     // Keep edits to already drawn tiles even while other tiles are filling.
-    for (int l = 0; l < S.levels; ++l) {
+    for (int l = 0; l < S.layers(); ++l) {
         const auto& lv = S.level[l];
         if (lv.full_redraw()) continue;
-        const double texel = double(TerrainBakeState::kTexel0) * double(1 << l);
+        const double texel = double(TerrainBakeState::kTexel0) * S.scale(l);
         const glm::ivec2 w0 = lv.c - H;
         for (const glm::vec4& bx : S.redo_boxes) {
             const int x0 = std::max(int(std::floor(double(bx.x) / texel)), w0.x), x1 = std::min(int(std::ceil(double(bx.z) / texel)), w0.x + N);
@@ -531,8 +540,7 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         if (lv.full_redraw() || std::abs(c.x - lv.c.x) >= N || std::abs(c.y - lv.c.y) >= N) {
             updates.forget(l);
             lv = {c};
-            S.okey_baked[l] = S.okey_now[l];
-            S.okey_redo[l] = -1;
+            S.made(l);
         } else if (c != lv.c) {
             clipmap::exposed_strips(lv.c - H, c - H, N, [&](glm::ivec4 r) {
                 add_world(l, r.x, r.z, r.y, r.w);
@@ -541,6 +549,63 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         }
     }
     int spare = bake_tiles::schedule(updates, std::span(S.level, size_t(S.levels)), S.want_min, T, flying);
+    // THE GROUND BEFORE THE FEET (engine/foot_ground.h): its two levels follow the eye like the others, but only while they are looked
+    // at and the eye goes no faster than on foot. Filled a tile a frame, the coarser first: what is not there yet is worked out per
+    // pixel as ever. (VIBE_NO_NEAR_GROUND=1: always so.)
+    {
+        static const bool kOff = [] { const char* e = std::getenv("VIBE_NO_NEAR_GROUND"); return e && std::atoi(e) != 0; }();
+        const float dt = glm::clamp(eng.last_frame_dt_, 0.0f, 0.1f);
+        const glm::mat4& iv = eng.current_frame_view_.inv_view;
+        if ((eng.frame_number_ & 7) == 0) {
+            const float half = std::atan(1.0f / std::max(std::abs(eng.current_frame_view_.proj[1][1]), 0.1f));
+            const glm::vec3 fwd = -glm::vec3(iv[2]), up = glm::vec3(iv[1]);
+            glm::vec2 ahead(fwd.x, fwd.z);
+            if (glm::length(ahead) < 0.05f) ahead = glm::vec2(up.x, up.z);         // (straight down: the picture's top is ahead)
+            ahead = glm::length(ahead) > 1e-4f ? glm::normalize(ahead) : glm::vec2(1.0f, 0.0f);
+            float over[foot_ground::kSamples];
+            for (int i = 0; i < foot_ground::kSamples; ++i) {
+                const glm::vec2 p = glm::vec2(eye.x, eye.z) + ahead * (float(i) * foot_ground::kStep);
+                over[i] = eye.y - eng.sample_terrain_height(p.x, p.y);
+            }
+            S.near_share = foot_ground::share(over, std::asin(glm::clamp(-fwd.y, -1.0f, 1.0f)) + half, 2.0f * half);
+        }
+        S.near_worth = foot_ground::worth(S.near_worth, S.near_share);
+        S.near_allowed = kOff || flying || S.want_min > 0 || S.air ? 0 : foot_ground::allowed(S.near_allowed, S.speed);
+        S.near_idle = S.near_worth ? 0.0f : S.near_idle + dt;
+        for (int j = 0; j < TerrainBakeState::kFine; ++j) {
+            const int l = S.levels + j;
+            TerrainBakeState::Level& lv = S.level[l];
+            const auto drop = [&] { updates.forget(l); lv = {}; S.made(l); };
+            if (j >= S.near_allowed || (!S.near_worth && lv.full_redraw())) { drop(); continue; }
+            const double step = double(TerrainBakeState::kTexel0) * S.scale(l) * double(TerrainBakeState::kSnap);
+            const glm::dvec2 at(double(eye.x) / step, double(eye.z) / step);
+            const glm::ivec2 c(int(std::llround(at.x)) * TerrainBakeState::kSnap, int(std::llround(at.y)) * TerrainBakeState::kSnap);
+            if (lv.full_redraw() || std::abs(c.x - lv.c.x) >= N || std::abs(c.y - lv.c.y) >= N) {
+                updates.forget(l);
+                lv = {c};
+                S.made(l);
+            } else if (std::max(std::abs(at.x * TerrainBakeState::kSnap - lv.c.x), std::abs(at.y * TerrainBakeState::kSnap - lv.c.y)) > 1.25 * TerrainBakeState::kSnap) {
+                // (a step late: a breathing, bobbing head would draw the same three centimetres over and over)
+                if (S.near_idle > 4.0f) { drop(); continue; }       // (nobody looked there for a while: not worth its strips)
+                clipmap::exposed_strips(lv.c - H, c - H, N, [&](glm::ivec4 r) { add_world(l, r.x, r.z, r.y, r.w); });
+                lv.c = c;
+            }
+            if (lv.ready() || spare <= 0 || !S.near_worth || !S.level[0].ready() || (j > 0 && !S.level[l - 1].ready())) continue;
+            const int i = std::countr_zero(lv.pending);
+            updates.add(l, {(i % 8) * T, (i / 8) * T, (i % 8 + 1) * T, (i / 8 + 1) * T});
+            lv.pending &= lv.pending - 1;
+            spare = 0;
+        }
+        // What the terrain pass reads: all that is allowed, once it is there; faded in, so nobody sees the change.
+        int have = 0;
+        while (have < S.near_allowed && S.level[S.levels + have].ready()) ++have;
+        if (have == 0) S.near_on = S.near_levels = 0.0f;
+        else {
+            if (S.near_on == 0.0f) S.near_levels = float(have);
+            if (S.near_on > 0.0f || have == S.near_allowed) S.near_on = std::min(S.near_on + dt * 2.5f, 1.0f);
+            S.near_levels = std::min(S.near_levels + dt * 2.5f, float(have));
+        }
+    }
     // FAR GROUND THAT CHANGED (terrain_bake_redraw `later`), coarsest level first, half a tile's worth a frame. A level that is being filled
     // is told too: its tiles that are whole already hold the old ground.
     if (!S.later.empty() && spare > 0) {
@@ -567,11 +632,13 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         std::erase_if(S.later, [&](const TerrainBakeState::Later& q) { return (q.levels & all) == 0u; });
     }
     // A LEVEL WHOSE OCTAVES CHANGED WITH THE CAMERA'S HEIGHT (engine/bake_octaves.h; 2026-12-07): drawn again in place, a
-    // tile a frame, and read all the while (VIBE_BAKE_K_STEPS=1: the old way, the hash).
+    // tile a frame, and read all the while (VIBE_BAKE_K_STEPS=1: the old way, the hash). The same for a level made for ANOTHER RESOLUTION
+    // (2026-12-29): the automatic scale changes it every few seconds, and each time every level was thrown away and drawn again - 7 ms
+    // a frame for a second, the ground worked out per pixel meanwhile, so that the scale went down again.
     if (!std::getenv("VIBE_BAKE_K_STEPS"))
-        for (int l = S.levels - 1; l >= S.want_min && spare > 0; --l) {
+        for (int l = S.layers() - 1; l >= S.want_min && spare > 0; --l) {
             if (!S.level[l].ready()) continue;
-            if (S.okey_redo[l] < 0 && S.okey_baked[l] != S.okey_now[l]) { S.okey_redo[l] = 0; S.okey_baked[l] = S.okey_now[l]; ++S.okey_redraws; }
+            if (S.okey_redo[l] < 0 && S.stale(l)) { S.made(l); S.okey_redo[l] = 0; ++S.okey_redraws; }
             if (S.okey_redo[l] < 0) continue;
             // (one tile of 64 a frame: the level is read all the while, nobody waits for it. It was four on the ground, 4.6 ms a frame
             //  for 16 frames at every jump and every step up a slope - 2026-12-24, the owner's log)
@@ -654,7 +721,7 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
     VkViewport vp{};
     vp.width = float(N); vp.height = float(N);
     vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
-    for (int l = 0; l < S.levels; ++l) {
+    for (int l = 0; l < S.layers(); ++l) {
         bool any = false;
         for (const auto& r : rects) any = any || r.level == l;
         if (!any) continue;
@@ -676,7 +743,7 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         ri.pColorAttachments = att;
         vkCmdBeginRendering(cmd, &ri);
         vkCmdSetViewport(cmd, 0, 1, &vp);
-        const float texel = TerrainBakeState::kTexel0 * float(1 << l);
+        const float texel = TerrainBakeState::kTexel0 * float(S.scale(l));
         // Resolve physical texels through the final window, including
         // edits that overlapped its newly exposed strips this frame.
         const glm::ivec2 w0 = S.level[l].c - H;
@@ -685,7 +752,7 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
             const VkRect2D sc{{r.box.x, r.box.y}, {r.width(), r.height()}};
             vkCmdSetScissor(cmd, 0, 1, &sc);
             pc.model = glm::mat4(0.0f);
-            pc.model[0] = glm::vec4(float(w0.x), float(w0.y), texel, S.t0 * float(1 << l));
+            pc.model[0] = glm::vec4(float(w0.x), float(w0.y), texel, S.t0 * float(S.scale(l)));
             // (VIBE_TEST_GROUND_VT=1: the far levels are baked tinted magenta, to see where they are read)
             static const bool kTestVt = std::getenv("VIBE_TEST_GROUND_VT") && std::atoi(std::getenv("VIBE_TEST_GROUND_VT")) != 0;
             pc.model[1] = glm::vec4(kTestVt ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
@@ -712,12 +779,15 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
     static const bool kLog = std::getenv("VIBE_LOG_TERRAIN_BAKE") != nullptr;
     // (VIBE_LOG_TERRAIN_BAKE: the texels drawn by level, summed over each 60 frames - with the gpu-passes line, what a level's texel costs)
     if (kLog) {
-        static uint64_t acc[TerrainBakeState::kLevels] = {}; static int acc_n = 0;
+        static uint64_t acc[TerrainBakeState::kAll] = {}; static int acc_n = 0;
         for (const auto& r : rects) acc[r.level] += uint64_t(r.width()) * r.height();
         if (++acc_n >= 60) {
             log::infof("[terrain-bake] 60 drawing frames to frame %llu: k texels by level %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu; first level wanted %d (speed %d, flying %d), %.0f m/s",
                        static_cast<unsigned long long>(eng.frame_number_), acc[0] / 1000, acc[1] / 1000, acc[2] / 1000, acc[3] / 1000, acc[4] / 1000, acc[5] / 1000, acc[6] / 1000, acc[7] / 1000, acc[8] / 1000, acc[9] / 1000,
                        S.want_min, S.speed_min, S.fly_min, double(S.speed));
+            log::infof("[terrain-bake] before the feet: k texels %llu and %llu; %.0f %% of the picture, %d levels allowed, %.2f read by %.0f %% of the pixels",
+                       static_cast<unsigned long long>(acc[S.levels] / 1000), static_cast<unsigned long long>(acc[S.levels + 1] / 1000), double(S.near_share) * 100.0, S.near_allowed,
+                       double(S.near_levels), double(S.near_on) * 100.0);
             log::infof("[terrain-bake] unread so far, frames of %u by level: %u %u %u %u %u %u %u %u %u %u %u %u; %zu boxes wait", S.unread_frames, S.unread[0], S.unread[1], S.unread[2],
                        S.unread[3], S.unread[4], S.unread[5], S.unread[6], S.unread[7], S.unread[8], S.unread[9], S.unread[10], S.unread[11], S.later.size());
             for (uint64_t& a : acc) a = 0;
@@ -726,7 +796,7 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
     }
     if (kLog && crater_texels > 0) log::infof("[terrain-bake] crater: %u texels drawn again round it", crater_texels);
     if (kLog && S.texels_frame > 150000u) {          // (a heavy frame for the GPU: what was drawn)
-        uint32_t per[TerrainBakeState::kLevels] = {};
+        uint32_t per[TerrainBakeState::kAll] = {};
         for (const auto& r : rects) per[r.level] += r.width() * r.height();
         log::infof("[terrain-bake] frame %llu: %u texels in %zu rectangles (by level: %u %u %u %u %u %u %u %u %u %u), levels read from %d",
                    static_cast<unsigned long long>(eng.frame_number_), S.texels_frame, rects.size(), per[0], per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], per[9], S.lmin);

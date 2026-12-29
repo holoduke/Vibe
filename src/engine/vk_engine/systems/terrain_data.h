@@ -56,6 +56,7 @@ template<> struct VulkanEngine::Sys<TerrainDataSysTag> : SysBase {
     bool terrain_bake_ready() const;      // the terrain pass may read the pictures this frame
     bool terrain_bake_readable() const;      // ... or some of them: a fill is under way
     float terrain_bake_t0() const;      // ... and the distance their first level is made for
+    float terrain_bake_near() const;      // ... and the levels finer than 0 it may read before the feet, by what share of the pixels
     float terrain_bake_read_t0() const;      // ... as the terrain pass reads it (+4: no far levels)
     void reupload_grass_mask();
     bool save_grass_mask();

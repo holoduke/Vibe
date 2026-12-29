@@ -66,8 +66,9 @@ bool g_rm_no_relief = false;
 float rm_gl_fix_stone(float t) { return GND_LAYERS ? RM_TEX_BIAS * (1.0 - smoothstep(12.0, 16.0, t)) : 0.0; }
 float rm_gl_fix_earth(float t, float lawn) { return GND_LAYERS ? RM_TEX_BIAS * (1.0 - smoothstep(4.0, 6.5, t)) * (1.0 - lawn) : 0.0; }
 #ifdef VIBE_BAKE
-#define RM_BAKE_FIX_S(t)       rm_gl_fix_stone(t)
-#define RM_BAKE_FIX_E(t, lawn) rm_gl_fix_earth(t, lawn)
+// (the two levels before the feet - texels under 7 mm - keep the bias: no grain is laid over them, g_bake_near)
+#define RM_BAKE_FIX_S(t)       (pc.model[0].z < 0.007 ? 0.0 : rm_gl_fix_stone(t))
+#define RM_BAKE_FIX_E(t, lawn) (pc.model[0].z < 0.007 ? 0.0 : rm_gl_fix_earth(t, lawn))
 #else
 #define RM_BAKE_FIX_S(t)       0.0
 #define RM_BAKE_FIX_E(t, lawn) 0.0

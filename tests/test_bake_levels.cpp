@@ -2,6 +2,7 @@
 // eye is high, and at an aircraft's speed none whose strips cost more texels a second than allowed.
 #include "engine/bake_levels.h"
 #include "engine/bake_tiles.h"
+#include "engine/foot_ground.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -139,4 +140,45 @@ TEST_CASE("bake levels: a height at a step's edge does not fill and drop a level
     // coming down for good, the finer levels come back; landed, all of them at once
     CHECK(bake_levels::next_first_level(8, at(100.0f, 0.0f, t0)) < 8);
     CHECK(bake_levels::next_first_level(8, at(2.0f, 0.0f, t0)) == 0);
+}
+
+TEST_CASE("bake levels: the ground before the feet is kept only while it is looked at, on foot", "[bakelevels]") {
+    using namespace foot_ground;
+    constexpr float fov = 1.4f;
+    const auto seen = [&](float eye, float down, float rise) {      // eye over flat (or rising) ground, the view's middle `down` under the horizon
+        float over[kSamples];
+        for (int i = 0; i < kSamples; ++i) over[i] = eye - rise * float(i) * kStep;
+        return share(over, down + 0.5f * fov, fov);
+    };
+    CHECK_FALSE(worth(false, seen(1.7f, -0.2f, 0.0f)));     // looking a little up
+    CHECK(worth(false, seen(1.7f, 0.3f, 0.0f)));
+    CHECK(worth(false, seen(1.7f, 0.9f, 0.0f)));
+    CHECK(seen(1.7f, 0.9f, 0.0f) > seen(1.7f, 0.3f, 0.0f));
+    CHECK(seen(1.7f, 0.1f, 0.4f) > seen(1.7f, 0.1f, 0.0f)); // ground that rises ahead comes nearer
+    CHECK(seen(3.5f, 0.9f, 0.0f) == 0.0f);                  // a camera above and behind: none of it
+    // At the edge neither flickers.
+    CHECK(worth(true, 0.08f));
+    CHECK_FALSE(worth(false, 0.08f));
+    CHECK(allowed(0, 1.6f) == 2);
+    CHECK(allowed(2, 3.4f) == 2);
+    CHECK(allowed(1, 3.4f) == 1);
+    CHECK(allowed(2, 6.0f) == 1);
+    CHECK(allowed(1, 9.0f) == 1);
+    CHECK(allowed(0, 9.0f) == 0);
+    CHECK(allowed(2, 20.0f) == 0);
+}
+
+TEST_CASE("bake levels: a small step of the automatic scale redraws nothing, a large one does", "[bakelevels]") {
+    using bake_levels::outgrown;
+    const auto t0 = [](float h) { return std::min(3.2f, 0.0075f * h / 1.68f); };
+    CHECK(outgrown(t0(360), 0.0f, 2.0f, 0.0f));                         // never made
+    CHECK_FALSE(outgrown(t0(396), t0(360), 1.75f, 2.0f));               // 0.50 -> 0.55
+    CHECK_FALSE(outgrown(t0(360), t0(396), 2.0f, 1.75f));
+    CHECK(outgrown(t0(482), t0(360), 1.5f, 2.0f));                      // 0.50 -> 0.67
+    CHECK(outgrown(t0(720), t0(360), 0.0f, 2.0f));                      // the upscaler off
+    // Drift is measured from what was MADE, so small steps add up until one redraws.
+    float made = t0(360); int redraws = 0;
+    for (float h = 360; h <= 700; h *= 1.05f) if (outgrown(t0(h), made, 0.0f, 0.0f)) { made = t0(h); ++redraws; }
+    CHECK(redraws >= 1);
+    CHECK(redraws <= 3);
 }

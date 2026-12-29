@@ -4,7 +4,9 @@
 // Private to the files that implement it - vk_engine.h only knows the name of this struct
 // and holds a pointer to it (tb_). Created and freed in vk_engine/private_state.cpp.
 
+#include "engine/bake_levels.h"
 #include "engine/bake_tiles.h"
+#include "engine/foot_ground.h"
 #include "engine/vk_engine.h"
 
 #include <array>
@@ -25,13 +27,17 @@ struct VulkanEngine::TerrainBakeState {
     static constexpr int   kNearLevels = 7;
     static constexpr int   kSize   = 2048;
     static constexpr float kTexel0 = 0.0075f;
+    // ... and two finer than level 0 (3.75 and 1.9 mm) for the ground before the feet: engine/foot_ground.h. Their layers come after
+    // the others' (`levels`, `levels` + 1), so level l stays layer l for everybody who reads the pictures.
+    static constexpr int   kFine   = foot_ground::kLevels;
+    static constexpr int   kAll    = kLevels + kFine;
     static constexpr int   kSnap   = 16;        // a level's window moves in steps of this many texels
 
     // Three pictures (terrain_rm_bake.glsl), each an array of kLevels layers.
     VkImage        image[3]{};
     VmaAllocation  alloc[3]{};
     VkImageView    array_view[3]{};
-    VkImageView    layer_view[3][kLevels]{};
+    VkImageView    layer_view[3][kAll]{};
     VkFormat       format[3]{};
     VkSampler      sampler = VK_NULL_HANDLE;    // linear, repeating: a texel's place is its world index modulo kSize
     // Block compression (terrain_bake_bc.comp; VIBE_GROUND_VT_RAW=1 keeps the pictures uncompressed,
@@ -43,11 +49,11 @@ struct VulkanEngine::TerrainBakeState {
     VkImage        stage[3]{};
     VmaAllocation  stage_alloc[3]{};
     VkImageView    stage_view[3]{};
-    VkImageView    block_view[3][kLevels]{};    // a level's layer as 128-bit blocks (R32G32B32A32_UINT)
+    VkImageView    block_view[3][kAll]{};    // a level's layer as 128-bit blocks (R32G32B32A32_UINT)
     VkShaderModule bc_module = VK_NULL_HANDLE;
     VkDescriptorSetLayout bc_set_layout = VK_NULL_HANDLE;
     VkDescriptorPool bc_pool = VK_NULL_HANDLE;
-    VkDescriptorSet  bc_set[kLevels]{};
+    VkDescriptorSet  bc_set[kAll]{};
     VkPipelineLayout bc_layout = VK_NULL_HANDLE;
     VkPipeline       bc_pipeline = VK_NULL_HANDLE;
     VkPipeline     pipeline = VK_NULL_HANDLE;
@@ -55,8 +61,15 @@ struct VulkanEngine::TerrainBakeState {
 
     using Level = bake_tiles::Level;
     int      speed_min = 0, fly_min = 0;    // want_min's two parts: the ground speed's rule, and the flying rule (engine/bake_levels.h)
-    Level    level[kLevels];
+    Level    level[kAll];
     int      levels = kLevels;  // in use (allocated): kLevels, or kNearLevels with VIBE_NO_GROUND_VT=1
+    int      layers() const { return levels + kFine; }
+    double   scale(int layer) const { return layer < levels ? double(1 << layer) : 0.5 / double(1 << (layer - levels)); }       // a layer's texel and distance over level 0's
+    // The ground before the feet: how much of the picture shows it, how many of its levels the speed allows and how long nobody
+    // looked there; and what the terrain pass is told: the levels it may read, the share of the pixels that do (it fades in).
+    float    near_share = 0.0f, near_idle = 0.0f, near_levels = 0.0f, near_on = 0.0f;
+    bool     near_worth = false;
+    int      near_allowed = 0;
     // What the material depends on, hashed (terrain_bake_signature): the pictures are made
     // again when it has changed and then stood still for a moment.
     uint64_t sig = 0, sig_baked = ~0ull, sig_seen = 0;
@@ -87,9 +100,15 @@ struct VulkanEngine::TerrainBakeState {
     // THE HEIGHT'S OCTAVES (2026-12-07, engine/bake_octaves.h): each level's octave counts as the camera's height sets them
     // now, and as its pictures were made. A level whose count changed is drawn again IN PLACE, a sixteenth a frame, and
     // stays in use meanwhile (it was: every level thrown away - the ground worked out per pixel - and all ten made again).
-    std::array<int16_t, 3> okey_now[kLevels]{}, okey_baked[kLevels]{};
-    std::array<int, kLevels> okey_redo = [] { std::array<int, kLevels> a{}; a.fill(-1); return a; }();      // tiles redrawn, of 64 (-1: none under way)
+    std::array<int16_t, 3> okey_now[kAll]{}, okey_baked[kAll]{};
+    std::array<int, kAll> okey_redo = [] { std::array<int, kAll> a{}; a.fill(-1); return a; }();      // tiles redrawn, of 64 (-1: none under way)
     uint32_t okey_redraws = 0;  // levels redrawn so (for the log)
+    // ... and the resolution each level was made for (engine/bake_levels.h `outgrown`): drawn again the same way.
+    float    t0_made[kAll]{}, bias_now = 0.0f, bias_made[kAll]{};
+    void     made(int l) { okey_baked[l] = okey_now[l]; okey_redo[l] = -1; t0_made[l] = t0; bias_made[l] = bias_now; }
+    bool     stale(int l) const {
+        return okey_baked[l] != okey_now[l] || bake_levels::outgrown(t0, t0_made[l], bias_now, bias_made[l]);
+    }
 };
 
 } // namespace vibe
