@@ -103,6 +103,16 @@ float Line::crown(float u, float len) const {
 }
 float Line::length() const { float s = 0.0f; for (size_t i = 1; i < p.size(); ++i) s += glm::distance(p[i], p[i - 1]); return s; }
 
+std::vector<std::string> meets_of(std::string_view text) {
+    std::vector<std::string> v; std::istringstream in{ std::string(text) }; std::string line;
+    while (std::getline(in, line)) {
+        if (const size_t h = line.find('#'); h != std::string::npos) line.resize(h);
+        std::istringstream ls(line); std::string kw, w;
+        if (ls >> kw >> w && kw == "meets") v.push_back(w);
+    }
+    return v;
+}
+
 bool parse(std::string_view text, std::vector<Road>& out, std::string* error) {
     std::vector<Road> v;
     std::istringstream in{ std::string(text) };
@@ -118,6 +128,7 @@ bool parse(std::string_view text, std::vector<Road>& out, std::string* error) {
             if (v.size() >= size_t(kRoadsMost)) return fail("more than " + std::to_string(kRoadsMost) + " roads");
             v.push_back(std::move(r)); continue;
         }
+        if (kw == "meets") { if (!(ls >> w)) return fail("meets <folder of another place>"); continue; }      // (meets_of)
         if (v.empty()) return fail("`" + kw + "` before any `road`");
         Road& r = v.back();
         if (kw == "via") {

@@ -1,6 +1,9 @@
 # HIGHMILL'S STREETS (what these lines are: docs/systems/hosting-a-sector.md "Its roads"). Metres from the middle of the first block:
 # x east, z south. Made into roads by `vibe_sectors roads assets/sectors/highmill`.
 
+meets ../city-old-mill/26        # the road from home and the mill's hill lie there already
+meets ../old-mill
+
 # the street round the block (its kerb: tools/planet/make_highmill.py KERB)
 road ring
   loop
@@ -17,9 +20,9 @@ road ring
   marks both
   wear none
 
-# the avenue: from the road that comes from home (it runs level with the land there) to the square's middle
+# the avenue: from the road that comes from home (it joins that road at its height) to the square's middle
 road avenue
-  via 21.8 -188.4   21.5 -176   17 -158   8 -141   2.5 -127   2 -113
+  via 22.05 -189.4   21.5 -176   17 -158   8 -141   2.5 -127   2 -113
   width 8
   marks both
   wear used

@@ -72,6 +72,34 @@ std::string places_without(const std::string& places) {
     return o;
 }
 
+// THE ROADS OF OTHER PLACES that lie there already (`meets <folder>`), in this place's frame, and the ground made under them. Each place's tiles are
+// ADDED to the land: two that did not know of each other raised the ground twice where their roads met, and it lay over the asphalt (2026-12-29).
+struct Neighbours {
+    std::vector<Line> lines; std::vector<Tiles> tiles; Field field;
+    bool read(const std::string& folder, const std::vector<std::string>& who, const Land& W, std::string& why) {
+        for (const std::string& w : who) {
+            const std::string dir = folder + "/" + w; std::string err; place_package::Package p; Land N;
+            const res::Blob m = res::read("file:" + dir + "/place.pkg");
+            if (!m.ok || !place_package::parse(m.text(), p, &err)) { why = "meets " + w + ": " + (m.ok ? err : "no place.pkg there"); return false; }
+            const res::Blob g = res::read("file:" + dir + "/" + p.places), r = res::read("file:" + dir + "/" + p.file_of("ways"));
+            std::vector<Line> v;
+            if (!g.ok || !N.R.parse(std::string(g.text()), &err) || N.R.all().empty() || !N.R.all()[0].has_at) { why = "meets " + w + ": where does it stand? " + err; return false; }
+            if (!r.ok || !parse_ways(r.text(), v, nullptr, &err)) { why = "meets " + w + ": no roads there. " + err; return false; }
+            N.stand(glm::dvec3(N.R.all()[0].at), W.wl);
+            for (Line& l : v) {
+                for (glm::vec3& q : l.p) { const glm::dvec2 c = W.local(N.point(q.x, q.z)); q = glm::vec3(float(c.x), float(double(q.y) + N.at.y - W.at.y), float(c.y)); }
+                l.before.reset(); l.after.reset(); field.add(l, 8.0f); lines.push_back(std::move(l));
+            }
+            tiles.emplace_back();      // (a place each: where two have a tile of one spot, both count)
+            for (const auto& h : p.heights) if (h.fine) { region::Tile t; if (!read_tile(dir + "/" + h.file, t)) { why = "meets " + w + ": " + h.file + " is damaged"; return false; } tiles.back().t.push_back(std::move(t)); }
+        }
+        return true;
+    }
+    double ground(const glm::dvec3& q) const { double h = 0.0; for (const Tiles& t : tiles) h += t.at(q); return h; }
+    // how much of a place's own ground may lie at (x, z): none on such a road and on its verge, all of it 4 m from its edge
+    double free(double x, double z) const { float d, y; if (!field.near_edge(float(x), float(z), d, y)) return 1.0; const double t = std::clamp((double(d) - 0.8) / 3.2, 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+};
+
 bool make(const std::string& folder, float wl, Made& out, std::string* error) {
     out = Made{};
     const auto no = [&](const std::string& s) { if (error) *error = s; return false; };
@@ -122,11 +150,13 @@ bool make(const std::string& folder, float wl, Made& out, std::string* error) {
         }
         own.t.push_back(std::move(t));
     }
-    const auto land = [&](double x, double z) { return W.height(x, z); };
+    Neighbours next;
+    if (!next.read(folder, meets_of(rt.text()), W, err)) return no(source + ", " + err);
+    const auto land = [&](double x, double z) { return W.height(x, z) + next.ground(point(x, z)); };
 
     // ---- the roads on it
     std::vector<Line> v;
-    if (!build(roads, [&](glm::vec2 q) { return float(land(q.x, q.y)); }, v, out.said, &err)) return no(source + ", " + err);
+    if (!build(roads, [&](glm::vec2 q) { return float(land(q.x, q.y)); }, v, out.said, &err, &next.lines)) return no(source + ", " + err);
     Field field; double reach = 0.0;
     for (const Line& l : v) {
         field.add(l, kGroundReach); out.metres += l.length();
@@ -141,13 +171,20 @@ bool make(const std::string& folder, float wl, Made& out, std::string* error) {
         const double was = own.at(point(x, z));
         float d, y;
         if (!field.near_edge(float(x), float(z), d, y)) return float(was);
-        return float(was) + ground_delta(field, float(x), float(z), float(crest(field, land, x, z)));
+        const float made = ground_delta(field, float(x), float(z), float(crest(field, land, x, z)));
+        return float(was) + (made > 0.0f || d > 1.0f ? float(next.free(x, z)) * made : made);      // (under a road of its own it may always be dug)
     }, &err);
     if (tiles.empty()) return no(err);
     {
         Land now; now.R = R; now.stand(at, wl);
         for (const std::string& f : tiles) { region::Tile t; if (read_tile(folder + "/" + f, t) && t.id.level() == region::kTileLevel) now.own.t.push_back(std::move(t)); }
-        say_gap(gap_under(v, [&](double x, double z) { return now.height(x, z); }), out.said);
+        std::vector<Line> all = v;      // (its neighbours' roads too, as far as its ground goes, a line for each stretch: is anything over them now?)
+        const auto by = [&](const glm::vec3& q) { return std::max(std::abs(double(q.x)), std::abs(double(q.z))) < half; };
+        for (const Line& l : next.lines) for (size_t i = 0; i < l.p.size(); ++i) if (by(l.p[i])) {
+            if (i == 0 || !by(l.p[i - 1])) { all.push_back(l); all.back().p.clear(); all.back().w.clear(); for (size_t k = 1; k <= i; ++k) all.back().s0 += glm::distance(l.p[k], l.p[k - 1]); }
+            all.back().p.push_back(l.p[i]); all.back().w.push_back(l.w[i]);
+        }
+        say_gap(gap_under(all, [&](double x, double z) { return now.height(x, z) + next.ground(point(x, z)); }), out.said);
     }
     out.tiles = int(tiles.size());
 

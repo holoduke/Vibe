@@ -49,6 +49,20 @@ bronze, -94 dark (between stone piers), -95 clear (flats). One quad may be a who
 
 In the ray-traced scene a curtain wall is a solid: it throws a shadow and stands in mirrors (`rt.cpp`).
 
+## What it costs
+
+GPU, 2560 x 1440, the usual settings (2026-12-29; `VIBE_TEST_VIEWS`, medians), against six places at home between 16.4 and 22.2 ms:
+
+| From | 15 h | 22 h |
+|---|---|---|
+| the air, all four towers | 19.7 ms | 18.8 ms |
+| the square, by the pool | 18.5 | 19.7 |
+| the street under the glass | 17.5 | 18.1 |
+| the square's corner | 18.5 | 19.7 |
+| the forest roads to it (trees, not towers) | 25 - 26 | 22.5 |
+
+At home nothing changed: the same six places before and after, day and night, within 0.25 ms either way. Until somebody comes near only its card is there (`root.cards`).
+
 ## What it changed elsewhere
 
 - **Blotches on walls beyond 24 m** (`dl_vis.glsl`, the far occlusion rays): their turn stood still on the surface, and Ray Reconstruction could
