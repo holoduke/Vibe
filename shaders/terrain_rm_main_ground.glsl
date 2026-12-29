@@ -358,7 +358,11 @@
 #ifdef VIBE_BAKE
         if (g_snow > 0.01)      // (a bake asks for the wet band under snow only)
 #endif
-        if (SW_ON(1) && SW_ON(2) && scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 4.0 && su_on() && wt_sea_k(pos.xz) > 0.0) want |= 16;
+        if (SW_ON(1) && SW_ON(2) && scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 4.0 && su_on()) {
+            // (no higher than sw_terrain_band looks, 1.5 m over the level there; the relief may still move the point a little)
+            float sk = wt_sea_k(pos.xz);
+            if (sk > 0.0 && pos.y < scene.water_params.y + wl_offset_at_sea_weight(pos.xz, sk) + 2.0) want |= 16;
+        }
         rm_h3_fetch(pos.xz, t, want, h3_high);
     }
     // (wholly the mesh's face: the formula's own slope there has no part in it, and its three rounds of relief are not worked out)

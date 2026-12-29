@@ -299,7 +299,17 @@
         float z0 = Pg.y - lv;
         // (2026-12-01: the sheet's height x the surf's weight - it was on above a weight of 0.5 and off below, a
         //  hard edge along the weight's contour; now it reaches less far up the sand as the weight fades)
-        if (z0 > -0.05 && z0 < 1.4 * su_h0(W) * swk + 0.05 && swk > 0.02) {      // (wt_surf_k: not on the river mouth's banks)
+        bool near_sea = z0 > -0.05 && z0 < 1.4 * su_h0(W) * swk + 0.05 && swk > 0.02;      // (wt_surf_k: not on the river mouth's banks)
+        SuPl pl = SuPl(0.0, 0.0, 1.0, 1.0, vec4(0.0), vec4(0.0), vec4(1.0));
+        if (near_sea) {
+            pl = su_place(Pg.xz);
+            // Out of the sheet's reach at this moment: known from the ground baked round the camera (1 m, a few centimetres off),
+            // before the formula is asked for the bed three times. (2026-12-29: every pixel of a beach asked, 2 m up it and all.)
+            float n0 = nf_height_lin(Pg.xz), n1 = nf_height_lin(Pg.xz + vec2(2.0, 0.0)), n2 = nf_height_lin(Pg.xz + vec2(0.0, 2.0));
+            if (min(n0, min(n1, n2)) > -1e8)
+                near_sea = n0 - lv - 0.15 < su_sheet_top(0.5 * length(vec2(n1, n2) - n0) + 0.06, scene.water_params.w, pl, W);
+        }
+        if (near_sea) {
             bool saved_relief = g_rm_no_relief;
             g_rm_no_relief = true;
             vec3 bed = rm_m3_corner(Pg.xz, 2.0, t);
@@ -308,7 +318,6 @@
             vec2 g = 0.5 * (bed.yz - b0);
             float bedZ = b0 - lv;
             float be = length(g);
-            SuPl  pl = su_place(Pg.xz);
             float tw_t = scene.water_params.w;
             SuAt  S  = su_at(bedZ, be, tw_t, pl, W);
             // THE SHEET LIES ON THE SAND AS IT IS DRAWN (2026-12-22, the owner: "on the very shallow sand the water coming
@@ -541,16 +550,23 @@
             //  steps on the surface's own height along the ray (WT_SEA_H: swell, the cascades at the
             //  displaced place, the foam's lift, the surf) put the hit on the smooth surface; far out a
             //  cell is a pixel or less and the grid stays. VIBE_OLD_SEA=1: the grid's hit as it is.)
+            // (2026-12-29: no further than it takes. The grid's cells are two pixels now and most of its hits lie within a
+            //  millimetre of the surface; five looks were taken at every one. `tol`: an eighth of a pixel. The first step goes as
+            //  far as the ray is off a level surface, not 3 % of the distance: that was a wave further, and the secant began there.)
             if (tg > 0.0 && wt_sea_new && tg < 150.0) {
-                float ta = tg, fa = ro.y + rd.y * ta - water_y - WT_SEA_H(ta);
-                float tb = tg * (fa > 0.0 ? 1.03 : 0.97) + (fa > 0.0 ? 0.05 : -0.05);
-                float fb = ro.y + rd.y * tb - water_y - WT_SEA_H(tb);
-                for (int i = 0; i < 3; ++i) {
-                    float dfd = fb - fa;
-                    if (abs(dfd) < 1e-6) break;
-                    float tn = clamp(tb - fb * (tb - ta) / dfd, tg * 0.8 - 0.3, tg * 1.25 + 0.3);
+                float tol = 0.001 + 0.00015 * tg, far = 0.03 * tg + 0.05;
+                float ta = tg, tb = tg, fa = 0.0, fb = 0.0;
+                RM_ONE_COPY for (int i = 0; i < 5; ++i) {
+                    fb = ro.y + rd.y * tb - water_y - WT_SEA_H(tb);
+                    if (abs(fb) < tol || i == 4) break;
+                    float tn = tb + clamp(fb / max(-rd.y, 0.02), -far, far);
+                    if (i > 0) {
+                        float dfd = fb - fa;
+                        if (abs(dfd) < 1e-6) break;
+                        tn = clamp(tb - fb * (tb - ta) / dfd, tg * 0.8 - 0.3, tg * 1.25 + 0.3);
+                    }
                     ta = tb; fa = fb;
-                    tb = tn; fb = ro.y + rd.y * tb - water_y - WT_SEA_H(tb);
+                    tb = tn;
                 }
                 // (kept where it converged; where it did not - a surf bore's near-vertical face, a fold - the
                 //  grid's triangles would cut it into teeth again: the bracketing search below takes the pixel)

@@ -103,6 +103,20 @@ SuPl su_place(vec2 xz) {
     return p;
 }
 
+// The highest the swash's sheet can reach at this moment (m over the sea), on a beach no steeper than b: su_at's `ze` over its four
+// fronts (keep in step). For whoever wants to know that a place is dry before asking for the bed's height.
+float su_sheet_top(float b, float t, SuPl pl, float W) {
+    float H0 = su_h0(W), top = 0.0;
+    for (int j = 0; j < 4; ++j) {
+        float tau = 20.0 * fract(0.05 * t + pl.jit + (float(j) + 0.5) * 0.25);
+        if (tau < kSuIn) continue;
+        float v = (tau - kSuIn) / kSuSwash, hv = H0 * pl.hv[j];
+        float a = v < kSuUp ? 1.0 - v / kSuUp : (v - kSuUp) / (1.0 - kSuUp);
+        top = max(top, min(1.1 * hv, b * su_run(hv)) * pl.lobe * (1.0 - a * a));
+    }
+    return top;
+}
+
 // Time since the receding edge crossed z, from the inverse of the
 // parabolic backwash below. Called for the current and previous cycle.
 float su_film(float z, float high, float age) {

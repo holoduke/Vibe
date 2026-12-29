@@ -1020,5 +1020,14 @@ Now only the tiles where the sea can be seen, each point worked out once in a co
 An index list alone, in place of the strips, gave nothing: the card shares a point only within some 30 vertices and 32 triangles, so about one and a half times a point instead of twice. **Where a vertex is dear, work it out in a compute pass and let
 the vertex shader read it** - the same lesson as the ground's patches above. Below the horizon the pictures differ as much as two runs of the same build (0.6 to 1.0 of 255).
 
+**On a beach the search for the water cost three to five times what it costs inland** (`terrain_hit` 3.9 and 5.2 ms against 0.9). Two causes, both work whose answer was thrown away (`terrain_rm_main_hit.glsl`):
+
+- Every pixel of the sand up to 2 m over the sea asked the height formula three times for the bed under the swash. `su_sheet_top` (water_surf.glsl) says how high the sheet can reach at this moment, and the ground baked round the camera says
+  where the pixel stands: only where the two meet is the formula asked.
+- The sea's hit within 150 m was refined with five looks at the surface, whatever the first said. The grid's cells are two pixels now: it stops at an eighth of a pixel, mostly after one or two.
+
+Along the beach 3.91 -> 3.03 ms, looking down at it 5.21 -> 3.82, out to sea from the sand 3.01 -> 2.60. And the ground pass worked out the same bed up to 4 m over the sea for a wet band that ends at 1.5. Compared at three moments of the waves' cycle:
+foam edges move by less than a pixel, nothing else.
+
 No gain, left as they were: separate variants of the final pass (without the underwater code 6 % smaller, without the other upscalers' paths 22 %: the same 128 registers), an early depth test for the far turf, a bounding box round the
 stream banks in the plants' placement.
