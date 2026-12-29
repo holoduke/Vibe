@@ -951,8 +951,8 @@ has two finer levels for it now, 3.75 and 1.9 mm a texel in windows of 7.7 and 3
 than the pixel (the frames' jitter resolves it, as the scans' bias does per pixel); over to the usual level at 3.7 m.
 - Levels -1 and -2 in the shader (`terrain_rm_bake.glsl` `bake_layer`), the LAST two layers of the arrays: level l stays layer l for
   every other reader. 12 MB each.
-- They follow the eye like the others, but only while they earn it (`engine/foot_ground.h`, tested in `test_bake_levels.cpp`): an eighth
-  of the picture's height shows ground nearer than 3.2 m (six heights ahead of the eye, every eighth frame), and the eye goes no faster
+- They follow the eye like the others, but only while they earn it (`engine/foot_ground.h`, tested in `test_bake_levels.cpp`): any
+  of the picture's height (an eighth of it until 2026-12-29) shows ground nearer than 3.2 m (six heights ahead of the eye, every eighth frame), and the eye goes no faster
   than on foot - at a run the coarser of the two alone, faster none. In third person the camera is too far off: they stay empty.
 - Filled a tile a frame (128 frames for both, 0.6 to 1 ms each), the ground per pixel meanwhile; then faded in over 0.4 s by a share of the
   pixels. Prints, tracks, faces steeper than 60 degrees: per pixel as before.
@@ -978,6 +978,17 @@ points of the ray, a parabola between. A size of stone is looked up only where t
 - *The full ground build's fixed cost:* 0.8 to 1.4 ms however few pixels it has (half of them: 0.1 to 0.7 ms less). Drawing it before the reading build
   changed nothing. The sweep (`VIBE_PROF_SWEEP_ONLY=terrain`) says it is the height formula: 1.82 -> 1.01 ms with six octaves, 1.49 with the
   normal from the screen, nothing from the shadows.
+
+**No pixel for the full build (2026-12-29).** With NO pixel left to it the full build costs 0.05 ms, with a few hundred 0.8 to 1.5. And a few hundred
+there nearly always were: a wheel's track on the asphalt, a cliff on the horizon, a strip before the feet. So each reason to leave the baked picture holds only
+where the difference is seen (`VIBE_RM_SKIP=134217728` shows what is left; `terrain_rm_bake.glsl` `g_bake_face`, `rm_takes_prints`):
+- **A face far off**, however steep, is read from the picture from 60 to 80 m on (a dither over those 20 m), a level finer where there is one; the bake flags such texels
+  5 / 7. Side by side at full size no difference from 60 m; at 10 m the stretched rock is a smear, so close by it stays per pixel. Not under snow, which lies by the slope.
+- **Prints and tracks** send a pixel to the full build only on ground that takes them: sand, the shores, the high ground's old snow, winter. Every wheel and foot leaves a
+  track in the window round the player, on asphalt too, where nothing is drawn of it. (Ruts in soil are laid on after the material, baked or not: they never needed it.)
+- **Before the feet**: the two fine levels are kept as soon as any near ground is in the picture (`foot_ground::worth`).
+- *Measured* (RTX 4080, first person, 3440 x 1400 at half scale, the whole frame, before -> after): a street 12.25 -> 10.48 ms, wood 15.63 -> 14.04, a rocky slope 15.42 -> 15.00 (a cliff
+  10 m off: that is what the build is for), scree 12.70 -> 12.43, the coast road 12.59 -> 11.90. The pass itself 1.87 -> 0.08 in the street.
 
 ## The ground close up: material layers (2026-12-09, agent "ground2")
 The owner: "work on terrain ground close-up. We need much better quality. How is the reference game doing this ... the

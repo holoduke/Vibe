@@ -157,8 +157,10 @@ TEST_CASE("bake levels: the ground before the feet is kept only while it is look
     CHECK(seen(1.7f, 0.1f, 0.4f) > seen(1.7f, 0.1f, 0.0f)); // ground that rises ahead comes nearer
     CHECK(seen(3.5f, 0.9f, 0.0f) == 0.0f);                  // a camera above and behind: none of it
     // At the edge neither flickers.
-    CHECK(worth(true, 0.08f));
-    CHECK_FALSE(worth(false, 0.08f));
+    CHECK(worth(true, 0.003f));
+    CHECK_FALSE(worth(false, 0.003f));
+    CHECK(worth(false, 0.03f));                             // (upright, looking ahead)
+    CHECK_FALSE(worth(true, 0.0f));
     CHECK(allowed(0, 1.6f) == 2);
     CHECK(allowed(2, 3.4f) == 2);
     CHECK(allowed(1, 3.4f) == 1);
@@ -181,4 +183,22 @@ TEST_CASE("bake levels: a small step of the automatic scale redraws nothing, a l
     for (float h = 360; h <= 700; h *= 1.05f) if (outgrown(t0(h), made, 0.0f, 0.0f)) { made = t0(h); ++redraws; }
     CHECK(redraws >= 1);
     CHECK(redraws <= 3);
+}
+
+TEST_CASE("a long strip of far ground is drawn in slices that join", "[bake]") {
+    // (a new window of the road field: 4 km x 600 m, level 8's texels - and odd boxes, a narrow one, one row)
+    const int left = 256 * 256 / 2;
+    for (const glm::ivec4 b : { glm::ivec4(-817, 1201, 733, 1437), glm::ivec4(5, -9, 1905, 7), glm::ivec4(0, 0, 90000, 11), glm::ivec4(3, 3, 7, 4) }) {
+        int z = b.y, frames = 0;
+        while (z < b.w && ++frames < 2000) {
+            const int e = bake_tiles::slice_end(b.x, b.z, z, b.w, left);
+            REQUIRE(e > z);
+            REQUIRE(e <= b.w);
+            REQUIRE((e == b.w || (e & 3) == 0));                                       // whole blocks: no slice draws into the next
+            REQUIRE((b.z - b.x) * (e - z) <= std::max(left, 8 * (b.z - b.x)));        // never much more than a frame's share
+            z = e;
+        }
+        CHECK(z == b.w);
+        CHECK(frames <= 2 + 5 * ((b.z - b.x) * (b.w - b.y) / left));
+    }
 }

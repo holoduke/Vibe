@@ -33,7 +33,7 @@ struct VulkanEngine::PlantGpuState {
     uint32_t      inst_gen = 0;
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkDescriptorPool      pool = VK_NULL_HANDLE;
-    VkDescriptorSet       set = VK_NULL_HANDLE;
+    VkDescriptorSet       set = VK_NULL_HANDLE, spare = VK_NULL_HANDLE;      // (they change places when the lists grow: the frames in flight keep theirs)
     VkPipelineLayout      layout = VK_NULL_HANDLE;
     VkPipeline            pipeline = VK_NULL_HANDLE;
     VkShaderModule        module = VK_NULL_HANDLE;

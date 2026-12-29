@@ -521,7 +521,7 @@ float g_hill_km = kLaneWidth;      // ... and the lane's width class
 // same inputs - the shipped bake is then not used until `vibe_roadbake` has written it again (the test
 // [roadbake] "the shipped bake" fails while a bake that claims today's inputs is not today's search).
 // 6 adds the paved circuit and access roads branching off the power station road.
-constexpr uint32_t kBuilderVersion = 14;         // (14: the south highway climbs before the hospital's road (2026-12-29); 13: a ramp on a road's shoulder lies in that road's slope, and climbs when it is clear of it (2026-12-29); 12: a lane of its own for every turn at Shoreside's junction (2026-12-27); 11: `lanes 2` in a roads file, the airfield's road a road of its own (2026-12-27); 10: the tower's junction with four lanes, its road ends at the gate plaza (2026-12-27, gate_junction.h); 9: Shoreside's mouth has lights, no give-way dashes (2026-12-26); 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, levels/city/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
+constexpr uint32_t kBuilderVersion = 15;         // (15: a ramp leans with its road through the whole paved wedge (2026-12-29); 14: the south highway climbs before the hospital's road (2026-12-29); 13: a ramp on a road's shoulder lies in that road's slope, and climbs when it is clear of it (2026-12-29); 12: a lane of its own for every turn at Shoreside's junction (2026-12-27); 11: `lanes 2` in a roads file, the airfield's road a road of its own (2026-12-27); 10: the tower's junction with four lanes, its road ends at the gate plaza (2026-12-27, gate_junction.h); 9: Shoreside's mouth has lights, no give-way dashes (2026-12-26); 8: package roads are planned on the sea cliffs' clifftop (2026-12-25); 7: home.paint - the ramps' lines run into the highway's own (2026-12-25, ramp_taper.h Merge); 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, levels/city/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
 constexpr uint32_t kBakeMagic = 0x42525656u;          // "VVRB"
 constexpr uint32_t kBakeFormat = 1;
 const char* g_source = "";                             // roadnet::source()
@@ -1383,6 +1383,8 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
             //  nearest road this texel is on - the ramp's distance is written with that sign, so the shader's
             //  blend between this texel and the road's beside it does not pass through zero)
             float main_sign = 0.0f;
+            const uint32_t main_w = any_ramp && Wr[k] ? W[k] : 0u;      // (a ramp's texel: the road beside it)
+            const float main_d2 = D2[k];
             if (any_ramp && Wr[k]) {
                 bool take = !W[k];
                 if (W[k]) {
@@ -1421,6 +1423,7 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
                 d = std::clamp(d, -kFieldMaxD, kFieldMaxD);
                 wk = L.k;
                 sr = ref_of(int(hit.li));
+                const float own_s = s;
                 // A RAMP IN THE FIELD IS A SHELF ONLY (Line::ramp): its distance is written as the verge's
                 // (5.7 .. 8 m for 0 .. 4.5 m from its line: level gravel, never asphalt or paint - the sheet over it is
                 // the road), and WITHOUT A SIGN OF ITS OWN: a ramp's texel has the sign of the side of the course
@@ -1446,14 +1449,29 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
                         }
                     }
                     const float ad = std::abs(d), kHalf = 4.5f / std::max(L.k, 0.1f);
-                    d = sg * std::min(ad < kHalf ? 5.7f + ad * ((kVerge - 5.7f) / kHalf) : kVerge + (ad - kHalf), kFieldMaxD);
+                    float as = std::min(ad < kHalf ? 5.7f + ad * ((kVerge - 5.7f) / kHalf) : kVerge + (ad - kHalf), kFieldMaxD);
+                    // CLOSE BESIDE A ROAD IT CARRIES THAT ROAD'S METRES, WIDTH AND DISTANCE (2026-12-29; a shelf has no use for its own). The read
+                    // between the road's texel and this one ran from the one road's metres to the other's, hundreds within 4 m: patches and seams
+                    // drawn as threads along the asphalt's edge; and from its distance to 5.7, so that the asphalt reached a metre too far.
+                    if (main_w) {
+                        const Line& M = lines[(main_w - 1u) >> 20];
+                        const uint32_t mi = (main_w - 1u) & 0xFFFFFu;
+                        if (const float dm = std::sqrt(main_d2) * M.k; dm < 16.0f) {
+                            const glm::vec2 a(M.p[mi].x, M.p[mi].z), ab = glm::vec2(M.p[mi + 1].x, M.p[mi + 1].z) - a;
+                            s = glm::mix(M.s[mi], M.s[mi + 1], std::clamp(glm::dot(q - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f));
+                            sr = ref_of(int((main_w - 1u) >> 20));
+                            wk = M.k;
+                            as = std::max(as, std::min(dm, kVerge));
+                        }
+                    }
+                    d = sg * as;
                 }
                 // A bridge: no road in the ground here - the distance is "far". It keeps its SIGN:
                 // set to +far on both sides, the texels beside the span's end on the road's
                 // negative side read (-20 ... +64), and the shader's bilinear read between them
                 // went through zero - a strip of "road" a texel wide, shelf and asphalt, running
                 // straight out from each end of every bridge on one side, as far as the field reaches.
-                if (in_span_far(hit.li, s)) d = d < 0.0f ? -kFieldMaxD : kFieldMaxD;
+                if (in_span_far(hit.li, own_s)) d = d < 0.0f ? -kFieldMaxD : kFieldMaxD;
                 if (L.flip) d = -d;
             }
             const uint32_t dv = uint32_t(std::clamp((d + kFieldMaxD) / (2.0f * kFieldMaxD), 0.0f, 1.0f) * 65535.0f + 0.5f);

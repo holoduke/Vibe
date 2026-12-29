@@ -865,6 +865,7 @@ thread. What was made for that:
   (`region::Tile::pieces`, `along_edges`), not the box round them; a look-up stops at the first copy whose sixteenth holds nothing
   (`Tile::parts`, `GpuTable::occ`); and far ground that changed is read as it was until there is a moment to draw it
   (`terrain_bake_redraw(.., later)`: before, a whole far level of the ground's pictures went unread and everything out there was worked out per pixel).
+  Since 2026-12-29 the far strips a moved road window opens go the same way, and a box that waits is drawn in slices of a frame's budget (`engine/bake_tiles.h slice_end`).
 
 For who hosts one: [hosting-a-sector.md](hosting-a-sector.md). `VIBE_SECTORS=0` none, `=1` only the register's; `VIBE_LOG_SECTORS=1` every round.
 Tests: `[sector]`.

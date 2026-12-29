@@ -6,7 +6,7 @@
 // far the ground of the pixel is.
 #include "depth_conv.glsl"
 #include "scene_ubo.glsl"
-layout(set = 0, binding = 29) uniform sampler2D u_scene_depth;
+layout(set = 0, binding = 80) uniform sampler2D u_scene_depth;      // (in the layout it has outside the effects pass: this is drawn before that)
 layout(set = 0, binding = 30) uniform sampler2D u_skyview;
 layout(set = 0, binding = 64, rgba32f) uniform readonly image2D u_hits;
 #include "ground_haze.glsl"

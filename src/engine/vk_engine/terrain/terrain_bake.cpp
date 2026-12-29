@@ -608,8 +608,10 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
     }
     // FAR GROUND THAT CHANGED (terrain_bake_redraw `later`), coarsest level first, half a tile's worth a frame. A level that is being filled
     // is told too: its tiles that are whole already hold the old ground.
+    // A box that is more than that at some level (a strip of road 4 km long: 640 000 texels of level 8) goes in slices, a slice a frame.
     if (!S.later.empty() && spare > 0) {
         int left = T * T / 2;
+        std::vector<TerrainBakeState::Later> rest;
         for (int l = S.levels - 1; l >= 0 && left > 0; --l) {
             const TerrainBakeState::Level& lv = S.level[l];
             const bool drawn_whole = l < S.want_min || lv.full_redraw();
@@ -621,8 +623,11 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
                 q.levels &= ~(1u << l);
                 if (drawn_whole) continue;
                 const int x0 = std::max(int(std::floor(double(q.box.x) / texel)), w0.x), x1 = std::min(int(std::ceil(double(q.box.z) / texel)), w0.x + N);
-                const int z0 = std::max(int(std::floor(double(q.box.y) / texel)), w0.y), z1 = std::min(int(std::ceil(double(q.box.w) / texel)), w0.y + N);
+                const int z0 = std::max(int(std::floor(double(q.box.y) / texel)), w0.y);
+                int z1 = std::min(int(std::ceil(double(q.box.w) / texel)), w0.y + N);
                 if (x1 <= x0 || z1 <= z0) continue;
+                const int cut = bake_tiles::slice_end(x0, x1, z0, z1, left);
+                if (cut < z1) { rest.push_back({ glm::vec4(q.box.x, float(double(cut) * texel), q.box.z, q.box.w), 1u << l }); z1 = cut; }
                 add_world(l, x0, x1, z0, z1);
                 left -= (x1 - x0) * (z1 - z0) + 1024;      // (a small box is not free)
                 spare = 0;
@@ -630,6 +635,7 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         }
         const uint32_t all = (1u << S.levels) - 1u;
         std::erase_if(S.later, [&](const TerrainBakeState::Later& q) { return (q.levels & all) == 0u; });
+        S.later.insert(S.later.end(), rest.begin(), rest.end());
     }
     // A LEVEL WHOSE OCTAVES CHANGED WITH THE CAMERA'S HEIGHT (engine/bake_octaves.h; 2026-12-07): drawn again in place, a
     // tile a frame, and read all the while (VIBE_BAKE_K_STEPS=1: the old way, the hash). The same for a level made for ANOTHER RESOLUTION

@@ -11,6 +11,7 @@ template<> struct VulkanEngine::Sys<HudSysTag> : SysBase {
 
     void init_imgui();
     void destroy_imgui();
+    void ui_textures_upload(VkCommandBuffer cmd);      // ui_textures.cpp: new letters into the font atlas, in the frame's own commands; outside a render pass, before the UI is drawn
     void build_menu_ui();
     // The pause menu (ui/ui_pause.cpp; its logic: game/menu_nav.h, game/travel_spots.h) and the settings window on its Settings page (ui/ui_menu.cpp).
     bool settings_window_ui(const float rect[4], float font_scale);

@@ -32,8 +32,10 @@ inline float share(const float (&eye_over)[kSamples], float lowest, float fov) {
     return top > 1e8f ? 0.0f : std::clamp((lowest - top) / std::max(fov, 1e-3f), 0.0f, 1.0f);
 }
 
-// Whether that is worth it (`had`: it was, so a nod of the head does not make and drop them over and over).
-inline bool worth(bool had, float share) { return share > (had ? 0.04f : 0.12f); }
+// Whether that is worth it (`had`: it was, so a nod of the head does not make and drop them over and over). Any of it is
+// (2026-12-29, 3440 x 1400): at 7 % of the picture - standing upright, looking ahead - the ground per pixel was 2.3 ms, and
+// the build that works it out costs 0.8 to 1.5 for a handful of pixels; the strips of a walk are about 0.5.
+inline bool worth(bool had, float share) { return share > (had ? 0.0f : 0.005f); }
 
 // How many of the levels the eye's speed allows (m/s; `had`: how many it allowed last).
 inline int allowed(int had, float speed) {

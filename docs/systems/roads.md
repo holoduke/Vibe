@@ -760,6 +760,22 @@ data to check it from yet):
 | 9 | The ground is level across a joint: no step over 4.5 cm (side road), a ramp's sheet comes down to 1 cm over the road it ends on | *checked* for side roads, dirt roads, lanes and plot ends; a merge's sheet *by eye* |
 | 10 | The NPC traffic's lanes are where the paint says: a lane leaving for a ramp has reached the ramp's middle 35 m in, inside the taper's paving | *by rule* (`commute.cpp kBlend` 35 m against `ramp_taper::kLen` 50 m: worked out, not run); the turns at mouths: `[roadfit]` |
 
+**The chevrons one by one (2026-12-29).** They were two hatched halves of the wedge with their stripes counted along one straight direction: where a ramp bends away the wedge's
+middle bends too, and the halves met half a metre beside each other. Now `road_paint.cpp` lays each as a polyline of three points, its point on the middle line, its arms out to the
+two edges. And no verge grass on a gore's paving: the near-ground bake asks `ramp_gore_at` (`veg_stream.cpp`), else the two roads' verges met there with blades in the asphalt.
+- **A ramp leans with its road through the whole paved wedge** (`city_roads.cpp`, `Line::lean`; `kBuilderVersion` 15). It let go of the road's slope from the first metre of the gap on;
+  where it does not climb (R1's start, R2's end on the coast road) its inner edge sank under the road's verge, and grass lay over the last chevrons and the edge line. All of it to
+  `ramp_gore::kGoreW` (3 m) now, its own crown 7 m further on.
+- **The nose follows the land.** It was level: on a road that falls 7 % it stood 20 cm over the grass, on one that climbs it lay under it. It goes on at the wedge's own grade, 6 cm over
+  the land at least, and its rim runs into it (`place_ramp_gores`).
+- **A flyover overhead is not the road beside it**: `ramp_gore::find` gets the roads' heights (`Other::y`, `ramp_y`) and leaves out what lies over `kLevel` 1.5 m higher or lower, as
+  `road_paint.cpp` does. The paint ends where the paving does (the gap's `kGoreOpen`, between two points of the ramp): at R2's end it ran on to the next point, 4 m into the grass.
+- **A ramp has metres of its own** (`road_wear.h` `kRamp`: along it from its start, across it from its middle; `bridges.cpp`'s sheets, gores and wall fillets, read by `road_mesh.glsl`).
+  Its wheel tracks, repairs and cracks run with it. By the world's place alone the shader asked the road field, whose nearest cell is the ramp's or the road's by turns.
+- **A ramp's cell in the field carries the road beside it** (`highway.cpp`: within 16 m of a road, that road's metres, width and distance; a ramp is a shelf there and has no use for its
+  own). The read between a road's cell and a ramp's ran from the one's metres to the other's, hundreds within 4 m: patches and seams drawn as pale threads along the asphalt's edge.
+- **Weathered tar is dull** (`road_field.glsl`: the joints of repairs, sealed cracks; gloss 0.75 / 0.8 -> 0.42).
+
 **THE INVENTORY** (34 places: the 32 arms of the ruler, the service station's two ways as one, the tower's car park).
 "ok" = keeps the standard by the check and by the pictures there are; *game* = not looked at in the game this round.
 

@@ -26,6 +26,7 @@
 #include "engine/vk_engine/systems/outdoor.h"
 #include "engine/vk_engine/systems/props.h"
 #include "engine/vk_engine/systems/road_furniture.h"
+#include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/height_maps.h"
@@ -1927,6 +1928,7 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
     // ---------- Pass 3: ImGui directly on swapchain (still in COLOR_ATTACHMENT) ----------
 
     if (imgui_initialized_) {
+        if (!hide_ui_this_frame_) sys<HudSys>().ui_textures_upload(frame.command_buffer);
         auto sw_color = vkinit::color_attachment_info(swapchain_views_[img_index], nullptr,
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         VkRenderingInfo ri{
@@ -1966,8 +1968,8 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
                 }
             }
         }
-        // (+cmp-imgui: 8 ms in ONE frame means the UI library's font atlas grew - a text size or a glyph drawn for the
-        //  first time is rasterised and uploaded by its Vulkan backend, which then waits for the queue: its own FIXME)
+        // (+cmp-imgui: 8 ms in ONE frame means the UI library's backend uploaded to its font atlas and waited for the queue:
+        //  ui_textures_upload above did not take it)
         if (dd && !hide_ui_this_frame_) { CPU_SCOPE("+cmp-imgui"); ImGui_ImplVulkan_RenderDrawData(dd, frame.command_buffer); }
         vkCmdEndRendering(frame.command_buffer);
     }

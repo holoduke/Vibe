@@ -5,8 +5,9 @@
 // A list's WORST CASE is every plant of its species plus the room of the GPU-placed kinds that write into it - a plant
 // is in one level only, but any level could in principle take all of them, so the old buffer gave every level the worst
 // case (about 100 MB). Measured, the lists hold a few per cent of that. So a list starts with room for what it is
-// likely to hold, and the cull shaders count what does not fit; the CPU reads the count back and grows the lists (one
-// wait for the frames in flight, logged). Never beyond the worst case, so nothing that fitted before is dropped for long.
+// likely to hold, and the cull shaders count what does not fit; the CPU reads the count back and grows the lists (logged;
+// 2026-12-29: before they are full where it can be seen coming, and without a wait for the frames in flight - that was a
+// frame of 13 ms). Never beyond the worst case, so nothing that fitted before is dropped for long.
 #include <algorithm>
 #include <cstdint>
 
@@ -35,6 +36,13 @@ inline uint32_t grown_room(uint32_t room, uint32_t missed, uint32_t worst) {
     const uint64_t step = uint64_t(room) * 3 / 2;
     const uint64_t r = std::max(need, step);
     return std::min(worst, round_up(uint32_t(std::min<uint64_t>(r, 0xFFFF0000ull))));
+}
+
+// The room after a frame in which a list held `held` records and `missed` did not fit: grown as above if some did not, and
+// already when it is over 7/8 full - the next few steps of the eye would have dropped plants until the count came back.
+inline uint32_t next_room(uint32_t room, uint32_t held, uint32_t missed, uint32_t worst) {
+    if (missed == 0 && uint64_t(held) * 8 > uint64_t(room) * 7) missed = 1;
+    return grown_room(room, missed, worst);
 }
 
 } // namespace vibe::plant_lists

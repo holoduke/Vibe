@@ -29,6 +29,11 @@ TEST_CASE("plant lists: a list that missed records grows to hold them and more, 
     CHECK(grown_room(10240, 1, 100000) >= 15360u);          // (at least half as much again: few steps)
     CHECK(grown_room(90000, 50000, 100000) == 100000u);     // (never past the worst case)
     CHECK(grown_room(100000, 7, 100000) == 100000u);
+    // (before it is full: over 7/8 it grows though nothing was missed yet, under that it stays)
+    CHECK(next_room(8192, 7168, 0, 100000) == 8192u);
+    CHECK(next_room(8192, 7169, 0, 100000) == 12288u);
+    CHECK(next_room(8192, 8192, 900, 100000) == grown_room(8192, 900, 100000));
+    CHECK(next_room(8192, 8192, 0, 8192) == 8192u);
     // repeated growth reaches any demand in a few steps
     uint32_t room = start_room(150000, 0.05f);
     int steps = 0;

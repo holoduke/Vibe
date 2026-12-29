@@ -226,7 +226,7 @@ void RocksSys::rockf_poll() {
         sea_rocks_draw(env.level(sea_cliffs::kRockMap[0] + 100.0f, sea_cliffs::kRockMap[1] + 500.0f) - 0.35f);
         R.env = env; R.env_ok = true;
         R.lod.assign(rockf::instances().size(), rock_lod::State{});
-        R.all_dirty = true;
+        R.all_dirty = R.fixed_dirty = true;
         // The rocks in the water part the current (water_fx.cpp river_piers: the water shader's
         // pillow, wake and eddies round each, and the CPU's flow).
         for (const rockf::Inst& in : rockf::instances()) {
@@ -303,7 +303,7 @@ void RocksSys::rockf_poll() {
         last_id = crater_list_home().back().id;
         const size_t n = rockf::take_out(crater_gone);
         if (n) log::infof("[crater] %zu rock formations gone", n);
-        R.all_dirty = true;
+        R.all_dirty = R.fixed_dirty = true;
         R.force_draw = true;
         R.cols_at = glm::vec3(1e9f);
         ++R.walk_epoch;
@@ -319,6 +319,14 @@ void RocksSys::rockf_poll() {
         const std::vector<rockf::Inst>& SS = rockf::sand_slots();
         std::vector<uint32_t> gen(rockf::sand_slot_gen());
         gen.insert(gen.end(), rockf::cliff_slot_gen().begin(), rockf::cliff_slot_gen().end());
+        // The fixed list stays as it is while only the streamed slots change - a cliff's cell came in: several times a
+        // second on the coast road. (2026-12-29: it was laid out again each time, and with a place from outside in the
+        // world every formation within 1.5 km of it asked for its ground again: 3.5 ms of the frame.)
+        const void* guests = eng.rg_ ? static_cast<const void*>(eng.rg_->store.guests.get()) : nullptr;
+        const bool home = globe::current().home;
+        if (R.fixed_dirty || R.fixed_guests != guests || R.fixed_home != home || R.all.size() < F.size()) {
+        CPU_SCOPE("+rl-fixed");
+        R.fixed_dirty = false; R.fixed_guests = guests; R.fixed_home = home;
         R.all.assign(F.begin(), F.end());
         // A PLACE FROM OUTSIDE WITH GROUND OF ITS OWN (2026-12-28): the fixed list was laid out on the land before it. What no longer stands on
         // the ground there is left out while the place is in - boulders hung in the air over the mill's lane. Nowhere else is anything looked at.
@@ -337,6 +345,8 @@ void RocksSys::rockf_poll() {
             }
             if (n) log::infof("[rocks] %zu rock formations left out: a place from outside has changed the ground under them", n);
         }
+        }
+        R.all.resize(F.size());
         R.all.insert(R.all.end(), SS.begin(), SS.end());
         if (!crater_list_home().empty())
             for (size_t i = F.size(); i < R.all.size(); ++i) if (R.all[i].piece >= 0 && crater_gone(R.all[i])) R.all[i].piece = -1;
@@ -379,6 +389,7 @@ void RocksSys::rockf_poll() {
         // THE PHYSICS' ROCKS (2026-12-01): every placement goes into the static world's cells (physics_world.h
         // static_set_meshes) - a body per 128 m cell where something needs it, not a body per formation.
         if (eng.physics_) {
+            CPU_SCOPE("+rl-phys");
             std::vector<PhysicsWorld::StaticMesh> sm;
             sm.reserve(R.all.size());
             for (const rockf::Inst& in : R.all)
@@ -765,7 +776,7 @@ void RocksSys::rockf_ground_changed(float x0, float z0, float x1, float z1) {
     if (!eng.rockf_ || !rockf::placed() || !eng.rg_ || (!eng.rg_->store.guests && !eng.rockf_->left_out)) return;      // (the last one left: what it moved comes back)
     for (const rockf::Inst& in : rockf::instances())
         if (in.piece >= 0 && in.pos.x > x0 && in.pos.x < x1 && in.pos.z > z0 && in.pos.z < z1) {
-            eng.rockf_->all_dirty = eng.rockf_->force_draw = true;
+            eng.rockf_->all_dirty = eng.rockf_->fixed_dirty = eng.rockf_->force_draw = true;
             eng.rockf_->cols_at = glm::vec3(1e9f);
             ++eng.rockf_->walk_epoch;
             return;

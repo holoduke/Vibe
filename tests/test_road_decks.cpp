@@ -380,6 +380,13 @@ TEST_CASE("a ramp's gore is paved while it is narrow, and ends in a nose", "[roa
         CHECK(std::abs(s.b.y - 5.5f) < 0.01f);              // (on the road's edge)
         CHECK(std::abs(s.a.y - s.b.y - s.gap) < 0.05f);     // (the ramp's edge across from it)
     }
+    // a flyover across both, 6 m up: on the plan its edge is nearer than the road's for some metres, and the wedge goes on under it
+    const std::vector<glm::vec2> over{ { 35.0f, -60.0f }, { 60.0f, 60.0f } };
+    const std::vector<float> road_y(road.size(), 0.0f), ramp_y(ramp.size(), 0.1f), over_y(over.size(), 6.0f);
+    const std::vector<ramp_gore::Gore> u = ramp_gore::find(ramp, 2.3f, { { &road, 5.5f, 7, &road_y }, { &over, 2.3f, 8, &over_y } }, &ramp_y);
+    REQUIRE(u.size() == 1);
+    CHECK(u[0].st.size() == g[0].st.size());
+    CHECK(u[0].nose_at == 1);
 }
 
 // THE TAPER (engine/ramp_taper.h): a ramp that begins as a lane on a straight road's shoulder (its centre 5.8 m out)

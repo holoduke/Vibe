@@ -1865,6 +1865,13 @@ TEST_CASE("veglod: far object shadows take still parts that stand up and reach t
     CHECK(treesun::far_caster_lod(err, 0) == -1);
     const float fine[1] = {3.0f};
     CHECK(treesun::far_caster_lod(fine, 1) == -1);
+    // A caster is known by where it stands and what it is: the same number wherever its record lies, whatever level it
+    // is at (its box moves by centimetres), another one when it stands elsewhere or is something else.
+    const glm::vec3 lo{ 960.75f, 49.75f, -3433.5f }, hi{ 976.0f, 62.25f, -3416.0f };
+    const uint64_t id = treesun::caster_id(lo, hi, 7u);
+    CHECK(treesun::caster_id(lo + glm::vec3(0.03f), hi - glm::vec3(0.03f), 7u) == id);
+    CHECK(treesun::caster_id(lo, hi, 8u) != id);
+    CHECK(treesun::caster_id(lo + glm::vec3(3.0f, 0.0f, 0.0f), hi + glm::vec3(3.0f, 0.0f, 0.0f), 7u) != id);
     // the third square follows the two, and the plane snap is a whole number of its texels
     CHECK(treesun::grid_bytes == (treesun::obj_offset + treesun::obj_size * treesun::obj_size) * 4u);
     CHECK(treesun::stamp_bytes==16u*1024*1024+512u*1024);

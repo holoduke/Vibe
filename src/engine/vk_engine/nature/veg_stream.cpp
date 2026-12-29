@@ -57,6 +57,7 @@
 #include "engine/airfield.h"
 #include "engine/ground_cover.h"
 #include "engine/kept_ground.h"
+#include "engine/road_walk.h"      // (ramp_gore_at)
 #include "engine/garden.h"
 #include "engine/vk_engine/state/garden.h"
 #include "engine/tree_roots.h"
@@ -1112,6 +1113,8 @@ void PlantsSys::wv_nf_poll() {
                                 keep = glm::clamp((d - cut_road.half_width - 0.2f) / 1.4f, 0.0f, 1.0f);
                                 verge = false;
                             }
+                            // (nor on the paving between a ramp and its road, whose two verges meet there: 2026-12-29, blades stood in the asphalt)
+                            if (float gore = 0.0f; hwd < 12.0f && ramp_gore_at(x, z, gore)) { keep = 0.0f; verge = false; }
                             p[3] = (unsigned char)(keep * 255.0f + 0.5f);
                             if (verge) p[3] = near_ground::verge(hwd, past);
                             else if (hwd < 20.0f && past > -0.1f && past < 0.5f && p[3] > 100 && !any_dry && !kept::hook_off()) p[3] = 255;      // (the turf whole from the verge on: no bald step between them)

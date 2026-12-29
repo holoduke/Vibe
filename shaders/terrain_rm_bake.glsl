@@ -86,6 +86,16 @@ void rm_bake_near() {
     g_bake_fine = mod(q, 16.0) * 0.25; g_bake_near = floor(q / 16.0) / 15.0;
 }
 float bake_layer(float l) { return l < -0.5 ? float(textureSize(u_bake_m, 0).z - 1 - kBakeFine) - l : l; }
+// THE FULL BUILD IS DEAR FOR ONE PIXEL TOO (2026-12-29): 0.8 to 1.5 ms of a frame for a few hundred pixels - a wheel's track on the
+// asphalt, a cliff on the horizon -, 0.05 for none. So the picture is left only where the difference is seen:
+// * A FACE FAR OFF is read from the picture however steep it is (g_bake_face: from 60 to 80 m, set by the caller; not under snow, which
+//   lies by the slope): a level finer where there is one. Close by it stays per pixel - there the stretched rock was a smear.
+// * PRINTS AND TRACKS only where the ground takes them (rm_takes_prints).
+float g_bake_face = 1e9;
+bool rm_takes_prints(vec3 p, float sand) {      // (what the per-pixel path asks: foot_depth's callers - sand on the paving, the beaches, the white sand, snow of any kind)
+    return g_snow > 0.0 || rm_far_chart() || sand > 0.004 || p.y < max(scene.water_params.y, 0.0) + 2.5 || p.y > kSnowLowest ||
+           brunaLakeZone(p.xz) || max(beach_sand(p.xz), sand_ground(p.xz)) > 0.0;
+}
 bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate, out float hw_pave, out float hw_gloss, out float sand_cov) {
     nor = vec3(0.0, 1.0, 0.0); mate = vec3(0.0); hw_pave = 0.0; hw_gloss = 0.0; sand_cov = 0.0;
     float lf = log2(max(t / g_bake_t0, 1.0));
@@ -129,15 +139,16 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
         // a slope of 60 degrees is as sharp as one of 44 was. Along the contour, where nothing is stretched, that would be too
         // fine for the pixel: two taps half a pixel apart there.
         g_bake_why = 4; g_bake_ma = m.a;
-        if (min_a < 0.9 || m.a < 0.83 || fine) return false;
+        bool face = t > g_bake_face && m.a > 0.4;
+        if (min_a < 0.9 || (m.a < 0.83 && !face) || fine) return false;
         vec2  off = abs(pos.xz - scene.camera_pos.xz);
         float x   = log2(max(max(off.x, off.y), 1e-3) / (0.47 * float(kBakeSize) * kBakeTexel0));      // (the finest level whose window holds the point)
         float l   = max(ceil(x), g_bake_lmin);
         float w   = smoothstep(l - 0.25, l, x);                     // (toward the window's edge: over to the next)
         // (only where the finer level makes up for the stretch, log2(0.72 / 0.5) = 0.53: right before the eye there is no finer
         //  one, and a rock face read from the same level was a smear down the fall line - there it stays per pixel)
-        if (lf - (l + w) < 0.5) return false;
-        {
+        if (lf - (l + w) < 0.5) { if (!face) return false; }
+        else {
             vec2  g  = n * 2.0 - 1.0;
             vec2  sd = vec2(-g.y, g.x) / max(length(g), 0.05) * (t * scene.viewport.w * 0.5);
             m = vec4(0.0); a = vec4(0.0); n = vec2(0.0);
@@ -148,7 +159,7 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
                 a += 0.5 * mix(textureLod(u_bake_a, u, 0.0), textureLod(u_bake_a, v, 0.0), w);
                 n += 0.5 * mix(textureLod(u_bake_n, u, 0.0).rg, textureLod(u_bake_n, v, 0.0).rg, w);
             }
-            if (m.a < 0.83) return false;
+            if (m.a < (face ? 0.4 : 0.83)) return false;
             g_bake_lf = l + w;
         }
     } else if (t > 4.0 && !RMDBG(2)) {
@@ -183,8 +194,11 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
     }
     // (after the flag, 2026-12-22: steep ground is worked out in its own way, with prints near by or not - asked before it, its
     //  bare rock went under smooth snow wherever somebody walked)
-    if (g_foot_r2 > 0.0 && dot(pos.xz - g_foot_c, pos.xz - g_foot_c) < g_foot_r2 + 1.0) { g_bake_why = 2; return false; }
-    { vec2 tr = track_dr(pos.xz); if (tr.x + tr.y > 0.002) { g_bake_why = 3; return false; } }   // (tracks: per pixel, post_fx.cpp)
+    // (tracks: post_fx.cpp - every wheel and foot leaves one, on any ground)
+    bool foot = g_foot_r2 > 0.0 && dot(pos.xz - g_foot_c, pos.xz - g_foot_c) < g_foot_r2 + 1.0;
+    if (!foot) { vec2 tr = track_dr(pos.xz); if (tr.x + tr.y > 0.002) g_bake_why = 3; } else g_bake_why = 2;
+    if ((foot || g_bake_why == 3) && rm_takes_prints(pos, m.g)) return false;
+    g_bake_why = 0;
     n = n * 2.0 - 1.0;
     nor = vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.04)), n.y);
     nor = normalize(nor);

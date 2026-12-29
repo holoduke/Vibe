@@ -20,17 +20,20 @@ constexpr float kGoreW = 3.0f;          // paved while the two edges are this cl
                                         // gore paint ends too (road_paint.cpp kGoreOpen: keep in step)
 constexpr float kStep  = 1.0f;          // a station along the ramp every metre
 
-// A road the ramp may part from: its centre line on the plan and its asphalt's half width (m).
-struct Other { const std::vector<glm::vec2>* p; float half; int id; };
+constexpr float kLevel = 1.5f;          // another road is beside the ramp when it lies this near in height (m): a flyover passes over it
+
+// A road the ramp may part from: its centre line on the plan and its asphalt's half width (m); `y`: its points' heights
+// (none given: it counts at any height).
+struct Other { const std::vector<glm::vec2>* p; float half; int id; const std::vector<float>* y = nullptr; };
 // One station of a gore: on the ramp's inner edge (a) and on the other road's edge straight across (b), both on the
 // plan; `other`: which road; `gap` the width there (m).
-struct Station { glm::vec2 a{0.0f}, b{0.0f}; float gap = 0.0f; int other = -1; };
+struct Station { glm::vec2 a{0.0f}, b{0.0f}; float gap = 0.0f; int other = -1; float s = 0.0f; };      // (s: metres along the ramp)
 // A gore: its stations in order along the ramp, and its nose - the half circle at the end where it widens past kGoreW
 // (`nose_at` bits: 1 after the last station, 2 before the first; 0 none - it runs into the road, the edges meeting).
 struct Gore { std::vector<Station> st; int nose_at = 0; };
 
 namespace detail {
-struct Foot { float d = 1e30f; glm::vec2 p{0.0f}; bool inside = false; };
+struct Foot { float d = 1e30f; glm::vec2 p{0.0f}; bool inside = false; size_t i = 0; float t = 0.0f; };
 inline Foot foot(const std::vector<glm::vec2>& L, glm::vec2 q) {
     Foot f;
     for (size_t i = 0; i + 1 < L.size(); ++i) {
@@ -39,7 +42,7 @@ inline Foot foot(const std::vector<glm::vec2>& L, glm::vec2 q) {
         if (l2 < 1e-8f) continue;
         const float t = glm::dot(q - a, ab) / l2, tc = std::clamp(t, 0.0f, 1.0f);
         const float d = glm::distance(q, a + ab * tc);
-        if (d < f.d) { f.d = d; f.p = a + ab * tc; f.inside = !((i == 0 && t < 0.0f) || (i + 2 == L.size() && t > 1.0f)); }
+        if (d < f.d) { f.d = d; f.p = a + ab * tc; f.i = i; f.t = tc; f.inside = !((i == 0 && t < 0.0f) || (i + 2 == L.size() && t > 1.0f)); }
     }
     return f;
 }
@@ -48,17 +51,19 @@ inline Foot foot(const std::vector<glm::vec2>& L, glm::vec2 q) {
 // The gores along a ramp (its centre line `ramp` on the plan, its asphalt's half width `half`) against `others`.
 // A station counts where another road's edge lies 0.05 .. kGoreW from the ramp's edge, beside it (its foot not off
 // that road's end), on one side; consecutive stations against the same road make one gore. Gores shorter than 4 m are
-// dropped (a ramp that crosses a road's corner).
-inline std::vector<Gore> find(const std::vector<glm::vec2>& ramp, float half, const std::vector<Other>& others) {
+// dropped (a ramp that crosses a road's corner). `ramp_y`: the ramp's heights, for the others that have theirs (2026-12-29:
+// the flyover over the place where R2 joins the coast road was taken for the road beside it, and the paving ended 4 m early).
+inline std::vector<Gore> find(const std::vector<glm::vec2>& ramp, float half, const std::vector<Other>& others, const std::vector<float>* ramp_y = nullptr) {
     std::vector<Gore> out;
     if (ramp.size() < 2) return out;
     std::vector<float> run(ramp.size(), 0.0f);
     for (size_t i = 1; i < ramp.size(); ++i) run[i] = run[i - 1] + glm::distance(ramp[i], ramp[i - 1]);
-    auto at = [&](float s, glm::vec2& p, glm::vec2& t) {
+    auto at = [&](float s, glm::vec2& p, glm::vec2& t, float& y) {
         const size_t i = size_t(std::clamp<long>(long(std::upper_bound(run.begin(), run.end(), s) - run.begin()) - 1, 0, long(ramp.size()) - 2));
         const float f = run[i + 1] > run[i] ? std::clamp((s - run[i]) / (run[i + 1] - run[i]), 0.0f, 1.0f) : 0.0f;
         p = glm::mix(ramp[i], ramp[i + 1], f);
         t = glm::normalize(ramp[i + 1] - ramp[i]);
+        if (ramp_y) y = glm::mix((*ramp_y)[i], (*ramp_y)[i + 1], f);
     };
     Gore cur; int cur_other = -1; float cur_side = 0.0f; bool prev_wide = false;
     auto close = [&](bool nose_after) {
@@ -66,21 +71,22 @@ inline std::vector<Gore> find(const std::vector<glm::vec2>& ramp, float half, co
         cur = Gore{}; cur_other = -1; cur_side = 0.0f;
     };
     for (float s = 0.0f; s <= run.back(); s += kStep) {
-        glm::vec2 p, t;
-        at(s, p, t);
+        glm::vec2 p, t; float y = 0.0f;
+        at(s, p, t, y);
         const glm::vec2 n(-t.y, t.x);
         // the nearest other road's edge on either side
         Station best; float best_gap = 1e30f, best_side = 0.0f; bool wide = false;
         for (const Other& o : others) {
             const detail::Foot f = detail::foot(*o.p, p);
             if (!f.inside || f.d > half + o.half + kGoreW + 6.0f) continue;
+            if (ramp_y && o.y && std::abs(glm::mix((*o.y)[f.i], (*o.y)[f.i + 1], f.t) - y) > kLevel) continue;
             const float gap = f.d - half - o.half;
             const float side = glm::dot(f.p - p, n) < 0.0f ? -1.0f : 1.0f;
             if (gap > kGoreW && gap < kGoreW + 6.0f && (cur_other < 0 || (o.id == cur_other && side == cur_side))) wide = true;      // (widening past the gore: its nose)
             if (gap < 0.05f || gap > kGoreW || gap >= best_gap) continue;
             const glm::vec2 dir = (f.p - p) / (std::max)(f.d, 1e-4f);
             best_gap = gap; best_side = side;
-            best.a = p + dir * half; best.b = f.p - dir * o.half; best.gap = gap; best.other = o.id;
+            best.a = p + dir * half; best.b = f.p - dir * o.half; best.gap = gap; best.other = o.id; best.s = s;
         }
         if (best.other < 0 || (cur_other >= 0 && (best.other != cur_other || best_side != cur_side))) {
             // (the gore ends here: widening past kGoreW gets a nose; running into the road - overlap - none)

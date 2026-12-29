@@ -63,6 +63,15 @@ inline bool far_caster(glm::vec3 bmin, glm::vec3 bmax, glm::vec3 eye, glm::vec3 
     const float box_r = 0.5f * glm::length(glm::vec2(bmax.x - bmin.x, bmax.z - bmin.z));
     return dist + 2.0f * box_r + shadow >= obj_read_near;
 }
+// A caster's number, for the sum that says whether the square still holds what stands there: where it is (its box to a
+// quarter of a metre) and which geometry - never where its record happens to lie in memory.
+inline uint64_t caster_id(glm::vec3 bmin, glm::vec3 bmax, uint64_t geometry) {
+    uint64_t k = geometry * 0x9E3779B97F4A7C15ull;
+    for (const float v : { bmin.x, bmin.y, bmin.z, bmax.x, bmax.y, bmax.z })
+        k ^= uint64_t(int64_t(std::floor(v * 4.0f + 0.5f))) + 0x632BE59BD9B4E019ull + (k << 6) + (k >> 2);
+    k *= 0x9E3779B97F4A7C15ull;
+    return k ^ (k >> 29);
+}
 // The index range drawn into the square: the coarsest premade level whose error stays under half a texel
 // (levels: engine/mesh_lod.h, coarser with each index; error in metres). -1 = the mesh's own list.
 inline int far_caster_lod(const float* error, int levels, float max_error = 0.5f * obj_step) {

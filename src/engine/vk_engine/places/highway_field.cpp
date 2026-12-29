@@ -52,14 +52,19 @@ glm::vec4 g_hw_jn[4 * highway::kJnMax]{};     // the junctions' records for the 
 
 // A NEW WINDOW IS IN USE (engine/road_field_window.h - the rule and why): the ground it holds road in and the window
 // before it did not hold is drawn again in the baked ground texture, whose pictures keep what they read from the field.
-// `redraw(x0, z0, x1, z1)`: terrain_bake_redraw.
+// `redraw(x0, z0, x1, z1, later)`: terrain_bake_redraw. The new road is at the window's far edge, 1.4 km off and more, so
+// its strip is drawn a slice a frame while the old picture serves (2026-12-29: all in one frame, and the far levels
+// unread meanwhile - two frames of 25 and 30 ms every 600 m of a drive). After a jump: all at once.
 template <class Redraw>
-void hw_window_changed(bool was_valid, glm::vec2 was, bool any, glm::vec4 bbox, Redraw&& redraw) {
+void hw_window_changed(bool was_valid, glm::vec2 was, bool any, glm::vec4 bbox, glm::vec2 eye, Redraw&& redraw) {
     static const bool off = std::getenv("VIBE_ROAD_FIELD_NO_REDO") != nullptr;      // VIBE_ROAD_FIELD_NO_REDO=1: a new road field does not have the baked ground drawn again where it brings road (before 2026-12-11: roads drawn as grass after a fast travel - a before / after picture)
     if (off || !any) return;
     glm::vec4 box[4];
     const int n = road_field_window::redo_boxes(was_valid, was, highway::kFieldSide, bbox, box);
-    for (int i = 0; i < n; ++i) redraw(box[i].x, box[i].y, box[i].z, box[i].w);
+    for (int i = 0; i < n; ++i) {
+        const float off = std::max({ box[i].x - eye.x, eye.x - box[i].z, box[i].y - eye.y, eye.y - box[i].w });
+        redraw(box[i].x, box[i].y, box[i].z, box[i].w, was_valid && off > 400.0f);
+    }
 }
 
 }  // namespace
@@ -91,7 +96,7 @@ void RoadFurnitureSys::hw_poll() {
             const glm::vec2 c = F.jcenter - F.moved;
             glm::vec4 bb = F.jbbox - glm::vec4(F.moved, F.moved);
             for (int r = 0; r < highway::kJnMax; ++r) { g_hw_jn[4 * r] = F.jjn[4 * r] - glm::vec4(F.moved, 0.0f, 0.0f); for (int q = 1; q < 4; ++q) g_hw_jn[4 * r + q] = F.jjn[4 * r + q]; }
-            hw_window_changed(F.valid, F.center, any, bb, [this](float x0, float z0, float x1, float z1) { eng.sys<TerrainDataSys>().terrain_bake_redraw(x0, z0, x1, z1); });
+            hw_window_changed(F.valid, F.center, any, bb, e2, [this](float x0, float z0, float x1, float z1, bool later) { eng.sys<TerrainDataSys>().terrain_bake_redraw(x0, z0, x1, z1, later); });
             F.center = c; F.valid = true; F.upload_pending = true;
             eng.hw_info_ = any ? glm::vec4(c.x, c.y, 1.0f, highway::kFieldSide) : glm::vec4(0.0f);
             eng.hw_bbox_ = bb;
@@ -116,7 +121,7 @@ void RoadFurnitureSys::hw_poll() {
     const bool any = highway::bake(c, F.px[0], F.px[1], bbox, rg, g_hw_jn);
     // (no window before this one, or one of another chart, or the eye was too high for one: all of its road; after a
     //  jump: what the window before it did not hold)
-    hw_window_changed(had, had_c, any, bbox, [this](float x0, float z0, float x1, float z1) { eng.sys<TerrainDataSys>().terrain_bake_redraw(x0, z0, x1, z1); });
+    hw_window_changed(had, had_c, any, bbox, e2, [this](float x0, float z0, float x1, float z1, bool) { eng.sys<TerrainDataSys>().terrain_bake_redraw(x0, z0, x1, z1); });
     F.center = c;
     F.valid = true;
     if (!F.made) {

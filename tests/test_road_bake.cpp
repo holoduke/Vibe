@@ -968,12 +968,20 @@ TEST_CASE("roadbake: a searched network written and read back is the same, bit f
         CHECK(ps.ramps == 4);
         CHECK(ps.edge_lines >= 8);
         CHECK(ps.gores >= 4);
-        int polys = 0;
-        for (const paint::Item& it : pf.items) polys += (it.kind == paint::Kind::kFill || it.kind == paint::Kind::kHatch) ? 1 : 0;
-        CHECK(polys == 2 * ps.gores);          // (a gore: two mirrored hatched halves - chevrons)
+        // (a gore's chevrons: a V each, both arms 45 degrees off the way, as long as each other or nearly - its point on the middle line)
+        int vees = 0;
+        for (const paint::Item& it : pf.items) {
+            CHECK(it.kind != paint::Kind::kHatch);
+            if (it.kind != paint::Kind::kPolyline || it.pts.size() != 3 || it.width != 0.30f) continue;
+            const glm::vec2 a(it.pts[0].x - it.pts[1].x, it.pts[0].z - it.pts[1].z), b(it.pts[2].x - it.pts[1].x, it.pts[2].z - it.pts[1].z);
+            CHECK(std::abs(glm::dot(glm::normalize(a), glm::normalize(b))) < 0.01f);
+            CHECK(glm::length(a) < 1.6f * glm::length(b));
+            CHECK(glm::length(b) < 1.6f * glm::length(a));
+            ++vees;
+        }
+        CHECK(vees == ps.chevrons);
+        CHECK(vees >= 3 * ps.gores);
         CHECK(ps.tapers >= 5);                 // (the slip lanes' ends: their outer line runs out from the road's - engine/ramp_taper.h)
-        for (const paint::Item& it : pf.items) if (it.kind == paint::Kind::kHatch) CHECK(it.has_anchor);
-        CHECK(polys <= 64);
         // (every slip lane the junction check finds has its taper in the paint)
         { int slips = 0; for (const highway::junction_check::Arm& a : highway::junction_check::measure(kWl)) slips += a.slip ? 1 : 0; CHECK(slips == ps.tapers); }
         std::vector<paint::Decal> boxes; std::vector<paint::Tile> tiles;

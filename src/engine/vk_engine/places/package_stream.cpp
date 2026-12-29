@@ -169,6 +169,14 @@ struct PItem {
     std::shared_ptr<chunks::Arrays> up;
     std::shared_ptr<void> glass;            // (glass, material -3, of a file of the nearest level: its sheets and panes, found on the reading worker - render/glass.cpp)
 };
+// What was read of a file is given back on a worker: a shopping centre's few hundred meshes were 7 - 12 ms of the frame it
+// came in (2026-12-29).
+void p_items_free(std::vector<PItem>& items) {
+    if (items.empty()) return;
+    static jobs::Group freeing;
+    jobs::run_long(freeing, [old = std::make_shared<std::vector<PItem>>(std::move(items))] { std::vector<PItem>().swap(*old); });
+    items = {};
+}
 enum PlotRole : int { kShell = 0, kProps = 1, kPlain = 2, kBox = 3, kRooms = 4, kRoles = 5 };
 
 // A group "<set>.<material>[@<metres>]": its set, its material, its place in the world.
@@ -1446,6 +1454,7 @@ void PackagesSys::pkg_stream_poll() {
     // the physics' static cells of the packages' boxes: made again when the set changed (a sidecar came)
     // (and when the chart changed: they are the chart's copy then - pkg_colliders)
     if (S.phys_gen != pkg_colliders_gen() && eng.physics_) {
+        CPU_SCOPE("+pkg-phys");
         const std::vector<collision::AABB>& cl = pkg_colliders();
         std::vector<PhysicsWorld::StaticBox> wb;
         wb.reserve(cl.size());
@@ -1548,6 +1557,7 @@ void PackagesSys::pkg_stream_poll() {
                     continue;
                 }
                 P.retry.ok();
+                CPU_SCOPE("+pkg-side");
                 pkg_side_apply(slot, &D);
             }
             continue;
@@ -1689,7 +1699,7 @@ void PackagesSys::pkg_stream_poll() {
                     std::vector<CastleMeshGpu> g;
                     g.reserve(T.building.size());
                     for (auto& part : T.building) g.push_back(std::move(part.g));
-                    destroy_mesh_parts(g); T.building.clear(); T.items.clear(); T.glass_wait.clear(); T.targets.clear(); T.stage = Stage::Out;
+                    destroy_mesh_parts(g); T.building.clear(); p_items_free(T.items); T.glass_wait.clear(); T.targets.clear(); T.stage = Stage::Out;
                     if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
                     return false;
                 }
@@ -1697,6 +1707,7 @@ void PackagesSys::pkg_stream_poll() {
                     return false;
                 }
                 const FrameBudget fb(upload_ms);
+                CPU_SCOPE("+pkg-file");
                 // (this frame's parts - each an upload and a ray-tracing build - in ONE submit, as the home places' and the roadside's: mesh.h GpuAsyncBatch)
                 static const bool no_batch = std::getenv("VIBE_PKG_NO_BATCH") != nullptr;      // VIBE_PKG_NO_BATCH=1: a streamed place package's parts one submit per upload and per build, as before 2026-12-10 (to compare)
                 std::optional<GpuAsyncBatch> upload_batch;
@@ -1817,10 +1828,12 @@ void PackagesSys::pkg_stream_poll() {
                 upload_batch.reset();
                 upload_ms-=fb.used_ms();
                 if (T.next < T.items.size()) return false;
-                T.parts = std::move(T.building); T.building.clear(); T.items.clear(); T.items.shrink_to_fit();
+                T.parts = std::move(T.building); T.building.clear();
+                p_items_free(T.items);
                 T.direct.clear();
                 for (size_t j=0;j<T.parts.size();++j)
                     if (T.parts[j].mask) T.direct.push_back(uint32_t(j));
+                CPU_SCOPE("+pkg-glass");
                 for (auto& gw : T.glass_wait) {
                     if (gw.first >= T.parts.size()) continue;
                     const int gi = eng.glass_adopt_package(&T.parts[gw.first].g, gw.second.get(), P.base);
