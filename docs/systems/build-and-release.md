@@ -356,6 +356,7 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      tunnel in three seconds, its lamps streaks); its engine is heard as fast without a higher pitch. A drive's own speeds: a route file's fourth number (places.md).
      `VIBE_FILM_FLAMES="<frame>,<size>;..."` lets the race car's exhausts flame when the film needs it (in the game it is chance), and `bang=` gives each its crack.
    - `capture.sh` begins no run while less than 6 GB of memory is free (`VIDEO_FREE=<GB>`): other work on the machine goes first.
+- **`one_take.py check`** after the filming: every driven scene writes down where its car really went (`<name>.got`) and is laid beside the plan; one that was more than 6 m off, or not filmed since it was planned, is named. The camera goes by pictures: a car that set off late is simply not in them. (It happened: put down on a mountain road before that had come in, the car hung wedged and left five seconds late. A `VIBE_TEST_DRIVE_GO` car is now put down again in the last 240 frames until it stands on its four wheels.)
    - **What a scene needs to happen on time**: `VIBE_FILM_BALL=1` lets the camera follow the football of the match; `VIBE_TEST_PARTY_ROLL=<lane>,<clock>` begins a
      guest's throw at a second of the film's clock (`{clock:<picture>}` in a scene's `more` is worked out by the plan) and it is a strike; `VIBE_TEST_PARTY_HOUR=<h>`
      keeps the party centre open while the sky's clock runs a night; `VIBE_TEST_PILOT_PATH` takes a turn rate and a height a waypoint, for a jet that banks.

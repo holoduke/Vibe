@@ -541,13 +541,20 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 throttle = sp < top ? 1.0f : (sp > top + 1.5f ? -0.6f : 0.0f);
                 // VIBE_TEST_DRIVE_GO=<frame>: it stands on its brake till then (how long the ground under it takes to come in differs from run to run; a film's cameras go by frames)
                 static const long go = std::getenv("VIBE_TEST_DRIVE_GO") ? std::atol(std::getenv("VIBE_TEST_DRIVE_GO")) : 0;
-                // (put down before the road there had come in, it stood in the hill and was pushed out through it, scratched: as new before it goes)
-                static bool serviced = false;
-                if (go > 0 && !serviced && frame_number_ + 60 >= go && frame_number_ < go && sp < 0.3f && ri < 3) {
-                    serviced = true;
-                    sys<CarCrashSys>().car_damage_reset(J);
-                    physics_->vehicle_service(); physics_->vehicle_state(J.st); J.body_prev = J.st.body;
-                    log::infof("[drive] the car is as new before it sets off");
+                // (put down before the road there had come in, it hung in the hill, was pushed out through it, scratched, or stayed wedged and set off seconds late:
+                //  in the last 240 frames it is put on its route's start again, as new, until it stands on its four wheels there; the frames take their time meanwhile, so what is on its way comes in)
+                static bool stands = false; static int puts = 0;
+                if (const long left = go - long(frame_number_); go > 0 && left > 0 && left <= 240 && ri < 3 && !stands) {
+                    if (left % 60 == 0) {
+                        const glm::vec2 t = glm::normalize(glm::vec2(route[3].x - route[0].x, route[3].z - route[0].z));
+                        sys<CarCrashSys>().car_damage_reset(J);
+                        physics_->vehicle_service(); physics_->vehicle_teleport(glm::vec3(route[0]) + glm::vec3(0.0f, 0.6f, 0.0f), std::atan2(-t.x, -t.y));
+                        physics_->vehicle_state(J.st); J.body_prev = J.st.body; ++puts;
+                    } else if (left % 60 == 1) {
+                        stands = J.st.wheel_contact[0] && J.st.wheel_contact[1] && J.st.wheel_contact[2] && J.st.wheel_contact[3] && std::abs(dy) < 0.2f && sp < 0.3f;
+                        log::infof("[drive] put down %d time(s): %s, the body %.2f m over the route", puts, stands ? "it stands on its wheels" : "it does not stand yet", double(dy));
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(35));
                 }
                 if (long(frame_number_) < go) { throttle = 0.0f; hand = 1.0f; }
                 // VIBE_LOG_DRIVE_ROAD=1: every frame of a VIBE_TEST_DRIVE, what each wheel has under it - the solid surface against the ground as it is laid

@@ -187,7 +187,8 @@ def plan(names=None):
         rows(s['name'], first + a, [k[a:b] for k in (eye, eye + fwd * 30, fov, roll, hold, car, hour, CLOCK + (start + when) / FPS)], own=bool(s.get('own')), then=bool(s.get('then_own')))
         held = s.get('held', 1); p = s.get('at') or (eye[pre][0], eye[pre][1], eye[pre][2], 0, 0); more = told(s) + (s['cam'][1:] + ';' if s.get('cam', '')[:1] == '=' else '')
         more = re.sub(r'\{clock:(\d+)\}', lambda m: f'{CLOCK + (start + when[int(m[1]) - first]) / FPS:.3f}', more)
-        shots.append(f"{s['name']} {' '.join(f'{v:g}' for v in p)} {first} {N} {held} {more}VIBE_FILM_PATH={T}/{s['name']}.path;cfg:time_of_day={float(hour[0]) % 24:.3f}")
+        gotten = f"VIBE_FILM_TRACK={T}/{s['name']}.got;" if s.get('drive') else ''      # (`check` lays it beside the plan)
+        shots.append(f"{s['name']} {' '.join(f'{v:g}' for v in p)} {first} {N} {held} {more}{gotten}VIBE_FILM_PATH={T}/{s['name']}.path;cfg:time_of_day={float(hour[0]) % 24:.3f}")
         seq.append(dict(clip=s['name'], start=start, frames=pre + c.pics + post, parts=[1] * pre + c.parts + [1] * post if s.get('ramp') else 1, scene=at, core=c.pics, first=first)); at += c.pics
         if i < len(F):
             o, m, path = F[i]; a, b = min(int(o.get('tail', 30)), m // 2), m - min(int(o.get('lead', 34)), m - m // 2); t = np.arange((b - a) * PARTS) / PARTS + a + 1 - .5 + .5 / PARTS      # (picture k: what the shutter saw round the time k)
@@ -207,6 +208,20 @@ def plan(names=None):
     print(f"{len(S)} scenes, {len(F)} flights, {at / FPS:.1f} s")
 
 FLY = 520
+def check(names=None):
+    """After the filming: was who is filmed where the plan had him? The camera flies on by itself when he sets off late."""
+    bad = 0
+    for s in SCENES:
+        if not s.get('drive') or (names and s['name'] not in names): continue
+        try: got = {int(l.split()[1]): [float(v) for v in l.split()[2:5]] for l in open(f"{T}/{s['name']}.got") if l.startswith('c ')}
+        except FileNotFoundError: got = {}
+        if not got or os.path.getmtime(f"{T}/{s['name']}.got") < os.path.getmtime(f"{T}/{s['name']}.path"): print(f"  {s['name']}: not filmed since it was planned"); bad += 1; continue
+        want = {int(l.split()[0]): [float(v) for v in l.split()[10:13]] for l in open(f"{T}/{s['name']}.path") if l[0] != '#'}
+        both = sorted(set(got) & set(want)); d = np.linalg.norm(np.array([got[f] for f in both]) - np.array([want[f] for f in both]), axis=1) if both else np.array([1e9])
+        ok = d.max() < 6 and len(both) > .98 * len(want); bad += not ok
+        print(f"  {s['name']}: at most {d.max():.2f} m off, half the time under {np.median(d):.2f} m, {len(both)} of {len(want)} frames{'' if ok else '      <- WRONG'}")
+    print('all where they belong' if not bad else f'{bad} to film again')
+
 def frames_of(clip, parts, W, H):
     """A clip's pictures, its parts laid over each other as light adds up."""
     p = subprocess.Popen(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', f'build/trshot/video/clips/{clip}.mp4', '-vf', f'scale={W}:{H}:flags=area,format=rgb24', '-f', 'rawvideo', '-'], stdout=subprocess.PIPE); size = W * H * 3; acc = None; k = 0; q = 0
@@ -250,4 +265,5 @@ if __name__ == '__main__' or True:
         n = [s['name'] for s in SCENES]; plan(ARGS[1].split(',') if len(ARGS) == 2 else n[n.index(ARGS[1]):n.index(ARGS[2]) + 1] if len(ARGS) > 2 else None)
     elif ARGS and ARGS[0] == 'scout': scout(ARGS[1:])
     elif ARGS and ARGS[0] == 'runs': print(' '.join(l.split()[0] for l in open(f'{T}/take.shots') if not l.startswith('every')))
+    elif ARGS and ARGS[0] == 'check': check(ARGS[1:])
     elif ARGS and ARGS[0] == 'film': film_it(ARGS[1], *ARGS[2:3])
