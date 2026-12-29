@@ -1873,6 +1873,26 @@ The owner: "clouds when moving fast. Looks ugly." From afar they were good since
 - **Fog**: `haze_k` up to 40 (`ground_haze.glsl`), and the sky behind goes into the same air (`compose.frag`, `fog_veil`, `moon_misc.w` below 0).
 - Hooks: `VIBE_WX_STEADY`, `VIBE_TEST_WX_DAY`, `VIBE_TEST_RAINBOW`, `VIBE_TEST_FAR_RAIN`, `VIBE_LOG_WEATHER`.
 
+## The small plants in three builds (2026-12-29)
+
+`scatter.vert/.frag` drew everything small with one shader: grass, flowers, debris, the sea's life and the loose stones. Four things in it cost
+time and changed nothing on the screen:
+
+- **Lit twice.** Every pixel worked out its own sun, cloud shadow and sky light, and every vertex read the sun's shadow map; the lighting pass
+  lights the same pixel from the G-buffer and throws that colour away. Now only where there is no such pass (`scene.terrain_disp_params.w`, as
+  `cube.frag` "Deferred fast path").
+- **`gl_FragDepth = gl_FragCoord.z`.** The same value the triangle has, but a shader that writes it gives up the early depth write: what lies
+  behind a stone was shaded first and thrown away after. Gone. (`cube_depth.frag`, `veg_depth.frag` keep theirs: they must meet the colour pass's depth to the bit.)
+- **Two reads of the rock scan** for every plant pixel, whose result was then replaced by the plant's own colour.
+- **One shader for all.** The driver gives a pixel the registers of the fullest path, so a blade of grass paid for the stones' water and moss.
+  Three builds (`tools/cmake/shaders.cmake`; which species takes which: `PlantsSys::scatter_pipeline`): `scatter_blades` (species 15, 17, 18, 35,
+  36), `scatter_stones` (37..44; nothing is cut out of a stone, so its depth is written before the shading, and its back faces are not drawn), and
+  `scatter` for the rest. A new kind of grass or stone goes into `scatter_pipeline`, or it is drawn by a build that has no code for it.
+
+*Measured* (RTX 4080, 3440 x 1400, the owner's settings, third person; ms before -> after, the loose stones / the small plants): meadow 0.41 -> 0.12 / 1.27 -> 0.67,
+scree 1.24 -> 0.37 / 0.57 -> 0.31, roadside 0.32 -> 0.09 / 0.98 -> 0.57, brook 1.03 -> 0.16 / 0.62 -> 0.30, wood 0.14 -> 0.00 / 2.15 -> 1.09. Registers of a
+pixel: 80 -> grass 40, other plants 54 (stones 96, the brook's level at `wc_stream_surface`). The pictures are the same but for the drifting clouds.
+
 ## Reflections in a pass of their own (2026-12-26)
 Until now the lighting pass (`deferred_lighting.frag`) traced its reflection ray in the middle of its own work. The biggest shader of the game paid for it in every pixel (registers), and a floor's ray waited for the hair beside it.
 - **The record** (`refl_common.glsl`, binding 49, rgba32ui): the lighting pass leaves per pixel that mirrors something its normal, roughness, kind and the weight `k` of the reflection in the picture (Fresnel x occlusion x shade x what haze, fog and water leave). It marks the pixel's tile as before (`filter_tiles.glsl`, kind 1).

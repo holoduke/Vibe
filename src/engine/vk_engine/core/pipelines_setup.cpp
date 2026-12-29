@@ -1511,10 +1511,25 @@ void VulkanEngine::init_scatter_pipeline() {
     };
 
     scatter_plant_pipeline_ = vkpipe::build_graphics_pipeline(device_, cfg);
-    log::info("scatter pipeline built (ground clutter)");
+    PlantsSys& ps = sys<PlantsSys>();
+    const auto build = [&](PlantsSys::ScatterBuild& b, const char* name, VkCullModeFlags cull) {
+        b.vert = vkpipe::load_shader_module(device_, sd + "/" + name + ".vert.spv");
+        b.frag = vkpipe::load_shader_module(device_, sd + "/" + name + ".frag.spv");
+        cfg.vert = b.vert; cfg.frag = b.frag; cfg.cull = cull;
+        b.pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    };
+    build(ps.blades_, "scatter_blades", VK_CULL_MODE_NONE);
+    build(ps.stones_, "scatter_stones", VK_CULL_MODE_BACK_BIT);      // (closed bodies, wound outward: stone_carpet.h make_stone)
+    log::info("scatter pipelines built (small plants, grass, loose stones)");
 }
 
 void VulkanEngine::destroy_scatter_pipeline() {
+    for (PlantsSys::ScatterBuild* b : { &sys<PlantsSys>().blades_, &sys<PlantsSys>().stones_ }) {
+        vkDestroyPipeline(device_, b->pipeline, nullptr);
+        vkDestroyShaderModule(device_, b->vert, nullptr);
+        vkDestroyShaderModule(device_, b->frag, nullptr);
+        *b = {};
+    }
     if (scatter_plant_pipeline_) {
         vkDestroyPipeline(device_, scatter_plant_pipeline_, nullptr);
         scatter_plant_pipeline_ = VK_NULL_HANDLE;
