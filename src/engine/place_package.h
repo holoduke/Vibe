@@ -21,7 +21,7 @@
 //   heights <file>               a height tile of its own ground, ground/h_<sector>.vht (engine/region_tile.h; `vibe_sectors ground` makes them)
 //   material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>]
 //                                how the model's groups of that material are dressed: a texture slot (negative: a
-//                                finish of cube_surface_helpers.glsl, -1 painted), a tint, metres a repeat, a glow
+//                                finish of cube_surface_helpers.glsl, -1 painted; -92 .. -95 a curtain wall: facade_glass.h), a tint, metres a repeat, a glow
 //                                [own <r> <g> <b>] a little light of its own (a lit room's wall), not a lamp
 //                                [day] as bright by day (a sign indoors) [nolod] no coarser levels (thin strips)
 //                                [clean] not pasted into the ground at its foot (it stands on paving: ground_paste.glsl)
@@ -258,7 +258,7 @@ struct Package {
 
 // A SIDECAR'S LAMP INSIDE (2026-12-10, agent "mallnight"; the owner: the shopping centre's black granite showed no
 // pools of light at night - an all-round lamp lights a floor evenly):
-//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>] [night [reach <m>] | sky [cast] | wash]
+//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>] [night [reach <m> [warm]] | sky [cast] | wash]
 // `night`: the lamp is off by day (a room whose glass is seen from outside - Ritler's apartment in the tower glowed at noon).
 // `spot`: a SPOT LAMP - its axis (any length, made unit) and the half angles of its cone in degrees: full within
 // <inner>, nothing beyond <outer> (0 < inner <= outer < 90). The lamp list's spot law (light_list.glsl vl_at: a
@@ -272,6 +272,7 @@ struct RoomLamp {
     float     cos_inner = 1.0f, cos_outer = -2.0f;   // cos of the half angles; cos_outer < -1: all round
     bool      night_only = false;                    // Off by day.
     float     reach = 0.f;                           // Optional floodlight range in metres for night spots. Zero keeps the indoor default.
+    bool      warm = false;                          // `reach <m> warm`: the light of a lamp that washes a facade (a floodlight without it is a field's: cold)
     bool      sky = false;                           // `sky` (last word, a spot only): A WINDOW'S SKY LIGHT - on by day only, as strong as the day, the sky's
                                                      // hue, a soft source half a metre round (package_stream.cpp; state/lights.h sky_portal_tint)
     bool      cast = false;                          // `sky cast` (2026-12-22): the sky light as a real, SHADOWED lamp (in the lamp list's pick) instead of a

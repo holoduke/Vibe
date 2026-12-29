@@ -1,0 +1,32 @@
+# HIGHMILL'S STREETS (what these lines are: docs/systems/hosting-a-sector.md "Its roads"). Metres from the middle of the first block:
+# x east, z south. Made into roads by `vibe_sectors roads assets/sectors/highmill`.
+
+# the street round the block (its kerb: tools/planet/make_highmill.py KERB)
+road ring
+  loop
+  via  94.0 112.0  100.9 110.6  106.7 106.7  110.6 100.9  112.0 94.0
+  via  112.0 62.7  112.0 31.3  112.0 0.0  112.0 -31.3  112.0 -62.7
+  via  112.0 -94.0  110.6 -100.9  106.7 -106.7  100.9 -110.6  94.0 -112.0
+  via  62.7 -112.0  31.3 -112.0  0.0 -112.0  -31.3 -112.0  -62.7 -112.0
+  via  -94.0 -112.0  -100.9 -110.6  -106.7 -106.7  -110.6 -100.9  -112.0 -94.0
+  via  -112.0 -62.7  -112.0 -31.3  -112.0 -0.0  -112.0 31.3  -112.0 62.7
+  via  -112.0 94.0  -110.6 100.9  -106.7 106.7  -100.9 110.6  -94.0 112.0
+  via  -62.7 112.0  -31.3 112.0  -0.0 112.0  31.3 112.0  62.7 112.0
+  width 9
+  cars 8 limit 40
+  marks both
+  wear none
+
+# the avenue: from the road that comes from home (it runs level with the land there) to the square's middle
+road avenue
+  via 21.8 -188.4   21.5 -176   17 -158   8 -141   2.5 -127   2 -113
+  width 8
+  marks both
+  wear used
+
+# south: where the road to Brook Farm begins (`vibe_sectors link assets/sectors highmill:south:last brook-farm`)
+road south
+  via 2 113   2.5 127   6 145   12 166   19 192
+  width 8
+  marks both
+  wear used

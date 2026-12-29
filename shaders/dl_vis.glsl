@@ -471,6 +471,10 @@ void dl_ao_trace(DlSurf S, out float ao, out vec3 ao_open, out vec3 ao_all, out 
         vec3 t_v = cross(Ng, t_u);
         vec3 origin = wp_safe + Ng * (foliage ? 0.35 + cam_dist * 0.004 : 0.02 + cam_dist * 0.002);
         float rot = rand(seed_stable + uvec3(5u, 61u, 17u)) * 6.28318530718;
+        // (2026-12-29: Ray Reconstruction averages over the frames, and beyond 24 m seed_stable stands still on the surface - a wall partly
+        //  under a cornice kept a blotched pattern of 0 .. 4 hits for good. What is built gets a turn of its own each frame.)
+        if ((scene.rt_flags.x & 2) != 0 && !S.foliage && !S.leafy)
+            rot = 6.28318530718 * fract(52.9829189 * fract(dot(S.fragc + float(scene.rt_flags.w & 63) * 5.588238, vec2(0.06711056, 0.00583715))));
         float far_hits = 0.0;
         const float kAoR2[4] = float[4](0.30, 0.62, 0.45, 0.78);
         int farSamples = canopy_far_samples(scene.render_budget.x > .5, canopy, cam_dist, ao_range);

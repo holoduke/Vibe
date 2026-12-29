@@ -37,6 +37,7 @@ layout(set = 0, binding = 4) uniform sampler2D u_depth;
 #include "filter_tiles.glsl"          // ft, u_motion
 #include "road_sky.glsl"
 #include "car_paint.glsl"
+#include "facade_sky.glsl"
 layout(push_constant) uniform PC {
     mat4 inv_vp;
     mat4 prev_vp;
@@ -91,6 +92,10 @@ vec3 hit_light(vec3 hp, vec3 rd, float seen, float rough, bool mirror, float ope
     // signs"): a self-lit hit shows its own light (rt.cpp puts them in the reflection mask); a lit hit gets the irradiance
     // cache's light where its cell has one (the room's bounce light: lamps, lit walls), the flat ambient only by that cell's
     // sky share, ONE lamp picked from the light list with one shadow ray, and the sun's ray only where the sun can be.
+    if (g_rq_inst >= 0 && g_rq_inst != 0xFFFFFF && lp_mats[g_rq_inst].emissive.w > 900.0) {      // (a curtain wall: rt.cpp)
+        float nk = lp_mats[g_rq_inst].color.a;
+        return fg_tower_seen(hp, rd, hn, lp_mats[g_rq_inst].color.rgb * (nk > 0.5 ? 50.0 : 1.0 / 0.30), lp_mats[g_rq_inst].emissive.rgb, nk);
+    }
     if (lp_hit_glow(refl)) return pic_ok ? pic + lp_mats[g_rq_inst].emissive.rgb : refl;
     vec3 halb = pic_ok ? clamp(pic, vec3(0.0), vec3(0.95))
                        : lp_hit_albedo(rd.y < -0.3 && hp.y < 23.5 ? vec3(0.33, 0.45, 0.27) : vec3(0.55, 0.50, 0.44));
@@ -161,6 +166,7 @@ void main() {
         bm_setup(N, texelFetch(u_gbuffer1, px, 0).b);
         H = bm_sample_h(N, u1, ph);
     }
+    if ((kind & kRfFacade) != 0u) H = N;      // (a curtain wall: float glass, a true mirror - no lobe, no grain)
     vec3  rd = reflect(-V, H);
     if (dot(rd, N) <= 0.01) rd = normalize(rd + N * (0.02 - dot(rd, N)));      // (a sample under the surface: along it)
 
@@ -176,6 +182,8 @@ void main() {
         reorderThreadEXT(sort_key(ro + rd * th), kSortBits);
 #endif
         refl = hit_light(ro + rd * th, rd, dist + th, rough, mirror, open_k, place, fragc, who);
+    } else if ((kind & kRfFacade) != 0u) {
+        refl = fg_outside(P, rd);
     } else {
         vec3 ground = scene.ambient.rgb * (clamp(scene.rt_params.z, 0.0, 1.0) * open_k), sky = sky_radiance(rd) * open_k;
         refl = paint ? car_coat_sky(P, rd, ground, sky, polish) : mix(ground, sky, smoothstep(-0.15, 0.35, rd.y));

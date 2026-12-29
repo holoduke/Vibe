@@ -28,6 +28,7 @@
 // all), VIBE_LOG_PLACE, VIBE_PLACE_LOD=<id>:<n>, VIBE_PLACE_NO_DETAIL, VIBE_PLACE_NO_CARS.
 #include "npc/shop_hours.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/facade_glass.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/terrain_data.h"
@@ -298,7 +299,7 @@ void p_make_lods(std::vector<PItem>& items) {
     static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
     if (no_lod) return;
     for (PItem& it : items) {
-        if (it.mesh.idx.size() < 600 || it.mesh.sway || it.mesh.tex_albedo == -3 || it.mesh.tex_albedo == -7 || it.mesh.full_emissive) continue;
+        if (it.mesh.idx.size() < 600 || it.mesh.sway || it.mesh.tex_albedo == -3 || facade::draws_itself(it.mesh.tex_albedo) || it.mesh.full_emissive) continue;
         if (it.mt && it.mt->nolod) { it.has_lods = true; continue; }      // (no levels handed on: 10 cm strips - a simplifier folds them away at the first level; their own distance cuts them)
         it.lods = vibe::build_mesh_lods_cached(reinterpret_cast<const vibe::Vertex*>(it.mesh.verts.data()), it.mesh.verts.size(), it.mesh.idx.data(), it.mesh.idx.size());
         it.has_lods = true;
@@ -529,9 +530,10 @@ struct SideData {
     struct RoomCone {
         float inner, reach;
         uint8_t kind;
+        bool warm;
         explicit RoomCone(const place_package::RoomLamp& l)
             : inner(l.cos_inner), reach(l.reach > 0.f ? l.reach : kRoomSpotReach),
-              kind(l.wash ? 3 : l.sky ? (l.cast ? 4 : 2) : l.night_only ? 1 : 0) {}      // (4: `sky cast`, a sky light with a shadow)
+              kind(l.wash ? 3 : l.sky ? (l.cast ? 4 : 2) : l.night_only ? 1 : 0), warm(l.warm) {}      // (4: `sky cast`, a sky light with a shadow)
     };
     std::vector<RoomCone> room_cones;
     struct Zone { std::string set; glm::vec3 lo, hi; float show; };
@@ -2524,7 +2526,7 @@ bool PackagesSys::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>
             if (li < P.room_spots.size() && P.room_spots[li].w >= -1.0f && spots) {
                 const glm::vec3 ax = glm::normalize(glm::mat3(P.X) * glm::vec3(P.room_spots[li]));
                 light_list_add_room_spot(P.to_chart(glm::vec3(l)), w * kRoomLampPower, ax, cone.inner, P.room_spots[li].w,
-                                         flood ? glm::vec3(.92f,1.04f,1.22f) : glm::vec3(1.f),
+                                         flood && !cone.warm ? glm::vec3(.92f,1.04f,1.22f) : glm::vec3(1.f),
                                          flood ? .29f : -.1f, false, cone.reach);
                 continue;
             }

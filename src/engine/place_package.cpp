@@ -455,6 +455,10 @@ bool parse_lightin(std::string_view line_v, RoomLamp& out) {
                 !(L.reach > 0.f && L.reach <= 96.f)) return false;
             r += m;
             while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+            if (!std::strncmp(r, "warm", 4) && (r[4] == '\0' || r[4] == ' ' || r[4] == '\t' || r[4] == '\r' || r[4] == '#')) {      // (a facade's lamp, not a field's)
+                L.warm = true; r += 4;
+                while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+            }
         }
     }
     if (!std::strncmp(r, "sky", 3) && (r[3] == '\0' || r[3] == ' ' || r[3] == '\t' || r[3] == '\r' || r[3] == '#')) {      // (a window's sky light: by day, a spot - RoomLamp)

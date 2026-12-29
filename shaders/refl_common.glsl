@@ -8,7 +8,7 @@
 // lit += k x the light it mirrors. All numbers but the unorms are halves.
 #ifndef REFL_COMMON_GLSL
 #define REFL_COMMON_GLSL
-const uint kRfPaint = 1u, kRfMirror = 2u, kRfBrushed = 4u, kRfGround = 8u, kRfPerson = 16u;
+const uint kRfPaint = 1u, kRfMirror = 2u, kRfBrushed = 4u, kRfGround = 8u, kRfPerson = 16u, kRfFacade = 32u;      // (kRfFacade: a curtain wall's glass, facade_glass.glsl)
 // (what refl_dn.comp is to leave alone - a near mirror, whose rays are the same every frame, and people, who move - is told
 //  with a roughness between a silvered mirror's 0.02 and a glossy surface's 0.06)
 const float kRfSilver = 0.02, kRfNoFilter = 0.045;

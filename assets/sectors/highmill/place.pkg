@@ -1,0 +1,102 @@
+# HIGHMILL (2026-12-29): the city of towers beside the old mill. Files only, like the mill itself (docs/systems/highmill.md; how a place
+# is hosted: docs/systems/hosting-a-sector.md). The models: tools/planet/make_highmill.py.
+vibe-place 2
+id highmill
+version 1
+places highmill.places
+heights ground/h_2-10-509-511.vht
+heights ground/h_2-12-2038-2046.vht
+heights ground/h_2-12-2038-2047.vht
+heights ground/h_2-14-8154-8187.vht
+heights ground/h_2-14-8154-8188.vht
+box plot -130 -130 130 130 top 60
+roads highmill.roads
+nav highmill.nav
+
+# The towers are designs on plots: each design is in memory once, however many of it stand in the city.
+design twist   model twist.mesh   col twist.col
+design lattice model lattice.mesh col lattice.col
+design lantern model lantern.mesh col lantern.col
+design waves   model waves.mesh   col waves.col
+plots read 5400 free 6200 shell s 430 480 props p 120 140 plain l1 1500 1700 box l2
+plot twist   0 0 0  -46 0  44 1
+plot lattice 0 0 0   54 0  44 2
+plot lantern 0 0 0   52 0 -52 3
+plot waves   0 0 0  -50 0 -58 4
+
+stream block block.mesh read 5400 free 6200
+col block.col
+# --- the roads (made by `vibe_sectors roads`: change the roads file and make them again)
+stream roads roads.ways read 5400 free 6200
+col roads.col
+ways roads.ways
+material r_asphalt 38 0.85 0.85 0.87 tile 3.0
+material r_dirt    9  0.98 0.88 0.74 tile 2.2
+material r_verge   9  0.74 0.71 0.66 tile 1.6
+material r_paint   -1 0.66 0.66 0.62
+material r_rail    -5 0.40 0.415 0.425
+material r_post    -6 0.84 0.84 0.81
+material r_black   -1 0.035 0.035 0.038
+material r_red     -6 0.60 0.045 0.035
+material r_glint   -6 0.95 0.80 0.45
+# --- to here
+level near in 300 out 340 plots draw block:s roads:s
+level plain in 1100 out 1250 plots draw block:l1 roads:s
+level far plots draw block:l2 roads:l2
+roomlights 230 330
+
+# the curtain walls (shaders/facade_glass.glsl): the colour each glass mirrors in
+material twist.glass     -92 0.92 0.97 1.00
+material twist.screen    -92 0.92 0.97 1.00
+material lattice.glass   -93 1.00 0.86 0.68
+material lantern.glass   -94 0.88 0.93 1.00
+material glass           -92 0.92 0.97 1.00
+material flats           -95 0.95 0.98 1.00
+material glass_far       -95 0.95 0.98 1.00
+material lob_glass       -3 0.055 0.068 0.070
+material rail_glass      -3 0.075 0.095 0.095
+# metal
+material fin             -2 0.60 0.62 0.64
+material bronze          -2 0.42 0.27 0.15
+material metal_b         -2 0.46 0.30 0.16
+material metal_l         -2 0.62 0.63 0.64
+material metal_d         -2 0.12 0.12 0.13
+material polish          -4 0.80 0.82 0.84
+material spandrel        -2 0.20 0.14 0.09
+material louvre          -2 0.24 0.25 0.26
+# stone and concrete
+material stone           27 0.80 0.72 0.60 tile 3.2
+material stone_lit       27 0.80 0.72 0.60 tile 3.2 night room 1.7 1.10 0.55
+material column          24 0.92 0.91 0.88 tile 4.0
+material white           -1 0.82 0.82 0.80
+material white_u         -1 0.74 0.74 0.72 night room 0.10 0.075 0.045
+material terrace         27 0.62 0.60 0.56 tile 2.0
+material roof            24 0.46 0.46 0.46 tile 4.0
+# the ground
+material pave            41 0.86 0.83 0.78 tile 2.4
+material band            24 0.42 0.41 0.40 tile 3.0
+material walk            41 0.56 0.56 0.56 tile 1.8
+material kerb            -1 0.36 0.36 0.35
+material deck            26 0.86 0.72 0.56 tile 1.6
+material water           -4 0.05 0.10 0.10
+material soil            9  0.42 0.34 0.28 tile 1.6
+material planter         24 0.40 0.40 0.41 tile 2.0
+material leaf            -1 0.085 0.20 0.060
+# the lobbies
+material floor           67 0.80 0.78 0.75 tile 2.6 own 0.020 0.019 0.017
+material floor_d         27 0.20 0.20 0.21 tile 2.0
+material ceil            69 1.10 1.00 0.90 tile 2.2 own 0.05 0.036 0.022
+material soffit          69 1.10 1.00 0.90 tile 2.2 night room 0.16 0.11 0.06
+material core            68 1.05 1.12 1.08 tile 2.4 own 0.012 0.013 0.012
+material desk            69 1.25 1.15 1.05 tile 1.6
+material rug             29 0.30 0.10 0.06 tile 1.2
+material sofa            29 0.62 0.58 0.50 tile 0.6
+material pot             -1 0.10 0.10 0.105
+# light
+material glow_in         -1 1.0 0.90 0.72 glow 1.9 1.55 1.05 day
+material glow_art        -1 1.0 0.70 0.40 glow 0.85 0.52 0.24 day
+material glow_soft       -1 1.0 0.88 0.68 glow 1.2 0.95 0.62 night lamp 0.4 2.0
+material led             -1 1.0 0.90 0.72 glow 1.0 0.84 0.60 night lamp 0.15 3.2
+material lantern         -1 1.0 0.80 0.52 glow 2.4 1.70 0.92 night lamp 0.35 2.2
+material lamp            -1 1.0 0.92 0.78 glow 1.0 0.88 0.68 night lamp 0.4 5.0
+material warn            -1 1.0 0.10 0.06 glow 3.0 0.20 0.10 day point 6

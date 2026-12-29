@@ -13,6 +13,7 @@
 // To add another kind of roadside object: make it in build_stretch(). No colliders yet.
 // What of it breaks (signs, lamps, reflector posts: 2026-12-04) is listed for roadside_break.cpp at "WHAT BREAKS".
 #include "engine/vk_engine/internal.h"
+#include "engine/facade_glass.h"
 #include "engine/bus_line.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -1298,7 +1299,7 @@ static HwBuilt hw_build_async(int id, globe::Ring rg, lane_edge::Ground lane_gro
         // (the same test make_mesh_part makes before it asks for levels; a sign cell is drawn whole: none)
         if (!(id >= kSignId && id < kTrackId) && !no_lod && !lm.sway && lm.tex_albedo != -3 && !lm.verts.empty() && !lm.idx.empty())
             b.lods[k] = build_mesh_lods_cached(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size());
-        if (no_tiers || no_lod || b.lods[k].levels <= 0 || lm.tex_albedo == -7 || lm.full_emissive) continue;
+        if (no_tiers || no_lod || b.lods[k].levels <= 0 || facade::draws_itself(lm.tex_albedo) || lm.full_emissive) continue;
         const chunks::Source src{ reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size(), &b.lods[k] };
         chunks::Arrays at[chunks::kTiers];
         HwChain& C = b.chain[k];

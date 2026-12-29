@@ -112,7 +112,9 @@ float iw_limb(vec3 p,vec3 ray,vec3 a,vec3 b,float radius) {
     vec3 d=w-v*h;
     return length(d-ray*dot(d,ray))-radius;
 }
-vec3 interior_window(vec3 P, vec3 Ng, vec2 uv, float night) {
+// The room's light alone, before the glass over it. far_k: how far the rooms are averaged (0 near .. 1 a storey is two pixels or less).
+// foot: a pixel's size on the facade, in storeys.
+vec3 interior_room(vec3 P, vec3 Ng, vec2 uv, float night, float foot, out float far_k) {
     const vec3 kRoom = vec3(5.4, 4.0, 6.0);                  // width, height, depth, metres
     vec2  id = floor(uv);
     vec2  f  = fract(uv);
@@ -329,8 +331,12 @@ vec3 interior_window(vec3 P, vec3 Ng, vec2 uv, float night) {
     // eye moves, and reads as a facade one sees the sky through ("the skyscraper is a bit
     // transparent"). There the room fades to its average (interior_window_room_mean), as a texture's
     // smaller mips would. (The far card of the tower, part_imp.frag, shows the same average.)
-    float far_k = smoothstep(0.12, 0.5, max(fwidth(uv.x) * 0.5, fwidth(uv.y)));      // (all of it once a storey is two pixels or less)
-    room = mix(room, iw_far_room(night, Ng, P), far_k);
+    far_k = smoothstep(0.12, 0.5, foot);      // (all of it once a storey is two pixels or less)
+    return mix(room, iw_far_room(night, Ng, P), far_k);
+}
+vec3 interior_window(vec3 P, vec3 Ng, vec2 uv, float night) {
+    float far_k;
+    vec3  room = interior_room(P, Ng, uv, night, max(fwidth(uv.x) * 0.5, fwidth(uv.y)), far_k), d = normalize(P - scene.camera_pos.xyz);
 
     // the glass over it: tinted, a mirror of the surroundings by the angle, the sun's glint where it
     // mirrors the sun (from afar a glint is one pane in a pixel: a sparkle, not a reflection - gone
