@@ -995,6 +995,7 @@ through `run.sh`: a sweep ends before the picture, and `run.sh` starts the game 
   block more than 2.4 apart; `build/trshot/water_{sea,beach,pier,rock}_{l,s}.png`). **Rule: pictures of water, smoke
   or anything animated that are compared across builds or switches hold the clock (`VIBE_TEST_ANIM_TIME`)** -
   a switch that changes the frame rate changes the moment the picture is taken.
+  (2026-12-29: replaced by tiles with an index list, drawn only where the sea can be seen: rendering.md, "The sea's projected grid".)
 - **Looked at and left**: sun shadows and occlusion in the lighting pass (under Ray Reconstruction already one blocker
   ray and one shadow ray a pixel - the owner's 40 samples are the setting without it); the upscaler (the vendor's pass,
   1.4 ms at this size, by output pixel); the smoke's rest after 45 s (sleeping when the grid is empty needs a read-back

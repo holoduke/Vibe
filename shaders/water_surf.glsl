@@ -79,7 +79,8 @@ float su_deep_k(vec2 xz) { return 0.7 + 0.6 * tile_noise2(xz, 0.035, vec2(11.3, 
 // lobe: how far this strip of beach lets the swash run (2026-12-22: the sheet's edge was a contour line of the sand; a real one
 // comes up in lobes some metres wide - beach cusps - with a finer scallop on them). CPU twin: surf_wave.h lobe().
 struct SuPl { float pick; float jit; float dk; float lobe; vec4 hv; vec4 hp; vec4 rw; };
-SuPl su_place(vec2 xz) {
+// `mark` false: without the wave before (hp), which only the soaked mark on the sand asks for (SuAt peak and film: shore_wet.glsl).
+SuPl su_place(vec2 xz, const bool mark) {
     SuPl p;
     p.pick = tile_noise2(xz, 0.0225, scene.water_swell.yz * 0.03);
     // Broad slant plus local arrival differences along an otherwise
@@ -97,10 +98,24 @@ SuPl su_place(vec2 xz) {
         float n = floor(0.05 * scene.water_params.w + p.jit + c);
         vec2  wv = su_wave(n, j, xz);
         p.hv[j] = msk * (0.75 + 0.5 * tile_h21(vec2(n, float(j) + 17.0))) * wv.x;
-        p.hp[j] = msk * (0.75 + 0.5 * tile_h21(vec2(n - 1.0, float(j) + 17.0))) * su_wave(n - 1.0, j, xz).x;
+        p.hp[j] = mark ? msk * (0.75 + 0.5 * tile_h21(vec2(n - 1.0, float(j) + 17.0))) * su_wave(n - 1.0, j, xz).x : 0.0;
         p.rw[j] = wv.y;
     }
     return p;
+}
+
+// The highest the swash's sheet can reach at this moment (m over the sea), on a beach no steeper than b: su_at's `ze` over its four
+// fronts (keep in step). For whoever wants to know that a place is dry before asking for the bed's height.
+float su_sheet_top(float b, float t, SuPl pl, float W) {
+    float H0 = su_h0(W), top = 0.0;
+    for (int j = 0; j < 4; ++j) {
+        float tau = 20.0 * fract(0.05 * t + pl.jit + (float(j) + 0.5) * 0.25);
+        if (tau < kSuIn) continue;
+        float v = (tau - kSuIn) / kSuSwash, hv = H0 * pl.hv[j];
+        float a = v < kSuUp ? 1.0 - v / kSuUp : (v - kSuUp) / (1.0 - kSuUp);
+        top = max(top, min(1.1 * hv, b * su_run(hv)) * pl.lobe * (1.0 - a * a));
+    }
+    return top;
 }
 
 // Time since the receding edge crossed z, from the inverse of the

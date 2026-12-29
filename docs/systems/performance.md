@@ -983,3 +983,64 @@ What they were, each cured at its cause:
 
 To measure it again: a route `VIBE_TEST_DRIVE=line:<road>:<from m>:<to m>:<m/s>` **with `VIBE_TEST_JEEP=1,9`** (without it the car stands still), `VIBE_LOG_FRAME_MS=<file>`, and the card for this run alone - another program's
 work on it shows in every compute pass at once (the upscaler 2.4 -> 5.6 ms) and goes away by itself.
+
+## 2026-12-29: the ground patches' heights are kept, and what looked like a saving but was none
+
+| view (1280 x 720, render scale 0.5) | ground patches before | after |
+|---|---|---|
+| highway by the retaining wall | 0.73 ms | 0.21 |
+| highway, 12 m further | 0.77 | 0.23 |
+| street | 0.73 | 0.21 |
+| wood | 0.77 | 0.20 |
+| valley road | 0.78 | 0.25 |
+
+(`patch_heights` + `patch_draw` + `patch_pyramid`; how it works: rendering.md, "The heights are kept".) The whole frame gains 0.25 to 0.36 ms of 12 to 15: the plants' placement and the ray scene come to their turn sooner and wait a little
+longer for the compute queue. The picture is the same: held still, old against new differs as much as old against old; at 30 m/s along the highway, twelve pictures of the same frames, kept against fresh (`VIBE_PATCH_FRESH=1`) 1.0 of 255, fresh against
+fresh 1.6. How it was found, and what to know before looking again:
+
+- **The first compute pass after a draw seems to cost 0.2 ms.** `patch_pyramid`, an empty dispatch in its place, the vertex pipeline in place of the mesh one: always 0.21. It is the tail of the draw before it, which the
+  time stamp at the end of the draw does not wait for: with nothing drawn it is gone. Add the two marks together.
+- **Passes without a barrier between them run at the same time, and their marks show who finishes last.** The far turf's placement (`c_place_turf_far`) read 0.38 ms at the highway and 0.03 - 0.10 elsewhere; made to do nothing it read 0.14,
+  and the stones' pass behind it went from 0.13 to 0.33. Only the sum of the `c_place_*` marks says anything.
+- **A changed descriptor layout makes every shader new to the driver.** The first run after it draws the ground the plain way while the landscape's shaders compile: its times and pictures are not those of the build. `warm.sh` first.
+- **To find what a vertex costs, give it a cheap answer**: the same patches on the plain height map took 0.08 ms, so the formula was the rest. Testing each block of 6 x 6 quads against the view and the depth pyramid before
+  its heights were worked out - the obvious way - gave 0.00 to 0.16.
+
+**The sea's projected grid, the same day.** It covers the whole screen (864 x 352 cells at 1720 x 700), and its vertex shader asked the bed's height formula up to three times, the swell and the cascades for every corner of every triangle.
+Now only the tiles where the sea can be seen, each point worked out once in a compute pass:
+
+| view (render size 1720 x 700) | `water_grid` before | tiles only | tiles + points once | whole frame |
+|---|---|---|---|---|
+| service station, no sea in sight | 0.73 ms | 0.36 | 0.15 | 12.9 -> 12.9 |
+| on the beach, the sea fills the picture | 1.76 | 1.83 | 0.48 | 19.2 -> 17.9 |
+| coast road from 40 m up | 1.15 | 1.11 | 0.36 | 12.8 -> 11.8 |
+| along the beach | 1.66 | 1.62 | 0.40 | 18.2 -> 17.4 |
+| heath over the sea | 0.52 | 0.44 | 0.20 | 11.4 -> 11.0 |
+
+An index list alone, in place of the strips, gave nothing: the card shares a point only within some 30 vertices and 32 triangles, so about one and a half times a point instead of twice. **Where a vertex is dear, work it out in a compute pass and let
+the vertex shader read it** - the same lesson as the ground's patches above. Below the horizon the pictures differ as much as two runs of the same build (0.6 to 1.0 of 255).
+
+**On a beach the search for the water cost three to five times what it costs inland** (`terrain_hit` 3.9 and 5.2 ms against 0.9). Two causes, both work whose answer was thrown away (`terrain_rm_main_hit.glsl`):
+
+- Every pixel of the sand up to 2 m over the sea asked the height formula three times for the bed under the swash. `su_sheet_top` (water_surf.glsl) says how high the sheet can reach at this moment, and the ground baked round the camera says
+  where the pixel stands: only where the two meet is the formula asked.
+- The sea's hit within 150 m was refined with five looks at the surface, whatever the first said. The grid's cells are two pixels now: it stops at an eighth of a pixel, mostly after one or two.
+
+Along the beach 3.91 -> 3.03 ms, looking down at it 5.21 -> 3.82, out to sea from the sand 3.01 -> 2.60. And the ground pass worked out the same bed up to 4 m over the sea for a wet band that ends at 1.5. Compared at three moments of the waves' cycle:
+foam edges move by less than a pixel, nothing else.
+
+**The surf's shading asked for the bed again** (`w_terrain_water` 6.4 ms with the sea filling the picture, 2.6 of them the surf). The hit pass works out the bed's height and its slope to move the surface; the shading then asked the height formula three
+times for the same slope. The slope now travels in the water's record, in the place of the distance to the coast (`water_hit.glsl` `water_shore_pack`: 31 bits in a float that is never a NaN or a denormal, tested), and `su_place` leaves out the wave
+before unless the soaked sand asks for it. The surf's share 2.59 -> 0.56 ms. The foam now sits on the front the surface was moved by: it was up to a metre or two off it, as a flat ray meets the still level and the raised water at different places.
+
+All of the day's work on the sea together, 3440 x 1400, before -> after (ms, the whole frame):
+
+| view | frame | `water_grid` | `w_terrain_water` | `terrain_hit` |
+|---|---|---|---|---|
+| along the beach | 18.37 -> 16.29 | 1.68 -> 0.41 | 1.34 -> 0.88 | 3.37 -> 3.10 |
+| the sea from the sand | 19.33 -> 15.73 | 1.74 -> 0.49 | 6.44 -> 4.40 | 2.01 -> 1.76 |
+| looking down at the beach | 20.55 -> 17.27 | 2.52 -> 0.59 | 1.60 -> 1.14 | 4.67 -> 3.92 |
+| out to sea over the sand | 19.46 -> 16.81 | 2.08 -> 0.53 | 2.34 -> 1.76 | 3.30 -> 2.58 |
+
+No gain, left as they were: separate variants of the final pass (without the underwater code 6 % smaller, without the other upscalers' paths 22 %: the same 128 registers), an early depth test for the far turf, a bounding box round the
+stream banks in the plants' placement.

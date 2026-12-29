@@ -701,6 +701,7 @@ float rm_band(float h_under, float h_over, float w) {
     if (g_mat_h < 0.0 || g_mat_hk <= 0.0 || w <= 0.001 || w >= 0.999) return w;
     return mix(w, rm_height_blend(h_under, h_over, w), g_mat_hk);
 }
+#include "shore_turf.glsl"
 vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     // Profiling (VIBE_RM_SKIP bit 4194304, with 1, 2 and 512): the ground without its material -
     // one colour, no road, no highway surface. What is left is the light; the difference is the
@@ -748,6 +749,13 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     // (earth over rock: the earth fills the scan's low places, the rock's high places stand through)
     col = mix(col, grass, 1.0 - rm_band(0.5, g_mat_h, 1.0 - smoothstep(0.5, 0.8, slope - rock_edge)));
     if (g_gl_scree_w > 0.0) col = mix(col, g_gl_scree_c, g_gl_scree_w);   // (ground layers: scree between turf and rock)
+#ifndef VIBE_WATER
+    // (toward the sea, where no turf grows any more: sand and dry earth, in the scan's hollows first - shore_turf.glsl)
+    if (pos.y < scene.water_params.y + kShoreTurfTop && scene.water_params.x > 0.5 && (g_far_chart || max(abs(pos.x), abs(pos.z)) > 1024.0)) {
+        float bare = 0.94 * (1.0 - shore_turf(pos.xz, pos.y - scene.water_params.y)) * smoothstep(0.55, 0.85, slope);
+        col = mix(col, shore_ground(sand, local, pos.xz), rm_band(g_mat_h, 0.42, bare));
+    }
+#endif
     // THE SUMMER SNOW (snow_line.glsl: one rule for every consumer): soft by height over kSnowBand from where it
     // starts HERE - lower on a face turned north, higher on one turned south, moved by the slow noise - and none on
     // a steep face.

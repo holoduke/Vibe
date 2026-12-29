@@ -67,6 +67,48 @@ bool GroundSys::terrain_patches_on() const {
            eng.tp_->inst_map != nullptr;
 }
 
+// The pass that works out the heights the mesh patches stand at (terrain_patch_heights.comp).
+void GroundSys::init_patch_heights() {
+    TerrainPatchState& S = *eng.tp_;
+    VkShaderModule module = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/terrain_patch_heights.comp.spv");
+    if (!module) return;
+    const VkDescriptorSetLayout sets[] = { eng.scene_desc_set_layout_, S.cull_set_layout };
+    const VkPushConstantRange range{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushConstants) };
+    VkPipelineLayoutCreateInfo layout{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+    layout.setLayoutCount = 2; layout.pSetLayouts = sets;
+    layout.pushConstantRangeCount = 1; layout.pPushConstantRanges = &range;
+    vk_check(vkCreatePipelineLayout(eng.device_, &layout, nullptr, &S.height_layout), "terrain patch heights layout");
+    VkComputePipelineCreateInfo cci{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
+    cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    cci.stage.module = module;
+    cci.stage.pName = "main";
+    cci.layout = S.height_layout;
+    vk_check(vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &S.height_pipeline), "terrain patch heights pipeline");
+    vkDestroyShaderModule(eng.device_, module, nullptr);
+}
+
+// This frame's patches get their places in the kept heights, and the due ones are listed behind the instances (host memory,
+// before the submit). Returns how many are due; ~0u: more patches than places - the indexed patches then, which work out their own.
+uint32_t GroundSys::place_patch_heights(uint32_t slot) {
+    TerrainPatchState& S = *eng.tp_;
+    if (S.count > tpnodes::HeightCache::kPlaces) return ~0u;
+    if (S.height_serial != globe::chart_serial()) { S.height_cache.clear(); S.height_serial = globe::chart_serial(); }
+    static const bool kFresh = std::getenv("VIBE_PATCH_FRESH") != nullptr;      // (every height every frame: to compare)
+    const bool fresh = kFresh || (int(eng.occl_mode_ + 0.5f) & 2) == 0;         // (a cut of the camera)
+    auto* inst = reinterpret_cast<TerrainPatchState::Instance*>(static_cast<char*>(S.inst_map) + S.inst_offset);
+    auto* due = reinterpret_cast<glm::vec4*>(static_cast<TerrainPatchState::Instance*>(S.inst_map) + size_t(kFrameOverlap) * TerrainPatchState::kMaxPatches) + size_t(slot) * tpnodes::HeightCache::kPlaces;
+    uint32_t n = 0;
+    for (size_t i = 0; i < S.order.size(); ++i) {
+        const auto& node = S.list_n[S.order[i]];
+        const auto at = S.height_cache.place(node.key, node.level, uint32_t(eng.frame_number_), fresh);
+        const glm::vec4& P = S.list[S.order[i]].patch;
+        inst[i].view.w = float(at.at * 4096u);
+        if (at.due) due[n++] = glm::vec4(P.x, P.y, P.z, float(at.at));
+    }
+    return n;
+}
+
 void GroundSys::init_terrain_patches() {
     // terrain_patch_cull.comp allocates four masks per invocation and
     // terrain_patch_tiles.glsl divides the skirted 66-quad grid in thirds.
@@ -96,8 +138,8 @@ void GroundSys::init_terrain_patches() {
     {
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bci.size = VkDeviceSize(kFrameOverlap) * TerrainPatchState::kMaxPatches * sizeof(TerrainPatchState::Instance);
-        bci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;     // (storage: terrain_patch_cull.comp reads it)
+        bci.size = VkDeviceSize(kFrameOverlap) * (TerrainPatchState::kMaxPatches * sizeof(TerrainPatchState::Instance) + tpnodes::HeightCache::kPlaces * sizeof(glm::vec4));
+        bci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;     // (storage: terrain_patch_cull.comp reads it, terrain_patch_heights.comp its last part)
         bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
@@ -125,15 +167,23 @@ void GroundSys::init_terrain_patches() {
         eng.tp_->cmd_map = ai.pMappedData;
         std::memset(eng.tp_->cmd_map, 0, size_t(bci.size));
 
-        VkDescriptorSetLayoutBinding b[4]{};
+        // The kept heights (8.7 MB), for the mesh patches alone.
+        bci.size = eng.patch_mesh_draw_ ? VkDeviceSize(tpnodes::HeightCache::kPlaces) * tpnodes::HeightCache::kHeights * sizeof(float) : sizeof(glm::vec4);
+        bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        aci = {};
+        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &aci, &eng.tp_->height_buf, &eng.tp_->height_alloc, nullptr), "terrain patch heights");
+
+        VkDescriptorSetLayoutBinding b[5]{};
         for (uint32_t i = 0; i < 3; ++i) b[i] = { i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
         if (eng.patch_mesh_draw_) b[1].stageFlags |= VK_SHADER_STAGE_MESH_BIT_EXT;
         b[3] = { 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+        b[4] = b[1]; b[4].binding = 4;
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 4; lci.pBindings = b;
+        lci.bindingCount = 5; lci.pBindings = b;
         vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &eng.tp_->cull_set_layout), "terrain patch cull set layout");
-        VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 } };
+        VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
@@ -142,14 +192,14 @@ void GroundSys::init_terrain_patches() {
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dai.descriptorPool = eng.tp_->cull_pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &eng.tp_->cull_set_layout;
         vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &eng.tp_->cull_set), "terrain patch cull set");
-        VkDescriptorBufferInfo bi[3] = { { eng.tp_->inst_buf, 0, VK_WHOLE_SIZE }, { eng.tp_->vis_buf, 0, VK_WHOLE_SIZE }, { eng.tp_->cmd_buf, 0, VK_WHOLE_SIZE } };
-        VkWriteDescriptorSet w[3]{};
-        for (uint32_t i = 0; i < 3; ++i) {
+        VkDescriptorBufferInfo bi[4] = { { eng.tp_->inst_buf, 0, VK_WHOLE_SIZE }, { eng.tp_->vis_buf, 0, VK_WHOLE_SIZE }, { eng.tp_->cmd_buf, 0, VK_WHOLE_SIZE }, { eng.tp_->height_buf, 0, VK_WHOLE_SIZE } };
+        VkWriteDescriptorSet w[4]{};
+        for (uint32_t i = 0; i < 4; ++i) {
             w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            w[i].dstSet = eng.tp_->cull_set; w[i].dstBinding = i; w[i].descriptorCount = 1;
+            w[i].dstSet = eng.tp_->cull_set; w[i].dstBinding = i < 3 ? i : 4; w[i].descriptorCount = 1;
             w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[i].pBufferInfo = &bi[i];
         }
-        vkUpdateDescriptorSets(eng.device_, 3, w, 0, nullptr);
+        vkUpdateDescriptorSets(eng.device_, 4, w, 0, nullptr);
         VkPushConstantRange pr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 192 };
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -212,7 +262,8 @@ void GroundSys::init_terrain_patches() {
                 cfg.vert = vkpipe::load_shader_module(eng.device_, std::string(VIBE_SHADER_DIR) + "/terrain_patch.mesh.spv");
                 cfg.mesh_stage = true;
                 cfg.layout = eng.tp_->mesh_layout;
-                if (cfg.vert) {
+                init_patch_heights();
+                if (cfg.vert && eng.tp_->height_pipeline) {
                     try { eng.tp_->mesh_pipeline = vkpipe::build_graphics_pipeline(eng.device_, cfg); }
                     catch (const std::runtime_error&) { log::info("[terrain] mesh pipeline unavailable, using indexed patches"); }
                     vkDestroyShaderModule(eng.device_, cfg.vert, nullptr);
@@ -229,6 +280,10 @@ void GroundSys::destroy_terrain_patches() {
     jobs::wait(eng.tp_->job);                       // (the node boxes being sampled write into tp_)
     if (eng.tp_->mesh_pipeline) vkDestroyPipeline(eng.device_, eng.tp_->mesh_pipeline, nullptr);
     if (eng.tp_->mesh_layout) vkDestroyPipelineLayout(eng.device_, eng.tp_->mesh_layout, nullptr);
+    if (eng.tp_->height_pipeline) vkDestroyPipeline(eng.device_, eng.tp_->height_pipeline, nullptr);
+    if (eng.tp_->height_layout) vkDestroyPipelineLayout(eng.device_, eng.tp_->height_layout, nullptr);
+    if (eng.tp_->height_buf) vmaDestroyBuffer(eng.allocator_, eng.tp_->height_buf, eng.tp_->height_alloc);
+    eng.tp_->height_pipeline = VK_NULL_HANDLE; eng.tp_->height_layout = VK_NULL_HANDLE; eng.tp_->height_buf = VK_NULL_HANDLE;
     eng.tp_->mesh_pipeline = VK_NULL_HANDLE;
     eng.tp_->mesh_layout = VK_NULL_HANDLE;
     if (eng.tp_->pipeline) vkDestroyPipeline(eng.device_, eng.tp_->pipeline, nullptr);
@@ -336,7 +391,7 @@ void GroundSys::update_terrain_patches() {
     // never further apart than about 1 / (kSplit * kN) of their distance - two to five pixels.
     static const float kSplit = [] { const char* e = std::getenv("VIBE_TEST_PATCH_SPLIT"); return e ? std::clamp(float(std::atof(e)), 0.75f, 6.0f) : 2.0f; }();
     const Frustum& fr = fv.frustum;
-    S.list.clear(); S.list_d.clear();
+    S.list.clear(); S.list_d.clear(); S.list_n.clear();
     std::fill(std::begin(S.per_level), std::end(S.per_level), 0);
     const auto t_pick = std::chrono::steady_clock::now();
     struct SlowLog {      // (a pick over 8 ms says why: how many node boxes it had to sample)
@@ -419,6 +474,7 @@ void GroundSys::update_terrain_patches() {
         in.view = glm::vec4(S.cam_h, b.lo - skirt, b.hi, 0.0f);
         S.list.push_back(in);
         S.list_d.push_back(dist);
+        S.list_n.push_back({ tpnodes::key(n.level, n.ix, n.iz), n.level });
         ++S.per_level[n.level];
     }
     // AHEAD: the same tree from where the camera will be in tpnodes::kLeadS seconds, every side (no view
@@ -521,6 +577,24 @@ void GroundSys::render_terrain_patch_depth(VkCommandBuffer cmd) {
     S.drawn = true;
     // (from a cellar no ground is to be seen: the picture says "nothing anywhere", and the GPU is not asked about a single patch)
     const bool sealed = eng.sys<PartySys>().party_sealed();
+    PushConstants pc{};
+    pc.mvp = eng.current_frame_view_.vp;
+    pc.model = S.rel_proj;
+    pc.prev_mvp = eng.current_frame_view_.vp;
+    // (the constants of the terrain's full-screen pass - world_render.cpp render_world - which the
+    //  height formula in the vertex shader reads as the fragment shader does)
+    pc.color = glm::vec4(0.0f, 0.0f, 11.5f, 22.0f);
+    pc.emissive = glm::vec4(
+        -std::clamp(eng.rt_.terrain_raymarch_step_factor, 0.05f, 0.8f),
+        std::max(1.0f, eng.rt_.terrain_raymarch_lod_near_m * eng.rm_air_lod_k_),
+        std::max(eng.rt_.terrain_raymarch_lod_near_m * eng.rm_air_lod_k_ + 1.0f, eng.rt_.terrain_raymarch_lod_far_m * eng.rm_air_lod_k_),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_lod_min_octaves, 2, 8)));
+    pc.tex_params = glm::vec4(
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_max_steps, 60, 300)),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_shadow_steps, 16, 96)),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_octaves, 4, 24)),
+        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_normal_octaves, 4, 32)));
+    bool mesh = false;                  // drawn as mesh patches, from the kept heights
     // Occlusion (VIBE_NO_PATCH_OCCL=1: off): the patches hidden behind last frame's depth are
     // left out of the list on the GPU, and the list is drawn with one indirect draw. On a camera
     // cut only the current frustum is used. The mesh path passes a nine-tile mask per patch.
@@ -536,36 +610,48 @@ void GroundSys::render_terrain_patch_depth(VkCommandBuffer cmd) {
                        S.mesh_pipeline ? "patches" : "tiles", int(kFrameOverlap), int(eng.occl_mode_ + 0.5f));
         }
         S.count_slot[slot] = S.count;
-        struct { glm::vec4 planes[6]; glm::vec4 cam; glm::mat4 prev_vp; glm::uvec4 info; } pc{};
+        const uint32_t due = S.mesh_pipeline ? place_patch_heights(slot) : ~0u;
+        mesh = due != ~0u;
+        if (kLog && mesh && (eng.frame_number_ % 120) == 100) log::infof("[terrain-patches] heights worked out for %u of %u patches", due, S.count);
+        struct { glm::vec4 planes[6]; glm::vec4 cam; glm::mat4 prev_vp; glm::uvec4 info; } cull{};
         const FrameView& fv = eng.current_frame_view_;
-        for (int i = 0; i < 6; ++i) pc.planes[i] = fv.frustum.planes[i];
-        pc.cam = glm::vec4(fv.eye_pos, float(int(eng.occl_mode_ + 0.5f) & 2));      // (last frame's pyramid only: layer 1 is these patches)
-        pc.prev_vp = eng.veg_cull_prev_vp_;
-        pc.info = glm::uvec4(S.count, slot * TerrainPatchState::kMaxPatches, S.mesh_pipeline ? 121u : S.index_count, slot * 5u);
+        for (int i = 0; i < 6; ++i) cull.planes[i] = fv.frustum.planes[i];
+        cull.cam = glm::vec4(fv.eye_pos, float(int(eng.occl_mode_ + 0.5f) & 2));      // (last frame's pyramid only: layer 1 is these patches)
+        cull.prev_vp = eng.veg_cull_prev_vp_;
+        cull.info = glm::uvec4(S.count, slot * TerrainPatchState::kMaxPatches, mesh ? 121u : S.index_count, slot * 5u);
         VkMemoryBarrier2 mb{};
         mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-        mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT;
+        mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT | (mesh ? VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT : 0);      // (mesh: last frame's draw has read the heights)
         mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_HOST_WRITE_BIT;
         mb.dstStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-        mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+        mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
         VkDependencyInfo dep{};
         dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
         dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(cmd, &dep);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.cull_pipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.cull_layout, 0, 1, &S.cull_set, 0, nullptr);
-        vkCmdPushConstants(cmd, S.cull_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+        vkCmdPushConstants(cmd, S.cull_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(cull), &cull);
         vkCmdDispatch(cmd, 1, 1, 1);
+        if (mesh && due > 0) {          // (beside the cull: neither waits for the other)
+            pc.grass_params = glm::vec4(float(kFrameOverlap * TerrainPatchState::kMaxPatches * 2 + slot * tpnodes::HeightCache::kPlaces), S.cam_h, 0.0f, 0.0f);
+            const VkDescriptorSet sets[] = { eng.scene_desc_set_, S.cull_set };
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.height_pipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.height_layout, 0, 2, sets, 0, nullptr);
+            vkCmdPushConstants(cmd, S.height_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+            vkCmdDispatch(cmd, (tpnodes::HeightCache::kHeights + 63) / 64, due, 1);
+        }
         mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
         mb.dstStageMask  = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT;
         mb.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT;
-        if (S.mesh_pipeline) {
+        if (mesh) {
             mb.dstStageMask |= VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT;
             mb.dstAccessMask |= VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
         }
         vkCmdPipelineBarrier2(cmd, &dep);
         S.culled = true;
+        eng.prof_mark(cmd, "patch_heights");
     }
     vkinit::transition_image_aspect(cmd, eng.tr_->lr_depth_image, VK_IMAGE_LAYOUT_UNDEFINED,
                                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -599,26 +685,9 @@ void GroundSys::render_terrain_patch_depth(VkCommandBuffer cmd) {
     vkCmdSetViewport(cmd, 0, 1, &vp);
     VkRect2D sc{ {0, 0}, eng.tr_->lr_extent };
     vkCmdSetScissor(cmd, 0, 1, &sc);
-    PushConstants pc{};
-    pc.mvp = eng.current_frame_view_.vp;
-    pc.model = S.rel_proj;
-    pc.prev_mvp = eng.current_frame_view_.vp;
-    // (the constants of the terrain's full-screen pass - world_render.cpp render_world - which the
-    //  height formula in the vertex shader reads as the fragment shader does)
-    pc.color = glm::vec4(0.0f, 0.0f, 11.5f, 22.0f);
-    pc.emissive = glm::vec4(
-        -std::clamp(eng.rt_.terrain_raymarch_step_factor, 0.05f, 0.8f),
-        std::max(1.0f, eng.rt_.terrain_raymarch_lod_near_m * eng.rm_air_lod_k_),
-        std::max(eng.rt_.terrain_raymarch_lod_near_m * eng.rm_air_lod_k_ + 1.0f, eng.rt_.terrain_raymarch_lod_far_m * eng.rm_air_lod_k_),
-        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_lod_min_octaves, 2, 8)));
-    pc.tex_params = glm::vec4(
-        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_max_steps, 60, 300)),
-        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_shadow_steps, 16, 96)),
-        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_octaves, 4, 24)),
-        static_cast<float>(std::clamp(eng.rt_.terrain_raymarch_normal_octaves, 4, 32)));
     if (sealed) {
         // (cleared, no more)
-    } else if (S.culled && S.mesh_pipeline) {
+    } else if (mesh) {
         VkDescriptorSet sets[] = {eng.scene_desc_set_, S.cull_set};
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.mesh_pipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.mesh_layout, 0, 2, sets, 0, nullptr);

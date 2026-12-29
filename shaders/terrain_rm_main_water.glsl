@@ -56,7 +56,7 @@
         float wt_lv0 = water_y;     // (the level itself: the surf is measured from it)
 #ifndef VIBE_WATER
         // (and where the surf moves the surface - its fronts, the swash's sheet over the sand - the hit is on it)
-        if (wt_sw_k > 1e-4 || (su_on() && wt_shore_d < 1e3)) water_y = wpos.y;
+        if (wt_sw_k > 1e-4 || (su_on() && wt_shore)) water_y = wpos.y;
 #endif
         // The stream: its own surface (water_course.glsl; found in terrain_raymarch.frag).
         bool wt_in_stream = wt_stream_y > -1e8;
@@ -85,20 +85,12 @@
         bool highLake = !rm_far_chart() && brunaLakeZone(wpos.xz);
         float wt_seak  = wt_sea_k(wpos.xz);
         float wt_surfk = wt_seak > 0.0 ? wt_seak * wt_surf_k(wpos.xz) : 0.0;      // (the surf's weight: the sea's, less the river mouth's banks - terrain_rm_water.glsl)
-        // Evaluate the centre and the two optional surf taps at one call
-        // site. The two-metre gradient matches the hit pass and buoyancy.
+        // (the bed's slope for the surf is the hit's, wt_shore_g: one look at the bed here, not three)
 #ifdef VIBE_WATER
         float wt_bed_y = meshHeight(wpos.xz);
 #else
-        bool resolve_surf = su_on() && wt_surfk > 0.01 && wt_shore_d < 1e3 && !WSKIP(3);
-        float wt_bed_y = 0.0;
-        vec2 surf_bed = vec2(0.0);
-        RM_ONE_COPY for (int i = 0; i < (resolve_surf ? 3 : 1); ++i) {
-            vec2 q = wpos.xz + (i == 1 ? vec2(2.0, 0.0) : i == 2 ? vec2(0.0, 2.0) : vec2(0.0));
-            bool smooth_bed = i != 0 || (su_on() && !wt_in_stream && wt_surfk > 0.01);
-            float bed = (water_only && i == 0) ? meshHeight(q) : terrain_bed_lod(q, t_water, smooth_bed);
-            if (i == 0) wt_bed_y = bed; else if (i == 1) surf_bed.x = bed; else surf_bed.y = bed;
-        }
+        bool resolve_surf = su_on() && wt_surfk > 0.01 && wt_shore && !WSKIP(3);
+        float wt_bed_y = water_only ? meshHeight(wpos.xz) : terrain_bed_lod(wpos.xz, t_water, su_on() && !wt_in_stream && wt_surfk > 0.01);
 #endif
         float wt_depth = max(0.0, water_y - wt_bed_y);
         wt_W = mix(wt_W, max(wt_W, scene.water_sun.z), wt_seak);     // (the open sea: its own wind, a sea breeze at least - environment.cpp sea_wind)
@@ -119,6 +111,7 @@
             wt_gy = hz * (px / max(abs(rd.y), 0.03));
         }
         float wt_sea_var = 0.0;     // the wind sea's slope variance hidden in the pixel (the glint's width; ww_fft_slope_var)
+        float wt_lee = 1.0;         // the lee of the breakwaters and the river's mouth (harbor_waves.glsl): 1 = the open sea's waves, and its white
         float wt_fold = 0.0;        // the wind sea's fold (> 0 where its surface crowds together: whitecaps)
         float wt_patch = 0.0;       // fraction of wind wave shading anchored in world space
         vec3 wt_parcel = vec3(wpos.xz, 0.0);  // original surface coordinates and surviving bubbles
@@ -259,7 +252,8 @@
                     sea_amp = mix(1.0, mix(0.50, 1.35, smoothstep(0.25, 0.75, gust)) * slick_k, far_k);
                 }
                 // Short wind ripples survive in the lee of the breakwaters.
-                sea_amp *= sqrt(wt_harbor_scale(wpos.xz));
+                wt_lee = wt_harbor_scale(wpos.xz);
+                sea_amp *= sqrt(wt_lee);
                 vec2 g_sea = vec2(0.0);
                 bool wt_fft = ww_fft_on();
                 sea_amp *= 1.0 - 0.55 * wt_ship.y;      // (the ship's road lies smooth)
@@ -1218,7 +1212,8 @@
         vec2 wt_inland = vec2(0.0);
         float wt_off = 0.0;
         float wt_surf_roll = 0.0;       // (the surf's white water itself: the crest's line, the bore's face, the swash's edge - water_surf.glsl SuAt.roll)
-        bool  wt_surf_sdf = scene.water_flags.z > 0.5 && wt_shore_d < 1e3;
+        bool  wt_surf_sdf = scene.water_flags.z > 0.5 && wt_shore;
+        float wt_shore_d = max(wt_depth, 0.0) / max(length(wt_shore_g), 0.004);
 #ifndef VIBE_WATER
         if (resolve_surf) {
             // THE SURF (2026-11-27, water_surf.glsl su_at - the same function the hit and the sea's grid
@@ -1228,7 +1223,7 @@
             // its white water into the shore's lace below (which it replaces at the sea).
             float su_W = su_wind();
             float z0 = wt_bed_y - wt_lv0;
-            vec2 g = 0.5 * (surf_bed - wt_bed_y);
+            vec2 g = wt_shore_g;
             float be = length(g);
             wt_inland = g / max(be, 0.004);
             const float e = 0.1;
@@ -1238,7 +1233,7 @@
             float shallowest = -z0 - e * max(0.0, max(g.x, g.y));
             if (shallowest <= (1.2 * su_reach(su_W) + 12.0) * max(be, 0.004) + 0.001 &&
                 shallowest <= (6.0 * su_h0(su_W) + 2.0) * 1.301) {
-                SuPl pl = su_place(wpos.xz);
+                SuPl pl = su_place(wpos.xz, false);
                 for (int i = 0; i < 3; ++i) {
                     vec2 o = i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0);
                     SuAt S = su_at(z0 + dot(g, o), be, wave_t, pl, su_W);
@@ -3153,7 +3148,7 @@
                     float lanes = smoothstep(0.62, 0.74, st) * smoothstep(11.0, 20.0, wt_W) * smoothstep(0.35, 0.65, fn) * (0.6 + 0.4 * smoothstep(0.3, 0.7, tex));
                     fold_foam = max(fold_foam, lanes * 0.7);
                 }
-                foam = mix(foam, fold_foam, wt_seak);
+                foam = mix(foam, fold_foam * smoothstep(0.10, 0.80, wt_lee), wt_seak);      // (where no wave stands none breaks)
                 foam_lit = 1.0;
             }
 #endif

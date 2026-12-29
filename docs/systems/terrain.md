@@ -2196,6 +2196,18 @@ it. make it realistic and nice. maybe the water below more blueish because of sa
 
 `hash21` (`shaders/road_field.glsl` and its copies in `terrain.vert`, `tuft_place.comp`, `grass_raymarch.frag`) is `precise`. The driver used to fuse its sums, so about one lattice point in 3000 wrapped from 0.999 to 0. The ground drawn there lay up to a metre under the one of `terrain_noise.h`: stones, plants and people hovered over a patch some ten metres wide, with black shadows beneath. A new copy of this noise needs `precise` too. No cost measured (ground pass 1.40 before, 1.33 ms after).
 
+## Where the turf ends toward the sea (2026-12-29)
+
+Off the home tile the grass began 1.2 - 2.6 m over the sea and the ground under it was green down to the sand at 1.2 m: along every shore a bald belt
+of green moss, with the turf standing on its upper side like a kerb. One rule for both now, `shaders/shore_turf.glsl`: `shore_turf(xz, above)` = 1 turf,
+0 bare, by the height over the sea with an edge that wanders by half a metre of height.
+
+- **The ground** (`getMaterial`) goes over to `shore_ground` - sand with the slope's earth washed into it - in the scan's hollows first.
+- **The turf** (`tuft_place.comp` `shore_k`) thins out by a hashed share and stands half as high at its end; its blades go straw-coloured
+  (`grass_ground.glsl`).
+- Nothing changes above 3.2 m over the sea, on the home tile, or on water at another level (rivers, the lake). A place that lies lower keeps its own ground
+  (paving, lawns, the beach bar's raked sand are laid over this).
+
 ## Walking trails (2026-12-24)
 
 Ten footpaths, 10.2 km: from the coast road to the old cabin, up the cone beside it, from the cabin to a spur on the volcano's flank and on to the crater's rim (3.3 km, 863 m up), round Lake Bruna, up to its west rim and along the terrace over its north shore, and from the castle's car park up the ridge, over to the Saddle, with a way down to the hill track. [home.trails](../../levels/city/world/home.trails) names each trail's points and how much it is walked. [make_trails.py](../../tools/trails/make_trails.py) does the rest and writes `home.trailnet` (4.3 MB, 15 s):

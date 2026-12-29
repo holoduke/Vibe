@@ -7,6 +7,7 @@
 #include "engine/vk_engine.h"
 #include "engine/jobs.h"
 #include "engine/terrain_acceleration.h"
+#include "engine/terrain_patch_nodes.h"
 
 #include <unordered_map>
 #include <unordered_set>
@@ -36,7 +37,7 @@ struct VulkanEngine::TerrainPatchState {
 
     struct Instance {
         glm::vec4 patch;        // corner x, corner z, vertex spacing, depth range (metres)
-        glm::vec4 view;         // camera height, low (including skirt), high, tile base vertex
+        glm::vec4 view;         // camera height, low (including skirt), high, tile base vertex (mesh patches: place of the kept heights x 4096 + tile mask)
     };
 
     // The grid's index buffer (the vertices are made from gl_VertexIndex: no vertex buffer).
@@ -49,6 +50,15 @@ struct VulkanEngine::TerrainPatchState {
     void*          inst_map    = nullptr;
     VkDeviceSize   inst_offset = 0;
     uint32_t       count       = 0;
+
+    // The mesh patches' heights, kept from frame to frame (terrain_patch_heights.comp; tpnodes::HeightCache says what is
+    // due). This frame's due patches stand behind the instances in inst_buf.
+    tpnodes::HeightCache height_cache;
+    uint32_t       height_serial = ~0u;            // the chart they are of
+    VkBuffer       height_buf   = VK_NULL_HANDLE;
+    VmaAllocation  height_alloc = nullptr;
+    VkPipeline     height_pipeline = VK_NULL_HANDLE;
+    VkPipelineLayout height_layout = VK_NULL_HANDLE;
 
     VkPipeline mesh_pipeline = VK_NULL_HANDLE;
     VkPipelineLayout mesh_layout = VK_NULL_HANDLE;
@@ -102,7 +112,9 @@ struct VulkanEngine::TerrainPatchState {
     uint32_t       count_slot[kFrameOverlap] = {}; // patches handed to the cull, per frame slot (for the log)
 
     int            per_level[kLevels] = {};
+    struct Node { uint64_t key; int level; };
     std::vector<Instance> list;
+    std::vector<Node>     list_n;                  // each one's node
     std::vector<float>    list_d;                  // each one's distance, for the order
     std::vector<uint32_t> order;
 };

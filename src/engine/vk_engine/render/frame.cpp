@@ -577,7 +577,8 @@ void VulkanEngine::record_camera_culls(FrameData& frame) {
       { CPU_SCOPE("+vc-partimp"); part_imp_frame(frame.command_buffer); }
       { CPU_SCOPE("+vc-static"); cull_static_clusters(frame.command_buffer); }
       { CPU_SCOPE("+vc-parts"); cull_mesh_parts(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_parts");
-      { CPU_SCOPE("+vc-chars"); cull_characters(frame.command_buffer); } }
+      { CPU_SCOPE("+vc-chars"); cull_characters(frame.command_buffer); }
+      { CPU_SCOPE("+vc-sea"); sys<WaterSys>().water_grid_cull(frame.command_buffer); } }
     { CPU_SCOPE("+tex-stream"); tex_stream_tick(); }        // (texture levels by need: tex_stream_gpu.cpp)
     prof_mark(frame.command_buffer, "cull");
 }

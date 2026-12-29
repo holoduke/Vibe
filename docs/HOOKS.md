@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1495 hooks.
+1497 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -61,6 +61,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_BODY_FRONT` | `engine/vk_engine/player_body.cpp` | looked at from outside by the test hook or in third person: as others see it | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_BODY_RELOAD` | `engine/vk_engine/player_body.cpp` |  |  |
 | `VIBE_BODY_REST` | `engine/vk_engine/player_body.cpp` |  |  |
+| `VIBE_BODY_RT_ANEW` | `engine/vk_engine/render/body_rt.cpp` | a new build in every frame, to compare | Round of 2026-11-25, night: what the continued checks found |
 | `VIBE_BODY_RT_INSET` | `engine/vk_engine/render/body_rt.cpp` |  |  |
 | `VIBE_BODY_RT_ONE` | `engine/vk_engine/player_body.cpp` | VIBE_BODY_RT_ONE=1: everybody's ray-traced copy is the soldier in his kit, as before 2026-12-06 (to compare) | People: the plate at the neck, flickering skin, lying down (2026-12-06, night) |
 | `VIBE_BODY_RT_TEST` | `engine/vk_engine/render/body_rt.cpp` | Test hook: VIBE_BODY_RT_TEST=<n> adds n copies of the nearest soldier, a metre apart (the cost of n more). |  |
@@ -777,7 +778,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SANDSTONE` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_sandstone.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_SANDSTONE_GROUND` | `engine/vk_engine/terrain/terrain_textures.cpp`, `engine/world_props.cpp` | asked once: the question to the environment was in every try | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_SCATTER_OCCL` | `engine/vk_engine/render/world_render.cpp` |  |  |
-| `VIBE_NO_SCREENS` | (not committed yet) `engine/vk_engine/places/live_screens.cpp` | VIBE_NO_SCREENS=1: the towers' film screens stay dark (nothing read, nothing copied) | Screens that play a film |
+| `VIBE_NO_SCREENS` | `engine/vk_engine/places/live_screens.cpp` | VIBE_NO_SCREENS=1: the towers' film screens stay dark (nothing read, nothing copied) | Screens that play a film |
 | `VIBE_NO_SEAT_RULE` | `engine/vk_engine/player_body.cpp` | VIBE_NO_SEAT_RULE=1: a seated build keeps its own hip height and the drawn scale about the model's origin (as before 2026-12-08, to compare) | Skeleton round (2026-12-08, agent "skel2"): seats, the women's arms, a shoulder, the ragdoll on its own joints, free arms |
 | `VIBE_NO_SEAWEED` | `engine/vk_engine/nature/plant_gpu.cpp` |  | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |
 | `VIBE_NO_SEA_BREEZE` | `engine/vk_engine/render/environment.cpp` | VIBE_NO_SEA_BREEZE=1: the sea takes the local wind as before. | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
@@ -942,6 +943,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_PART_IMP_DEBUG` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_PART_IMP_OLD` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_PART_IMP_OLD=1: far cards only for the four lists of before 2026-12-04 | World sound and live engines (2026-11-30) |
 | `VIBE_PART_IMP_PX` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
+| `VIBE_PATCH_FRESH` | `engine/vk_engine/terrain/terrain_patches.cpp` | every height every frame: to compare | 2026-12-29: the ground patches' heights are kept, and what looked like a saving but was none |
 | `VIBE_PATCH_MESH` | `engine/vk_engine/core/setup.cpp` |  |  |
 | `VIBE_PEBBLE_QUALITY` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_PEBBLE_QUALITY=<0..3>: wins over the setting | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_PEOPLE_CAPS_DEBUG` | `engine/vk_engine/people/people_caps.cpp` |  | People's light: patches, contact shade, clothes through limbs (2026-12-07, agent "plight") |
@@ -1037,8 +1039,8 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_RT_PARKED_ALL` | `engine/vk_engine/render/rt.cpp` | VIBE_RT_PARKED_ALL=1: every part of them as before (to compare). | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_SCAN_CUTS` | `engine/vk_engine/places/world.cpp` |  | The water reviewed (2026-11-26, late) |
 | `VIBE_SCATTER_HILL_OCCL` | `engine/vk_engine/render/world_render.cpp` | VIBE_SCATTER_HILL_OCCL=1: plant cells behind a hill left out again (the old CPU test) | World sound and live engines (2026-11-30) |
+| `VIBE_SEA_GRID_ALL` | `engine/vk_engine/water/water_grid.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_SEA_GRID_PX` | `engine/vk_engine/water/water_grid.cpp` | grid cell, pixels (2026-11-28: 8 -> 4, the crests were flat facets, "blocky waves"; 2026-12-01: 4 -> 2 - a steep wave's face seen from the front was still fa... |  |
-| `VIBE_SEA_GRID_STRIP` | `engine/vk_engine/water/water_grid.cpp` | VIBE_SEA_GRID_STRIP=0: the list of six vertices a cell, as before 2026-12-05 (strips are the default) | The renderer round of 2026-12-04: measured first, then three fixes |
 | `VIBE_SECTORS` | `engine/vk_engine/places/far_sectors.cpp`, `engine/vk_engine/places/sectors.cpp` | VIBE_SECTORS=0: no sectors - neither the register's places nor the planet's own villages; 1: only the register's | Sectors: a planet filled by rule and by anybody (2026-12-27) |
 | `VIBE_SECURITY_CAM` | `engine/vk_engine/people/security_world.cpp` | VIBE_SECURITY_CAM=1: the eye by the first unit at a scene; =<s1>[,<s2>..]: pictures of its officer that long after | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_SERIAL_FRAMES` | `engine/vk_engine/render/frame.cpp` |  |  |

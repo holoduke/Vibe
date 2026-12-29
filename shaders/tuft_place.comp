@@ -179,6 +179,7 @@ float tile_noise2(vec2 wp, float k, vec2 off) {
     float a = h4.x, b = h4.y, c = h4.z, d = h4.w;
     return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
 }
+#include "shore_turf.glsl"         // WHERE THE TURF ENDS TOWARD THE SEA
 float tile_w(float w) { return max(round(kTile * w / 6.28318530718), 1.0) * 6.28318530718 / kTile; }
 float ground_relief(vec2 wp, float h) {
     float wn = tile_noise2(wp, 0.21, vec2(0.0));
@@ -1483,7 +1484,7 @@ void main() {
     const bool home = on_tile(xz);
     nf_setup();
     if (!home && !nf_inside(xz)) return;                                           // no ground known there
-    float grows = 0.0, dryness = 0.0;
+    float grows = 0.0, dryness = 0.0, shore_k = 1.0;      // (shore_k: shore_turf.glsl)
     float brunaTurf = 0.;
     bool planted = !home && near_lawn(u_near, xz - g_nf_org);
     float kept = home ? 0.0 : near_kept(u_near, xz - g_nf_org);      // (beside roads, between buildings: engine/kept_ground.h)
@@ -1713,7 +1714,8 @@ void main() {
         if (hkind==0 && h0>65. && xz.x< -360. && xz.y>340.)
             brunaTurf=brunaUnderstory(xz,h0,fl_grid(xz).x);
         if (hkind == 0 && P_CAP.w < 1.5) verge = near_verge(nfa, kept);      // (the turf)
-        grows = smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h0) * (planted || hkind > 0 || nf_range() ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0 > 52.0 ? h0 - 40.0 * stonyHeadland(xz.x, xz.y) : h0))) *      // (the long range: its bake says where the turf ends)
+        shore_k = shore_turf(xz, h0 - pc.misc.z);
+        grows = shore_k * (planted || hkind > 0 || nf_range() ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0 > 52.0 ? h0 - 40.0 * stonyHeadland(xz.x, xz.y) : h0))) *      // (the long range: its bake says where the turf ends)
                 (verge >= 0.0 ? verge_tuft(xz, verge) : smoothstep(0.25, 0.75, nfa)) * fieldw;
     } else {
         if (!home) return;
@@ -1884,6 +1886,8 @@ void main() {
     float snow_keep = 1.0 - smoothstep(0.0, 0.45, P_FADE2.z) * (1.0 - smoothstep(0.30, 0.60, P_SHAPE.x * mix(P_OBJ2.x, P_OBJ2.y, h_sqrt(f))));
     keep *= mix(1.0, snow_keep, smoothstep(0.1, 0.5, P_FADE2.z));
     if (keep < 0.999 && (keep <= 0.03 || h_sqrt(seed + f + 9.0) > sqrt(keep))) return;
+    // (toward the sand a hashed share, the rest shorter: the turf frays out over metres, it does not end like a kerb)
+    if (shore_k < 0.999 && dkind < 0 && hkind == 0 && cl_hash01(cell_id, 0x5F000000u + candidate, kind_k) > shore_k * (0.35 + 0.65 * shore_k)) return;
     float dens = P_OBJ.x * grows;
     if (dens < 10.0 && !(h_sqrt(seed + f + 3.0) > 1.0 / (dens * 10.0 + 1.0))) return;
     if (P_OBJ.y != 0.0) {
@@ -1893,6 +1897,7 @@ void main() {
 
     // ---- 5. Transform ----
     float size = mix(P_OBJ2.x, P_OBJ2.y, h_sqrt(f)) * fade * mix(0.45, 1.0, keep);      // (shorter toward the snow)
+    if (dkind < 0 && hkind == 0) size *= mix(0.50, 1.0, shore_k);
     if (hkind > 0) size *= heath_size(heath_k);      // (smaller plants where a drift frays out)
     if (planted && dkind < 0) size *= 0.76 + 0.19 * h_sqrt(f + 5.0);
     else size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);
