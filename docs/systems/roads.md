@@ -245,6 +245,15 @@ Rules that came out of it:
   cannot both be drawn from the field (one road per 4 m texel, read bilinearly: stair-stepped edges, tangled
   paint). In the field a ramp is a **shelf only** (written as verge, 5.7 and up: level gravel, no asphalt), and
   it **yields**: within `kMainFirst` (12 m) of a road that is not a ramp, the road has the texel.
+- **On a road's shoulder a ramp lies in that road's slope** (2026-12-29, `city_roads.cpp build_interchange`, `Line::lean`, `highway::ramp_lean`).
+  It was a level slab 4 cm over the road's crown: 5 to 9 cm over the asphalt beside it along the whole inner edge, and a ledge of 0.3 m in
+  the ground where the shelf began (the mall's west entrance). Now its line drops with the road's 2 % and its sheet leans with it; it goes
+  level where the two part and climbs only when it is clear of the road. `ramp_lean` is the one source: the sheet's five points across
+  (`bridges.cpp`), the barrier's top, and the ground the wheels feel (`deck_of`) all ask it. The sheet begins `kRimIn` inside the road's
+  asphalt, whose rim is dusty and broken; the wedge between the two (`ramp_gore.h`) is paved as far as the ramp stays level with the road.
+  R4 comes down 8.4 m beside the coast road and moves onto its edge from J + 235 to J + 287; its lane ends at J + 350. The climbs are one
+  even grade with bent ends (`grade`). The mall's pavement at its west entrance begins at the slip lane's far edge (`mall_roads.py slip_clear`:
+  it lay across the lane); after a change of the ramps run `tools/mall/make_mall.py` again. A change here: raise `kBuilderVersion` (13) and bake with `vibe_roadbake`.
 - **Signs.** The field's distance is signed; a blend between texels of opposite signs passes through zero and
   reads as a road's middle. `rm_hw_dh` (terrain_rm_noise_road.glsl) guards it: four texels of both signs none
   of which is inside 5.6 are read without signs (the shelf stays, no asphalt). It tells a ramp by its width

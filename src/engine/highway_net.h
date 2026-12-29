@@ -48,6 +48,10 @@ struct Line {
     // beside it that drew a band of asphalt.)
     bool                   flip = false;
     std::vector<uint8_t>   sheet;
+    // A ramp on the shoulder of a road (city_roads.cpp build_interchange): per point which side that road is on (x: +1 the
+    // left normal's (-t.y, t.x), -1 the other), how far the sheet lies in that road's slope there (y: 1 all of it, 0 its own crown)
+    // and the metres to that road's centre line (z).
+    std::vector<glm::vec3> lean;
 };
 
 // kind: 0 a bridge over water; 1 a flyover; 2 a SLIP LANE - a ramp where it runs beside a road, on that road's

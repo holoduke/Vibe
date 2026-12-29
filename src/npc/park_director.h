@@ -50,6 +50,9 @@ class ParkDirector {
     static constexpr float kOwed = 12.0f;       // s: who has let one in and does not go himself has lost his turn
     static constexpr float kStood = 2.0f;       // s: a turn that gets no further for so long has come to a stand
     static constexpr float kGap = 3.0f;         // s to the next car: a gap
+    // Seconds of going on as he does that take him as far as he needs to stop in (gently in a car park, 3 m/s2 on a road).
+    static float stops_in(float v) { return 0.5f + std::min(v / 4.0f, 0.5f + v / 6.5f); }
+    static constexpr float kFastest = 28.0f;    // m/s the fastest on the island's roads: so far off a car can be that still counts
     static constexpr float kLook = 0.2f;        // s between two looks at a ground that is asked for
     static constexpr float kForget = 2.5f;      // s without a word from who asked, and it is nobody's
     static constexpr float kRoom = 0.25f;       // m the ground is wider and longer than the car
@@ -280,7 +283,7 @@ class ParkDirector {
     }
 
     // Does somebody drive over `at` just now (what is left of his turn)?
-    bool driven_on(const VBox& at) const { for (const Ground& g : grounds_) if (g.goes() && near(g, at) && on(g, at)) return true; return false; }
+    bool driven_on(const VBox& at, float room = 0.0f) const { for (const Ground& g : grounds_) if (g.goes() && near(g, at) && on(g, at, room)) return true; return false; }
 
     // ---- each step
     void tick(float dt, const VehicleSpace& space) {
@@ -326,7 +329,8 @@ class ParkDirector {
         return false;
     }
     static bool on(const Claim& o, const VBox& b) { for (const VBox& w : o.way) if (vs_gap(w, b) < 0.1f) return true; return false; }
-    static bool on(const Ground& g, const VBox& b) { for (const Step& s : g.sweep) if (vs_gap(s.box, b) < 0.0f) return true; return false; }
+    // (`room`: how far into the ground's edge does not count - it is kRoom wider than its car)
+    static bool on(const Ground& g, const VBox& b, float room = 0.0f) { for (const Step& s : g.sweep) if (vs_gap(s.box, b) < -room) return true; return false; }
     const std::vector<Ground>& grounds() const { return grounds_; }
     const std::vector<Claim>& claims() const { return claims_; }
     void clear() { grounds_.clear(); claims_.clear(); owed_.clear(); }
@@ -420,19 +424,40 @@ class ParkDirector {
         }
         return false;
     }
-    // The ground somebody going v covers from t0 to t1 s on.
+    // The ground somebody going v covers from t0 to t1 s on: round the bend he is in (VBox::turn). Drawn straight on, a car half-way round
+    // the corner of an aisle was "not coming"; the one that was let back out before it stood across its way, and the car park with them.
     static VBox between(const VBox& o, float t0, float t1) {
         const float v = glm::length(o.vel);
         if (v < 0.2f) return o;
-        const glm::vec2 t = o.vel / v, m = o.c + o.vel * (0.5f * (t0 + t1));
-        return vs_box(o.key, glm::vec3(m.x, o.y, m.y), std::atan2(t.x, -t.y), std::max(o.hl, o.hw) + v * (t1 - t0) * 0.5f, std::min(o.hl, o.hw));
+        const float a = std::atan2(o.vel.x, -o.vel.y), long_h = std::max(o.hl, o.hw), wide_h = std::min(o.hl, o.hw);
+        const auto at = [&](float s) {
+            const float k = std::abs(o.turn * s) > 1.4f ? std::copysign(1.4f / std::abs(s), o.turn) : o.turn;      // (no bend goes on for ever)
+            if (std::abs(k) < 1e-3f) return o.c + s * glm::vec2(std::sin(a), -std::cos(a));
+            return o.c + glm::vec2(std::cos(a) - std::cos(a + k * s), std::sin(a) - std::sin(a + k * s)) / k;
+        };
+        const glm::vec2 p = at(v * t0), q = at(v * t1), d = q - p, m = 0.5f * (p + q);
+        const float chord = glm::length(d), bow = std::min(0.125f * std::abs(o.turn) * chord * chord, 1.0f);
+        VBox b = vs_box(o.key, glm::vec3(m.x, o.y, m.y), chord > 1e-3f ? std::atan2(d.x, -d.y) : a, long_h, wide_h + 0.5f * bow);
+        b.hl = long_h + 0.5f * chord;       // (set, not asked for: vs_box makes nobody longer than 14 m, and of what a fast car covers only the middle was looked at)
+        return b;
+    }
+    // Does who stands so near (`now`, m) come no nearer on the way? Then he stands beside it, not in it: a lorry that set out round a
+    // corner waited for ever for a car that had pulled over 17 cm beside it - a ground is kRoom wider than its car (2026-12-29).
+    static bool beside(const Ground& g, const VBox& o, float now) {
+        if (now >= kRoom || now < 0.02f) return false;
+        for (const Step& s : g.sweep) if (s.s > g.driven && vs_gap(s.box, o) + kRoom < now - 0.02f) return false;
+        return true;
     }
     // Who is in the way (0: it is empty)? A car on it (`coming`: or about to be, too fast to stop before it), or somebody on foot who
     // will be at one of its steps when the car gets there. What is parked does not count - the turn was chosen clear of it (npc/bay_turn.h) - nor who belongs to the car.
     uint32_t in_the_way(const Ground& g, const VehicleSpace& space, bool coming) const {
         near_.clear();
         const bool gap = coming && g.yields && (g.waited < kLetIn || owes(0, g));
-        space.around(g.c, g.r + (gap ? 24.0f : 9.0f), near_);
+        // (as far as the fastest gets in the time that is looked at. It was 9 m here, 24 m for a gap: enough in a car park, but at a mouth on the
+        //  coast road who had been waved in turned left before a car that did 26 m/s 45 m off; the two stood nose to nose in the middle, and
+        //  the road behind them for two days. 2026-12-29)
+        const auto looks = [&](float v) { return std::max(gap ? kGap : 0.0f, stops_in(v)); };
+        space.around(g.c, g.r + (coming && (g.yields || g.backs) ? kFastest * looks(kFastest) : 9.0f), near_);
         const VBox* car = space.get(g.key);
         for (const VBox* o : near_) {
             const bool person = (o->flags & kVsPerson) != 0;
@@ -450,7 +475,8 @@ class ParkDirector {
             }
             if (glm::length(o->vel) > 1.0f && ahead(g, *o, o->fwd(), 0.0f)) continue;
             if (coming && car && !g.backs && follows(*o, *car)) continue;      // (it stops behind him)
-            const VBox b = coming ? between(*o, 0.0f, gap ? kGap : 0.5f + glm::length(o->vel) / 4.0f) : *o;
+            if (car && glm::length(o->vel) < 0.2f && beside(g, *o, vs_gap(*car, *o))) continue;
+            const VBox b = coming ? between(*o, 0.0f, looks(glm::length(o->vel))) : *o;
             if (near(g, b) && on(g, b)) return o->key;
         }
         return 0;

@@ -110,7 +110,12 @@ void VehicleSpace::put(const VBox& b) {
         const int s = it->second;
         const int64_t c = cell(b.c);
         if ((box_[s].flags ^ b.flags) & kVsSiren) set_siren(s,b.flags & kVsSiren);
+        // (how it bends, from its last two places; held while it stands. Noise in a walker's heading is no bend)
+        const VBox was = box_[size_t(s)];
         box_[size_t(s)] = b;
+        if (const float m = glm::distance(b.c, was.c); m > 0.02f && m < 3.0f && !(b.flags & kVsPerson))
+            box_[size_t(s)].turn = std::clamp(std::remainder(b.yaw - was.yaw, 6.2831853f) / m, -0.25f, 0.25f);
+        else box_[size_t(s)].turn = was.turn;
         if (c != cell_[size_t(s)]) { unlink(s); link(s); }
         return;
     }

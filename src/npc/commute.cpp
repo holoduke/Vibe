@@ -2118,6 +2118,13 @@ struct Commute::Impl {
             }
             return true;
         }
+        // (out of sight it is put on the lane back: only where that is free. One was put into a car that waited there - 2026-12-29)
+        if (!c.near_ && space) {
+            glm::vec2 nd; const glm::vec3 to = path_at(*np, 0.0f, &nd);
+            VBox there = box_of(c); there.c = xz(to); there.y = to.y; there.yaw = yaw_of(np->rev ? -nd : nd);
+            turn_why = "somebody stands on the lane back";
+            if (!space->may_move(there)) { drop_turn(c); return false; }
+        }
         c.turn_p = 0.5f * (xz(op) + xz(on)); c.turn_d = d; c.turn_half = half;
         c.turning = true; c.turn_rev = false; c.turn_blocked = false; c.turn_adv = 0.0f; c.passing = false; c.v = 0.0f;
         c.turn.begin(yaw_of(-d), -1);
@@ -3305,7 +3312,9 @@ struct Commute::Impl {
                         }
                         return c.committed = true;
                     };
-                    if (all_clear && c.s > e.s_stop - 1.0f && !goes()) all_clear = false;
+                    // (asked while he can still stop at the line. Asked at the line itself, one who came to it at 3.5 m/s and was told no rolled
+                    //  a metre past it and drove on with nobody told: nose to nose with the coast road's next car, for the rest of the day)
+                    if (all_clear && c.s > e.s_stop - 1.0f - c.v * c.v / 5.0f && !goes()) all_clear = false;
                     if (!all_clear) {
                         const float to_stop = e.s_stop - c.s;
                         if (to_stop > -1.0f) {
@@ -4573,7 +4582,7 @@ void Commute::on_course(std::vector<OnCourse>& out) const {
         if (q.lane < 0 || q.lane > 1) continue;
         const Lane& L = d_->lanes[size_t(q.lane)];
         float cs = 0.0f; lane_at(L, q.lu + (c.s - q.s), nullptr, &cs);
-        out.push_back({ cs, (d_->lane_off + d_->course.swing(cs, L.cdir)) * float(L.cdir), c.v * float(L.cdir), kCarKind[car_kind(c.look)].half_l, kCarKind[car_kind(c.look)].half_w, 200000 + int(k) });
+        out.push_back({ cs, (d_->lane_off + d_->course.swing(cs, L.cdir)) * float(L.cdir), c.v * float(L.cdir), kCarKind[car_kind(c.look)].half_l, kCarKind[car_kind(c.look)].half_w, 200000 + int(k), c.dead || c.abandoned });
     }
 }
 

@@ -9,7 +9,7 @@ def write_court_paint(section):
 
 def read_sign_kit():
     parts = {}
-    with open(os.path.join(ROOT, 'assets', 'signs', 'kit.mesh')) as f:
+    with open(os.path.join(ROOT, 'levels', 'city', 'signs', 'kit.mesh')) as f:
         for line in f:
             if not line.startswith('mesh '): continue
             _, name, n = line.split()

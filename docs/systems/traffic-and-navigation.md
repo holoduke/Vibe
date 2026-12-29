@@ -441,6 +441,18 @@ The traffic centre (`npc/traffic_centre.h`) runs the junctions with lights. The 
 - *Somebody of the town on foot before a bus or a car* holds it for eight seconds (`npc_step.cpp`); then it creeps up to him and the guard asks him aside. Both had waited for the other for good.
 - *A quarry lorry's new way starts clean* (`quarry.cpp take_way`): the metres at which it is past an obstacle belong to the way it was on. Kept, it drove 2.3 m beside its line over the weighbridge's hut.
 
+**The queue at the launch site's entrance (2026-12-29).** It looked like one lane too few (6 cars a day turn in there). Traced second by second, every long wait began with two cars nose to nose, and none of the causes was the place itself:
+- *How far one looks before letting somebody go* (`stops_in`, `kFastest`): as far as the one who comes needs to stop in, at his speed. It was 9 m, or 24 m for a gap: somebody was waved in before a car that did 26 m/s 45 m off.
+- *Round the bend* (`between`, `VBox::turn`): what a moving car will cover follows the bend he is in. Drawn straight on, a car half-way round an aisle's corner was "not coming".
+- *Asked in time* (`commute.cpp`): a driver asks while he can still stop at the line, not at the line.
+- *A queue of commuters is a queue* (`npc_traffic.cpp can_pass`, `kCreep`): nobody overtakes who waits or creeps up. Only the world's own traffic counted as one, and who drove past eight waiting commuters met the traffic from the other side with no way back in. Who stands for good (`OnCourse::forgood`) is still passed.
+- *Who has pulled over beside a car is not in its way* (`ParkDirector::beside`): a ground is `kRoom` wider than its car, and a lorry with a car 17 cm beside it was refused for good.
+- *Turned round out of sight* (`commute.cpp`): a car nobody sees is put on the lane back only where that is free.
+- *A tail that swings out* (`npc_traffic.cpp drive`): a lorry on its way back from the shoulder rolls straight on first when its turn would put its tail into the car beside it.
+- *A gap he just fits in* (`step_aside.h`): who is asked aside and finds nothing tries once more with 5 cm to spare instead of 25: between two bays there is a way out.
+
+Measured, 13 worlds of 4 days, before and after: 8,565 -> 8,670 trips, 26 -> 0 touches, 938 -> 302 waits over 40 s; long waits and standoffs at the launch site 201 -> 0. Thirteen other worlds, which had had no jam: 8,471 -> 8,452 trips, 231 -> 272 waits. One lane is enough there. What is left: every tenth day somebody waits two minutes at the fuel station.
+
 *Measured* after all of this: 13 worlds of 7 days with somebody looking at every place (`near`): 12,748 trips, nobody touched anybody, nobody stood for more than 10 minutes, 6 for more than 2. The same without anybody near (`far`): 15,649 trips, nobody touched, nobody struck, 5 for more than 2 minutes, all at the fuel station. **Run both**: the two drive by different rules, and each had faults the other did not show.
 
 **Measuring: days of traffic without a window.** `vibe_server --traffic <days> <seed> near|far [log] [lights=<junction>] [pass=<x>,<z>] [scene=<t>,<x>,<z>]` runs the real land with its commuters, traffic, fleets and people (`tools/server/traffic_sim.cpp`; one game day is 24 minutes). `near`: somebody looks at every place, so all of it is driven in full. It says who stood for more than 2 minutes (`[long]`) or 10 (`[stuck]`), who touched whom, and per place how many came. `scene` prints everybody around a spot at a time: the quickest way to the first cause of a jam. Thirteen worlds side by side: `bash tools/dev/traffic_months.sh 13 7 near`.

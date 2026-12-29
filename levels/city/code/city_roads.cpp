@@ -800,8 +800,8 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
     const Line B = g_lines[size_t(g_south_info.w)];
     if (ji + 1 >= H.p.size() || B.p.size() < 100) return;
     const float sJ = H.s[ji];
-    constexpr float kR3Lane = 400.0f;                    // R3 leaves the course this far before J (the other three ramps: 330)
-    if (sJ - (kR3Lane + 10.0f) < H.s.front() || sJ + 340.0f > H.s.back()) return;
+    constexpr float kR3Lane = 400.0f;                    // R3 leaves the course this far before J (R4 joins it 350 past it, the other two: 330)
+    if (sJ - (kR3Lane + 10.0f) < H.s.front() || sJ + 360.0f > H.s.back()) return;
     const glm::vec2 j0(H.p[ji].x, H.p[ji].z);
     glm::vec2 t = glm::normalize(glm::vec2(H.p[ji + 1].x - H.p[ji - 1].x, H.p[ji + 1].z - H.p[ji - 1].z));      // the way the course's metres run (west here)
     const float S0 = B.s.front();
@@ -860,9 +860,11 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
     // R4: south (northbound) -> course westbound, over the course
     beside(B, S0 + 14.0f, S0 + 0.5f, kLaneC, kLaneC, -t, way[2]);
     { const glm::vec2 a = way[2].back(); for (float d = 4.0f; d <= 56.0f; d += 4.0f) way[2].push_back(a - w * d); }
-    bend(side_pt(H, sJ + 235.0f, kEdge, -w), line_at(H, sJ + 235.0f).t, way[2]);
-    beside(H, sJ + 235.0f, sJ + 270.0f, kEdge, kEdge, -w, way[2]);
-    beside(H, sJ + 270.0f, sJ + 330.0f, kEdge, kIn, -w, way[2]);
+    // (clear of the course's asphalt while it comes down, and only then over onto its edge: 2026-12-29)
+    constexpr float kClear = 8.4f;
+    bend(side_pt(H, sJ + 235.0f, kClear, -w), line_at(H, sJ + 235.0f).t, way[2]);
+    for (float s = sJ + 239.0f; s <= sJ + 290.0f; s += 4.0f) way[2].push_back(side_pt(H, s, glm::mix(kClear, kEdge, sstep(sJ + 235.0f, sJ + 287.0f, s)), -w));
+    beside(H, sJ + 287.0f, sJ + 350.0f, kEdge, kIn, -w, way[2]);
     // R3: course westbound -> south, over the course, R2 and the highway
     // (2026-12-12, agent "exits": its lane on the course's shoulder began 24 m before it turns out to climb - 56 m of lane,
     //  taper included, to leave an 80 km/h road by. It begins 70 m earlier: 126 m. vibe_roadbake --junctions: >= 100.)
@@ -895,8 +897,8 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
             float best = 1e9f; size_t ic = 0;
             const size_t lim = r == 3 ? mark[3] : n;
             for (size_t i = 0; i < lim; ++i) { const float d = line_near(H, P[i]).d; if (d < best && u[i] > 60.0f && u[i] < u[n - 1] - 100.0f) { best = d; ic = i; } }
-            u0 = u[ic] - 30.0f;
-            u1 = r == 3 ? u[mark[3]] + 28.0f : u[ic] + 30.0f;
+            u0 = u[ic] - (r == 2 ? 22.0f : 30.0f);
+            u1 = r == 3 ? u[mark[3]] + 28.0f : u[ic] + 22.0f;
         }
         // THE POINTS' ORDER (not the traffic's way): where a ramp runs beside a road its points must run AGAINST
         // that road's. The field holds a signed distance per texel, of whichever road is nearest; between a
@@ -917,6 +919,35 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
         // (R4's only: R3 flies OVER the highway's first metres - with this its deck sagged where it crossed them, a step of
         //  0.29 m in its points: [probe] line 6 at 325 m, the car thrown at 20 m/s)
         auto on_B = [&](const LineNear& b) { return r != 2 ? 0.0f : (1.0f - sstep(kLaneC + 1.0f, 12.0f, b.d)) * (1.0f - sstep(S0 + 20.0f, S0 + 40.0f, b.s)); };      // (by the highway's first metres only: R3 comes down into it 285 m on)
+        // ON A ROAD'S SHOULDER A RAMP LIES IN THAT ROAD'S SLOPE (Line::lean), AND IT CLIMBS WHEN IT IS CLEAR OF IT (2026-12-29). A level
+        // lane 4 cm over the road's crown, 5.8 m out, stood 5 to 9 cm over the road's asphalt along its whole inner edge - a dark
+        // lip beside the edge line -, hung as far over the ground on its outer side, and where the ground beside it went over to
+        // the ramp's shelf there was a ledge of 0.3 m; R4 climbed 0.3 m while it still lay on the coast road.
+        // (Beside a road, not end to end with it: the highway's first metres lie between R1 and R4.)
+        const float half = kPaved * kRampK;
+        auto beside_of = [&](size_t i, float& side) {
+            const LineNear a = line_near(H, P[i]), b = line_near(B, P[i]);
+            const bool on_b = b.s > S0 + 40.0f && b.d < a.d;
+            const LineAt R = on_b ? line_at(B, b.s) : line_at(H, a.s);
+            const glm::vec2 way = P[std::min(i + 1, n - 1)] - P[i > 0 ? i - 1 : 0];
+            side = glm::dot(R.p - P[i], glm::vec2(-way.y, way.x)) >= 0.0f ? 1.0f : -1.0f;
+            return on_b ? b.d : a.d;
+        };
+        float run0 = 150.0f, run1 = 150.0f;                 // (metres it climbs and comes down in: less where it lies on a road until nearer)
+        if (r >= 2) for (int e = 0; e < 2; ++e)
+            for (size_t j = 0; j < n; ++j) {
+                const size_t i = e ? j : n - 1 - j;
+                const float run = e ? u[i] - u1 : u0 - u[i];
+                if (float side = 0.0f; run < 60.0f || beside_of(i, side) > kPaved + half + 0.2f) continue;
+                (e ? run1 : run0) = std::min(150.0f, run);
+                break;
+            }
+        // (one grade, with a fifth of the run bent at either end: a smooth step is steepest in its middle, half as much again as its mean)
+        auto grade = [](float a, float b, float x) {
+            const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f), m = std::min(t, 1.0f - t), h = m < 0.2f ? 3.125f * m * m : 1.25f * (m - 0.1f);
+            return t < 0.5f ? h : 1.0f - h;
+        };
+        auto climb = [&](size_t i, const LineNear& b) { return r < 2 ? 0.0f : grade(u0 - run0, u0, u[i]) * (1.0f - grade(u1, u1 + run1, u[i])) * (1.0f - on_B(b)); };
         Line L;
         L.k = kRampK;
         L.ramp = true;
@@ -925,9 +956,9 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
             float wa = 1.0f / ((a.d + 12.0f) * (a.d + 12.0f)), wb = 1.0f / ((b.d + 12.0f) * (b.d + 12.0f));
             wa *= wa; wb *= wb;                          // (beside one road the other counts for nothing: a slip lane is to the centimetre)
             const float dmin = std::min(a.d, b.d);
-            // (on a road's shelf: 4 cm over its crown - the sheet then clears the shelf's fall from edge to edge)
-            const float on_shelf = 1.0f - sstep(9.0f, 14.0f, dmin);
-            float y = (a.h * wa + b.h * wb) / (wa + wb) + 0.04f * on_shelf - (1.0f - on_shelf) * cross_fall(std::min(dmin, kVerge)) * (1.0f - sstep(10.0f, 25.0f, dmin));
+            float side = 1.0f;
+            const float d_road = beside_of(i, side), up = climb(i, b), low = 1.0f - sstep(0.02f, 0.15f, up);
+            float y = (a.h * wa + b.h * wb) / (wa + wb) - 0.02f * std::min(d_road, 10.0f) * (1.0f - sstep(10.0f, 25.0f, d_road)) * low;
             // ([roads 2026-12-05] ON THE LIP - R1's and R4's 14 m that are a lane of the highway - the ground is the ramp's
             //  where it is the nearest road, from 2.2 m to the asphalt's edge: there its crown falls 4.8 % either way (its
             //  width class) over a highway that falls 2 % outwards, and behind the highway's first point (the nose between
@@ -936,8 +967,9 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
             //  At the crown's own height: 6 cm at most either way.)
             const float lip = (1.0f - sstep(kLaneC + 0.5f, kLaneC + 2.5f, b.d)) * (1.0f - sstep(S0 + 14.0f, S0 + 24.0f, b.s));
             y = glm::mix(y, b.h, lip);
-            if (r >= 2) y += kUp * sstep(u0 - 150.0f, u0, u[i]) * (1.0f - sstep(u1, u1 + 150.0f, u[i])) * (1.0f - on_B(b));
+            y += kUp * up;
             L.p.push_back(glm::vec3(P[i].x, y, P[i].y));
+            L.lean.push_back({ side, (1.0f - sstep(0.0f, 4.0f, d_road - half - kPaved)) * low * (1.0f - lip), d_road });
         }
         finish_line(L, kSouthS0 + 30000.0f + 3000.0f * float(r));
         // What each stretch is (Span::kind): a flyover over what it crosses, beside a road while it is climbing, and
@@ -948,7 +980,7 @@ void build_interchange(size_t ji, glm::vec2 w, float wl) {
             std::vector<uint8_t> f(n, 0);
             for (size_t i = 0; i < n; ++i) {
                 const LineNear a = line_near(H, P[i]), b = line_near(B, P[i]);
-                const float up = r >= 2 ? kUp * sstep(u0 - 150.0f, u0, u[i]) * (1.0f - sstep(u1, u1 + 150.0f, u[i])) * (1.0f - on_B(b)) : 0.0f;
+                const float up = kUp * climb(i, b);
                 const float dmin = std::min(a.d, b.s < S0 + 1.0f ? 1e9f : b.d);          // (beside a road: not end to end with it)
                 // (the land under it: a road's shelf within 9 m of that road, else the land as it lay. Beside the south
                 //  highway the rule was "a deck wherever it is up and a road is within 20 m": the deck ran into the

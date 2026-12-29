@@ -178,7 +178,7 @@ void World::Impl::build_things() {
         }
     }
     // (the commuters' cars on the course: followed and passed as this world's own)
-    if (commute) { std::vector<Commute::OnCourse> oc; commute->on_course(oc); for (const auto& t : oc) things.push_back({ t.s, t.goff, t.v, t.hl, t.hw, t.key, false }); }
+    if (commute) { std::vector<Commute::OnCourse> oc; commute->on_course(oc); for (const auto& t : oc) things.push_back({ t.s, t.goff, t.v, t.hl, t.hw, t.key, false, false, t.forgood }); }
     // (... and those on a lane that leaves or joins it - a turn in or out: where they stand on it, as the obstacles are found)
     if (commute) {
         std::vector<Commute::Beside> bc; commute->beside_course(bc);
@@ -459,7 +459,11 @@ bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) c
         if (!next) break;
         if (n > 0 && nr.gc - lr[n - 1].gc - next->hl - line[n - 1]->hl > 20.0f + 0.9f * std::max(nr.v, 0.0f)) break;      // (room to pull in behind that one)
         if (n == 3) return false;                              // (a longer queue than can be passed in one go)
-        if (queued(next->key) && (nr.v < 1.0f || agents[size_t(next->key)].ov)) return false;    // (a jam: it waits its turn behind a car that waits, or is pulling out itself - A JAM)
+        // (a jam: it waits its turn behind a car that waits or creeps up, or is pulling out itself - A JAM. A commuter's car is one like any
+        //  other: it counted as a thing to go round, and who overtook a queue of them before the launch site met the traffic from there
+        //  with no way back in, and the road stood for hours. 2026-12-29)
+        const bool mine = queued(next->key), commuter = next->key >= 200000 && next->key < 300000 && !next->forgood;
+        if ((mine || commuter) && (nr.v < kCreep || (mine && agents[size_t(next->key)].ov))) return false;
         line[n] = next; lr[n] = nr; ++n;
     }
     if (n == 0) return false;
@@ -1735,6 +1739,15 @@ void World::Impl::drive(Agent& c, glm::vec3 target, float v_want, float dt, floa
                 ok = space->may_move(vs_box_of(c));
             }
             c.pos = to; c.yaw = to_yaw;
+        }
+        // (its tail swings out as it turns: a lorry on its way back from the shoulder stood for a quarter of an hour because each step turned
+        //  its corner into the car beside it. Then a little way straight on first, where that is free. 2026-12-29)
+        if (!ok && !c.reverse && sp < 2.5f && std::abs(c.steer) > 0.02f && (c.cs == Cruise || c.cs == Approach) && c.lat > 1.2f && c.lat < kShoulder + 1.0f) {
+            const glm::vec2 g(std::sin(g_yaw), -std::cos(g_yaw));
+            c.yaw = g_yaw;
+            c.rear = g_rear + glm::vec3(g.x, 0.0f, g.y) * (sp * dt); c.rear.y = g_rear.y;
+            c.pos.x = g_pos.x + g.x * sp * dt; c.pos.z = g_pos.z + g.y * sp * dt;
+            ok = space->may_move(vs_box_of(c));
         }
         space->note_blocked(vs_key_of(c), !ok, dt);
         if (!ok) { c.pos = g_pos; c.rear = g_rear; c.yaw = g_yaw; c.speed = 0.0f; }

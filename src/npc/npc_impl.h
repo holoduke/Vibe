@@ -964,6 +964,7 @@ struct World::Impl {
     //             (the traffic gets another). Nothing stands in a jam for good.
     static constexpr float kShoulder = 3.15f;     // how far right of the centre line a car goes to make way
     static constexpr float kPastStanding = 11.0f; // m/s at most past something that stands
+    static constexpr float kCreep = 4.0f;         // m/s: slower than this on the open road is a queue that creeps up, not somebody to overtake
     static constexpr float kJamTurn = 60.0f;      // seconds stood behind something that stands before a driver thinks of turning round
     static constexpr float kJamForGood = 19.0f;   // ... behind something that stands for good (Thing::forgood)
     // THE COURSE CLOSED AT A PLACE (2026-12-03, round 4): where a car found no planned way round something that stands
