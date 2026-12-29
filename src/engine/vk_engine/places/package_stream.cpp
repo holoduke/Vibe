@@ -29,6 +29,7 @@
 #include "npc/shop_hours.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/facade_glass.h"
+#include "engine/vk_engine/systems/live_screens.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/terrain_data.h"
@@ -179,6 +180,11 @@ void p_items_free(std::vector<PItem>& items) {
 }
 enum PlotRole : int { kShell = 0, kProps = 1, kPlain = 2, kBox = 3, kRooms = 4, kRoles = 5 };
 
+// The place's n-th film (`film <file>`): its number in the game, -1 none.
+int film_slot(const Package& pk, int n) {
+    const std::vector<std::string> f = pk.files_of("film");
+    return n >= 0 && size_t(n) < f.size() ? live_screens::slot_of(pk.uri(f[size_t(n)])) : -1;
+}
 // A group "<set>.<material>[@<metres>]": its set, its material, its place in the world.
 void p_dress(const Package& pk, PItem& it, const std::string& name, glm::vec3 base) {
     const size_t dot = name.find('.');
@@ -199,8 +205,12 @@ void p_dress(const Package& pk, PItem& it, const std::string& name, glm::vec3 ba
     if (!mt) mt = &kDefault;
     game::LevelMesh& m = it.mesh;
     m.tex_albedo = mt->tex;
+    if (facade::film_wall(mt->tex)) {      // (the place's n-th film -> its number in the game; none left, or no such film: liquid light)
+        const int slot = film_slot(pk, facade::kFilm - mt->tex);
+        m.tex_albedo = slot < 0 ? facade::kMedia : facade::kFilm - slot;
+    }
     // The roadside prints use albedo[54]. Normal[54] belongs to clothing.
-    m.tex_normal = mt->tex == 54 ? -1 : mt->tex;
+    m.tex_normal = mt->tex == 54 ? -1 : m.tex_albedo < -99 ? m.tex_albedo : mt->tex;
     m.tint = mt->tint; m.fallback = mt->tex >= 0 ? mt->tint * 0.5f : mt->tint;
     if (mt->bedrock && !sway) {
         // Same world-space scan as the landscape formations. No kit atlas
@@ -540,9 +550,10 @@ struct SideData {
         uint8_t kind;
         bool warm, glow;
         glm::vec3 colour;
-        explicit RoomCone(const place_package::RoomLamp& l)
+        int film;                                         // (>= 0: in the colours of that film, live_screens::slot_of)
+        explicit RoomCone(const place_package::RoomLamp& l, int film_ = -1)
             : inner(l.cos_inner), reach(l.reach > 0.f ? l.reach : kRoomSpotReach),
-              kind(l.wash ? 3 : l.sky ? (l.cast ? 4 : 2) : l.night_only ? 1 : 0), warm(l.warm), glow(l.glow), colour(l.colour) {}      // (4: `sky cast`, a sky light with a shadow)
+              kind(l.wash ? 3 : l.sky ? (l.cast ? 4 : 2) : l.night_only ? 1 : 0), warm(l.warm), glow(l.glow), colour(l.colour), film(film_) {}      // (4: `sky cast`, a sky light with a shadow)
     };
     std::vector<RoomCone> room_cones;
     struct Zone { std::string set; glm::vec3 lo, hi; float show; };
@@ -862,7 +873,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
                 D.room_lights.push_back(glm::vec4(b + rl.pos, rl.strength));
                 D.room_light_plot.push_back(-1);
                 D.room_spots.push_back(glm::vec4(rl.dir, rl.cos_outer));
-                D.room_cones.emplace_back(rl);
+                D.room_cones.emplace_back(rl, rl.film < 0 ? -1 : film_slot(pk, rl.film));
             }
             else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4 ||
                      std::sscanf(line, "lawn %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4)
@@ -936,7 +947,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
                 D.room_lights.push_back(glm::vec4(b + plots::to_site(L, rl.pos), rl.strength)); D.room_light_plot.push_back(int(pi));
                 const glm::vec3 sd = plots::to_site(L, rl.pos + rl.dir) - plots::to_site(L, rl.pos);      // (the axis turned with the plot)
                 D.room_spots.push_back(glm::vec4(rl.spot() ? glm::normalize(sd) : rl.dir, rl.cos_outer));
-                D.room_cones.emplace_back(rl);
+                D.room_cones.emplace_back(rl, rl.film < 0 ? -1 : film_slot(pk, rl.film));
             }
             else if (std::sscanf(line, "bed %f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &k) == 7) D.beds.push_back({ b + plots::to_site(L, p), b + plots::to_site(L, q), k });
             else if (std::sscanf(line, "light %f %f %f", &p.x, &p.y, &p.z) == 3) { if (!pk.lamps_code) D.lamps.push_back(b + plots::to_site(L, p)); }
@@ -2550,7 +2561,7 @@ bool PackagesSys::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>
             if (li < P.room_spots.size() && P.room_spots[li].w >= -1.0f && spots) {
                 const glm::vec3 ax = glm::normalize(glm::mat3(P.X) * glm::vec3(P.room_spots[li]));
                 light_list_add_room_spot(P.to_chart(glm::vec3(l)), w * kRoomLampPower, ax, cone.inner, P.room_spots[li].w,
-                                         flood && !cone.warm ? glm::vec3(.92f,1.04f,1.22f) : cone.colour,
+                                         flood && !cone.warm ? glm::vec3(.92f,1.04f,1.22f) : cone.film >= 0 ? cone.colour * eng.sys<LiveScreensSys>().light(cone.film) : cone.colour,
                                          flood ? .29f : -.1f, cone.glow, cone.reach);
                 continue;
             }

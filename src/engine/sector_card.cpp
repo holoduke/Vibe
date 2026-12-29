@@ -61,7 +61,7 @@ Look look_of(const place_package::Package& p, const std::string& set, const std:
     else if (m->night == place_package::Material::kLamp) k.light = 0.5f * m->night_v.y;
     else k.light = 0.2f * std::max(m->glow.x, std::max(m->glow.y, m->glow.z));
     if (tex <= -92 && tex >= -95) k.light = 0.03f;      // (its lit rooms, seen through a coated pane: as facade_glass.glsl has them from afar)
-    if (tex <= -96 && tex >= -99) k.light = 0.6f;       // (a wall of light: shaders/media_wall.glsl)
+    if (tex <= -96 && tex >= -107) k.light = 0.6f;       // (a wall of light: shaders/media_wall.glsl)
     return k;
 }
 }  // namespace

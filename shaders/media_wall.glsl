@@ -5,6 +5,7 @@
 //   -97  script    a sign in a writing that does not exist              one unit a character, one a line
 //   -98  koi       large fish of light, swimming in the dark            metres
 //   -99  lines     contour lines that run over the wall                 metres
+//   -100 .. -107   a film (systems/live_screens.h)                       0 .. 1 across and up
 // The part of the coordinate over 256 (u = 256 x number + ..) is the wall's own number: its colours, its rhythm, its writing.
 // Close by it is a grid of lamps, ten a metre; far away what is finer than a pixel fades into its mean (kMwMean, the same rt.cpp gives a
 // mirror's ray), so that nothing crawls.
@@ -98,15 +99,49 @@ vec3 mw_lines(vec2 p, float w, float n, float t) {
     float wave = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(v * 5.0 - 0.5 * t + n), 3.0);
     return mw_tone(v * 0.75, n) * (line * 1.9 * wave + 0.02);
 }
+// A FILM: its brightness and its colour picture (binding 88), as the .mp4 has them (BT.709, 16 .. 235). Close by it is a wall of lamps, one a pixel
+// of the film, each a red, a green and a blue one; in between the wall's cabinets, a hair darker at their edges. Now and then the picture tears.
+const int kMwFilms = 8;
+layout(set = 0, binding = 88) uniform sampler2D u_film[2 * kMwFilms];
+vec3 mw_film_at(int k, vec2 st, vec2 dx, vec2 dy) {
+    float y = (textureGrad(u_film[k], st, dx, dy).r * 255.0 - 16.0) / 219.0;
+    vec2  c = (textureGrad(u_film[k + kMwFilms], st, dx, dy).rg * 255.0 - 128.0) / 224.0;
+    vec3  rgb = clamp(vec3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x), 0.0, 1.0);
+    return pow(rgb, vec3(2.2));
+}
+vec3 mw_film(int k, vec2 uv, vec2 dx, vec2 dy, float t) {
+    if (k >= kMwFilms) return vec3(0.0);      // (not read yet)
+    vec2  st = vec2(uv.x, 1.0 - uv.y), size = vec2(textureSize(u_film[k], 0));
+    // (a tear: a quarter of a second, some of the bands pushed aside, their colours apart)
+    float beat = floor(t * 4.0), torn = step(0.985, mw_hash(vec2(beat, float(k) + 0.5))), apart = 0.0;
+    if (torn > 0.5) {
+        float band = floor(st.y * 24.0), h = mw_hash(vec2(band, beat));
+        st.x += (h - 0.5) * 0.10 * step(0.62, h); apart = 0.006;
+    }
+    vec2  px = st * size, w = max(abs(dx), abs(dy)) * size;
+    float near = smoothstep(0.42, 0.14, max(w.x, w.y));
+    vec2  at = mix(st, (floor(px) + 0.5) / size, step(0.001, near));
+    vec3  c = mw_film_at(k, at, dx, dy);
+    if (apart > 0.0) { c.r = mw_film_at(k, at + vec2(apart, 0.0), dx, dy).r; c.b = mw_film_at(k, at - vec2(apart, 0.0), dx, dy).b; }
+    // the lamps: three upright bars a pixel, dark between
+    vec2  f = fract(px);
+    vec3  bar = smoothstep(vec3(0.17), vec3(0.10), abs(vec3(f.x) - vec3(0.2, 0.5, 0.8))) * smoothstep(0.42, 0.30, abs(f.y - 0.5));
+    c *= mix(vec3(1.0), bar * 3.6 + 0.05, near);
+    // the cabinets: 64 pixels a side
+    vec2  e = abs(fract(px / 64.0 - 0.5) - 0.5) * 64.0;
+    c *= 1.0 - 0.22 * smoothstep(1.0, 0.0, min(e.x, e.y)) * smoothstep(1.2, 0.5, max(w.x, w.y));
+    return c;
+}
 const vec3 kMwMean = vec3(0.34, 0.24, 0.42);
 // kind 0 .. 3 (above), night 0 .. 1, tint the material's own colour. The light that comes off the wall to the eye.
 vec3 media_wall(vec3 P, vec3 N, vec2 uv, float night, int kind, vec3 tint) {
-    float n = floor(uv.x / 256.0), t = mod(scene.water_params.w, 7200.0) + n * 37.0;
+    float n = kind >= 4 ? 0.0 : floor(uv.x / 256.0), t = mod(scene.water_params.w, 7200.0) + n * 37.0;
     uv.x -= n * 256.0;
     vec2  w = max(fwidth(uv), vec2(1e-5));
     if (max(w.x, w.y) > 128.0) w = vec2(0.05);      // (across the step from one number to the next: there is none within a wall)
     vec3  c;
-    if (kind == 1) c = mw_script(uv, w, n, tint, t);
+    if (kind >= 4) c = mw_film(kind - 4, uv, dFdx(uv) * vec2(1.0, -1.0), dFdy(uv) * vec2(1.0, -1.0), t) * tint * 2.1;
+    else if (kind == 1) c = mw_script(uv, w, n, tint, t);
     else {
         // (a grid of lamps, ten a metre: the picture in steps of a lamp, each a round one with dark between)
         float near = smoothstep(0.045, 0.015, max(w.x, w.y));

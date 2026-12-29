@@ -33,6 +33,26 @@ PLOTS = [
     ('waves',   (-184.0, 172.0), 0, 5, 1, (31.0, 15.0)),
     ('arcade',  (0.0, 0.0), 0, 0, 0, None),               # (in the plan's own coordinates: PASSAGE below)
 ]
+# WHAT STANDS ABOUT in the streets and squares (highmill_street.py): name, (x, z), turned by quarters (0: its front to the south, 1: east, 2: north, 3: west)
+STREET = [
+    ('stall', (-132, 60), 1), ('stall', (16, 78), 1), ('stall', (140, 62), 2), ('stall', (-18, 66), 3), ('stall', (34, -20), 3), ('stall', (42, 200), 2),
+    ('terrace', (28, 78), 0), ('terrace', (146, 50), 0), ('terrace', (18, -24), 0), ('terrace', (-126, 50), 0), ('terrace', (32, 192), 0), ('terrace', (-126, 72), 1),
+    ('shelter', (-144, 160), 1), ('shelter', (8, -128), 0), ('shelter', (0, 290), 0), ('shelter', (-114, -30), 3),
+    ('pods', (-6, -114), 2), ('pods', (128, -50), 3), ('pods', (-102, 52), 3),
+    ('bikes', (-162, 188), 1), ('bikes', (-150, -12), 1), ('bikes', (-144, 88), 1), ('bikes', (-70, 135), 0), ('bikes', (-36, -38), 0), ('bikes', (-32, 14), 0), ('bikes', (64, -22), 0), ('bikes', (69, 20), 0), ('bikes', (74, 203), 0),
+    ('corner', (14, 238), 0), ('corner', (2, 98), 0), ('corner', (-20, -114), 0), ('corner', (8, 304), 0), ('corner', (-128, -20), 1), ('corner', (124, 4), 1), ('corner', (112, -56), 1), ('corner', (-144, 170), 1), ('corner', (104, 70), 1),
+]
+SIZE = {'stall': (3.3, 4.4), 'terrace': (5.0, 4.6), 'shelter': (4.0, 1.9), 'pods': (5.1, 2.2), 'bikes': (4.1, 1.1), 'corner': (3.7, 0.6)}      # (half of what each takes, as it stands with its front to the south)
+PLOTS += [(n, (float(x), float(z)), i % 2 if n in ('terrace', 'bikes', 'pods') else 0, 0, t, SIZE[n]) for i, (n, (x, z), t) in enumerate(STREET)]
+# THE GREAT SCREENS (highmill_screens.py): on a tower's wall, their foot in the air: design, (x, y, z), turn
+HANG = [
+    ('scr_dragon', (27.6, 13.0, -52.0), 3),               # on the lantern, over the first square
+    ('scr_whale',  (54.0, 22.0, 61.4), 0),                # on the lattice, over the cross street
+    ('scr_oracle', (-58.0, 14.0, 245.4), 0),              # on the other lattice (it stands a quarter turn round), over the ring street's southern bend
+    ('scr_skull',  (-40.6, 14.0, 221.0), 1),              # ... and round its corner, toward the landmark's square
+    ('scr_whale',  (-75.4, 24.0, 221.0), 3),              # ... and to the west, over the ring street
+    ('scr_racer',  (52.0, 16.0, -27.5), 0),               # on the lantern, over the first square's south side
+]
 # THE PASSAGE: its middle line, from the cross street to the landmark's square; half its width, and how deep the houses on either side are
 PASSAGE = [(3, 127), (-9, 146), (-16, 168), (-9, 190), (5, 208), (11, 228)]
 PASS_HALF, PASS_DEEP = 5.0, 17.0
@@ -163,6 +183,7 @@ def between(path, a, b, text):
 def write_plots():
     """The plots of place.pkg, and in highmill.places the outline of the levelled ground: the paving's edge and a few metres, in strips."""
     t = ''.join('plot %-8s %d %d %d  %.0f 0 %.0f %d\n' % (n, m, c, q, x, z, i + 1) for i, (n, (x, z), m, c, q, _) in enumerate(PLOTS))
+    t += ''.join('plot %-8s 0 0 %d  %.1f %.1f %.1f %d\n' % (n, q, x, y, z, len(PLOTS) + i + 1) for i, (n, (x, y, z), q) in enumerate(HANG))
     between(os.path.join(OUT, 'place.pkg'), '# --- the plots', '# --- to here (plots)', t)
     E = spline(EDGE, True); z0 = min(p[1] for p in E); z1 = max(p[1] for p in E); m = 60; h = (z1 - z0) / m; rows = []
     for i in range(m):
@@ -171,4 +192,4 @@ def write_plots():
         else: rows.append(r)
     n = len(rows); t = ''.join('  shape rect %.0f %.0f %.0f %.0f\n' % (-22700 + r[2], -2257 + r[0], -22700 + r[3], -2257 + r[1]) for r in rows)
     between(os.path.join(OUT, 'highmill.places'), '# --- the outline', '# --- to here (outline)', t)
-    print('plots      %d, the outline %d strips' % (len(PLOTS), n))
+    print('plots      %d, screens %d, the outline %d strips' % (len(PLOTS), len(HANG), n))

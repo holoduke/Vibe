@@ -23,6 +23,7 @@
 //   engine/physics_world.cpp — Jolt wrapper (rigid bodies + raycast)
 //   engine/mesh.cpp        — cube/cylinder/glTF mesh data → vertex/index VkBuffer
 //
+#include "engine/vk_engine/systems/live_screens.h"
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
@@ -544,6 +545,7 @@ void VulkanEngine::init(const RunOptions& opts) {
     sys<TerrainDataSys>().init_terrain_bake(); tm("init_terrain_bake");
     sys<GroundSys>().init_kit_atlas(); tm("init_kit_atlas");          // (scene set binding 68: valid before any mesh is drawn)
     story_atlas::init(device_, allocator_, graphics_queue_, graphics_queue_family_, scene_desc_set_); tm("story_atlas::init");      // (scene set binding 79: a placeholder until a story scene loads it - story/story_atlas.h)
+    sys<LiveScreensSys>().init();                                       // (scene set binding 88: dark until a film plays - systems/live_screens.h)
     init_ground_sun(); tm("init_ground_sun");        // (scene set binding 67: valid before any terrain shader runs)
     sys<GroundSys>().init_trails();                                    // (scene set binding 84: valid before any terrain shader runs)
     sys<GroundSys>().init_fine_ground();                               // (the plants' placement: the ground's fine heights)
@@ -1590,6 +1592,7 @@ void VulkanEngine::shutdown() {
     guarded("destroy_ground_sun", [&]{ destroy_ground_sun(); });
     guarded("destroy_kit_atlas", [&]{ sys<GroundSys>().destroy_kit_atlas(); });
     guarded("story_atlas::destroy", [&]{ story_atlas::destroy(device_, allocator_); });
+    guarded("live_screens", [&]{ sys<LiveScreensSys>().destroy(); });
     guarded("destroy_regions", [&]{ sys<TerrainDataSys>().destroy_regions(); });
     guarded("destroy_fine_ground", [&]{ sys<GroundSys>().destroy_fine_ground(); });
     guarded("destroy_trails", [&]{ sys<GroundSys>().destroy_trails(); });

@@ -11,6 +11,7 @@ import highmill_lib as lib
 from kit_lib import box, tri, quad, poly, cyl, part, move, light, room_light, shelter, nograss, solid, add, sub, mul, norm, cross, dot
 from highmill_lib import *
 from highmill_neon import media, glow_lamp, ribbon
+import highmill_fine as fine
 
 PITCH = 10.825                                            # metres from band to band of the paving
 POOL = (-6.0, -66.0, 10.0, 62.0)                          # x0 z0 x1 z1
@@ -279,7 +280,7 @@ def oval(cx, cz, a, b, deg, k):
     I = offset(P, -0.55); F = offset(P, -0.10)
     band('white', P, 0.12, 0.48, 0.0, -0.55, bottom=True); band('black', F, 0.0, 0.12, 0.0, -0.3, top=False, bottom=False)
     band('neon_v' if k == 'mixed' else 'neon_c', F, 0.07, 0.115, 0.02, 0.0, top=False, bottom=False)
-    lid('soil', I, 0.46)
+    lid('moss', I, 0.46)
     R = random.Random(int(cx * 7 + cz * 3)); grove = a * b > 26 and (cx, cz, a, b, deg, k) in ISLANDS; g = 1.25 if grove else 0.95
     n = int(a / g) + 1
     for i in range(-n, n + 1):
@@ -440,7 +441,7 @@ def ground():
     cyl('floor_d', (2.0, 0.0, 76.0), (2.0, 0.16, 76.0), 4.6, 32)
     # trees: two rows along the pool, and along every street
     R = random.Random(11); n = 0
-    for i, (x, z) in enumerate((x, z) for x in (x0 - 6.5, x1 + 6.5) for z in (-2.0 + PITCH * (k + 0.5) for k in range(-6, 6)) if not -58 < z < -18): tree(x, z, ('aspen', 'mountain_birch')[i % 2], 7.5 + 2.5 * R.random(), 1.1); n += 1
+    for i, (x, z) in enumerate((x, z) for x in (x0 - 6.5, x1 + 6.5) for z in (-2.0 + PITCH * (k + 0.5) for k in range(-6, 6)) if not -58 < z < -18 and not footprint((x, z), 1.2)): tree(x, z, ('aspen', 'mountain_birch')[i % 2], 7.5 + 2.5 * R.random(), 1.1); n += 1
     for name, step in (('ring', 17.0), ('cross', 16.0)):
         for i, (p, o, s) in enumerate(along(name, 2.9, step, 5.0)):
             if S.street(p) < 2.7 or S.edge(p) < 2.0 or footprint(p, 3.5) or taken(p, 1.0) or near_crossing(p, 4.5): continue
@@ -460,16 +461,19 @@ def ground():
             box('led', (x + 0.27 * s, 0.06, z - 1.45), (x + 0.28 * s, 0.09, z + 1.45), fine=True)
     for x, z, w, d, k in BEDS:
         a = (x - w / 2, z - d / 2, x + w / 2, z + d / 2)
-        box('planter', (a[0], 0, a[1]), (a[2], 0.48, a[3])); box('soil', (a[0] + 0.25, 0.48, a[1] + 0.25), (a[2] - 0.25, 0.50, a[3] - 0.25))
+        box('planter', (a[0], 0, a[1]), (a[2], 0.48, a[3])); box('moss', (a[0] + 0.25, 0.48, a[1] + 0.25), (a[2] - 0.25, 0.50, a[3] - 0.25))
         solid((a[0], 0, a[1]), (a[2], 0.48, a[3])); bed(a, k)
     for o in OVALS: oval(*o)
     # lamps: along the streets, their light over the road; low ones in the square and about the towers
-    m = 0
+    m = 0; posts = []
     for name, step in (('ring', 30.0), ('cross', 28.0), ('avenue', 26.0)):
         for i, (p, o, s) in enumerate(along(name, 1.1, step / 2, 12.0)):
             if (i // 2 + i) % 2 or S.street(p) < 1.0 or S.edge(p) < 1.0 or near_crossing(p, 0.5): continue      # (one side, then the other)
+            if footprint(p, 0.3): continue
             street_lamp(p, o, m); m += 1
-    low = [(x, z) for x in (x0 - 3.4, x1 + 3.4) for z in (-48, -24, 8, 36, 60)]
+            if name == 'cross': posts.append(p)
+    fine.strings(posts); fine.in_the_street(S, crossings, near_crossing)
+    low = [(x, z) for x in (x0 - 3.4, x1 + 3.4) for z in (-48, -24, 8, 36, 60) if not footprint((x, z), 0.6)]
     for i in range(-22, 23):
         for j in range(-14, 31):
             if (i + 2 * j) % 7 or i in (0, -1): continue

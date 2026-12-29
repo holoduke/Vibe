@@ -10,7 +10,7 @@ where the road from home comes down: home coordinates (-22700, 49.6, -2257), the
 
 ## How it is made
 
-Everything comes from `tools/planet/make_highmill.py` (no Blender, about 10 s for all), the ground under the roads from `vibe_sectors`:
+Everything comes from `tools/planet/make_highmill.py` (no Blender, under a minute for all), the ground under the roads from `vibe_sectors`:
 
 | File | What is in it |
 |---|---|
@@ -19,6 +19,9 @@ Everything comes from `tools/planet/make_highmill.py` (no Blender, about 10 s fo
 | `highmill_first.py` | the first four towers |
 | `highmill_neon.py` | the six of the district; screens, ribbons, lines of light, coloured lamps |
 | `highmill_arcade.py` | the passage |
+| `highmill_street.py` | what stands on the squares: food stall, terrace, shelter, electric pods, bikes and scooters, info pillars and vending machines |
+| `highmill_fine.py` | the small things on what others made: the passage's lanterns, cables, tables and trees, awnings and units on fronts, a roof's machines, gutters, gratings, strings of lamps |
+| `highmill_screens.py` | the great screens that play a film, and where such a film goes in a wall; `screen_films.sh` makes their files |
 | `highmill_ground.py` | paving, trees, beds, street lamps, pool, the works of art, and the people's ways (`nav`) |
 
 After a change of a tower: `make_highmill.py <design>`, then `vibe_sectors overview assets/sectors` for the view from afar. After a change of the plan, in this
@@ -49,6 +52,9 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
   above them, two bridges, three lines of light that wind along under the vault, gardens on the roofs of its houses.
 - **The avenue** comes in from the road from home through a row of leaning neon frames. A koi of cloth and wire hangs over the pool; by the
   needle stands a garden of thin rods of light.
+- **At eye level** each thing's small parts are in part `p` of its design (`place.pkg`: `props p 120 140`): there from 120 - 140 m, and none of it costs
+  anything from further. A thin thing seen from both sides (a parasol, a chair's shell) is `highmill_lib.cloth`: two faces lying on one another the loader's
+  coarser levels take for nothing, and the chairs stood there without a seat.
 - 64 people live there and walk the squares and the passage; the ring street has 12 cars. The south street is where the road to Brook Farm begins.
 
 ## Walls of light
@@ -64,6 +70,22 @@ On a plot a material's `night window` and `night lamp` work as they do elsewhere
 
 A lamp's line in a `.col` file may end in `reach <m> colour <r> <g> <b> [glow]`: a coloured one, and with `glow` a sprite of light without a shadow - what the
 signs throw on the paving.
+
+## Screens that play a film
+
+Eight films of eight seconds that go round without a seam, on thirteen screens: a dragon and a rider over the first square, a whale, an oracle and a skull in flower on
+the lattice towers, a robot cook and a flight between towers on the stacks, a swordsman and the skull again at the passage's two mouths. The clips were generated
+(a still picture first, then a clip that begins and ends in it) and made into H.264 files without sound by `tools/planet/screen_films.sh`: 2.5 to 6 MB each.
+
+- **In a place's manifest**: `film <file>.mp4` lines, at most eight; a material of slot **-100 shows the first, -101 the second** .. -107. `uv` of such a wall is 0..1 across and up.
+  A film is H.264, a side of 2048 at most, and is fetched like a model: when somebody comes near. So a place hosted elsewhere can have its own.
+- **Reading** (`engine/video_play.h`, Windows' own decoder, loaded when the first film is needed) is done by one thread of low priority, a few pictures ahead: 1.6 ms a picture.
+  **Playing** (`systems/live_screens.h`, `places/live_screens.cpp`): only screens **in view and within 900 m** go on; a film nobody has seen for 20 s is
+  let go with its memory. The frame thread never waits for a picture: is the next one not there, the last one stays.
+- **Drawing** (`media_wall.glsl mw_film`): close by the three coloured bars of each lamp and the seams of the cabinets, further off the picture; now and then a tear of a few lines.
+- **Its light**: a lamp's line that ends in `glow film <n>` has the mean colour of what film n shows now, so the paving before a screen changes with it. The same mean
+  is what mirrors and the ray-traced scene get.
+- `VIBE_NO_SCREENS=1` leaves them dark; the log's `[screens]` lines tell which films opened and what a picture took to read.
 
 ## The curtain wall: a facade without geometry
 

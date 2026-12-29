@@ -246,8 +246,9 @@ def stack():
             solid((cx - hx, y0, cz - hz), (cx + hx, y1 + 0.7, cz + hz))
     # the walls that live: koi to the north over the street, liquid light to the west, a tall sign on the corner
     c = B[0]; screen('screen_koi', (c[0] + 15.0, c[1] - c[3]), (c[0] - 15.0, c[1] - c[3]), 10.0, 26.0, 0)
-    c = B[3]; screen('screen_flow', (c[0] - c[2], c[1] - 12.0), (c[0] - c[2], c[1] + 12.0), 73.0, 93.5, 1)
-    c = B[2]; screen('screen_lines', (c[0] - 14.0, c[1] + c[3]), (c[0] + 14.0, c[1] + c[3]), 54.4, 67.2, 4)
+    from highmill_screens import film
+    c = B[3]; film('ramen', (c[0] - c[2], c[1] - 14.5), (c[0] - c[2], c[1] + 14.5), 72.6, 94.0)
+    c = B[2]; film('flight', (c[0] - 17.0, c[1] + c[3]), (c[0] + 17.0, c[1] + c[3]), 53.6, 68.4)
     c = B[1]; sign((c[0] - c[2] - 0.6, c[1] - c[3] + 3.0), (-1, 0), 31.5, 49.0, 2.6, 'script_c', 3)
     # the foot
     E = [(17.0, 14.0), (17.0, -14.0), (-13.0, -14.0), (-13.0, 14.0)]
@@ -258,6 +259,7 @@ def stack():
             if K.LOD == 0: solid((x - 0.6, 0, z - 0.6), (x + 0.6, 8, z + 0.6))
     y = 116.0 + 24.0
     if K.LOD < 2: plant_room(5.0, 6.0, y, 4.0); mast(6.0, -8.0, y, y + 16.0, 0.3)
+    import highmill_fine as fine; c = B[-1]; fine.roof_kit([(c[0] + c[2], c[1] + c[3]), (c[0] + c[2], c[1] - c[3]), (c[0] - c[2], c[1] - c[3]), (c[0] - c[2], c[1] + c[3])], y, (6.4, 9.0), 2)
     for x, z, c in ((22.5, 10.0, 'c'), (22.5, -10.0, 'm'), (-16.5, -12.0, 'm'), (-16.5, 14.0, 'c')): glow_lamp((x, 7.4, z), (0, -1, 0), 3.0, 30, 70, 18, c)
 
 
@@ -330,7 +332,8 @@ def gate():
             cyl('column', (c[0], 0, c[1]), (c[0], base, c[1]), 0.55, 12 if K.LOD == 0 else 4, caps=False)
             if K.LOD == 0: solid((c[0] - 0.5, 0, c[1] - 0.5), (c[0] + 0.5, 5, c[1] + 0.5))
         if K.LOD < 2:
-            with move(0, 0, cz): plant_room(5.0, 6.0, top, 3.6)
+            import highmill_fine as fine
+            with move(0, 0, cz): plant_room(5.0, 6.0, top, 3.6); fine.roof_kit(S, top, (5.0, 6.0), 4 + 7 * q)
         for k in range(3): band('crown_v' if q else 'crown_m', resample(P, 40 if K.LOD == 0 else 16), top - 3.3 + 0.5 * k - k * fl, top - 0.5 - 0.5 * k - k * fl, 0.12, 0.0)
         if K.LOD == 0: solid((-hx, base, cz - hz), (hx, top, cz + hz))
     # the bridge: three storeys, its underside a sheet of running lines, a garden on top

@@ -3,6 +3,7 @@
 // lighting, TAA/FSR, bloom, compose, screenshot readback, present.
 // Split out of vk_engine.cpp (maintainability pass).
 
+#include "engine/vk_engine/systems/live_screens.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/tunnels.h"
@@ -459,6 +460,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
     // (terrain raymarch LR, depth pre-pass, color pass). Replaces three
     // identical aspect/lerp/view/proj/Halton-jitter rebuilds per frame.
     prof_begin_frame(frame.command_buffer, gpu_query_slot);
+    { CPU_SCOPE("+screens"); sys<LiveScreensSys>().record(frame.command_buffer, last_frame_dt_); }      // (the films on the towers' screens: the frames that are due)
     // (the frame's camera and the soldiers' poses: pose_characters_for_frame, before the TLAS build)
     finish_terrain_raymarch_pipeline(0);   // (variants of the terrain shader still compiling on a first start)
     { CPU_SCOPE("+terrain-patches"); sys<GroundSys>().update_terrain_patches(); }   // (before the scene constants: terrain_patches.cpp)

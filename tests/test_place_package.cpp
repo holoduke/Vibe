@@ -213,7 +213,12 @@ TEST_CASE("packages: a sidecar's lamp inside - all round, or a spot with its axi
     // `colour` (2026-12-29): a neon sign's light on the street; `glow` makes it a sprite without a shadow; the next lamp is plain again
     REQUIRE(place_package::parse_lightin("lightin 0 6 0 1.3 spot 0 -1 0 30 70 night reach 24 colour 1 0.1 0.45", L)); CHECK(L.colour == glm::vec3(1.0f, 0.1f, 0.45f)); CHECK(L.warm); CHECK_FALSE(L.glow);
     REQUIRE(place_package::parse_lightin("lightin 0 6 0 1.3 spot 0 -1 0 30 70 night reach 24 colour 0.1 0.8 1 glow", L)); CHECK(L.glow); CHECK(L.reach == 24.f);
-    REQUIRE(place_package::parse_lightin("lightin 1 2 3", L)); CHECK(L.colour == glm::vec3(1.0f)); CHECK_FALSE(L.glow);
+    REQUIRE(place_package::parse_lightin("lightin 1 2 3", L)); CHECK(L.colour == glm::vec3(1.0f)); CHECK_FALSE(L.glow); CHECK(L.film == -1);
+    // `glow film <n>`: in the colours of what a screen shows; the next lamp has none
+    REQUIRE(place_package::parse_lightin("lightin 0 6 0 5 spot 0 -1 0 34 84 night reach 60 colour 4 4 4 glow film 3", L)); CHECK(L.glow); CHECK(L.film == 3); CHECK(L.colour == glm::vec3(4.0f));
+    REQUIRE(place_package::parse_lightin("lightin 0 6 0 5 spot 0 -1 0 34 84 night reach 60 colour 4 4 4 glow", L)); CHECK(L.film == -1);
+    CHECK_FALSE(place_package::parse_lightin("lightin 0 6 0 5 spot 0 -1 0 34 84 night reach 60 colour 4 4 4 glow film", L));
+    CHECK_FALSE(place_package::parse_lightin("lightin 0 6 0 5 spot 0 -1 0 34 84 night reach 60 colour 4 4 4 glow film -1", L));
     CHECK_FALSE(place_package::parse_lightin("lightin 0 6 0 1 spot 0 -1 0 30 70 night reach 24 colour 1 0.1", L));
     CHECK_FALSE(place_package::parse_lightin("lightin 0 6 0 1 spot 0 -1 0 30 70 night reach 24 colour 1 -0.1 0", L));
     CHECK_FALSE(place_package::parse_lightin("lightin 0 6 0 1 spot 0 -1 0 30 70 night reach 24 colour 9 1 1", L));

@@ -85,6 +85,11 @@ def offset(P, d):
     return out
 
 
+def cloth(g, pts, n, t=0.012):
+    """A thin thing seen from both sides (cloth, a chair's shell): two faces a finger apart - on one another, the loader's coarser levels would take them for nothing."""
+    n = norm(n); poly(g, pts, n); poly(g, [sub(p, mul(n, t)) for p in pts], mul(n, -1))
+
+
 def lid(g, P, y, up=True, fine=False):
     """A level face over a closed line (convex)."""
     c = (sum(p[0] for p in P) / len(P), y, sum(p[1] for p in P) / len(P))

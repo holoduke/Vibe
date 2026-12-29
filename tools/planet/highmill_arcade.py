@@ -294,7 +294,11 @@ def arcade():
                 for p in (a, c): beam(fr, (p[0], y0, p[2]), (p[0], top + 1.1, p[2]), o, 0.5, 0.34, back=True)
                 if L > 8 and top - max(y0, SPRING) > 11:
                     p, q = lerp2((a[0], a[2]), (c[0], c[2]), 1.6 / L), lerp2((a[0], a[2]), (c[0], c[2]), 1 - 1.6 / L)
-                    screen(('screen_lines', 'screen_flow', 'screen_koi')[hi % 3], p, q, max(y0, SPRING) + 1.2, top - 1.0, hi % 5, 0.05, 0.3)
+                    if y0: screen(('screen_lines', 'screen_flow', 'screen_koi')[hi % 3], p, q, y0 + 1.2, top - 1.0, hi % 5, 0.05, 0.3)
+                    else:                                 # (at the passage's two mouths: a film)
+                        from highmill_screens import film
+                        film('ronin' if way > 0 else 'skull', p, q, SPRING + 0.6, top - 0.6, 0.05, 0.3, 1.0)
+                        if K.LOD == 0: print('           a film at a mouth: %.1f wide, %.1f high, at %.0f %.0f, way %d' % (L, top - SPRING, p[0], p[1], way))
         # signs on the street side
         if K.LOD < 2:
             for q, b in enumerate(range(b0, b1, 2)):
@@ -307,6 +311,7 @@ def arcade():
             for b in range(1, BAYS): shop(side, b, (b * 3 + (0 if side > 0 else 2)) % 7, b * 2 + (side > 0))
     # two bridges from gallery to gallery
     if K.LOD == 0:
+        import highmill_fine; highmill_fine.passage(); highmill_fine.fronts()
         for s in (0.36 * LENGTH, 0.71 * LENGTH):
             bar('white', s - 1.5, s + 1.5, -HALF + 1.7, HALF - 1.7, GAL - 0.32, GAL)
             for q in (-1.5, 1.5):

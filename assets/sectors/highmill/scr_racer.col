@@ -1,0 +1,4 @@
+# scr_racer: in its own frame (tools/planet/make_highmill.py)
+box -11.700 -3.400 0.000 11.700 13.167 1.920
+lightin -5.50 3.12 3.32 5.00 spot -0.058 -0.624 0.780 34 84 night reach 50.2067 colour 4 4 4 glow film 7
+lightin 5.50 3.12 3.32 5.00 spot 0.058 -0.624 0.780 34 84 night reach 50.2067 colour 4 4 4 glow film 7

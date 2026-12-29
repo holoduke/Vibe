@@ -11,6 +11,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/facade_glass.h"
+#include "engine/vk_engine/systems/live_screens.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/town_bus.h"
 #include "engine/vk_engine/systems/rocks.h"
@@ -667,7 +668,7 @@ void PackagesSys::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
         emissive = glm::vec4(nightf, float(facade::kFirst - g.tex_albedo), glm::fract(c.x * 0.1031f + c.y * 0.1717f), 4.0f);
     }
     if (facade::media_wall(g.tex_albedo))      // (a wall of light: media_wall.glsl - .g what is on it)
-        emissive = glm::vec4(eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg), float(facade::kMedia - g.tex_albedo), 0.0f, 5.0f);
+        emissive = glm::vec4(eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg), facade::film_wall(g.tex_albedo) ? eng.sys<LiveScreensSys>().shown(facade::kFilm - g.tex_albedo, g.bmin, g.bmax) : float(facade::kMedia - g.tex_albedo), 0.0f, 5.0f);
     if (g.emissive.a > 0.5f && g.emissive.a < 1.5f && (g.emissive.r < 3.5f || g.emissive.a > 1.2f)) {       // (flames burn at full strength by day too; .a 1.25: a bright lamp that is dimmed by day all the same - the airfield's runway lights, airfield.cpp)
         const float night = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
         emissive = glm::vec4(glm::vec3(g.emissive) * glm::mix(0.12f, 1.0f, night), g.emissive.a);

@@ -3,6 +3,7 @@ import math, random
 import kit_lib as K
 from kit_lib import box, tri, quad, poly, cyl, part, move, light, room_light, shelter, nograss, solid, add, sub, mul, norm, cross, dot
 from highmill_lib import *
+from highmill_fine import roof_kit
 
 
 # ------------------------------------------------------------------------------------------------ 1: THE TWIST, 268 m
@@ -93,6 +94,7 @@ def lattice():
     wall_uv('glass', E, base, top, 1.5, 0, n)
     lid('soffit', E, base, up=False); roof(E, top)
     if K.LOD < 2: plant_room(8.0, 5.0, top, 4.5)
+    roof_kit(E, top, (8.0, 5.0), 3)
     # the cage: along the whole way round, 12 diamonds; a diagonal climbs a half diamond in two storeys
     D = offset(E, 0.35)
     L = [0.0]
@@ -294,6 +296,7 @@ def waves():
                 leaves(c, y + 0.52, k * 7 + q)
     lid('roof', body, top + 0.06)
     if K.LOD < 2: plant_room(9.0, 4.0, top + 0.05, 3.4)
+    roof_kit(body, top + 0.06, (9.0, 4.0), 5)
     # the foot: slim round columns under the first deck, shops' glass behind
     C = resample(offset(S, 0.6), 22)
     for p in C:

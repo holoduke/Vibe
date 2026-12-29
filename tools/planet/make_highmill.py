@@ -7,6 +7,9 @@
 #   highmill_first.py   twist, lattice, lantern, waves
 #   highmill_neon.py    needle, blade, stack, gate, loop, capsule
 #   highmill_arcade.py  the covered passage and its houses
+#   highmill_street.py  what stands about: food stalls, terraces, shelters, cars on their chargers, bicycles, bins
+#   highmill_fine.py    the small things of the passage, the fronts, the roofs and the asphalt
+#   highmill_screens.py the screens that play a film, on the towers (their films: screen_films.sh)
 #   highmill_ground.py  the paving, the pool, trees, lamps, light art, who walks there
 # A new street: highmill_plan.py, `streets`, `vibe_sectors roads assets/sectors/highmill`, `ground nav` (the paving is cut round the streets as
 # they were laid), and `vibe_sectors overview assets/sectors` for the card seen from far away.
@@ -14,11 +17,11 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit_lib as K
 import highmill_plan as plan
-import highmill_first as first, highmill_neon as neon, highmill_arcade as arcade_, highmill_ground as ground_
+import highmill_first as first, highmill_neon as neon, highmill_arcade as arcade_, highmill_street as street_, highmill_screens as screens_, highmill_ground as ground_
 
 OUT = plan.OUT
 DESIGNS = {}
-for m, names in ((first, 'twist lattice lantern waves'), (neon, 'needle blade stack gate loop capsule'), (arcade_, 'arcade'), (ground_, 'ground')):
+for m, names in ((first, 'twist lattice lantern waves'), (neon, 'needle blade stack gate loop capsule'), (arcade_, 'arcade'), (street_, 'stall terrace shelter pods bikes corner'), (screens_, 'scr_dragon scr_whale scr_oracle scr_skull scr_racer'), (ground_, 'ground')):
     for n in names.split(): DESIGNS[n] = getattr(m, n)
 
 
