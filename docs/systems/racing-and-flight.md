@@ -25,6 +25,8 @@ The live engine simulates both exhaust banks at 10,000 Hz. The [fallback recordi
 
 [LivePistonSimulator](../../src/engine/live_engine.cpp) uses the simulator's per-cylinder delays and mixes pulses into each engine's own exhaust channels. The stock writer also stores valve lift in a shared eight-element array. The V12 wrote beyond it and the next car could crash during script compilation. The [live audio test](../../tests/test_car_voice.cpp) waits for V12 samples before starting the Comet's V8. It runs with the optional simulator linked.
 
+Both cars have open tailpipes: two banks under the Apex's rear wing, twin pipes in a heat shield on each side of the Comet. The dirt racer has a guarded side pipe ([make_banger.py](../../tools/banger/make_banger.py)). The generators write each pipe's place, direction and radius to `exhausts` in `car.json`; smoke, heat shimmer and the [flames](places.md) come out there.
+
 The [Blender sources](../../tools/racecars) include both editable scenes. From the repository root, run `blender -b --python tools/racecars/make_racecars.py` with Blender 5.3 to rebuild the scenes and the game assets in [apex8](../../assets/apex8) and [comet27](../../assets/comet27). This overwrites the generated files. The [vehicle tests](../../tests/test_car_hits.cpp) check acceleration, braking and crash deformation with the exported models.
 
 - **F1** cycles through a quick race, qualifying plus race, and a three-round championship. Quick races use the selected car’s grid slot. Other formats run one qualifying lap before each race. After you cross the line, the field has up to 30 seconds to finish. Fastest laps start at the front. Untimed entries start at the back.

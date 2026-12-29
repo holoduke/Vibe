@@ -269,6 +269,9 @@ void WorldSound::live_budget() {
 }
 
 void WorldSound::engine_prewarm(int set) { live_for(set, 0, true, false); }
+void WorldSound::engine_bang(uint32_t id, float level) {
+    for (const auto& l : live_) if (l->user == id && l->eng->ready()) l->eng->bang(level);
+}
 
 bool WorldSound::live_ready(int set) const {
     if (set < 0 || no_live_ || !LiveEngine::available() || no_script(set)) return true;      // (no live engine will come: start on the loops)

@@ -134,6 +134,36 @@ void main() {
         outColor = vec4(gp_fog(lit * a, a, dist), a);
         return;
     }
+    if (kind == K_FLAME && (fl & 4) != 0) {
+        // Fuel burning in the open behind a tailpipe: a clear blue cone at the mouth with a nearly white core, violet
+        // where it thins, torn into streamers at the tip. With flag 2 there was too much fuel: the tip burns yellow.
+        float y = vUv.y*0.5+0.5;
+        float phase = seed*31.0;
+        float whip = (0.10*sin(9.0*y - 17.0*k + phase) + 0.07*sin(21.0*y - 31.0*k + 2.3*phase))*y;
+        float x = vUv.x - whip;
+        float n = vnoise(vec3(x*2.4, y*5.0 - 5.5*k, phase)) - 0.5;
+        float m = vnoise(vec3(x*7.0, y*11.0 - 12.0*k, phase + 9.0)) - 0.5;
+        float width = mix(0.34, 0.74, smoothstep(0.0, 0.30, y))*(1.0 - 0.80*smoothstep(0.26, 1.0, y));
+        float d = abs(x)/max(width, 0.04) + (n*0.95 + m*0.55)*(0.22 + 1.05*y);
+        float aa = clamp(fwidth(d), 0.05, 0.6);
+        float sheet = 1.0 - smoothstep(0.74 - aa, 1.0 + aa, d);
+        float core = exp(-d*d*4.2)*(1.0 - smoothstep(0.05, 0.62, y));
+        float ends = smoothstep(0.0, 0.05, y)*(1.0 - smoothstep(0.72, 1.0, y + 0.35*n));
+        float fade = smoothstep(0.0, 0.05, k)*(1.0 - smoothstep(0.35, 1.0, k));
+        vec3 c = mix(vec3(0.045, 0.20, 1.0), vec3(0.30, 0.085, 0.86), smoothstep(0.34, 0.90, y + 0.4*n));
+        c *= 0.55 + 0.75*smoothstep(0.30, 0.95, d);              // (seen edge on the thin shell is brighter)
+        if ((fl & 2) != 0) {
+            float rich = smoothstep(0.30, 0.72, y + 0.55*n + 0.25*m);
+            c = mix(c, fire_radiance(clamp(1.02 - 0.55*y + 0.5*n, 0.0, 1.0))*2.3, rich);
+        }
+        // (it burns as bright by day as by night; the eye does not: enough of it to be seen in the sun, not a white blot in the dark)
+        float day = smoothstep(0.02, 0.45, dot(scene.sky_color.rgb, vec3(0.333)));
+        c = (c*0.42 + vec3(0.11, 0.35, 1.0)*(core*0.55))*mix(1.0, 6.0, day);
+        float soft = smoothstep(0.0, 0.02 + 0.10*r, d_scene - d_here);
+        float near = smoothstep(0.15, 0.6, d_here);
+        outColor = vec4(gp_fog(c*(sheet*ends*fade*soft*near*vColor.a), 0.0, dist), 0.0);
+        return;
+    }
     if (kind == K_FLAME) {
         // Travel in the particle's velocity frame. A wider root, a folding
         // reaction sheet and separated tips survive overlapping emitters.

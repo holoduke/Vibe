@@ -73,6 +73,7 @@ public:
     bool  failed() const;
     void  drive(float rpm, float throttle, float damage = 0, float leak = 0);     // game thread, every frame it sounds (the rest of Control as by default)
     void  control(const Control& c);            // game thread: all of it (the player's own car)
+    void  bang(float level);                    // game thread: one bang in the exhaust now, 0..1 (a flame that is seen: vk_engine/car_smoke.cpp)
     // The player's own car: its thread above the others and the game's workers, and 100 ms made
     // ahead instead of 50 (it never starves; world_sound.cpp's budget takes live engines from the
     // other cars first).

@@ -15,10 +15,12 @@ X, Y, Z = V((1,0,0)), V((0,1,0)), V((0,0,1))
 P, C, B, D = 'paint', 'carbon', 'rubber', 'ink'
 W, F, L, T, M = 'ice', 'ember', 'lime', 'titanium', 'metal'
 A = (-1, 1)
+exhausts = []      # (mouths: x, forward, up, the way out, radius - into car.json)
 palette = {
     C:(.026,.03,.037), B:(.012,.013,.016), D:(.009,.019,.048),
     W:(.91,.95,1), F:(1,.115,.008), L:(.71,.98,.012),
     T:(.18,.19,.22), M:(.7,.71,.73), 'rim':(.60,.61,.63),
+    'bronze':(.48,.23,.088), 'burnt':(.105,.115,.33),
     'tyre':(.015,.016,.018), 'brake':(.4,.4,.43), 'caliper':(.94,.53,.012),
     'glass':(.042,.077,.102), 'dash':(.025,.025,.028), 'red':(.82,.015,.013),
     'light_drl':(.92,.97,1), 'light_red':(.68,.015,.018),
@@ -61,7 +63,7 @@ def material(name):
         bs = m.node_tree.nodes.get('Principled BSDF')
         bs.inputs['Base Color'].default_value = color
         bs.inputs['Roughness'].default_value = .18 if name in (P,D,L,W,F) else .44
-        if name in (T,M,'rim','brake'):
+        if name in (T,M,'rim','brake','bronze','burnt'):
             bs.inputs['Metallic'].default_value = .86
             bs.inputs['Roughness'].default_value = .27
         if name == 'glass':
@@ -147,6 +149,40 @@ def tube(mat,path,r,n=10,loop=False):
 
 def cyl(mat,a,b,r,n=12):
     tube(mat,[a,b],r,n)
+
+
+def tailpipe(p,d,r,length,n=28):
+    """An open tailpipe from p along d: a sleeve, a weld, the tip's rolled lip and the black inside a hand deep.
+    The heat runs up its colours: titanium, straw, blue at the lip. Returns the mouth's middle."""
+    p,d = V(p),V(d).normalized()
+    u = (X-d*X.dot(d)).normalized()
+    v = d.cross(u)
+    e = length
+    # (metres along it, radius, what the band from here on is)
+    line = [(0,r*.90,T),(e*.40,r*.90,T),(e*.42,r*.97,T),(e*.445,r*.97,T),(e*.465,r*.93,T),(e*.62,r*.965,'bronze'),
+            (e-.040,r*.99,'burnt'),(e-.010,r,'burnt'),(e-.003,r*1.012,'burnt'),(e,r*.985,'burnt'),(e-.001,r*.94,'burnt'),
+            (e-.012,r*.915,B),(e-.075,r*.87,B),(e-.085,r*.72,B),(e-.17,r*.70,B)]
+    rings = [[p+d*s+q*(u*cos(TAU*i/n)+v*sin(TAU*i/n)) for i in range(n)] for s,q,_ in line]
+    patch(B,rings+[[p+d*line[-1][0]+.001*(u*cos(TAU*i/n)+v*sin(TAU*i/n)) for i in range(n)]],wrap=True)
+    colors = bucket[2]
+    first = len(colors)-n*len(line)
+    for j,(_,_,mat) in enumerate(line):
+        colors[first+j*n:first+(j+1)*n] = [mat]*n
+    return p+d*e
+
+
+def shield(c,w,h,holes,y0,y1,rim=.012):
+    """The plate the pipes come out through: a rolled frame round a recess, the pipes' collars in it."""
+    x,z = c
+    ring = lambda a,b,y: [(x+i,y,z+j) for i,j in bevel_ring(a,b,min(a,b)*.72,5)]
+    patch(T,[ring(w,h,y0),ring(w,h,y1),ring(w-rim*.4,h-rim*.4,y1-.005),ring(w-rim,h-rim,y1),ring(w-rim,h-rim,y0+.012)],wrap=True)
+    patch(B,[ring(w-rim,h-rim,y0+.012),ring(.001,.001,y0+.012)],wrap=True)
+    for hx,hz,r in holes:
+        tube(T,[(hx+r*cos(i*TAU/28),y1+.018,hz+r*sin(i*TAU/28)) for i in range(28)],.0055,6,True)
+        for i in range(6):
+            a = TAU*(i+.5)/6
+            if abs(hx+(r+.017)*cos(a)-x)<w-.02 and abs(hz+(r+.017)*sin(a)-z)<h-.014:
+                cyl(M,(hx+(r+.017)*cos(a),y0+.012,hz+(r+.017)*sin(a)),(hx+(r+.017)*cos(a),y0+.004,hz+(r+.017)*sin(a)),.0045,6)
 
 
 def orb(mat,p,r,n=18,m=10):
@@ -412,8 +448,17 @@ def formula():
     box(C,(0,-1.67,.159),(1.23,.99,.063))
     for k in range(-3,4):
         beam(C,(k*.191,-1.691,.089),(k*.191,-2.324,.213),.014,.146)
-    cyl(T,(0,-1.99,.55),(0,-2.232,.586),.078,24)
-    cyl(B,(0,-2.23,.586),(0,-2.247,.589),.064,24)
+    # A pipe for each bank of six, out under the wing, strapped to the gearbox.
+    exhausts.clear()
+    for s in A:
+        d = V((s*.035,-1,.15)).normalized()
+        exhausts.append((*tailpipe((s*.060,-1.93,.540),d,.054,.37),*d,.049))
+    for y,z in [(-2.055,.5585),(-2.155,.5735)]:
+        for s in A:
+            x = s*(.060+.035*(-y-1.93))
+            tube(M,[(x+.0525*cos(i*TAU/24),y,z+.0525*sin(i*TAU/24)) for i in range(24)],.0045,6,True)
+        beam(T,(0,y,z-.058),(0,y,z+.012),.030,.007)
+    beam(C,(0,-1.985,.47),(0,-2.17,.505),.150,.012)
     box(C,(0,-2.129,.32),(.192,.161,.228))
     box('light_brake',(0,-2.222,.377),(.124,.06,.129))
     box('light_red',(0,-2.254,.4),(.111,.006,.018))
@@ -622,16 +667,20 @@ def coupe():
     for s in A:
         cyl(M,(s*.434,2.395,.135),(s*.341,2.389,.453),.008)
     part('Rear valance and diffuser')
+    exhausts.clear()
     box(B,(0,-2.225,.451),(1.706,.031,.379))
     for k in range(-21,22):
-        box(T,(k*.037,-2.244,.449),(.008,.015,.227),0)
+        # (behind the pipes' shields only their upper ends are left)
+        low = .452 if .26<abs(k*.037)<.62 else .3355
+        box(T,(k*.037,-2.244,(low+.5625)/2),(.008,.015,.5625-low),0)
     for i in range(-4,5):
         beam(C,(i*.182,-1.822,.095),(i*.182,-2.333,.188),.021,.151)
     box(C,(0,-2.216,.196),(1.812,.263,.083))
     for s in A:
-        for u in (.372,.507):
-            cyl(T,(s*u,-2.13,.345),(s*u,-2.327,.345),.062,24)
-            cyl(B,(s*u,-2.326,.345),(s*u,-2.333,.345),.053,24)
+        shield((s*.440,.347),.168,.094,[(s*u,.347,.070) for u in (.366,.514)],-2.236,-2.272)
+        for u in (.366,.514):
+            d = V((0,-1,.055)).normalized()
+            exhausts.append((*tailpipe((s*u,-2.075,.338),d,.065,.300),*d,.059))
         grid(D,21,5,lambda i,j:rear(s*(.142+.776*i),.633+.138*j+.03*i**3)-Y*.011,-Y)
         for i in range(2):
             tube('light_brake' if i else 'light_red',
@@ -744,6 +793,8 @@ def build(model):
                 foot_rest=[round(hip[0]-.135,3),-.73],steering_hub=hub,
                 steering_tilt_deg=tilt,doors=0 if single else 1,
                 headlights=pair(lights),tail_lights=pair(tail),
+                flames=1,
+                exhausts=[[round(v,4) for v in (x,z,-y,dx,dz,-dy,r)] for x,y,z,dx,dy,dz,r in exhausts],
                 exit_left=[-1.74,0,.15],exit_right=[1.74,0,.15],bounds_min=lo,bounds_max=hi,
                 collision_boxes=[dict(name=k,center=[x,y,z],half_extents=[a,b,c]) for k,x,y,z,a,b,c in boxes])
     with open(os.path.join(out,'car.json'),'w',newline='\n') as f:

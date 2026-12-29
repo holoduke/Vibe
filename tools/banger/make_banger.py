@@ -490,6 +490,7 @@ WR, WW, RIM = 0.315, 0.205, 0.190         # the wheels (all four alike): tyre ra
 WB = 2.62
 AXF, AXR = WB / 2, -WB / 2                # axle lines (Y)
 WX = 0.73                                 # half the track (the tyre's outer face 0.83: inside the hull)
+SIDE_PIPE, SIDE_DIR = Vector((0.958, -0.655, 0.212)), Vector((0.62, -0.78, 0.10)).normalized()     # the side pipe's mouth and the way it blows
 HALFW = 0.87                              # half the body's width
 Y_NOSE, Y_TAIL = 2.28, -2.30              # 4.58 m
 Z_UNDER, Z_ROOF = 0.21, 1.40              # raised for dirt
@@ -512,7 +513,7 @@ PRIMER, RUST, TAPE, STEEL, WHITE, RED = 's_primer', 's_rust', 's_tape', 's_brake
 SEGS = ['s_seg%d%s' % (k, c) for k in range(2) for c in 'abcdefg']
 GROUPS = ['s_paint', 's_paint_dark', 's_carbon', 's_glass', 's_rim', 's_tyre', 's_brake', 's_seat', 's_dash', 's_metal',
           's_rubber', 's_light', 's_light_red', 's_light_amber', 's_gauge', 's_light_lens', 's_light_brake', 's_light_rev',
-          PRIMER, RUST, TAPE, RED] + SEGS
+          PRIMER, RUST, TAPE, RED, 's_bronze', 's_burnt'] + SEGS
 GI = {g: i for i, g in enumerate(GROUPS)}
 MAT = {g: bpy.data.materials.new(g) for g in GROUPS}
 rad = math.radians
@@ -1213,11 +1214,23 @@ def build_body():
     with smooth(70.0):
         pipe(DARK, [p - Y1 * 0.001 for p in border(LAMPS['tail'])], 0.006, 6, closed=True)
 
-    # ---------------------------------------------------------------- the straight exhaust: under the floor, out beside the right sill
+    # ---------------------------------------------------------------- the side pipe: under the floor, along the right sill in its
+    # guard, out through a flared tip that the flames have coloured
     with smooth(60.0):
-        pipe(STEEL, [(0.30, 1.05, 0.20), (0.36, 0.70, 0.175), (0.55, 0.10, 0.170), (0.70, -0.30, 0.175), (0.82, -0.48, 0.185), (0.93, -0.56, 0.205)], 0.034, 10)
-    with xf(T(0.93, -0.56, 0.205) @ RZ(rad(-36.0)) @ RY(rad(90.0)) @ RX(rad(-8.0))):
-        lathe(RUST, [(0.034, -0.02), (0.038, 0.0), (0.038, 0.012), (0.031, 0.012), (0.031, -0.05)], 14)
+        pipe(STEEL, [(0.30, 1.05, 0.20), (0.36, 0.70, 0.175), (0.55, 0.30, 0.165), (0.72, 0.08, 0.165), (0.83, -0.05, 0.172), (0.885, -0.18, 0.182),
+                     (0.900, -0.32, 0.190), (0.905, -0.46, 0.196), (0.920, -0.54, 0.201), SIDE_PIPE - SIDE_DIR * 0.085], 0.040, 16, caps=False)
+        for y in (-0.22, -0.44):
+            pipe(METAL, [(0.900 + 0.043 * math.cos(TAU * k / 16), y, 0.189 + 0.043 * math.sin(TAU * k / 16)) for k in range(16)], 0.006, 6, closed=True)
+        for k in range(10):      # (the guard: ribs on two rails, a finger off the hot pipe)
+            y = -0.150 - 0.036 * k
+            pipe(METAL, [(0.897 + 0.066 * math.cos(rad(a)), y, 0.189 + 0.066 * math.sin(rad(a))) for a in range(-65, 75, 13)], 0.0055, 6)
+        for a in (-65, 65):
+            pipe(METAL, [(0.897 + 0.066 * math.cos(rad(a)), y, 0.189 + 0.066 * math.sin(rad(a))) for y in (-0.135, -0.30, -0.49)], 0.0075, 8)
+        with xf(T(*SIDE_PIPE) @ SIDE_DIR.to_track_quat('Z', 'Y').to_matrix().to_4x4()):
+            lathe(METAL, [(0.040, -0.100), (0.046, -0.098), (0.047, -0.090), (0.041, -0.086)], 24)
+            lathe('s_bronze', [(0.041, -0.088), (0.046, -0.040)], 24)
+            lathe('s_burnt', [(0.046, -0.040), (0.053, -0.006), (0.0555, 0.0), (0.0535, 0.004), (0.050, 0.000)], 24)
+            lathe(RUBBER, [(0.050, 0.000), (0.041, -0.070), (0.034, -0.170), (0.0005, -0.170)], 24)
     for y in (0.40, -0.20):
         obox(STEEL, (0.45 if y > 0 else 0.66, y, 0.21), (0.45 if y > 0 else 0.66, y, 0.24), 0.03, 0.01, (0, 1, 0))
 
@@ -1444,6 +1457,7 @@ INFO = {
     'steering_placement': 'spin about mesh +z, then rotate about +x by -steering_tilt_deg, then translate to steering_hub',
     'headlights': [E((-HEAD.x, HEAD.y + 0.02, HEAD.z)), E((HEAD.x, HEAD.y + 0.02, HEAD.z))],
     'tail_lights': [E((-TAILL.x, TAILL.y - 0.02, TAILL.z)), E((TAILL.x, TAILL.y - 0.02, TAILL.z))],
+    'flames': 0.9, 'exhausts': [E(SIDE_PIPE) + E(SIDE_DIR) + [0.05]],
     'exit_left': E((-(HALFW + 1.0), HIP[1] - 0.12, 0.0)), 'exit_right': E((HALFW + 1.0, HIP[1] - 0.12, 0.0)),
     'bounds_min': E((flo.x, fhi.y, flo.z)), 'bounds_max': E((fhi.x, flo.y, fhi.z)),
     'bounds_note': 'bounds are of the whole body.mesh, push bar and exhaust included; the hull alone is %.3f wide' % W_,

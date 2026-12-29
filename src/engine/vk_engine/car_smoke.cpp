@@ -37,6 +37,9 @@
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/car_smoke.h"
+#include "engine/race_field.h"
+#include "engine/world_sound.h"
+#include "engine/vk_engine/state/lights.h"
 #include "engine/car_engine_damage.h"
 #include "engine/pebbles.h"
 #include "engine/car_crashfx.h"
@@ -69,6 +72,11 @@ struct CarFx {
     float spin = 0.0f;              // (that turning, rad/s about up, smoothed over a few frames)
     float shimmer = 0.0f;
     float pop_t = 0.0f;             // seconds of afterfire light left
+    glm::vec3 pop_col{ 1.0f, 0.55f, 0.2f };
+    car_smoke::RaceFlames race;     // a race car's flames: when; and the one that burns now: how big, how long still, out of which side's pipes (0 all)
+    car_smoke::Flame burn;
+    float burn_t = 0.0f, burn_acc = 0.0f, burn_test = 0.0f;
+    int   burn_side = 0;
     float flame_acc = 0.0f, wake_acc = 0.0f;
     int   wake_side = 1;
     float load[4] = { 1.0f, 1.0f, 1.0f, 1.0f };      // each wheel's load against its share at rest
@@ -105,16 +113,18 @@ int add_src(const void* car, const smokevol::Source& q, glm::vec3 col = glm::vec
 glm::vec3 g_dust_col{0.0f};                     // the dust's colour the volume draws: its ground's, followed over a second
 constexpr float kDustReach = 300.0f;            // dust as particles where the volume does not reach - no further from the eye than this
 bool dust_sprites_only() { static const bool v = std::getenv("VIBE_DUST_SPRITES") != nullptr; return v; }      // VIBE_DUST_SPRITES=1: every wheel's dust as GPU particles (the way before 2026-12-04), not into the volume
-// Dust as GPU particles (where the volume does not take it): a burst along the throw
-void dust_particles(float& acc, const car_smoke::DustOut& du, glm::vec3 pos, glm::vec3 vel, glm::vec3 col, float floor_y, float dt) {
-    if (const uint32_t n = gpup::take_rate(acc, du.rate, dt)) {
-        gpup::Burst b; b.kind = gpup::Dust; b.count = n;
-        b.pos = pos; b.pos_jit = glm::vec3(0.18f, 0.06f, 0.18f);
-        b.vel = vel * 0.6f; b.vel_jit = 0.8f + 1.2f * du.roll;
-        b.size = du.size; b.size_jit = 0.35f;
-        b.life = du.life; b.life_jit = 0.35f;
-        b.color = col * 0.85f;
-        b.opacity = du.opacity;
+// Dust as GPU particles (where the volume does not take it): puffs of the tyre smoke's baked book in the ground's colour, along the
+// throw and along the way the wheel went this frame (`v`), so that a fast car leaves a trail and not a row of balls. Small and
+// short: a puff grows 0.5 m in its life, and the trail must stay about as wide as the car and under its roof (the owner: "too big")
+void dust_particles(float& acc, const car_smoke::DustOut& du, glm::vec3 pos, glm::vec3 vel, glm::vec3 v, glm::vec3 col, float floor_y, float dt) {
+    if (const uint32_t n = gpup::take_rate(acc, 2.6f * du.rate, dt)) {
+        gpup::Burst b; b.kind = gpup::TyreSmoke; b.apart = true; b.count = n;
+        b.pos = pos - v * (0.5f * dt); b.pos_jit = glm::vec3(0.16f, 0.06f, 0.16f) + glm::abs(v) * (0.5f * dt);
+        b.vel = vel * glm::vec3(0.5f, 0.22f, 0.5f); b.vel_jit = 0.3f + 0.4f * du.roll;
+        b.size = du.size * 0.65f; b.size_jit = 0.45f;
+        b.life = 0.34f * du.life; b.life_jit = 0.45f;
+        b.color = col * glm::vec3(1.06f, 0.94f, 0.84f);      // (the sky's light, which the volume's thick dust keeps out, makes a puff greener)
+        b.opacity = 0.80f * du.opacity;
         b.floor_y = floor_y;
         gpup::emit(b);
     }
@@ -146,9 +156,10 @@ float day_lux(float sun_deg, float direct) {
     return std::max(0.25f, 3.0f * std::pow(0.1f, (-6.0f - sun_deg) / 6.0f));
 }
 
-car_smoke::Engine engine_of(const std::string& dir) {
+car_smoke::Engine engine_of(const std::string& path) {
     static const int force = std::getenv("VIBE_TEST_SMOKE_ENGINE") ? std::atoi(std::getenv("VIBE_TEST_SMOKE_ENGINE")) : -1;
     if (force >= 0) return car_smoke::Engine(std::clamp(force, 0, 2));
+    const std::string dir = path.substr(path.find_last_of("/\\") + 1);      // (assets/bus: npos + 1 = 0, a bare name as it is)
     for (const char* d : { "bus", "tipper", "truck", "van", "ambulance" }) if (dir == d) return car_smoke::Diesel;
     for (const char* d : { "muscle", "jeep", "banger" }) if (dir == d) return car_smoke::Old;
     return car_smoke::Modern;
@@ -223,7 +234,7 @@ float CarCrashSys::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 ax
         // throw dust together. Sliding wheels still throw the heavier plume.
         if (&J!=eng.jeep_ && du.mass>0 && banger::is_banger_dir(J.dir)) {
             const float share=.40f+.16f*du.slide;
-            du.mass*=share; du.rate*=share;
+            du.mass*=share; du.rate*=.5f+.5f*share;
         }
         if (du.mass > 0.01f) {
             glm::vec3 dpos, dvel;
@@ -231,10 +242,10 @@ float CarCrashSys::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 ax
             const float dust_way = &J==eng.jeep_ && eng.physics_ && eng.physics_->vehicle_is_cage() && std::abs(J.st.wheel_spin[w])>1.0f
                 ? (J.st.wheel_spin[w]<0 ? -1.0f : 1.0f) : way;
             car_smoke::dust_throw(fw, up, out, v, wheel_speed * dust_way, radius, g, du.roll, du.slide, dpos, dvel);
-            const bool held = !dust_sprites_only() && smokevol::feed_dust(&J, dpos, g + up * radius, smokevol::spin_axis(fw, up)*dust_way, radius, v, dvel, du.mass, gd.color,
+            const bool held = !dust_sprites_only() && smokevol::wheel_resolved(&J == g_driven, dpos, smokevol::outer_corner()) && smokevol::feed_dust(&J, dpos, g + up * radius, smokevol::spin_axis(fw, up)*dust_way, radius, v, dvel, du.mass, gd.color,
                                                                           std::max(0.5f * J.wheel_width, 0.08f), wheel_speed / std::max(radius, 0.1f));
             if (!held && gpup::on() && glm::distance(g, glm::vec3(eng.current_frame_view_.inv_view[3])) < kDustReach)
-                dust_particles(J.dust_acc[w], du, dpos, dvel, gd.color, g.y - 0.05f, dt);
+                dust_particles(J.dust_acc[w], du, dpos, dvel, v, gd.color, g.y - 0.05f, dt);
         }
     }
     const car_smoke::TyreOut o = car_smoke::tyre_step(F.tyre[w], in, dt, gpup::on() ? gpup::smoke_quality() : 0);
@@ -248,7 +259,7 @@ float CarCrashSys::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 ax
     // 150 m from the first): those are not hidden (`apart`).
     const bool vol = eng.sys<SmokeSys>().smoke_volume_wanted();
     const glm::vec4 field = smokevol::field_corner();
-    const bool held = smokevol::wheel_uses_volume(vol, &J == g_driven, pos, field);
+    const bool held = smokevol::wheel_uses_volume(vol, &J == g_driven, pos, field) && smokevol::wheel_resolved(&J == g_driven, pos, smokevol::outer_corner());
     if (const uint32_t n = held ? 0u : gpup::take_rate(F.tyre[w].acc, o.rate, dt)) {
         gpup::Burst b; b.kind = gpup::TyreSmoke; b.count = n; b.apart = vol;
         b.pos = pos; b.pos_jit = glm::vec3(0.10f, 0.04f, 0.10f) + glm::abs(axle) * (0.4f * J.wheel_width);
@@ -357,6 +368,63 @@ void CarCrashSys::car_smoke_tick(float dt) {
     struct Lamp { float d; glm::vec4 a, b; glm::vec3 dir{0.0f}; };     // dir: the way it shines (0: all ways)
     std::vector<Lamp> lamps;
 
+    // A RACE CAR'S FLAMES (2026-12-29): out of the pipes its model has, blue, when car_smoke.h race_flames says so. One lasts
+    // about a tenth of a second: a stream of short-lived jets that ride with the car, a light that flashes over the tail and
+    // the road, and its bang in the car's own exhaust sound.
+    auto race_flame = [&](CarFx& F, JeepState& c, car_smoke::ExhaustIn in, glm::vec3 vel, float floor_y, float de, float dt) {
+        if (c.driving || c.net_owner == cage_car::RaceField::local_owner) {       // (simulated here: the real engine, not what its sound makes of it)
+            in.rpm = glm::clamp(c.st.rpm / std::max(c.tune.engine_max_rpm, 1000.0f), 0.0f, 1.0f);
+            in.load = glm::clamp(std::abs(c.throttle_in), 0.0f, 1.0f);
+            in.gear = c.st.gear; in.shifting = c.st.shifting;
+        } else in.gear = c.snd_gear + 1;
+        car_smoke::Flame f = car_smoke::race_flames(F.race, in, uint32_t(reinterpret_cast<uintptr_t>(&c) >> 6), dt);
+        static const float test = std::getenv("VIBE_TEST_FLAMES") ? std::strtof(std::getenv("VIBE_TEST_FLAMES"), nullptr) : 0.0f;      // VIBE_TEST_FLAMES=<s>: a flame out of every race car's pipes each <s> seconds, small, big and rich in turn (pictures)
+        if (test > 0.0f && (F.burn_test += dt) >= test) {
+            F.burn_test = 0.0f; static int turn = 0;
+            f.size = 0.35f + 0.325f * float(++turn % 3); f.rich = turn % 3 == 2;
+        }
+        if (f.size > 0.0f) {
+            F.burn = f; F.burn_t = 0.04f + 0.06f * f.size; F.burn_acc = 1.0f;
+            F.burn_side = f.size > 0.7f ? 0 : (r01() < 0.5f ? -1 : 1);       // (a small one is one bank's)
+            F.pop_t = 0.10f; F.pop_col = (f.rich ? glm::vec3(1.0f, 0.62f, 0.30f) : glm::vec3(0.25f, 0.42f, 1.0f)) * (0.4f * f.size);
+            if (const auto v = eng.car_voices_.find(&c); v != eng.car_voices_.end()) eng.world_sound_->engine_bang(v->second, f.size);
+            if (log_on) log::infof("[smoke] race flame %.2f%s at frame %llu (%s, gear %d, %.0f rpm, load %.2f, %.0f km/h)", double(f.size), f.rich ? " rich" : "", static_cast<unsigned long long>(eng.frame_number_), c.dir.c_str(), in.gear, double(c.st.rpm), double(in.load), double(glm::length(vel) * 3.6f));
+        }
+        if (F.burn_t <= 0.0f) return;
+        F.burn_t -= dt;
+        const float s = F.burn.size * c.flames;
+        const glm::mat4& B = c.st.body;
+        const uint32_t n = gpup::take_rate(F.burn_acc, 110.0f, dt);
+        glm::vec3 mid(0.0f), out(0.0f); int lit = 0;
+        for (const JeepState::Pipe& p : c.pipes) {
+            if (F.burn_side && c.pipes.size() > 1 && (p.p.x < 0.0f) != (F.burn_side < 0)) continue;
+            const glm::vec3 dir = glm::normalize(glm::vec3(B * glm::vec4(p.dir, 0.0f)));
+            // (the pose is the last frame's; a particle's first step, on the GPU this frame, takes it along to where the car is drawn)
+            const glm::vec3 mouth = glm::vec3(B * glm::vec4(p.p, 1.0f));
+            mid += mouth; out += dir; ++lit;
+            if (!n) continue;
+            gpup::Burst b; b.kind = gpup::Flame; b.jet = true; b.hot = F.burn.rich; b.count = n;
+            b.pos = mouth - dir * 0.02f; b.pos_jit = glm::vec3(0.15f * p.r);
+            b.flame_emitter = vel;
+            b.vel = vel + dir * (2.0f + 3.5f * s); b.vel_jit = 0.35f; b.speed_jit = 0.0f;
+            b.size = p.r * (0.8f + 1.5f * s); b.size_jit = 0.25f; b.life = 0.065f; b.life_jit = 0.3f;
+            b.opacity = 0.55f + 0.45f * s; b.floor_y = floor_y;
+            gpup::emit(b);
+            if (F.burn.rich && f.size > 0.0f) {       // (unburnt drops thrown out, alight)
+                gpup::Burst k; k.kind = gpup::Spark; k.count = 2; k.pos = mouth; k.vel = vel + dir * 8.0f; k.cone = 0.88f; k.speed_jit = 0.6f;
+                k.size = 0.006f; k.life = 0.35f; k.life_jit = 0.5f; k.color = glm::vec3(1.0f, 0.7f, 0.35f); k.opacity = 0.5f; k.floor_y = floor_y;
+                gpup::emit(k);
+            }
+        }
+        if (!lit || de > 70.0f) return;
+        LightIn l;
+        l.pos = mid / float(lit) + vel * dt + glm::normalize(out) * (0.18f + 0.25f * s);
+        l.reach = 5.0f + 3.0f * s; l.size = 0.10f; l.falloff = 2.0f;
+        l.col = (F.burn.rich ? glm::vec3(1.0f, 0.62f, 0.34f) : glm::vec3(0.22f, 0.40f, 1.0f)) * (9.0f * s * (0.75f + 0.5f * r01()));
+        l.flags = de < 25.0f ? kVlShadow | kVlFire : kVlSprite;
+        light_list_add(l);
+    };
+
     auto one = [&](JeepState* c, bool npc) {
         if (!c || !c->posed) return;
         const glm::mat4& B = c->st.body;
@@ -392,7 +460,7 @@ void CarCrashSys::car_smoke_tick(float dt) {
                 car_smoke::tyre_throw(fwd, up, axle * (c->wheel_pos[w].x < 0.0f ? -1.0f : 1.0f), vel, in.wheel_speed, c->wheel_radius, g, pos, pv);
                 // (into the volume, as any car's - above; particles where the grids do not reach)
                 const glm::vec4 field = smokevol::field_corner();
-                const bool held = smokevol::wheel_uses_volume(vol_on, false, pos, field);
+                const bool held = smokevol::wheel_uses_volume(vol_on, false, pos, field) && smokevol::wheel_resolved(false, pos, smokevol::outer_corner());
                 if (held && o.mass > 0.01f) {
                     smokevol::Source q;
                     q.centre = g + up * c->wheel_radius; q.radius = c->wheel_radius;
@@ -440,9 +508,9 @@ void CarCrashSys::car_smoke_tick(float dt) {
                     eng.sys<CarGroundSys>().pebbles_wheel(c, w, pw, 4, true, gd.color, 0.6f, dt);
                 }
                 car_smoke::dust_throw(fwd, up, out, vel, in.wheel_speed, c->wheel_radius, g, du.roll, du.slide, dpos, dvel);
-                if (!smokevol::feed_dust(c, dpos, g + up * c->wheel_radius, smokevol::spin_axis(fwd, up), c->wheel_radius, vel, dvel, du.mass, gd.color,
+                if (!smokevol::wheel_resolved(false, dpos, smokevol::outer_corner()) || !smokevol::feed_dust(c, dpos, g + up * c->wheel_radius, smokevol::spin_axis(fwd, up), c->wheel_radius, vel, dvel, du.mass, gd.color,
                                          std::max(0.5f * c->wheel_width, 0.08f), in.wheel_speed / std::max(c->wheel_radius, 0.1f)))
-                    dust_particles(F.dust_acc[w], du, dpos, dvel, gd.color, g.y - 0.05f, dt);      // (only: volume off, VIBE_DUST_SPRITES, beyond the field)
+                    dust_particles(F.dust_acc[w], du, dpos, dvel, vel, gd.color, g.y - 0.05f, dt);      // (only: volume off, VIBE_DUST_SPRITES, beyond the field)
                 static uint64_t said = 0;
                 if (log_on && eng.frame_number_ > said + 60) { said = eng.frame_number_; log::infof("[smoke] an NPC car (%s) on dirt at %.0f km/h, %.0f m from the eye: dust %.2f%s", c->dir.c_str(), double(speed * 3.6f), double(de), double(du.mass), lock ? " (locked)" : ""); }
             }
@@ -487,9 +555,13 @@ void CarCrashSys::car_smoke_tick(float dt) {
         const glm::vec3 back = -fwd;
         const float tz = 0.5f * (c->tail[0].z + c->tail[1].z);
         glm::vec3 pipe[2];
-        // (the pose is the last frame's here and the particles are born a frame on: led by two frames' travel, or a flame at 100 km/h starts a metre behind its pipe)
-        for (int s = 0; s < 2; ++s) pipe[s] = glm::vec3(B * glm::vec4(c->tail[s].x * 0.55f, 0.30f, tz + 0.06f, 1.0f)) + vel * (npc ? dt : 2.0f * dt);
-        const bool twin = in.engine == car_smoke::Old || c->boosting;       // (the old V8: a pipe each side; the others one, on the right)
+        // (the pose is the last frame's; a particle's first step on the GPU takes it along to where the car is drawn - filmed 2026-12-29:
+        //  led by two frames' travel, as it was, it came out in the middle of the car at 200 km/h)
+        const glm::vec3 led = npc ? vel * dt : glm::vec3(0.0f);
+        for (int s = 0; s < 2; ++s) pipe[s] = glm::vec3(B * glm::vec4(c->tail[s].x * 0.55f, 0.30f, tz + 0.06f, 1.0f)) + led;
+        for (const JeepState::Pipe& p : c->pipes) pipe[p.p.x < 0.0f ? 0 : 1] = glm::vec3(B * glm::vec4(p.p, 1.0f)) + led;
+        if (c->pipes.size() == 1) pipe[0] = pipe[1] = glm::vec3(B * glm::vec4(c->pipes[0].p, 1.0f)) + led;
+        const bool twin = in.engine == car_smoke::Old || c->boosting || c->pipes.size() > 1;       // (the old V8: a pipe each side; the others one, on the right)
         if (o.puffs > 0 && quality > 0) {
             if (log_on && c == eng.jeep_) log::infof("[smoke] exhaust: %u puffs at frame %llu (cold %d, load %.2f, opacity %.2f, size %.2f)", o.puffs, static_cast<unsigned long long>(eng.frame_number_), cold ? 1 : 0, double(in.load), double(o.opacity), double(o.size));
             gpup::Burst b; b.kind = gpup::Smoke; b.count = o.puffs;
@@ -505,10 +577,10 @@ void CarCrashSys::car_smoke_tick(float dt) {
         }
         // ---- THE BOOST: an afterfire where it comes in, at each change of gear and where it is let go; while it
         //      pushes a short flame licks out of each pipe. (The blue glow at the tail it had is gone.)
-        const bool pop = (o.pop || (c->boosting && !F.boost_was) || (!c->boosting && F.boost_was));
+        const bool pop = ((o.pop && (c->flames <= 0.0f || c->boosting)) || (c->boosting && !F.boost_was) || (!c->boosting && F.boost_was));
         F.boost_was = c->boosting;
         if (pop && gpup::on()) {
-            F.pop_t = 0.10f;
+            F.pop_t = 0.10f; F.pop_col = glm::vec3(1.0f, 0.55f, 0.2f);
             if (log_on) log::infof("[smoke] afterfire at frame %llu (%s, %.0f km/h)", static_cast<unsigned long long>(eng.frame_number_), c->dir.c_str(), double(speed * 3.6f));
             for (int s = twin ? 0 : 1; s < 2; ++s) {
                 gpup::Burst b; b.kind = gpup::Flame; b.count = 14;
@@ -536,6 +608,7 @@ void CarCrashSys::car_smoke_tick(float dt) {
                 }
             }
         }
+        if (c->flames > 0.0f && !c->pipes.empty() && gpup::on()) race_flame(F, *c, in, vel, p0.y - 0.1f, de, dt);
         // ---- the lamps that light smoke: its tail lamps (brighter on the brake), an afterfire's flash
         F.pop_t = std::max(0.0f, F.pop_t - dt);
         if (g_smoke_t < 14.0f || F.pop_t > 0.0f) {
@@ -545,7 +618,7 @@ void CarCrashSys::car_smoke_tick(float dt) {
                     const glm::vec3 lp = glm::vec3(B * glm::vec4(c->tail[s], 1.0f)) + back * 0.25f;
                     lamps.push_back({ glm::distance(lp, eye), glm::vec4(lp, brake ? 4.5f : 3.0f), glm::vec4(glm::vec3(1.0f, 0.05f, 0.03f) * ((brake ? 1.6f : 0.4f) * lamp_k), 0.0f), back });
                 }
-            if (F.pop_t > 0.0f) lamps.push_back({ 0.0f, glm::vec4(pipe[1] + back * 0.4f, 4.0f), glm::vec4(glm::vec3(1.0f, 0.55f, 0.2f) * (30.0f * F.pop_t * std::max(lamp_k, 0.15f)), 0.0f) });
+            if (F.pop_t > 0.0f) lamps.push_back({ 0.0f, glm::vec4(pipe[1] + back * 0.4f, 4.0f), glm::vec4(F.pop_col * (30.0f * F.pop_t * std::max(lamp_k, 0.15f)), 0.0f) });
         }
         // ---- the wake: behind a car that moves through its own smoke the air turns about upright axes, one way
         //      then the other (what pulls a drift's smoke into curls behind the tail)

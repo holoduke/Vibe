@@ -1059,6 +1059,15 @@
                 albedo *= mix(vec3(1.0), vec3(0.50, 0.45, 0.39), rut.x) * (1.0 + 0.24 * rut.y);
                 g_rf_rough *= 1.0 - 0.19 * rut.x;
             }
+            // The circuit's kerbs and run-offs: painted concrete that tyres have crossed (circuit_wear.glsl).
+            if (ai == 24 && circuit_bounds(vWorldPos.xz) && rm_hw_in(vWorldPos.xz)) {
+                int what = vColor.r > 1.0 && (vColor.g < 0.1 || vColor.g > 1.2) ? 1 : vColor.r < 0.12 && vColor.g > 0.4 ? 2 : 0;
+                if (what > 0) {
+                    float sleek = circuit_paint(what, vWorldPos.xz, rm_hw_dh(vWorldPos.xz).x * 0.98, rm_hw_s(vWorldPos.xz),
+                                                distance(vWorldPos, scene.camera_pos.xyz), sampled, albedo);
+                    g_rf_rough *= 1.0 - 0.40 * sleek;
+                }
+            }
             // Vary the finish in metres, independently of the repeating UVs.
             // Keep the actual joint pattern and grain registered with the normal
             // and displacement maps. Never rotate or rescale a patterned tile.

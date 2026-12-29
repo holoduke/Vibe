@@ -89,6 +89,7 @@ public:
     // takes the wheel, the game warms the engines of the cars near the player: the script is
     // compiled and the engine turned over on its thread, which then rests until it is heard.
     void     engine_prewarm(int set);
+    void     engine_bang(uint32_t id, float level);      // one bang in its exhaust, if it sounds live (LiveEngine::bang)
     // (2026-12-12) whether an engine of this kind can sound live now: one is made and has run in (or none ever will be -
     // not built in, switched off, its script failed). The driven car's start waits for it, or the starter is missed.
     bool     live_ready(int set) const;

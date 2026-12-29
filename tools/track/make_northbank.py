@@ -161,10 +161,32 @@ for j,(a,b,k) in enumerate(strips):
     q=profile(a)
     for s in range(a+1,b+1):
         p=profile(s)
-        m="kerb_r" if (s-1-a)//2%2==0 else "kerb_w"
-        for col in range(5):
-            mat=m if col<3 else "runoff" if col==3 else "white"
-            surface(mat,q[col],q[col+1],p[col+1],p[col])
+        for col in (3,4): surface("runoff" if col==3 else "white",q[col],q[col+1],p[col+1],p[col])
+        q=p
+    # The cast strip itself: two rows a metre, the corners of its section worn round, one face running into the next.
+    # Its foot runs down into the asphalt at the white line's edge.
+    lats=[5.10,5.20,5.36,5.62,6.20,6.52]
+    def cast(s,d):
+        s=min(max(s,a),b)
+        scale=min(1,(s-a)/6,(b-s)/6)
+        height=(.064-.016*math.cos((s-a)*math.pi))*scale
+        r=lambda x,e:(x+math.sqrt(x*x+e*e))/2            # (a rounded max(x,0))
+        up,down=(d-5.20)/.46,(6.52-d)/.30
+        v=min(1,max(0,1-r(1-up,.16)-r(1-down,.16)+.012))
+        return edge(s,k*d)+Z*(.036+height*v-(.066 if d<5.15 else 0))
+    def lean(s,d):
+        n=(cast(s+.06,d)-cast(s-.06,d)).cross(cast(s,min(d+.03,6.52))-cast(s,max(d-.03,5.10))).normalized()
+        return -n if n.z<0 else n
+    def row(s): return [(cast(s,d),lean(s,d)) for d in lats]
+    q=row(a)
+    for i in range(1,2*(b-a)+1):
+        s=a+i/2
+        p=row(s)
+        m="kerb_r" if int(s-.25-a)//2%2==0 else "kerb_w"
+        for col in range(len(lats)-1):
+            c=[q[col],q[col+1],p[col+1],p[col]]
+            if (c[1][0]-c[0][0]).cross(c[2][0]-c[0][0]).dot(c[0][1])<0: c.reverse()
+            quad(m,*[v for v,_ in c],[n for _,n in c])
         q=p
 
 def gravel_face(a,b,c):
@@ -294,21 +316,7 @@ flush("circuit")
 
 # Home straight. The road surface has a two percent crown.
 zone("start")
-def paint_quad(x0,y0,x1,y1,m="white",lift=.045):
-    def p(x,y): return Vector((x,y,lift-min(5.5,abs(y)/.98)*.02))
-    surface(m,p(x0,y0),p(x1,y0),p(x1,y1),p(x0,y1))
-
-for i in range(32):
-    for j in range(3):
-        paint_quad((j-1)*.31,-4.96+i*.31,j*.31,-4.96+(i+1)*.31,"white" if (i+j)%2 else "black")
-for i in range(24):
-    x=-10-6*i
-    y=2.5 if i%2==0 else -2.5
-    paint_quad(x-.14,y-1.42,x,y+1.42)
-    for k in (-1,1):
-        paint_quad(x-2.5,y+k*1.35-.055,x,y+k*1.35+.055)
-    paint_quad(x-.98,y-.07,x-.3,y+.07,"yellow")
-    text("white",str(i+1),(x+.34,y,.043-abs(y)*.02),-Y,X,.45,200)
+# The chequered line and the 24 slots are paint, in the asphalt's own shader: circuit_wear.glsl circuit_start.
 
 # Gantry, flanged base, box truss, five double start lamps, race clock and flag panel.
 for k in (-1,1):

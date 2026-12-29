@@ -56,7 +56,7 @@ void main() {
     } else if (kind == K_FLAME) {
         // The tongue points away from its vent. A car can overtake
         // a flame even while both are moving forward in world space.
-        vec3 drift = q.vel_age.xyz - q.color.xyz + vec3(0,0.8,0);
+        vec3 drift = q.vel_age.xyz - q.color.xyz + vec3(0, (fl & 4) != 0 ? 0.0 : 0.8, 0);
         vec2 screen = vec2(dot(drift,P.right.xyz),dot(drift,P.up.xyz));
         float mag = length(screen);
         vec2 dir = mag>0.001 ? screen/mag : vec2(0,1);
@@ -66,6 +66,11 @@ void main() {
         float stretch = mag/max(length(drift),0.01);
         ax = side*width;
         ay = up*(width*(0.86+0.90*stretch));
+        if ((fl & 4) != 0) {
+            // (a jet of burning fuel: a tongue four times as long as it is wide, its root at the particle)
+            ay = up*(width*(1.0+3.2*stretch));
+            c += ay*0.86;
+        }
     } else {
         float w = r;
         if (kind == K_FIREFLY) w = max(r, px * 4.0);      // (far off: a point of light, not nothing)

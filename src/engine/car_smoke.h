@@ -280,6 +280,7 @@ struct ExhaustIn {
     Engine engine = Modern;
     bool   cold = false;        // the air is cold enough for steam (winter, night)
     bool   boost = false;       // the turbo boost pushes
+    bool   shifting = false;    // a change of gear is under way (the engine's load is the clutch's then, not the foot's)
 };
 
 struct ExhaustOut {
@@ -342,6 +343,63 @@ inline ExhaustOut exhaust_step(Exhaust& e, const ExhaustIn& in, float dt) {
     o.size = in.engine == Diesel ? 0.14f : (mostly_steam ? 0.17f : 0.10f);
     o.life = (in.engine == Diesel ? 1.6f : 1.1f) * (0.45f + 0.55f * keep);
     return o;
+}
+
+// ---- a race car's flames ------------------------------------------------------------------------
+// (2026-12-29) What reaches the hot open pipes unburnt lights in them: a crackle of a few flames when the foot comes
+// off at high revs, now and then one on a change of gear, a short lick at the top of the revs. Chance decides, so no
+// two lifts look alike. Most burn blue; the big ones have too much fuel and a yellow tip.
+struct RaceFlames {
+    uint32_t rng = 0;           // (0: not begun)
+    float high_t = 9.0f;        // seconds since the load was last high
+    float volley = 0.0f;        // seconds of crackle left after a lift
+    float volley_len = 1.0f;
+    float wait = 0.0f;          // to the next flame in it
+    float rest = 0.0f;          // seconds before another lift can crackle (a driver who dabs at the throttle all lap long: now and then, not always)
+    int   gear_was = 0;
+    bool  armed = false;
+};
+struct Flame {
+    float size = 0.0f;          // 0: none now; 0.2 a lick, 1 as big as they come
+    bool  rich = false;         // a yellow tip
+};
+
+inline Flame race_flames(RaceFlames& e, const ExhaustIn& in, uint32_t seed, float dt) {
+    Flame f;
+    dt = glm::clamp(dt, 0.0f, 0.1f);
+    if (!e.rng) { e.rng = seed * 2654435761u | 1u; e.gear_was = in.gear; }
+    auto r01 = [&] { e.rng = e.rng * 1664525u + 1013904223u; return float(e.rng >> 8) / 16777216.0f; };
+    if (!in.running) { e.volley = 0.0f; e.armed = false; e.high_t = 9.0f; e.gear_was = in.gear; return f; }
+    auto light = [&](float s) { if (s > f.size) { f.size = std::min(s, 1.0f); f.rich = f.size > 0.45f + 0.5f * r01(); } };
+    e.rest = std::max(e.rest - dt, 0.0f);
+    // -- a change of gear: up with the foot down, or down with it off
+    if (in.gear != e.gear_was) {
+        const bool up = in.gear > e.gear_was && e.gear_was > 0, down = in.gear < e.gear_was && in.gear > 0;
+        if (up && e.high_t < 0.4f && in.rpm > 0.45f && r01() < 0.30f) light(0.25f + 0.45f * r01());
+        if (down && in.rpm > 0.40f && r01() < 0.35f) light(0.30f + 0.55f * r01());
+        e.gear_was = in.gear;
+    }
+    // -- the lift
+    if (!in.shifting) {
+        if (in.load > 0.7f) { e.high_t = 0.0f; e.armed = true; e.volley = 0.0f; } else e.high_t += dt;
+        if (e.armed && in.load < 0.2f) {
+            e.armed = false;
+            if (e.rest <= 0.0f && e.high_t < 0.5f && in.rpm > 0.5f && r01() < 0.7f) {
+                e.volley = e.volley_len = 0.25f + 0.8f * r01() * r01(); e.wait = 0.03f + 0.06f * r01(); e.rest = 2.5f + 4.0f * r01();
+            }
+        }
+        if (in.load > 0.35f) e.volley = 0.0f;
+    }
+    if (e.volley > 0.0f) {
+        e.volley -= dt; e.wait -= dt;
+        if (e.wait <= 0.0f) {
+            light((0.30f + 0.70f * r01()) * (0.45f + 0.55f * glm::clamp(e.volley / e.volley_len, 0.0f, 1.0f)) * glm::smoothstep(0.30f, 0.65f, in.rpm));
+            e.wait = 0.06f + 0.26f * r01() * r01();
+        }
+    }
+    // -- flat out at the top of the revs: a lick every couple of seconds
+    if (in.load > 0.9f && in.rpm > 0.90f && r01() < 0.5f * dt) light(0.18f + 0.15f * r01());
+    return f;
 }
 
 // ---- vortons -------------------------------------------------------------------------------------

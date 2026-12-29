@@ -1923,9 +1923,9 @@ outwards, the velocity over the ground, the tread's speed signed, the ground's l
 wheel rolling fast (2 - 22 m/s) plus 240 a second per 10 m/s that the TYRE'S SURFACE SLIDES OVER THE GROUND at the patch
 (`slip_velocity` = the wheel's velocity less forward x the tread's speed: nothing for a wheel that rolls, the spin backwards
 under a driven wheel that spins, the car's own velocity under a locked one, the sideways part in a slide; a gripping tyre's
-creep of 0.6 / 0.9 m/s taken off), times the looseness, the load (0.3 - 1.8) and (1 - 0.6 wet). Sizes: 0.8 - 5 cm by a power
-law (p ~ s^-2: most are small), 3.5 % clods of 6 - 10 cm on earth (the first run had 0.5 - 4 cm: at the chase view's 4 - 6 m and
-the half-scale picture they were under a pixel and could not be seen). Colour: the ground's dust colour
+creep of 0.6 / 0.9 m/s taken off), times the looseness, the load (0.3 - 1.8) and (1 - 0.6 wet). Sizes: 0.6 - 2.6 cm by a power
+law (p ~ s^-2: most are small), 2 % clods of 3 - 5 cm on earth (2026-12-29, the owner: "a bit too big"; it was 0.8 - 5 cm and
+6 - 10 cm). Colour: the ground's dust colour
 (`car_smoke::ground_dust`) with grey rock mixed in, each its own shade, darker when wet.
 
 **How a stone leaves** (`launch`): caught by the tread it leaves TANGENT to the tyre at the tread's speed
@@ -1961,7 +1961,7 @@ the dust itself stays the smoke volume's ("Dust from every car on loose ground" 
 **Budget and distance.** `pebble_quality` (settings menu "Stones off the wheels"; default 2): 0 off, 1 = 512 stones at
 once, 2 = 1536, 3 = 3072 (`pebbles::budget`). The rate falls away over the last quarter of the room. A car's share by its
 distance from the eye: all within 40 m, none from 90 m (`distance_share`) - a far car keeps only its dust. A stone is drawn no
-smaller than 0.35 % of its distance from the eye (`kDrawMin`: about a pixel of the half-scale picture - smaller it is there one
+smaller than 0.28 % of its distance from the eye (`kDrawMin`: about a pixel of the half-scale picture - smaller it is there one
 frame and gone the next); beyond 60 m only stones over 2 cm are drawn.
 
 **Drawing** (`pebbles_draw`, called by `render_world` after the small plants; the simulation runs there, once a frame):
@@ -2021,8 +2021,8 @@ from the text above, THIS is what the code has:
   NOTHING in the smoke volume, the dust or the particles was changed. What it costs in truth: a stone deep inside a cloud
   shows as if it were in front of it.
 - **A streak** (`pebbles.vert`, `kStreak` 1.5): a stone in the air is stretched back along the way it came this frame, by
-  1.5 frames of travel (at most 30 cm or 14 widths). In the air it is drawn no smaller than 0.7 % of its distance
-  (`kDrawMinAir`, about two pixels of the finished picture; the distance counted to 15 m at most), on the ground 0.35 %.
+  1.5 frames of travel (at most 30 cm or 14 widths). In the air it is drawn no smaller than 0.38 % of its distance
+  (`kDrawMinAir`, about two pixels of the finished picture; the distance counted to 12 m at most), on the ground 0.28 %.
 - **The fan** (`launch`): a stone gets at most `kThrowMax` 8 m/s of a tread's speed (was 16), at 10 - 44 degrees behind a
   spinning wheel - most land 1 - 7 m behind it, the crowns between 1 and 2 m (test "a burnout's fan"); the sideways
   scatter is up to +-45 % of the speed and 22 % outward. What a locked or sliding tyre shoves along keeps 90 % of the

@@ -1129,11 +1129,21 @@
         float band = abs(hw_d) * 0.98;
         float turf = (1.0 - hw_pave) * smoothstep(5.40, 5.82, band) *
                      (1.0 - smoothstep(15.8, 21.0, band));
-        float stripe = smoothstep(-0.4, 0.4, sin(band * 1.72)) - 0.5;
-        float blade = tile_noise2(pos.xz, 6.7, vec2(12.0)) - 0.5;
-        float clump = tile_noise2(pos.xz, 0.55, vec2(3.0));
-        vec3 lawn = mix(vec3(0.055, 0.105, 0.029), vec3(0.112, 0.157, 0.047), clump);
-        mate = mix(mate, lawn * (1.0 + 0.16 * stripe + 0.36 * blade), 0.87 * turf);
+        if (turf > 0.004) {
+            float stripe = smoothstep(-0.12, 0.12, sin(band * 1.72 + 0.10 * tile_noise2(pos.xz, 0.8, vec2(5.0)))) - 0.5;
+            float clump = tile_noise2(pos.xz, 0.55, vec2(3.0)), dry = smoothstep(0.52, 0.86, tile_noise2(pos.xz, 0.13, vec2(44.0)));
+            // (the matted lawn's scan (slot 8), its light and dark deepened: leaves, not a green blur; its own mean taken out)
+            const int kLawn = 8;
+            float ct = TILE_CELL(1.5), lodT = log2(max(t * 2.0 / max(scene.viewport.y, 1.0) / ct * float(textureSize(u_albedo[kLawn], 0).x), 1.0));
+            vec3 leaf = rm_at_albedo(kLawn, rm_at(pos.xz / ct, lodT), lodT) / max(textureLod(u_albedo[kLawn], vec2(0.5), 12.0).rgb, vec3(0.02));
+            leaf = clamp(pow(leaf, vec3(1.7)), vec3(0.12), vec3(3.2));
+            vec3 lawn = mix(vec3(0.055, 0.105, 0.029), vec3(0.105, 0.150, 0.046), 0.65 * clump);
+            lawn = mix(lawn, vec3(0.150, 0.148, 0.066), 0.45 * dry);
+            // (worn thin along the asphalt, where wheels drop off it: soil between the leaves)
+            float worn = (1.0 - smoothstep(5.9, 7.0, band + 0.9 * (clump - 0.5))) * (0.35 + 0.65 * tile_noise2(pos.xz, 0.21, vec2(8.0)));
+            lawn = mix(lawn, vec3(0.128, 0.104, 0.070), 0.62 * worn);
+            mate = mix(mate, lawn * leaf * (1.0 + 0.24 * stripe), 0.95 * turf);
+        }
     }
     // Winter: snow lies on the road in patches (thicker toward the verges),
     // and feet leave prints in the snow - pressed in, with depth: the print

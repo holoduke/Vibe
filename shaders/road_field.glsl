@@ -447,7 +447,9 @@ bool rm_hw_hole(float s, float x, bool one, out vec2 q, out float size) {
 // tracks about its middle, an edge line a hand inside each edge, and no line down the middle.
 // `mk`: a junction's paint (rm_hw_jn_surface): x = how much of the edge line is there, y = paint laid across;
 // x < 0: no paint at all (a mesh's asphalt - road_mesh.glsl: its markings are the mesh's own).
+#include "circuit_wear.glsl"
 vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, float wk, vec2 mk, out float gloss, out float lvl) {
+    if (abs(wk - 0.98) < 0.003) return circuit_asphalt(wp, d * wk, s, t, tex, hgt, mk.x >= 0.0, gloss, lvl);      // (Northbank and its pit lane)
     // 6.5 m wide: two narrow lanes, laid out as the roads between places are (road_mesh.glsl) - the way west goes on as one of them.
     // (highway.h one_lane: the same rule, for the potholes)
     if (wk > 0.583 && wk < 0.600) { d *= wk / 0.8; wk = 0.8; }
@@ -557,9 +559,9 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
             lvl *= mix(1.0, mix(0.79, 1.03, id), gate) * (1.0 - 0.65 * cr);
             gloss *= 1.0 - 0.5 * cr;
         }
-        // (a repair does not hide it: it has broken open again. None on the race circuit, 0.98 wide.)
+        // (a repair does not hide it: it has broken open again)
         vec2 q; float size;
-        if (g_hw_holes && abs(wk - 0.98) > 0.003 && rm_hw_hole(s, p.y, one, q, size) && dot(q, q) < 1.7) {
+        if (g_hw_holes && rm_hw_hole(s, p.y, one, q, size) && dot(q, q) < 1.7) {
             float seen = 1.0 - smoothstep(25.0, 40.0, t), seed = floor(s / 53.0);
             float dist = length(q * vec2(0.7, 1.0)) + (noise2(q * 6.0 + seed) - 0.5) * 0.14 - size;
             float rag = noise2(q * 19.0 + seed * 3.1) - 0.5;                    // (the edge breaks off stone by stone)
@@ -634,9 +636,6 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
         float c = clamp((0.075 + jit - ad) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.15 / pw) * clamp((1.5 - dx) / (pw * 3.0) + 0.5, 0.0, 1.0);
         float paint = mk.x < 0.0 ? 0.0 : max(one ? e * mk.x : max(e * mk.x, c * (1.0 - smoothstep(0.03,0.24,mk.y))), mk.y);      // (mk.x 0: a dirt road's apron - no paint)
         float wear = smoothstep(0.42, 0.82, tile_noise2(wp, 1.7, vec2(7.0)) * 0.55 + tile_noise2(wp, 23.0, vec2(0.0)) * 0.25 * near + hgt * 0.35 * near + 0.10);
-        // Northbank circuit and pit lane. Solid white edges, no centre dashes.
-        if (mk.x >= 0.0 && abs(wk - 0.98) < 0.003)
-            paint = clamp((0.093 + jit - abs(ad - 5.12)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.186 / pw);
         paint *= 1.0 - mix(0.22, 0.56 * wear, near);
         a = mix(a, vec3(0.415, 0.406, 0.368) * mix(0.85, 1.0, tile_noise2(wp, 0.8, vec2(0.0))), paint);
         gloss = mix(gloss, 0.29, paint);

@@ -1464,3 +1464,57 @@ TEST_CASE("a nozzle's jet: narrow and fast at the mouth, wide and slow on the fl
     const smokevol::Source q = smokevol::jet_source(glm::vec3(1, 2, 3), glm::vec3(0, 0, 1), u0, r0, 1.0f, 2.0f);
     CHECK(q.fire_flow.w == -1.0f); CHECK(q.throw_vel.z == Approx(u0)); CHECK(q.heat == 0.0f);
 }
+
+// A race car's flames (car_smoke.h race_flames): some lifts and gear changes light one, never the same way twice, and none come
+// out of an engine that idles or cruises.
+TEST_CASE("race flames: on a lift from high revs, sometimes on a change of gear, never while cruising", "[carsmoke][flames]") {
+    car_smoke::ExhaustIn full; full.running = true; full.rpm = 0.85f; full.load = 1.0f; full.gear = 3; full.speed = 50.0f;
+    // two hundred lifts, one each 2.5 s: some crackle, more do not; what burns is within its bounds
+    int lit = 0, flames = 0, rich = 0;
+    car_smoke::RaceFlames e;
+    for (int k = 0; k < 200; ++k) {
+        for (int i = 0; i < 60; ++i) flames += car_smoke::race_flames(e, full, 7u, 1.0f / 60.0f).size > 0.4f;
+        auto lift = full; lift.load = 0.0f;
+        int here = 0;
+        for (int i = 0; i < 90; ++i) {
+            const auto f = car_smoke::race_flames(e, lift, 7u, 1.0f / 60.0f);
+            CHECK(f.size >= 0.0f); CHECK(f.size <= 1.0f);
+            here += f.size > 0.0f; rich += f.rich;
+        }
+        lit += here > 0; flames += here;
+    }
+    CHECK(lit > 50); CHECK(lit < 130);
+    CHECK(flames > 100); CHECK(flames < 700);
+    CHECK(rich > 0); CHECK(rich * 2 < flames);          // (blue is the rule)
+    // cruising, idling, switched off: nothing in ten minutes
+    car_smoke::RaceFlames c;
+    auto quiet = full; quiet.load = 0.45f; quiet.rpm = 0.6f;
+    for (int i = 0; i < 36000; ++i) REQUIRE(car_smoke::race_flames(c, quiet, 3u, 1.0f / 60.0f).size == 0.0f);
+    quiet.load = 0.0f; quiet.rpm = 0.12f;
+    for (int i = 0; i < 36000; ++i) REQUIRE(car_smoke::race_flames(c, quiet, 3u, 1.0f / 60.0f).size == 0.0f);
+    quiet.running = false; quiet.gear = 1;
+    CHECK(car_smoke::race_flames(c, quiet, 3u, 1.0f / 60.0f).size == 0.0f);
+    // changes of gear: a flame now and then, up (the clutch's own cut is not a lift) and down
+    for (const bool up : { true, false }) {
+        car_smoke::RaceFlames g;
+        int n = 0;
+        for (int k = 0; k < 300; ++k) {
+            auto in = full; in.load = up ? 1.0f : 0.0f; in.rpm = 0.8f;
+            in.gear = 4; g.high_t = up ? 0.0f : 9.0f; g.armed = false; g.gear_was = 4;
+            in.gear = up ? 5 : 3; in.shifting = true; if (up) in.load = 0.0f;
+            n += car_smoke::race_flames(g, in, 11u, 1.0f / 60.0f).size > 0.0f;
+            for (int i = 0; i < 12; ++i) CHECK(car_smoke::race_flames(g, in, 11u, 1.0f / 60.0f).size == 0.0f);
+        }
+        CHECK(n > 60); CHECK(n < 240);
+    }
+}
+
+TEST_CASE("smoke volume: a far car's smoke is its own puffs, not sheets in the coarse grid", "[carsmoke][smoke]") {
+    using namespace vibe::smokevol;
+    const glm::vec4 outer(0.0f, 0.0f, 0.0f, 1.0f);
+    const glm::vec3 mid = 0.5f * extent_outer(), far = mid + glm::vec3(extent_outer().x, 0.0f, 0.0f);
+    CHECK(wheel_resolved(false, mid, outer));                       // (near the served car: the cloud grid shows it)
+    CHECK_FALSE(wheel_resolved(false, far, outer));                 // (in the field only: puffs)
+    CHECK(wheel_resolved(true, far, outer));                        // (the driven car moves the grids along)
+    CHECK(wheel_resolved(false, far, glm::vec4(0.0f)));             // (no grid yet: the first smoke starts it)
+}

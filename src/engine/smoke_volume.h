@@ -368,6 +368,12 @@ inline bool wheel_uses_volume(bool enabled, bool driven, glm::vec3 patch, glm::v
     return enabled && (driven || field.w < 0.5f || in_field(patch, field));
 }
 
+// (2026-12-29, the owner: "smoke at dirt race is off for some cars") The field's cells are 1.6 m: what a moving car puts into them
+// is laid over the car itself and hangs there in flat sheets. A car other than the driven one feeds the volume only where the
+// cloud grid (0.4 m) holds it - 25 m round the served car -; beyond that its smoke and dust are puffs of its own.
+inline bool in_outer(glm::vec3 p, glm::vec4 corner) { return corner.w > 0.5f && outer_weight((p - glm::vec3(corner)) / extent_outer()) > 0.5f; }
+inline bool wheel_resolved(bool driven, glm::vec3 patch, glm::vec4 outer) { return driven || outer.w < 0.5f || in_outer(patch, outer); }
+
 inline bool driven_wheel(const void* driver, const void* owner, const Source& s) {
     return driver && driver == owner && s.smoke > 0.0f && (s.kind == KTyre || s.kind == KDust);
 }
