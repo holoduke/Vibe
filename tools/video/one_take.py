@@ -39,6 +39,12 @@ class Core:
         self.far = far[i] if 'far' not in s else np.full(len(self.f), float(s['far']))
         h = s['hour']; self.hour = np.full(len(self.f), float(h)) if np.ndim(h) == 0 else np.interp(np.linspace(0, 1, len(self.f)), *np.array(h, float).T)      # (one, or [(how far along, hour) ..])
         assert len(self.f) == b - a, f"{self.name}: {len(self.f)} pictures of {b - a}"
+        # TIME THAT RUNS FASTER for a while: ramp [(picture of its run, how many of them go into one of the film's) ..]
+        self.parts = [1] * len(self.f)
+        if s.get('ramp'):
+            k = np.array(s['ramp'], float); self.parts = []; i = 0
+            while i < len(self.f): m = min(max(1, int(round(float(np.interp(self.f[i], k[:, 0], k[:, 1]))))), len(self.f) - i); self.parts.append(m); i += m
+        self.pics = len(self.parts); self.pic = np.concatenate([q + (np.arange(m) + .5) / m - .5 for q, m in enumerate(self.parts)])      # (which picture of the film each of its run's is in)
     def end(self, last):
         """How it is at that end, and how it changes there (a second)."""
         i, g = (-1, slice(-9, None)) if last else (0, slice(0, 9)); far = self.s.get('far_out' if last else 'far_in', self.far[i])
@@ -146,7 +152,7 @@ def plan(names=None):
     F = []
     for i in range(len(S) - 1):
         o = dict(FLIGHTS.get((S[i]['name'], S[i + 1]['name']), {})); o.setdefault('s', 2.6); o['name'] = f"{S[i]['name']} -> {S[i + 1]['name']}"
-        at += len(C[i].f); m = round((at - 1 + o['s'] * FPS) / BEAT) * BEAT - at + 1; o['s'] = m / FPS; at += m - 1      # (every scene begins on the score's beat)
+        at += C[i].pics; m = round((at - 1 + o['s'] * FPS) / BEAT) * BEAT - at + 1; o['s'] = m / FPS; at += m - 1      # (every scene begins on the score's beat)
         F.append((o, *flight(C[i].end(True), C[i + 1].end(False), o)))
     at = 0
     for i, (s, c) in enumerate(zip(S, C)):
@@ -160,13 +166,13 @@ def plan(names=None):
         if i < len(F):
             o, m, path = F[i]; post = min(int(o.get('tail', 30)), m // 2) + OVER; t = np.arange(1, post + 1)
             car = c.track.at(int(c.f[-1]) + np.arange(1, post + 1), pos=.01)[0] if c.track else np.zeros((post, 3)); add(path, t, car, c.hold[-1] * (1 - ease(np.arange(1, post + 1) / post)), False)
-        eye, fwd, fov, roll, hold, car, hour = [np.concatenate(k) for k in cols]; first = int(c.f[0]) - pre; N = len(eye); start = at - pre
+        eye, fwd, fov, roll, hold, car, hour = [np.concatenate(k) for k in cols]; first = int(c.f[0]) - pre; N = len(eye); start = at - pre; when = np.concatenate([np.arange(pre), pre + c.pic, pre + c.pics + np.arange(post)])
         a, b = pre + n - 20 if s.get('own') else 0, pre + 1 if s.get('then_own') else N      # (the pictures its path has: the rest are the game's own camera's)
-        rows(s['name'], first + a, [k[a:b] for k in (eye, eye + fwd * 30, fov, roll, hold, car, hour, CLOCK + (start + np.arange(N)) / FPS)], own=bool(s.get('own')), then=bool(s.get('then_own')))
+        rows(s['name'], first + a, [k[a:b] for k in (eye, eye + fwd * 30, fov, roll, hold, car, hour, CLOCK + (start + when) / FPS)], own=bool(s.get('own')), then=bool(s.get('then_own')))
         held = s.get('held', 1); p = s.get('at') or (eye[pre][0], eye[pre][1], eye[pre][2], 0, 0); more = told(s) + (s['cam'][1:] + ';' if s.get('cam', '')[:1] == '=' else '')
-        more = re.sub(r'\{clock:(\d+)\}', lambda m: f'{CLOCK + (start + int(m[1]) - first) / FPS:.3f}', more)
+        more = re.sub(r'\{clock:(\d+)\}', lambda m: f'{CLOCK + (start + when[int(m[1]) - first]) / FPS:.3f}', more)
         shots.append(f"{s['name']} {' '.join(f'{v:g}' for v in p)} {first} {N} {held} {more}VIBE_FILM_PATH={T}/{s['name']}.path;cfg:time_of_day={float(hour[0]) % 24:.3f}")
-        seq.append(dict(clip=s['name'], start=start, frames=N, parts=1, scene=at, core=n, first=first)); at += n
+        seq.append(dict(clip=s['name'], start=start, frames=pre + c.pics + post, parts=[1] * pre + c.parts + [1] * post if s.get('ramp') else 1, scene=at, core=c.pics, first=first)); at += c.pics
         if i < len(F):
             o, m, path = F[i]; a, b = min(int(o.get('tail', 30)), m // 2), m - min(int(o.get('lead', 34)), m // 2); t = np.arange((b - a) * PARTS) / PARTS + a + 1 - .5 + .5 / PARTS      # (picture k: what the shutter saw round the time k)
             e, f, fov, roll, h, w = path(t); name = f'fly_{s["name"]}'; z = np.zeros((len(t), 3))
@@ -186,14 +192,15 @@ def plan(names=None):
 FLY = 520
 def frames_of(clip, parts, W, H):
     """A clip's pictures, its parts laid over each other as light adds up."""
-    p = subprocess.Popen(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', f'build/trshot/video/clips/{clip}.mp4', '-vf', f'scale={W}:{H}:flags=area,format=rgb24', '-f', 'rawvideo', '-'], stdout=subprocess.PIPE); size = W * H * 3; acc = None; k = 0
+    p = subprocess.Popen(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', f'build/trshot/video/clips/{clip}.mp4', '-vf', f'scale={W}:{H}:flags=area,format=rgb24', '-f', 'rawvideo', '-'], stdout=subprocess.PIPE); size = W * H * 3; acc = None; k = 0; q = 0
     while True:
         b = p.stdout.read(size)
         if len(b) < size: break
         a = np.frombuffer(b, np.uint8)
-        if parts == 1: yield a.reshape(H, W, 3); continue
+        m = parts if isinstance(parts, int) else parts[min(q, len(parts) - 1)]      # (a list: time runs faster here and there)
+        if m == 1: q += 1; yield a.reshape(H, W, 3); continue
         v = LIN[a]; acc = v if acc is None else acc + v; k += 1
-        if k == parts: yield GAMMA[np.minimum(acc / parts * 4095 + .5, 4095).astype(np.uint16)].reshape(H, W, 3); acc = None; k = 0
+        if k == m: q += 1; yield GAMMA[np.minimum(acc / m * 4095 + .5, 4095).astype(np.uint16)].reshape(H, W, 3); acc = None; k = 0
     p.wait()
 LIN = ((np.arange(256) / 255.0) ** 2.2).astype(np.float32); GAMMA = np.round((np.arange(4096) / 4095.0) ** (1 / 2.2) * 255).astype(np.uint8)
 
