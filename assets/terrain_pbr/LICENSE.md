@@ -24,6 +24,7 @@ required: https://docs.ambientcg.com/license/). The folder name is the asset id 
 | Moss001 (1K) | ground moss | growth on submerged up-facing ground (slot 46) |
 | Rock047 (2K) | weathered grey rock with lichen | the story intro's field stone, pebbles and gravel (`levels/city/story/lizard/tex/stone_*`, packed by `tools/story/make_lizard.py`; scene binding 79, not a slot) |
 | grass_path_2 (1K) | trodden soil with small stones and grass coming in | a paved road's verge beyond the gravel (slot 94). From Poly Haven ("Grass Path 2", https://polyhaven.com/a/grass_path_2, CC0 1.0); height reworked by `tools/textures/make_verge_scan.py` |
+| Concrete046 (1K) | the skin of a cast concrete wall: pinholes, board marks | the interchange's walls, flyovers and piers (slot 95). Its stains and green cast divided out by `tools/textures/make_cast_scan.py` |
 
 The four bed sets were downloaded 2026-11-26 as the site's `<id>_1K-JPG.zip` archives; only the
 colour, GL normal, displacement, roughness and ambient-occlusion maps are kept.

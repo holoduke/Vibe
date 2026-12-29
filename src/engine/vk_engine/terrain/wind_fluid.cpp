@@ -205,6 +205,7 @@ void GroundSys::destroy_wind_fluid() {
 
 // Once a frame, before anything that reads the wind field is drawn.
 void GroundSys::wind_fluid_update(VkCommandBuffer cmd) {
+    eng.prof_mark(cmd, "trail");
     if (!g_wf.pipeline || eng.sys<PartySys>().party_sealed()) return;      // (no plant to be seen from a cellar)
     static const bool off = std::getenv("VIBE_NO_WIND_FLUID") != nullptr;
     const float dt = std::clamp(eng.anim_time_ - g_wf.time, 0.0f, 0.1f);

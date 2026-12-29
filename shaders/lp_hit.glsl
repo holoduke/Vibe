@@ -5,7 +5,7 @@
 #ifndef LP_HIT_GLSL
 #define LP_HIT_GLSL
 layout(set = 0, binding = 19) uniform sampler2D u_leaf_atlas;
-#define LP_TEX_COUNT 95
+#define LP_TEX_COUNT 96
 layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
 // ---- True colour at a bounce / reflection hit (scene.lp_flags bit 8; light_port.cpp) ----
 // The TLAS instances' materials table (rt.cpp: three vec4 a slot, the slot is the instance's

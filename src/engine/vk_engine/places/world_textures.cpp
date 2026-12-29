@@ -1606,6 +1606,7 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
         { kTexBed + 2, "Rock046S",  "1K", true },
         { kTexBed + 3, "Moss001",   "1K", true },
         { kTexVerge,   "grass_path_2", "1K" },      // (the soil beside a road)
+        { kTexCast,    "Concrete046", "1K" },       // (cast concrete's grain: bridge_finish.glsl)
     };
     auto resolve = [](const std::string& tail) -> std::string {
         const std::string roots[] = {
@@ -2194,6 +2195,7 @@ void WorldTexturesSys::bake_terrain_materials() {
         { TM_ROCK,  kTexBusStation + 3, "bus/placeholder" },
         { TM_ROCK,  kTexBusStation + 4, "bus/placeholder" },
         { TM_DIRT,  kTexVerge, "verge/placeholder" },            // (load_terrain_pbr_overrides)
+        { TM_ROCK,  kTexCast,  "cast/placeholder" },
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).

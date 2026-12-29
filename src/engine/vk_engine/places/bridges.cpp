@@ -418,10 +418,13 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::Le
 // wall's face, level with the ramp, a parapet on its outer edge, its face down into the lower ground. Built once with
 // the bridges. Walkers keep the bounds. Cars and other Jolt bodies meet the mesh, including its ends.
 // VIBE_NO_RAMP_WALLS=1: none (the bank as the ground draws it, to compare).
+struct WallRun { int li; float side, s0, s1; };
+std::vector<WallRun> g_wall_runs;
 template <class Boxes, class Box>
 void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                       game::LevelMesh& steel, game::LevelMesh& paint, game::LevelMesh& asphalt, Box&& obox) {
     ramp_wall::slide_line={};
+    g_wall_runs.clear();
     if (std::getenv("VIBE_NO_RAMP_WALLS")) return;      // VIBE_NO_RAMP_WALLS=1: no retaining walls along the interchange's ramps (the bank the ground draws, to compare)
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     // (the wall being drawn: from here the finish has metres along it and metres below its top - bridge_finish.glsl)
@@ -447,6 +450,9 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
     const float cf_edge = highway::cross_fall(highway::kPaved);
     constexpr float kCoping = 0.05f, kWallRail = 0.30f;      // (the cap's top over the parapet, the rail over the cap)
     int n_walls = 0; float len = 0.0f;
+    // (nothing grows or lies on the bank inside a wall - a stone of it stuck out of the concrete: engine/ground_cover.h. Short of the face
+    //  by the margin that comes on top, so that what grows at the wall's foot stays)
+    std::vector<cover::Strip> inside;
     for (int r = 0; r < 4; ++r) {
         const int li = highway::ramp_line(r);
         if (li < 0) continue;
@@ -460,7 +466,7 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
             }
             return false;
         };
-        struct St { glm::vec3 p; glm::vec3 rr, t; ramp_wall::Wall w; };
+        struct St { glm::vec3 p; glm::vec3 rr, t; ramp_wall::Wall w; float s; };
         for (float sd : { -1.0f, 1.0f }) {
             std::vector<St> run, missed;      // (missed: one or two stations without a wall between two that have one - the wall goes on across them, not a slit in it)
             auto flush = [&]() {
@@ -481,6 +487,7 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                 }
                 if (run.size() >= 2) {
                     ++n_walls;
+                    g_wall_runs.push_back({ li, sd, run.front().s, run.back().s });
                     for (size_t i = 0; i < run.size(); ++i) {
                         const St& A = run[i];
                         const glm::vec3 in_a = A.p + A.rr * (edge - 0.05f), out_a = A.p + A.rr * A.w.face, par_a = A.p + A.rr * (A.w.face - ramp_wall::kParapetW);
@@ -527,6 +534,11 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                         const St& B = run[i + 1];
                         const glm::vec3 in_b = B.p + B.rr * (edge - 0.05f), out_b = B.p + B.rr * B.w.face, par_b = B.p + B.rr * (B.w.face - ramp_wall::kParapetW);
                         section.join({in_b,par_b,out_b,B.w.foot,B.w.top},A.rr,quad);
+                        {
+                            const float wide = std::max(0.5f * (A.w.face + B.w.face) - edge - cover::bake_reach(1.0f), 0.1f);
+                            const glm::vec3 ca = A.p + A.rr * (edge + 0.5f * wide), cb = B.p + B.rr * (edge + 0.5f * wide);
+                            inside.push_back({ glm::vec2(ca.x, ca.z), glm::vec2(cb.x, cb.z), 0.5f * wide });
+                        }
                         // A WIDE TOP IS A HARD SHOULDER (2026-12-26): where the wall stands well out from the ramp the slab
                         // between them was a white terrace. Asphalt on it, a metre of concrete left before the parapet.
                         {
@@ -611,7 +623,7 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                     if (clear) w = { true, edge + 0.86f, y - 0.02f, std::min(y, g[1]) - 0.45f };
                 }
                 if (!w.on) {
-                    if (!run.empty() && missed.size() < 2) missed.push_back({ p, rr, t, w }); else flush();
+                    if (!run.empty() && missed.size() < 2) missed.push_back({ p, rr, t, w, s }); else flush();
                     continue;
                 }
                 const ramp_wall::Wall w0 = run.empty() ? w : run.back().w;
@@ -621,12 +633,87 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                     run.push_back(missed[k]);
                 }
                 missed.clear();
-                run.push_back({ p, rr, t, w });
+                run.push_back({ p, rr, t, w, s });
             }
             flush();
         }
     }
+    cover::home().set("ramp_walls", inside);
     log::infof("[ramp walls] %d retaining walls along the interchange's ramps, %.0f m", n_walls, double(len));
+}
+// A CLIMBING RAMP'S OPEN SIDE (2026-12-29). From the gore's nose to the first metre of its wall a ramp lies up to a metre over the land beside it, too
+// low for a wall and its parapet: the land stood up against the asphalt's edge as a steep strip a hand wide, in shadow black, its grass drawn out into
+// stripes. There: a low concrete face with a hand's breadth of coping, from the asphalt's edge (as drawn: RampSurface) down into the land, just outside
+// that strip. Made after the walls and the gores, where neither stands.
+void place_ramp_sides(game::LevelMesh& m, float wl) {
+    constexpr float kLow = 0.32f, kOut = 0.45f, kStep = 1.0f;      // (no face lower than this; how far out it stands; a station every metre)
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const RampSurface surf(wl);
+    int n = 0; float len = 0.0f;
+    for (int r = 0; r < 4; ++r) {
+        const int li = highway::ramp_line(r);
+        float s_lo = 0.0f, s_hi = 0.0f;
+        if (li < 0 || !highway::road_range(highway::road_id(li), s_lo, s_hi)) continue;
+        const float edge = highway::kPaved * highway::line_width(li);
+        for (float sd : { -1.0f, 1.0f }) {
+            struct St { glm::vec3 in, rr, t; float s, land; };
+            std::vector<St> run;
+            auto flush = [&]() {
+                if (run.size() >= 4) {
+                    ++n; len += run.back().s - run.front().s;
+                    auto sec = [&](const St& S, glm::vec3 (&q)[3]) {
+                        q[0] = S.in - up * 0.01f; q[1] = q[0] + S.rr * kOut; q[2] = glm::vec3(q[1].x, S.land - 0.25f, q[1].z);
+                    };
+                    auto face = [&](const glm::vec3 (&c)[4], glm::vec3 out, const glm::vec2 (&t)[4]) {
+                        flyover_kit::quad(m, c[0], c[1], c[2], c[3], out, t[0], t[1], t[2], t[3]);
+                        for (int k : { 0, 1, 2, 0, 2, 3 }) g_hw_deck_tris.push_back(c[k]);
+                    };
+                    const float top = flyover_kit::cls(flyover_kit::kEdge);      // (as a string course: dirt lies on it)
+                    for (size_t i = 0; i < run.size(); ++i) {
+                        const St& A = run[i];
+                        glm::vec3 a[3], b[3];
+                        sec(A, a);
+                        const float s0 = A.s - run.front().s;
+                        if (i == 0 || i + 1 == run.size())
+                            face({ a[0], a[1], a[2], glm::vec3(a[0].x, a[2].y, a[0].z) }, i ? A.t : -A.t, { { 0.0f, 0.0f }, { kOut, 0.0f }, { kOut, a[1].y - a[2].y }, { 0.0f, a[1].y - a[2].y } });
+                        if (i + 1 == run.size()) break;
+                        const St& B = run[i + 1];
+                        sec(B, b);
+                        const float s1 = B.s - run.front().s;
+                        face({ a[0], b[0], b[1], a[1] }, up, { { s0, top }, { s1, top }, { s1, top + kOut }, { s0, top + kOut } });
+                        face({ a[1], b[1], b[2], a[2] }, A.rr, { { s0, 0.0f }, { s1, 0.0f }, { s1, b[1].y - b[2].y }, { s0, a[1].y - a[2].y } });
+                    }
+                }
+                run.clear();
+            };
+            for (float s = s_lo + 1.0f; s <= s_hi - 1.0f; s += kStep) {
+                glm::vec3 p; glm::vec2 d;
+                if (!highway::point_on(li, s, p, d)) { flush(); continue; }
+                bool taken = false;
+                for (int b = 0; b < highway::span_count() && !taken; ++b) {
+                    int l; float a0, a1; highway::span(b, l, a0, a1);
+                    taken = l == li && highway::span_kind(b) == 1 && s >= a0 - 2.0f && s <= a1 + 2.0f;
+                }
+                for (const WallRun& W : g_wall_runs) taken = taken || (W.li == li && W.side == sd && s > W.s0 - 0.5f && s < W.s1 + 0.5f);
+                const glm::vec3 rr = glm::vec3(-d.y, 0.0f, d.x) * sd;
+                glm::vec3 in = p + rr * (edge - 0.02f);
+                float y = 0.0f, h = 0.0f, land = 1e9f;
+                for (float o : { 0.2f, kOut, kOut + 0.4f }) {
+                    const glm::vec3 q = in + rr * o;
+                    float d1, h1, s1; int l1 = -1;
+                    taken = taken || (o <= kOut && ramp_gore_at(q.x, q.z, h)) ||
+                            (highway::nearest(q.x, q.z, 8.0f, d1, h1, s1, l1) && l1 != li && !highway::line_is_ramp(l1) && std::abs(d1) * highway::line_width(l1) < highway::kPaved + 0.1f);
+                }
+                if (taken || !surf(li, glm::vec2(in.x, in.z), y)) { flush(); continue; }
+                in.y = y;
+                for (float o : { kOut, kOut + 0.4f, kOut + 0.8f }) land = std::min(land, world_drawn_ground_height(in.x + rr.x * o, in.z + rr.z * o, wl, 9));
+                if (y - land < kLow || y - land > 3.0f) { flush(); continue; }
+                run.push_back({ in, rr, glm::vec3(d.x, 0.0f, d.y), s, land });
+            }
+            flush();
+        }
+    }
+    log::infof("[ramp sides] %d low concrete faces along the interchange's ramps, %.0f m", n, double(len));
 }
 }  // namespace
 
@@ -1089,6 +1176,7 @@ void RoadFurnitureSys::place_bridges() {
     place_ramp_walls(kits.back().cast, eng.world_.aabbs, eng.rt_.water_level, kits.back().steel, paint, sheet_asphalt, obox);
     ramp_wall::walk_boxes.end=eng.world_.aabbs.size();
     place_ramp_gores(sheet_asphalt, eng.rt_.water_level);
+    place_ramp_sides(kits.back().cast, eng.rt_.water_level);
     game::LevelMesh paver = start(41, glm::vec3(0.52f, 0.55f, 0.58f));      // (the tower's paving: rocket.cpp's g_paver. 2026-12-25: at 1.0 the scan's 0.39 of warm grey burnt out to white in the sun beside the asphalt; a weathered pavement is 0.2)
     game::LevelMesh throat = start(-1,glm::vec3(.035f,.038f,.04f));
     place_road_walks(concrete, paver, steel, throat, eng.rt_.water_level, obox);
