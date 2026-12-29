@@ -75,6 +75,11 @@ struct Land {
     void stand(const glm::dvec3& a, float w) { at = a; wl = w; G = globe::to_planet(globe::Chart{}, at.x, at.z); F = globe::frame_at(globe::Chart{}, at.x, at.z); }
     glm::dvec3 point(double x, double z) const { return glm::normalize(G + (F[0] * x + F[2] * z) / globe::kR); }
     glm::dvec2 local(const glm::dvec3& q) const { const glm::dvec3 d = q / glm::dot(q, G); return glm::dvec2(glm::dot(d, F[0]), glm::dot(d, F[2])) * globe::kR; }      // (point()'s way back)
+    // what the place's own `ground` lines raise or lower the land by
+    double levelled(double x, double z) const {
+        const glm::dvec3 q = point(x, z); const glm::dvec2 h = globe::home_az(q); const float f = world_ground_at(q, wl, 9);
+        return double(R.ground(f, float(h.x), float(h.y))) - double(f);
+    }
     double height(double x, double z) const {      // (over the place's middle)
         const glm::dvec3 q = point(x, z);
         const glm::dvec2 h = globe::home_az(q);

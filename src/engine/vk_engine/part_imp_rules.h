@@ -60,6 +60,6 @@ inline ImpSkip imp_skip_reason(int tex_albedo, bool sway, bool moving, int rock_
 // A BUILDING WITH A CURTAIN WALL HAS NO CARD (2026-12-29): which of its rooms are lit is drawn pixel by pixel from the wall's own
 // coordinates (shaders/facade_glass.glsl), at any distance; a card has one light for all its panes, and three towers of four stood as
 // plain grey blocks in the night from 1.5 km on. Its far model is a few hundred triangles: nothing to win by a card either.
-inline bool imp_keeps_group(int tex_albedo) { return facade::curtain_wall(tex_albedo); }
+inline bool imp_keeps_group(int tex_albedo) { return facade::curtain_wall(tex_albedo) || facade::media_wall(tex_albedo); }
 
 }  // namespace vibe

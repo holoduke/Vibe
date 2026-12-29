@@ -1,0 +1,4 @@
+# scr_whale: in its own frame (tools/planet/make_highmill.py)
+box -16.200 -3.400 0.000 16.200 18.267 1.920
+lightin -7.75 4.39 3.32 5.00 spot -0.058 -0.624 0.780 34 84 night reach 56.8367 colour 4 4 4 glow film 6
+lightin 7.75 4.39 3.32 5.00 spot 0.058 -0.624 0.780 34 84 night reach 56.8367 colour 4 4 4 glow film 6

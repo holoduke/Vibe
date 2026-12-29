@@ -1,13 +1,14 @@
 # highmill-brook-farm: the road from highmill to brook-farm, piece 4 of 4. Made by `vibe_sectors link`.
 vibe-place 2
 id highmill-brook-farm-4
-version 2
+version 3
 places road.places
 heights ground/h_2-10-509-512.vht
 heights ground/h_2-12-2038-2048.vht
-heights ground/h_2-14-8154-8194.vht
 heights ground/h_2-14-8154-8195.vht
-box plot -82.3 -599.3 193.4 537.7
+heights ground/h_2-14-8155-8194.vht
+heights ground/h_2-14-8155-8195.vht
+box plot -202.5 -556.6 147.8 547.4
 stream roads roads.ways read 5400 free 6200
 col roads.col
 ways roads.ways

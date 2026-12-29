@@ -9,6 +9,7 @@
 #include "engine/globe.h"
 #include "engine/terrain.h"
 #include <glm/packing.hpp>
+#include "engine/vk_engine/systems/live_screens.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/internal.h"
@@ -617,6 +618,16 @@ void VulkanEngine::init_descriptors() {
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         all_bindings.push_back(x);
     }
+    // Binding 88 (systems/live_screens.h; shaders/media_wall.glsl): the films on the towers' screens - each its brightness and its colour
+    // picture; a dark one until a film first plays, so UPDATE_AFTER_BIND (below).
+    {
+        VkDescriptorSetLayoutBinding x{};
+        x.binding = live_screens::kBinding;
+        x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        x.descriptorCount = 2 * live_screens::kFilms;
+        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        all_bindings.push_back(x);
+    }
     // Binding 68 (kit_atlas.cpp; shaders/gse_kit.glsl): the launch site's equipment atlas, a 2D array of
     // its own (the scene's texture slots are all taken). Written in init_kit_atlas.
     {
@@ -668,7 +679,7 @@ void VulkanEngine::init_descriptors() {
     std::vector<VkDescriptorBindingFlags> all_flags(all_bindings.size(), 0);
     for (size_t i = 0; i < all_bindings.size(); ++i)
         if (all_bindings[i].binding == 3 || all_bindings[i].binding == 4 || all_bindings[i].binding == 12 ||
-            all_bindings[i].binding == nheight::kBinding || all_bindings[i].binding == story_atlas::kBinding)      // (74 was left out until 2026-12-06: the streamer rewrote it in a set frames in flight had bound - the validation layer's report)
+            all_bindings[i].binding == nheight::kBinding || all_bindings[i].binding == story_atlas::kBinding || all_bindings[i].binding == live_screens::kBinding)      // (74 was left out until 2026-12-06: the streamer rewrote it in a set frames in flight had bound - the validation layer's report)
             all_flags[i] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
     VkDescriptorSetLayoutBindingFlagsCreateInfo lfi{};
     lfi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;

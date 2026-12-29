@@ -21,7 +21,7 @@
 //   heights <file>               a height tile of its own ground, ground/h_<sector>.vht (engine/region_tile.h; `vibe_sectors ground` makes them)
 //   material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>]
 //                                how the model's groups of that material are dressed: a texture slot (negative: a
-//                                finish of cube_surface_helpers.glsl, -1 painted; -92 .. -95 a curtain wall: facade_glass.h), a tint, metres a repeat, a glow
+//                                finish of cube_surface_helpers.glsl, -1 painted; -92 .. -95 a curtain wall, -96 .. -99 a wall of light, -100 .. a film: facade_glass.h), a tint, metres a repeat, a glow
 //                                [own <r> <g> <b>] a little light of its own (a lit room's wall), not a lamp
 //                                [day] as bright by day (a sign indoors) [nolod] no coarser levels (thin strips)
 //                                [clean] not pasted into the ground at its foot (it stands on paving: ground_paste.glsl)
@@ -52,6 +52,8 @@
 //   doors <file>                 the doors of a place that stands once (places/doors.cpp: hung at the place's `at`, at start-up)
 //   traffic <file>               who drives here, when, and the ways round its car park (engine/place_traffic.h)
 //   logic <file>                 what happens there: rules that wait for events and ask things of the game (engine/sector_logic.h)
+//   film <file>                  a film (.mp4, H.264, 2048 a side at most) its screens play: a material of slot -100 shows the manifest's first,
+//                                -101 the second .. -107 (systems/live_screens.h)
 //   shelf <file>                 where a shop's goods stand (places/shop_goods.cpp)
 //   lights <file>                the lights the place's own code lights (the launch site's: levels/city/code/rocket.cpp)
 //                                (2026-12-13: a place's side files are the package's, named here - no path in code. The format
@@ -88,11 +90,12 @@
 //   plot <design> <mirror 0|1> <colours> <turns> <x> <y> <z> [<number>]
 //                                one of that design there, turned by quarter turns (never an angle), mirrored or not, in
 //                                that colour set; everything of the design's sidecar is carried to it
-//   plots read <m> free <m> shell <set> <in> <out> props <set> <in> <out> plain <set> <in> <out> box <set>
+//   plots read <m> free <m> shell <set> <in> <out> props <set> <in> <out> [untraced] plain <set> <in> <out> box <set>
 //         [rooms <in> <out> <read> <free>]
 //                                the designs' models are read within `read` of the package's plot. What is drawn of ONE plot
 //                                goes by the distance to its own box, with slack: the shell within its `in`, the props on top
-//                                within theirs, the rooms within theirs of its roofs (their files read within <read>), the
+//                                within theirs (`untraced`: small things only - no ray meets them: a group of cables or
+//                                cups as long as its street costs every ray there), the rooms within theirs of its roofs (their files read within <read>), the
 //                                plain model to its `out`, the box beyond. A level that says `merged` draws the boxes of
 //                                all plots as one model merged by colour. Optional far files load with the first
 //                                stream of the merged level, otherwise boxes load with the designs.
@@ -196,6 +199,7 @@ struct PlotRules {
     float read = 0, free_m = 0;                       // the designs' models: read within, given back beyond (from the package's plot)
     std::string shell = "s", props = "p", plain = "l1", box = "l2";      // which set of a design's model is which
     float shell_in = 0, shell_out = 0, props_in = 0, props_out = 0, plain_in = 0, plain_out = 0;      // by the distance to the plot's own box
+    bool props_traced = true;                         // (`untraced`: the props have no part in the ray-traced scene)
     float rooms_in = 0, rooms_out = 0, rooms_read = 0, rooms_free = 0;                                  // the rooms: shown by the distance to the plot's roofs; their files by the package's plot
 };
 struct Colour { int set = 0; std::string material; int tex = -1; glm::vec3 tint{1.0f}; };
@@ -235,6 +239,7 @@ struct Package {
     struct Heights { std::string file; uint64_t tile = 0; bool fine = false; };
     std::vector<Heights> heights;
     bool is_model(std::string_view file) const {
+        for (const auto& o : other) if (o.first == "film" && o.second == file) return true;      // (a screen's film: fetched when somebody comes near)
         if (!file.empty() && file_of("ways") == file) return false;      // (the roads' line, the same file as their model: wanted at once)
         for (const Heights& g : heights) if (g.fine && g.file == file) return true;
         for (const Stream& s : streams) if (s.file == file) return true;
@@ -272,6 +277,9 @@ struct RoomLamp {
     float     cos_inner = 1.0f, cos_outer = -2.0f;   // cos of the half angles; cos_outer < -1: all round
     bool      night_only = false;                    // Off by day.
     float     reach = 0.f;                           // Optional floodlight range in metres for night spots. Zero keeps the indoor default.
+    glm::vec3 colour{1.0f};                          // `reach <m> colour <r> <g> <b>`: a coloured one (a neon sign's light on the street)
+    bool      glow = false;                          // ... `glow`, the last word: a light sprite - no shadow, no highlight, summed exactly: cheap and without grain
+    int       film = -1;                             // ... `glow film <n>`: its colour times what the place's film <n> shows (a screen lights the street before it)
     bool      warm = false;                          // `reach <m> warm`: the light of a lamp that washes a facade (a floodlight without it is a field's: cold)
     bool      sky = false;                           // `sky` (last word, a spot only): A WINDOW'S SKY LIGHT - on by day only, as strong as the day, the sky's
                                                      // hue, a soft source half a metre round (package_stream.cpp; state/lights.h sky_portal_tint)

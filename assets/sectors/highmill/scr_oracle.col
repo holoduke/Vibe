@@ -1,0 +1,4 @@
+# scr_oracle: in its own frame (tools/planet/make_highmill.py)
+box -9.000 -3.400 0.000 9.000 29.994 1.920
+lightin -4.15 7.32 3.32 5.00 spot -0.058 -0.624 0.780 34 84 night reach 72.0824 colour 4 4 4 glow film 1
+lightin 4.15 7.32 3.32 5.00 spot 0.058 -0.624 0.780 34 84 night reach 72.0824 colour 4 4 4 glow film 1

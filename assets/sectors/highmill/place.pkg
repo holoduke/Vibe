@@ -9,23 +9,109 @@ heights ground/h_2-12-2038-2046.vht
 heights ground/h_2-12-2038-2047.vht
 heights ground/h_2-14-8154-8187.vht
 heights ground/h_2-14-8154-8188.vht
-box plot -130 -130 130 130 top 60
+heights ground/h_2-14-8155-8188.vht
+box plot -226 -146 232 324 top 60
 roads highmill.roads
 nav highmill.nav
+film film/dragon.mp4
+film film/oracle.mp4
+film film/ronin.mp4
+film film/skull.mp4
+film film/ramen.mp4
+film film/flight.mp4
+film film/whale.mp4
+film film/racer.mp4
 
 # The towers are designs on plots: each design is in memory once, however many of it stand in the city.
 design twist   model twist.mesh   col twist.col
 design lattice model lattice.mesh col lattice.col
 design lantern model lantern.mesh col lantern.col
 design waves   model waves.mesh   col waves.col
-plots read 5400 free 6200 shell s 430 480 props p 120 140 plain l1 1500 1700 box l2
-plot twist   0 0 0  -46 0  44 1
-plot lattice 0 0 0   54 0  44 2
-plot lantern 0 0 0   52 0 -52 3
-plot waves   0 0 0  -50 0 -58 4
+design needle  model needle.mesh  col needle.col
+design blade   model blade.mesh   col blade.col
+design stack   model stack.mesh   col stack.col
+design gate    model gate.mesh    col gate.col
+design loop    model loop.mesh    col loop.col
+design capsule model capsule.mesh col capsule.col
+design arcade  model arcade.mesh  col arcade.col
+# what stands about in the streets (tools/planet/highmill_street.py)
+design stall   model stall.mesh col stall.col
+design terrace model terrace.mesh col terrace.col
+design shelter model shelter.mesh col shelter.col
+design pods    model pods.mesh col pods.col
+design bikes   model bikes.mesh col bikes.col
+design corner  model corner.mesh col corner.col
+# the screens that hang on the towers (highmill_screens.py), what they play and in which order: the first is slot -100, the second -101 ..
+design scr_dragon model scr_dragon.mesh col scr_dragon.col
+design scr_whale model scr_whale.mesh col scr_whale.col
+design scr_oracle model scr_oracle.mesh col scr_oracle.col
+design scr_skull model scr_skull.mesh col scr_skull.col
+design scr_racer model scr_racer.mesh col scr_racer.col
+plots read 5400 free 6200 shell s 430 480 props p 120 140 untraced plain l1 1500 1700 box l2
+# --- the plots (made by `make_highmill.py plots`: design, mirrored, colours, quarter turns, where, number)
+plot twist    0 0 0  -46 0 44 1
+plot lattice  0 0 0  54 0 44 2
+plot lantern  0 0 0  52 0 -52 3
+plot waves    0 0 0  -50 0 -58 4
+plot needle   0 0 0  8 0 260 5
+plot blade    0 0 0  -86 0 160 6
+plot stack    0 0 0  86 0 162 7
+plot gate     0 0 0  172 0 -28 8
+plot loop     0 0 0  -170 0 -30 9
+plot capsule  0 0 0  60 0 222 10
+plot lattice  0 1 1  -58 0 221 11
+plot stack    1 2 1  -172 0 72 12
+plot blade    1 3 2  170 0 82 13
+plot twist    1 4 0  182 0 180 14
+plot waves    0 5 1  -184 0 172 15
+plot arcade   0 0 0  0 0 0 16
+plot stall    0 0 1  -132 0 60 17
+plot stall    0 0 1  16 0 78 18
+plot stall    0 0 2  140 0 62 19
+plot stall    0 0 3  -18 0 66 20
+plot stall    0 0 3  34 0 -20 21
+plot stall    0 0 2  42 0 200 22
+plot terrace  0 0 0  28 0 78 23
+plot terrace  1 0 0  146 0 50 24
+plot terrace  0 0 0  18 0 -24 25
+plot terrace  1 0 0  -126 0 50 26
+plot terrace  0 0 0  32 0 192 27
+plot terrace  1 0 1  -126 0 72 28
+plot shelter  0 0 1  -144 0 160 29
+plot shelter  0 0 0  8 0 -128 30
+plot shelter  0 0 0  0 0 290 31
+plot shelter  0 0 3  -114 0 -30 32
+plot pods     0 0 2  -6 0 -114 33
+plot pods     1 0 3  128 0 -50 34
+plot pods     0 0 3  -102 0 52 35
+plot bikes    1 0 1  -162 0 188 36
+plot bikes    0 0 1  -150 0 -12 37
+plot bikes    1 0 1  -144 0 88 38
+plot bikes    0 0 0  -70 0 135 39
+plot bikes    1 0 0  -36 0 -38 40
+plot bikes    0 0 0  -32 0 14 41
+plot bikes    1 0 0  64 0 -22 42
+plot bikes    0 0 0  69 0 20 43
+plot bikes    1 0 0  74 0 203 44
+plot corner   0 0 0  14 0 238 45
+plot corner   0 0 0  2 0 98 46
+plot corner   0 0 0  -20 0 -114 47
+plot corner   0 0 0  8 0 304 48
+plot corner   0 0 1  -128 0 -20 49
+plot corner   0 0 1  124 0 4 50
+plot corner   0 0 1  112 0 -56 51
+plot corner   0 0 1  -144 0 170 52
+plot corner   0 0 1  104 0 70 53
+plot scr_dragon 0 0 3  27.6 13.0 -52.0 54
+plot scr_whale 0 0 0  54.0 22.0 61.4 55
+plot scr_oracle 0 0 0  -58.0 14.0 245.4 56
+plot scr_skull 0 0 1  -40.6 14.0 221.0 57
+plot scr_whale 0 0 3  -75.4 24.0 221.0 58
+plot scr_racer 0 0 0  52.0 16.0 -27.5 59
+# --- to here (plots)
 
-stream block block.mesh read 5400 free 6200
-col block.col
+stream ground ground.mesh read 5400 free 6200
+col ground.col
 # --- the roads (made by `vibe_sectors roads`: change the roads file and make them again)
 stream roads roads.ways read 5400 free 6200
 col roads.col
@@ -40,9 +126,9 @@ material r_black   -1 0.035 0.035 0.038
 material r_red     -6 0.60 0.045 0.035
 material r_glint   -6 0.95 0.80 0.45
 # --- to here
-level near in 300 out 340 plots draw block:s roads:s
-level plain in 1100 out 1250 plots draw block:l1 roads:s
-level far plots draw block:l2 roads:l2
+level near in 300 out 340 plots draw ground:s roads:s
+level plain in 1100 out 1250 plots draw ground:l1 roads:s
+level far plots draw ground:l2 roads:l2
 roomlights 230 330
 
 # the curtain walls (shaders/facade_glass.glsl): the colour each glass mirrors in
@@ -50,6 +136,12 @@ material twist.glass     -92 0.92 0.97 1.00
 material twist.screen    -92 0.92 0.97 1.00
 material lattice.glass   -93 1.00 0.86 0.68
 material lantern.glass   -94 0.88 0.93 1.00
+material blade.glass     -92 0.62 0.60 0.86
+material stack.glass_b   -93 0.86 0.82 0.92
+material gate.glass      -92 0.66 0.90 0.98
+material needle.glass    -92 0.86 0.96 1.00
+material glass_b         -93 0.82 0.80 0.86
+material glass_g         -95 0.95 0.98 1.00
 material glass           -92 0.92 0.97 1.00
 material flats           -95 0.95 0.98 1.00
 material glass_far       -95 0.95 0.98 1.00
@@ -95,8 +187,82 @@ material pot             -1 0.10 0.10 0.105
 # light
 material glow_in         -1 1.0 0.90 0.72 glow 1.9 1.55 1.05 day
 material glow_art        -1 1.0 0.70 0.40 glow 0.85 0.52 0.24 day
-material glow_soft       -1 1.0 0.88 0.68 glow 1.2 0.95 0.62 night lamp 0.4 2.0
-material led             -1 1.0 0.90 0.72 glow 1.0 0.84 0.60 night lamp 0.15 3.2
-material lantern         -1 1.0 0.80 0.52 glow 2.4 1.70 0.92 night lamp 0.35 2.2
+material glow_soft       -1 1.0 0.88 0.68 glow 1.2 0.95 0.62 night lamp 1 1
+material led             -1 1.0 0.90 0.72 glow 1.0 0.84 0.60 night lamp 1 1
+material lantern         -1 1.0 0.80 0.52 glow 2.4 1.70 0.92 night lamp 1 1
 material lamp            -1 1.0 0.92 0.78 glow 1.0 0.88 0.68 night lamp 0.4 5.0
 material warn            -1 1.0 0.10 0.06 glow 3.0 0.20 0.10 day point 6
+# LIGHT AS A MATERIAL: tubes of coloured light, and walls that move by themselves (shaders/media_wall.glsl)
+material neon_c          -1 0.02 0.52 0.86 glow 0.010 0.24 0.46 night lamp 11 1
+material neon_m          -1 0.88 0.03 0.34 glow 0.48 0.008 0.17 night lamp 11 1
+material neon_v          -1 0.32 0.06 0.92 glow 0.14 0.018 0.50 night lamp 11 1
+material neon_a          -1 0.92 0.30 0.02 glow 0.46 0.13 0.006 night lamp 11 1
+material neon_g          -1 0.03 0.78 0.26 glow 0.010 0.42 0.10 night lamp 11 1
+material neon_w          -1 0.70 0.80 0.96 glow 0.22 0.27 0.36 night lamp 11 1
+# (the towers' crowns: dark metal by day, colour at night)
+material crown_c         -2 0.10 0.11 0.12 glow 0.004 0.115 0.23 night lamp 0 1
+material crown_m         -2 0.10 0.11 0.12 glow 0.24 0.004 0.080 night lamp 0 1
+material crown_a         -2 0.10 0.11 0.12 glow 0.26 0.070 0.003 night lamp 0 1
+material crown_v         -2 0.10 0.11 0.12 glow 0.075 0.008 0.27 night lamp 0 1
+material koi_w           -1 0.62 0.53 0.40 glow 0.10 0.075 0.045 night lamp 14 1
+material koi_o           -1 0.80 0.095 0.006 glow 0.22 0.018 0.002 night lamp 14 1
+material line_v          -1 0.30 0.26 0.40 glow 0.40 0.10 1.10 night lamp 0.05 0.8
+material film_dragon   -100 1.00 1.00 1.00
+material film_oracle   -101 1.00 1.00 1.00
+material film_ronin    -102 1.00 1.00 1.00
+material film_skull    -103 1.00 1.00 1.00
+material film_ramen    -104 1.00 1.00 1.00
+material film_flight   -105 1.00 1.00 1.00
+material film_whale    -106 1.00 1.00 1.00
+material film_racer    -107 1.00 1.00 1.00
+material screen_flow     -96 1.00 1.00 1.00
+material screen_koi      -98 1.00 1.00 1.00
+material screen_lines    -99 1.00 1.00 1.00
+material script_c        -97 0.10 0.78 1.00
+material script_m        -97 1.00 0.10 0.46
+material script_v        -97 0.52 0.24 1.00
+material script_a        -97 1.00 0.52 0.08
+material script_w        -97 0.88 0.94 1.00
+material script_g        -97 0.12 1.00 0.48
+material lantern_w       -1 1.0 0.80 0.52 glow 1.15 0.70 0.30 day
+material lantern_r       -1 0.95 0.14 0.06 glow 1.70 0.20 0.06 day
+material pod_w0          -1 0.10 0.12 0.14 night window 0.86 0.42 0.13
+material pod_w1          -1 0.12 0.16 0.18 night window 0.05 0.42 0.62
+material pod_w2          -1 0.07 0.08 0.09 night room 0.09 0.07 0.05
+# the later buildings, the passage and its shops
+material black           -2 0.040 0.041 0.046
+material fin_d           -2 0.090 0.092 0.100
+material soffit_d        -1 0.070 0.070 0.080
+material pod_o           -1 0.86 0.25 0.045
+material pod_t           -1 0.050 0.36 0.39
+material vault           -3 0.060 0.078 0.085
+material vault_far       -1 0.34 0.40 0.45 night room 0.24 0.22 0.42
+material moss            -1 0.075 0.135 0.042
+material solar           -4 0.020 0.030 0.075
+material cloth_i         29 0.10 0.14 0.34 tile 0.6
+material iron            -2 0.20 0.19 0.18
+material grass_roof      -1 0.095 0.165 0.055
+material floor_n         -4 0.045 0.048 0.056
+material shop_c          -1 0.05 0.34 0.46 glow 0.012 0.17 0.27 day
+material shop_m          -1 0.52 0.06 0.26 glow 0.30 0.020 0.12 day
+material shop_v          -1 0.24 0.12 0.52 glow 0.11 0.040 0.34 day
+material shop_a          -1 0.56 0.30 0.08 glow 0.30 0.12 0.022 day
+material shop_w          -1 0.145 0.145 0.165
+material shop_g          -1 0.08 0.40 0.18 glow 0.025 0.22 0.075 day
+material sofa_r          29 0.55 0.045 0.040 tile 0.6
+material bloom           -1 0.80 0.16 0.50
+material pave_d          41 0.47 0.47 0.49 tile 2.4
+material band_l          24 0.74 0.73 0.71 tile 3.0
+material r_white         -1 0.70 0.70 0.68
+# the second of a design wears other colours
+colour 1 glass  -92 0.52 0.92 0.88
+colour 1 bronze -2 0.62 0.64 0.66
+colour 2 glass  -93 0.96 0.80 0.70
+colour 2 glass_b -92 0.72 0.94 0.90
+colour 2 white  -2 0.42 0.27 0.15
+colour 3 glass  -92 0.90 0.62 0.70
+colour 4 glass  -92 0.68 0.70 1.00
+colour 4 screen -92 0.68 0.70 1.00
+colour 4 fin    -2 0.16 0.16 0.18
+colour 5 white  -1 0.16 0.165 0.18
+colour 5 white_u -1 0.14 0.14 0.15

@@ -624,6 +624,7 @@ TEST_CASE("plots: the manifest's designs, plots, colour sets, and what is refuse
     CHECK_FALSE(parses(base + rules + "level near draw main:s plots\nplot a 2 0 0 0 0 0\n"));                    // mirrored is 0 or 1
     CHECK_FALSE(parses(base + "level near draw main:s plots\nplot a 0 0 0 0 0 0\n"));                            // plots without their rules
     CHECK_FALSE(parses(base + rules + "level near draw main:s\nplot a 0 0 0 0 0 0\n"));                          // no level draws them
+    CHECK(parses(base + "plots read 3200 free 3800 shell s 75 88 props p 110 128 untraced plain l1 380 430 box l2\nlevel near draw main:s plots\n"));      // (the props without a part in the ray-traced scene)
     CHECK_FALSE(parses(base + "plots read 300 free 3800 shell s 75 88 props p 110 128 plain l1 380 430 box l2\nlevel near draw main:s plots\n"));       // the plain model reaches beyond where the designs are read
     CHECK_FALSE(parses(base + "plots read 3200 free 3800 shell s 75 88 props p 110 128 plain l1 80 430 box l2\nlevel near draw main:s plots\n"));      // the plain model begins inside the shell's slack
     CHECK_FALSE(parses(base + rules + "level near in 4000 out 4500 draw main:s plots\nlevel far draw main:l2 merged\n"));                              // the designs read from nearer than the level's `in`

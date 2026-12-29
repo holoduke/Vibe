@@ -11,6 +11,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/facade_glass.h"
+#include "engine/vk_engine/systems/live_screens.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/town_bus.h"
 #include "engine/vk_engine/systems/rocks.h"
@@ -152,7 +153,7 @@ VulkanEngine::CastleMeshGpu PackagesSys::make_mesh_part(const game::LevelMesh& l
         }
         g.emissive = glm::vec4(lm.emissive, lm.full_emissive ? (lm.lit_by_day ? 2.0f : 1.0f) : 0.0f);      // (.a 2: as bright by day)
         g.point_lamp = lm.point_lamp;
-        g.show_m = lm.show_m;
+        g.show_m = lm.show_m; g.untraced = lm.untraced;
         return g;
     }
 }
@@ -239,7 +240,7 @@ void PackagesSys::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool c
     builds.reserve(parts.size());
     VkDeviceSize scratch_total = 0;
     for (auto& g : parts) {
-        if (g.blas || !g.mesh.vertex_buffer) continue;      // (no buffers: a place's part that is not in - state/place_stream.h)
+        if (g.blas || !g.mesh.vertex_buffer || g.untraced) continue;      // (no buffers: a place's part that is not in - state/place_stream.h)
         // (compacted: asked for by the caller, and for this part - a record built here starts without a number)
         const bool ask_this = ask_compact && (!compact_only || (size_t(&g - parts.data()) < compact_only->size() && (*compact_only)[size_t(&g - parts.data())]));
         g.blas_id = 0; g.blas_live_gen = 0;
@@ -666,6 +667,8 @@ void PackagesSys::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
         const glm::vec2 c = glm::floor(glm::vec2(g.xf[3].x, g.xf[3].z) / 8.0f);
         emissive = glm::vec4(nightf, float(facade::kFirst - g.tex_albedo), glm::fract(c.x * 0.1031f + c.y * 0.1717f), 4.0f);
     }
+    if (facade::media_wall(g.tex_albedo))      // (a wall of light: media_wall.glsl - .g what is on it)
+        emissive = glm::vec4(eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg), facade::film_wall(g.tex_albedo) ? eng.sys<LiveScreensSys>().shown(facade::kFilm - g.tex_albedo, g.bmin, g.bmax) : float(facade::kMedia - g.tex_albedo), 0.0f, 5.0f);
     if (g.emissive.a > 0.5f && g.emissive.a < 1.5f && (g.emissive.r < 3.5f || g.emissive.a > 1.2f)) {       // (flames burn at full strength by day too; .a 1.25: a bright lamp that is dimmed by day all the same - the airfield's runway lights, airfield.cpp)
         const float night = eng.env_->night >= 0.0f ? eng.env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, eng.rt_.sun_pitch_deg);
         emissive = glm::vec4(glm::vec3(g.emissive) * glm::mix(0.12f, 1.0f, night), g.emissive.a);

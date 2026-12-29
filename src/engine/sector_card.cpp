@@ -61,6 +61,7 @@ Look look_of(const place_package::Package& p, const std::string& set, const std:
     else if (m->night == place_package::Material::kLamp) k.light = 0.5f * m->night_v.y;
     else k.light = 0.2f * std::max(m->glow.x, std::max(m->glow.y, m->glow.z));
     if (tex <= -92 && tex >= -95) k.light = 0.03f;      // (its lit rooms, seen through a coated pane: as facade_glass.glsl has them from afar)
+    if (tex <= -96 && tex >= -107) k.light = 0.6f;       // (a wall of light: shaders/media_wall.glsl)
     return k;
 }
 }  // namespace
@@ -84,6 +85,7 @@ glm::vec3 slot_colour(int slot) {
         { 64, .575f, .575f, .587f }, { 65, .032f, .033f, .033f }, { 80, .181f, .210f, .224f }, { 82, .121f, .127f, .124f }, { 89, .339f, .316f, .308f }, { 90, .509f, .464f, .410f },
         { 91, .433f, .269f, .149f }, { 92, .222f, .232f, .244f }, { 94, .274f, .224f, .129f } };
     if (slot <= -92 && slot >= -95) return { .125f, .165f, .215f };      // (a wall of glass: what it mirrors, shaders/facade_glass.glsl)
+    if (slot <= -96 && slot >= -99) return { .10f, .08f, .13f };        // (a wall of light, by day)
     if (slot < 0) return glm::vec3(1.0f);
     for (const S& s : k) if (s.slot == slot) return { s.r, s.g, s.b };
     return glm::vec3(0.32f);

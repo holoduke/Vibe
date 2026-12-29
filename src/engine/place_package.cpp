@@ -121,7 +121,7 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             p.slab = true;
         } else if (kw == "version") {
             if (!(ls >> p.version) || p.version < 0) return fail("version <n>");
-        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "ways" || kw == "tex" || kw == "doors" || kw == "logic" || kw == "shelf" || kw == "lights" || kw == "traffic") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
+        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "ways" || kw == "tex" || kw == "doors" || kw == "logic" || kw == "shelf" || kw == "lights" || kw == "traffic" || kw == "film") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
             std::string f;
             if (!(ls >> f) || !path_ok(f)) return fail(kw + " <file inside the package>");
             if (kw == "places") { if (!p.places.empty()) return fail("one places file"); p.places = f; }
@@ -202,10 +202,11 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                     else if (w == "free") ok = bool(ls >> r.free_m);
                     else if (w == "shell") ok = bool(ls >> r.shell >> r.shell_in >> r.shell_out) && r.shell_out > r.shell_in;
                     else if (w == "props") ok = bool(ls >> r.props >> r.props_in >> r.props_out) && r.props_out > r.props_in;
+                    else if (w == "untraced") { r.props_traced = false; ok = true; }
                     else if (w == "plain") ok = bool(ls >> r.plain >> r.plain_in >> r.plain_out) && r.plain_out > r.plain_in;
                     else if (w == "box") ok = bool(ls >> r.box);
                     else if (w == "rooms") ok = bool(ls >> r.rooms_in >> r.rooms_out >> r.rooms_read >> r.rooms_free) && r.rooms_out > r.rooms_in && r.rooms_free > r.rooms_read && r.rooms_read > r.rooms_out;
-                    if (!ok) return fail("plots read <m> free <m> shell <set> <in> <out> props <set> <in> <out> plain <set> <in> <out> box <set> [rooms <in> <out> <read> <free>]");
+                    if (!ok) return fail("plots read <m> free <m> shell <set> <in> <out> props <set> <in> <out> [untraced] plain <set> <in> <out> box <set> [rooms <in> <out> <read> <free>]");
                 }
                 if (!(r.read > 0.0f) || !(r.free_m > r.read) || !(r.shell_in > 0.0f) || !(r.plain_in > r.shell_out) || !(r.read > r.plain_out)) return fail("plots: read, free beyond it; the shell, the plain model beyond the shell's `out`, all within `read`");
                 r.on = true;
@@ -458,6 +459,20 @@ bool parse_lightin(std::string_view line_v, RoomLamp& out) {
             if (!std::strncmp(r, "warm", 4) && (r[4] == '\0' || r[4] == ' ' || r[4] == '\t' || r[4] == '\r' || r[4] == '#')) {      // (a facade's lamp, not a field's)
                 L.warm = true; r += 4;
                 while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+            } else if (!std::strncmp(r, "colour", 6)) {      // (a coloured one)
+                if (std::sscanf(r, "colour %f %f %f%n", &L.colour.x, &L.colour.y, &L.colour.z, &m) != 3 || !(glm::min(L.colour.x, glm::min(L.colour.y, L.colour.z)) >= 0.0f) ||
+                    !(glm::max(L.colour.x, glm::max(L.colour.y, L.colour.z)) <= 4.0f)) return false;
+                L.warm = true; r += m;
+                while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+                if (!std::strncmp(r, "glow", 4) && (r[4] == '\0' || r[4] == ' ' || r[4] == '\t' || r[4] == '\r' || r[4] == '#')) {
+                    L.glow = true; r += 4;
+                    while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+                    if (!std::strncmp(r, "film", 4)) {      // (in the colours of the place's film of that number)
+                        if (std::sscanf(r, "film %d%n", &L.film, &m) != 1 || L.film < 0) return false;
+                        r += m;
+                        while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+                    }
+                }
             }
         }
     }

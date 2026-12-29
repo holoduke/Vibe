@@ -214,6 +214,7 @@ TEST_CASE("far cards take every static building part, not what moves, glass, roc
     CHECK(imp_skip_reason(-7, false, false, -1, false, house) == ImpSkip::None);         // the tower's windows are baked
     CHECK(imp_skip_reason(-3, false, false, -1, false, house) == ImpSkip::Glass);
     CHECK((vibe::imp_keeps_group(-92) && vibe::imp_keeps_group(-95) && !vibe::imp_keeps_group(-7) && !vibe::imp_keeps_group(5)));      // (a tower of glass shows its lit rooms at any distance)
+    CHECK((vibe::imp_keeps_group(-96) && vibe::imp_keeps_group(-99) && vibe::imp_keeps_group(-100) && vibe::imp_keeps_group(-107) && !vibe::imp_keeps_group(-108)));      // (a wall of light and a screen with a film keep moving)
     CHECK(imp_skip_reason(5, true, false, -1, false, house) == ImpSkip::Sway);
     CHECK(imp_skip_reason(5, false, true, -1, false, house) == ImpSkip::Moving);         // a car, the bus, a door
     CHECK(imp_skip_reason(5, false, false, 3, false, house) == ImpSkip::Rock);

@@ -502,6 +502,7 @@ add_library(vibe_core STATIC
     src/engine/world_places.cpp
     src/engine/resource.cpp
     src/engine/place_package.cpp
+    src/engine/video_play.cpp
     src/engine/paint.cpp
     src/engine/place_fetch.cpp
     src/engine/sector_register.cpp
@@ -593,6 +594,9 @@ target_include_directories(vibe_core PUBLIC src)
 target_compile_definitions(vibe_core PRIVATE VIBE_ASSET_ROOT="${CMAKE_SOURCE_DIR}")      # (a last place to look for a level's file: tests and tools run from the build folder)
 target_include_directories(vibe_core PUBLIC tools/third_party/bc7enc)   # (BC7 encoder, and rgbcx for BC1 / BC4 / BC5: engine/tex_format.cpp)
 target_link_libraries(vibe_core PUBLIC glm::glm meshoptimizer PRIVATE miniz)
+if (WIN32)
+    target_link_libraries(vibe_core PRIVATE mfuuid)      # (video_play.cpp: the names of Media Foundation's interfaces; its libraries are taken at run time)
+endif()
 
 # vibe_server_core: THE SERVER MODULE (src/server): the world's simulation and its replication. It links
 # vibe_core alone - nothing of the engine. The game links it; so does `vibe_server`, a world with no window.
@@ -872,6 +876,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/core/mem_log.cpp
     src/engine/vk_engine/render/frame.cpp
     src/engine/video_rec.cpp
+    src/engine/vk_engine/places/live_screens.cpp
     src/engine/vk_engine/render/frame_upload.cpp
     src/engine/frame_pacer.cpp
     src/engine/vk_engine/render/rr_guides.cpp

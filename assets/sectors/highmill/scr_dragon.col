@@ -1,0 +1,4 @@
+# scr_dragon: in its own frame (tools/planet/make_highmill.py)
+box -12.200 -3.400 0.000 12.200 41.288 1.920
+lightin -5.75 10.15 3.32 5.00 spot -0.058 -0.624 0.780 34 84 night reach 86.7647 colour 4 4 4 glow film 0
+lightin 5.75 10.15 3.32 5.00 spot 0.058 -0.624 0.780 34 84 night reach 86.7647 colour 4 4 4 glow film 0

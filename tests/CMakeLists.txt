@@ -257,6 +257,7 @@ add_executable(vibe_tests
     test_bake_levels.cpp
     test_bake_octaves.cpp
     test_place_package.cpp
+    test_video_play.cpp
     test_paint.cpp
     test_paint_places.cpp
     test_place_index.cpp
