@@ -188,8 +188,11 @@ TEST_CASE("Reflection bounds cover bilinear neighbours in the full quadrant afte
 
 namespace overlay_test {
 using uint = unsigned int;
+using glm::vec2;
 using glm::vec4;
 using glm::clamp;
+using glm::uintBitsToFloat;
+using glm::floatBitsToUint;
 #include "../shaders/water_hit.glsl"
 #include "../shaders/water_overlay.glsl"
 }
@@ -223,6 +226,19 @@ TEST_CASE("The water pass distinguishes exact levels from wave weights and groun
     }
     for (float other : {water_overlay_marker(0,0,0), 0.f, 3.f, 3.5f})
         REQUIRE_FALSE(water_has_hit(other));
+}
+
+TEST_CASE("The bed's slope at the shore comes out of the water record as it went in", "[renderer][water]") {
+    using namespace overlay_test;
+    REQUIRE_FALSE(water_has_shore(kNoShore));
+    for (int i = -400; i <= 400; ++i) for (int j = -400; j <= 400; ++j) {
+        const glm::vec2 g(float(i) * 0.01f, float(j) * 0.01f), in = glm::clamp(g, glm::vec2(-3.0f), glm::vec2(3.0f));
+        const float w = water_shore_pack(g);
+        if (!std::isnormal(w) || !water_has_shore(w) || glm::length(water_shore_slope(w) - in) > 2e-4f) {
+            CAPTURE(g.x, g.y, w);
+            FAIL("The slope is lost or the number is one a card may change");
+        }
+    }
 }
 
 TEST_CASE("Submerged pier overlays keep every frame stamp beyond 204.8 metres", "[renderer][water]") {

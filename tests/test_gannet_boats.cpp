@@ -194,6 +194,16 @@ TEST_CASE("Shoreside breakwaters shelter both berths but leave the channel and o
     CHECK(harborWaveScale({2263,4560})==1.f);
     CHECK(harborWaveScale({2430,4460})==1.f);
     CHECK(harborWaveScale({quay.x,quay.z})==1.f);
+    // The station river's mouth: level where the river's surface meets the sea's at any tide, the sea's own waves 200 m out
+    // and along the coast, and no step anywhere.
+    for (const glm::vec2 m : {glm::vec2{1465,-3090},glm::vec2{1500,-3112},glm::vec2{1440,-3060}}) CHECK(harborWaveScale(m)<.05f);
+    CHECK(harborWaveScale({1760,-3180})==1.f);
+    CHECK(harborWaveScale({1600,-2860})==1.f);
+    CHECK(harborWaveScale({1720,560})==1.f);
+    for (float a=-330.f;a<170.f;a+=1.f) for (float c=-225.f;c<225.f;c+=3.f) {
+        const glm::vec2 p=glm::vec2{1560,-3130}+a*glm::vec2{.970f,-.243f}+c*glm::vec2{.243f,.970f};
+        if (std::abs(harborWaveScale(p)-harborWaveScale(p+glm::vec2{1,0}))>=.03f) { CAPTURE(p.x,p.y); FAIL("A step in the bay's waves"); }
+    }
 }
 
 TEST_CASE("Port Shoreside yachts ride local waves on their own lines and carry a walker", "[harbor][boats][physics]") {

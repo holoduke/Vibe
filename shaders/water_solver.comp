@@ -167,7 +167,7 @@ void mode_inputs(ivec2 c, uint li) {
                                : vec2(nf_ground(wp + vec2(e, 0.0), nfo) - nf_ground(wp - vec2(e, 0.0), nfo), nf_ground(wp + vec2(0.0, e), nfo) - nf_ground(wp - vec2(0.0, e), nfo)) / (2.0 * e);
                 float be = length(gg);
                 vec2 up = be > 1e-4 ? gg / be : vec2(0.0);      // (up the beach: landward)
-                SuAt S = su_at(g - top, be, scene.water_params.w, su_place(wp), su_wind());
+                SuAt S = su_at(g - top, be, scene.water_params.w, su_place(wp, false), su_wind());
                 float u = clamp(S.eta * sqrt(G / max(dep, 0.25)), -2.5, 2.5) * 0.25;
                 tgt = up * u;
             }

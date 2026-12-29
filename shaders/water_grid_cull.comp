@@ -42,7 +42,7 @@ bool wg_rect(mat4 m, vec3 p[8], out vec2 lo, out vec2 hi, out float w, out vec2 
 
 bool wg_seen(vec2 a, vec2 b) {
     vec3 cam = scene.camera_pos.xyz;
-    float wl = scene.water_params.y - (SW_ON(8192) ? 1.0 : 0.0);
+    float wl = wg_sea_level();
     // How high and how deep the surface can stand (the bounds of the ray's own search, terrain_rm_main_hit.glsl) and how far a
     // point is pushed aside (the cascades' choppy displacement is twice their height).
     float up = 0.70 * 32.5 * scene.water_wind.w + scene.water_fft.z + scene.water_grid.y + 0.55 + 2.0 + 5.2;

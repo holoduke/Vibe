@@ -1029,5 +1029,18 @@ the vertex shader read it** - the same lesson as the ground's patches above. Bel
 Along the beach 3.91 -> 3.03 ms, looking down at it 5.21 -> 3.82, out to sea from the sand 3.01 -> 2.60. And the ground pass worked out the same bed up to 4 m over the sea for a wet band that ends at 1.5. Compared at three moments of the waves' cycle:
 foam edges move by less than a pixel, nothing else.
 
+**The surf's shading asked for the bed again** (`w_terrain_water` 6.4 ms with the sea filling the picture, 2.6 of them the surf). The hit pass works out the bed's height and its slope to move the surface; the shading then asked the height formula three
+times for the same slope. The slope now travels in the water's record, in the place of the distance to the coast (`water_hit.glsl` `water_shore_pack`: 31 bits in a float that is never a NaN or a denormal, tested), and `su_place` leaves out the wave
+before unless the soaked sand asks for it. The surf's share 2.59 -> 0.56 ms. The foam now sits on the front the surface was moved by: it was up to a metre or two off it, as a flat ray meets the still level and the raised water at different places.
+
+All of the day's work on the sea together, 3440 x 1400, before -> after (ms, the whole frame):
+
+| view | frame | `water_grid` | `w_terrain_water` | `terrain_hit` |
+|---|---|---|---|---|
+| along the beach | 18.37 -> 16.29 | 1.68 -> 0.41 | 1.34 -> 0.88 | 3.37 -> 3.10 |
+| the sea from the sand | 19.33 -> 15.73 | 1.74 -> 0.49 | 6.44 -> 4.40 | 2.01 -> 1.76 |
+| looking down at the beach | 20.55 -> 17.27 | 2.52 -> 0.59 | 1.60 -> 1.14 | 4.67 -> 3.92 |
+| out to sea over the sand | 19.46 -> 16.81 | 2.08 -> 0.53 | 2.34 -> 1.76 | 3.30 -> 2.58 |
+
 No gain, left as they were: separate variants of the final pass (without the underwater code 6 % smaller, without the other upscalers' paths 22 %: the same 128 registers), an early depth test for the far turf, a bounding box round the
 stream banks in the plants' placement.

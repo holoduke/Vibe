@@ -61,7 +61,7 @@ void main() {
     if (v >= WG_POINTS || Commands(floatBitsToUint(pc.mvp[1].xy)).cmd[tile * 5 + 1] == 0u) return;
     g_far_chart = scene.globe_info.x > 0.5;
     vec3 cam = scene.camera_pos.xyz;
-    float wl = scene.water_params.y - (SW_ON(8192) ? 1.0 : 0.0);      // (the open sea stands 1 m under the datum: water_level.glsl)
+    float wl = wg_sea_level();
     vec3 rd = scene_ray(wg_ndc(vec2(wg_point(tile, v, cells)), vec2(cells), pc.mvp[0].zw));
     float t;
     vec2 xz = wg_plane(cam, rd, wl, t);
@@ -93,7 +93,7 @@ void main() {
                 float W = su_wind();
                 float be = length(vec2(bx2 - bed0, bz2 - bed0)) / e;
                 if (ww_shore_dist(max(dep, 0.0), vec2(be, 0.0)) < su_reach(W) + 12.0)
-                    su_h = sk * wt_surf_k(xz) * su_at(-dep, be, tw_t, su_place(xz), W).eta;      // (x sk: the estuary fades it in)
+                    su_h = sk * wt_surf_k(xz) * su_at(-dep, be, tw_t, su_place(xz, false), W).eta;      // (x sk: the estuary fades it in)
             }
         }
         float sw_k = scene.water_wind.w * sk * min(dk, wt_swell_shore(dep, scene.water_wind.w));

@@ -183,7 +183,7 @@ float sw_terrain_band(vec3 p, SwBank bank, out float line, out float swash_edge,
 #endif
                 float b0 = bed3.x;
                 vec2  g = 0.5 * (bed3.yz - b0);
-                SuAt  S  = su_at(b0 - wl, length(g), scene.water_params.w, su_place(p.xz), Ws);
+                SuAt  S  = su_at(b0 - wl, length(g), scene.water_params.w, su_place(p.xz, true), Ws);
                 sk *= wt_surf_k(p.xz);      // (no surf, so no swash, on the river mouth's banks)
                 // Sand retains water in pockets between waves. Keep the actual sheet edge
                 // tied to the simulation and break up only the damp mark left by retreat.

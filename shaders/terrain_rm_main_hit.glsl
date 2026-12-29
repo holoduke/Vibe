@@ -69,7 +69,8 @@
     else if (water_on) wl_plane(ro, rd, water_y);
     float wt_sw_k = has_level ? 0.0 : wrec.z;
     vec2  wt_sw_g = wt_sw_k > 1e-4 ? wt_sw_k * wt_swell((ro + rd * t_water).xz, scene.water_params.w).yz : vec2(0.0);
-    float wt_shore_d = wrec.w;
+    bool  wt_shore = water_has_shore(wrec.w);        // (near a coast, on the sea; the bed's slope there as the hit found it: water_hit.glsl)
+    vec2  wt_shore_g = wt_shore ? water_shore_slope(wrec.w) : vec2(0.0);
     float wt_fft_k = water_fft_weight(wrec.y);
     bool  wt_sea_new = scene.water_fft.y > 1.5;
 #endif
@@ -285,7 +286,7 @@
     // it: back along the ray to where it crossed the sheet (bisection; the bed's height along the
     // ray taken from its slope here - the sheet is a few metres long and follows the ground).
     bool wt_swash_hit = false;
-    float wt_swash_d = 1e4;
+    vec2  wt_swash_g = vec2(0.0);
 #if !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
     if (t_water < 0.0 && t > 0.0 && water_on && !water_only && su_on() && rd.y < -0.004) {
         vec3  Pg = ro + rd * t;
@@ -302,7 +303,7 @@
         bool near_sea = z0 > -0.05 && z0 < 1.4 * su_h0(W) * swk + 0.05 && swk > 0.02;      // (wt_surf_k: not on the river mouth's banks)
         SuPl pl = SuPl(0.0, 0.0, 1.0, 1.0, vec4(0.0), vec4(0.0), vec4(1.0));
         if (near_sea) {
-            pl = su_place(Pg.xz);
+            pl = su_place(Pg.xz, false);
             // Out of the sheet's reach at this moment: known from the ground baked round the camera (1 m, a few centimetres off),
             // before the formula is asked for the bed three times. (2026-12-29: every pixel of a beach asked, 2 m up it and all.)
             float n0 = nf_height_lin(Pg.xz), n1 = nf_height_lin(Pg.xz + vec2(2.0, 0.0)), n2 = nf_height_lin(Pg.xz + vec2(0.0, 2.0));
@@ -338,7 +339,7 @@
                 }
                 t_water = tb;
                 wt_swash_hit = true;
-                wt_swash_d = -bedZ / max(be, 0.004);
+                wt_swash_g = g;
             }
         }
     }
@@ -446,6 +447,8 @@
     // (ww_shore_dist: from the depth and the bed's slope - two more taps of the ground, near a
     // coast only) as well as by the depth (a trough never reaches the bed).
     float wt_shore_d = 1e4;     // the distance to the coast (m), the open sea near a coast only
+    bool  wt_shore = false;     // ... under a kilometre: the bed's slope there, for the shading
+    vec2  wt_shore_g = vec2(0.0);
     float wt_fft_k = 0.0;
     bool  wt_sea_new = scene.water_fft.y > 1.5;     // (2026-12-01 the choppy sea seen right: refined hit, shading at the undisplaced place, slope variance; water_sim.cpp, VIBE_OLD_SEA=1: off)
     // (the surf near a sea beach, water_surf.glsl: the bed's height over the sea's level at the hit, its
@@ -477,7 +480,9 @@
             }
             float dk = 1.0;
             if (sk > 0.0 && scene.water_flags.z > 0.5 && dep < 60.0) {
-                wt_shore_d = ww_shore_dist(max(dep, 0.0), vec2(bx - bed0, bz - bed0) / e);
+                wt_shore_g = vec2(bx - bed0, bz - bed0) / e;
+                wt_shore_d = ww_shore_dist(max(dep, 0.0), wt_shore_g);
+                wt_shore = wt_shore_d < 1e3;
                 dk = smoothstep(0.0, 1.0, wt_shore_d / 150.0);      // (the swell and the wind sea die out over the last 150 m)
                 // (2026-12-07: and by the depth - 25 .. 55 m down the swell no longer feels the coast. depth / slope is the coast's
                 //  distance only on an even slope: where the bed bends (a beach's shelf meeting the deep, a steep coast) it jumped,
@@ -489,7 +494,7 @@
                 wt_su_W = su_wind();
                 if (wt_shore_d < su_reach(wt_su_W) + 12.0) {
                     wt_su = true; wt_su_k = sk * surf; wt_su_z0 = bed0 - water_y; wt_su_g = vec2(bx - bed0, bz - bed0) / e;
-                    wt_su_b = length(wt_su_g); wt_su_pl = su_place(pw.xz); wt_su_p0 = pw.xz;
+                    wt_su_b = length(wt_su_g); wt_su_pl = su_place(pw.xz, false); wt_su_p0 = pw.xz;
                 }
             }
             if (sea > 0.0 && sh_on(pw.xz)) { wt_ship_k = sea * smoothstep(0.0, 3.0, dep); wt_ship_i = sh_pick(pw.xz); }
@@ -516,7 +521,7 @@
         // picture of its own; the hit is read there instead of searched for along the ray.
         bool wt_grid_done = false;
         // (the swash's sheet over the sand was found above, along the ray: kept as it is)
-        if (wt_swash_hit) { wt_grid_done = true; wt_su = false; wt_shore_d = wt_swash_d; }
+        if (wt_swash_hit) { wt_grid_done = true; wt_su = false; wt_shore = true; wt_shore_g = wt_swash_g; }
         bool displaced = wt_sw_k > 1e-4 || wt_fft_k > 1e-4 || wt_su || wake_k > 0.0 || wt_ship_k > 0.0;
         // THE WAVES SEEN FROM BELOW (2026-12-25: from under water the surface was a flat sheet, only its shading moved).
         // The same height along the ray, the other way round: from the eye up to where the ray leaves the water.
@@ -649,7 +654,7 @@
     }
 #endif
     vec4 hit = t_water > 0.0
-        ? water_hit_record(t_water, water_y, wt_stream_y, wt_sw_k, wt_fft_k, wt_shore_d)
+        ? water_hit_record(t_water, water_y, wt_stream_y, wt_sw_k, wt_fft_k, wt_shore ? water_shore_pack(wt_shore_g) : kNoShore)
         : vec4(t, 3.0 + 0.5 * g_patch_steep, g_patch_steep > 0.0 && !SW_ON(2048) ? g_patch_n.xz : vec2(wt_dbg_r, wt_dbg_s));
     imageStore(u_water_hit, ivec2(gl_FragCoord.xy), hit);
     if (t_water > 0.0 && scene.water_tiles.w != 0u) {

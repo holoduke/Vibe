@@ -31,7 +31,7 @@ layout(push_constant) uniform PC {
 void main() {
     ivec2 cells = ivec2(pc.mvp[0].xy + 0.5);
     vec3 cam = scene.camera_pos.xyz;
-    float wl = scene.water_params.y - (SW_ON(8192) ? 1.0 : 0.0);      // (the open sea stands 1 m under the datum: water_level.glsl)
+    float wl = wg_sea_level();
     float t;
     vec2 xz = wg_plane(cam, scene_ray(wg_ndc(vec2(wg_point(gl_InstanceIndex, gl_VertexIndex, cells)), vec2(cells), pc.mvp[0].zw)), wl, t);
     uvec2 q = WgPoints(floatBitsToUint(pc.mvp[1].zw)).at[gl_InstanceIndex * WG_POINTS + gl_VertexIndex];

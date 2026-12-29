@@ -781,6 +781,15 @@ starts").** What the text below says of falls in the main run and in the gorge i
 - **The river jetty** (`levels/city/places/river_jetty/`, model `tools/river_jetty/make_river_jetty.py`): a small timber jetty with an open shelter on the south bank
   of the mouth, the sixth speedboat beside it (`src/engine/speedboat.h` kRiver). At most `kHulls` = 5 boats are kept dry and stir the water at a time.
 
+- **Its mouth (2026-12-29).** The river's water stands a hair over the sea's and dives under it across a line some 90 m inside its last point (where
+  exactly goes by the tide). Its surface is level; the sea's swell, chop and whitecaps stopped on that line, a ruled edge across the bay. The bay now lies
+  calm there, as Port Shoreside does behind its breakwaters: `shaders/harbor_waves.glsl` `riverMouthWaveScale` (one file for the shaders and C++, so
+  boats ride what is drawn), 0.04 of the waves over the mouth, all of them again 160 m out, with a wandering edge. The sea's white goes by the same
+  number (`wt_lee`): where no wave stands, none breaks. A river's mouth that is given new points needs new numbers there (test: `[harbor]`).
+- **The grid stood at the sea's level without the tide.** `water_grid_layout.glsl` `wg_sea_level()` is the one place for it now. Beyond 150 m the grid's hit is
+  taken as it is: the sea lay up to 0.3 m beside its level there and its colour, which goes by the height over that level, was a shade darker or
+  lighter through the day. Found by the edge it drew round the first version of the calm.
+
 
 The owner: "a wide river going in front of the power station all the way to the large ridge; split it; at the end 50 m
 apart; the current racetrack must be on the border of the river; realistically with banks". Two arms rise at the foot of

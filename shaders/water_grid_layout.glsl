@@ -4,6 +4,9 @@
 const ivec2 WG_TILE = ivec2(30, 16);      // cells of a tile
 const int   WG_POINTS = 31 * 17;          // its points (a tile holds its own: neighbours may be left out)
 
+// The open sea's level, as the ray's hit has it (water_level.glsl wl_blend at the sea: 1 m under the datum, the tide in). The grid stood
+// at the level without the tide: far out, where its hit is taken as it is, up to 0.3 m beside the sea the colour was worked out for.
+float wg_sea_level() { return scene.water_params.y + (SW_ON(8192) ? scene.water_sw2.z - 1.0 : 0.0); }
 #ifdef WG_WITH_POINTS
 // What the waves do to each point: x the push aside (x, z; two halves), y the height over the sea's level (a float).
 layout(buffer_reference, std430, buffer_reference_align = 8) buffer WgPoints { uvec2 at[]; };
