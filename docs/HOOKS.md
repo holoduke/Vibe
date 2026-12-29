@@ -153,7 +153,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FILM_CAM` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_CAM="<frame>:<seconds>:<w/g/p/c/r>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h) | The trailer |
 | `VIBE_FILM_CARS` | `engine/vk_engine/vehicles/film_stunts.cpp` | VIBE_FILM_CARS="<car>:<x>,<z>,<heading>;...": a film's cars, each where the scene wants it (degrees, 0 north, 90 east) | The trailer |
 | `VIBE_FILM_EYE` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_EYE=<file>: where the camera is, whoever's it is, a line a frame: eye, ahead, up, lens (degrees across), hour, clock (tools/video/one_take.py) | The trailer |
-| `VIBE_FILM_FLAMES` | (not committed yet) `engine/vk_engine/car_smoke.cpp` | VIBE_FILM_FLAMES="<frame>,<size 0..1>;...": the driven race car's flames at those pictures and no others (over .75: with a yellow tip) | The trailer |
+| `VIBE_FILM_FLAMES` | `engine/vk_engine/car_smoke.cpp` | VIBE_FILM_FLAMES="<frame>,<size 0..1>;...": the driven race car's flames at those pictures and no others (over .75: with a yellow tip) | The trailer |
 | `VIBE_FILM_PATH` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_FILM_PATH=<file>: the film camera flies the file's rows, one a frame (tools/video/moves.py) | The trailer |
 | `VIBE_FILM_THROW` | `engine/vk_engine/vehicles/film_stunts.cpp` | VIBE_FILM_THROW="<frame>:<x>,<z>,<heading>,<km/h>[,<m>[,<slide>[,<roll>[,<lift>]]]];...": the driven car set down there as new and driven that way for so man... | The trailer |
 | `VIBE_FILM_TRACK` | `engine/vk_engine/film_view.cpp` | VIBE_FILM_TRACK=<file>: where the driven car or flown aircraft goes, a line a frame; "o": the other cars that move (tools/video/moves.py reads it) | The trailer |
@@ -553,7 +553,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_BRIDGES` | `engine/highway.cpp` |  | Round of 2026-11-25, late: actions from text, the lane's end, the bridge-end strip, cliffs |
 | `VIBE_NO_BRUNA_LITTER` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_NO_BRUNA_LITTER=1: Mount Bruna without its loose stones and high plants, to compare | Loose stone and high plants on Bruna |
 | `VIBE_NO_BUS_BAY` | `engine/highway.cpp`, `levels/city/code/city_roads.cpp` |  | Highways: roads from a line (2026-11-22) |
-| `VIBE_NO_BUS_RIDERS` | (not committed yet) `npc/npc.cpp` | VIBE_NO_BUS_RIDERS=1: nobody waits at the bus stops or rides (a film that wrecks one) | The trailer |
+| `VIBE_NO_BUS_RIDERS` | `npc/npc.cpp` | VIBE_NO_BUS_RIDERS=1: nobody waits at the bus stops or rides (a film that wrecks one) | The trailer |
 | `VIBE_NO_CALM_MARGIN` | `engine/vk_engine/water/water_wet.cpp` | terrain_rm_main_water.glsl: flow and ripples calm toward the bank | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
 | `VIBE_NO_CALM_TALK` | `engine/talk_calm.h` | VIBE_NO_CALM_TALK=1: talk as before 2026-12-08 (the old gestures, turns, talkers' clips - to compare) | Calm talk (2026-12-08, agent "calm") |
 | `VIBE_NO_CARRY` | `engine/vk_engine/vehicles/car_colliders.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
