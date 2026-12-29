@@ -1048,5 +1048,9 @@ changed: 27 - 68 ms while driving, 5 ms when only a footprint came. `VIBE_LOG_NF
 **And after a jump it is made at the frame's own priority.** At the loaders', on a computer busy with something else, the player stood for 15 s in a wood without a blade of grass, on ground that cost 6.2 ms instead of 1.4 (its sun shadow fell back to the
 height formula). A survey that finds one dear place: look at its picture first - and at the log's seconds, a held view need not have settled.
 
+**The stones' march on a slope that fills the picture** (2026-12-29; `terrain_rm_heightfield.glsl` `rm_patch_hit`; a meadow hillside at 3440 x 1400: 3.76 -> 3.31 ms, the other way 2.20 -> 1.64, a meadow looking down 1.97 -> 1.76). Mole hills
+and burrows were marched over their whole cell, 3.2 m wide, for a thing half a metre across, at up to 22 steps with the hummocks round it: now where the ray comes within their reach (`gr_heap_near`), fading out round it. A step asks only while
+the ray is lower than that relief can stand (`g_gr_cap`). And whether one of the big cobbles - one cell in three to thirty has one - lies on the ray's way is asked once a pixel, not four cells at every step (`peb_cobble_near`).
+
 No gain, left as they were: separate variants of the final pass (without the underwater code 6 % smaller, without the other upscalers' paths 22 %: the same 128 registers), an early depth test for the far turf, a bounding box round the
 stream banks in the plants' placement.

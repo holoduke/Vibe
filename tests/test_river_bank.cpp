@@ -27,6 +27,25 @@ TEST_CASE("cut banks favour fast outer bends and exposed high shores", "[river_b
     CHECK(bluff(2.f,8.f,.8f) == 0.f);
 }
 
+TEST_CASE("each cut bank shows beds of its own, and its shade tells the shader which", "[river_bank]") {
+    using namespace vibe::cutbank;
+    std::array<float, size_t(kOrders)> first{};
+    for (int o=0; o<kOrders; ++o) {
+        CHECK(int(std::floor((shade_of(o)-.87f)*50.f+.5f)) == o);      // (cube_main_surfaces.glsl reads it so)
+        float in=1.f, out=-1.f; int beds=0; float last=-1.f;
+        for (int k=0; k<=120; ++k) {
+            const float h=.02f*float(k), b=bed_out(0.f,h,o), i=std::floor(bed_place(0.f,h,o));
+            in=std::min(in,b); out=std::max(out,b); beds += i!=last; last=i;
+            CHECK(bed_place(0.f,h,o) > 0.f);
+        }
+        CHECK(out-in > 1.f);                           // some stand out, some are washed back
+        CHECK(beds >= 4); CHECK(beds <= 12);
+        first[size_t(o)] = bed_place(0.f,0.f,o);
+        for (int p=0; p<o; ++p) CHECK(std::abs(first[size_t(o)]-first[size_t(p)]) > .5f);
+    }
+    for (int p=0; p<kOrders; ++p) for (int q=0; q<p; ++q) CHECK(order_of(p) != order_of(q));
+}
+
 TEST_CASE("the player can stand on the turf and move below its projecting rim", "[river_bank]") {
     using namespace vibe::cutbank;
     Survey s{6.f,1.f,1.67f,{}};

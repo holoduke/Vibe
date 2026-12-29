@@ -278,12 +278,32 @@ vec4 peb_march_dens(vec2 wp) {
     float bay = beach_sand(wp);
     return vec4(peb_density(wp, bay), peb_cobble_density(wp, bay));
 }
+// ... and whether a big cobble can be met at all on the ray's way over the ground from a to b (2026-12-29): one cell in 3 to 30 has one, and
+// every step looked four cells up. The stones of the cells that way crosses, once, each by its distance to it (peb_layer's own reject).
+bool peb_cobble_near(vec2 a, vec2 b, float dens) {
+    float pn = max(round(kTile / 0.420), 1.0);
+    a = (a + 17.3) * (pn / kTile); b = (b + 17.3) * (pn / kTile);
+    vec2 lo = ceil(min(a, b) - 1.40), n = floor(max(a, b) + 0.40) - lo + 1.0, ab = b - a;      // (a stone reaches 0.4 cells below its cell, 1.4 above its corner)
+    int m = int(n.x * n.y);
+    if (m > 30) return true;
+    for (int i = 0; i < m; ++i) {
+        vec2 c  = lo + vec2(mod(float(i), n.x), floor((float(i) + 0.5) / n.x));
+        vec3 r3 = peb_h3(tile_wrap(c, pn) + 4.0 * 71.3);
+        if (r3.z > dens) continue;
+        vec2  o  = c + 0.5 + (r3.xy - 0.5) * 0.55 - a;
+        float rr = mix(0.27, 0.50, fract(r3.z * 17.3));
+        o -= ab * clamp(dot(o, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+        if (dot(o, o) <= 1.56 * rr * rr) return true;
+    }
+    return false;
+}
+// (dens.w < 0: no cobble that way)
 float peb_march(vec2 wp, float t, float top, vec4 dens) {
     float fp = max(t, 0.05) * 2.0 * scene.viewport.w, h = 0.0, best = 0.0;
     float wA = smoothstep(2.5, 6.0, 0.110 / fp), wB = smoothstep(2.5, 6.0, 0.034 / fp) * (1.0 - smoothstep(2.0, 3.5, t));
     if (top < 0.067 * wA) h = wA * peb_layer(wp, 0.110, dens.x, 1.0, 1.0, best);
     if (top < 0.021 * wB) h = max(h, wB * peb_layer(wp + 3.7, 0.034, dens.y, 2.0, 1.0, best));
-    return max(h, peb_layer(wp + 17.3, 0.420, dens.w, 4.0, 0.78, best));
+    return dens.w < 0.0 ? h : max(h, peb_layer(wp + 17.3, 0.420, dens.w, 4.0, 0.78, best));
 }
 float rm_pebbles_march(vec2 wp, float t) {
     if (t > 6.0 || g_peb_mode < 0) return 0.0;

@@ -35,12 +35,13 @@ float rf_vn(vec2 p) {
     return ch_mix(ch_h21(i, i + 1.0, 33.33), f);
 }
 // A cut bank's beds of soil, as engine/cut_bank.h bed_place / kBed (keep in step): .x how far the bed stands out (-1 .. 1),
-// .y the place within it (0 .. 1). x along the bank (object space), h metres over the water.
-vec2 cb_bed(float x, float h) {
+// .y the place within it (0 .. 1). x along the bank (object space), h metres over the water, o the bank's own order of beds.
+// .z the bed's number.
+vec3 cb_bed(float x, float h, float o) {
     const float bed[12] = float[12](.55, -.80, .15, .90, -.45, .30, -1.0, .70, -.20, .45, -.65, 1.0);
-    float c = 3.6*(h + .075*sin(.62*x) + .035*sin(1.9*x+1.3)) + .75*sin(2.1*h+.4) + 12.0;
+    float c = (3.6-.14*o)*(h + (.075+.012*o)*sin(.62*x+o) + .035*sin(1.9*x+1.3)) + .75*sin(2.1*h+.4+1.7*o) + 12.0 + 5.0*o;
     int i = int(floor(c)); float f = fract(c);
-    return vec2(mix(bed[((i%12)+12)%12], bed[(((i+1)%12)+12)%12], smoothstep(.80,1.0,f)), f);
+    return vec3(mix(bed[((i%12)+12)%12], bed[(((i+1)%12)+12)%12], smoothstep(.80,1.0,f)), f, float(i));
 }
 // The share of the second of two materials where both are present, by height (the reference
 // game's blend; terrain_rm_heightfield.glsl rm_height_blend - keep the two the same).
@@ -314,28 +315,64 @@ vec3 rf_sand_key(float t) { return sand_key_colour(t); }
 // ---- THE RIVER'S BLUFF (2026-12-25; make_formations.py --set banks, engine/river_bluff.h) ------------
 // The beds of the river's old plain. The same branch as the white sandstone (the key is in the bake); told from it by the
 // albedo's index, the soil's (rock_formations_gpu.cpp look 6).
-const int kRfBluffSoil = 9;
+const int kRfBluffSoil = 9, kRfBluffStones = 43;      // (the soil's scan; the river's bed of stones)
 const float kRfBluffPlain = 60.0;      // (the level it hangs from: river_bluff.h kPlain - a test compares them)
 bool rf_is_bluff() { return int(vTexParams.x + 0.5) == kRfBluffSoil && int(vTexParams.y - 0.5) == -11; }
 bool gp_top_material(vec3 wp, float dist, out vec3 col, out float h, out vec3 n);      // (ground_paste.glsl, after this file)
 vec3 rf_bank_key(float k) {
-    // (make_formations.py K_SOD .. K_PALE: sod, topsoil, clay, silt, gravel, iron pan, sand, pale sand)
-    const float t[8] = float[8](0.06, 0.10, 0.22, 0.37, 0.53, 0.69, 0.85, 0.98);
-    const vec3  c[8] = vec3[8](vec3(0.060, 0.068, 0.026), vec3(0.055, 0.038, 0.025), vec3(0.118, 0.112, 0.104), vec3(0.210, 0.160, 0.108),
-                               vec3(0.285, 0.248, 0.200), vec3(0.330, 0.178, 0.078), vec3(0.450, 0.325, 0.185), vec3(0.560, 0.465, 0.330));
+    // (make_formations.py K_SOD .. K_PALE: sod, topsoil, blue-grey clay, brown clay, silt, gravel, iron pan, ochre, sand, pale sand)
+    const float t[10] = float[10](0.06, 0.10, 0.20, 0.28, 0.37, 0.53, 0.69, 0.77, 0.85, 0.98);
+    const vec3  c[10] = vec3[10](vec3(0.060, 0.068, 0.026), vec3(0.055, 0.038, 0.025), vec3(0.150, 0.152, 0.146), vec3(0.172, 0.128, 0.088), vec3(0.265, 0.200, 0.132),
+                                 vec3(0.285, 0.248, 0.200), vec3(0.315, 0.158, 0.068), vec3(0.390, 0.238, 0.115), vec3(0.445, 0.325, 0.190), vec3(0.510, 0.432, 0.318));
     vec3 r = c[0];
-    for (int i = 1; i < 8; ++i) r = mix(r, c[i], clamp((k - t[i - 1]) / (t[i] - t[i - 1]), 0.0, 1.0));
+    for (int i = 1; i < 10; ++i) r = mix(r, c[i], clamp((k - t[i - 1]) / (t[i] - t[i - 1]), 0.0, 1.0));
     return r;
 }
+vec3 g_rf_bank_bump = vec3(0.0);       // what those stones add to the normal (for the light, by the caller)
 vec3 rf_bank_colour(float key, vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, float hgt) {
     float dist = distance(wp, scene.camera_pos.xyz);
     vec3  soil = max(textureLod(u_albedo[kRfBluffSoil], vec2(0.5), 12.0).rgb, vec3(0.02));
     // (the soil scan on the face itself, laid on by the plane it lies in: grain, not colour)
-    vec2  guv = abs(Ng.y) > 0.7 ? wp.xz : vec2(dot(wp.xz, normalize(vec2(-Ng.z, Ng.x) + vec2(1e-4, 0.0))), wp.y);
-    vec3  gs = textureGrad(u_albedo[kRfBluffSoil], guv * 0.8, dFdx(guv) * 0.8, dFdy(guv) * 0.8).rgb / soil;
+    // (along the piece's own front, or across it on the side of a buttress: an axis that turned with the pixel's normal swung three
+    //  kilometres of coordinate with every bump - the scan was read at its last mip and gave nothing. 2026-12-29)
+    bool  flat_ = abs(Ng.y) > 0.82;
+    vec2  hor = normalize(pc.model[0].xz);
+    if (abs(dot(Ng.xz, hor)) > 0.72 * length(Ng.xz)) hor = vec2(-hor.y, hor.x);
+    vec3  wx = dFdx(wp), wy = dFdy(wp);
+    vec2  guv = flat_ ? wp.xz : vec2(dot(wp.xz, hor), wp.y), gx = flat_ ? wx.xz : vec2(dot(wx.xz, hor), wx.y), gy = flat_ ? wy.xz : vec2(dot(wy.xz, hor), wy.y);
+    vec3  gs = textureGrad(u_albedo[kRfBluffSoil], guv * 0.8, gx * 0.8, gy * 0.8).rgb / soil;
     float grain = clamp(dot(gs, vec3(0.333)), 0.5, 1.6);
     key = clamp(key, 0.0, 1.0);
     vec3 c = rf_bank_key(key) * mix(1.0, grain, 0.55);
+    float lies = smoothstep(0.48, 0.68, Ng.y) * step(wp.y, kRfBluffPlain - 1.5);
+    // NO BED IS ONE COLOUR ALL ALONG (2026-12-29, the owner: "a bit more variation"): cooler here, warmer there over some sixty metres, each
+    // height its own; rust where water stood in it. In the world, so the same piece twice is not the same picture twice.
+    float along = dot(wp.xz, vec2(0.83, 0.56));
+    float bed   = smoothstep(0.13, 0.18, key);
+    float w1    = rf_vn(vec2(along * 0.16, wp.y * 0.55)) - 0.5;      // (moves what lies in the beds up and down: domain warping's first step)
+    c *= mix(vec3(1.0), mix(vec3(0.82, 0.90, 0.99), vec3(1.15, 1.0, 0.82), rf_vn(vec2(along * 0.017, wp.y * 0.41))) * mix(0.84, 1.13, rf_vn(vec2(along * 0.05 + 31.0, wp.y * 1.1))), bed);
+    float rust  = smoothstep(0.58, 0.86, rf_vn(vec2(along * 0.21 + 5.0 + 1.3 * w1, wp.y * 0.75 + 1.6 * w1))) * smoothstep(0.34, 0.45, key) * (1.0 - 0.8 * lies);
+    c = mix(c, c * vec3(1.10, 0.74, 0.46), 0.62 * rust);
+    // Close by: the floods' own layers, a few centimetres and a finger thick, in clay, silt and sand; in gravel and in what ran out of the
+    // beds the river's stones. Each gone where a pixel covers it.
+    float px    = 0.5 * length(vec2(wx.y, wy.y)) + 1e-5;
+    float stony = smoothstep(0.43, 0.49, key) * (1.0 - smoothstep(0.61, 0.66, key));
+    float layw  = bed * (1.0 - stony) * (1.0 - lies);
+    if (layw > 0.01 && px < 0.030) {
+        // (the second step is itself moved by the first: the layers flow, pinch out and swell; level on the whole)
+        float w2 = rf_vn(vec2(along * 0.85 + 3.0 * w1, wp.y * 2.4 + 4.0 * w1)) - 0.5;
+        float ly = wp.y + 0.34 * w1 + 0.13 * w2;
+        float lay = (rf_vn(vec2(along * 0.45 + 2.0 * w2, ly * 21.0)) - 0.5) * 0.46 * (1.0 - smoothstep(0.012, 0.030, px));
+        if (px < 0.010) lay += (rf_vn(vec2(along * 0.9 + 9.0, ly * 66.0)) - 0.5) * 0.34 * (1.0 - smoothstep(0.004, 0.010, px));
+        c *= 1.0 + lay * layw;
+    }
+    if (stony > 0.01) {
+        vec3 sm = max(textureLod(u_albedo[kRfBluffStones], vec2(0.5), 12.0).rgb, vec3(0.02));
+        vec3 st = textureGrad(u_albedo[kRfBluffStones], guv * 0.62, gx * 0.62, gy * 0.62).rgb / sm;
+        c *= mix(vec3(1.0), clamp(st, vec3(0.30), vec3(1.9)), 0.85 * stony);
+        vec2 sn = textureGrad(u_normal[kRfBluffStones], guv * 0.62, gx * 0.62, gy * 0.62).xy - 0.5;
+        g_rf_bank_bump = ((flat_ ? vec3(1.0, 0.0, 0.0) : vec3(hor.x, 0.0, hor.y)) * sn.x - (flat_ ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)) * sn.y) * (2.2 * stony);
+    }
     // damp seeps out over the clay
     float seep = smoothstep(0.55, 0.80, rf_vn(vec2(dot(wp.xz, vec2(0.21, 0.27)), wp.y * 0.05)));
     c *= 1.0 - 0.30 * seep * (1.0 - smoothstep(0.24, 0.42, key));
@@ -345,12 +382,13 @@ vec3 rf_bank_colour(float key, vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, flo
     c = mix(c, min(c * 1.15 + vec3(0.012), vec3(0.85)), 0.5 * edge);
     // The benches and the apron: what ran out of the beds, darker for the damp in it, and turf that has taken hold of it - more
     // of it toward the foot, where it goes over into the land's. By noise in the world, not by the key (its borders had a dark line).
-    float lies = smoothstep(0.48, 0.68, Ng.y) * step(wp.y, kRfBluffPlain - 1.5);
     c *= 1.0 - 0.22 * lies;
     float tn = 0.46 * rf_vn(wp.xz * 0.14) + 0.32 * rf_vn(wp.xz * 0.47 + 7.0) + 0.22 * rf_vn(wp.xz * 1.9 + 3.0);
     float low = 1.0 - smoothstep(kRfBluffPlain - 24.0, kRfBluffPlain - 14.0, wp.y);
     // (only on what ran out and on the benches, 0.40 .. 0.76 in the key, bank_tone: not on a ledge a hand wide within a bed of sand)
     float turf = lies * smoothstep(0.42, 0.60, tn + 0.20 * low + 0.16 * (grain - 1.0)) * smoothstep(0.34, 0.42, key) * (1.0 - smoothstep(0.76, 0.84, key));
+    // (some stretches green, others bare; hardly any on the steep cones, which still run: they stood as smooth green humps)
+    turf *= smoothstep(0.66, 0.84, Ng.y) * smoothstep(0.25, 0.60, rf_vn(vec2(along * 0.031 + 3.0, wp.y * 0.12)) + 0.25 * low);
     // turf: the ground's own colour where it lies, so the plain runs out over the edge without a line
     float sod = max(1.0 - smoothstep(0.035, 0.075, key), turf);
     if (sod > 0.004) {

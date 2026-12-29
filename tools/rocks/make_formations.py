@@ -14,6 +14,7 @@
 #                      --set worn         the water-worn rocks of the river (WORN) into assets/rocks/worn.rockf
 #                      --set sand         the white sandstone formations (SAND) into assets/rocks/sand.rockf
 #                      --set banks        the high cut bank below the race circuit, level beds (BANKS) into assets/river/banks.rockf
+#                                         (in a third of the time: three of these at once, each its --only and --out, then merge_formations.py)
 #                      --set giants       the volcano's giant boulders (GIANTS) into assets/rocks/giants.rockf
 # Deterministic: the same script gives the same file (every random number comes from the
 # piece's seed; no Blender random operators are used).
@@ -1897,35 +1898,71 @@ SAND_ALL = SAND + [
 # The bake's third layer carries the colour's key (bank_tone), dark to pale, so that a mip between two
 # beds is a colour between theirs: rock_form.glsl rf_bank_colour.
 BANK_H = 25.0
-K_SOD, K_SOIL, K_CLAY, K_SILT, K_GRAV, K_IRON, K_SAND, K_PALE = 0.0, 0.10, 0.22, 0.37, 0.53, 0.69, 0.85, 0.98
-BANK_COLUMN = [      # from the plain down: (thickness m, key, how far it stands out m, kind)
-    (0.85, K_SILT, 0.05, "c"), (0.75, K_GRAV, 0.14, "g"), (1.25, K_SAND, -0.16, "s"), (0.16, K_IRON, 0.10, "s"),
-    (0.62, K_SILT, 0.04, "c"), (0.26, K_CLAY, 0.16, "c"), (1.55, K_PALE, -0.22, "s"), (0.95, K_GRAV, 0.15, "g"),
-    (0.70, K_SAND, -0.12, "s"), (0.18, K_IRON, 0.12, "s"),
+K_SOD, K_SOIL, K_CLAY, K_CLAY2, K_SILT, K_GRAV, K_IRON, K_OCHRE, K_SAND, K_PALE = 0.0, 0.10, 0.20, 0.28, 0.37, 0.53, 0.69, 0.77, 0.85, 0.98      # (clay: blue-grey; clay2: brown)
+def _thin(total, a, b, n, out=0.05):
+    """A bundle of thin beds, flood after flood: n of them, coarse and fine by turns, no two alike."""
+    w = np.array([0.7 + 0.6 * ((k * 0.618034 + 0.31) % 1.0) for k in range(n)]); w *= total / w.sum()
+    return [(float(w[k]), a if k % 2 else b, out if k % 2 else -0.03, "c") for k in range(n)]
+# (2026-12-29, the owner: "make it nicer even. a bit more variation": they were 26 beds of about one thickness, pale and near-black by turns -
+#  stripes. Now a few beds two metres thick, bundles of thin ones, gravel under sand laid in slanting sets.)
+BANK_COLUMN = [      # from the plain down: (thickness m, key, how far it stands out m, kind: c clay and silt, g gravel, s sand, x sand in slanting sets)
+    (1.95, K_SILT, 0.04, "c"), (0.34, K_GRAV, 0.17, "g"), (2.10, K_SAND, -0.17, "x"), (0.12, K_IRON, 0.17, "s")] + _thin(1.05, K_CLAY2, K_SILT, 9) + [
+    (0.28, K_PALE, -0.04, "s"), (0.95, K_GRAV, 0.16, "g"), (0.50, K_OCHRE, -0.10, "s"),
     (1.35, K_CLAY, 0.12, "c"),                                            # (the first bench's: 7.3 - 8.6 m down)
-    (0.45, K_SILT, 0.05, "c"), (1.10, K_SAND, -0.15, "s"), (0.55, K_GRAV, 0.14, "g"), (1.30, K_PALE, -0.20, "s"),
-    (0.20, K_IRON, 0.12, "s"), (0.70, K_SILT, 0.03, "c"), (0.30, K_CLAY, 0.17, "c"), (1.60, K_SAND, -0.18, "s"),
+    (0.42, K_OCHRE, -0.04, "s"), (2.65, K_PALE, -0.20, "x"), (0.15, K_IRON, 0.16, "s"), (1.15, K_GRAV, 0.15, "g")] + _thin(1.10, K_CLAY2, K_SILT, 8) + [
+    (0.72, K_SAND, -0.13, "s"),
     (1.45, K_CLAY, 0.10, "c"),                                            # (the second's: 14.8 - 16.3)
-    (0.85, K_GRAV, 0.14, "g"), (0.90, K_SILT, 0.03, "c"), (0.17, K_IRON, 0.10, "s"), (1.25, K_PALE, -0.18, "s"), (0.90, K_GRAV, 0.12, "g"),
-    (0.70, K_CLAY, 0.10, "c"), (0.55, K_SILT, 0.02, "c"), (1.15, K_SAND, -0.14, "s"), (0.18, K_IRON, 0.10, "s"), (0.95, K_GRAV, 0.12, "g"),
-    (0.60, K_SILT, 0.02, "c"), (1.40, K_PALE, -0.12, "s"), (30.0, K_CLAY, 0.02, "c")]
-_BT = np.cumsum([b[0] for b in BANK_COLUMN]); _BK = np.array([b[1] for b in BANK_COLUMN]); _BO = np.array([b[2] for b in BANK_COLUMN])
-_BG = np.array([b[3] == "g" for b in BANK_COLUMN]); _BC = np.array([b[3] == "c" for b in BANK_COLUMN]); _BS = np.array([b[3] == "s" for b in BANK_COLUMN])
+    (2.20, K_GRAV, 0.14, "g"), (0.85, K_SAND, -0.14, "x")] + _thin(0.80, K_CLAY2, K_SILT, 6) + [
+    (1.30, K_SILT, 0.03, "c"), (0.18, K_IRON, 0.12, "s"), (1.70, K_PALE, -0.15, "x"), (0.70, K_CLAY, 0.09, "c"), (0.90, K_GRAV, 0.13, "g"),
+    (1.20, K_SILT, 0.02, "c"), (1.40, K_OCHRE, -0.12, "x"), (30.0, K_CLAY, 0.02, "c")]
+_BT = np.cumsum([b[0] for b in BANK_COLUMN])
+# ... and what fills an old channel (P["lens"]): these come after the column's own
+BANK_FILL = dict(gravel=(0.0, K_GRAV, 0.17, "g"), sand=(0.0, K_PALE, -0.17, "x"), clay=(0.0, K_CLAY, 0.12, "c"), ochre=(0.0, K_OCHRE, -0.10, "x"))
+_ALL = BANK_COLUMN + list(BANK_FILL.values()); _FILL = {k: len(BANK_COLUMN) + n for n, k in enumerate(BANK_FILL)}
+_BK = np.array([b[1] for b in _ALL]); _BO = np.array([b[2] for b in _ALL])
+_BG = np.array([b[3] == "g" for b in _ALL]); _BC = np.array([b[3] == "c" for b in _ALL]); _BS = np.array([b[3] in "sx" for b in _ALL]); _BX = np.array([b[3] == "x" for b in _ALL])
 BANK_SEC = [(-33.0, 19.0), (-24.0, 17.4), (-20.6, 16.0), (-20.2, 15.3), (-16.6, 14.3), (-15.5, 10.9), (-15.1, 10.6), (-8.9, 9.4), (-7.8, 6.1), (-7.4, 5.8), (0.0, 4.4), (1.0, 4.3)]      # (metres over the plain, metres out from its edge)
 _SD = np.array([s[0] for s in BANK_SEC]); _SO = np.array([s[1] for s in BANK_SEC])
+# A piece's own section between its ends (P["sec"]), never further in than BANK_SEC - the land lies behind that one:
+SEC_WALL = [(-33.0, 19.6), (-24.0, 18.0), (-20.2, 16.4), (-16.6, 15.0), (-15.1, 13.5), (-8.9, 11.7), (-7.4, 11.0), (0.0, 9.2), (1.0, 9.1)]            # one face from the turf to the foot
+SEC_HIGH = [(-33.0, 19.0), (-24.0, 17.6), (-20.6, 16.2), (-20.2, 15.6), (-16.6, 14.6), (-15.5, 12.0), (-15.1, 11.8), (-8.9, 10.4), (-7.4, 9.9), (0.0, 8.3), (1.0, 8.2)]      # the first bench gone
+SEC_SHELF = [(-33.0, 19.4), (-24.0, 17.9), (-20.2, 16.2), (-16.6, 15.0), (-15.1, 13.7), (-8.9, 12.0), (-7.8, 6.3), (-7.4, 6.0), (0.0, 4.6), (1.0, 4.5)]      # the second gone, the first a wide shelf
+SEC_NOSE = [(-33.0, 20.0), (-24.0, 18.4), (-20.2, 16.8), (-16.6, 15.4), (-15.5, 13.9), (-15.1, 13.6), (-8.9, 12.2), (-7.8, 10.0), (-7.4, 9.8), (0.0, 8.0), (1.0, 7.9)]
+for _s in (SEC_WALL, SEC_HIGH, SEC_SHELF, SEC_NOSE):
+    assert (np.interp(np.linspace(-33.0, 1.0, 400), [q[0] for q in _s], [q[1] for q in _s]) >= np.interp(np.linspace(-33.0, 1.0, 400), _SD, _SO) - 0.02).all()
 BANK_FOOTS = [(-8.9, 0), (-16.6, 1)]      # (the outer edge of each bench)
 
 
 def n1(x, f, seed): return vnoise(np.stack([x * f, np.full(len(x), 0.37), np.full(len(x), 0.71)], 1), seed)
 
 
-def bank_bed(x, z, seed):
-    """The bed at a point: index, its place 0..1 from top to bottom, metres to its nearer border. (level: the
-    borders waver by a few centimetres, a gravel lens by a hand's width - no dip anywhere)"""
-    d = BANK_H - z + 0.09 * (n1(x, 0.16, 901) - 0.5) * bank_ends_k(x) + 0.03 * (n1(x, 1.3, 902) - 0.5)
+def bank_bed(x, z, seed, P):
+    """The bed at a point: index, its place 0..1 from top to bottom, metres to its nearer border. (level on the whole: a bed swells and
+    thins along the bank by a few hands; nothing dips. P["lens"]: old channels cut down into the beds and filled -
+    (middle, half its width, metres under the plain, depth, filling))"""
+    k = bank_ends_k(x)
+    d = BANK_H - z + 0.03 * (n1(x, 1.3, 902) - 0.5) + 0.09 * (n1(x, 0.16, 901) - 0.5) * k
+    # (domain warping: a slow noise moves the beds by half a metre, and the place at which a finer one is read - so their borders wave, pinch
+    #  and swell over two metres, each a little otherwise, and still lie level)
+    w = vnoise(np.stack([x * 0.10, d * 0.23, np.full(len(x), 0.4)], 1), seed + 60) - 0.5
+    d = d + k * (1.05 * w + 0.36 * (vnoise(np.stack([x * 0.41 + 3.4 * w, d * 0.95 + 2.6 * w, np.full(len(x), 5.4)], 1), seed + 70) - 0.5))
     i = np.minimum(np.searchsorted(_BT, d), len(_BT) - 1)
     lo = np.where(i > 0, _BT[np.maximum(i - 1, 0)], -1.0)
-    return i, (d - lo) / (_BT[i] - lo), np.minimum(d - lo, _BT[i] - d)
+    f = (d - lo) / (_BT[i] - lo); e = np.minimum(d - lo, _BT[i] - d)
+    for x0, hw, top, dep, fill in P.get("lens", []):
+        q = (x - x0) / hw + 0.10 * (n1(x, 0.5, seed + 61) - 0.5)
+        floor_ = dep * np.maximum(1.0 - q * q, 0.0) ** 0.75
+        m = (np.abs(q) < 1.0) & (d > top) & (d < top + floor_)
+        i = np.where(m, _FILL[fill], i); f = np.where(m, (d - top) / np.maximum(floor_, 0.05), f); e = np.where(m, np.minimum(d - top, top + floor_ - d), e)
+    return i, f, e
+
+
+def bank_sets(x, z, i, seed):
+    """Sand laid by a current: sets half a metre thick, the laminae in each at a slant of its own -> metres across the laminae."""
+    j = np.floor(z / 0.74 + 0.8 * n1(x, 0.07, seed + 62))
+    # (one current laid a bed: its sets lean one way, some flat, one in six the other way)
+    lean = np.where(hash3(i, 3, 7, seed) > 0.5, 1.0, -1.0) * np.where(hash3(j, i, 7, seed) > 0.84, -0.7, 1.0) * (0.04 + 0.34 * hash3(j, i, 8, seed))
+    return z + np.where(_BX[i], lean, 0.0) * (x + 7.0 * hash3(j, i, 9, seed))
 
 
 BANK_HALF = [15.0]
@@ -1955,13 +1992,19 @@ def bank_fan(x, P):
 def bank_front(x, z, P, seed, talus=False):
     """The face without its beds: metres out at (x, z); with talus: and whether what ran out lies there (0..1)."""
     k = bank_ends_k(x); h = z - BANK_H
-    ho = h + 0.55 * k * (n1(x, 0.24, seed + 33) - 0.5)                         # (the benches' edges waver; the beds do not)
-    o = np.interp(ho, _SD, _SO)
+    # (the benches climb and sink along the bank, the beds do not; no lower than half a metre under the section's own: the land is behind them)
+    ho = h + k * (0.45 - 2.2 * n1(x, 0.10, seed + 33) - 0.35 * n1(x, 0.33, seed + 34))
+    own = P.get("sec"); ks = sstep(0.4, 6.5, P["half"] - np.abs(x)) if own else np.zeros(len(x))
+    sec = lambda hh: np.interp(hh, _SD, _SO) if not own else np.interp(hh, _SD, _SO) * (1.0 - ks) + ks * np.interp(hh, [q[0] for q in own], [q[1] for q in own])
+    o = sec(ho)
     # each riser its own line: stood out here, broken back there
     w = [sstep(-8.6, -7.6, h), sstep(-16.3, -15.3, h) * (1.0 - sstep(-8.6, -7.6, h)), 1.0 - sstep(-16.3, -15.3, h)]
     for r in range(3):
-        a = 3.4 * (n1(x, 0.11, seed + 40 + r) - 0.5) + 1.1 * (n1(x, 0.37, seed + 44 + r) - 0.5)
+        a = 4.4 * (n1(x, 0.11, seed + 40 + r) - 0.5) + 1.3 * (n1(x, 0.37, seed + 44 + r) - 0.5)
         o = o + w[r] * k * (np.maximum(a, -1.3) + 0.25 * P.get("bulge", 0.0) * (1.0 - (x / P["half"]) ** 2))
+    if P.get("flute"):                                                      # (rain on clay and silt: upright ribs, sharp, side by side)
+        u = x / 1.55 + 0.9 * n1(x, 0.22, seed + 35); u = np.abs(u - np.floor(u) - 0.5) * 2.0
+        o = o + P["flute"] * k * (0.45 - u ** 1.6) * (0.35 + 0.65 * (w[1] + w[2])) * sstep(0.6, 2.4, -h)
     o = o - 1.15 * bank_rill(x, P, seed) * sstep(-21.5, -19.5, h) - 1.0 * (1.0 - sstep(0.0, 2.2, P["half"] - np.abs(x)))
     d = bank_crest(x, P, seed) - z
     lip = 0.16 + 0.42 * n1(x, 0.42, seed + 9)
@@ -1973,9 +2016,11 @@ def bank_front(x, z, P, seed, talus=False):
         cov = sstep(0.40, 0.80, n1(x, 0.19, seed + 50 + r)) * 0.8 + 0.7 * bank_fan(x, P)
         cov = cov * k + 0.25 * (1.0 - k) if r < 2 else (0.25 + 0.80 * cov) * k      # (the foot goes straight down into the ground, which lies against it: an apron
                                                                                     #  of its own stood 30 m out and gaped like a fan between two pieces on a nose)
-        lo = np.interp(zb, _SD, _SO) + (0.0 if r < 2 else 0.6)
-        oc = lo - np.where(h > zb, 1.33, 0.95) * (h - zb) - 2.9 * np.maximum(1.0 - cov * P.get("talus", 1.0), 0.0)
-        on = h > zb - (0.3 if r < 2 else 99.0)
+        up = ho - h if r < 2 else 0.0                                             # (they lie on the bench where it is)
+        lo = sec(np.full(len(x), zb)) + (0.0 if r < 2 else 0.6)
+        none = 1.0 - np.clip((lo - sec(np.full(len(x), zb + 1.6))) / 2.2, 0.0, 1.0) if r < 2 else 0.0      # (no bench, nothing to lie on)
+        oc = lo - np.where(h + up > zb, 1.33, 0.95) * (h + up - zb) - 2.9 * np.maximum(1.0 - cov * P.get("talus", 1.0), 0.0) - 4.0 * none - (1.05 * bank_rill(x, P, seed) if r < 2 else 0.0)
+        on = h + up > zb - (0.3 if r < 2 else 99.0)
         t = np.where(on & (oc > o + 0.02), 1.0, t)
         s = np.clip(0.5 + 0.5 * (oc - o) / 0.7, 0.0, 1.0)
         o = np.where(on, o * (1.0 - s) + oc * s + 0.7 * s * (1.0 - s), o)      # (a rounded foot)
@@ -2011,20 +2056,32 @@ def bank(half=15.0, dense=3400000, lods=(78000, 17000, 3200), blocks=5, stones=1
         # what fell: blocks of the bank lying on the benches and at its foot, tipped, their turf still on them; stones
         late = bmesh.new(); B = []; R = []
         def at(x, z): return float(bank_front(np.array([x]), np.array([z]), P, seed)[0])
-        shelf = [BANK_H - 8.6, BANK_H - 16.3]                                       # (on the benches only: the foot lies in the ground)
+        shelf = P.get("shelf", (0, 1))                                              # (on the benches only: the foot lies in the ground)
+        def on_bench(x, r):
+            # the bench's height some way in from its edge
+            zs = np.linspace(BANK_H - (12.0, 19.0)[r], BANK_H - (4.6, 11.8)[r], 160); o = np.minimum.accumulate(bank_front(np.full(160, x), zs, P, seed))
+            zb = BANK_H + BANK_FOOTS[r][0]
+            return float(np.interp(-(float(np.interp(zb, zs, o)) - rng.uniform(0.9, 2.1)), -o, zs))
         for k in range(blocks):
             x = rng.uniform(-half + 4.0, half - 4.0); s = rng.uniform(0.8, 1.7)
             size = np.array([s * rng.uniform(1.2, 2.1), s * rng.uniform(0.8, 1.1), s * rng.uniform(0.7, 1.0)])
             r = (rng.uniform(0.25, 0.75), rng.uniform(-0.3, 0.3), rng.uniform(-0.5, 0.5))
-            z = shelf[k % 2] + rng.uniform(-0.1, 0.4)
+            z = on_bench(x, shelf[k % len(shelf)]) + rng.uniform(-0.05, 0.25)
             c = (x, -(at(x, z) - 0.1 * size[1]), z + 0.12 * size[2])
             Mx = Matrix.Translation(Vector(c)) @ rot(*r)
             lump_m(late, rng, Mx, (0.62 * size[0], 0.62 * size[1], 0.62 * size[2]), chops=9, sub=4, boxy=0.72)
             B.append((np.array(Mx.inverted()), size))
         for k in range(stones):
-            x = rng.uniform(-half + 3.0, half - 3.0); s = rng.uniform(0.22, 0.85); z = rng.choice(shelf) + rng.uniform(-0.1, 0.3)
+            x = rng.uniform(-half + 3.0, half - 3.0); s = rng.uniform(0.22, 0.85); z = on_bench(x, shelf[k % len(shelf)]) + rng.uniform(-0.05, 0.1)
             c = (x, -(at(x, z) - 0.05 * s), z + 0.05 * s)
             lump(late, rng, c, (s * rng.uniform(0.9, 1.4), s * rng.uniform(0.7, 1.0), s * rng.uniform(0.55, 0.8)), chops=7, sub=3)
+            R.append((np.array(c), 1.15 * s))
+        for k in range(4 * P.get("foot_stones", 14)):
+            if len(R) >= stones + P.get("foot_stones", 14): break
+            x = rng.uniform(-half + 3.0, half - 3.0); z = BANK_H + rng.uniform(-23.0, -17.5); s = rng.uniform(0.18, 0.62) * (1.0 if rng.uniform() < 0.85 else 1.8)
+            if bank_front(np.array([x]), np.array([z]), P, seed, talus=True)[1][0] < 0.5: continue
+            c = (x, -(at(x, z) - 0.10 * s), z)
+            lump(late, rng, c, (s * rng.uniform(0.9, 1.4), s * rng.uniform(0.7, 1.0), s * rng.uniform(0.6, 0.85)), chops=7, sub=3)
             R.append((np.array(c), 1.15 * s))
         P.update(blocks=B, stones=R, late=late)
         return bm, [], P
@@ -2058,16 +2115,20 @@ def geology_bank(co, no, P, seed):
     c = bank_crest(x, P, seed); d = c - z
     out = -no[:, 1] / np.maximum(np.hypot(no[:, 1], no[:, 2]), 1e-6)
     side = sstep(0.45, 0.85, out)                                             # (not on the benches)
-    i, f, e = bank_bed(x, z, seed)
+    i, f, e = bank_bed(x, z, seed, P)
     ta = bank_talus_at(co, P, seed)
     free = (1.0 - ta) * sstep(0.30, 0.42, d)                                  # (not on what ran out, nor over the topsoil)
-    dh = free * side * _BO[i] * 1.25 * sstep(0.0, 0.05, e)
+    firm = vnoise(np.stack([x * 0.17, i * 5.3, np.zeros(len(x))], 1), seed + 63)            # (a bed stands out here and is broken off there)
+    dh = free * side * _BO[i] * np.where(i < len(BANK_COLUMN), 1.25 + bank_ends_k(x) * P.get("ledges", 1.0) * (2.2 * firm - 0.95), 0.8) * sstep(0.0, 0.05, e)
     # sand runs out in rills, clay breaks in upright joints, both by the bed
     rill = vnoise(np.stack([x * 2.3, z * 0.30, np.zeros(len(x))], 1), seed + 11)
     dh -= free * side * _BS[i] * 0.20 * sstep(0.45, 0.85, rill)
     jx = x * 1.05 + 0.5 * vnoise(np.stack([x * 0.7, i * 1.0, z], 1), seed + 12)
     jf = np.abs(jx - np.floor(jx) - 0.5)
     dh += free * side * _BC[i] * (0.13 * (hash3(np.floor(jx), i, 3, seed) - 0.5) - 0.09 * (1.0 - sstep(0.0, 0.07, 0.5 - jf)))
+    # what ran out: runnels down it, a lump here and there
+    dh += ta * bank_ends_k(x) * sstep(0.6, 1.2, d) * (0.34 * (fbm(np.stack([x * 0.9, z * 0.35, np.zeros(len(x))], 1), seed + 64, 3) - 0.5)
+                                                      - 0.16 * sstep(0.55, 0.85, vnoise(np.stack([x * 1.7 + 0.5 * n1(z, 0.5, seed + 65), z * 0.22, np.zeros(len(x))], 1), seed + 66)))
     # great scallops where a piece came down
     sc = fbm(np.stack([x * 0.33, z * 0.24, np.zeros(len(x))], 1), seed + 13, 3)
     dh -= free * side * 0.75 * sstep(0.52, 0.74, sc) * bank_ends_k(x)
@@ -2083,7 +2144,7 @@ def geology_bank_fine(co, no, P, seed):
     x, z = co[:, 0], co[:, 2]
     c = bank_crest(x, P, seed); d = c - z
     blk, loc, st = bank_loose(co, P)
-    i, f, e = bank_bed(x, z, seed)
+    i, f, e = bank_bed(x, z, seed, P)
     apron = (bank_talus_at(co, P, seed) > 0.5) & (blk < 0) & ~st
     under = d > 0.30                                                            # (nothing of the beds shows through the sod)
     grav = _BG[i] & under & ~apron & (blk < 0) & ~st      # (not on what ran out: a head-sized stone is two triangles there - splinters standing in the turf)
@@ -2094,8 +2155,14 @@ def geology_bank_fine(co, no, P, seed):
         F1, F2 = worley(co[k] * np.array([1.0, 1.0, 1.35]) / 0.26, seed + 17)
         big = hash3(np.floor(co[k, 0] / 0.26), np.floor(co[k, 1] / 0.26), np.floor(co[k, 2] / 0.193), seed + 18)
         dh[k] += (0.12 * sstep(0.62, 0.10, F1) * (0.35 + 0.65 * big) - 0.03)
-    s = _BS[i] & under & ~grav & (blk < 0) & ~st
-    dh[s] += 0.022 * np.sin(z[s] * 2.0 * math.pi / 0.17 + 3.0 * vnoise(co[s] * 0.6, seed + 19))      # (laminae in the sand)
+    k = np.nonzero(apron & under)[0]
+    if len(k):
+        # (gravel on the cones, half a hand and smaller: in the bake alone - a head's size would come out as splinters)
+        F1, F2 = worley(co[k] / 0.17, seed + 67); G1, _ = worley(co[k] / 0.085, seed + 68)
+        one = hash3(np.floor(co[k, 0] / 0.17), np.floor(co[k, 1] / 0.17), np.floor(co[k, 2] / 0.17), seed + 69)
+        dh[k] += 0.050 * sstep(0.60, 0.12, F1) * (one > 0.45) * (0.4 + 0.6 * one) + 0.016 * sstep(0.55, 0.1, G1)
+    s = _BS[i] & under & ~grav & ~apron & (blk < 0) & ~st & (no[:, 2] < 0.62)
+    dh[s] += 0.024 * np.sin(bank_sets(x, z, i, seed)[s] * 2.0 * math.pi / 0.15 + 3.0 * vnoise(co[s] * 0.6, seed + 19))      # (laminae in the sand)
     dh *= np.where(d < 0.2, 0.5, 1.0)
     co += no * dh[:, None]
 
@@ -2104,9 +2171,9 @@ def bank_tone(pos, nrm, P, seed):
     BANK_HALF[0] = P["half"]
     x, z = pos[:, 0], pos[:, 2]
     c = bank_crest(x, P, seed); d = c - z
-    i, f, e = bank_bed(x, z, seed)
+    i, f, e = bank_bed(x, z, seed, P)
     k = _BK[i].copy()
-    k += np.where(_BS[i], 0.05 * np.sin(z * 2.0 * math.pi / 0.34 + 4.0 * vnoise(pos * 0.5, seed + 19)), 0.0)
+    k += np.where(_BS[i] & (nrm[:, 2] < 0.62), 0.045 * np.sin(bank_sets(x, z, i, seed) * 2.0 * math.pi / 0.30 + 4.0 * vnoise(pos * 0.5, seed + 19)), 0.0)
     k += 0.05 * (fbm(pos * np.array([0.35, 0.35, 2.0]), seed + 20, 2) - 0.5)
     pick = lambda q: hash3(np.floor(q[:, 0] / 0.26), np.floor(q[:, 1] / 0.26), np.floor(q[:, 2] / 0.193), seed + 18)
     g = _BG[i]; k[g] += 0.26 * (pick(pos[g]) - 0.5)
@@ -2125,7 +2192,7 @@ def bank_tone(pos, nrm, P, seed):
     blk, loc, st = bank_loose(pos, P)
     for b, (Mi, size) in enumerate(P["blocks"]):
         m = blk == b; q = loc[m, 2] / size[2]
-        k[m] = np.where(q > 0.30, K_SOD, np.where(q > 0.10, K_SOIL, np.where(q > -0.12, K_SILT, np.where(q > -0.20, K_IRON, K_SAND))))
+        k[m] = np.where(q > 0.40 + 0.22 * (vnoise(pos[m] * 1.7, seed + 26) - 0.35), K_SOD, np.where(q > 0.16, K_SOIL, np.where(q > -0.12, K_SILT, np.where(q > -0.20, K_IRON, K_SAND))))
     m = st & (blk < 0) & (d > 0.6); k[m] = 0.47 + 0.05 * (vnoise(pos[m] * 0.9, seed + 25) - 0.5)
     return np.clip(k, 0.0, 1.0)
 
@@ -2170,8 +2237,9 @@ def _root_face(bm, uvl, vs, P):
 def bank_paint(ob, layers):
     """A look at the beds in the preview: the key as the game's shader colours it (rock_form.glsl rf_bank_colour), with the bake's occlusion."""
     k = layers[2][1]; S = k.shape[0]
-    ks = [K_SOD, 0.06, K_SOIL, K_CLAY, K_SILT, K_GRAV, K_IRON, K_SAND, K_PALE]
-    cs = [(0.07, 0.11, 0.03), (0.06, 0.07, 0.025), (0.055, 0.038, 0.025), (0.115, 0.108, 0.098), (0.215, 0.165, 0.112), (0.29, 0.25, 0.20), (0.36, 0.205, 0.095), (0.47, 0.345, 0.20), (0.58, 0.48, 0.34)]
+    ks = [K_SOD, 0.06, K_SOIL, K_CLAY, K_CLAY2, K_SILT, K_GRAV, K_IRON, K_OCHRE, K_SAND, K_PALE]
+    cs = [(0.07, 0.11, 0.03), (0.06, 0.07, 0.025), (0.055, 0.038, 0.025), (0.150, 0.152, 0.146), (0.172, 0.128, 0.088), (0.265, 0.200, 0.132), (0.285, 0.248, 0.200),
+          (0.315, 0.158, 0.068), (0.390, 0.238, 0.115), (0.445, 0.325, 0.190), (0.510, 0.432, 0.318)]
     rgb = np.stack([np.interp(k, ks, [c[i] for c in cs]) for i in range(3)], 2) * (0.35 + 0.65 * layers[2][0])[:, :, None]
     rgb = np.clip(rgb, 0, 1) ** (1 / 2.2)
     im = bpy.data.images.new("paint", width=S, height=S, alpha=False)
@@ -2181,13 +2249,15 @@ def bank_paint(ob, layers):
     ob.data.materials.clear(); ob.data.materials.append(m)
 
 
-BANKS = [("bank_a", 811, bank()),
-         ("bank_b", 823, bank(blocks=7, stones=12, talus=1.25, bulge=2.0)),
-         ("bank_gully", 839, bank(gully=[(-3.5, 1.9, 2.3)], stones=20)),
-         ("bank_slump", 853, bank(blocks=11, stones=14, talus=1.5, gully=[(5.0, 3.4, 1.0)])),
-         ("bank_nose", 877, bank(blocks=4, stones=18, bulge=5.0, talus=0.8)),
-         ("bank_clean", 907, bank(blocks=3, stones=9, talus=0.6)),
-         ("bank_twin", 929, bank(gully=[(-7.0, 1.3, 1.5), (4.5, 1.6, 1.9)], stones=12)) ]
+BANKS = [("bank_a", 811, bank(lens=[(4.0, 6.5, 2.4, 1.5, "gravel")])),
+         ("bank_wall", 823, bank(sec=SEC_WALL, blocks=0, stones=0, talus=0.7, lens=[(-2.5, 8.5, 9.6, 2.3, "gravel"), (5.0, 5.0, 3.6, 1.1, "clay")])),
+         ("bank_gully", 839, bank(gully=[(-3.5, 1.9, 2.3)], stones=20, ledges=1.3)),
+         ("bank_shelf", 853, bank(sec=SEC_SHELF, shelf=(0,), blocks=9, stones=16, talus=1.6, gully=[(5.0, 3.0, 1.0)], lens=[(-5.0, 6.0, 11.8, 1.7, "ochre")])),
+         ("bank_nose", 877, bank(sec=SEC_NOSE, shelf=(1,), blocks=3, stones=8, bulge=5.0, talus=0.8, ledges=1.4)),
+         ("bank_high", 907, bank(sec=SEC_HIGH, shelf=(1,), blocks=4, stones=12, talus=0.9, lens=[(3.0, 9.0, 4.6, 2.0, "sand")])),
+         ("bank_twin", 929, bank(gully=[(-7.0, 1.3, 1.5), (4.5, 1.6, 1.9)], stones=12, lens=[(-1.5, 4.0, 12.4, 1.2, "clay")])),
+         ("bank_flute", 947, bank(flute=0.95, blocks=3, stones=10, talus=1.1)),
+         ("bank_slump", 971, bank(blocks=12, stones=16, talus=1.7, bulge=2.0, lens=[(6.5, 5.5, 10.2, 1.6, "gravel")])) ]
 
 
 def decimate(ob_dense, target):

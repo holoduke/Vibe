@@ -302,25 +302,43 @@ def stockpile(x, y, r, h, g='q_sand', seed=0, lump=0.12, bites=3, bite_dir=0.5 *
 
 
 def mound(x, y, rx, ry, h, g='q_spoil', seed=0):
-    """A spoil heap: a long irregular mound, lumpy, with boulders in it."""
+    """A spoil heap: lorry loads tipped side by side and over each other - a few cones run together, their slopes at the
+    angle broken stone lies at, lumpy, a flared toe - with boulders in it. (2026-12-29: it was one cone of 36 x 8 flat faces.)"""
     R = random.Random(seed)
-    seg, rings = 36, 8
-    nz = [R.uniform(0.82, 1.18) for _ in range(seg)]
-    for k in range(2): nz = [(nz[i - 1] + 2 * nz[i] + nz[(i + 1) % seg]) / 4 for i in range(seg)]
+    seg, rings = 108, 30
+    loads = [(0.0, 0.0, 1.0)] + [(R.uniform(0.25, 0.55) * rx * math.cos(a), R.uniform(0.25, 0.55) * ry * math.sin(a), R.uniform(0.62, 0.88))
+                                 for a in (R.uniform(0.0, 1.2), R.uniform(1.9, 2.9), R.uniform(3.6, 4.6), R.uniform(5.0, 5.9))]
+    waves = [(R.uniform(0.5, 1.1) * m, R.uniform(0.0, TAU), R.uniform(0.0, TAU), 0.16 / m) for m in (1.0, 1.7, 2.9, 4.6) for _ in range(3)]
+    def Z(px, py):
+        z = -9.0; near = 0.0
+        for lx, ly, lh in loads:
+            d = math.hypot((px - lx) / rx, (py - ly) / ry)
+            c = h * lh * (1.0 - 1.08 * math.sqrt(d * d + 0.004) / (0.45 + 0.55 * lh))
+            z, near = max(z, c), max(near, 1.0 - abs(z - c))                # (rounded where two run together)
+        z += 0.10 * near + sum(a * h * 0.4 * math.sin(f * (px * math.cos(t) + py * math.sin(t)) + p) for f, t, p, a in waves) * min(1.0, max(0.0, z + 0.4))
+        return z if z > 0.35 else 0.35 * math.exp((z - 0.35) / 0.35) - 0.12 * min(1.0, max(0.0, 0.35 - z))      # (the toe runs out over the floor)
     def P(i, j):
-        t = j / rings; a = TAU * i / seg
-        k = (1.0 - t) * nz[i % seg]
-        zz = h * math.sin(0.5 * math.pi * t) * (0.9 + 0.2 * R.random() if 0 < j < rings else 1.0)
-        return Vector((x + rx * k * math.cos(a), y + ry * k * math.sin(a), zz - 0.2 * (1 - t)))
+        t = 1.30 * (1.0 - j / rings); a = TAU * (i % seg) / seg
+        px, py = rx * t * math.cos(a), ry * t * math.sin(a)
+        return Vector((x + px, y + py, Z(px, py) if j else -0.25))
     pts = [[P(i, j) for i in range(seg)] for j in range(rings + 1)]
+    nrm = [[Vector((0.0, 0.0, 0.0)) for i in range(seg)] for j in range(rings + 1)]
     for j in range(rings):
         for i in range(seg):
             a, b, c, d = pts[j][i], pts[j][(i + 1) % seg], pts[j + 1][(i + 1) % seg], pts[j + 1][i]
-            tri(g, a, b, c); tri(g, a, c, d)
+            fn = (b - a).cross(c - a) + (c - a).cross(d - a)
+            for (jj, ii) in ((j, i), (j, (i + 1) % seg), (j + 1, (i + 1) % seg), (j + 1, i)): nrm[jj][ii] += fn
+    top = sum(nrm[rings], Vector((0.0, 0.0, 0.0)))
+    for i in range(seg): nrm[rings][i] = top
+    for j in range(rings):
+        for i in range(seg):
+            i1 = (i + 1) % seg
+            tri(g, pts[j][i], pts[j][i1], pts[j + 1][i1], (nrm[j][i], nrm[j][i1], nrm[j + 1][i1]))
+            if j + 1 < rings: tri(g, pts[j][i], pts[j + 1][i1], pts[j + 1][i], (nrm[j][i], nrm[j + 1][i1], nrm[j + 1][i]))
     for k in range(int(rx * ry / 6)):
         a = R.uniform(0, TAU); t = R.uniform(0.2, 0.95)
         bx, by = x + rx * t * math.cos(a), y + ry * t * math.sin(a)
-        bz = h * math.cos(0.5 * math.pi * t) * 0.9
+        bz = max(Z(bx - x, by - y), 0.0) - 0.05
         s = R.uniform(0.3, 0.9)
         sx_ = s * R.uniform(1.0, 1.8); sz_ = s * R.uniform(0.7, 1.1)        # (the draws in the order they were: the heap's other boulders stay put)
         stone_in_ground(bx, by, bz, sx_, s, sz_, R.uniform(0, TAU), 0.4 * s, 0.12 + 0.1 * s, skirt=False)

@@ -877,18 +877,34 @@ The owner: "the river banks near circuit are super ugly. make it nice. with actu
 and wide enough". What was ugly is not the bank at the water but the wall over it: since the river's valley is deeper, the circuit's levelled plain
 (y 60) falls 23 m in 14 m along the river, some 57 degrees for 850 m, and wore the ground's flat texture stretched over it.
 
-- **The pieces**: `tools/rocks/make_formations.py --set banks` (Blender, 12 minutes) into `assets/river/banks.rockf` and `banks_bake.bin`: seven, each
-  30 m wide and 25 m high, 78,000 / 17,000 / 3,200 triangles. One column of 26 beds for all (`BANK_COLUMN`: clay, silt, sand, gravel, iron pan, 15 cm to
-  1.6 m thick), LEVEL, soft sand eaten back and clay and gravel standing out; three risers with benches between, rills, gullies, cones of what
+- **The pieces**: `tools/rocks/make_formations.py --set banks` (Blender, 12 minutes; three at once and joined with `merge_formations.py` a third of that, 3 GB of
+  memory each) into `assets/river/banks.rockf` and `banks_bake.bin`: nine, each
+  30 m wide and 25 m high, 78,000 / 17,000 / 3,200 triangles. One column of beds for all (`BANK_COLUMN`: clay, silt, sand, gravel, iron pan, 9 cm to
+  2.6 m thick), LEVEL, soft sand eaten back and clay and gravel standing out; three risers with benches between, rills, gullies, cones of what
   ran out, slumped blocks with their turf on, stones, a turf lip with roots. Both ends of every piece are the same section (`BANK_SEC`), so any
   piece joins any other.
 - **The rule**: `engine/river_bluff.h` (no engine types). `trace` follows the plain's edge, `lay` sets nodes along it, some 27 m apart and nearer
-  on a nose, so far out that the mean section covers the ground; neighbours share a node; no variant twice within three pieces; both ends of the
+  on a nose, so far out that the mean section covers the ground; neighbours share a node; no variant twice within five pieces; both ends of the
   line are drawn back into the hill. All hang from `kPlain`, so the beds run on over the whole length. `rock_formations.cpp` `lay_bluff` finds the
   start from the river, `place_bluff` stands them (`why` 15). Levels of detail, streaming, colliders and ray tracing are the formations' own.
 - **The look** (`look` 6): the white sandstone's branch (the colour's key is in the bake), told apart by the soil's texture index; colours in
   `rock_form.glsl` `rf_bank_colour`. Turf on the lip, the benches and the apron takes the ground's own colour (on the last two by noise in the world, not by the
   key: scaled over the key's range its border had a dark line), and grass grows on it (`rockf_tops_poll`).
+- **More variation** (2026-12-29, the owner: "make it nicer even. a bit more variation"). From across the river the wall was even stripes: beds of about one thickness, pale
+  and near-black by turns, three equal steps all along. Now (1) uneven beds: a few two metres thick, bundles of six to nine thin ones (`_thin`), sand laid in slanting
+  sets (`bank_sets`); a bed swells and thins along the bank by up to half a metre, and stands out here and is broken off there; (2) old channels cut into the beds and
+  filled with gravel, sand or clay (`lens`); (3) sections of their own between the ends (`SEC_WALL` one face from the turf to the foot, `SEC_HIGH`, `SEC_SHELF`,
+  `SEC_NOSE`; never further in than `BANK_SEC`, the land is behind it - asserted), benches that climb and sink, rain's upright ribs (`flute`); (4) in the shader, in the
+  world and so never the same twice: cooler and warmer stretches, rust, close by the floods' layers of a few centimetres and the river's stones in the gravel; the
+  steep cones bare (they stood as smooth green humps), turf in some stretches only.
+- **Domain warping** (2026-12-29, the owner's idea): a slow noise moves the beds up and down, and moves the place at which a finer noise is read. In the
+  model (`bank_bed`) the borders of the beds wave, pinch and swell over two metres; in the shader (`rf_bank_colour`, `w1` / `w2`) the floods' layers of a few
+  centimetres do. Both are small beside the length they work over, so everything still lies level. What the scans put on the face is laid along the
+  piece's own front (`pc.model[0]`): laid by the pixel's normal, its coordinate jumped by kilometres and only the scan's last mip was read.
+- **The low cut banks have beds of their own** (`cut_bank.h` `order_of`, `bed_place`, 2026-12-29): twelve orders - where in the row of beds a bank starts, how
+  thick they are, how they wave. All of them showed the same twelve beds. The shader reads the order from the bank's shade (`shade_of`: `vColor` in
+  `cube_main_surfaces.glsl`, `cb_bed` in `rock_form.glsl`; `tests/test_river_bank.cpp` holds the two together), gives each bed a tone, now and then a
+  dark one of buried soil, and a rusty line where water stood.
 - **The foot goes into the ground** (2026-12-29). The pieces had an apron of their own, 30 m out: close by it stood full of splinters (head-sized stones in the
   relief are two triangles each after the decimation, and only their steep sides kept the bed's colour), it hung a metre over the bank, and on every nose two aprons
   gaped like a fan. Now the wall goes down steeply (`BANK_SEC`, `kFoot` 17.6 m out) and the land itself lies against it with its grass and stones; a few cones of what ran out
