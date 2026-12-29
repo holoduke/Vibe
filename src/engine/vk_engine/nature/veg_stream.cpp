@@ -52,6 +52,7 @@
 #include "engine/vk_initializers.h"
 #include "engine/highway.h"
 #include "engine/bruna_trees.h"
+#include "engine/northbank_surface.h"
 #include "engine/road_surface.h"
 #include "engine/airfield.h"
 #include "engine/ground_cover.h"
@@ -1133,6 +1134,8 @@ void PlantsSys::wv_nf_poll() {
                         // Preserve zero for paving, where neither can grow.
                         if (bare && p[3]>63) p[3]=63;
                         if (h >= near_ground::limit) p[3] = 0;
+                        // (the race circuit from rail to rail: its lawn is the ground's own picture)
+                        if (hw_cut && in_home_chart && hwd < 19.0f && northbank::kept_strip(ox + float(i), oz + float(j))) p[3] = 0;
                         if (p[3] == 255 && !mown_boxes.empty()) {
                             const float x = ox + float(i), z = oz + float(j);
                             for (const auto& lawn : mown_boxes) {

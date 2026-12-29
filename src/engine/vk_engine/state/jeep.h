@@ -88,6 +88,10 @@ struct VulkanEngine::JeepState {
     float     brake_in = 0.0f;
     int8_t    dir_brake = 0;       // braking to a stop before going the other way: +1 to go forward, -1 to reverse (jeep_tick)
     glm::vec3 head[2]{ { -0.4f, 0.85f, -1.8f }, { 0.4f, 0.85f, -1.8f } }, tail[2]{ { -0.6f, 0.6f, 1.8f }, { 0.6f, 0.6f, 1.8f } };
+    // Its tailpipes as modelled (car.json "exhausts"): the mouth, the way out, the radius. Empty: vk_engine/car_smoke.cpp guesses one under each tail lamp.
+    struct Pipe { glm::vec3 p{0.0f}, dir{0.0f, 0.0f, 1.0f}; float r = 0.04f; };
+    std::vector<Pipe> pipes;
+    float flames = 0.0f;               // a race car's: how big the flames are that come out of them now and then (car.json "flames"; engine/car_smoke.h race_flames)
     std::vector<uint8_t> kind;         // each drawn part's lamp section (engine/car_lamps.h Section; 0: not a lamp)
     // THE LAMPS AS SECTIONS (2026-12-03; engine/car_lamps.h, vk_engine/car_lamps.cpp). `spots`: the clusters of
     // emitting triangles of the model (the car's frame): middle, axis, half width / height / depth, area, the

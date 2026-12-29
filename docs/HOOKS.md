@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1493 hooks.
+1494 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1208,6 +1208,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_FIRE` | `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/core/settings.cpp` +1 | VIBE_TEST_FIRE=<n > 1>: one single shot at frame n instead. | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_TEST_FIRST_RUN` | `engine/vk_engine.cpp` |  |  |
 | `VIBE_TEST_FISH` | `engine/vk_engine/nature/plant_gpu.cpp` |  | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |
+| `VIBE_TEST_FLAMES` | (not committed yet) `engine/vk_engine/car_smoke.cpp` | VIBE_TEST_FLAMES=<s>: a flame out of every race car's pipes each <s> seconds, small, big and rich in turn (pictures) | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_FLARE` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/aa.cpp` | Test hook: VIBE_TEST_FLARE=1 dumps a flare string ahead of the camera. |  |
 | `VIBE_TEST_FLASHLIGHT` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/player/flashlight.cpp` |  |  |
 | `VIBE_TEST_FLASHSIDE` | `engine/vk_engine/player/flashlight.cpp` | Test hook: VIBE_TEST_FLASHSIDE=<m> moves the lamp that far to the right (shadow check). |  |

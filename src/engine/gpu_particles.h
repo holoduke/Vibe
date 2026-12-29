@@ -49,6 +49,7 @@ struct Burst {
     float     floor_y = -1.0e9f;    // ground under the emitter in world y, or the water surface for Bubble
     bool      hot = false;          // smoke from a fire: more lift, embers glowing early on
     glm::vec3 flame_emitter{0.0f};  // source velocity at release, for orienting a flame in its source's frame
+    bool      jet = false;          // Flame: burning fuel shot out of a pipe - a long blue tongue along its way (with `hot` its tip burns yellow), not a fire's
     bool      apart = false;        // tyre smoke that is never the smoke volume's (another car's): drawn inside the volume too
 };
 
@@ -58,7 +59,7 @@ struct GpuRequest {
     glm::vec4  vel;     // xyz, ball radius
     glm::vec4  jit;     // box half extents, radius
     glm::vec4  color;   // rgb (Flame: emitter velocity), opacity
-    glm::vec4  life;    // life, life jitter, floor y, 1 hot / 2 apart
+    glm::vec4  life;    // life, life jitter, floor y, 1 hot + 2 apart or jet
     glm::uvec4 meta;    // first, count, kind, seed
     glm::vec4  extra;   // radius jitter, cone, speed jitter, -
 };

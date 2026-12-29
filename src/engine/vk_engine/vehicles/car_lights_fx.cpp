@@ -200,7 +200,8 @@ bool CarLampsSys::jeep_heat_sources(std::vector<glm::vec4>& out, glm::vec3 eye) 
         if (!c || !c->posed || !c->snd_running) return;
         const glm::mat4& B = c->st.body;
         const glm::vec3 tail = 0.5f * (c->tail[0] + c->tail[1]);
-        const glm::vec3 p = glm::vec3(B * glm::vec4(c->tail[1].x * 0.55f, 0.42f, tail.z + 0.35f, 1.0f));
+        const glm::vec3 at = c->pipes.empty() ? glm::vec3(c->tail[1].x * 0.55f, 0.42f, tail.z + 0.35f) : c->pipes.back().p + c->pipes.back().dir * 0.3f;
+        const glm::vec3 p = glm::vec3(B * glm::vec4(at, 1.0f));
         if (glm::distance(p, eye) > 70.0f) return;
         const float rpm = glm::clamp(c->snd_rpm / std::max(c->tune.engine_max_rpm, 1000.0f), 0.0f, 1.0f);
         // (2026-12-03, "the exhaust is a bit too much, specially when driving and behind it": it was 0.55 + 0.9 rpm + 0.5 load at any

@@ -96,6 +96,7 @@ const JMat kSMats[] = {
     { "s_lime",        -6, { .71f,.98f,.012f }, 1.f, {}, false },
     { "s_ink",        -13, { .009f,.019f,.048f }, 1.f, {}, false },
     { "s_titanium",    -2, { .18f,.19f,.22f }, 1.f, {}, false },
+    { "s_burnt",       -2, { .105f,.115f,.33f }, 1.f, {}, false },      // (titanium that has been blue hot: the tips of the race cars' pipes)
     { "s_paint",       -6, { 0.62f, 0.022f, 0.018f }, 1.0f, {}, false },
     { "s_paint_dark",  -1, { 0.020f, 0.020f, 0.022f }, 1.0f, {}, false },
     { "s_carbon",      -1, { 0.030f, 0.031f, 0.034f }, 1.0f, {}, false },
@@ -927,6 +928,9 @@ VulkanEngine::JeepState* CarStreamSys::jeep_load(const std::string& dir, const s
         J.steering_hub = v3(json_nums(js, "steering_hub"), 0, J.steering_hub);
         { const auto v = json_nums(js, "headlights"); J.head[0] = v3(v, 0, J.head[0]); J.head[1] = v3(v, 3, J.head[1]); }
         { const auto v = json_nums(js, "tail_lights"); J.tail[0] = v3(v, 0, J.tail[0]); J.tail[1] = v3(v, 3, J.tail[1]); }
+        for (auto v = json_nums(js, "exhausts"); v.size() >= 7; v.erase(v.begin(), v.begin() + 7))
+            J.pipes.push_back({ v3(v, 0, {}), glm::normalize(v3(v, 3, { 0.0f, 0.0f, 1.0f })), glm::clamp(v[6], 0.01f, 0.2f) });
+        if (auto v = json_nums(js, "flames"); !v.empty()) J.flames = glm::clamp(v[0], 0.0f, 1.5f);
         if (auto v = json_nums(js, "steering_tilt_deg"); !v.empty()) J.steering_tilt = v[0];
         size_t at = js.find("\"collision_boxes\"");
         while (at != std::string::npos) {

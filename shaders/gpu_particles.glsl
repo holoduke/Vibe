@@ -91,7 +91,7 @@ bool sv_hidden_whole(vec3 p, float r) {
 }
 
 // The kinds (engine/gpu_particles.h Kind).
-const int K_SMOKE = 0, K_DUST = 1, K_SPARK = 2, K_DEBRIS = 3, K_EXHAUST = 4, K_SPRAY = 5, K_FLAME = 6, K_TYRE = 7;
+const int K_SMOKE = 0, K_DUST = 1, K_SPARK = 2, K_DEBRIS = 3, K_EXHAUST = 4, K_SPRAY = 5, K_FLAME = 6, K_TYRE = 7;      // (K_FLAME with flag 4: a jet out of a tailpipe)
 const int K_BUBBLE = 8, K_FIREFLY = 9;
 
 int   gp_kind(Particle q)  { return int(q.info.y + 0.5) & 15; }

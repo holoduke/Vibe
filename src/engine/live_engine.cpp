@@ -234,6 +234,8 @@ struct LiveEngine::Impl {
     std::atomic<float> want_rpm{ 800.0f }, want_throttle{ 0.0f }, want_starter{ 0.0f }, want_pops{ 0.0f }, want_boost{ 0.0f }, want_cabin{ 0.0f };
     std::atomic<bool> want_spark{ true }, want_limiter{ false };
     std::atomic<uint32_t> want_blowoff{ 0 };
+    std::atomic<uint32_t> want_bang{ 0 };       // counted up for each
+    std::atomic<float> bang_level{ 0.0f };
     std::atomic<float> cost{ 0.0f }, rpm{ 0.0f };
     std::atomic<unsigned> underruns{ 0 };
     std::atomic<bool> prio{ false };            // the player's own car (set_priority)
@@ -333,6 +335,11 @@ void LiveEngine::control(const Control& c) {
     m.want_boost.store(c.boost, std::memory_order_relaxed);
     m.want_blowoff.store(c.blowoff, std::memory_order_relaxed);
     m.want_cabin.store(c.cabin, std::memory_order_relaxed);
+}
+
+void LiveEngine::bang(float level) {
+    impl_->bang_level.store(std::clamp(level, 0.0f, 1.0f), std::memory_order_relaxed);
+    impl_->want_bang.fetch_add(1, std::memory_order_release);
 }
 
 size_t LiveEngine::read(float* out, size_t frames) {
@@ -554,6 +561,7 @@ void LiveEngine::Impl::work() {
     auto noise = [&]() { rng = rng * 1664525u + 1013904223u; return float(int32_t(rng)) * (1.0f / 2147483648.0f); };
     auto u01 = [&]() { rng = rng * 1664525u + 1013904223u; return float(rng >> 8) * (1.0f / 16777216.0f); };
     uint32_t blowoff_seen = want_blowoff.load(std::memory_order_relaxed);
+    uint32_t bang_seen = want_bang.load(std::memory_order_relaxed);
     double lim_t = 0.0;                         // the limiter's own clock
     double rpm_last = 800.0;                    // the dyno's speed at the end of the last frame (each frame goes smoothly to the new one)
 
@@ -591,6 +599,10 @@ void LiveEngine::Impl::work() {
         // Don't save a fractional pop from one lift for the next burst of power.
         if (pops <= 0.f) pop_left = 0;
         else pop_left += pops * kPopsPerS * float(n) / sr;
+        if (const uint32_t b = want_bang.load(std::memory_order_acquire); b != bang_seen) {        // (longer and harder than the over-run's own pops)
+            const float level = bang_level.load(std::memory_order_relaxed);
+            bang_seen = b; pop_at = 0; pop_len = 260 + int(420.0f * level); pop_amp = kPopLevel * std::sqrt(pre_ms) * (1.0f + 1.5f * level);
+        }
         const float starter = want_starter.load(std::memory_order_relaxed), boost = want_boost.load(std::memory_order_relaxed);
         const float cabin = std::clamp(want_cabin.load(std::memory_order_relaxed), 0.0f, 1.0f);
         if (const uint32_t b = want_blowoff.load(std::memory_order_relaxed); b != blowoff_seen) { blowoff_seen = b; extra.blowoff(std::clamp(boost * 1.4f, 0.4f, 1.0f)); }
