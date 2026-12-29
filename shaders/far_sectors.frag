@@ -16,6 +16,7 @@ layout(location = 0) in vec3 vWorld;
 layout(location = 1) flat in vec3 vNormal;
 layout(location = 2) flat in vec3 vColor;
 layout(location = 3) flat in vec2 vCover;
+layout(location = 4) in vec3 vRooms;
 layout(location = 0) out vec4 outColor;
 
 layout(push_constant) uniform PC {
@@ -28,6 +29,17 @@ layout(push_constant) uniform PC {
     vec4  light;         // zw the part of the hit record this frame fills, over the picture's size
     vec4  far;
 } pc;
+
+// THE LIT ROOMS OF A TOWER, taken together in clusters of 1, 2, 4 .. that stay about two pixels wide: as fg_clusters in facade_glass.glsl
+// does it for the real model, so that nothing changes where this one takes over. 1 on average; bound to the wall, so nothing flickers.
+float fs_hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float fs_rooms(vec2 on, float px) {
+    const float lit = 0.34;
+    vec2  id = on / vec2(5.4, 4.0);
+    float l = clamp(log2(max(px / 4.0 * 2.2, 1.0)), 0.0, 6.0), l0 = floor(l);
+    float a = fs_hash(floor(id / exp2(l0)) + 200.0 + 3.1 * l0), b = fs_hash(floor(id / exp2(l0 + 1.0)) + 200.0 + 3.1 * (l0 + 1.0));
+    return mix(1.0, mix(step(a, lit) / lit, step(b, lit) / lit, l - l0), 1.0 / (1.0 + 0.35 * l));
+}
 
 void main() {
     vec3  to = vWorld - pc.eye.xyz;
@@ -55,6 +67,8 @@ void main() {
     vec3 lit = own * (sun * max(dot(vNormal, L), 0.0) + sky_irradiance(vNormal) + sun * 0.06 * (0.6 - 0.4 * vNormal.y));
     lit = ground_haze(lit, d, rd, L);
     // (its light is added, not laid over: a lamp in a pixel does not make the rest of it dark)
-    vec3 glow = vCover.y > 0.002 ? ground_haze(vec3(1.0, 0.62, 0.28) * (vCover.y * 1.6), d, rd, L) - ground_haze(vec3(0.0), d, rd, L) : vec3(0.0);
+    vec3 lamps = vec3(1.0, 0.62, 0.28);
+    if (vRooms.z > 0.0) lamps = mix(lamps, vec3(1.0, 0.86, 0.66) * fs_rooms(vRooms.xy, d * pc.grid.w), vRooms.z);
+    vec3 glow = vCover.y > 0.0005 ? ground_haze(lamps * (vCover.y * 1.6), d, rd, L) - ground_haze(vec3(0.0), d, rd, L) : vec3(0.0);
     outColor = vec4(lit * vCover.x + max(glow, vec3(0.0)), vCover.x);
 }

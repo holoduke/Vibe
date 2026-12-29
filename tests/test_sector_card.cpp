@@ -89,6 +89,13 @@ TEST_CASE("place cards: the file, and what somebody may send instead", "[sector]
     CHECK_FALSE(sc::read(many, out, &err));
 }
 
+TEST_CASE("place cards: a place with roads of its own has one, its towers as high as they are", "[sector][cards][asset]") {
+    sector_card::Card c; std::string err;
+    REQUIRE(sector_card::of_package(std::string(VIBE_SOURCE_DIR) + "/assets/sectors/highmill", c, &err));
+    CHECK(err.empty());
+    int high = 0, lit = 0; for (const auto& q : c.cells) { high = std::max(high, int(q.high)); lit += q.high > 0 && q.light > 0; }
+    CHECK(float(high) * c.step > 200.0f); CHECK(lit > 20);
+}
 TEST_CASE("place cards: the villages' own, made in passing", "[sector][cards]") {
     const res::Blob b = res::read("file:assets/kits/village/kit.txt");
     if (!b.ok) SKIP("run from the project's folder");

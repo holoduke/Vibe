@@ -284,7 +284,7 @@ bool FarSectorsSys::any() const {
         if (!aabb_visible(fv.frustum, o - r, o + r)) continue;
         // where the real models stand there are no blocks
         float from = 0.0f;
-        if (!q.id.empty() && packs.pkg_models_in(packs.pkg_slot_of(q.id))) from = eng.object_far_ * 0.94f;
+        if (!q.id.empty()) from = packs.pkg_models_to(packs.pkg_slot_of(q.id), eng.object_far_ * 0.94f);
         if (d + q.half < from) continue;
         FarPlan::Draw D; D.d = d;
         size_t k = 0;

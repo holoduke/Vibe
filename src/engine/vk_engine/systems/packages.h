@@ -49,6 +49,7 @@ template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     uint64_t  pkg_lists_gen() const;      // ... counts their changes (shelters_, drive_pads_, home_grass_cuts_ / _mown_ are the CHART's lists)
     bool      pkg_frame(int slot, glm::mat4& X) const;      // a package's frame (model -> chart) while it is within reach
     bool      pkg_models_in(int slot) const;      // (package_stream.cpp) its models - any of its levels - are there and drawn while it is within reach
+    float     pkg_models_to(int slot, float usual) const;      // (package_stream.cpp) as far as that is so now (m from it): `usual`, further for towers on plots that are read from further; 0: not there
     void pkg_ground(uint32_t slot, bool here);      // its own height tiles join the stored ground, or leave it
     void      pkg_side_apply(uint32_t slot, void* side);      // (package_stream.cpp's SideData, read on a worker)
     void      pkg_stream_init();

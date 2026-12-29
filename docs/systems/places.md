@@ -880,6 +880,10 @@ Two pictures come out of one card:
   address with no vertex buffer into the lit picture before the smoke. The far land has no depth of its own out there, so a block asks the ground's
   hit record whether land stands before it. The size of cell is the one that is about a pixel wide; a card has its cells twice as wide, and again, down to one. A roof smaller than a pixel
   takes more of it than its share, and is paler: by its share alone a village of twenty houses was nowhere to be seen from 6 km.
+  A block over about 30 m is a **tower**: its light is so much to each m2 of its wall, in lit rooms bound to the wall
+  (`fs_rooms`), not one spark for the cell - that made a white slab of a city at night (2026-12-29).
+  Where the blocks begin is the place's to say (`PackagesSys::pkg_models_to`): towers whose models are read from 5.4 km are drawn as
+  long as those are in, and their blocks come when they go.
 - **patches on the land** (`shaders/compose_far_sectors.glsl`, in the planet's own surface): from high up and from space. A place smaller than
   a pixel stays in the picture, and at night its lights are one point of light, seen from 700 km up.
 

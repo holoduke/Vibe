@@ -1369,6 +1369,14 @@ bool PackagesSys::pkg_models_in(int slot) const {
     return std::any_of(P.streams.begin(), P.streams.end(), [](const auto& s) { return s.stage == PackageStreamState::Stage::In; });
 }
 
+float PackagesSys::pkg_models_to(int slot, float usual) const {
+    if (!pkg_models_in(slot)) return 0.0f;
+    const auto& P = eng.pkgs_->pkgs[size_t(slot)];
+    // (a city's towers are drawn as long as they are in: its picture from far away lay through them from 3.6 km to 6.2, 2026-12-29)
+    if (!P.p || !P.p->plot_rules.on || P.p->plot_rules.free_m <= usual) return usual;
+    return P.drawn >= 0 ? P.p->plot_rules.free_m : 0.0f;
+}
+
 void PackagesSys::pkg_stream_init() {
     if (eng.pkgs_) return;
     eng.pkgs_ = new PackageStreamState();

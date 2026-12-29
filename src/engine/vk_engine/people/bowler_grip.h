@@ -61,15 +61,24 @@ inline void set(anim::HandPose& p, int f, glm::vec3 v) {
     if (f == 4) { p.thumb[0] = std::clamp(v.x, -0.6f, 1.3f); p.thumb[1] = std::clamp(v.y, -1.0f, 0.8f); p.thumb[2] = std::clamp(v.z, -0.1f, 1.1f); return; }
     p.curl[f][0] = std::clamp(v.x, -0.45f, 1.5f); p.curl[f][1] = std::clamp(v.y, -0.1f, 1.5f); p.curl[f][2] = 0.55f * p.curl[f][1]; p.spread[f] = std::clamp(v.z, -0.45f, 0.45f);
 }
-// Bends finger f until `miss` (what is still wrong, metres) is nothing, as near to how it was as that allows: a few damped steps.
+// Bends finger f until `miss` (what is still wrong, metres) is nothing, as near to how it was as that allows: a few damped steps, each only
+// as far as it helps (2026-12-29: two people's thumbs swung past the ball and stayed there), and off a joint's limit the other way.
 template <class Miss> void bend(anim::HandPose& p, int f, const Miss& miss) {
     const glm::vec3 was = get(p, f); constexpr float kD = 0.02f, kStay = 0.006f;
-    for (int step = 0; step < 14; ++step) {
+    for (int step = 0; step < 24; ++step) {
         const glm::vec3 v = get(p, f), e = miss(p); glm::mat3 J(0.0f);
-        for (int i = 0; i < 3; ++i) { anim::HandPose q = p; glm::vec3 w = v; w[i] += kD; set(q, f, w); J[i] = (miss(q) - e) / kD; }
+        for (int i = 0; i < 3; ++i) for (const float by : { kD, -kD }) {
+            anim::HandPose q = p; glm::vec3 w = v; w[i] += by; set(q, f, w);
+            const float went = get(q, f)[i] - v[i]; if (std::abs(went) < 0.5f * kD) continue;
+            J[i] = (miss(q) - e) / went; break;
+        }
         const float stay = kStay * std::max(0.05f, 1.0f - float(step) / 8.0f); const glm::mat3 A = glm::transpose(J) * J + glm::mat3(stay * stay);
-        const glm::vec3 d = -glm::inverse(A) * (glm::transpose(J) * e + stay * stay * (v - was));
-        set(p, f, v + d * std::min(1.0f, 0.35f / std::max(glm::length(d), 1e-6f)));
+        glm::vec3 d = -glm::inverse(A) * (glm::transpose(J) * e + stay * stay * (v - was));
+        d *= std::min(1.0f, 0.35f / std::max(glm::length(d), 1e-6f));
+        const auto wrong = [&](const anim::HandPose& q) { const glm::vec3 m = miss(q), o = get(q, f) - was; return glm::dot(m, m) + stay * stay * glm::dot(o, o); };
+        const float now = wrong(p); bool better = false;
+        for (int half = 0; half < 6 && !better; ++half, d *= 0.5f) { anim::HandPose q = p; set(q, f, v + d); if (wrong(q) < now) { p = q; better = true; } }
+        if (!better && step >= 8) break;
     }
 }
 // `R`: how big the ball is to a body that is drawn larger or smaller than the skeleton

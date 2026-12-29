@@ -441,9 +441,11 @@ void VulkanEngine::part_imp_frame(VkCommandBuffer cmd) {
         ++n_groups;
         G.seen = now;
         G.lo = glm::vec3(1e30f); G.hi = glm::vec3(-1e30f);
+        bool keep = false;                                               // (a curtain wall among its parts: part_imp_rules.h)
         uint64_t sig = 0xcbf29ce484222325ull;
         for (const CastleMeshGpu* gp : G.parts) {
             G.lo = glm::min(G.lo, gp->bmin); G.hi = glm::max(G.hi, gp->bmax);
+            keep = keep || imp_keeps_group(gp->tex_albedo);
             // (a block that streams in tiers is the same thing in every tier: its card stands)
             sig = mix64(sig, gp->chunk_key ? gp->chunk_key : uint64_t(reinterpret_cast<uintptr_t>(gp->mesh.vertex_buffer)));
             sig = mix64(sig, gp->chunk_key ? 0u : uint64_t(gp->mesh.index_count));
@@ -453,7 +455,7 @@ void VulkanEngine::part_imp_frame(VkCommandBuffer cmd) {
         const float R = 0.5f * glm::length(G.hi - G.lo) * 1.02f;
         const uint64_t key = it->first;
         ++it;
-        if (R < kMinRadius) continue;
+        if (R < kMinRadius || keep) continue;
         ++n_elig;
         const float px0 = 2.0f * R * lod_scale / std::max(glm::distance(fv.eye_pos, c), 1.0f);
         // EARLIER FOR HEAVY GROUPS (2026-12-01): a group of many triangles for its size on the screen

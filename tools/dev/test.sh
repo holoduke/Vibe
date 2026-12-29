@@ -5,6 +5,9 @@
 #   test.sh brunadet                the quick set: everything but tools/dev/slow_tests.txt
 #   test.sh brunadet --all          every test (before a release)
 #
+# There are two programs of tests: vibe_tests and the animation's, vibe_anim_tests. `--all` runs both, tags look in both, the quick set is
+# of the first. (Until 2026-12-29 this script knew the first only: "ALL PASSED" said nothing about the animation.)
+#
 # The tests are dealt out over N processes (a quarter of the threads' worth each side: at most 6, fewer when memory is
 # short), so the wait is the slowest part's, not the sum. Every test asked for runs exactly once: the counts of the parts
 # are added up and held against the list. Prints one line when all is well; the failures in full when not. Exit code 1 then.
@@ -25,10 +28,22 @@ if [ "$jobs" = 0 ]; then
   [ $jobs -lt 1 ] && jobs=1
 fi
 W=build/trshot/test_$$; mkdir -p "$W"; t0=$(date +%s)
-want=$("$exe" ${spec:+"$spec"} --list-tests --verbosity quiet 2>/dev/null | grep -c .)
-for ((i = 0; i < jobs; ++i)); do
-  ( s=$(date +%s); "$exe" ${spec:+"$spec"} --shard-count $jobs --shard-index $i --order rand --rng-seed 7 --allow-running-no-tests --durations no > "$W/$i.log" 2>&1; echo $? > "$W/$i.rc"; echo $(( $(date +%s) - s )) > "$W/$i.s" ) &
-done
+count() { "$1" ${spec:+"$spec"} --list-tests --verbosity quiet 2>/dev/null | grep -c .; }
+part() {      # <program> <of how many> <which> <its number here>
+  local s=$(date +%s); "$1" ${spec:+"$spec"} --shard-count $2 --shard-index $3 --order rand --rng-seed 7 --allow-running-no-tests --durations no > "$W/$4.log" 2>&1; echo $? > "$W/$4.rc"; echo $(( $(date +%s) - s )) > "$W/$4.s"
+}
+want=$(count "$exe"); main=$jobs
+anim=$dir/tests/vibe_anim_tests.exe; more=0
+if [ $all = 1 ] || [ -n "$tags" ]; then
+  if [ -x "$anim" ]; then more=$(count "$anim"); want=$((want + more)); elif [ $all = 1 ]; then echo "NO TESTS: $anim (bld.sh $name --tests=smoke first)"; exit 2; fi
+fi
+for ((i = 0; i < main; ++i)); do part "$exe" $main $i $i & done
+if [ "$more" -gt 0 ]; then
+  a=1; [ $main -ge 4 ] && [ "$more" -gt 40 ] && a=2
+  [ $main -lt 4 ] && wait            # (little memory: one after the other)
+  for ((i = 0; i < a; ++i)); do part "$anim" $a $i $((main + i)) & done
+  jobs=$((main + a))
+fi
 wait
 ran=0; bad=0
 for ((i = 0; i < jobs; ++i)); do
