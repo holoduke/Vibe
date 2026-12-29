@@ -1,0 +1,105 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "depth_conv.glsl"
+// water_grid_cull.comp - which tiles of the sea's projected grid can be seen (vk_engine/water/water_grid.cpp).
+//
+// The grid covers the whole screen, a point every other pixel, and each point asks the ground's height formula and the waves: 0.7 ms
+// at the service station, with not a drop of sea in sight. One thread a tile here: the piece of sea the tile's four corners
+// enclose, as high as a wave can stand and as far aside as one can lean, against this frame's ground and last frame's finished
+// depth (the pyramid of hiz_test.glsl). Its draw command gets one instance or none. A tile hidden by mistake (last frame's depth,
+// the camera moving) costs a search along the ray for that frame (terrain_rm_main_hit.glsl), never a hole.
+layout(local_size_x = 64) in;
+
+#include "scene_ubo.glsl"
+layout(std430, set = 0, binding = 1) writeonly buffer Cmds { uint cmd[]; };      // VkDrawIndexedIndirectCommand, one a tile
+layout(set = 0, binding = 2) uniform sampler2DArray u_hiz;
+
+layout(push_constant) uniform PC {
+    mat4 vp;         // this frame's
+    mat4 prev_vp;    // the pyramid's layer 0 (last frame's depth)
+    vec4 grid;       // x cols, y rows (cells, border included), z border cells at the sides, w at the bottom
+    ivec4 mode;      // x hiz_test.glsl's bits, -1 = every tile seen (VIBE_SEA_GRID_ALL=1), y the first uint of this frame's commands
+} pc;
+
+#include "hiz_test.glsl"
+#include "water_grid_layout.glsl"
+
+// The screen rect (0 .. 1) and the nearest view depth of eight points; false: one of them is not in front of the eye.
+bool wg_rect(mat4 m, vec3 p[8], out vec2 lo, out vec2 hi, out float w, out vec2 mid) {
+    lo = vec2(1e9); hi = vec2(-1e9); w = 1e30;
+    vec3 c = vec3(0.0);
+    for (int k = 0; k < 8; ++k) {
+        vec4 q = m * vec4(p[k], 1.0);
+        if (q.w <= 0.5) return false;
+        vec2 uv = q.xy / q.w * 0.5 + 0.5;
+        lo = min(lo, uv); hi = max(hi, uv); w = min(w, q.w);
+        c += p[k];
+    }
+    vec4 q = m * vec4(c / 8.0, 1.0);
+    mid = q.xy / max(q.w, 1e-3) * 0.5 + 0.5;
+    return true;
+}
+
+bool wg_seen(vec2 a, vec2 b) {
+    vec3 cam = scene.camera_pos.xyz;
+    float wl = scene.water_params.y - (SW_ON(8192) ? 1.0 : 0.0);
+    // How high and how deep the surface can stand (the bounds of the ray's own search, terrain_rm_main_hit.glsl) and how far a
+    // point is pushed aside (the cascades' choppy displacement is twice their height).
+    float up = 0.70 * 32.5 * scene.water_wind.w + scene.water_fft.z + scene.water_grid.y + 0.55 + 2.0 + 5.2;
+    float down = 0.44 * 32.5 * scene.water_wind.w + scene.water_fft.z + 0.32 + 1.5;
+    float aside = 2.5 * scene.water_fft.z + 0.5;
+    // (what lies beyond the screen matters only as far as it is pushed into it: the pad below)
+    vec2 n0 = clamp(wg_ndc(a, pc.grid.xy, pc.grid.zw), -1.0, 1.0), n1 = clamp(wg_ndc(b, pc.grid.xy, pc.grid.zw), -1.0, 1.0);
+    vec3 p[8];
+    bool sky = true;
+    for (int k = 0; k < 4; ++k) {
+        vec3 rd = scene_ray(vec2((k & 1) != 0 ? n1.x : n0.x, (k & 2) != 0 ? n1.y : n0.y));
+        float t;
+        vec2 xz = wg_plane(cam, rd, wl, t);
+        p[k * 2] = vec3(xz.x, wl - down, xz.y);
+        p[k * 2 + 1] = vec3(xz.x, wl + up, xz.y);
+        sky = sky && rd.y > 0.0;
+    }
+    if (sky) return false;      // (all its points lie in one line at 20 km, the line the tiles at the horizon end in)
+
+    vec2 lo, hi, mid;
+    float w;
+    if (!wg_rect(pc.vp, p, lo, hi, w, mid)) return true;
+    w -= aside;
+    if (w < 1.0) return true;
+    vec2 lens = 0.5 * vec2(length(vec3(pc.vp[0][0], pc.vp[1][0], pc.vp[2][0])), length(vec3(pc.vp[0][1], pc.vp[1][1], pc.vp[2][1])));
+    vec2 pad = lens * (aside / w);
+    lo -= pad; hi += pad;
+    if (any(greaterThan(lo, vec2(1.0))) || any(lessThan(hi, vec2(0.0)))) return false;
+    if ((pc.mode.x & HIZ_TERR) != 0 &&
+        hiz_rect_all(u_hiz, 1, clamp(lo, 0.0, 1.0), clamp(hi, 0.0, 1.0), 1.0, w / 1.003 - 0.25, 1.0)) return false;
+
+    vec2 plo, phi, pmid;
+    float pw;
+    if ((pc.mode.x & HIZ_PREV) != 0 && wg_rect(pc.prev_vp, p, plo, phi, pw, pmid)) {
+        pw -= aside;
+        // (what of the tile is on the screen now must have been on it: the tile without the height and the push)
+        vec2 mv = abs(mid - pmid) * 1.5;
+        vec2 s0 = clamp(n0 * 0.5 + 0.5, 0.0, 1.0) - mv, s1 = clamp(n1 * 0.5 + 0.5, 0.0, 1.0) + mv;
+        if (pw >= 1.0 && all(greaterThan(s0, vec2(-0.002))) && all(lessThan(s1, vec2(1.002)))) {
+            vec2 kc = hiz_zterms(pc.prev_vp);
+            float zhi = min(hiz_std_at(kc, pw / 1.003), HIZ_GROUND_END) - 1.2e-7;
+            if (hiz_rect_all(u_hiz, 0, clamp(plo - pad - mv, 0.0, 1.0), clamp(phi + pad + mv, 0.0, 1.0), hiz_std_at(kc, 1.0), zhi, 0.5)) return false;
+        }
+    }
+    return true;
+}
+
+void main() {
+    ivec2 cells = ivec2(pc.grid.xy + 0.5), n = wg_tiles(cells);
+    int i = int(gl_GlobalInvocationID.x);
+    if (i >= n.x * n.y) return;
+    ivec2 a = ivec2(i % n.x, i / n.x) * WG_TILE;
+    bool seen = pc.mode.x < 0 || wg_seen(vec2(a), vec2(min(a + WG_TILE, cells)));
+    int o = pc.mode.y + i * 5;
+    cmd[o] = uint(WG_TILE.x * WG_TILE.y * 6);
+    cmd[o + 1] = seen ? 1u : 0u;
+    cmd[o + 2] = 0u;
+    cmd[o + 3] = 0u;
+    cmd[o + 4] = uint(i);      // (the first instance: water_grid.vert knows its tile by it)
+}

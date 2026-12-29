@@ -74,6 +74,7 @@ template<> struct VulkanEngine::Sys<WaterSysTag> : SysBase {
     void init_water_grid();
     void destroy_water_grid();
     void water_grid_prepare();      // (before any recording: size, this frame's on / off)
+    void water_grid_cull(VkCommandBuffer cmd);      // (with the frame's other culls: which of its tiles can be seen)
     void render_water_grid(VkCommandBuffer cmd);
 };
 

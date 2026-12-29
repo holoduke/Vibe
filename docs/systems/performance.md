@@ -1006,5 +1006,19 @@ fresh 1.6. How it was found, and what to know before looking again:
 - **To find what a vertex costs, give it a cheap answer**: the same patches on the plain height map took 0.08 ms, so the formula was the rest. Testing each block of 6 x 6 quads against the view and the depth pyramid before
   its heights were worked out - the obvious way - gave 0.00 to 0.16.
 
+**The sea's projected grid, the same day.** It covers the whole screen (864 x 352 cells at 1720 x 700), and its vertex shader asked the bed's height formula up to three times, the swell and the cascades for every corner of every triangle.
+Now only the tiles where the sea can be seen, each point worked out once in a compute pass:
+
+| view (render size 1720 x 700) | `water_grid` before | tiles only | tiles + points once | whole frame |
+|---|---|---|---|---|
+| service station, no sea in sight | 0.73 ms | 0.36 | 0.15 | 12.9 -> 12.9 |
+| on the beach, the sea fills the picture | 1.76 | 1.83 | 0.48 | 19.2 -> 17.9 |
+| coast road from 40 m up | 1.15 | 1.11 | 0.36 | 12.8 -> 11.8 |
+| along the beach | 1.66 | 1.62 | 0.40 | 18.2 -> 17.4 |
+| heath over the sea | 0.52 | 0.44 | 0.20 | 11.4 -> 11.0 |
+
+An index list alone, in place of the strips, gave nothing: the card shares a point only within some 30 vertices and 32 triangles, so about one and a half times a point instead of twice. **Where a vertex is dear, work it out in a compute pass and let
+the vertex shader read it** - the same lesson as the ground's patches above. Below the horizon the pictures differ as much as two runs of the same build (0.6 to 1.0 of 255).
+
 No gain, left as they were: separate variants of the final pass (without the underwater code 6 % smaller, without the other upscalers' paths 22 %: the same 128 registers), an early depth test for the far turf, a bounding box round the
 stream banks in the plants' placement.
