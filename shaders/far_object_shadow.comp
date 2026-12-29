@@ -8,7 +8,7 @@
 // still mesh part whose shadow reaches past the ground's own far ray (buildings, the power station, towers,
 // landmarks, crags) are drawn into the third sun-space square as a small shadow map - per texel the depth
 // nearest the sun and how much of the texel is covered (4 samples). The ground reads it in tree_shadow.glsl
-// far_object_shadow. One workgroup per chunk of up to 2048 triangles of one part.
+// far_object_shadow. One workgroup per chunk of up to 512 triangles of one part.
 layout(local_size_x = 64) in;
 struct Chunk {
     uvec4 addr;   // vertex buffer (lo, hi), index buffer (lo, hi)
@@ -32,42 +32,80 @@ vec3 corner(Chunk ch, Verts vb, uint idx) {
 }
 float edge_fn(vec2 a, vec2 b, vec2 q) { return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x); }
 
-void main() {
-    Chunk ch = Chunks(pc.grid.zw).c[gl_WorkGroupID.x];
+// A triangle in the square: its corners, its texels, its depth as a plane held inside its corners' range.
+struct Tri { vec3 a, b, c; ivec2 lo, hi; vec2 grad; float sgn, zlo, zhi; };
+bool triangle(Chunk ch, uint t, out Tri T) {
     Verts vb = Verts(ch.addr.xy);
     Indices ib = Indices(ch.addr.zw);
-    Grid dst = Grid(pc.grid.xy);
-    for (uint t = gl_LocalInvocationID.x; t < ch.range.y; t += 64u) {
-        uint base = ch.range.x + 3u * t;
-        vec3 a = corner(ch, vb, ib.i[base]), b = corner(ch, vb, ib.i[base + 1u]), c = corner(ch, vb, ib.i[base + 2u]);
-        float area = edge_fn(a.xy, b.xy, c.xy);
-        if (abs(area) < 1e-4) continue;          // (edge-on to the sun: it covers nothing)
-        float sgn = sign(area);
-        vec2 lo2 = max(floor(min(a.xy, min(b.xy, c.xy)) - 0.25), vec2(0.0));
-        vec2 hi2 = min(ceil(max(a.xy, max(b.xy, c.xy)) + 0.25), vec2(float(OBJ_SIZE - 1)));
-        if (any(greaterThan(lo2, hi2)) || any(greaterThan(hi2 - lo2, vec2(160.0)))) continue;      // (outside, or a huge slab: not a caster)
-        // Depth over the triangle as a plane in grid space, held inside its corners' range.
-        vec2 e1 = b.xy - a.xy, e2 = c.xy - a.xy;
-        float dz1 = b.z - a.z, dz2 = c.z - a.z;
-        vec2 grad = vec2(dz1 * e2.y - dz2 * e1.y, e1.x * dz2 - e2.x * dz1) / area;
-        float zlo = min(a.z, min(b.z, c.z)), zhi = max(a.z, max(b.z, c.z));
-        ivec2 lo = ivec2(lo2), hi = ivec2(hi2);
-        for (int y = lo.y; y <= hi.y; ++y) {
-            for (int x = lo.x; x <= hi.x; ++x) {
-                vec2 q = vec2(x, y);
-                // Covered when any of four points a quarter texel round the centre is inside: whole, not a share -
-                // two triangles of one roof would each leave half a texel along their seam, a light line. The
-                // reader's filter softens the outline; thin members still catch a point now and then.
-                bool hit = false;
-                for (int s = 0; s < 4 && !hit; ++s) {
-                    vec2 o = q + vec2((s & 1) != 0 ? 0.25 : -0.25, (s & 2) != 0 ? 0.25 : -0.25);
-                    hit = edge_fn(a.xy, b.xy, o) * sgn >= 0.0 && edge_fn(b.xy, c.xy, o) * sgn >= 0.0 && edge_fn(c.xy, a.xy, o) * sgn >= 0.0;
-                }
-                if (!hit) continue;
-                float z = clamp(a.z + dot(grad, q - a.xy), zlo, zhi);
-                uint depth = uint(clamp(tree_grid_depth(z), 1.0, 65535.0)) << 16;
-                atomicMax(dst.val[obj_grid_index(ivec2(x, y))], depth | 65535u);
-            }
+    uint base = ch.range.x + 3u * t;
+    vec3 a = corner(ch, vb, ib.i[base]), b = corner(ch, vb, ib.i[base + 1u]), c = corner(ch, vb, ib.i[base + 2u]);
+    float area = edge_fn(a.xy, b.xy, c.xy);
+    if (abs(area) < 1e-4) return false;          // (edge-on to the sun: it covers nothing)
+    vec2 lo2 = max(floor(min(a.xy, min(b.xy, c.xy)) - 0.25), vec2(0.0));
+    vec2 hi2 = min(ceil(max(a.xy, max(b.xy, c.xy)) + 0.25), vec2(float(OBJ_SIZE - 1)));
+    if (any(greaterThan(lo2, hi2)) || any(greaterThan(hi2 - lo2, vec2(160.0)))) return false;      // (outside, or a huge slab: not a caster)
+    vec2 e1 = b.xy - a.xy, e2 = c.xy - a.xy;
+    float dz1 = b.z - a.z, dz2 = c.z - a.z;
+    T = Tri(a, b, c, ivec2(lo2), ivec2(hi2), vec2(dz1 * e2.y - dz2 * e1.y, e1.x * dz2 - e2.x * dz1) / area, sign(area),
+            min(a.z, min(b.z, c.z)), max(a.z, max(b.z, c.z)));
+    return true;
+}
+// The part of a row an edge leaves open, for the row's sample points (a quarter texel above and below, left and
+// right), a texel wider than it need be: the test in row() decides, this only keeps it from walking the empty corners.
+void narrow(vec2 a, vec2 b, float y, float sgn, inout vec2 span) {
+    float dy = b.y - a.y;
+    if (abs(dy) < 1e-3) return;
+    float k = (b.x - a.x) / dy, x = a.x + k * (y - a.y), r = abs(k) * 0.25 + 1.25;
+    if (dy * sgn < 0.0) span.x = max(span.x, x - r); else span.y = min(span.y, x + r);
+}
+void row(Tri T, int y, Grid dst) {
+    vec2 span = vec2(T.lo.x, T.hi.x);
+    narrow(T.a.xy, T.b.xy, float(y), T.sgn, span);
+    narrow(T.b.xy, T.c.xy, float(y), T.sgn, span);
+    narrow(T.c.xy, T.a.xy, float(y), T.sgn, span);
+    for (int x = int(ceil(span.x)); x <= int(floor(span.y)); ++x) {
+        vec2 q = vec2(x, y);
+        // Covered when any of four points a quarter texel round the centre is inside: whole, not a share -
+        // two triangles of one roof would each leave half a texel along their seam, a light line. The
+        // reader's filter softens the outline; thin members still catch a point now and then.
+        bool hit = false;
+        for (int s = 0; s < 4 && !hit; ++s) {
+            vec2 o = q + vec2((s & 1) != 0 ? 0.25 : -0.25, (s & 2) != 0 ? 0.25 : -0.25);
+            hit = edge_fn(T.a.xy, T.b.xy, o) * T.sgn >= 0.0 && edge_fn(T.b.xy, T.c.xy, o) * T.sgn >= 0.0 && edge_fn(T.c.xy, T.a.xy, o) * T.sgn >= 0.0;
         }
+        if (!hit) continue;
+        float z = clamp(T.a.z + dot(T.grad, q - T.a.xy), T.zlo, T.zhi);
+        uint depth = uint(clamp(tree_grid_depth(z), 1.0, 65535.0)) << 16;
+        atomicMax(dst.val[obj_grid_index(ivec2(x, y))], depth | 65535u);
+    }
+}
+
+// Small triangles are each drawn by the thread that reads them. A large one (a roof, a tower's side: up to 160 x 160
+// texels) waits until the workgroup has read all of its own and is then drawn by all threads together, a row each.
+// With a whole triangle to a thread the pass took as long as its unluckiest thread: 6 ms on an RTX 4080 for 150 000
+// triangles, while the rest of the card had long finished (2026-12-29).
+const uint CHUNK_TRIS = 512u;      // (far_object_shadow.cpp kChunkTris)
+const int LARGE = 48;              // texels in its box
+shared uint large_n;
+shared uint large[CHUNK_TRIS];
+
+void main() {
+    Chunk ch = Chunks(pc.grid.zw).c[gl_WorkGroupID.x];
+    Grid dst = Grid(pc.grid.xy);
+    uint me = gl_LocalInvocationID.x;
+    if (me == 0u) large_n = 0u;
+    barrier();
+    Tri T;
+    for (uint t = me; t < min(ch.range.y, CHUNK_TRIS); t += 64u) {
+        if (!triangle(ch, t, T)) continue;
+        ivec2 box = T.hi - T.lo + 1;
+        if (box.x * box.y > LARGE) { large[atomicAdd(large_n, 1u)] = t; continue; }
+        for (int y = T.lo.y; y <= T.hi.y; ++y) row(T, y, dst);
+    }
+    barrier();
+    uint n = large_n;
+    for (uint k = 0u; k < n; ++k) {
+        if (!triangle(ch, large[k], T)) continue;
+        for (int y = T.lo.y + int(me); y <= T.hi.y; y += 64) row(T, y, dst);
     }
 }

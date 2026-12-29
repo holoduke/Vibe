@@ -182,3 +182,21 @@ TEST_CASE("bake levels: a small step of the automatic scale redraws nothing, a l
     CHECK(redraws >= 1);
     CHECK(redraws <= 3);
 }
+
+TEST_CASE("a long strip of far ground is drawn in slices that join", "[bake]") {
+    // (a new window of the road field: 4 km x 600 m, level 8's texels - and odd boxes, a narrow one, one row)
+    const int left = 256 * 256 / 2;
+    for (const glm::ivec4 b : { glm::ivec4(-817, 1201, 733, 1437), glm::ivec4(5, -9, 1905, 7), glm::ivec4(0, 0, 90000, 11), glm::ivec4(3, 3, 7, 4) }) {
+        int z = b.y, frames = 0;
+        while (z < b.w && ++frames < 2000) {
+            const int e = bake_tiles::slice_end(b.x, b.z, z, b.w, left);
+            REQUIRE(e > z);
+            REQUIRE(e <= b.w);
+            REQUIRE((e == b.w || (e & 3) == 0));                                       // whole blocks: no slice draws into the next
+            REQUIRE((b.z - b.x) * (e - z) <= std::max(left, 8 * (b.z - b.x)));        // never much more than a frame's share
+            z = e;
+        }
+        CHECK(z == b.w);
+        CHECK(frames <= 2 + 5 * ((b.z - b.x) * (b.w - b.y) / left));
+    }
+}

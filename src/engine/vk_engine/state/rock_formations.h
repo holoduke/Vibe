@@ -61,6 +61,10 @@ struct VulkanEngine::RockfState {
     glm::vec3 candidates_at{1e9f};
     std::vector<uint32_t> slot_gen;
     bool all_dirty = true, force_draw = false;
+    // The fixed list at the head of `all` is laid out again only when this is set (placed, a crater, the ground under it
+    // changed), or when the places from outside or the chart are not those it was laid out with.
+    bool fixed_dirty = true, fixed_home = false;
+    const void* fixed_guests = nullptr;
     size_t left_out = 0;      // formations left out where a place from outside changed the ground
 };
 

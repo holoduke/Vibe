@@ -134,13 +134,12 @@ static_assert(ScatterSet::kRoadScraps == PL_SCRAP_FIRST && ScatterSet::kScrapKin
 static_assert(kDrawCount == PL_DRAWS, "shaders/plant_lists.glsl PL_DRAWS");
 static_assert(sizeof(VkDrawIndexedIndirectCommand) * PL_DRAWS == PL_CAP0 * sizeof(uint32_t));
 
-// The packed list for the lists' rooms now (pg.list_room): the buffer (freed first if there is one) and the template -
-// each command's firstInstance where its range starts, the rooms after the commands, the miss counts zero. The caller
-// writes binding 1 and makes sure no frame in flight reads the old buffer.
+// The packed list for the lists' rooms now (pg.list_room): a new buffer and a new template - each command's firstInstance
+// where its range starts, the rooms after the commands, the miss counts zero. The caller writes binding 1 and frees the
+// old two when no frame in flight reads them.
 template <class PG>
 void plant_lists_make(VmaAllocator al, PG& pg) {
-    if (pg.packed_buf) vmaDestroyBuffer(al, pg.packed_buf, pg.packed_alloc);
-    pg.packed_buf = VK_NULL_HANDLE; pg.packed_alloc = nullptr;
+    pg.tmpl_buf = pg_buffer(al, VkDeviceSize(PL_WORDS) * sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, pg.tmpl_alloc, &pg.tmpl_map);
     uint32_t base = 0;
     for (int d = 0; d < kDrawCount; ++d) {
         pg.cmds[size_t(d)].firstInstance = base;
@@ -230,7 +229,6 @@ void PlantsSys::init_plant_gpu() {
     const VkDeviceSize cmd_bytes = VkDeviceSize(PL_WORDS) * sizeof(uint32_t);
     eng.pg_->cmd_buf = pg_buffer(eng.allocator_, cmd_bytes, ssbo | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                             false, eng.pg_->cmd_alloc, nullptr);
-    eng.pg_->tmpl_buf = pg_buffer(eng.allocator_, cmd_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, eng.pg_->tmpl_alloc, &eng.pg_->tmpl_map);
     plant_lists_make(eng.allocator_, *eng.pg_);
     // (in GPU memory, refreshed each frame with vkCmdUpdateBuffer: the shader reads it per plant)
     eng.pg_->spec_buf = pg_buffer(eng.allocator_, sizeof(PlantTable), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, eng.pg_->spec_alloc, nullptr);
@@ -253,15 +251,16 @@ void PlantsSys::init_plant_gpu() {
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     lci.bindingCount = 17; lci.pBindings = b;
     vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &eng.pg_->set_layout), "plant gpu set layout");
-    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11 } };
+    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * 6 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * 11 } };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
+    pci.maxSets = 2; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
     vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &eng.pg_->pool), "plant gpu pool");
     VkDescriptorSetAllocateInfo dai{};
     dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     dai.descriptorPool = eng.pg_->pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &eng.pg_->set_layout;
     vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &eng.pg_->set), "plant gpu set");
+    vk_check(vkAllocateDescriptorSets(eng.device_, &dai, &eng.pg_->spare), "plant gpu spare set");
     VkDescriptorBufferInfo bi[4] = {
         { eng.pg_->inst_buf, 0, VK_WHOLE_SIZE }, { eng.pg_->packed_buf, 0, VK_WHOLE_SIZE },
         { eng.pg_->cmd_buf, 0, VK_WHOLE_SIZE }, { eng.pg_->spec_buf, 0, VK_WHOLE_SIZE } };
@@ -488,27 +487,40 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
     static const bool log_lists = std::getenv("VIBE_LOG_PLANT_LISTS") != nullptr;
     // ---- THE LISTS' ROOM (plant_lists_check): the command buffer of an earlier frame, read back (its slot's fence
     // has passed). Records that did not fit a list were counted there (plant_lists.glsl pl_full): the lists grow, once,
-    // before anything of this frame uses them - a wait for the frames in flight, logged.
+    // before anything of this frame uses them - into new buffers and the spare descriptor set (2026-12-29: it waited for
+    // the frames in flight, 13 ms, one to three times a drive), logged.
     if (eng.frame_number_ % 30 == 0) {
         const int slot = int(eng.frame_number_ % kFrameOverlap);
         if (eng.pg_->grass_rb_map[slot] && eng.pg_->rb_frame[slot] >= eng.pg_->grown_frame && eng.pg_->rb_frame[slot] < eng.frame_number_) {
             vmaInvalidateAllocation(eng.allocator_, eng.pg_->grass_rb_alloc[slot], 0, VK_WHOLE_SIZE);
             const auto* words = static_cast<const uint32_t*>(eng.pg_->grass_rb_map[slot]);
             const auto* c = static_cast<const VkDrawIndexedIndirectCommand*>(eng.pg_->grass_rb_map[slot]);
-            uint32_t lists_missed = 0, missed = 0;
+            uint32_t lists_missed = 0, missed = 0, lists_grown = 0;
             std::vector<uint32_t> room = eng.pg_->list_room;
             for (int d = 0; d < kDrawCount; ++d) {
                 const uint32_t miss = words[PL_MISS0 + d];
                 eng.pg_->list_peak[size_t(d)] = std::max(eng.pg_->list_peak[size_t(d)], c[d].instanceCount + miss);
-                if (!miss) continue;
-                ++lists_missed; missed += miss;
-                room[size_t(d)] = plant_lists::grown_room(room[size_t(d)], miss, eng.pg_->list_worst[size_t(d)]);
+                lists_missed += miss ? 1u : 0u; missed += miss;
+                const uint32_t now = plant_lists::next_room(room[size_t(d)], c[d].instanceCount, miss, eng.pg_->list_worst[size_t(d)]);
+                lists_grown += now != room[size_t(d)] ? 1u : 0u;
+                room[size_t(d)] = now;
             }
-            if (lists_missed) {
+            if (lists_grown) {
                 const uint32_t before = eng.pg_->packed_cap;
                 eng.pg_->list_room = room;
-                eng.wait_gpu_frames_idle();
+                eng.retire_buffer(eng.pg_->packed_buf, eng.pg_->packed_alloc);
+                eng.retire_buffer(eng.pg_->tmpl_buf, eng.pg_->tmpl_alloc);
                 plant_lists_make(eng.allocator_, *eng.pg_);
+                // (the spare set was last used at least 30 frames ago)
+                static constexpr uint32_t kBindings[17] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 81, 82, 84, 85, 86, 87 };
+                VkCopyDescriptorSet cp[17]{};
+                for (uint32_t i = 0; i < 17; ++i) {
+                    cp[i].sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
+                    cp[i].srcSet = eng.pg_->set; cp[i].dstSet = eng.pg_->spare;
+                    cp[i].srcBinding = cp[i].dstBinding = kBindings[i]; cp[i].descriptorCount = 1;
+                }
+                vkUpdateDescriptorSets(eng.device_, 0, nullptr, 17, cp);
+                std::swap(eng.pg_->set, eng.pg_->spare);
                 VkDescriptorBufferInfo bi{ eng.pg_->packed_buf, 0, VK_WHOLE_SIZE };
                 VkWriteDescriptorSet w{};
                 w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -518,8 +530,8 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
                 vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
                 eng.pg_->grown_frame = eng.frame_number_;
                 ++eng.pg_->grows;
-                log::infof("[plants] packed lists full: %u records missed in %u lists (frame %llu) - grown %.1f -> %.1f MB",
-                           missed, lists_missed, (unsigned long long)eng.pg_->rb_frame[slot], double(before) * sizeof(ScatterInstance) / 1048576.0,
+                log::infof("[plants] packed lists: %u records missed in %u lists, %u lists grown (frame %llu) - %.1f -> %.1f MB",
+                           missed, lists_missed, lists_grown, (unsigned long long)eng.pg_->rb_frame[slot], double(before) * sizeof(ScatterInstance) / 1048576.0,
                            double(eng.pg_->packed_cap) * sizeof(ScatterInstance) / 1048576.0);
             }
             // VIBE_LOG_GRASS=1: the GPU grass's lists (every 60 frames)

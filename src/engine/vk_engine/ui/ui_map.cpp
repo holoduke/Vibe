@@ -104,6 +104,7 @@ struct Bake {
     std::atomic<int> left{0};          // bands still to do
     int w = 0, h = 0;
     glm::vec4 b{0.0f};
+    bool hdr = false;                  // coded for an HDR10 screen (pq_code)
     std::chrono::steady_clock::time_point t0;
 };
 struct Layer {
@@ -340,31 +341,10 @@ void bake_rows(Bake& B, int r0, int r1, float sea, int octaves, const std::vecto
         }
 }
 
-void start_bake(Layer& L, glm::vec4 b, int w, int h, float sea, int octaves, const std::vector<Area>& areas) {
-    auto job = std::make_shared<Bake>();
-    job->w = w; job->h = h; job->b = b;
-    job->px.assign(size_t(w) * size_t(h) * 4, 0);
-    job->t0 = std::chrono::steady_clock::now();
-    const int bands = std::max(4, jobs::long_worker_count() * 2);
-    job->left.store(bands);
-    L.job = job;
-    for (int k = 0; k < bands; ++k) {
-        const int r0 = h * k / bands, r1 = h * (k + 1) / bands;
-        jobs::run_long(L.grp, [job, r0, r1, sea, octaves, areas] {
-            bake_rows(*job, r0, r1, sea, octaves, areas);
-            job->left.fetch_sub(1, std::memory_order_acq_rel);
-        });
-    }
-}
-
-}  // namespace
-
-// ---------------------------------------------------------------------------------------------------------------
-// THE PICTURES: started when needed, uploaded when done (main thread)
-// ---------------------------------------------------------------------------------------------------------------
 // An HDR10 screen: the UI pass codes every vertex colour as PQ at paper white (frame.cpp), the white tint the
-// picture is drawn with too - so the picture holds PQ(c) / PQ(white): tint x texel = PQ(c).
-static void pq_code(std::vector<uint8_t>& px, float paper) {
+// picture is drawn with too - so the picture holds PQ(c) / PQ(white): tint x texel = PQ(c). Each band codes its own
+// rows on its worker (2026-12-29: the whole picture was coded on the frame thread as it was uploaded, 5 - 8 ms).
+void pq_code(uint8_t* px, size_t texels, float paper) {
     uint8_t lut[256];
     float pq[256];
     for (int i = 0; i < 256; ++i) {
@@ -376,9 +356,34 @@ static void pq_code(std::vector<uint8_t>& px, float paper) {
     }
     const float white = std::max(1e-4f, std::round(std::clamp(pq[255], 0.0f, 1.0f) * 255.0f) / 255.0f);
     for (int i = 0; i < 256; ++i) lut[i] = uint8_t(std::clamp(pq[i] / white, 0.0f, 1.0f) * 255.0f + 0.5f);
-    for (size_t k = 0; k + 3 < px.size(); k += 4) { px[k] = lut[px[k]]; px[k + 1] = lut[px[k + 1]]; px[k + 2] = lut[px[k + 2]]; }
+    for (size_t k = 0; k < texels * 4; k += 4) { px[k] = lut[px[k]]; px[k + 1] = lut[px[k + 1]]; px[k + 2] = lut[px[k + 2]]; }
 }
 
+struct Screen { bool hdr = false; float paper = 200.0f; };      // (what the picture is coded for)
+
+void start_bake(Layer& L, glm::vec4 b, int w, int h, float sea, int octaves, const std::vector<Area>& areas, Screen screen) {
+    auto job = std::make_shared<Bake>();
+    job->w = w; job->h = h; job->b = b; job->hdr = screen.hdr;
+    job->px.assign(size_t(w) * size_t(h) * 4, 0);
+    job->t0 = std::chrono::steady_clock::now();
+    const int bands = std::max(4, jobs::long_worker_count() * 2);
+    job->left.store(bands);
+    L.job = job;
+    for (int k = 0; k < bands; ++k) {
+        const int r0 = h * k / bands, r1 = h * (k + 1) / bands;
+        jobs::run_long(L.grp, [job, r0, r1, sea, octaves, areas, screen] {
+            bake_rows(*job, r0, r1, sea, octaves, areas);
+            if (screen.hdr) pq_code(job->px.data() + size_t(r0) * size_t(job->w) * 4, size_t(r1 - r0) * size_t(job->w), screen.paper);
+            job->left.fetch_sub(1, std::memory_order_acq_rel);
+        });
+    }
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------------------------
+// THE PICTURES: started when needed, uploaded when done (main thread)
+// ---------------------------------------------------------------------------------------------------------------
 void HudSys::map_destroy() {
     MapState& M = g_map;
     for (Layer* L : { &M.overview, &M.base, &M.detail }) {
@@ -399,11 +404,9 @@ void HudSys::map_destroy() {
 // second or so in flight, every few seconds driving (the `imgui` share of the [hitch] lines). Now the new picture is
 // uploaded without waiting and shown once the GPU has written it (map_swap_in); the old one is freed when the frames
 // that may still draw it are done. A layer is busy() - no new bake - while its picture is on its way.
-static void map_upload(VulkanEngine& E, Layer& L, VkDevice dev, VmaAllocator alloc, VkQueue q, uint32_t qf, VkSampler smp, bool hdr, float paper) {
+static void map_upload(VulkanEngine& E, Layer& L, VkDevice dev, VmaAllocator alloc, VkQueue q, uint32_t qf, VkSampler smp, bool hdr) {
     (void)E;
-    std::vector<uint8_t> px;
-    if (hdr) { px = L.px; pq_code(px, paper); }      // (SDR: uploaded from the layer's own pixels, no 4 MB copy)
-    const uint8_t* src = hdr ? px.data() : L.px.data();
+    const uint8_t* src = L.px.data();
     static const bool wait_old = std::getenv("VIBE_MAP_UPLOAD_WAIT") != nullptr;      // VIBE_MAP_UPLOAD_WAIT=1: the old upload - the GPU drained, waited for (to compare)
     if (wait_old) {
         if (L.id || L.tex.ok) {
@@ -458,7 +461,7 @@ static void map_upkeep(VulkanEngine& E, MapState& M, float dt, float sea, glm::v
             const float mpp = std::max(2.0f, side / 2048.0f);
             const int n = std::min(2048, int(std::ceil(side / mpp)));
             M.base.b = M.bounds; M.base.w = M.base.h = n;
-            start_bake(M.base, M.bounds, n, n, sea, 7, M.areas);
+            start_bake(M.base, M.bounds, n, n, sea, 7, M.areas, { hdr, paper });
             M.detail_focus = glm::vec2(1e9f);           // (the detail is made again too)
             if (log_on()) log::infof("[map] base picture: %d x %d px, %.2f m a pixel - baking", n, n, double(mpp));
             // the overview: the whole world (the content and 12 km round it) at ~20 m a pixel, 1536 px a side
@@ -466,7 +469,7 @@ static void map_upkeep(VulkanEngine& E, MapState& M, float dt, float sea, glm::v
             {
                 constexpr int kOv = 1536;
                 M.overview.b = M.world; M.overview.w = M.overview.h = kOv;
-                start_bake(M.overview, M.world, kOv, kOv, sea, 5, M.areas);
+                start_bake(M.overview, M.world, kOv, kOv, sea, 5, M.areas, { hdr, paper });
                 if (log_on()) log::infof("[map] overview picture: %d x %d px, %.1f m a pixel - baking", kOv, kOv, double((M.world.z - M.world.x) / float(kOv)));
             }
         }
@@ -477,7 +480,7 @@ static void map_upkeep(VulkanEngine& E, MapState& M, float dt, float sea, glm::v
         const float half = 0.5f * 1024.0f * 0.9f;
         const glm::vec4 b(focus.x - half, focus.y - half, focus.x + half, focus.y + half);
         M.detail.b = b; M.detail.w = M.detail.h = 1024;
-        start_bake(M.detail, b, 1024, 1024, sea, 9, M.areas);
+        start_bake(M.detail, b, 1024, 1024, sea, 9, M.areas, { hdr, paper });
     }
     CPU_SCOPE("+map-swap");
     // pictures written on the card: shown; replaced ones freed when no frame in flight can draw them
@@ -495,9 +498,10 @@ static void map_upkeep(VulkanEngine& E, MapState& M, float dt, float sea, glm::v
             L->px = std::move(L->job->px);
             L->b = L->job->b; L->w = L->job->w; L->h = L->job->h;
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - L->job->t0).count();
+            const bool coded = L->job->hdr;      // (the screen went to or from HDR meanwhile: shown, and baked again just below)
             L->job.reset();
             CPU_SCOPE("+map-upload");
-            map_upload(E, *L, dev, alloc, q, qf, M.sampler, hdr, paper);
+            map_upload(E, *L, dev, alloc, q, qf, M.sampler, coded);
             std::vector<uint8_t>().swap(L->px);      // (the card has it: 29 MB for the three)
             log::infof("[map] %s: %d x %d px baked in %.0f ms (background)", L->name, L->w, L->h, ms);
         } else if (L->ready() && !L->busy() && L->hdr != hdr && !M.base.busy() && !M.overview.busy()) {

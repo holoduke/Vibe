@@ -68,4 +68,11 @@ inline int schedule(clipmap::Updates& updates, std::span<Level> levels, int firs
     return std::max(0, limit - spent);
 }
 
+// Where a box of texels is cut when `left` may be drawn this frame: the row its first slice ends at (z1: it fits whole).
+// Whole rows of 4 x 4 blocks, at least one, so a wide box always gets on.
+inline int slice_end(int x0, int x1, int z0, int z1, int left) {
+    const int rows = std::max(left / std::max(x1 - x0, 1), 4);
+    return z1 - z0 <= rows ? z1 : std::min(z1, std::max((z0 + rows) & ~3, (z0 & ~3) + 4));
+}
+
 } // namespace vibe::bake_tiles
