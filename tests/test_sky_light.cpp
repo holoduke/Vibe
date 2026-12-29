@@ -128,3 +128,15 @@ TEST_CASE("the sky's colour can be thinned without changing its brightness", "[s
         CHECK(b.b > b.r);      // (still a blue sky)
     }
 }
+
+TEST_CASE("snow under the trees is not green, and as bright as the wood's light was", "[sky_light]") {
+    const glm::vec3 sun(3.0f, 2.9f, 2.7f), sky(0.5f, 0.6f, 0.8f), lum(0.2126f, 0.7152f, 0.0722f);
+    const glm::vec3 bare = sky_light::canopy_fill(sun_at(40.0f), sun, sky), snow = sky_light::canopy_fill(sun_at(40.0f), sun, sky, 1.0f);
+    CHECK(bare == sky_light::canopy_fill(sun_at(40.0f), sun, sky, 0.0f));      // (summer: what it was)
+    CHECK(bare.g > 1.6f * bare.b);
+    CHECK(snow.g < 1.12f * snow.r);
+    CHECK(snow.g < 1.10f * snow.b);
+    CHECK(glm::dot(snow, lum) == Approx(glm::dot(bare, lum)).epsilon(0.08));
+    CHECK(sky_light::land_albedo(0.0f) == glm::vec3(0.20f, 0.23f, 0.14f));
+    CHECK(sky_light::land_albedo(1.0f).g > 1.9f * sky_light::land_albedo(0.0f).g);
+}

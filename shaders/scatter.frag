@@ -888,6 +888,8 @@ void main() {
             if (!gl_FrontFacing) albedo *= part == 76 ? vec3(1.12, 1.15, 1.10) : vec3(0.92);
             part = part == 76 ? 3 : 4;
         }
+        // (the reeds: dead leaves in winter, half of it in autumn)
+        if (reed && (part == 0 || part == 3)) albedo = mix(albedo, dot(albedo, vec3(0.3, 0.5, 0.2)) * vec3(2.05, 1.50, 0.86), max(0.92 * scene.season.w, 0.45 * scene.season.z));
     }
 
     vec3  L = normalize(scene.sun_direction.xyz);

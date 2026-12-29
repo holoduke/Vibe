@@ -200,6 +200,9 @@ void main() {
         float thin = smoothstep(reach * 0.35, reach * 0.9, dist) * 0.7;
         float ph = fract(sin(dot(base.xz, vec2(12.9898, 78.233))) * 43758.5453);
         fade *= smoothstep(thin - 0.10, thin + 0.02, ph + 0.02) * (1.0 + 0.6 * thin);
+        // Winter: the flowers and the water lilies have died back - they bloomed on the ice (2026-12-29). The reeds stand, as straw (scatter.frag).
+        if (!tuft && !debris && !sea && !carpet && !(tint.r > 0.28 && tint.r < 0.5 && tint.g > 0.3 && tint.b < 0.25 && tint.g < tint.r * 1.25))
+            fade *= 1.0 - smoothstep(0.25, 0.60, scene.season.w);
     }
     vCullKill = (fade < 0.03) ? 1.0 : 0.0;
     if (vCullKill > 0.5) {

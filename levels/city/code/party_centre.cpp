@@ -929,8 +929,8 @@ void PartyCity::party_lights_add_all(glm::vec3 eye, float night) const {
             v.push_back({{4.0f, kLowY + 3.3f, -45.0f}, 3.6f, 5.0f, glm::vec3(0.95f, 0.72f, 0.80f)}); for (const float x : {1.2f, 6.8f}) v.push_back({{x, kLowY + 3.0f, -47.6f}, 3.6f, 4.0f, amber});                                            // the DJ
             v.push_back({{24.0f, kLowY + 3.0f, -32.5f}, 7.0f,  5.0f, violet}); v.push_back({{21.6f, kLowY + 2.7f, -40.4f}, 7.0f, 9.0f, amber}); v.push_back({{27.4f, kLowY + 2.6f, -35.0f},  6.0f, 4.5f, pink});
             v.push_back({{20.4f, kLowY + 2.8f, -43.6f}, 5.0f, 5.0f, amber}); v.push_back({{25.0f, kLowY + 2.8f, -43.6f}, 5.0f, 5.0f, amber});      // the coats
-            for (int i = 0; i < 3; ++i) for (const float x : {20.2f, 28.0f}) v.push_back({{x, kLowY + 2.5f, -19.9f - 3.1f * float(i)}, 5.0f, 3.6f, glm::vec3(1.0f, 0.93f, 0.84f)});      // the toilets
-            for (const float x : {20.0f, 28.0f}) v.push_back({{x, kLowY + 2.5f, -27.7f}, 3.0f, 3.2f, glm::vec3(1.0f, 0.93f, 0.84f)});
+            for (int i = 0; i < 3; ++i) for (const float x : {20.2f, 28.0f}) v.push_back({{x, kLowY + 2.5f, -19.9f - 3.1f * float(i)}, 5.0f, 1.35f, glm::vec3(1.0f, 0.93f, 0.84f)});      // the toilets (white marble: at 3.6 the walls burnt out)
+            for (const float x : {20.0f, 28.0f}) v.push_back({{x, kLowY + 2.5f, -27.7f}, 3.0f, 1.6f, glm::vec3(1.0f, 0.93f, 0.84f)});
             for (const float x : {20.4f, 27.2f}) v.push_back({{x, 3.2f, -16.2f}, 5.5f, 6.0f, x < 24.0f ? pink : violet});                                                            // the foyer at the street
             v.push_back({{27.0f, kLowY + 3.0f, -42.6f}, 5.0f, 4.0f, amber});                                                                                                        // the corner seats
             return v;
@@ -944,7 +944,8 @@ void PartyCity::party_lights_add_all(glm::vec3 eye, float night) const {
             L = LightIn{}; L.pos = P.at + at; L.reach = reach; L.falloff = 1.5f; L.size = 0.25f; L.col = glm::vec3(1.0f, 0.86f, 0.68f) * (k * w); L.flags = kVlShadow | kVlMatte; light_list_add(L);
         };
         for (int i = 0; i < 3; ++i) for (int j = 0; j < 4; ++j) work({ -4.4f + 8.4f * float(i), kLowY + 3.3f, -23.0f - 7.2f * float(j) }, 11.0f, 9.0f);
-        for (const glm::vec3 q : { glm::vec3(24.0f, kLowY + 2.9f, -32.5f), glm::vec3(23.0f, kLowY + 2.8f, -42.0f), glm::vec3(24.2f, 0.0f, -24.0f), glm::vec3(20.2f, kLowY + 2.5f, -23.0f), glm::vec3(28.0f, kLowY + 2.5f, -23.0f) }) work(q, 8.0f, 6.0f);
+        for (const glm::vec3 q : { glm::vec3(24.0f, kLowY + 2.9f, -32.5f), glm::vec3(23.0f, kLowY + 2.8f, -42.0f), glm::vec3(24.2f, 0.0f, -24.0f) }) work(q, 8.0f, 6.0f);
+        for (const glm::vec3 q : { glm::vec3(20.2f, kLowY + 2.5f, -23.0f), glm::vec3(28.0f, kLowY + 2.5f, -23.0f) }) work(q, 8.0f, 1.9f);      // (white marble)
     }
     // The street door by night: one warm lamp high over the carpet (it throws the queue's shadows) and the portal's violet on the paving.
     if (P.club > 0.02f && night > 0.1f && glm::distance(eye, P.at + glm::vec3(24.0f, 2.0f, -9.0f)) < 90.0f) {

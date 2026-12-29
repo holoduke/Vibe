@@ -3920,7 +3920,8 @@ struct Commute::Impl {
             }
             // ... and before any other system's as well: a bus at the airfield's junction could not go on for the corner of a car that had stopped
             // for it at its flank, and nobody told that car (2026-12-29)
-            if (ok && !P.rev && c.v < 0.1f && c.still_t > 4.0f && (c.at_ground || c.waiting) && c.back_left <= 0.0f && !c.man.on && !c.passing) {
+            // (whatever it stands for itself: another pulled out of its stop beside a car in a queue)
+            if (ok && !P.rev && c.v < 0.1f && c.still_t > 4.0f && c.back_left <= 0.0f && !c.man.on && !c.passing) {
                 static thread_local std::vector<const VBox*> by_me;
                 space->around(to.c, 9.0f, by_me);
                 for (const VBox* o : by_me)

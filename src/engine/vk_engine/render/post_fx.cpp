@@ -650,7 +650,10 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
                            float(rt_.colorblind_mode));
     }
     const float indoor = glm::smoothstep(0.30f, 0.70f, P.enclosed) * rt_.exposure_indoor * (1.0f - P.day_room);      // (a room behind a window wall is not a dark room)
-    g.expo = glm::vec4(rt_.auto_exposure_strength, std::exp2(rt_.exposure_comp_ev), indoor, kRefAtDay / kDayAvg);
+    // Snow in the sun is some four times as bright as the summer's land, and the meter follows half of that: a quarter of the picture was pure
+    // white, without a drift or a ripple in it (2026-12-29). Out of doors by day it is exposed for the snow, as a photographer does (under trees less: there it lies in the shade).
+    const float for_snow = 0.60f * glm::clamp(env_->snow, 0.0f, 1.0f) * (1.0f - glm::clamp(env_->night, 0.0f, 1.0f)) * (1.0f - glm::smoothstep(0.30f, 0.70f, P.enclosed)) * (1.0f - 0.6f * P.wood_shade);
+    g.expo = glm::vec4(rt_.auto_exposure_strength, std::exp2(rt_.exposure_comp_ev - for_snow), indoor, kRefAtDay / kDayAvg);
     g.expo2 = glm::vec4(0.40f, 0.95f, rt_.exposure_speed_up, rt_.exposure_speed_down);
     {
         const glm::vec3 sky = rt_.sky_color;

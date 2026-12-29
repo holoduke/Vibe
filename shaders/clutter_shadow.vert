@@ -51,7 +51,7 @@ void main() {
     }
     float max_d = max(pc.p.z, 10.0);
     float reach = max_d * clamp(s * 2.2 + 0.22, 0.22, 0.85);
-    float fade = 1.0 - smoothstep(reach * 0.75, reach, dist);
+    float fade = (1.0 - smoothstep(reach * 0.75, reach, dist)) * (pc.p.y > 0.5 ? pc.p.y - 1.0 : 1.0);      // (1 + how much of it stands: in winter only the reeds)
     if (pc.p.y > 0.5 && pc.p.w > 0.5)   // ground-relief lift (scatter.vert)
         base.y += floor(inRotTint.x / 6.2831853) * 0.004 * (1.0 - smoothstep(10.0, 26.0, dist));
     if (fade < 0.03) {

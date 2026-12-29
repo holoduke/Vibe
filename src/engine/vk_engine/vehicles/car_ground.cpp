@@ -46,6 +46,7 @@ float CarGroundSys::car_ground(float x, float z) const {
     }
     if (float dh = 0.0f; highway::deck(x, z, dh)) gh = std::max(gh, dh);
     if (float rh = 0.0f; sector_road_floor().floor(x, z, rh)) gh = std::max(gh, rh);      // (a hosted place's road)
+    if (float rh = 0.0f; ramp_gore_at(x, z, rh)) gh = std::max(gh, rh);
     return gh;
 }
 
@@ -166,6 +167,7 @@ void VulkanEngine::JeepState::patch_rows(Patch& P, int j0, int j1, float wl, con
                 }
             if (float dh = 0.0f; gh < 1e29f && highway::deck(x, z, dh)) gh = std::max(gh, dh);       // (a bridge's deck)
             if (float dh = 0.0f; gh < 1e29f && my_line >= 0 && highway::deck_of(my_line, x, z, dh)) gh = std::max(gh, dh);       // (the flyover it is on)
+            if (float dh = 0.0f; gh < 1e29f && ramp_gore_at(x, z, dh)) gh = std::max(gh, dh);       // (the paving between two ramps)
             P.h[size_t(j) * kPatchN + i] = gh;
         }
 }

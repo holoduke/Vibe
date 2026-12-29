@@ -240,13 +240,17 @@ class ParkDirector {
     float drive(Mind& mind, const VBox& now, float reach, float stands, float dt, const VehicleSpace& space, At&& at) const {
         if (!anything_near(now.c, reach + 8.0f)) { mind.waited = 0.0f; return 1e9f; }
         bool told = false;
+        const Ground* mine = find(now.key);
+        const bool turns_here = mine && mine->given && stands < 1e8f;      // (his own turn off this way is given: he needs no room beyond it)
         for (float d = std::min(1.0f, reach); d <= reach; d += 1.0f) {
             const Ground* g = nullptr;
             const Say s = advice(now.key, now, at(d), &g);
             if (s == Say::Go) g = waits_at(now, at(d)); else told = true;
             if (!mind.heeds(s, now.key) && !(s != Say::Go && g && stands < 1e8f && on(*g, at(stands)))) {
-                // (KEEP CLEAR, whoever he is: he does not drive on to ground somebody waits for if there is no room for him beyond it)
-                if (g && !room_beyond(*g, now, d, space, at)) { g->lets = now.key; return std::max(d - kBefore, 0.0f); }
+                // (KEEP CLEAR, whoever he is: he does not drive on to ground somebody waits for if there is no room for him beyond it. Not who turns
+                //  off there himself: at the shopping centre one stood before his bay for minutes, for a car that wanted to back out on to the
+                //  same place and waited for him. 2026-12-29)
+                if (g && !turns_here && !room_beyond(*g, now, d, space, at)) { g->lets = now.key; return std::max(d - kBefore, 0.0f); }
                 continue;
             }
             if (glm::length(now.vel) < 0.3f && (!g || room_beyond(*g, now, d, space, at))) mind.waited += dt;      // (while those before him stand as well it costs him nothing)

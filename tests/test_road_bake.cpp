@@ -524,6 +524,56 @@ TEST_CASE("round every side road's mouth the ground has no ledge between the two
 
 // A ramp that comes in beside a road joined it by a step at right angles, 3 to 6 m to the side: cars on their way back to the
 // coast road, police cars and lorries stood across the ramp's mouth there (npc/road_graph.cpp merge).
+// (2026-12-29. Two ramps side by side at different heights: the picture's field has a texel every 4 m and drew the higher one's shelf through the
+//  lower one's sheet: grass on the asphalt beside the wall where the south highway begins)
+TEST_CASE("the land as the picture draws it does not stand through a ramp", "[roadbake][roads][rampland]") {
+    wc::build_streams({}, kWl, [](float,float){return 0.f;}, [](float,float){return kWl;});
+    highway::roadnet::reset();
+    highway::roadnet::search(kWl);
+    const glm::vec2 centre(1472.0f, 1664.0f);
+    std::vector<uint8_t> A, B; glm::vec4 bounds;
+    REQUIRE(highway::bake(centre, A, B, bounds, {}, nullptr));
+    const auto land = [&](float x, float z, float& g) {      // (as road_field.glsl reads it: the four texels round it)
+        const float fx = (x - centre.x + 0.5f * highway::kFieldSide) / highway::kFieldCell - 0.5f, fz = (z - centre.y + 0.5f * highway::kFieldSide) / highway::kFieldCell - 0.5f;
+        const int ix = int(std::floor(fx)), iz = int(std::floor(fz));
+        if (ix < 0 || iz < 0 || ix + 1 >= highway::kFieldN || iz + 1 >= highway::kFieldN) return false;
+        float d = 0.0f, h = 0.0f;
+        for (int k = 0; k < 4; ++k) {
+            const uint8_t* p = &A[(size_t(iz + (k >> 1)) * highway::kFieldN + size_t(ix + (k & 1))) * 4];
+            const float w = ((k & 1) ? fx - float(ix) : 1.0f - fx + float(ix)) * ((k >> 1) ? fz - float(iz) : 1.0f - fz + float(iz));
+            d += w * (float(p[0] * 256 + p[1]) * (2.0f * highway::kFieldMaxD / 65535.0f) - highway::kFieldMaxD);
+            h += w * (float(p[2] * 256 + p[3]) * (highway::kFieldHSpan / 65535.0f) + highway::kFieldHLo);
+        }
+        g = h - highway::cross_fall(std::abs(d));
+        return std::abs(d) < 8.0f;
+    };
+    int over = 0, at = 0; float worst = 0.0f, area = 0.0f; glm::vec2 where{ 0.0f };
+    for (int r = 0; r < 4; ++r) {
+        const int li = highway::ramp_line(r);
+        REQUIRE(li >= 0);
+        const std::vector<glm::vec3>& P = highway::line_points(li);
+        const float half = highway::kPaved * highway::line_width(li);
+        for (size_t i = 0; i + 1 < P.size(); ++i) {
+            const glm::vec2 a(P[i].x, P[i].z), t = glm::normalize(glm::vec2(P[i + 1].x, P[i + 1].z) - a), n(-t.y, t.x);
+            for (float u = 0.0f; u < glm::distance(a, glm::vec2(P[i + 1].x, P[i + 1].z)); u += 1.0f)
+                for (float o = -half; o <= half + 0.01f; o += 0.25f * half) {
+                    const glm::vec2 q = a + t * u + n * o;
+                    float sheet = 0.0f, g = 0.0f;
+                    if (!highway::deck_of(li, q.x, q.y, sheet) || !land(q.x, q.y, g)) continue;
+                    const auto& mouths = highway::junctions();      // (a side road's mouth across the ramp is that road's asphalt)
+                    if (std::any_of(mouths.begin(), mouths.end(), [&](const highway::Junction& J) { return J.kind == highway::Junction::kSideMouth && glm::distance(J.j, q) < 12.0f; })) continue;
+                    ++at;
+                    if (g - sheet > 0.06f) { ++over; area += 0.25f * half; if (std::getenv("VIBE_TEST_LIST")) std::printf("ramp %d at %.1f %.1f, %.1f beside its line: land %.2f, sheet %.2f\n", r, double(q.x), double(q.y), double(o), double(g), double(sheet)); }
+                    if (g - sheet > worst) { worst = g - sheet; where = q; }
+                }
+        }
+    }
+    INFO("land over a ramp at " << over << " of " << at << " places (" << area << " m2), the worst " << worst << " m at " << where.x << ", " << where.y);
+    CHECK(at > 3000);
+    CHECK(worst < 0.06f);      // (it was 0.21; what is left lies at a sheet's outer rim in a bend)
+    highway::roadnet::reset();
+}
+
 TEST_CASE("no way over the home roads steps sideways where a ramp joins a road", "[roadbake][roadgraph]") {
     wc::build_streams({}, kWl, [](float,float){return 0.f;}, [](float,float){return kWl;});
     highway::roadnet::reset();

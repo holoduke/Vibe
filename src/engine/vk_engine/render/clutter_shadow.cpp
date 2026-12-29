@@ -303,13 +303,16 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             return (qx - cam.x) * (qx - cam.x) + (qz - cam.z) * (qz - cam.z) < box_r * box_r;
         };
         if (scatter_.plant_buffer) {
-            pc.p.y = 1.0f;
+            pc.p.y = 2.0f;
             pc.p.w = rt_.terrain_raymarch_enabled ? 1.0f : 0.0f;
             pc.p.z = std::max(45.0f, rt_.grass_distance * 0.9f);
             vkCmdPushConstants(cmd, clutter_->shadow_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);
             for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) {
                 if (!scatter_.plant_count[sp]) continue;
                 if (sp == 16) continue;          // water lilies lie flat on the water: no shadow pass
+                const float stands = sp == 7 ? 1.0f : 1.0f - glm::smoothstep(0.25f, 0.60f, season_w_[3]);      // (in winter only the reeds: scatter.vert)
+                if (stands < 0.03f) continue;
+                pc.p.y = 1.0f + stands;
                 pc.p.z = plant_max_d(sp);   // same fade as the colour pass
                 if (cut_on) { pc.lamp = cut_pc; pc.lamp.x = scatter_.plant_diag[sp] > 0.0f ? scatter_.plant_diag[sp] : 1000.0f; }
                 vkCmdPushConstants(cmd, clutter_->shadow_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), &pc);

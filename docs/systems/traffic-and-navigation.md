@@ -455,6 +455,8 @@ The traffic centre (`npc/traffic_centre.h`) runs the junctions with lights. The 
 - *Red light, junction kept* (`commute.cpp at_bar`): a left turn takes its way over the junction 20 m before the stop line; when the light then went red it stood there and still had it, and the side road's car, out at green, waited for it in the middle until the main road had green. Who stands at a bar holds no junction now; the lights change up to 13 s sooner.
 - *No room left to pull in* (`npc_traffic.cpp can_pass`): two cars rolled up to a slow queue with 25 m between them; who overtook them found the gap closed and stood in the other lane, nose to nose with what came. The gap has to be there still when he is past them.
 - *Waits at the flank of a bus* (`commute.cpp`): the one behind backs up 1.2 m, before a bus or a lorry as well as before another commuter.
+  Whatever he stands for himself (2026-12-29): he may be the second in a queue, beside whom a bus pulls out of its stop.
+- *Nobody waits for room he does not need* (`park_director.h drive`): "keep clear" held a car back from ground whose far side was full, also when that ground was his by turn and he turned off on it. In the shopping centre's car park two waited on each other for good.
 
 Measured, 13 worlds of 4 days, before and after: 8,565 -> 8,670 trips, 26 -> 0 touches, 938 -> 302 waits over 40 s; long waits and standoffs at the launch site 201 -> 0. Thirteen other worlds, which had had no jam: 8,471 -> 8,452 trips, 231 -> 272 waits. One lane is enough there. Then the last five points above, 26 worlds of 4 days: 17,122 -> 17,125 trips, 574 -> 459 waits over 40 s, 15 -> 4 over two minutes, nobody touched, nobody stuck.
 

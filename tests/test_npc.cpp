@@ -4410,13 +4410,15 @@ TEST_CASE("npc: who stands at a red light does not keep the junction for his tur
 }
 // (2026-12-29, the airfield's junction: a car had stopped for a bus right at its flank; the bus could not go on for the car's corner, and the car waited for the bus)
 TEST_CASE("npc: a commuter who waits at the flank of a bus that cannot go on for him backs up a little", "[npc][commute][mouth]") {
+    // (the first at the line, who waits for his turn - and the one behind him, who stands there for the first alone: 2026-12-29, the quarry road's bus stop)
+    const float back = GENERATE(14.0f, 21.5f);
     const auto bus = npc::vs_key(npc::VSys::Medic, 77);
     uint32_t who = 0; glm::vec2 from(0.0f); npc::VBox its; float t = 0.0f, backed = 0.0f; int done = 0;
     int overlaps = 0, trips = 0; std::string lg;
     mouth_worst_stand(true, 6000, &overlaps, &trips, &lg, nullptr, [&](npc::VehicleSpace& V) {
         if (!who) {
             t -= npc::kStep;
-            std::vector<const npc::VBox*> near_v; V.around(glm::vec2(-1500.0f + 1.5f, 14.0f), 3.0f, near_v);      // (where the side road's cars wait)
+            std::vector<const npc::VBox*> near_v; V.around(glm::vec2(-1500.0f + 1.5f, back), 3.0f, near_v);      // (where the side road's cars wait)
             for (const npc::VBox* b : near_v)
                 if (t < 0.0f && npc::vs_sys(b->key) == npc::VSys::Commute && !(b->flags & npc::kVsPerson) && glm::length(b->vel) < 0.05f) {
                     who = b->key; from = b->c; t = 0.0f;
@@ -4431,7 +4433,7 @@ TEST_CASE("npc: a commuter who waits at the flank of a bus that cannot go on for
         V.put(its); V.note_blocked(bus, true, npc::kStep);
         if (const npc::VBox* b = V.get(who)) backed = std::max(backed, glm::dot(from - b->c, its.fwd()));
     });
-    INFO("backed up for it " << done << " times");
+    INFO(back << " m from the road's middle: backed up for it " << done << " times");
     CHECK(done > 0);
 }
 TEST_CASE("npc: fifty minutes at a side road's mouth without lights - nobody stands there for long, nobody is in another's car", "[npc][commute][mouth]") {
