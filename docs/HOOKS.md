@@ -148,7 +148,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FEET_PADS` | `engine/vk_engine/game_loop_test.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_FFMPEG` | `engine/video_rec.cpp` | VIBE_FFMPEG=<path to ffmpeg.exe>: the movie recorder's encoder program (else next to vibe.exe, tools/ffmpeg/, PATH) | Movie recorder (F6 / F7, 2026-12-14, agent "rec") |
 | `VIBE_FIELD_LIM_VIEW` | `engine/vk_engine/core/descriptors.cpp` | VIBE_FIELD_LIM_VIEW=1: the meadow's limit for the ground by the frame's field of view, as before 2026-12-07 (to compare: the baked ground is then made again ... | Levels of detail, grouping, streaming and the woods' culling: measured, one cause fixed (2026-12-07) |
-| `VIBE_FILM_BALL` | (not committed yet) `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_BALL=1: who is filmed (VIBE_FILM_TRACK, VIBE_FILM_PATH) is the ball of the match on the big pitch, not the player | The trailer |
+| `VIBE_FILM_BALL` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_BALL=1: who is filmed (VIBE_FILM_TRACK, VIBE_FILM_PATH) is the ball of the match on the big pitch, not the player | The trailer |
 | `VIBE_FILM_CAM` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_CAM="<frame>:<seconds>:<w/g/p/c/r>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h) | The trailer |
 | `VIBE_FILM_EYE` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_EYE=<file>: where the camera is, whoever's it is, a line a frame: eye, ahead, up, lens (degrees across), hour, clock (tools/video/one_take.py) | The trailer |
 | `VIBE_FILM_PATH` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_FILM_PATH=<file>: the film camera flies the file's rows, one a frame (tools/video/moves.py) | The trailer |
@@ -1318,9 +1318,9 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_PARTICLES` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
 | `VIBE_TEST_PARTY_BOWL` | `levels/city/code/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
 | `VIBE_TEST_PARTY_DANCE` | `levels/city/code/party_centre.cpp` | VIBE_TEST_PARTY_DANCE=<frame>: the player dances from then on (E on the club's floor) | Afterglow, the party centre (2026-12-22) |
-| `VIBE_TEST_PARTY_HOUR` | (not committed yet) `levels/city/code/party_centre.cpp` | VIBE_TEST_PARTY_HOUR=<h>: the hour the party centre's guests and lamps keep, whatever the sky's clock says (the film: a night goes over while they bowl) | The trailer |
+| `VIBE_TEST_PARTY_HOUR` | `levels/city/code/party_centre.cpp` | VIBE_TEST_PARTY_HOUR=<h>: the hour the party centre's guests and lamps keep, whatever the sky's clock says (the film: a night goes over while they bowl) | The trailer |
 | `VIBE_TEST_PARTY_LOOK` | `levels/city/code/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
-| `VIBE_TEST_PARTY_ROLL` | (not committed yet) `levels/city/code/party_centre.cpp` | VIBE_TEST_PARTY_ROLL=<lane>,<second of anim_time_>: that lane's guest begins a throw then, and every pin goes over | The trailer |
+| `VIBE_TEST_PARTY_ROLL` | `levels/city/code/party_centre.cpp` | VIBE_TEST_PARTY_ROLL=<lane>,<second of anim_time_>: that lane's guest begins a throw then, and every pin goes over | The trailer |
 | `VIBE_TEST_PATCH_SPLIT` | `engine/vk_engine/terrain/terrain_patches.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TEST_PEBBLES` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_TEST_PEBBLES=<stones a second>: the rear wheels throw that many, on any ground | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_TEST_PILEUP` | `engine/vk_engine/vehicles/car_crash.cpp` |  |  |

@@ -7,12 +7,12 @@
 <meta name="description" content="Watch the official Vibe trailer or jump to a scene on the island.">
 <meta property="og:title" content="Vibe · Chapter 1 — The Launch">
 <meta property="og:type" content="video.other">
-<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=film46">
-<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=film46">
+<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=film47">
+<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=film47">
 <meta property="og:video:type" content="video/mp4">
 <meta property="og:video:width" content="1280">
 <meta property="og:video:height" content="720">
-<meta property="video:duration" content="334">
+<meta property="video:duration" content="336">
 <style>
   :root { color-scheme: dark; --accent: #ffaf45; --muted: #b4b6bb; }
   * { box-sizing: border-box; }
@@ -66,15 +66,15 @@
   <section aria-label="Vibe trailer">
     <div>
       <div class="screen">
-        <video id="movie" controls playsinline preload="metadata" aria-label="Vibe official trailer" poster="poster.png?v=film46">
-          <source src="trailer_av1.mp4?v=film46" type='video/mp4; codecs="av01.0.09M.10, mp4a.40.2"'>
-          <source src="trailer.mp4?v=film46" type="video/mp4">
+        <video id="movie" controls playsinline preload="metadata" aria-label="Vibe official trailer" poster="poster.png?v=film47">
+          <source src="trailer_av1.mp4?v=film47" type='video/mp4; codecs="av01.0.09M.10, mp4a.40.2"'>
+          <source src="trailer.mp4?v=film47" type="video/mp4">
         </video>
         <button id="sound" hidden>Turn on sound</button>
       </div>
       <footer>
-        <span>Official trailer · 5:33 · 1080p60</span>
-        <a href="trailer.mp4?v=film46">Open MP4 ↗</a>
+        <span>Official trailer · 5:35 · 1080p60</span>
+        <a href="trailer.mp4?v=film47">Open MP4 ↗</a>
       </footer>
     </div>
     <nav aria-label="Trailer chapters">
@@ -86,14 +86,14 @@
       <a href="?play=1&amp;t=121.5"><span>2:01</span>The cliffs</a>
       <a href="?play=1&amp;t=136"><span>2:16</span>The balloon</a>
       <a href="?play=1&amp;t=146"><span>2:26</span>Up the volcano</a>
-      <a href="?play=1&amp;t=162.5"><span>2:42</span>The night</a>
-      <a href="?play=1&amp;t=186.5"><span>3:06</span>Boarding</a>
-      <a href="?play=1&amp;t=196"><span>3:16</span>Through the mountain</a>
-      <a href="?play=1&amp;t=219.5"><span>3:39</span>On the road</a>
-      <a href="?play=1&amp;t=237"><span>3:57</span>River and race</a>
-      <a href="?play=1&amp;t=285"><span>4:45</span>Flight and launch</a>
-      <a href="?play=1&amp;t=311"><span>5:11</span>The megalodon</a>
-      <a href="?play=1&amp;t=317.6"><span>5:17</span>The club</a>
+      <a href="?play=1&amp;t=163.5"><span>2:43</span>The night</a>
+      <a href="?play=1&amp;t=188.5"><span>3:08</span>Boarding</a>
+      <a href="?play=1&amp;t=198"><span>3:18</span>Through the mountain</a>
+      <a href="?play=1&amp;t=221.5"><span>3:41</span>On the road</a>
+      <a href="?play=1&amp;t=237.5"><span>3:57</span>Two races</a>
+      <a href="?play=1&amp;t=284"><span>4:44</span>Flight and launch</a>
+      <a href="?play=1&amp;t=313"><span>5:13</span>The megalodon</a>
+      <a href="?play=1&amp;t=319.6"><span>5:19</span>The club</a>
     </nav>
   </section>
 </main>
@@ -106,11 +106,11 @@
 
   // Old shared gallery links now seek to the closest scene in the film.
   const demos = {
-    bus: 40, tower: 84, walk: 84, longbar: 170, water: 109.5, tennis: 91.5, soccer: 91.5,
+    bus: 40, tower: 84, walk: 84, longbar: 171, water: 109.5, tennis: 91.5, soccer: 91.5,
     moorings: 101.5, breakers: 121.5, cascade: 121.5, castle: 121.5, bruna: 154.5, ridgeline: 146, rockfall: 146,
-    roadtrip: 219.5, crossroads: 219.5, escape: 230, highway: 219.5, tunnel: 196, dirt: 219.5, afterdark: 162.5, cars: 237,
-    firelight: 170, rollover: 230, impact: 230, windscreen: 230, shatter: 230, flight: 285, cockpit: 285,
-    parachute: 304.5, launch: 292.5, pad: 292.5, fromorbit: 72.5
+    roadtrip: 221.5, crossroads: 221.5, escape: 232, highway: 221.5, tunnel: 198, dirt: 237.5, afterdark: 163.5, cars: 250,
+    firelight: 171, rollover: 232, impact: 232, windscreen: 232, shatter: 232, flight: 284, cockpit: 284,
+    parachute: 306.5, launch: 294.5, pad: 294.5, fromorbit: 72.5
   };
 
   function markChapter() {
