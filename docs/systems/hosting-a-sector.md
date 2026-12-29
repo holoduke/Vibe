@@ -253,7 +253,7 @@ grass off it, and writes all that into your place as ordinary files. Nothing of 
 | `cars <n> [limit <km/h>]` | traffic, 12 cars at most, on one road of a place. A road with two ends gets its turning places by itself: they drive there, round, and back |
 
 `meets <folder>`, before the first `road`, names another place (seen from this one's folder: `meets ../city-old-mill/26`) whose roads lie there already.
-Your roads join them at their height, and your ground leaves them as they are; without that line the two places both raise the land where the roads
+Your roads join them at their height, and your ground leaves them as they are, also where your own `ground flat` would raise or lower it; without that line the two places both raise the land where the roads
 meet, and earth lies on the asphalt.
 
 A road follows the land, climbs 12 in 100 at most (a track no cars drive on: 15) and cuts through what is steeper; where it meets a road written before it, it

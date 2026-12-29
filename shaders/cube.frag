@@ -325,6 +325,7 @@ layout(push_constant) uniform PC {
 #define FG_SURFACE
 #include "sky_light.glsl"
 #include "facade_glass.glsl"      // a curtain wall: mullions, spandrels and panes on one quad (texture index -92 .. -95)
+#include "media_wall.glsl"        // a wall of light: what moves on it, drawn by the wall itself (texture index -96 .. -99)
 #include "people.glsl"         // skinned characters: regions, the look block, skin / hair materials (people_surface; the skinned branch of cube_main_surfaces.glsl)
 #include "shark_skin.glsl"     // the shark's skin (normal index -17; vk_engine/sharks.cpp)
 #include "car_plate.glsl"
@@ -776,7 +777,7 @@ void main() {
 #if !defined(VIBE_VEG_CARD) && !defined(VIBE_VEG_MESH)
     // A CURTAIN WALL (facade_glass.glsl; .a 4: .r how much it is night, .g which glass, .b the seed of its rooms): what comes through the glass;
     // the lighting pass adds what it mirrors (gbuffer1.a 1 on a self-lit pixel marks it).
-    if (KIT_BUILD && vEmissive.a > 3.5) {
+    if (KIT_BUILD && vEmissive.a > 3.5 && vEmissive.a < 4.5) {
         FgPixel g = facade_glass(vWorldPos, N, vUv, vEmissive.r, int(vEmissive.g + 0.5), vEmissive.b, vColor);
         if (scene.terrain_disp_params.w <= 0.5) g.light += iw_environment(reflect(normalize(vWorldPos - scene.camera_pos.xyz), g.n)) * g.mirror;      // (no lighting pass in this frame)
         outColor = vec4(g.light, 1.0);
@@ -789,7 +790,8 @@ void main() {
         vec3 e = vColor + vEmissive.rgb;
         // (.a 3: a pane whose room is drawn here - interior_window.glsl; .r is how much it is night)
 #if !defined(VIBE_VEG_CARD) && !defined(VIBE_VEG_MESH)
-        if (KIT_BUILD && vEmissive.a > 2.5) e = interior_window(vWorldPos, normalize(vNormal), vUv, vEmissive.r);
+        if (KIT_BUILD && vEmissive.a > 4.5) e = media_wall(vWorldPos, normalize(vNormal), vUv, vEmissive.r, int(vEmissive.g + 0.5), vColor);
+        else if (KIT_BUILD && vEmissive.a > 2.5) e = interior_window(vWorldPos, normalize(vNormal), vUv, vEmissive.r);
 #endif
         // Self-lit textured mesh (stained glass): the texture is the light.
         if (DRAW_GRASS.w < -0.5 && vTexParams.x > -0.5 && vTexParams.x < float(kTextureCount) - 0.5) {

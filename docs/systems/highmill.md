@@ -1,31 +1,69 @@
 # Highmill, the city of towers beside the old mill (2026-12-29)
 
-The owner asked for a small city of skyscrapers where the mill stands, about 1 x 1 km, of high quality and quick to draw, and agreed to begin
-with **one finished block**: four towers round a square. The mill stays, as part of the city's park. Nothing else of the city is built before
-the block is approved.
+The owner asked for a small city of skyscrapers where the mill stands, about 1 x 1 km, of high quality and quick to draw. It began with one
+finished block of four towers. Having seen it they asked for **a district four times as large: more buildings, bends in the streets, a passage,
+a futuristic city with a touch of cyberpunk, modern and artistic**. That is what stands here now, about 430 x 460 m. The mill stays, as part of
+the city's park. The rest of the square kilometre is not built before the owner has seen this.
 
 It is a place of files only (`assets/sectors/highmill/`, hosted as `hosting-a-sector.md` tells), 550 m east of the mill, on the valley floor
-where the road from home comes down: home coordinates (-22700, 49.6, -2257). Everything in it is made by
-`tools/planet/make_highmill.py [twist|lattice|lantern|waves|block|nav ..]` (about 2 s; no Blender), the roads by
-`vibe_sectors roads assets/sectors/highmill`.
+where the road from home comes down: home coordinates (-22700, 49.6, -2257), the origin of everything below (x east, z south).
+
+## How it is made
+
+Everything comes from `tools/planet/make_highmill.py` (no Blender, about 10 s for all), the ground under the roads from `vibe_sectors`:
+
+| File | What is in it |
+|---|---|
+| `highmill_plan.py` | **the plan**: the four streets, the plots, the passage's line, the paving's outer edge. Everything else follows from it |
+| `highmill_lib.py` | what the makers share: levels of detail, walls, belts, ribs, lobbies, plants |
+| `highmill_first.py` | the first four towers |
+| `highmill_neon.py` | the six of the district; screens, ribbons, lines of light, coloured lamps |
+| `highmill_arcade.py` | the passage |
+| `highmill_ground.py` | paving, trees, beds, street lamps, pool, the works of art, and the people's ways (`nav`) |
+
+After a change of a tower: `make_highmill.py <design>`, then `vibe_sectors overview assets/sectors` for the view from afar. After a change of the plan, in this
+order: `make_highmill.py streets plots`; `vibe_sectors roads assets/sectors/highmill`; `make_highmill.py ground nav`; `vibe_sectors link assets/sectors
+highmill:south:last brook-farm` when the south street moved; the overview.
 
 ## What stands there
 
 | Design | What it is | Triangles near / to 1.2 km / beyond |
 |---|---|---|
-| `twist` | 268 m, a rounded square of silver glass that turns 80 degrees on its way up; fins on every bay, a line of light up each corner | 60,000 / 1,800 / 700 |
-| `lattice` | 172 m, bronze glass in a cage of steel diagonals that come down to the paving as its columns | 9,900 / 4,400 |
+| `twist` (2x) | 268 m, a rounded square of glass that turns 80 degrees on its way up; fins on every bay, a line of light up each corner | 62,000 / 2,100 / 1,100 |
+| `lattice` (2x) | 172 m, glass in a cage of steel diagonals that come down to the paving as its columns | 10,000 / 4,400 / 100 |
 | `lantern` | 204 m, limestone in steps, piers between dark windows, planted terraces, a lantern that glows at night | 19,000 / 2,800 |
-| `waves` | 112 m, flats behind white balconies whose edge runs in waves | 55,800 / 6,600 / 280 |
-| `block` | the square: paving between dark bands (`PITCH`), a pool with two bridges, 60 trees, planted beds, benches, lamps, a sculpture | 16,500 |
+| `waves` (2x) | 112 m, flats behind white balconies whose edge runs in waves; washed in violet and cyan at night | 55,800 / 6,600 / 280 |
+| `needle` | 342 m, the landmark: a slender shaft of glass, two bands of steel with a line of light that wind up it out of the paving, two lenses to look out of | 26,800 / 3,700 / 1,300 |
+| `blade` (2x) | 226 m, a dark crystal: six sides folded into triangles, the fold that climbs round it drawn in neon, two facets are walls of light | 1,700 / 500 / 300 |
+| `stack` (2x) | 141 m, six houses on top of each other, none straight over the one below: a line of light in every joint, gardens on the ledges, two walls are screens | 18,100 / 900 / 600 |
+| `gate` | 124 m, two dark towers, a bridge with a garden between them, an arch of light below | 24,000 / 1,800 / 1,200 |
+| `loop` | 112 m, a building with a hole; the hole's inside is a river of light | 5,400 / 1,400 / 400 |
+| `capsule` | 92 m, a dark mast full of cabins with one round window each, in several colours | 22,000 / 3,500 / 900 |
+| `arcade` | **the passage** (below) | 103,000 / 4,600 / 500 |
+| `ground` | paving, 216 trees, 99 street lamps, 112 low ones, 35 beds and groves | 91,500 / 4,500 / 1,300 |
 
-The towers are **designs on plots** (`plots`, `plot` in `place.pkg`): however many of one design stand in the city, it is in memory once.
-The rest of the city is meant to be made of these and a few more. The ground floors are real rooms behind real glass and open to walk into;
-above them every window is drawn by the wall itself.
+The towers are **designs on plots** (`plots`, `plot` in `place.pkg`): however many of one design stand in the city, it is in memory once. A plot
+may be mirrored, turned by quarters and have **a colour set** (`colour <set> <material> <slot> r g b`): the second of each looks like another building.
 
-The people (34 who live there: `highmill.nav`, made by `nav`) walk the bands of the paving, sit on the benches, cross the bridges. The ring
-street has eight cars. The north avenue ends on the road from home, the south one is where the road to Brook Farm begins
-(`vibe_sectors link assets/sectors highmill:south:last brook-farm`; before the city it began at the mill's lane).
+- **The passage** runs in two bends from the cross street to the needle's square: glass vault, 30 shops of seven kinds behind real glass, a gallery
+  above them, two bridges, three lines of light that wind along under the vault, gardens on the roofs of its houses.
+- **The avenue** comes in from the road from home through a row of leaning neon frames. A koi of cloth and wire hangs over the pool; by the
+  needle stands a garden of thin rods of light.
+- 64 people live there and walk the squares and the passage; the ring street has 12 cars. The south street is where the road to Brook Farm begins.
+
+## Walls of light
+
+Texture index **-96 .. -99** in `place.pkg` is a screen (`shaders/media_wall.glsl`, `facade_glass.h media_wall`): -96 light that flows, -97 a sign in an
+invented script, -98 koi, -99 contour lines. All are worked out by the pixel, there is no film or picture behind them. `uv` counts metres (a sign: characters and
+lines); whole 256s in `u` are the screen's number, so no two show the same. Close by the diodes are seen, from afar their mean. Mirrors and the
+ray-traced scene get the wall's mean colour (`rt.cpp`). By day they are dimmed to stand in sunlight, at night they are weaker still.
+
+**Light at night has to be weak to have a colour.** The exposure opens up after dark, and what is bright then goes white in the tonemapper. So
+`night lamp <by day> <at night>` of the neon is 11 and 1, and wide soft bands on the towers' crowns carry the skyline's colour, not thin bright lines.
+On a plot a material's `night window` and `night lamp` work as they do elsewhere (until 2026-12-29 a plot knew only its rooms' lights).
+
+A lamp's line in a `.col` file may end in `reach <m> colour <r> <g> <b> [glow]`: a coloured one, and with `glow` a sprite of light without a shadow - what the
+signs throw on the paving.
 
 ## The curtain wall: a facade without geometry
 
@@ -55,11 +93,15 @@ GPU, 2560 x 1440, the usual settings (2026-12-29; `VIBE_TEST_VIEWS`, medians), a
 
 | From | 15 h | 22 h |
 |---|---|---|
-| the air, all four towers | 19.7 ms | 18.8 ms |
-| the square, by the pool | 18.5 | 19.7 |
-| the street under the glass | 17.5 | 18.1 |
-| the square's corner | 18.5 | 19.7 |
-| the forest roads to it (trees, not towers) | 25 - 26 | 22.5 |
+| the air, the whole district | 20.0 ms | 19.3 ms |
+| the air, among the towers | 17.5 | 17.1 |
+| the square, by the pool | 18.4 | 19.6 |
+| the square's corner | 17.2 | 18.1 |
+| the passage | 22.8 | 22.5 |
+| under the gate's arch | 18.1 | 18.3 |
+| the needle's square | 17.7 | 18.2 |
+
+That is what the first block of four towers cost (17.5 - 19.8). The passage is the dearest: light through a glass roof, mirrors in floor and panes.
 
 At home nothing changed: the same six places before and after, day and night, within 0.25 ms either way. Until somebody comes near only its card is there (`root.cards`).
 
@@ -77,4 +119,6 @@ light for all its panes, and the towers stood as grey blocks from 1.5 km on.
 - A lamp's line in a `.col` file may end in `warm` after `reach`: a floodlight that washes a facade in warm light instead of a sports field's cold one
   (`place_package.h RoomLamp::warm`, `package_stream.cpp`).
 - `vibe_sectors link` keeps clear of another place by that place's own size, not by 400 m (`sector_link.cpp`).
+- **A place's levelled ground stops at a neighbour's road** (`sector_roads_make.cpp Neighbours::undo`): the paved entrance filled the small valley the
+  road from home runs through, and 60 m of that road lay under grass. Under a road named by `meets` the land stays what that road was made on, with a bank of 6 m.
 

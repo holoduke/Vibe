@@ -458,6 +458,15 @@ bool parse_lightin(std::string_view line_v, RoomLamp& out) {
             if (!std::strncmp(r, "warm", 4) && (r[4] == '\0' || r[4] == ' ' || r[4] == '\t' || r[4] == '\r' || r[4] == '#')) {      // (a facade's lamp, not a field's)
                 L.warm = true; r += 4;
                 while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+            } else if (!std::strncmp(r, "colour", 6)) {      // (a coloured one)
+                if (std::sscanf(r, "colour %f %f %f%n", &L.colour.x, &L.colour.y, &L.colour.z, &m) != 3 || !(glm::min(L.colour.x, glm::min(L.colour.y, L.colour.z)) >= 0.0f) ||
+                    !(glm::max(L.colour.x, glm::max(L.colour.y, L.colour.z)) <= 4.0f)) return false;
+                L.warm = true; r += m;
+                while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+                if (!std::strncmp(r, "glow", 4) && (r[4] == '\0' || r[4] == ' ' || r[4] == '\t' || r[4] == '\r' || r[4] == '#')) {
+                    L.glow = true; r += 4;
+                    while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+                }
             }
         }
     }

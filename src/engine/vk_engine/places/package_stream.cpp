@@ -538,10 +538,11 @@ struct SideData {
     struct RoomCone {
         float inner, reach;
         uint8_t kind;
-        bool warm;
+        bool warm, glow;
+        glm::vec3 colour;
         explicit RoomCone(const place_package::RoomLamp& l)
             : inner(l.cos_inner), reach(l.reach > 0.f ? l.reach : kRoomSpotReach),
-              kind(l.wash ? 3 : l.sky ? (l.cast ? 4 : 2) : l.night_only ? 1 : 0), warm(l.warm) {}      // (4: `sky cast`, a sky light with a shadow)
+              kind(l.wash ? 3 : l.sky ? (l.cast ? 4 : 2) : l.night_only ? 1 : 0), warm(l.warm), glow(l.glow), colour(l.colour) {}      // (4: `sky cast`, a sky light with a shadow)
     };
     std::vector<RoomCone> room_cones;
     struct Zone { std::string set; glm::vec3 lo, hi; float show; };
@@ -2043,6 +2044,7 @@ void PackagesSys::pkg_stream_poll() {
                                 const int group = int(pr.night_v.x);
                                 if (plots::window_lit(int(pi), group)) { I.night = Material::kWindow; I.night_v = plots::window_colour(plots::window_tone(int(pi), group)) * pr.night_v.y; }
                             }
+                            else if (pr.glow == Material::kWindow || pr.glow == Material::kLamp) { I.night = pr.glow; I.own = pr.own; I.night_v = pr.night_v; }      // (`night window`, `night lamp` on a plot, 2026-12-29: a pane or a tube lit whoever is home)
                             else if (pr.glow == Material::kRoom) { I.night = Material::kRoom; I.own = pr.own; I.night_v = pr.night_v * (plots::home(int(pi)) ? 1.0f : plots::kAwayRoomLight); }
                         }
                         Q.count[role] = uint32_t(to.size()) - Q.first[role];
@@ -2252,6 +2254,7 @@ void PackagesSys::pkg_stream_poll() {
                 for (auto& i : *v) {
                     if (i.night == Material::kWindow) i.g.emissive = night > 0.01f ? glm::vec4(i.night_v * night, 2.0f) : glm::vec4(0.0f);
                     else if (i.night == Material::kRoom) i.g.emissive = glm::vec4(i.own + i.night_v * night, 0.0f);
+                    else if (i.night == Material::kLamp) i.g.emissive = glm::vec4(i.own * glm::mix(i.night_v.x, i.night_v.y, night), 1.25f);
                 }
         }
     }
@@ -2547,8 +2550,8 @@ bool PackagesSys::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>
             if (li < P.room_spots.size() && P.room_spots[li].w >= -1.0f && spots) {
                 const glm::vec3 ax = glm::normalize(glm::mat3(P.X) * glm::vec3(P.room_spots[li]));
                 light_list_add_room_spot(P.to_chart(glm::vec3(l)), w * kRoomLampPower, ax, cone.inner, P.room_spots[li].w,
-                                         flood && !cone.warm ? glm::vec3(.92f,1.04f,1.22f) : glm::vec3(1.f),
-                                         flood ? .29f : -.1f, false, cone.reach);
+                                         flood && !cone.warm ? glm::vec3(.92f,1.04f,1.22f) : cone.colour,
+                                         flood ? .29f : -.1f, cone.glow, cone.reach);
                 continue;
             }
             out.push_back(glm::vec4(P.to_chart(glm::vec3(l)), w)); any = true;

@@ -736,6 +736,13 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
             put(kept, g, far_mask(0xFFu, g.bmin, g.bmax, n_far_masked), glm::vec4(g.tint * (lit ? 0.02f : 0.30f), lit ? 1.0f : 0.0f),
                 lit ? glm::vec4(0.13f, 0.108f, 0.078f, 1000.0f) : glm::vec4(0.0f, 0.0f, 0.0f, 1000.0f), kNoTex);      // (.w 1000: a curtain wall, to a mirror's ray - refl_trace.comp hit_light)
             gp = nullptr;  // this slot is already complete
+        } else if (facade::media_wall(g.tex_albedo)) {
+            // A wall of light: its mean (media_wall.glsl kMwMean) to a mirror's ray, no shadow - the wall it hangs on throws that.
+            glm::vec4 k[4];
+            sys<PackagesSys>().mesh_part_consts(gp, k);
+            const glm::vec3 mean = (g.tex_albedo == -97 ? glm::vec3(0.62f) : glm::vec3(0.34f, 0.24f, 0.42f)) * g.tint * glm::mix(1.35f, 0.85f, k[1].r);
+            put(kept, g, far_mask(0x08u, g.bmin, g.bmax, n_far_masked), glm::vec4(g.tint * 0.05f, 1.0f), glm::vec4(mean, 0.0f), kNoTex);
+            gp = nullptr;  // this slot is already complete
         } else if (g.emissive.a > 0.5f) {
             // A lamp reflects its daytime colour without blocking the sun.
             glm::vec4 k[4];

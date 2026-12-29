@@ -97,7 +97,10 @@ struct Neighbours {
     }
     double ground(const glm::dvec3& q) const { double h = 0.0; for (const Tiles& t : tiles) h += t.at(q); return h; }
     // how much of a place's own ground may lie at (x, z): none on such a road and on its verge, all of it 4 m from its edge
-    double free(double x, double z) const { float d, y; if (!field.near_edge(float(x), float(z), d, y)) return 1.0; const double t = std::clamp((double(d) - 0.8) / 3.2, 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+    double free(double x, double z, double over = 3.2) const { float d, y; if (!field.near_edge(float(x), float(z), d, y)) return 1.0; const double t = std::clamp((double(d) - 0.8) / over, 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+    // ... and of what the place levels round itself: a road that lay there first keeps the land it was made on, with a bank of 6 m beside it (a new
+    // paved entrance filled the valley the road from home runs through, and the road was gone for 60 m, 2026-12-29)
+    double undo(const Land& W, double x, double z) const { const double f = free(x, z, 6.0); return f < 1.0 ? (1.0 - f) * W.levelled(x, z) : 0.0; }
 };
 
 bool make(const std::string& folder, float wl, Made& out, std::string* error) {
@@ -152,7 +155,7 @@ bool make(const std::string& folder, float wl, Made& out, std::string* error) {
     }
     Neighbours next;
     if (!next.read(folder, meets_of(rt.text()), W, err)) return no(source + ", " + err);
-    const auto land = [&](double x, double z) { return W.height(x, z) + next.ground(point(x, z)); };
+    const auto land = [&](double x, double z) { return W.height(x, z) - next.undo(W, x, z) + next.ground(point(x, z)); };
 
     // ---- the roads on it
     std::vector<Line> v;
@@ -168,7 +171,7 @@ bool make(const std::string& folder, float wl, Made& out, std::string* error) {
     const double half = std::max(reach + kGroundReach + 4.0, far_tile + 4.0);
     if (reach * 1.4143 > double(sector_check::kGroundMost)) return no("the roads go " + std::to_string(int(reach)) + " m out: a place's own ground ends " + std::to_string(int(sector_check::kGroundMost / 1.4143f)) + " m from its middle, east, west, north and south");
     const std::vector<std::string> tiles = region::make_ground(folder, { at.x, at.z }, { 0.0, 0.0 }, half, [&](double x, double z) {
-        const double was = own.at(point(x, z));
+        const double was = own.at(point(x, z)) - next.undo(W, x, z);
         float d, y;
         if (!field.near_edge(float(x), float(z), d, y)) return float(was);
         const float made = ground_delta(field, float(x), float(z), float(crest(field, land, x, z)));

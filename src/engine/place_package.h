@@ -21,7 +21,7 @@
 //   heights <file>               a height tile of its own ground, ground/h_<sector>.vht (engine/region_tile.h; `vibe_sectors ground` makes them)
 //   material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>]
 //                                how the model's groups of that material are dressed: a texture slot (negative: a
-//                                finish of cube_surface_helpers.glsl, -1 painted; -92 .. -95 a curtain wall: facade_glass.h), a tint, metres a repeat, a glow
+//                                finish of cube_surface_helpers.glsl, -1 painted; -92 .. -95 a curtain wall, -96 .. -99 a wall of light: facade_glass.h), a tint, metres a repeat, a glow
 //                                [own <r> <g> <b>] a little light of its own (a lit room's wall), not a lamp
 //                                [day] as bright by day (a sign indoors) [nolod] no coarser levels (thin strips)
 //                                [clean] not pasted into the ground at its foot (it stands on paving: ground_paste.glsl)
@@ -272,6 +272,8 @@ struct RoomLamp {
     float     cos_inner = 1.0f, cos_outer = -2.0f;   // cos of the half angles; cos_outer < -1: all round
     bool      night_only = false;                    // Off by day.
     float     reach = 0.f;                           // Optional floodlight range in metres for night spots. Zero keeps the indoor default.
+    glm::vec3 colour{1.0f};                          // `reach <m> colour <r> <g> <b>`: a coloured one (a neon sign's light on the street)
+    bool      glow = false;                          // ... `glow`, the last word: a light sprite - no shadow, no highlight, summed exactly: cheap and without grain
     bool      warm = false;                          // `reach <m> warm`: the light of a lamp that washes a facade (a floodlight without it is a field's: cold)
     bool      sky = false;                           // `sky` (last word, a spot only): A WINDOW'S SKY LIGHT - on by day only, as strong as the day, the sky's
                                                      // hue, a soft source half a metre round (package_stream.cpp; state/lights.h sky_portal_tint)
