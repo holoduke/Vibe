@@ -502,6 +502,7 @@ void VulkanEngine::destroy_terrain_raymarch_pipeline() {
     // frame generation timing out on them: a device-lost error on the way out.
     for (auto& f : terrain_rm_build_) if (f.valid()) f.wait();
     sys<WaterSys>().destroy_terrain_water_pass();
+    sys<WaterSys>().destroy_water_mirror();
     if (terrain_water_build_.valid()) terrain_water_build_.wait();
     finish_terrain_raymarch_pipeline();          // (all ready now: just collects them)
     if (terrain_raymarch_lite_pipeline_)    vkDestroyPipeline(device_, terrain_raymarch_lite_pipeline_, nullptr);

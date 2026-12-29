@@ -58,7 +58,7 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Com
 void main() {
     ivec2 cells = ivec2(pc.mvp[0].xy + 0.5);
     int tile = int(gl_WorkGroupID.y), v = int(gl_WorkGroupID.x) * 64 + int(gl_LocalInvocationIndex);
-    if (v >= WG_POINTS || Commands(floatBitsToUint(pc.mvp[1].xy)).cmd[tile * 5 + 1] == 0u) return;
+    if (v >= WG_POINTS || Commands(WG_ADDRESS(pc.mvp[1].xy)).cmd[tile * 5 + 1] == 0u) return;
     g_far_chart = scene.globe_info.x > 0.5;
     vec3 cam = scene.camera_pos.xyz;
     float wl = wg_sea_level();
@@ -137,5 +137,5 @@ void main() {
         }
         off = vec3(dxz.x, h + su_h, dxz.y);
     }
-    WgPoints(floatBitsToUint(pc.mvp[1].zw)).at[tile * WG_POINTS + v] = uvec2(packHalf2x16(off.xz), floatBitsToUint(off.y));
+    WgPoints(WG_ADDRESS(pc.mvp[1].zw)).at[tile * WG_POINTS + v] = uvec2(packHalf2x16(off.xz), floatBitsToUint(off.y));
 }

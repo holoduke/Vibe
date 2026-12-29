@@ -1017,6 +1017,10 @@ float mirrorLand(vec2 p) {
 #ifndef VIBE_WATER
     float h = nf_height_lin(p);
     if (h > -1e8) return h;
+#ifdef VIBE_WATER_PASS
+    h = wm_land(p);      // (2026-12-29: 4 km each way at 16 m - water_mirror.glsl; from 500 m on the water showed the sky)
+    if (h > -1e8) return h;
+#endif
     if (!rm_far_chart()) { vec3 cone = brunaField(p); if (cone.z > 0.5) return cone.x; }
     vec2 P0, P1;
     if (range_at(p, P0, P1)) { float R = range_read(textureLod(u_range, (P0 + P1) / (kRangeCell * kRangeSize), 0.0).rg); if (R > 40.0) return R + 30.0; }
@@ -1024,7 +1028,7 @@ float mirrorLand(vec2 p) {
     return -1e9;
 }
 vec3 mirrorNormal(vec2 p, float t) {
-    float e = max(1.5, 0.008 * t);
+    float e = max(t > 420.0 ? 12.0 : 1.5, 0.008 * t);      // (the far heights stand 16 m apart)
     vec4 h;
     RM_ONE_COPY for (int i = 0; i < 4; ++i) {
         float s = (i & 1) == 0 ? -e : e;

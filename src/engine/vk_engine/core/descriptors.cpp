@@ -628,6 +628,19 @@ void VulkanEngine::init_descriptors() {
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         all_bindings.push_back(x);
     }
+    // Binding 89 (water/water_mirror.cpp; shaders/water_mirror.glsl): the last frame's finished picture, which the water mirrors -
+    // the upscaler's output (both the same), or the two histories of the engine's own filters.
+    {
+        VkDescriptorSetLayoutBinding x{};
+        x.binding = 89;
+        x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        x.descriptorCount = 2;
+        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        all_bindings.push_back(x);
+        x.binding = 90;                  // ... and the land's heights every 16 m, 4 km each way
+        x.descriptorCount = 1;
+        all_bindings.push_back(x);
+    }
     // Binding 68 (kit_atlas.cpp; shaders/gse_kit.glsl): the launch site's equipment atlas, a 2D array of
     // its own (the scene's texture slots are all taken). Written in init_kit_atlas.
     {
@@ -1742,6 +1755,7 @@ void VulkanEngine::update_scene_ubo() {
     }
     sys<PlantsSys>().prepare_tree_shadows(data);
     sys<WaterSys>().water_history_fill(data);
+    sys<WaterSys>().water_mirror_fill(data);
     data.layout_end = glm::vec4(float(sizeof(SceneUBO)), 0.0f, 0.0f, 0.0f);
     // (the level's ground shapes are no longer in this block: ground_shapes.cpp, scene binding 78)
     // Hand flashlight.

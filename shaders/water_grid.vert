@@ -34,7 +34,7 @@ void main() {
     float wl = wg_sea_level();
     float t;
     vec2 xz = wg_plane(cam, scene_ray(wg_ndc(vec2(wg_point(gl_InstanceIndex, gl_VertexIndex, cells)), vec2(cells), pc.mvp[0].zw)), wl, t);
-    uvec2 q = WgPoints(floatBitsToUint(pc.mvp[1].zw)).at[gl_InstanceIndex * WG_POINTS + gl_VertexIndex];
+    uvec2 q = WgPoints(WG_ADDRESS(pc.mvp[1].zw)).at[gl_InstanceIndex * WG_POINTS + gl_VertexIndex];
     vec2 aside = unpackHalf2x16(q.x);
     gl_Position = pc.model * vec4(xz.x - cam.x + aside.x, wl - cam.y + uintBitsToFloat(q.y), xz.y - cam.z + aside.y, 1.0);
 }

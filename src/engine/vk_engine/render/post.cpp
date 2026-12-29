@@ -4,6 +4,7 @@
 // feeds binding 3 lives in vk_engine/bloom.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/world_textures.h"
 #include "engine/globe.h"
 #include "engine/home_mountains.h"
@@ -279,12 +280,14 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
             wh.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wh.pImageInfo = &ih;
             vkUpdateDescriptorSets(device_, 1, &wh, 0, nullptr);
         }
+    VkImageView finished[kHistorySlots]{};
     for (int s = 0; s < kHistorySlots; ++s) {
         VkImageView hist_src = next == Source::Dlss ? dlss_->output_view
                               : next == Source::Fsr3 ? fsr3_->output_view
                               : next == Source::Fsr2 ? fsr2_->output_view
                               : next == Source::Taau ? taau_->view[s]
                               : history_view_[s];
+        finished[s] = hist_src;
         VkDescriptorImageInfo i_hist{ linear_sampler_, hist_src,
                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo i_depth{ linear_sampler_, depth_view_,
@@ -371,6 +374,7 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
             vkUpdateDescriptorSets(device_, 1, &wbl, 0, nullptr);
         }
     }
+    sys<WaterSys>().water_mirror_bind(finished[0], finished[1]);
 }
 
 void VulkanEngine::destroy_compose() {
