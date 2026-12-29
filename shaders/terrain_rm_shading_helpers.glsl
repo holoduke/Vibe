@@ -426,6 +426,9 @@ float rm_tree_foot(vec2 xz) {
     vec3 nm = texelFetch(u_normal[22], ivec2(2, 0), 0).rgb * 255.0;
     if (abs(nm.r - 77.0) > 0.5 || abs(nm.g - 123.0) > 0.5 || abs(nm.b - 201.0) > 0.5) return 0.0;
     vec3 na = texelFetch(u_normal[22], ivec2(0, 0), 0).rgb * 255.0, nb = texelFetch(u_normal[22], ivec2(1, 0), 0).rgb * 255.0;
+#ifdef VIBE_METAL      // (a byte read back is not quite whole on Apple's GPUs: times 65536 the window lay tens of metres off)
+    na = round(na); nb = round(nb);
+#endif
     vec2 org = (vec2(na.r * 65536.0 + na.g * 256.0 + na.b, nb.r * 65536.0 + nb.g * 256.0 + nb.b) - 8388608.0) * 64.0;
     vec2 l = xz - org;
     if (any(lessThan(l, vec2(4.0))) || any(greaterThan(l, vec2(1019.0)))) return 0.0;      // (veg_stream.cpp kNfSide 1024)

@@ -56,6 +56,9 @@ Window::Window(const WindowConfig& cfg) {
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+#ifdef __APPLE__      // (a Retina screen has four pixels to a point, and there is no upscaler on macOS yet; VIBE_RETINA=1: all of them)
+    glfwWindowHint(GLFW_COCOA_RETINA_FRAMEBUFFER, std::getenv("VIBE_RETINA") ? GLFW_TRUE : GLFW_FALSE);
+#endif
 
     // A player's window is made out of sight and shown once it stands where it should (engine/window_place.h).
     if (cfg.player) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);

@@ -139,6 +139,20 @@ functions they ask for, so nobody keeps a list. `tools/release/stage.sh` ships i
 
 **Hooks**: `VIBE_TEST_NO_CLOSE` (`window.cpp`: a close from outside is ignored - a measuring run that a window-closing script must not end; `--frames` and the menu still end it), `VIBE_PROF_ALWAYS=1` (the GPU pass times once a second in every state).
 
+## macOS (2026-12-29)
+
+The game builds and runs on Apple silicon through MoltenVK, without ray tracing (Metal's is not in MoltenVK). `tools/mac/build.sh` builds
+into `build_mac/` (its first lines say what to install), `tools/mac/play.sh` starts the game; the first start puts lighter settings in
+`vibe_settings.cfg` (`tools/mac/light_settings.sh`) and keeps the old ones as `vibe_settings.cfg.before-light`.
+
+- **Windows compiles none of it.** The Mac's own files are `src/platform/macos/`, `tools/cmake/macos.cmake` and `macos_targets.cmake`
+  (included under `if(APPLE)`) and `shaders/taau_metal.glsl`. In a shared file a difference stands behind `__APPLE__`, `VIBE_NO_RT` or
+  (shaders) `VIBE_METAL`: chosen by the compiler, never while the game runs.
+- `vulkan_no_rt.cpp` answers the ray tracing calls with nothing and keeps destroyed objects for a second; the shaders' ray queries are
+  defined as "meets nothing" (`macos.cmake`). `platform.cpp` sets the lighter defaults.
+- TAAU is the upscaler: its own shader there, with the camera's jitter as for DLSS and FSR (`upscale_plan.h external`).
+- Not there yet: the movie recorder and the films on Neo City's screens (`video_rec_off.cpp`, `video_play_off.cpp`).
+
 ## Build speed
 
 **Four things make it fast.**

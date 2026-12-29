@@ -922,6 +922,9 @@ void PlantsSys::wv_nf_poll() {
     // new shot opened on bare ground with the grass jumping up. (story.cpp: story_cut_now - a cut hides one long frame)
     const bool cut = eng.sys<StorySys>().story_cut_now() && glm::distance(glm::vec2(eng.sys<StorySys>().story_eye().x, eng.sys<StorySys>().story_eye().z), S.nf_center) > 72.0f;
     if (cut) { eye = eng.sys<StorySys>().story_eye(); if (S.nf_active && S.nf_job.valid()) S.nf_job.wait(); }
+#ifdef __APPLE__
+    static      // (clang: std::min takes it by reference inside the job below)
+#endif
     constexpr int N = kNfSide;
     // (2026-12-05 "forest": the texture is made at the first call - during loading - and every bake is copied into it with
     //  the frame's uploads, record_nf_upload. It used to be made when the first bake landed, with a wait for the

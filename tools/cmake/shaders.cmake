@@ -28,7 +28,7 @@ file(MAKE_DIRECTORY ${SHADER_OUTPUT_DIR})
 #                           Not optional: without it the driver needs far more memory and time for the terrain.
 #   -MD -MF <out>.d         the files a shader really includes, for Ninja: editing one .glsl rebuilds its
 #                           users only (until 2026-12-03 every shader depended on every .glsl).
-set(VIBE_GLSLC_FLAGS --target-env=vulkan1.3 -O ${VIBE_REVZ_DEF})
+set(VIBE_GLSLC_FLAGS --target-env=vulkan1.3 -O ${VIBE_REVZ_DEF} ${VIBE_PLATFORM_SHADER_DEFS})      # (the last: empty but on macOS, macos.cmake)
 
 # THE SHADER CACHE (tools/cmake/shader_cache.cmake; option VIBE_SHADER_CACHE, on): the nine builds of the
 # terrain shader are 30 - 60 s of spirv-opt each, and every build folder (build/, build_ship/, build_<name>/)

@@ -37,6 +37,10 @@ void main() {
 #endif
     if (vTexParams.w < 1.5 && scene.crater_info.x > 0.5 && crater_cut(vWorldPos, abs(normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos))).y))) discard;
 #ifdef VIBE_REVZ
+#ifdef VIBE_METAL      // (macOS, tools/cmake/macos.cmake: here the two do not agree - a hair further away, so the colour pass never loses to it)
+    gl_FragDepth = gl_FragCoord.z * (1.0 - 1e-6);
+#else
     gl_FragDepth = gl_FragCoord.z;
+#endif
 #endif
 }

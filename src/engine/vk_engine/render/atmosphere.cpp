@@ -343,7 +343,9 @@ void VulkanEngine::init_clouds() {
     volume(cloud_->cells, VK_FORMAT_R8G8B8A8_UNORM, 96, 96, 96, "cloud cells");
     volume(cloud_->field, VK_FORMAT_R16_SFLOAT, 160, 112, 160, "cloud erosion");
     volume(cloud_->advection, VK_FORMAT_R16G16B16A16_SFLOAT, 112, 80, 112, "cloud advection");
+#ifndef __APPLE__      // (a check while compiling only; clang takes no const float in one)
     static_assert(cloud_sampling::cloud_light_cells == 128.f);
+#endif
     volume(cloud_->density, VK_FORMAT_R16_SFLOAT, 128, 40, 128, "cloud density");
     volume(cloud_->lighting, VK_FORMAT_R16G16B16A16_SFLOAT, 128, 40, 128, "cloud light");
     VkBuffer staging{};

@@ -93,6 +93,7 @@ external/_dl/
 tools/*.exe
 tools/*.obj
 vibe_settings.cfg.user-backup
+vibe_settings.cfg.before-light
 vibe_settings.cfg.tmp
 *.cfg.town
 *.cfg.town.tmp
