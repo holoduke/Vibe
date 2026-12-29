@@ -1183,11 +1183,12 @@ def nav():
     mouth_in = [rin, (road_x(9.0) - 4.6, 9.0), (31.5, 6.2), (26.5, 5.4)]
     mouth_out = [(26.5, -5.2), (31.5, -6.0), (road_x(-10.0) - 4.6, -10.0), rout]
     for (nm, x, turn) in (('13', 13.0, [(23.0, 8.4), (19.0, 10.8), (16.4, 10.8), (14.2, 9.8), (13.05, 7.2)]), ('20', 20.5, [(24.2, 8.4), (22.6, 9.3), (21.1, 8.4), (20.55, 6.4)])):
-        way('in' + nm, mouth_in + turn + [(x, 2.4)])
-        way('mid' + nm, [(x, 2.4), (x, -2.4)])
+        # (the two places of a lane lie 6.2 m apart: 4.8 m, as the pumps do, is less than a car is long, and the second never arrived)
+        way('in' + nm, mouth_in + turn + [(x, 3.1)])
+        way('mid' + nm, [(x, 3.1), (x, -3.1)])
         back = [(x, -7.0), (14.6, -10.2), (18.0, -11.2), (22.6, -8.6)] if nm == '13' else [(x, -6.6), (21.3, -8.8), (23.4, -8.4)]
-        way('out' + nm, [(x, -2.4)] + back + mouth_out)
-        STOPS.append(('pump' + nm + 'a', x, 2.4, ASPH, 0.0, -1.0)); STOPS.append(('pump' + nm + 'b', x, -2.4, ASPH, 0.0, -1.0))
+        way('out' + nm, [(x, -3.1)] + back + mouth_out)
+        STOPS.append(('pump' + nm + 'a', x, 3.1, ASPH, 0.0, -1.0)); STOPS.append(('pump' + nm + 'b', x, -3.1, ASPH, 0.0, -1.0))
     way('inpark', mouth_in + [(23.0, 9.6), (19.0, 14.6), (9.6, 15.6), (6.4, 14.9), (4.2, 12.9), (3.3, 10.1)])      # (a corner of 5.5 m: a car takes it without swinging out over the bays)
     way('aisle', [(3.3, 10.1), (3.3, -11.5)])
     way('outpark', [(3.3, -11.5), (4.2, -14.2), (7.0, -15.4), (18.0, -14.2), (23.2, -9.6)] + mouth_out)

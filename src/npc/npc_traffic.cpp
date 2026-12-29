@@ -447,6 +447,7 @@ bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) c
     // ---- the cars to get past: the one in front and whoever is nose to tail with it
     const float w0 = kCarHalfW + 0.35f;
     const Thing* line[4] = { nullptr, nullptr, nullptr, nullptr }; Rel lr[4]{}; int n = 0;
+    const Thing* beyond = nullptr; Rel br{};                   // (the next one after them, further on: it pulls in behind that one)
     for (;;) {
         const Thing* next = nullptr; Rel nr{};
         for (const Thing& t : things) {
@@ -457,7 +458,7 @@ bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) c
             if (!next || r.gc < nr.gc) { next = &t; nr = r; }
         }
         if (!next) break;
-        if (n > 0 && nr.gc - lr[n - 1].gc - next->hl - line[n - 1]->hl > 20.0f + 0.9f * std::max(nr.v, 0.0f)) break;      // (room to pull in behind that one)
+        if (n > 0 && nr.gc - lr[n - 1].gc - next->hl - line[n - 1]->hl > 20.0f + 0.9f * std::max(nr.v, 0.0f)) { beyond = next; br = nr; break; }      // (room to pull in behind that one)
         if (n == 3) return false;                              // (a longer queue than can be passed in one go)
         // (a jam: it waits its turn behind a car that waits or creeps up, or is pulling out itself - A JAM. A commuter's car is one like any
         //  other: it counted as a thing to go round, and who overtook a queue of them before the launch site met the traffic from there
@@ -486,6 +487,9 @@ bool World::Impl::can_pass(const Agent& c, float want, int& key, float& lat_p) c
     secs += 3.0f;                                              // (out, and back in)
     if (secs > (hole ? 45.0f : 18.0f)) return false;
     const float travel = 0.5f * (me_v + v_pass) * std::min(secs, t_a) + v_pass * std::max(secs - t_a, 0.0f);
+    // ---- and there is still room to pull in when it is past them (2026-12-29: two cars rolled up to a slow queue with 25 m between them and its
+    //      end; who overtook them found that gap closed, stood out there nose to nose with what came, and held up the road both ways)
+    if (!c.siren && !standing && !hole && beyond && !beyond->hole && br.gc - beyond->hl + 0.7f * std::max(br.v, 0.0f) * secs < travel + kCarHalfL + 8.0f) return false;
     // ---- not where a side road comes out (2026-12-27, months of traffic: one overtook a car that slowed to turn in at the party centre, met
     //      another that turned out of it, and the two stood nose to nose for 24 minutes)
     if (!c.siren && commute)
@@ -1820,7 +1824,9 @@ void World::Impl::plan_visit(Agent& c) {
         // while the near one is free: the way to the far stop runs through it. (A car that
         // took the far stop while one stood at the near stop never got there, and the one
         // at the near stop waited for the far stop to clear: both stood for good.)
-        for (const char* lane : { "13", "20" }) {
+        // An empty lane before one where somebody fills up: who pulls up behind him leaves after him.
+        for (const bool empty : { true, false }) for (const char* lane : { "13", "20" }) {
+            if (stop>=0) break;
             const std::string a = std::string("pump") + lane + "a", b = std::string("pump") + lane + "b";
             int near_stop=-1, far_stop=-1;
             for (size_t i=0;i<stops.size();++i) {
@@ -1830,7 +1836,7 @@ void World::Impl::plan_visit(Agent& c) {
             if (near_stop<0 || far_stop<0) continue;
             const auto& near_pump=stops[size_t(near_stop)];
             const auto& far_pump=stops[size_t(far_stop)];
-            if (near_pump.user>=0 || !visit_clear(c,near_pump)) continue;
+            if (near_pump.user>=0 || (empty && far_pump.user>=0) || !visit_clear(c,near_pump)) continue;
             if (far_pump.user<0 && !visit_clear(c,far_pump)) continue;
             stop=far_pump.user<0 ? far_stop : near_stop;
             break;

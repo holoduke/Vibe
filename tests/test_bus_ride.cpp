@@ -18,6 +18,7 @@ TEST_CASE("bus ride: a way to every seat goes through the door and along the ais
             CAPTURE(k,edge,top,out);
             CHECK(w.trip.total()<16);
             CHECK(w.door>0); CHECK(w.clear>=w.door); CHECK(w.clear<=w.trip.total());
+            CHECK(std::abs(w.trip.at(w.door).pos.x-.95f)<.12f);      // (in the doorway at that moment, from the front seats too: the next one's turn is counted from it)
             const auto last=w.trip.at(out ? 0 : w.trip.total());
             CHECK(last.seat_lift>0);
             CHECK(glm::distance(last.pos,br::seated(k).pos)<1e-4f);

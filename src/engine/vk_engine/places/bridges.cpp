@@ -74,6 +74,54 @@ bool on_dirt_road(float x, float z) {
 }
 
 namespace {
+// The surface as drawn on a line at (x, z): its own crown and fall; a ramp's sheet lies 5 cm over it (bridges' slab), and where it becomes
+// a lane of the highway as its sheet lies there (St::dy).
+struct RampSurface {
+    float wl;
+    std::vector<glm::vec2> road_pts[2]; std::vector<ramp_taper::Road> road_of;      // (the ramps with the roads they run into: ramp_taper.h)
+    ramp_taper::Ramp tapers[4];
+    explicit RampSurface(float water) : wl(water) {
+        auto xz = [](glm::vec3 p) { return glm::vec2(p.x, p.z); };
+        for (int q = 0; q < 2; ++q) if (const int rl = highway::road_line(q ? "south" : "course"); rl >= 0) {
+            for (const glm::vec3& p : highway::line_points(rl)) road_pts[q].push_back(xz(p));
+            road_of.push_back({ &road_pts[q], highway::kPaved * highway::line_width(rl), highway::line_width(rl) });
+        }
+        for (int r = 0; r < 4; ++r) if (const int li = highway::ramp_line(r); li >= 0) {
+            std::vector<glm::vec2> P;
+            for (const glm::vec3& p : highway::line_points(li)) P.push_back(xz(p));
+            tapers[r] = ramp_taper::make(P, highway::kPaved * highway::line_width(li), road_of);
+        }
+    }
+    RampSurface(const RampSurface&) = delete;                    // (road_of points into road_pts)
+    static float beside(const std::vector<glm::vec2>& p, glm::vec2 q) {      // metres q lies beside the line, toward its left normal + (St::r)
+        float best = 1e30f, o = 0.0f;
+        for (size_t i = 0; i + 1 < p.size(); ++i) {
+            const glm::vec2 ab = p[i + 1] - p[i];
+            const float l2 = glm::dot(ab, ab);
+            if (l2 < 1e-8f) continue;
+            const glm::vec2 dv = q - (p[i] + ab * std::clamp(glm::dot(q - p[i], ab) / l2, 0.0f, 1.0f));
+            if (const float d2 = glm::dot(dv, dv); d2 < best) { best = d2; o = glm::dot(dv, glm::vec2(-ab.y, ab.x)) / std::sqrt(l2); }
+        }
+        return o;
+    }
+    bool operator()(int li, glm::vec2 q, float& h) const {
+        if (!highway::line_surface(li, q.x, q.y, h)) return false;
+        if (!highway::line_is_ramp(li)) { h = highway::ground(world_ground_height_natural(q.x, q.y, wl, 9), q.x, q.y) + 0.01f; return true; }      // (the road in the ground: as drawn)
+        float lift = 0.05f;
+        for (int r = 0; r < 4; ++r) if (highway::ramp_line(r) == li) {
+            ramp_taper::Merge mg; float mu = 0.0f;
+            if (const float mw = tapers[r].merged(q, mg, mu); mw > 0.0f) {
+                // (as the highway falls, from ITS crown: the ramp's outer edge lies lower than its inner one. Both as the inner one, the paving beside the
+                //  outer edge stood 9 cm over the lane, a black slit; 2026-12-29)
+                const float o = beside(tapers[r].p, q);      // (toward the road's side +)
+                h += mw * (highway::cross_fall(std::min(std::abs(o) / highway::line_width(li), highway::kPaved)) - highway::cross_fall(std::abs(mg.d - o * mg.side)));
+                lift = 0.05f * glm::clamp(mu / 8.0f, 0.2f, 1.0f) + 0.012f;      // (the chord across the crown between the two lanes)
+            }
+        }
+        h += lift + highway::ramp_lean(li, q.x, q.y);
+        return true;
+    }
+};
 // THE GORES (2026-12-11, agent "junctions"; engine/ramp_gore.h - the rule): asphalt in the wedge where a ramp parts from
 // or joins a road (or another ramp), at the two surfaces' heights, with the ramps' sheets' tone; a round nose where the
 // wedge grows wider than ramp_gore::kGoreW. VIBE_NO_GORE_PAVING=1: none (the wedge is the ground's verge, as before).
@@ -100,35 +148,7 @@ void place_ramp_gores(game::LevelMesh& m, float wl) {
         }
         if (P.size() >= 2) { plans.push_back(std::move(P)); plan_line.push_back(li); }
     }
-    // (the ramps with the roads they run into: ramp_taper.h)
-    std::vector<glm::vec2> road_pts[2]; std::vector<ramp_taper::Road> road_of;
-    for (int q = 0; q < 2; ++q) if (const int rl = highway::road_line(q ? "south" : "course"); rl >= 0) {
-        for (const glm::vec3& p : highway::line_points(rl)) road_pts[q].push_back(xz(p));
-        road_of.push_back({ &road_pts[q], highway::kPaved * highway::line_width(rl), highway::line_width(rl) });
-    }
-    ramp_taper::Ramp tapers[4];
-    for (int r = 0; r < 4; ++r) if (const int li = highway::ramp_line(r); li >= 0) {
-        std::vector<glm::vec2> P;
-        for (const glm::vec3& p : highway::line_points(li)) P.push_back(xz(p));
-        tapers[r] = ramp_taper::make(P, highway::kPaved * highway::line_width(li), road_of);
-    }
-    // the surface on a line at (x, z): its own crown and fall; a ramp's sheet lies 5 cm over it (bridges' slab)
-    auto surf = [&](int li, glm::vec2 q, float& h) {
-        if (!highway::line_surface(li, q.x, q.y, h)) return false;
-        if (highway::line_is_ramp(li)) {
-            float lift = 0.05f;
-            for (int r = 0; r < 4; ++r) if (highway::ramp_line(r) == li) {      // (where it becomes a lane of the highway: as its sheet lies - bridges' St::dy)
-                ramp_taper::Merge mg; float mu = 0.0f;
-                if (const float mw = tapers[r].merged(q, mg, mu); mw > 0.0f) {
-                    h += mw * (highway::cross_fall(highway::kPaved) - highway::cross_fall(std::max(mg.d - tapers[r].half, 0.0f)));
-                    lift = 0.05f * glm::clamp(mu / 8.0f, 0.2f, 1.0f) + 0.012f;      // (the chord across the crown between the two lanes)
-                }
-            }
-            h += lift + highway::ramp_lean(li, q.x, q.y);
-        }
-        else h = highway::ground(world_ground_height_natural(q.x, q.y, wl, 9), q.x, q.y) + 0.01f;      // (the road in the ground: as drawn)
-        return true;
-    };
+    const RampSurface surf(wl);
     int n_gores = 0; float area = 0.0f;
     for (int r = 0; r < 4; ++r) {
         const int li = highway::ramp_line(r);

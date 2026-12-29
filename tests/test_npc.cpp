@@ -23,7 +23,9 @@
 #include "npc/station_fleet.h"
 #include "npc/cost.h"
 #include "npc/npc_impl.h"       // (dressed(): who is drawn as what - [npc][police])
+#include "npc/park_director.h"
 #include "npc/vehicle_space.h"
+#include <functional>
 #include <sstream>
 #include "npc/manoeuvre.h"
 #include "server/server.h"
@@ -309,6 +311,20 @@ TEST_CASE("Station visitors drive on when a bay or pump lane is occupied", "[npc
         CHECK(trip(seed,Pumps));
     }
     REQUIRE(visitors>=2);
+}
+
+TEST_CASE("The longest car of the station's visitors fits behind another at every pump", "[npc][fuelstop]") {
+    // (2026-12-29: 4.8 m apart, less than a car is long: the second stood behind the first until that one left)
+    std::ifstream f(VIBE_SOURCE_DIR "/levels/city/places/service_station/gasstation.nav");
+    REQUIRE(f.good());
+    std::map<std::string, glm::vec3> stop;
+    for (std::string l; std::getline(f, l);) { std::istringstream is(l); std::string w, n; glm::vec3 p; if (is >> w >> n >> p.x >> p.y >> p.z && w == "stop") stop[n] = p; }
+    float longest = 0.0f;
+    for (const npc::CarKindInfo& k : npc::kCarKind) if (k.station) longest = std::max(longest, 2.0f * k.half_l);
+    for (const char* lane : { "pump13", "pump20" }) {
+        REQUIRE(stop.count(std::string(lane) + "a")); REQUIRE(stop.count(std::string(lane) + "b"));
+        CHECK(glm::distance(stop[std::string(lane) + "a"], stop[std::string(lane) + "b"]) > longest + 0.7f);
+    }
 }
 
 TEST_CASE("npc: every car that pulls in drives out again", "[npc]") {
@@ -963,6 +979,31 @@ TEST_CASE("npc traffic: nobody overtakes a queue that creeps up", "[npc][traffic
     }
     CHECK(w.traffic().overtakes == 0);
     CHECK(nearest > 4.5f);
+}
+
+// (2026-12-29: two cars rolled up to a slow queue; who overtook them found no gap left to pull in and stood in the other lane, nose to nose with what came)
+TEST_CASE("npc traffic: who overtakes a car that rolls up to a slower one has room to pull in between them", "[npc][traffic]") {
+    int overtakes = 0;
+    for (float gap = 40.0f; gap <= 160.0f; gap += 10.0f) {
+        npc::World w;
+        w.set_road(oval_road());
+        w.populate(3, 0);
+        const int mid = w.add_car(180.0f, 1, 7.0f), slow = w.add_car(180.0f + gap, 1, 4.3f), fast = w.add_car(150.0f, 1, 12.0f);
+        bool out = false, for_one = false, between = true;
+        for (int i = 0; i < 10 * 60; ++i) {
+            w.update(npc::kStep);
+            const auto& v = w.state();
+            const float f = v[size_t(fast)].pos.z, m = v[size_t(mid)].pos.z, sl = v[size_t(slow)].pos.z;
+            if (f > 650.0f) break;                          // (the straight ends)
+            const bool now = (v[size_t(fast)].style & npc::kCarOvertaking) != 0;
+            if (now && !out) { for_one = f < m && sl - m > 30.0f; overtakes += for_one; }      // (out for the one: there was room between the two)
+            if (!now && out && for_one) between = between && f < sl;                            // (... and there he came back)
+            out = now;
+        }
+        INFO("first gap " << gap << " m");
+        CHECK(between);
+    }
+    CHECK(overtakes > 0);
 }
 
 TEST_CASE("npc traffic: a car held up overtakes - after what comes the other way has passed", "[npc][traffic]") {
@@ -4227,7 +4268,7 @@ TEST_CASE("npc: the shopping centre gives no visitor a bay beside its marked wal
 // each pair of turns has ONE that waits (the graph's lists), nobody stands there for long and nobody is ever in another's
 // car. (Run with every turn of one rank - `ranked` false - this world did not lock either in fifty minutes: the game's
 // wait was not reproduced here, the lists are what the test holds.)
-static float mouth_worst_stand(bool ranked, int steps, int* overlaps, int* trips, std::string* log, float* park_e_off = nullptr) {
+static float mouth_worst_stand(bool ranked, int steps, int* overlaps, int* trips, std::string* log, float* park_e_off = nullptr, const std::function<void(npc::VehicleSpace&)>& each = {}) {
     npc::VehicleSpace space;                                // (the guard, as in the game: nobody is moved into anybody)
     npc::World w;
     w.set_space(&space);
@@ -4286,6 +4327,7 @@ static float mouth_worst_stand(bool ranked, int steps, int* overlaps, int* trips
     *overlaps = 0;
     std::string all_log;
     for (int i = 0; i < steps; ++i) {
+        if (each) each(space);
         w.update(npc::kStep);
         if (i % 100 == 0) { std::istringstream is(w.commute_log()); for (std::string ln; std::getline(is, ln);) if (ln.find("stuck") != std::string::npos || ln.find("gives way") != std::string::npos || ln.find("given up") != std::string::npos || ln.find(" begins ") != std::string::npos) all_log += ln + "\n"; }
         const std::vector<npc::View>& now = w.state();
@@ -4337,6 +4379,60 @@ TEST_CASE("npc: at a side road's mouth without lights the turn out gives way to 
     CHECK(gives("m-left-in", "pub-e"));                      // (the oncoming lane: as ever)
     // (the tower's car park, the same day: the first bay after an aisle's bend - one in each car park here - is nobody's)
     { const size_t g = lg.find("bays given up: the aisle still bends"); REQUIRE(g != std::string::npos); const std::string ln = lg.substr(g, lg.find(char(10), g) - g); CHECK(ln.find("(park-e)") != std::string::npos); CHECK(ln.find("(park-w)") != std::string::npos); }
+}
+// (2026-12-29, the shopping centre's lights: a left turn had been given its way over the junction, its light went red before it, and the way stayed
+//  its own; the side road's car stood in the middle for it until the main road had green, and drove into a lorry.)
+TEST_CASE("npc: who stands at a red light does not keep the junction for his turn", "[npc][commute][mouth]") {
+    const auto bar = npc::vs_key(npc::VSys::None, 0xFFF001u);
+    const glm::vec2 at(-1500.0f + 5.5f, -1.6f);            // (across the way of the left turn in, from the east, where it leaves its lane)
+    int waited = 0, reds = 0; float held = 0.0f, worst = 0.0f, red = 0.0f;
+    int overlaps = 0, trips = 0; std::string lg;
+    mouth_worst_stand(true, 9000, &overlaps, &trips, &lg, nullptr, [&](npc::VehicleSpace& V) {
+        std::vector<const npc::VBox*> near_v; V.around(at + glm::vec2(12.0f, 0.0f), 16.0f, near_v);
+        const auto his = [&](const npc::VBox& b) { for (const auto& g : V.director().grounds()) if (g.key == b.key && g.moving) return true; return false; };
+        bool keeps = false;
+        red -= npc::kStep;
+        for (const npc::VBox* b : near_v) {
+            const float before = b->c.x - b->hl - at.x;      // (his nose to the line)
+            if (npc::vs_sys(b->key) != npc::VSys::Commute || (b->flags & npc::kVsPerson) || std::abs(b->c.y - at.y) > 1.5f || before < 0.4f) continue;
+            // (the light goes red for 15 s as somebody comes to it who has just been given the junction)
+            if (red < -5.0f && before > 8.0f && before < 22.0f && his(*b)) { red = 15.0f; ++reds; }
+            if (red > 0.0f && before < 6.0f && glm::length(b->vel) < 0.05f) { ++waited; keeps = keeps || his(*b); }
+        }
+        if (red > 0.0f) V.put(npc::vs_box(bar, { at.x, 0.0f, at.y }, -1.5708f, 0.35f, 1.0f, 0.0f, npc::kVsParked)); else V.drop(bar);
+        held = keeps ? held + npc::kStep : 0.0f; worst = std::max(worst, held);
+    });
+    INFO(reds << " times red, cars stood there for " << float(waited) * npc::kStep << " s in all, one of them kept the junction for " << worst << " s");
+    CHECK(reds > 2);
+    CHECK(waited > 100);
+    CHECK(worst < 1.0f);
+    CHECK(overlaps == 0);
+}
+// (2026-12-29, the airfield's junction: a car had stopped for a bus right at its flank; the bus could not go on for the car's corner, and the car waited for the bus)
+TEST_CASE("npc: a commuter who waits at the flank of a bus that cannot go on for him backs up a little", "[npc][commute][mouth]") {
+    const auto bus = npc::vs_key(npc::VSys::Medic, 77);
+    uint32_t who = 0; glm::vec2 from(0.0f); npc::VBox its; float t = 0.0f, backed = 0.0f; int done = 0;
+    int overlaps = 0, trips = 0; std::string lg;
+    mouth_worst_stand(true, 6000, &overlaps, &trips, &lg, nullptr, [&](npc::VehicleSpace& V) {
+        if (!who) {
+            t -= npc::kStep;
+            std::vector<const npc::VBox*> near_v; V.around(glm::vec2(-1500.0f + 1.5f, 14.0f), 3.0f, near_v);      // (where the side road's cars wait)
+            for (const npc::VBox* b : near_v)
+                if (t < 0.0f && npc::vs_sys(b->key) == npc::VSys::Commute && !(b->flags & npc::kVsPerson) && glm::length(b->vel) < 0.05f) {
+                    who = b->key; from = b->c; t = 0.0f;
+                    const glm::vec2 c = b->c - b->right() * (b->hw + 1.0f + 0.05f) + b->fwd() * 3.0f;      // (beside its nose, 5 cm off)
+                    its = npc::vs_box(bus, { c.x, 0.0f, c.y }, b->yaw, 4.2f, 1.0f);
+                    break;
+                }
+        }
+        if (!who) return;
+        t += npc::kStep;
+        if (t > 14.0f || backed > 0.8f) { done += backed > 0.8f; V.drop(bus); who = 0; t = 20.0f; backed = 0.0f; return; }
+        V.put(its); V.note_blocked(bus, true, npc::kStep);
+        if (const npc::VBox* b = V.get(who)) backed = std::max(backed, glm::dot(from - b->c, its.fwd()));
+    });
+    INFO("backed up for it " << done << " times");
+    CHECK(done > 0);
 }
 TEST_CASE("npc: fifty minutes at a side road's mouth without lights - nobody stands there for long, nobody is in another's car", "[npc][commute][mouth]") {
     int overlaps = 0, trips = 0; std::string lg;
