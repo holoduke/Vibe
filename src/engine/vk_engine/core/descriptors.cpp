@@ -1110,7 +1110,9 @@ void VulkanEngine::update_scene_ubo() {
         //  makes the sky's own dusk colours from where the sun stands; the warm sun on top turned the sky orange twice)
         const glm::vec3 sun_above = env_->applied ? env_->base.sun_color : rt_.sun_color;
         in.sun_light = sun_above * sky_level * tint;
-        in.sky_gain = rt_.sky_light_gain;
+        // VIBE_EVENING_FILL=<k>: how much lighter the shade is with a low sun (engine/sky_light.h low_sun_fill; 1.2, 0 = as before 2026-12-30)
+        static const float evening = [] { const char* e = std::getenv("VIBE_EVENING_FILL"); return e ? glm::clamp(float(std::atof(e)), 0.0f, 3.0f) : 1.2f; }();
+        in.sky_gain = rt_.sky_light_gain * sky_light::low_sun_fill(sun.y, evening);
         in.sky_chroma = 0.6f;      // (the model's very clean air: engine/sky_light.h desaturated)
         in.overcast = env_->applied ? env_->overcast : 0.0f;
         // (a closed deck gives level ground 0.4 of what the clear sun and sky would give it - a bright overcast; at a

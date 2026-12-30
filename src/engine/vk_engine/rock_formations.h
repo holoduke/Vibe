@@ -113,6 +113,9 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye);     // true when t
 void cliff_ground_changed(float x0, float z0, float x1, float z1);   // a height tile came / went there: its cells are made again (chart x, z)
 void cliff_wait();
 void cliff_leave();                         // the engine left the chart: a cell being made is thrown away when it comes; nobody waits
+// The chart changed: by whole tiles (`tiles` > 0 in x or z: the new coordinates are that much smaller) the walls stay where they are on the
+// planet, their cells with them; `drop`: the new one has nothing to do with the old, they go. The guests (below) are moved or left.
+void cliff_rechart(glm::ivec2 tiles, bool drop);
 // WHAT A PLACE'S SIDECAR BRINGS (`rock` lines: docs/systems/hosting-a-sector.md; home coordinates): its rocks stand in slots of the same list,
 // drawn, traced and collided with as the walls are, until the owner is given an empty list. Main thread, once the kits are in.
 struct Guest { std::string piece; glm::vec3 pos{0.0f}; float yaw = 0.0f, tilt = 0.0f, size = 1.0f; };

@@ -4,8 +4,12 @@
 #include "engine/place_poles.h"
 #include "engine/prop_break.h"
 
+#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <set>
+#include <string>
+#include <vector>
 
 using namespace vibe;
 
@@ -92,4 +96,28 @@ TEST_CASE("place lamps: a lamp is as strong as its height over the ground asks",
         const float under = lamp_strength::of_height(h) / (h * h), street = lamp_strength::kStreet / (lamp_strength::kStreetHigh * lamp_strength::kStreetHigh);
         CHECK(under >= street); CHECK(under < 2.2f * street);
     }
+}
+
+// A sidecar's boxes and lights, in its own frame.
+static void sidecar(const char* file, std::vector<collision::AABB>& boxes, std::vector<glm::vec3>& lights) {
+    std::ifstream f(file);
+    REQUIRE(f.good());
+    for (std::string l; std::getline(f, l);) {
+        glm::vec3 a, b;
+        if (std::sscanf(l.c_str(), "box %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) == 6) boxes.push_back({ a, b });
+        else if (std::sscanf(l.c_str(), "light %f %f %f", &a.x, &a.y, &a.z) == 3) lights.push_back(a);
+    }
+}
+
+TEST_CASE("place poles: a design that is a lamp post and nothing else falls as a whole", "[poles]") {
+    std::vector<collision::AABB> b; std::vector<glm::vec3> l;
+    sidecar("levels/city/places/power_station/lamp.col", b, l);
+    CHECK(place_poles::one_post(b, l));
+    CHECK(place_poles::find(b, l).front().light == l.front());
+    b.clear(); l.clear();
+    sidecar("levels/city/places/power_station/mast.col", b, l);      // (18 m: no car fells it)
+    CHECK_FALSE(place_poles::one_post(b, l));
+    b.clear(); l.clear();
+    sidecar("levels/city/places/bruna_picnic/cabin.col", b, l);
+    CHECK_FALSE(place_poles::one_post(b, l));
 }

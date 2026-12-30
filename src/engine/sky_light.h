@@ -264,6 +264,14 @@ inline SH9 desaturated(const SH9& a, float keep) {
     return s;
 }
 
+// With a low sun the shade falls faster than the light beside it: long shadows over a hill were nearly black at 18 h (2026-12-30, lighter
+// evening shadows). The sky's fill is lifted from a sun 35 degrees up on, by `most` at 8 degrees; as the sun goes down half of
+// that goes again, so that dusk is dusk. A high sun changes nothing.
+inline float low_sun_fill(float sun_y, float most = 1.2f) {
+    const float t = std::clamp((0.58f - sun_y) / 0.44f, 0.0f, 1.0f), u = std::clamp((sun_y + 0.05f) / 0.15f, 0.0f, 1.0f);
+    return 1.0f + most * t * t * (3.0f - 2.0f * t) * (0.5f + 0.5f * u * u * (3.0f - 2.0f * u));
+}
+
 struct In {
     glm::vec3 sun_light{ 1.0f };             // sun colour x intensity (what a white surface facing it shows)
     float     sky_gain = 1.0f;               // the sky's level against the sun: 1 = as the atmosphere gives it

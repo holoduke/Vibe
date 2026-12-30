@@ -36,6 +36,18 @@ using FarWaterGrid = WaterCells<256, -32>;      // round it: the long river to t
 struct Heights {
     static constexpr int side=16, count=341; // 16² + 8² + 4² + 2² + 1
     std::array<glm::vec2,count> range{};
+    // The highest of the land within `reach` of `at`, `origin` being the first cell's corner. 1e9: not known (a missing cell, or out of the window).
+    float top(glm::vec2 origin, glm::vec2 at, float reach) const {
+        const glm::ivec2 a(glm::floor((at-reach-origin)/256.f)), b(glm::floor((at+reach-origin)/256.f));
+        if (a.x<0 || a.y<0 || b.x>=side || b.y>=side) return 1e9f;
+        float hi=-1e9f;
+        for (int y=a.y;y<=b.y;++y) for (int x=a.x;x<=b.x;++x) {
+            const glm::vec2 c=range[size_t(y*side+x)];
+            if (c.x>c.y) return 1e9f;
+            hi=std::max(hi,c.y);
+        }
+        return hi;
+    }
     void reduce() {
         int base=0;
         for (int n=side;n>1;n/=2) {

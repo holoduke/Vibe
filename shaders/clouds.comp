@@ -345,12 +345,22 @@ float sample_cloud(vec3 p, bool detail) {
     float deck = smoothstep(0.68, 0.92, cov);
     if (deck > 0. && hp > .05) {
         vec3 a = vec3(cells.x * kWeatherCell, alt, cells.y * kWeatherCell) / 1000.;       // (km, travelling with the clouds)
+        float soft = .09;
         float swell = .62 * (textureLod(u_shape, fract(vec3(a.x, 3.1, a.z) / 23.7), 0.).r - .33)
                     + .40 * (textureLod(u_shape, fract(vec3(a.z + .31 * a.x, a.y, a.x - .31 * a.z) / 9.3), 0.).r - .33)
                     + .20 * (textureLod(u_detail, fract(vec3(a.x - .47 * a.z, a.y, a.z + .47 * a.x) / 5.3), 0.).r - .50);
+        // The heads of the towers in it, in groups; and near the eye the small billows, and a firmer edge.
+        swell += smoothstep(.76, .90, cov) * .62 * smoothstep(.40, .62, textureLod(u_shape, fract(vec3(a.z + .7 * a.x, 7.7, a.x - .7 * a.z) / 47.3), 0.).r)
+               * smoothstep(.30, .62, textureLod(u_shape, fract(vec3(a.x - .2 * a.z, .3 * a.y, a.z + .2 * a.x) / 13.1), 0.).r);
+        if (detail && pc.sun.w == 2.) {
+            float away = length(p - pc.eye.xyz), n1 = 1. - smoothstep(6000., 16000., away), n2 = 1. - smoothstep(1500., 5000., away);
+            if (n1 > 0.) { swell += n1 * .15 * (textureLod(u_detail, fract(vec3(a.x + .23 * a.z, 1.4 * a.y, a.z - .23 * a.x) / 1.73), 0.).r - .5); soft = mix(.09, .035, n1); }
+            if (n2 > 0.) swell += n2 * .055 * (textureLod(u_detail, fract(vec3(a.z - .41 * a.x, 1.2 * a.y, a.x + .41 * a.z) / .47), 0.).r - .5);
+        }
         float top = .38 + .24 * humidity + swell - .19;
         top = .19 + .5 * (top + sqrt(top * top + .012));
-        deck *= 1.0 - smoothstep(top - .09, top, hp);
+        top -= max(top - .60, 0.) * .72;          // (the highest heads flattened: they hung over, with black gaps under them)
+        deck *= 1.0 - smoothstep(top - soft, top, hp);
     }
     deck *= 0.45 + 0.35 * base;
     if (pc.params.z > 0.) {
@@ -363,6 +373,9 @@ float sample_cloud(vec3 p, bool detail) {
         float formation = lab_shape(ho + drift * (kShapePeriod*size*.45),hp,map_cov,base,detailWeight);
         // Keep the continuous bad-weather deck even with isolated tower presets.
         float fade = smoothstep(0.,.04,hp)*(1.-smoothstep(.93,1.,hp));
+        // (under a closed sky the heads over the deck are the deck's own, above: of these only the last scraps came out of it, like
+        //  crumpled paper on a smooth sheet. 2026-12-30)
+        formation *= 1. - smoothstep(.76, .88, cov) * smoothstep(.10, .26, hp);
         return max(formation,deck)*fade;
     }
     // The classic profile alone uses the height remap.

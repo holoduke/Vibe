@@ -41,11 +41,13 @@ template<> struct VulkanEngine::Sys<TerrainDataSysTag> : SysBase {
     void record_region_uploads(VkCommandBuffer cmd, uint32_t slot);      // a read or edited tile -> its layer
     void ground_guest(region::Guest g);      // a place's own ground (place.pkg `heights`) joins the stored ground; again: replaced; without tiles: taken away
     void green_land(glm::vec4 (&out)[2]) const;      // the hills of places' own that stay green (engine/green_land.h), in the chart: x, z, how far round, up to which height
-    void regions_disc_changed(glm::dvec2 c, float r);      // ... under a disc (chart x, z)
+    void regions_disc_changed(glm::dvec2 c, float r, bool home = true);      // ... under a disc (chart x, z); `home` false: home is told apart
+    void regions_home_changed(glm::dvec2 lo, glm::dvec2 hi);      // ... over home: its height texture, physics ground and ray-tracing mesh follow
     void regions_ground_changed(uint64_t tile, const std::vector<std::array<int, 4>>* only = nullptr);      // tell what stands on the ground under that tile (sector::Id::v)
     void regions_box_changed(float x0, float z0, float x1, float z1);      // ... the cheap part of it, inside a box
     const std::vector<float>& regions_home_heights(std::vector<float>& buf) const;      // home's heightmap + the tiles over it
     void regions_refresh_home();
+    uint32_t regions_lift_trees(glm::vec4 box);      // home's fixed trees in a box (chart x0, z0, x1, z1) on the ground with its tiles -> how many moved
     bool regions_edit_on() const;      // the terrain brush works on region tiles
     void regions_brush_aim();
     bool regions_brush(float dt);

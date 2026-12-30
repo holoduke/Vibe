@@ -75,6 +75,9 @@ Every lit surface takes the sky's fill light from one place: nine spherical-harm
 The rule: a shader adds the sky as `albedo * sky_light(N, vis)`, weight 1, with one visibility `vis` (its occlusion rays, the canopy over it). It never multiplies `scene.sky_color` by a factor of its own. `land_light(N)` is the open land's bounce for faces turned down (where no bounce ray is traced). `canopy_light(hidden)` is the green light that foliage passes and scatters down for the part of the sky it hides; without it the inside of a wood had only its sky share and went black. `scene.sky_color` stays for what is not a surface (particles, smoke, glass, fog) at twice the level-ground value. `scene.ambient` (the flat ground light) follows the land's level by day, with `ground_ambient`'s hue.
 
 - Level: `sky_light_gain` (default 2.4) scales the model's sky against the sun. The model's air is very clean (the sun on level ground 11 x the sky at 42 degrees); 2.4 gives about 4.5 : 1, a hazy summer day. 1.7 (6 : 1) read too dark in the forest. The model's colour is thinned to 0.6 of its chroma (`desaturated`): as it comes it is 3.4 times as blue as red and shade read steel-blue.
+- With a low sun the fill is lifted (`sky_light.h` `low_sun_fill`, 2026-12-30): from 35 degrees down, to 2.2 times at 8 degrees; half of
+  that goes again as the sun sets. The shade fell faster than the light beside it, and at 18 h the long shadows over a hillside were nearly
+  black stripes (18 of 255 on screen, now about 30, beside 60 in the sun). Noon, a closed deck and the night are as they were. `VIBE_EVENING_FILL=0`: as before.
 - The sun's light for the sky is the sun above the air (`sun_color`, not the golden-hour colour): the model makes the dusk colours itself.
 - Overcast: an even deck sky, 0.4 of what the clear sun and sky would give level ground, so it follows the sun's height. At night the old fill colour is used as an even sky.
 - Bounce: `gi_strength` 1 (was 0.3), and the ground's traced bounce is no longer blended toward a sky estimate. With the ground's own surface in the ray structure (mesh terrain, `terrain_raymarch_enabled` 0), ground hits use the land's mean colour (0.20, 0.23, 0.14) instead of a stone grey; with the default raymarched ground the rays never hit the ground and the old guesses for low hits stay. The forward path (`--deferred 0`) was not converted: its rays still count the sky, so its bounce is held at 0.3 of the setting (`cube_main_forward_lighting.glsl`).
@@ -800,6 +803,18 @@ The globe's map is baked once and then 32 rows a frame (mode 11, 1024 x 1024, oc
 **No tiling.** `orbit_noise` reads the shape texture along a rotated axis for every octave, so no two repeat together. In `lab_shape` every row of cells stands at an offset of its own and the formations differ in size by more than two. The cirrus stands in patches of the globe's noise. The deck of bad weather has swells on its top. The land in `compose_planet.glsl` has regions of wood and meadow instead of one speckle.
 
 `VIBE_TEST_PLANET_T=<s>` holds the planet's weather, `VIBE_LOG_PLANET=1` logs what it has here and where the storms are, and `VIBE_TEST_PLANET_MAP=<ppm>` with the `[planet_weather]` tests draws the whole map. `VIBE_TEST_VIEWS` with `H<x>,<y>,<z>,<yaw>,<pitch>` looks from anywhere on the globe.
+
+### A storm over the site is a low of its own (2026-12-30)
+
+Picked rain or storm was a shapeless white patch over home from space, and a flat lid with torn scraps on it from 11 km.
+
+- `PlanetWeather::site_sky.w` (0 to 1, from the site's cover 0.72 to 0.95) puts a whole low over the site: the last of the storm list
+  (`storm_b[kStorms - 1]`). `pw_site` holds the site's own sky fully to 62 km then and is gone at 220 km (a clear or a cloudy site: as before).
+- `planet_sky`, every low: its arm comes apart in strands toward its end, ice cloud goes ahead of it, small broken clouds stand in the
+  cold air behind it.
+- The marched clouds under a closed sky (`clouds.comp` `sample_cloud`): of the towers only the last scraps came out of the deck, like
+  crumpled paper. The deck has heads of its own now (47 and 13 km patterns), with billows of 1.7 km to 16 km from the eye and of half a kilometre to 5 km.
+- `VIBE_TEST_PLANET_ZOOM=<km>` with the `[planet_weather]` map test draws the map round home, a ring every 200 km.
 
 ### The air under a rain deck, and weather picked from orbit (2026-12-27)
 

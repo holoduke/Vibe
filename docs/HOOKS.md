@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1512 hooks.
+1516 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -142,6 +142,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_DUST_SPRITES` | `engine/vk_engine/car_smoke.cpp` | VIBE_DUST_SPRITES=1: every wheel's dust as GPU particles (the way before 2026-12-04), not into the volume | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_DYING` | `engine/vk_engine/net/multiplayer.cpp` |  |  |
 | `VIBE_EDITOR` | `engine/vk_engine/game_settings.h` | VIBE_EDITOR=1: the world editor (E, "Terrain Edit" tab) for a developer | `src/engine/vk_engine/` by topic |
+| `VIBE_EVENING_FILL` | (not committed yet) `engine/vk_engine/core/descriptors.cpp` | VIBE_EVENING_FILL=<k>: how much lighter the shade is with a low sun (engine/sky_light.h low_sun_fill; 1.2, 0 = as before 2026-12-30) | One sky light (2026-12-20, "rsky") |
 | `VIBE_FACE_ASYNC` | `engine/vk_engine/people/face_morph.cpp` | VIBE_FACE_ASYNC=1 runs face shapes on the separate compute queue when available |  |
 | `VIBE_FACE_CAM` | `engine/vk_engine/npc_world.cpp` | VIBE_FACE_CAM=<m>[,<deg>[,<up>]]: with VIBE_NPC_CAM, the eye face-on before that person's face, no collision | Animation round 5 (2026-12-09, agent "anim5"): shot bodies thrown by their reaction clip, small people, arms in the air, the player's height |
 | `VIBE_FACE_CAM_TURN` | `engine/vk_engine/npc_world.cpp` | VIBE_FACE_CAM_TURN=<deg>,<frames>[,<from frame>]: the face cam steps that far round the head every <frames> frames (one run, every side: the hair sheets) | MetaHuman people, stage 3d: hair in several groups, the bartender "nadia" (2026-12-08, agent "mh7") |
@@ -599,9 +600,11 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_EARLY_SHADERS` | `engine/vk_engine.cpp` | Set to defer shader preparation until the world assets are ready. | The first-ever start, second round: 64 s -> 52 s (2026-12-04) |
 | `VIBE_NO_ENTRY` | `engine/vk_engine/car_entry.cpp` |  | Getting in and out of a car; a passenger who shoots (2026-11-27) |
 | `VIBE_NO_FACE_SHAPES` | `engine/vk_engine/people/face_morph.cpp` | VIBE_NO_FACE_SHAPES=1: no face shapes (the bones and the shader's pushes, as before 2026-12-07) | People who look like people; what people carry (2026-11-27) |
+| `VIBE_NO_FAR_CLIFFS` | (not committed yet) `engine/vk_engine/nature/rock_formations_gpu.cpp` | VIBE_NO_FAR_CLIFFS=1: rock walls on steep ground within home's 16 km only, as before 2026-12-30 (to compare) | Grass, flowers, stones and rock walls beyond 16 km (2026-12-30) |
 | `VIBE_NO_FAR_CRATERS` | `engine/vk_engine/terrain/craters.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_FAR_OBJECT_SHADOW` | `engine/vk_engine/render/far_object_shadow.cpp`, `platform/macos/platform.cpp` |  | Far shadows of buildings (2026-12-20, "rlook") |
 | `VIBE_NO_FAR_SECTORS` | `engine/vk_engine/places/far_sectors.cpp` | VIBE_NO_FAR_SECTORS=1: no place is seen from further off than its real models are drawn | Places seen from far away (2026-12-28) |
+| `VIBE_NO_FAR_TURF` | (not committed yet) `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_NO_FAR_TURF=1: grass clumps, plants and loose stones within home's 16 km only, as before 2026-12-30 (to compare) | Grass, flowers, stones and rock walls beyond 16 km (2026-12-30) |
 | `VIBE_NO_FFT` | `engine/vk_engine/water/water_sim.cpp`, `engine/vk_engine/water/water_fx.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_FIELD_TINT` | `engine/vk_engine/core/descriptors.cpp` | placement puts the meadow (plant_gpu.cpp: home's chart only). VIBE_NO_FIELD_TINT=1: none. | Levels of detail and shader builds |
 | `VIBE_NO_FINE_GROUND` | `engine/vk_engine/terrain/fine_ground.cpp` | VIBE_NO_FINE_GROUND=1: the small stones stand on the 1 m heights alone, most of them under the drawn ground on rough hills (to compare) | Small stones on every bare patch, on the ground as drawn (2026-12-28) |
@@ -647,6 +650,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_HEATH` | `engine/heath.h` | VIBE_NO_HEATH=1: no heath - no plume grass, heather or tussocks, the turf and the ground as before (A/B, timings) | The heath: red and purple grassland by the dirt tracks (2026-12-06) |
 | `VIBE_NO_HEAT_SHIMMER` | `engine/vk_engine/render/lens_fx.cpp` | VIBE_NO_HEAT_SHIMMER=1: no shimmer at all (no sources, no hot road). | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_NO_HEIGHT_SPLIT` | `engine/vk_engine/places/world_textures.cpp` | VIBE_NO_HEIGHT_SPLIT=1: the normal maps keep their height in the alpha (one RGBA8 / BC7 map, as before 2026-12-05) | Video memory and RAM, and loading stalls (2026-12-05) |
+| `VIBE_NO_HIGH_SKIP` | (not committed yet) `engine/vk_engine/nature/plant_gpu.cpp` | 30 m for what stands on a slab over the land. VIBE_NO_HIGH_SKIP=1: placed as before | 2026-12-30: small steps that ran whole every frame |
 | `VIBE_NO_HILL_PULLOUT` | `engine/highway.cpp`, `levels/city/code/city_roads.cpp` | VIBE_NO_HILL_PULLOUT=1: the hill track without its pull-out; its cars then stand nowhere special | The hill track: a dirt track carved into the slope (2026-12-04) |
 | `VIBE_NO_HILL_TRACK` | `engine/vk_engine/vehicles/car_models.cpp`, `engine/highway.cpp`, `levels/city/code/city_roads.cpp` | VIBE_NO_HILL_TRACK=1: no hill track - its ground, bridge, pull-out and cars - as before 2026-12-04 | Remote cars: where they really are, which car it is, whose sky (2026-12-05) |
 | `VIBE_NO_HIT_ALBEDO` | `engine/vk_engine/render/light_port.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
@@ -1439,7 +1443,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_TRACKS` | `engine/vk_engine/render/post_fx.cpp` | VIBE_TEST_TRACKS=3: no made-up car; the soil's ruts painted red, magenta where the ground counts as soft (terrain_rm_main_light.glsl) | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_TEST_TRACKS_AHEAD` | `engine/vk_engine/render/post_fx.cpp` | VIBE_TEST_TRACKS_AHEAD=<m>: the made-up car's circle that far ahead of the camera (9; 38 puts it across the fine window's edge) | Water round (2026-12-08, agent "water"): the river's racing waves, the beach's breakers, tyre-mark relief |
 | `VIBE_TEST_TRAIL_R` | `engine/vk_engine/terrain/grass_trail.cpp` | VIBE_TEST_TRAIL_R=<m>: a wider disc, to see the plants round a standing camera go down | Levels of detail and shader builds |
-| `VIBE_TEST_TRAIN` | (not committed yet) `engine/vk_engine/places/train_walk.cpp` | VIBE_TEST_TRAIN=<frame>[,<car>]: at that frame the player is put into the nearest train, in the aisle of that car (0 the first; 1) |  |
+| `VIBE_TEST_TRAIN` | `engine/vk_engine/places/train_walk.cpp` | VIBE_TEST_TRAIN=<frame>[,<car>]: at that frame the player is put into the nearest train, in the aisle of that car (0 the first; 1) |  |
 | `VIBE_TEST_TRAVEL` | `engine/vk_engine/places/package_stream.cpp` | VIBE_TEST_TRAVEL=<frame>:<spot>[,<frame>:<spot>..]: at each frame the player travels to that travel spot (its number in levels/city/world/home.travel, from 0... | Afterglow, the party centre (2026-12-22) |
 | `VIBE_TEST_TREES` | `engine/world_props.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TEST_TYRES` | `engine/vk_engine/places/tyre_walls.cpp` | VIBE_TEST_TYRES=<frame>[,<km/h>[,<cam>]]: the car driven square into the tyre wall nearest the eye (cam 1: the eye put beside it) | The race track's tyre walls: loose tyres (2026-12-05, protocol 38) |

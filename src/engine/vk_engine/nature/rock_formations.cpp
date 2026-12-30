@@ -33,6 +33,7 @@
 #include "engine/buried.h"
 #include "engine/cliff_assets.h"
 #include "engine/slab_beds.h"     // (thick slabs: the bank shelf's smallest scale)
+#include "engine/globe.h"
 #include "engine/highway.h"
 #include "engine/sea_cliffs.h"
 #include "engine/rock_rule.h"       // (the rule for rocks in groups: few, apart, low)
@@ -714,6 +715,10 @@ bool clear_of_roads(const Inst& in, float margin, glm::vec3* where) {
     if (in.piece < 0 || size_t(in.piece) >= g_kit.size()) return true;
     const Piece& P = g_kit[size_t(in.piece)];
     const glm::mat4 M = transform(in);
+    // (the road system lies in home's coordinates; the piece in the chart's)
+    const globe::Ring& rg = globe::ring_now();
+    const bool away = !globe::current().home;
+    if (away && !rg.on) return true;
     const glm::vec3 ext = (P.bmax - P.bmin) * in.scale;
     const int nx = std::clamp(int(std::ceil(ext.x / 3.0f)), 2, 10), nz = std::clamp(int(std::ceil(ext.z / 3.0f)), 2, 10), ny = ext.y > 6.0f ? 3 : 2;
     // (2026-12-11: a COLUMN of the box at a time - the levels' points across it, and the height the column spans. It
@@ -730,6 +735,7 @@ bool clear_of_roads(const Inst& in, float margin, glm::vec3* where) {
                 const glm::vec3 l(glm::mix(P.bmin.x, P.bmax.x, float(i) / float(nx)), glm::mix(P.bmin.y, P.bmax.y, float(k) / float(ny - 1)), glm::mix(P.bmin.z, P.bmax.z, float(j) / float(nz)));
                 w[k] = glm::vec3(M * glm::vec4(l, 1.0f));
                 y_lo = std::min(y_lo, w[k].y); y_hi = std::max(y_hi, w[k].y);
+                if (away) { const glm::dvec2 h = rg.to_home(glm::dvec2(w[k].x, w[k].z)); w[k].x = float(h.x); w[k].z = float(h.y); }
             }
             for (int k = 0; k < ny && !hit_point; ++k) {
                 // (every line of the road system, by its own width: the coast highway, its side roads and junction

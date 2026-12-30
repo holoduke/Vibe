@@ -567,6 +567,10 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                         } else if (std::sscanf(c + 1, "G%f,%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4], &q[5]) >= 5) {      // (G: the second number is metres over the ground there)
                             q[1] += sample_terrain_height(q[0], q[2]) - 0.75f; v.push_back(q);
                         } else if (std::sscanf(c + 1, "H%f,%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4], &q[5]) >= 5) { home_view.resize(v.size() + 1, 0); home_view[v.size()] = 1; v.push_back(q); }
+                        else if (std::sscanf(c + 1, "A%f,%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4], &q[5]) >= 5) {      // (A: as H, the second number metres over the wild ground there, far from home as well)
+                            q[1] += world_ground_at(globe::to_planet(globe::Chart{}, double(q[0]), double(q[2])), rt_.water_level, 9) - 0.75f;
+                            home_view.resize(v.size() + 1, 0); home_view[v.size()] = 1; v.push_back(q);
+                        }
                         else if (std::array<float, 3> e{ -1.0f, -1.0f, -1.0f }; std::sscanf(c + 1, "%f,%f,%f,%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4], &q[5], &e[1], &e[2]) >= 5) {      // (a sixth number: the clock's hour at that view - day, dusk and night in one run; 2026-12-13)
                             view_extra.resize(v.size() + 1, { -1.0f, -1.0f, -1.0f }); view_extra[v.size()] = e; v.push_back(q);
                         }

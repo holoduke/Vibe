@@ -1131,6 +1131,18 @@ Steps of 0.05 to 0.2 ms that run in every view, whether anything changed or not:
 | `cloud_window` (`clouds_orbit.glsl window_bake`) | the window round the eye a quarter a frame; whole after a jump, a new chart and over 4 m a frame (an aircraft); its nearest texels are 470 m wide | 0.09 | 0.035 |
 | `trail`, the tracks (`post_fx.cpp post_fx_tracks`) | the 64 m window moves half a metre at a time; between two moves, with no new print, no step of the fade and no new wear, both passes are left out | 0.15 | 0.05 standing or walking, as before beside moving cars |
 
+**Flying, at the owner's settings** (2560x1440 at 0.5, clear noon; the frame's passes together 8 to 13 ms): 300 m over home 11.2, 700 m
+over the town 11.6, 500 m over the hills before the ridge 11.9, 200 m over the coast 8.0. The search for the ground (`terrain_hit`) is 0.5 to
+3.2 of that; the upscaler 1.8 and the clouds 0.8 to 1.6 wherever one flies.
+- *Nothing that grows is placed from high up* (`plant_gpu.cpp` "FROM HIGH UP", `terrain_accel::Heights::top`): a kind is left out when the eye
+  is further over the highest land near it than that kind's range (the shader drops every clump past it anyway), the hand-set plants likewise:
+  700 m up `cull_plants` 0.57 -> 0.21; nothing in the picture changes. The highest land comes from the height ranges of `terrain_patches.cpp`
+  (256 m cells, 2 km each way). Those were read from the wrong nodes till then (level 7 by a level 4 number: land eight times as far off), and the
+  grass by the camera went with them on a mountain; with the right ones the march from the air (`terrain_hit`) is the same within 0.1 ms. `VIBE_NO_HIGH_SKIP=1`: as before.
+- *Tried, no gain*: the last step onto the ground by the slope found instead of by a level ground (`raymarch_far_impl`, `kMesh`): 1.87 and 3.18
+  before and after. The three looks do settle; what costs is the height itself, and of that the roads (0.75 over the town) and the shapes,
+  river and streams (1.2) - each already left out by cell where there is none.
+
 Left as they are: `cull_plants` (0.35: its share is the placement itself), `uploads_tlas` (0.3: the ray scene has moving things in every frame),
 `patch_heights` (0.12: only the patches that changed are worked out already).
 

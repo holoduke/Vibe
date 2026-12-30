@@ -27,6 +27,7 @@
 #include "../../../../shaders/plant_lists.glsl"
 #include "engine/plant_lists.h"
 #include "engine/vk_engine/state/plant_gpu.h"
+#include "engine/vk_engine/state/terrain_patches.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/regions.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -410,10 +411,18 @@ void PlantsSys::write_tuft_ground_bindings() {
     eng.pg_->ground_gen = eng.height_full_gen_; eng.pg_->lawn_view = eng.grass_mask_.view; eng.pg_->near_view = near_v; eng.pg_->shade_view = shade_v;
 }
 
+// Do the grass, the plants and the loose stones stand here? At home always; anywhere else on the planet where the ground round the
+// camera is baked (a near chart, veg_stream.cpp wv_nf_poll). (2026-12-30: at home only, till then: from 16 km out the
+// ground had the old raymarched blades, no flower and no stone on it.)
+static bool grows_here(const VulkanEngine& eng) {
+    static const bool home_only = std::getenv("VIBE_NO_FAR_TURF") != nullptr;      // VIBE_NO_FAR_TURF=1: grass clumps, plants and loose stones within home's 16 km only, as before 2026-12-30 (to compare)
+    return globe::current().home || (!home_only && eng.sys<PlantsSys>().wv_nf_ok());
+}
+
 // Is the ground's short grass drawn as turf clumps this frame (and the raymarched lawn left out)?
 bool PlantsSys::turf_on() const {
     static const bool off = std::getenv("VIBE_NO_TUFTS") != nullptr;
-    return eng.pg_->tuft_pipeline && eng.pg_->ground_gen && eng.pg_->turf_room > 0 && eng.pg_->drawn && !off && globe::current().home;
+    return eng.pg_->tuft_pipeline && eng.pg_->ground_gen && eng.pg_->turf_room > 0 && eng.pg_->drawn && !off && grows_here(eng);
 }
 
 // The rules picture the placement reads, sent to the GPU: when it is made and when a crater
@@ -627,7 +636,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
     }
     const FrameView& fv = eng.current_frame_view_;
     static const bool tufts_off = std::getenv("VIBE_NO_TUFTS") != nullptr;
-    const bool place = eng.pg_->tuft_pipeline && eng.pg_->ground_gen && !tufts_off && eng.pg_->bruna_bound && globe::current().home;      // (bound: the height map and the lawn mask exist)
+    const bool place = eng.pg_->tuft_pipeline && eng.pg_->ground_gen && !tufts_off && eng.pg_->bruna_bound && grows_here(eng);      // (bound: the height map and the lawn mask exist)
     if (place) { CPU_SCOPE("+pl-fine"); eng.sys<GroundSys>().fine_ground_frame(cmd, fv.eye_pos); }
     // VIBE_FIND_STONY=<x>,<z>,<radius>: once, the stoniest ground round (x, z) by THE STONE CARPET's rule on the CPU's heights - the
     // best spots of scree, of rock and of stony level ground, with their slope and which way they face (test pictures)
@@ -742,6 +751,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
     // numbers of each kind of grass tuft_place.comp places.
     uint32_t placement_threads[kGrassKinds] = {};
     uint32_t placement_rows[kGrassKinds] = {};
+    bool high = false;      // (the eye further over the land than any plant is drawn: FROM HIGH UP below)
     static const scarpet::Schedule stone_schedule;
     {
         PlantTable spec{};
@@ -909,7 +919,12 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
             for (int i = 0; i < nr; ++i) spec[H0 + 1 + i] = rects[size_t(i)].second;
             struct GroundStrip { float distance; glm::vec4 ends; float half, road, height; };
             std::vector<GroundStrip> caps;
-            if (at_home && highway::ready()) {
+            const globe::Ring& rg = globe::ring_now();
+            if ((at_home || rg.on) && highway::ready()) {
+                // (the lines are kept in home's coordinates: from another chart the eye goes there, and what lies near comes back)
+                const glm::vec2 eh = at_home ? e2 : glm::vec2(rg.to_home(glm::dvec2(e2)));
+                const glm::dmat2 back = at_home ? glm::dmat2(1.0) : glm::inverse(rg.J);
+                const auto here = [&](const glm::vec2& p) { return at_home ? p : glm::vec2(rg.wp0 + back * (glm::dvec2(p) - rg.h0)); };
                 std::vector<int> lines;
                 for (int li = 0; li < highway::line_count(); ++li) lines.push_back(li);
                 { int loop = -1, access = -1; highway::track_lines(loop, access); for (int li : { loop, access, highway::track_pit_line() }) if (li >= 0) lines.push_back(li); }
@@ -917,10 +932,12 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
                     const std::vector<glm::vec3>& P = highway::line_points(li);
                     const float k = highway::line_width(li);
                     for (size_t i = 0; i + 1 < P.size(); ++i) {
-                        const glm::vec2 a(P[i].x, P[i].z), b(P[i + 1].x, P[i + 1].z), ab = b - a;
-                        const float t = glm::clamp(glm::dot(e2 - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
-                        const float dc = glm::distance(a + ab * t, e2);
+                        glm::vec2 a(P[i].x, P[i].z), b(P[i + 1].x, P[i + 1].z);
+                        const glm::vec2 ab = b - a;
+                        const float t = glm::clamp(glm::dot(eh - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+                        const float dc = glm::distance(a + ab * t, eh);
                         if (dc > kReach + 10.0f * k) continue;      // (the verge's edge is under 9.5 x the width class: the noise only for the near ones)
+                        a = here(a); b = here(b);
                         const glm::vec2 m = 0.5f * (a + b);
                         const float half = (road_surface::verge_edge(m.x, m.y) + 0.3f) * k;
                         const float d = dc - half;
@@ -969,6 +986,8 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
             spec[H0] = glm::vec4(float(nr), float(nc), float(stones), float(1+kHardRects));
         });
         const float tide = water_tide();
+        // The two grids below keep what they worked out by its coordinates: those are another place in another chart.
+        if (static uint32_t in = 0; in != globe::chart_serial()) { in = globe::chart_serial(); eng.pg_->sea_cache.clear(); eng.pg_->flora_cache.clear(); }
         const glm::vec2 sea_org = glm::vec2(std::floor(fv.eye_pos.x / kSeaStep) - float(kSeaN / 2 - 1), std::floor(fv.eye_pos.z / kSeaStep) - float(kSeaN / 2 - 1)) * kSeaStep;
         eng.pg_->sea_near = false;
         if (place) {
@@ -1053,7 +1072,8 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
         }
         // VIBE_NO_BRUNA_LITTER=1: Mount Bruna without its loose stones and high plants, to compare
         static const bool no_litter = std::getenv("VIBE_NO_BRUNA_LITTER") != nullptr;
-        spec[4].w = eng.pg_->bruna_bound && !no_litter ? 1.0f : 0.0f;
+        spec[4].w = eng.pg_->bruna_bound && !no_litter && at_home ? 1.0f : 0.0f;
+        spec[5].w = at_home ? 1.0f : 0.0f;      // (tuft_place.comp: the walking trails are home's)
         // THE BANK ROWS (2026-12-14; engine/river_bank.h, river_bank.glsl rb_at): the stream's segments within rbank::kReach of
         // the eye, nearest first - the grass gives way and the stone carpet lays river stones along their banks.
         {
@@ -1128,10 +1148,24 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
                 ++n_cars;
             }
         }
-        const float heath_distance = place && heath_on ? heath::dispatch_distance(fv.eye_pos.x, fv.eye_pos.z) : 1e9f;
+        const float heath_distance = place && heath_on && at_home ? heath::dispatch_distance(fv.eye_pos.x, fv.eye_pos.z) : 1e9f;
+        // FROM HIGH UP (2026-12-30): a kind is not placed at all when the eye is further over the highest land near it than that kind's range (the
+        // shader drops every clump past it, by the distance in space) - 0.5 ms of each frame of a flight, all of it thrown away.
+        // 30 m for what stands on a slab over the land. VIBE_NO_HIGH_SKIP=1: placed as before
+        static const bool no_high_skip = std::getenv("VIBE_NO_HIGH_SKIP") != nullptr;
+        const bool heights_known = !no_high_skip && fv.eye_pos.y > 260.0f && eng.tp_ && eng.rt_.terrain_height_cache && eng.rt_.terrain_extended && eng.sys<GroundSys>().terrain_patches_active();
+        const auto out_of_sight = [&](float range) {
+            return heights_known && fv.eye_pos.y > range + 30.0f + std::max(eng.tp_->heights.top(eng.tp_->height_origin, { fv.eye_pos.x, fv.eye_pos.z }, range), eng.rt_.water_level);
+        };
+        {   // (and the plants set by hand)
+            float most = 0.0f;
+            for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) if (eng.scatter_.plant_count[sp] > 0) most = std::max(most, eng.plant_max_d(sp));
+            high = out_of_sight(most);
+        }
         for (int k = 0; k < kGrassKinds; ++k) {
             const Kind& K = kinds[k];
             if (!place || K.room <= 0.0f) continue;
+            if (out_of_sight(k == kStoneKind ? std::max(scarpet::kBlockRange, K.range) : K.range)) continue;
             if (k == kFarTurf && (K.range <= 0.0f || veglod::hook_old_turf())) continue;      // (the far turf: not at a low grass distance, nor with the old turf)
             if (K.lawn == 3 && !eng.rt_.ground_debris) continue;        // (the debris: ground_fx's switch)
             if (K.lawn == 9 && !eng.rt_.ground_debris) continue;        // (the stone carpet: the ground detail's switch too)
@@ -1140,6 +1174,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
                 if (heath_distance > K.range) continue;
             } else
             if (K.lawn == 2) {          // (a kind of the fields: not dispatched at all away from them)
+                if (!at_home) continue;
                 bool near_field = !eng.flower_fields_.empty() && shoreside_meadow::coast_near(
                     shoreside_meadow::coast_local({fv.eye_pos.x, fv.eye_pos.z}), K.range);
                 for (const glm::vec4& F : eng.flower_fields_) near_field |= glm::distance(glm::vec2(fv.eye_pos.x, fv.eye_pos.z), glm::vec2(F.x, F.y)) < F.z + K.range;
@@ -1178,7 +1213,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
             if (K.lawn<=1 && !K.heath && eng.rt_.ground_debris) P[6].w = 1.f;
             // (the turf gets the fields too - it is left out under the meadow, tuft_place.comp "THE TURF UNDER A FLOWER
             //  FIELD" - while the meadow is drawn; not with VIBE_GRASS_OLD_TURF)
-            const bool fields = (K.lawn == 2 && !K.heath) || (K.lawn == 1 && eng.pg_->meadow_room > 0 && !veglod::hook_old_turf());
+            const bool fields = at_home && ((K.lawn == 2 && !K.heath) || (K.lawn == 1 && eng.pg_->meadow_room > 0 && !veglod::hook_old_turf()));
             for (size_t i = 0; i < 4; ++i) P[9 + i] = fields && i < eng.flower_fields_.size() ? eng.flower_fields_[i] : glm::vec4(0.0f);
             if (K.lawn == 12) for (int i = 0; i < 3; ++i) { P[6 + i] = eng.pg_->puffs[i]; P[9 + i] = eng.pg_->puffs[3 + i]; }      // (a diver's bubbles)
             if (K.lawn == 3) {
@@ -1316,7 +1351,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.pg_->pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.pg_->layout, 0, 1, &eng.pg_->set, 0, nullptr);
     vkCmdPushConstants(cmd, eng.pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-    if (eng.pg_->total > 0) vkCmdDispatch(cmd, (eng.pg_->total + 127) / 128, 1, 1);
+    if (eng.pg_->total > 0 && !high) vkCmdDispatch(cmd, (eng.pg_->total + 127) / 128, 1, 1);
 
     static const bool log_grass = std::getenv("VIBE_LOG_GRASS") != nullptr;
     // ---- The automatic grass: placed now, into the same lists (tuft_place.comp) ----

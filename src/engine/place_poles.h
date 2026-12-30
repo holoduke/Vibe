@@ -29,6 +29,8 @@ struct Pole {
     float height = 0.0f, half = 0.1f;
     int   box = -1;                   // its collider, a number in the list find() was given
     std::vector<int> lights;          // and its lights
+    glm::vec3 light{ 0.0f };          // a point its arm reaches to (as `lights` were given)
+    int   plot = -1;                  // the plot whose whole design it is (one_post), -1: a piece of the place's own model
 };
 
 // `boxes`, `lights`: the sidecar's, in one frame. A light belongs to the nearest post that reaches it.
@@ -53,7 +55,13 @@ inline std::vector<Pole> find(const std::vector<collision::AABB>& boxes, const s
     }
     all.erase(std::remove_if(all.begin(), all.end(), [](const Pole& p) { return p.lights.empty(); }), all.end());
     if (all.size() > kMost) all.resize(kMost);
+    for (Pole& p : all) p.light = lights[size_t(p.lights.front())];
     return all;
+}
+
+// Is a design on plots a lamp post and nothing else (one box, one lamp on it)? Then each of its plots is a post that can fall.
+inline bool one_post(const std::vector<collision::AABB>& boxes, const std::vector<glm::vec3>& lights) {
+    return boxes.size() == 1 && lights.size() == 1 && find(boxes, lights).size() == 1;
 }
 
 // The id of post k of a place (prop_break::Source::PlacePole): the same on every machine - 16 bits of the place's name, 8 of its number.

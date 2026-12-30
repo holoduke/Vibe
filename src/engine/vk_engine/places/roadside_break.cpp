@@ -486,7 +486,10 @@ void track_piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& meshes, 
         boxes = a.boxes;
         return;
     }
-    if (pole_piece(id, meshes, boxes)) return;
+    if (pole_piece(id, meshes, boxes)) {
+        if (!whole) for (game::LevelMesh& m : meshes) { m.emissive = glm::vec3(0.0f); m.full_emissive = false; }      // (its lamp is out)
+        return;
+    }
     const TrackThing* t = track_thing(id);
     if (!t) return;
     for (const game::LevelMesh& m : g_tkit[size_t(t->kit)]) meshes.push_back(m);
