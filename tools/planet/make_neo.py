@@ -135,6 +135,7 @@ def package(q):
     s = '# %s (tools/planet/make_neo.py, neo_plan.py; docs/systems/highmill.md "The quarters on the hills"). Its towers are of the kit assets/kits/neo.\n' % q.title.upper()
     s += 'vibe-place 2\nid %s\nversion %s\ncity neo\nplaces %s.places\n%sbox plot %.0f %.0f %.0f %.0f top 60\nroads %s.roads\n' % (q.id, v.group(1) if v else '1', q.id, ''.join(tiles), box[0] - 4, box[1] - 4, box[2] + 4, box[3] + 4, q.id)
     if os.path.exists(os.path.join(q.folder, q.id + '.nav')): s += 'nav %s.nav\n' % q.id
+    s += q.heath()
     s += ''.join('film pkg:neo_kit/film/%s.mp4\n' % n[5:] for n in films)
     s += '\n' + ''.join('design %-7s model pkg:neo_kit/%s.mesh col pkg:neo_kit/%s.col\n' % (d, d, d) for d in used)
     s += ''.join('plot %-8s %d %d %d  %g 0 %g %d\n' % (n, m, c, t, x, z, i + 1) for i, (n, (x, z), m, c, t, _) in enumerate(q.plots))

@@ -158,3 +158,25 @@ TEST_CASE("garden: the generator grows every kind, with fewer triangles at lower
             }
         }
 }
+
+TEST_CASE("garden: a plant's own colour goes into its phase and comes out again, clear of the woods' and the house plants'", "[garden]") {
+    std::vector<garden::Spot> out;
+    const glm::vec3 base(10.0f, 20.0f, -5.0f);
+    REQUIRE(garden::parse_line("plant rowan 3 0 4 7.5 out violet\n", base, out)); CHECK(out.back().tone == garden::Violet); CHECK(!out.back().land);
+    REQUIRE(garden::parse_line("plant beech 3 -0.1 4 7.5 land plum\n", base, out)); CHECK(out.back().tone == garden::Plum); CHECK(out.back().land); CHECK(out.back().pos.y == -0.1f);      // (over the ground there: the game finds it)
+    REQUIRE(garden::parse_line("plant rowan 3 0 4 7.5 out\n", base, out)); CHECK(out.back().tone == garden::Green);
+    REQUIRE(garden::parse_line("plant lavender 3 0.5 4 0.7 out\n", base, out)); CHECK(out.back().kind == garden::Lavender); CHECK(out.back().tone == garden::Violet);
+    CHECK(!garden::indoor_kind(garden::Lavender));
+    for (int t = 0; t < garden::kTones; ++t) for (int i = 0; i < 100; ++i) {
+        const float h = float(i) / 99.0f;
+        const float tree = garden::phase_of(true, false, t, h), bed = garden::phase_of(false, false, t, h), room = garden::phase_of(false, true, t, h);
+        REQUIRE(garden::tone_of(tree) == t); REQUIRE(garden::tone_of(bed) == t); REQUIRE(garden::tone_of(room) == 0);
+        REQUIRE(tree >= 0.0f); REQUIRE(bed < -0.5f); REQUIRE(bed > -2.5f); REQUIRE(room < -2.5f);                    // (what veg.vert and the culling tell them by)
+        if (t == 0) continue;
+        const float code = garden::tone_code(t, h), carried = 0.05f + 0.40f * code;
+        REQUIRE(code > 1.041f); REQUIRE(carried < 0.499f);                                                          // (vEmissive.a: over the seasons' numbers, under a lamp's)
+        REQUIRE(int((code - 1.045f) / 0.025f) == t - 1);
+        const glm::vec3 c = garden::tone_colour(t, h, 0.1f); REQUIRE(c.g < c.r); REQUIRE(c.g < c.b);                  // (never green)
+    }
+    for (float woods = 0.0f; woods < 6.3f; woods += 0.1f) REQUIRE(garden::tone_of(woods) == 0);
+}

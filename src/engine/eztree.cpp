@@ -1223,8 +1223,8 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
     if (o.leaf_blade != 0) {
         Rng br{ o.seed * 3266489917u + 0xB1ADEu };
         const glm::vec3 down(0.0f, -1.0f, 0.0f);
-        const int  rows_full = o.leaf_blade == 4 ? 7 : (o.leaf_blade == 2 ? 12 : 8);
-        const int  rows = max_detail > 0.6f ? rows_full : max_detail > 0.3f ? std::max(rows_full * 3 / 5, 3)
+        const int  rows_full = o.leaf_blade == 4 ? 7 : (o.leaf_blade == 2 ? 12 : o.leaf_blade == 6 ? 13 : 8);
+        const int  rows = o.leaf_blade == 6 && max_detail <= 0.6f ? 4 : max_detail > 0.6f ? rows_full : max_detail > 0.3f ? std::max(rows_full * 3 / 5, 3)
                                                                             : (max_detail > 0.15f ? 3 : 2);
         const bool fine = max_detail > 0.3f;
         const float wexp = std::log(0.5f) / std::log(glm::clamp(o.blade_widest, 0.15f, 0.85f));
@@ -1236,6 +1236,11 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
                 case 3:  return a * std::sqrt(std::max(1.0f - std::pow(t, 5.0f), 0.0f)) * glm::mix(0.55f, 1.0f, glm::smoothstep(0.0f, 0.2f, t));
                 case 4:  return 0.012f;                                                                                  // (the rib; the leaflets below)
                 case 5:  return a * std::sqrt(std::max(1.0f - t * t, 0.0f));
+                case 6: {                                                                                                // (a thin stalk, then whorls of flowers to a blunt tip)
+                    if (t < 0.54f) return a * 0.13f;
+                    const float s = (t - 0.54f) / 0.46f;
+                    return a * std::max(std::pow(std::max(std::sin(kPi * std::pow(0.06f + 0.90f * s, 0.75f)), 0.0f), 0.6f) * (rows >= 8 ? 0.78f + 0.22f * std::cos(s * 18.85f) : 0.86f), 0.13f);
+                }
                 default: return a * std::pow(std::max(std::sin(kPi * std::pow(t, wexp)), 0.0f), 0.8f);
             }
         };
@@ -1316,6 +1321,22 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
                         std::vector<float> Wq = { w0 + 0.6f * t, w0 + 0.6f * t, w0 + 0.7f * t, w0 + 0.7f * t, w0 + 0.8f * t, w0 + 0.8f * t };
                         sheet(Pq, Nq, Wq, 3, 2, nullptr);
                     }
+                }
+                continue;
+            }
+            if (o.leaf_blade == 6) {
+                // Lavender: two flat sheets across each other (from afar one), so a spike is as wide from every side. Every third is a leaf: half as long, and
+                // its wind weight stays under what the shader takes for flowers (veg.vert: violet from 0.30 on).
+                const bool leaf = (int(&l - leaves.data()) % 3) == 2;
+                for (int across = 0; across < (fine && !leaf ? 2 : 1); ++across) {
+                    std::vector<glm::vec3> P, N; std::vector<float> W;
+                    for (int i = 0; i <= rows; ++i) {
+                        const float t = float(i) / float(rows), hw = (leaf ? 0.5f * o.blade_aspect * std::sqrt(std::max(1.0f - t * t, 0.0f)) * 0.8f : half_w(t)) * L * (fine ? 1.0f : 1.5f);
+                        const glm::vec3 side = across ? rz[size_t(i)] : rx[size_t(i)], n = across ? rx[size_t(i)] : rz[size_t(i)];
+                        const glm::vec3 at = leaf ? glm::mix(rib[0], rib[size_t(i)], 0.55f) : rib[size_t(i)];
+                        for (int j = -1; j <= 1; j += 2) { P.push_back(at + side * (float(j) * hw)); N.push_back(glm::normalize(n + side * (0.7f * float(j)))); W.push_back(w0 + (leaf ? 0.20f : 0.55f) * t); }
+                    }
+                    sheet(P, N, W, rows + 1, 2, nullptr);
                 }
                 continue;
             }

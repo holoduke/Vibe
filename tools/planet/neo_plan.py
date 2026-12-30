@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import highmill_plan as plan
 import highmill_ground as ground_
 import highmill_street as street_
+import neo_purple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 KIT = os.path.join(ROOT, 'assets', 'kits', 'neo')          # the towers and what stands about: `pkg:neo_kit/<design>.mesh`
@@ -49,6 +50,7 @@ class Neo(ground_.Quarter):
         s.islands = tuple(o for o in s.ovals if o[2] * o[3] > 40)
     def zone(s, p): return s.paves
     def art(s): pass
+    def heath(s): return ''                                 # place.pkg `heath` lines
     def people(s, node, link, out): pass                    # ways, seats and spots of its own (indoors), over what `nav` finds in the streets
     def home(s, x, z): return CITY[0] + s.at[0] + x, CITY[2] + s.at[2] + z
 
@@ -128,7 +130,8 @@ class Airport(Neo):
     stands = [('pods', (18.7, z), 3) for z in (-44.0, -30.0, 30.0, 44.0)] + [('pods', (75.3, z), 1) for z in (-64.0, -50.0, 44.0, 58.0)] + [('shelter', (16.9, 15.0), 3), ('shelter', (16.9, -18.0), 3), ('shelter', (91.0, 12.0), 3), ('stall', (97.0, 0.0), 3), ('terrace', (99.0, -11.0), 3)]
     lines, reach = ((3.6, -7.225), 0.0), 34
     rooms = (400, 460)                                     # (the hall shines out over its apron: as long as its near model is drawn)
-    materials = [l for l in """material skin            -6 0.86 0.86 0.85
+    materials = [l for l in """material moss            -1 0.082 0.056 0.118
+material skin            -6 0.86 0.86 0.85
 material skin_c          -1 0.80 0.80 0.79 night room 0.10 0.085 0.06
 material soffit          26 1.35 1.13 0.86 tile 2.6 night room 0.15 0.095 0.045
 material soffit_far      -1 0.52 0.37 0.22 night room 0.26 0.155 0.07
@@ -154,7 +157,9 @@ material ink_w           -1 0.92 0.93 0.95 glow 0.42 0.44 0.47 day""".split('\n'
             for i in range(0, n + 1, 9):
                 p = P_[i]
                 if K.LOD == 0 and p[1] < 2.4: K.solid((p[0] - 0.7, 0, p[2] - 0.7), (p[0] + 0.7, p[1] + 0.6, p[2] + 0.7))
-        if K.LOD == 0: K.nograss(-87, -152, 34, 152)              # (the hall's floor: nothing grows through it)
+        if K.LOD == 0:
+            K.nograss(-87, -152, 34, 152)                          # (the hall's floor: nothing grows through it)
+            K.P.col += neo_purple.copses()
         with K.move(cx, 0, cz): neon.revolve('band_l', ((14.6, 0.0), (14.55, 0.10), (14.2, 0.12)), (72, 30, 14)[K.LOD]); lib.lid('water', neon.circle(14.2, (72, 30, 14)[K.LOD]), 0.06); lib.lid('black', neon.circle(14.2, (40, 20, 10)[K.LOD]), 0.02)
         if K.LOD == 0:
             for k in range(6): a = T * k / 6; lib.up_light((cx + 11 * math.sin(a), 0.4, cz + 11 * math.cos(a)), (-0.6 * math.sin(a), 1, -0.6 * math.cos(a)), 3.0, 18, 46, 34)
@@ -162,6 +167,11 @@ material ink_w           -1 0.92 0.93 0.95 glow 0.42 0.44 0.47 day""".split('\n'
             for z in [-73.5 + 7.0 * i for i in range(22)]:
                 if min(abs(z - c) for c in (3.1, -3.1, 62, -62)) < 2.2: continue
                 K.cyl('band_l', (4.2, 0, z), (4.2, 0.78, z), 0.16, 14); K.cyl('neon_w', (4.2, 0.70, z), (4.2, 0.73, z), 0.163, 14, caps=False); K.solid((4.05, 0, z - 0.16), (4.35, 0.78, z + 0.16))
+
+    # its violet trees, lavender and heath
+    def tone(s, x, z, kind): return neo_purple.tone(x, z, kind)
+    def shrub(s, R, x, z, rim, k, y): return neo_purple.shrub(R, x, z, rim, k, y)
+    def heath(s): return neo_purple.heath()
 
     def people(s, node, link, out):
         import neo_airhall

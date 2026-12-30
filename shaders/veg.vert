@@ -76,6 +76,11 @@ vec3 veg_tree_tint(float hj, float stand, bool needles) {
     return t;
 }
 
+// A plant's own colour, out of its phase (engine/garden.h phase_of / tone_of - KEEP IN STEP): 0 green, 1 violet, 2 plum, 3 lilac.
+int veg_tone(float phase) {
+    return phase >= 64.0 ? min(int(phase / 64.0), 3) : (phase < -2.0 && phase > -2.5 ? min(1 + int((-2.0 - phase) / 0.15), 3) : 0);
+}
+
 // Keep outdoor sprays broad through the middle ranges. Their priorities
 // are compressed to 0..0.78 by eztree.cpp. Both ends of the growth ramp
 // stay inside the range and the last mesh keeps a gradual fade.
@@ -363,6 +368,14 @@ void main() {
     vec3 tree_tint = veg_tree_tint(hj, veg_draw_stand(draw_word), needles);
     // (dry country: small leathery leaves, olive to grey - dry_ground.glsl)
     if (rm_dry_on()) tree_tint *= mix(vec3(1.0), needles ? vec3(1.24, 1.00, 0.84) : vec3(1.72, 1.06, 0.98), smoothstep(0.26, 0.62, rm_dry_lo(I.pos_scale.xz)));
+    // (a plant with a colour of its own: brighter and darker as every plant, but no green or yellow over it; cube.frag gives the
+    //  colour to leaf cards. Blades have it here - flowers up the stalk, grey-green leaves under them: lavender, purple grass)
+    int own_tone = species.w < 2.75 ? veg_tone(I.rot_arch_phase.z) : 0;
+    if (own_tone > 0) tree_tint = vec3(mix(0.80, 1.18, fract(hj * 7.31 + 0.17)));
+    if (own_tone > 0 && mat == 6) {
+        vec3 flower = own_tone == 1 ? vec3(0.205, 0.085, 0.36) : (own_tone == 2 ? vec3(0.230, 0.050, 0.120) : vec3(0.390, 0.250, 0.500));
+        col = mix(vec3(0.135, 0.175, 0.095), flower, smoothstep(0.30, 0.42, windW)) * (0.60 + 0.55 * clamp(windW * 1.7, 0.0, 1.0));
+    }
     if ((mat >= 1 && mat <= 3) || mat == 6 || mat == 7) col *= tree_tint;
 
     vColor      = col;
@@ -374,6 +387,7 @@ void main() {
         // (garden plants - phase under -0.5, garden_world.cpp - are evergreen: no seasonal colour)
         if (kind > 0.5 && kind < 2.5 && I.rot_arch_phase.z > -0.5 && (matRaw == 2 || matRaw == 3 || matRaw == 5 || matRaw == 7 || (matRaw >= 9 && !needleCard)))      // (gorse, juniper, holly: evergreen bushes)
             vEmissive.a = 0.05 + 0.40 * fract(sin(dot(I.pos_scale.xz, vec2(12.9898, 78.233))) * 43758.5453);
+        if (own_tone > 0 && (mat0 == 7 || mat0 == 5 || matRaw == 2 || matRaw == 3)) vEmissive.a = 0.05 + 0.40 * (1.046 + 0.025 * float(own_tone - 1) + 0.02 * hj);      // (garden.h tone_code)
     }
     vTexParams  = tp;
     // The far card: the colour comes from its baked atlas (cube.frag); here only this tree's

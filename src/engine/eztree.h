@@ -105,6 +105,7 @@ struct EzTreeOptions {
     //   5 strap - grass: long and narrow, arching over
     // Length = the leaf's size; width = blade_aspect x length; it bends down by blade_droop
     // (radians, base to tip) and its edges rise by blade_cup (share of the half width).
+    //   6 lavender - a stalk with a spike of flowers over its outer half, two sheets across each other; every third one a short leaf
     int   leaf_blade = 0;
     float blade_aspect = 0.5f, blade_widest = 0.5f, blade_droop = 0.3f, blade_cup = 0.15f;
     PlantClump clump;        // habit kinds 5 and 6

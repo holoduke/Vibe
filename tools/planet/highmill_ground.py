@@ -36,6 +36,8 @@ class Quarter:
     plots, passage = plan.PLOTS, plan.PASSAGE
     pool, beds, ovals, islands, garden, sculpture = POOL, BEDS, OVALS, ISLANDS, GARDEN, (2.0, 76.0)
     lines = ((2.0 + 8.97, 2.0 - 8.97), -2.0)              # where the paving's bands lie: x to the right and to the left of the middle (from there every PITCH), z
+    def tone(s, x, z, kind): return ''                      # a tree's leaves in another colour than green (engine/garden.h Tone): ' violet', ' plum', ' lilac'
+    def shrub(s, R, x, z, rim, k, y): return None           # its own planting in the beds: a whole `plant` line
     treed = (('ring', 17.0), ('cross', 16.0))             # the streets with trees, how far apart; with lamps
     lit = (('ring', 30.0), ('cross', 28.0), ('avenue', 26.0))
     strung = 'cross'                                      # (the street with bulbs on cables between its lamps)
@@ -310,7 +312,7 @@ def train_by(p, e):
 def tree(x, z, kind, h, a):
     if under_the_train(x, z, h): return
     for g, e, y in (('metal_d', a, 0.012), ('soil', a - 0.12, 0.020)): poly(g, [(x - e, y, z - e), (x + e, y, z - e), (x + e, y, z + e), (x - e, y, z + e)], (0, 1, 0), True)
-    K.P.col.append('plant %s %.2f 0.01 %.2f %.1f out' % (kind, x, z, h)); solid((x - 0.16, 0, z - 0.16), (x + 0.16, 3, z + 0.16))
+    K.P.col.append('plant %s %.2f 0.01 %.2f %.1f out%s' % (kind, x, z, h, HERE.tone(x, z, kind))); solid((x - 0.16, 0, z - 0.16), (x + 0.16, 3, z + 0.16))
 
 
 def street_lamp(p, o, k):
@@ -340,6 +342,8 @@ def bed(a, k):
 
 
 def shrub(R, x, z, rim, k, y=0.49):
+    own = HERE.shrub(R, x, z, rim, k, y)
+    if own: K.P.col.append(own); return
     d = math.sin(x * 0.42 + 1.1) * math.cos(z * 0.36) + (R.random() - 0.5) * 0.35
     kind, h = ('boxwood', 0.62) if rim and k == 'grass' else ('grass', 0.80 + 0.35 * R.random()) if d > (-0.35 if k == 'grass' else 0.15) else ('boxball', 0.55 + 0.30 * R.random())
     K.P.col.append('plant %s %.2f %.2f %.2f %.2f out' % (kind, x, y, z, h))
@@ -364,7 +368,7 @@ def oval(cx, cz, a, b, deg, k):
         x, z = cx + u * a * math.cos(t) + v * b * math.sin(t), cz - u * a * math.sin(t) + v * b * math.cos(t)
         what, h = ('mountain_birch', 'aspen', 'rowan')[int(R.random() * 3)], 6.0 + 2.5 * R.random()
         if under_the_train(x, z, h): continue
-        K.P.col.append('plant %s %.2f 0.46 %.2f %.1f out' % (what, x, z, h)); solid((x - 0.15, 0, z - 0.15), (x + 0.15, 3, z + 0.15))
+        K.P.col.append('plant %s %.2f 0.46 %.2f %.1f out%s' % (what, x, z, h, HERE.tone(x, z, what))); solid((x - 0.15, 0, z - 0.15), (x + 0.15, 3, z + 0.15))
     for i in range(-5, 6):                                # (what one bumps into: slices across it)
         u0, u1 = a * (i - 0.5) / 5.5, a * (i + 0.5) / 5.5; w = b * math.sqrt(max(0.0, 1 - (max(abs(u0), abs(u1)) / a) ** 2)); w = max(w, 0.35 * b)
         Q = [(cx + u * math.cos(t) + v * math.sin(t), cz - u * math.sin(t) + v * math.cos(t)) for u in (u0, u1) for v in (-w, w)]

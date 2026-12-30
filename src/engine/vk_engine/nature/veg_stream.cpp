@@ -146,9 +146,9 @@ struct NearInputs {
     bool alike(const NearInputs& o) const { return chart == o.chart && wl == o.wl && roads == o.roads && on_cone == o.on_cone && on_range == o.on_range && !site && !o.site; }
 };
 struct CellData {
-    std::vector<VegInstance>     items;     // trees by rank (lowest first), then the bushes
+    std::vector<VegInstance>     items;     // trees by rank (lowest first), then those a place planted by hand (`hand`), then the bushes
     std::vector<collision::AABB> cols;      // one per tree, same order
-    uint32_t                     trees = 0;
+    uint32_t                     trees = 0, hand = 0;
     uint32_t                     n_far[kLevels - kNearLevels] = {};   // how many of the leading trees each far level shows
     bool                         lite = false;                        // only the trees of the far levels were made
     uint32_t                     ground_serial = 0;                   // WvState::ground_serial when it was made
@@ -400,7 +400,8 @@ std::atomic<uint32_t> g_gen_n{0}, g_gen_dropped{0};
 // A FAR PLACE PACKAGE'S PLANTING (2026-12-10; wv_plants_set below): the plants of its sidecar's planter / pot / plant
 // lines, filed by cell in home coordinates as the woods are - so they stand in every chart, as the trees do. A whole
 // cell gets them behind its bushes (live with them: within the nearest level's reach).
-struct ExtraPlant { std::string owner; float lx, lz; VegInstance vi; };
+// Its TREES stand before the bushes and live one level longer: an avenue or a violet copse is seen from the air and from the road.
+struct ExtraPlant { std::string owner; float lx, lz; VegInstance vi; bool land = false, tree = false; };      // (land: its height is over the ground)
 std::mutex g_extra_mu;
 std::unordered_map<CellKey, std::vector<ExtraPlant>, CellHash> g_extra;
 
@@ -417,12 +418,16 @@ std::shared_ptr<CellData> generate_cell(CellKey key, const VulkanEngine::WvState
     }
     const globe::Chart C = globe::current();
     const glm::dvec2 k0(double(key.x) * double(kCell), double(key.z) * double(kCell));
+    std::vector<VegInstance> trees;
     for (const ExtraPlant& e : extra) {
         const glm::dvec2 c = key_to_chart(C, k0 + glm::dvec2(double(e.lx), double(e.lz)));
         VegInstance vi = e.vi;
         vi.pos_scale.x = float(c.x); vi.pos_scale.z = float(c.y);
-        out->items.push_back(vi);
+        if (e.land) vi.pos_scale.y += world_drawn_ground_height(vi.pos_scale.x, vi.pos_scale.z, S.water_level, S.octaves);
+        (e.tree ? trees : out->items).push_back(vi);
     }
+    out->hand = uint32_t(trees.size());
+    out->items.insert(out->items.begin() + out->trees, trees.begin(), trees.end());
     return out;
 }
 std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::WvState& S, bool lite) {
@@ -905,11 +910,13 @@ void PlantsSys::wv_plants_set(const std::string& owner, const std::vector<garden
         for (const garden::Spot& s : spots) {
             ExtraPlant e;
             if (!eng.sys<TownLifeSys>().garden_instance(s, e.vi)) continue;
-            // (its reach: a garden plant is seen as far as the bushes of its cell are live)
-            e.vi.rot_arch_phase.y = veglod::encode_reach(veglod::decode_arch(e.vi.rot_arch_phase.y), veglod::kCellReach[0] - veglod::kCellMargin);
+            // (its reach: a garden plant is seen as far as the bushes of its cell are live, a tree as far as the cell's whole wood)
+            const int arch = veglod::decode_arch(e.vi.rot_arch_phase.y);
+            e.tree = s.kind >= garden::kWild && eng.veg_arch_[size_t(arch)].species <= 2 && eng.veg_arch_[size_t(arch)].garden < 0;
+            e.vi.rot_arch_phase.y = veglod::encode_reach(arch, veglod::kCellReach[e.tree ? 1 : 0] - veglod::kCellMargin);
             const glm::dvec2 p(double(s.pos.x), double(s.pos.z));
             const CellKey k{ int(std::floor(p.x / double(kCell))), int(std::floor(p.y / double(kCell))) };
-            e.owner = owner; e.lx = float(p.x - double(k.x) * double(kCell)); e.lz = float(p.y - double(k.z) * double(kCell));
+            e.land = s.land; e.owner = owner; e.lx = float(p.x - double(k.x) * double(kCell)); e.lz = float(p.y - double(k.z) * double(kCell));
             g_extra[k].push_back(e);
             lo = glm::min(lo, p); hi = glm::max(hi, p);
         }
@@ -1595,11 +1602,11 @@ void PlantsSys::wv_update(glm::vec3 eye) {
                 if (c.slots.size() > D.n_far[0]) trim_live(c, D.n_far[0]);
                 D.items.resize(D.n_far[0]); D.items.shrink_to_fit();
                 std::vector<collision::AABB>().swap(D.cols);
-                D.trees = D.n_far[0];
+                D.trees = D.n_far[0]; D.hand = 0;
                 D.lite = true;
             }
             const CellData& D = *c.data;
-            const size_t want = lvl == 0 ? D.items.size() : veglod::live_trees(lvl, D.trees, D.n_far);
+            const size_t want = lvl == 0 ? D.items.size() : veglod::live_trees(lvl, D.trees, D.n_far) + (lvl == 1 ? D.hand : 0);
             if (c.slots.size() > want) trim_live(c, want);
             if (c.first_missing < want) requests.push_back({ d, &c, want });
             c.level = lvl;

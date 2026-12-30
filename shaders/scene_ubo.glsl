@@ -306,6 +306,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   water_mirror;  // water_mirror.glsl: x 1 = the last frame's picture may be read, y which of the two
     vec4   air_light[8];  // air_light.glsl: the light in the air over a city at night
     vec4   green_land[2];  // green_height below
+    vec4   heath_place[41];  // heath_region.glsl: the purple heath a place has of its own (place.pkg `heath`, engine/heath.h place_rows)
     vec4   layout_end;
 } scene;
 // LAND THAT STAYS GREEN: the height the climate sees at xz, ground height y - round a hill that a place has heaped up for its
@@ -400,10 +401,18 @@ float tile_noise2_rot(vec2 wp, vec3 abc, vec2 k, vec2 off) {
 
 // Leaves through the year. `h`: a number 0..1 of the tree (each tree turns
 // its own colour and at its own pace in autumn). Returns the leaf colour to use.
+// Over 1.04 it is no season's number but A COLOUR OF THE PLANT'S OWN (engine/garden.h Tone: 1 violet, 2 plum, 3 lilac; twin: garden.cpp
+// tone_colour - KEEP IN STEP): the leaf's light and dark stay, all year.
 vec3 season_leaf(vec3 col, float h) {
+    float lum = dot(col, vec3(0.3, 0.5, 0.2));
+    if (h > 1.04) {
+        float k = (h - 1.045) / 0.025, j = clamp((fract(k) - 0.04) * 1.25, 0.0, 1.0);
+        return lum * (k < 1.0 ? mix(vec3(2.10, 0.86, 3.40), vec3(2.80, 0.94, 3.10), j)
+                    : k < 2.0 ? mix(vec3(2.30, 0.56, 1.20), vec3(1.80, 0.56, 1.55), j)
+                              : mix(vec3(2.40, 1.42, 3.20), vec3(2.85, 1.45, 2.85), j));
+    }
     float sp = scene.season.x, au = scene.season.z;
     if (sp + au < 0.004) return col;
-    float lum = dot(col, vec3(0.3, 0.5, 0.2));
     // Spring: young leaves - lighter, yellower green.
     col = mix(col, lum * vec3(1.05, 1.42, 0.62), sp * 0.55);
     // Autumn: per tree yellow, orange or rust; some turn early, some late.

@@ -701,9 +701,17 @@
                 float line = snow_line_start(snz, nor.z);          // (tuft_place.comp step 4: THE SUMMER SNOW LINE, snow_line.glsl)
                 hk *= (1.0 - smoothstep(line - 9.0, line + 0.5, pos.y)) * (1.0 - smoothstep(0.1, 0.5, g_snow));
                 float zone = hr_vn(pos.xz * (1.0 / 8.0) + vec2(7.3, 1.1)) * 0.6 + hr_vn(pos.xz * (1.0 / 27.0) + vec2(2.9, 5.6)) * 0.4;
-                vec3  heathc = heath_clump_colour(1, clamp((0.62 * zone + 0.19 - 0.5) * 2.1 + 0.5, 0.0, 1.0), 0.0, 0.5) * 0.70;
+                float mine = heath_place_open(pos.xz);
+                vec3  heathc = heath_place_colour(heath_clump_colour(1, heath_place_hue(clamp((0.62 * zone + 0.19 - 0.5) * 2.1 + 0.5, 0.0, 1.0), mine), 0.0, 0.5) * 0.70, 1, mine);
                 float pn = tile_noise2(pos.xz, 0.11, vec2(3.0)) * 0.6 + tile_noise2(pos.xz, 0.37, vec2(8.0)) * 0.4;
-                heathc = mix(heathc, vec3(0.150, 0.100, 0.040), 0.38 * smoothstep(0.42, 0.75, pn));      // (the russet grass among it)
+                heathc = mix(heathc, vec3(0.150, 0.100, 0.040), 0.38 * smoothstep(0.42, 0.75, pn) * (1.0 - 0.6 * mine));      // (the russet grass among it)
+                if (mine > 0.01) {
+                    // A place's own ribbon, from afar and from the air: the lilac drifts of its plumes, the cushions' light and dark, grass coming through.
+                    float dr = tile_noise2(pos.xz, 0.13, vec2(5.0)), gr = tile_noise2(pos.xz, 0.31, vec2(1.0));
+                    heathc = mix(heathc, vec3(0.205, 0.118, 0.275), mine * 0.62 * smoothstep(0.48, 0.68, dr * 0.65 + gr * 0.35));
+                    heathc *= mix(1.0, 0.70 + 0.60 * gr, mine);
+                    hk *= 1.0 - 0.55 * mine * smoothstep(0.56, 0.74, tile_noise2(pos.xz, 0.075, vec2(9.0)) * 0.7 + gr * 0.3);
+                }
                 heathc *= 0.90 + 0.20 * tile_noise2(pos.xz, 0.47, vec2(2.0));
                 // AS THE PLANTS LOOK FROM THERE (2026-12-07, the owner: "the ground must have the colour the heath has where it
                 //  fades"). A cushion shades itself - its inside, its far side, the gaps between the sprays - and the flat ground

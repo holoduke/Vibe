@@ -582,6 +582,12 @@ submerged bed and no algae above the line, no beach debris rule. The rules here 
 - **Hooks.** `VIBE_NO_HEATH=1` (none of it; rides to the terrain shader as `flower_field[3].w = -1`),
   `VIBE_PLANT_SKIP` bit 256 (do not draw species 35 / 36).
 
+### A hosted place's own heath
+
+`heath` lines in a `place.pkg` ([hosting-a-sector.md](hosting-a-sector.md)) add ribbons of it round that place: `PackagesSys::pkg_heath()` puts the nearest place's into `heath::place_rows()`,
+`scene.heath_place` and the plant table (`tuft_place.comp` reads them there, `HEATH_PLACE`). They close further than the wild heath (`kPlaceFull`) and lie at the violet end of its
+colours (`place_hue`, `place_colour`). A place without them costs one comparison.
+
 ### Wild heath
 
 Outside the tracks and the airfield, [wild_heath.glsl](../../shaders/wild_heath.glsl) selects about one in
