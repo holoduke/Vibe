@@ -67,6 +67,7 @@ struct VulkanEngine::TerrainBakeState {
     double   scale(int layer) const { return layer < levels ? double(1 << layer) : 0.5 / double(1 << (layer - levels)); }       // a layer's texel and distance over level 0's
     // The ground before the feet: how much of the picture shows it, how many of its levels the speed allows and how long nobody
     // looked there; and what the terrain pass is told: the levels it may read, the share of the pixels that do (it fades in).
+    float    near_way[foot_ground::kWays]{};      // (by direction; near_share: the largest)
     float    near_share = 0.0f, near_idle = 0.0f, near_levels = 0.0f, near_on = 0.0f;
     bool     near_worth = false;
     int      near_allowed = 0;

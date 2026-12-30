@@ -560,18 +560,21 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         static const bool kOff = [] { const char* e = std::getenv("VIBE_NO_NEAR_GROUND"); return e && std::atoi(e) != 0; }();
         const float dt = glm::clamp(eng.last_frame_dt_, 0.0f, 0.1f);
         const glm::mat4& iv = eng.current_frame_view_.inv_view;
-        if ((eng.frame_number_ & 7) == 0) {
+        if (const int turn = int(eng.frame_number_ % (2 * foot_ground::kWays)); (turn & 1) == 0) {      // (a direction every other frame)
+            const float way = foot_ground::kWay[turn / 2];
             const float half = std::atan(1.0f / std::max(std::abs(eng.current_frame_view_.proj[1][1]), 0.1f));
             const glm::vec3 fwd = -glm::vec3(iv[2]), up = glm::vec3(iv[1]);
             glm::vec2 ahead(fwd.x, fwd.z);
             if (glm::length(ahead) < 0.05f) ahead = glm::vec2(up.x, up.z);         // (straight down: the picture's top is ahead)
             ahead = glm::length(ahead) > 1e-4f ? glm::normalize(ahead) : glm::vec2(1.0f, 0.0f);
+            ahead = glm::vec2(ahead.x * std::cos(way) - ahead.y * std::sin(way), ahead.x * std::sin(way) + ahead.y * std::cos(way));
             float over[foot_ground::kSamples];
             for (int i = 0; i < foot_ground::kSamples; ++i) {
                 const glm::vec2 p = glm::vec2(eye.x, eye.z) + ahead * (float(i) * foot_ground::kStep);
                 over[i] = eye.y - eng.sample_terrain_height(p.x, p.y);
             }
-            S.near_share = foot_ground::share(over, std::asin(glm::clamp(-fwd.y, -1.0f, 1.0f)) + half, 2.0f * half);
+            S.near_way[turn / 2] = foot_ground::share(over, std::asin(glm::clamp(-fwd.y, -1.0f, 1.0f)) + half, 2.0f * half, way);
+            S.near_share = *std::max_element(std::begin(S.near_way), std::end(S.near_way));
         }
         S.near_worth = foot_ground::worth(S.near_worth, S.near_share);
         S.near_allowed = kOff || flying || S.want_min > 0 || S.air ? 0 : foot_ground::allowed(S.near_allowed, S.speed);

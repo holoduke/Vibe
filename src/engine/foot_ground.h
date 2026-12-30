@@ -16,17 +16,21 @@
 namespace vibe::foot_ground {
 
 constexpr int   kLevels = 2;            // finer than level 0 (terrain_rm_bake.glsl kBakeFine: the same)
-constexpr float kReach  = 3.2f;         // metres from the eye they serve (they hand over to level 0 at 2.7 .. 3.7)
-constexpr int   kSamples = 7;           // the ground is looked at every kStep metres ahead of the eye, from right under it
+constexpr float kReach  = 3.7f;         // metres from the eye they serve (they hand over to level 0 at 2.7 .. 3.7; it was 3.2: ground at 3.2 to 3.7 m went per pixel)
+constexpr int   kSamples = 8;           // the ground is looked at every kStep metres from the eye, from right under it ...
 constexpr float kStep   = 0.5f;
+constexpr int   kWays   = 5;            // ... in so many directions across the picture (2026-12-30: only straight ahead missed a bank to the side)
+constexpr float kWay[kWays] = { 0.0f, -0.35f, 0.35f, -0.7f, 0.7f };      // (radians from straight ahead)
 
-// How much of the picture's height shows ground nearer than kReach: the angle from its lowest ray up to the furthest
-// such point ahead. `eye_over[i]`: the eye over the ground at i x kStep ahead; `lowest`: the lowest ray, radians under
-// the horizon; `fov`: the picture's height in radians.
-inline float share(const float (&eye_over)[kSamples], float lowest, float fov) {
+// How much of the picture's height shows ground nearer than kReach, in one direction: the angle from its lowest ray up to the
+// furthest such point. `eye_over[i]`: the eye over the ground at i x kStep that way; `lowest`: the lowest ray straight ahead,
+// radians under the horizon; `fov`: the picture's height in radians; `way`: the direction, radians from straight ahead.
+inline float share(const float (&eye_over)[kSamples], float lowest, float fov, float way = 0.0f) {
+    if (lowest > 0.0f && lowest < 1.5f) lowest = std::atan(std::tan(lowest) * std::cos(way));      // (the picture's lower edge is a straight line: to the side it lies nearer the horizon)
     float top = 1e9f;
-    for (int i = 0; i < kSamples; ++i) {
-        const float d = float(i) * kStep, h = eye_over[i];
+    for (int i = 0; i < 4 * (kSamples - 1) + 1; ++i) {      // (between two samples: along a line)
+        const int   a = std::min(i / 4, kSamples - 2);
+        const float d = float(i) * 0.25f * kStep, h = eye_over[a] + (eye_over[a + 1] - eye_over[a]) * (float(i) * 0.25f - float(a));
         if (d * d + h * h < kReach * kReach) top = std::min(top, std::atan2(h, std::max(d, 1e-3f)));
     }
     return top > 1e8f ? 0.0f : std::clamp((lowest - top) / std::max(fov, 1e-3f), 0.0f, 1.0f);

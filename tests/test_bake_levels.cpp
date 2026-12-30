@@ -150,12 +150,22 @@ TEST_CASE("bake levels: the ground before the feet is kept only while it is look
         for (int i = 0; i < kSamples; ++i) over[i] = eye - rise * float(i) * kStep;
         return share(over, down + 0.5f * fov, fov);
     };
-    CHECK_FALSE(worth(false, seen(1.7f, -0.2f, 0.0f)));     // looking a little up
+    CHECK_FALSE(worth(false, seen(1.7f, -0.3f, 0.0f)));     // looking a little up
     CHECK(worth(false, seen(1.7f, 0.3f, 0.0f)));
     CHECK(worth(false, seen(1.7f, 0.9f, 0.0f)));
     CHECK(seen(1.7f, 0.9f, 0.0f) > seen(1.7f, 0.3f, 0.0f));
     CHECK(seen(1.7f, 0.1f, 0.4f) > seen(1.7f, 0.1f, 0.0f)); // ground that rises ahead comes nearer
-    CHECK(seen(3.5f, 0.9f, 0.0f) == 0.0f);                  // a camera above and behind: none of it
+    CHECK(seen(4.0f, 0.9f, 0.0f) == 0.0f);                  // a camera above and behind: none of it
+    // Upright on a wide screen (44 degrees high): level ground begins at 4 m, a bank to one side does not.
+    const auto wide = [&](float way, float rise) {
+        float over[kSamples];
+        for (int i = 0; i < kSamples; ++i) over[i] = 1.7f - rise * float(i) * kStep;
+        return share(over, 0.05f + 0.387f, 0.774f, way);
+    };
+    for (const float w : kWay) CHECK(wide(w, 0.0f) == 0.0f);
+    CHECK(worth(false, wide(0.0f, 0.15f)));                 // (3.2 to 3.7 m counts)
+    CHECK(worth(false, wide(0.7f, 0.35f)));
+    CHECK(wide(0.7f, 0.2f) < wide(0.0f, 0.2f));             // (the picture's lower corners see further out)
     // At the edge neither flickers.
     CHECK(worth(true, 0.003f));
     CHECK_FALSE(worth(false, 0.003f));
