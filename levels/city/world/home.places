@@ -128,7 +128,7 @@ place terrace_paving
   shape rect 1871 4085.7 1908 4106.3
   tag roadside
   tag paving
-  ground sink 0.50 feather -0.5 -0.05      # (from under the kerb on: behind it a green fringe came through the asphalt)
+  ground sink 0.49 feather -0.5 -0.05      # (their bed as it was, 65.55; from under the kerb on: behind it a green fringe came through the asphalt)
 
 # ... and the yards at its lines' ends that do not stand on level ground by themselves (home.powerlines `substation`:
 # the yard is 36 m x 32 m with its raft; its height is the terrace's).

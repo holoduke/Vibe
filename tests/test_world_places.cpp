@@ -1511,12 +1511,12 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(R.ground(73.18f,1645.f,-1965.f) == 73.18f);
     // The hotel's gate plaza: a level bed under its paving, the hillock either side of the road taken off it.
     CHECK(std::abs(R.ground(70.f,1893.f,4096.f) - 65.55f) < .001f);
-    CHECK(std::abs(R.ground(70.f,1893.f,4075.f) - 65.55f) < .001f);
+    CHECK(std::abs(R.ground(70.f,1893.f,4075.f) - 66.04f) < .001f);      // (the lawn beside it: a kerb's height under the paving, 2026-12-30)
     // The airbase's gate plaza and the yard of its bus station, and the green between the buses' lanes.
     CHECK(std::abs(R.ground(70.f,1450.f,-430.f) - 65.70f) < .001f);
     CHECK(std::abs(R.ground(60.f, 1455.f, -470.f) - 65.70f) < .001f);
     CHECK(std::abs(R.ground(70.f, 1478.f, -470.f) - 66.14f) < .001f);
-    CHECK(print == 15131273978761874434ull);
+    CHECK(print == 18371483819905569074ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);
