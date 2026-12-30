@@ -144,7 +144,7 @@ struct Trip {
 TEST_CASE("Cars drive the road between two places", "[npc][through]") {
     SECTION("past somebody who stands beside it") {
         Trip t;
-        t.run(420.0f, [&](float) { float u = 0.0f, o = 0.0f; t.road->find({ 3400, 0, 0 }, u, o); glm::vec2 d; return t.road->at(u, d) + glm::vec3(-d.y * 12.0f, 1.7f, d.x * 12.0f); });
+        t.run(420.0f, [&](float) { float u = 0.0f, o = 0.0f; t.road->find({ 3400, 0, 0 }, u, o); glm::vec2 d; const glm::vec3 m = t.road->at(u, d); return m + glm::vec3(-d.y * 12.0f, 1.7f, d.x * 12.0f); });      // (`at` first: it fills in d)
         INFO("came " << t.came << " joined " << t.joined << " most " << t.most << " by him " << t.near_ << " nearest new " << t.nearest_new << " off lane " << t.worst_off << " v " << t.v_sum / std::max(t.v_n, 1));
         CHECK(t.came >= 8);
         CHECK(t.near_ > 60);                       // (they do come by)
