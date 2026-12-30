@@ -139,7 +139,7 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             if (!(ls >> p.version) || p.version < 0) return fail("version <n>");
         } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "ways" || kw == "tex" || kw == "doors" || kw == "logic" || kw == "shelf" || kw == "lights" || kw == "traffic" || kw == "film") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
             std::string f;
-            if (!(ls >> f) || !path_ok(f)) return fail(kw + " <file inside the package>");
+            if (!(ls >> f) || !(kw == "film" ? ref_ok(f) : path_ok(f))) return fail(kw + " <file inside the package>");      // (a film may be a kit's: places that show the same one share it)
             if (kw == "places") { if (!p.places.empty()) return fail("one places file"); p.places = f; }
             else if (kw == "model") p.models.push_back(f);
             else if (kw == "col") p.cols.push_back(f);

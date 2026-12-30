@@ -4,6 +4,7 @@
 #include "engine/region_tile.h"
 #include "engine/resource.h"
 #include "engine/sector_check.h"
+#include "engine/sector_logic.h"
 #include "engine/sector_roads.h"
 #include "engine/sector_roads_make.h"
 #include "engine/terrain.h"
@@ -206,4 +207,32 @@ TEST_CASE("place roads: joined to a road of another place at its height, and no 
     for (const auto& q : home[0].p) if (const float d = glm::distance(glm::vec2(q.x + off.x, q.z + off.z), glm::vec2(avenue->p[0].x, avenue->p[0].z)); d < best) { best = d; y = q.y + off.y; }
     CHECK(best < home[0].half); CHECK(std::abs(avenue->p[0].y - y) < 0.05f);
     fs::remove_all(dir, ec);
+}
+
+// (2026-12-30: Neo City's quarters, its lookout and its train are places of files; each hangs on a road of its neighbour's)
+TEST_CASE("Neo City: its quarters read, and their streets begin on the road they hang on", "[sector][roads][neo]") {
+    namespace fs = std::filesystem;
+    const fs::path dir = "assets/sectors";
+    if (!fs::exists(dir / "neo-north/roads.ways")) SKIP("run from the project's folder");
+    std::string err;
+    const auto text = [&](const fs::path& f) { const res::Blob b = res::read("file:" + f.generic_string()); INFO(f.generic_string()); REQUIRE(b.ok); return std::string(b.text()); };
+    struct Ways { std::vector<sr::Line> l; glm::vec3 at; };
+    const auto read = [&](const std::string& id) {
+        Ways w; REQUIRE(sr::parse_ways(text(dir / id / "roads.ways"), w.l, nullptr, &err));
+        const fs::path own = dir / id / (fs::path(id).filename().string() + ".places"), f = fs::exists(own) ? own : dir / id / "road.places";
+        places::Registry R; REQUIRE(R.parse(text(f), &err)); w.at = R.all()[0].at; return w;
+    };
+    std::vector<Ways> home; for (int i = 1; fs::exists(dir / "city-old-mill" / std::to_string(i)); ++i) home.push_back(read("city-old-mill/" + std::to_string(i)));
+    REQUIRE(home.size() > 20);
+    for (const auto& [id, street] : { std::pair{ "highmill", "avenue" }, { "neo-north", "gate" }, { "neo-heights", "gate" }, { "neo-lookout", "bay" } }) {
+        const Ways w = read(id); INFO(id);
+        const auto s = std::find_if(w.l.begin(), w.l.end(), [&](const sr::Line& l) { return l.name == street; }); REQUIRE(s != w.l.end());
+        const glm::vec3 p = s->p.front() + w.at; float best = 1e9f, y = 0.0f, half = 0.0f;
+        for (const Ways& h : home) for (const sr::Line& l : h.l) for (const glm::vec3& q : l.p) if (const glm::vec3 g = q + h.at; glm::distance(glm::vec2(g.x, g.z), glm::vec2(p.x, p.z)) < best) { best = glm::distance(glm::vec2(g.x, g.z), glm::vec2(p.x, p.z)); y = g.y; half = l.half; }
+        CHECK(best < half + 1.3f); CHECK(std::abs(p.y - y) < 0.25f);      // (points lie 2.5 m apart)
+    }
+    // the train's line is closed, goes round in minutes and stands at five stations
+    sector_logic::Program T;
+    REQUIRE(sector_logic::parse(text(dir / "neo-line/neo-line.logic"), T, &err)); REQUIRE(T.tracks.size() == 1);
+    CHECK(T.tracks[0]->stops.size() == 5); CHECK(T.tracks[0]->length > 2500.0); CHECK(T.tracks[0]->round < 600.0); CHECK(T.props.size() == 12);
 }

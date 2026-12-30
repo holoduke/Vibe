@@ -9,7 +9,7 @@
 //   vibe-sectors 1
 //   branch  <sector> [<address>]                  the register goes on in another file, for that sector: `<sector>.sectors` beside
 //                                                 this one, or beside nothing at all: a file at the address given - somebody else's
-//   place   <sector> <id> <version> <address> [reach <m>] [name "<words>"]
+//   place   <sector> <id> <version> <address> [reach <m>] [name "<words>"]      (name "-": part of another place, not one to travel to)
 //                                                 a place package (engine/place_package.h) stands in that sector; its folder is at the
 //                                                 address (`mill` / `../x/mill`: from this file's own folder; a path; file://, http://
 //                                                 with its port, https://). `reach`: how far off its stand-in is asked for (6000)

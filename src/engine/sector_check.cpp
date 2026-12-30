@@ -41,6 +41,11 @@ bool folder(const std::string& root, const std::string& id, sector::Id sector, s
     // its own ground: fine tiles that touch the circle it may reshape, and the coarser copies above those
     if (p.heights.size() > kHeightsMost) return out(std::to_string(p.heights.size()) + " height tiles - the most is " + std::to_string(kHeightsMost));
     const bool only_road = p.plots.empty() && p.models.empty() && p.streams.size() == 1 && p.streams[0].name == "roads";      // (a piece of road between two places: no models stand on it)
+    // (a place on a hill of its own making: its levelled square and its tile together lie at the height it stands at - Neo City's lookout)
+    const auto stands_at = [&](float up) {
+        for (const places::Stamp& s : R.stamps()) if (s.kind == places::Stamp::Flat && s.box.x < at.at.x && s.box.z > at.at.x && s.box.y < at.at.z && s.box.w > at.at.z && std::abs(s.h + up - at.at.y) < 0.6f) return true;
+        return false;
+    };
     std::vector<sector::Id> fine;
     for (const auto& h : p.heights) if (h.fine) fine.push_back(sector::Id{ h.tile });
     for (const auto& h : p.heights) {
@@ -55,7 +60,7 @@ bool folder(const std::string& root, const std::string& id, sector::Id sector, s
         if (!b.ok || !region::decode(b.bytes.data(), b.bytes.size(), tile) || tile.id != t) return out(h.file + " is no height tile, or a damaged one");
         double fa = 0.0, fb = 0.0;
         if (glm::dvec2 q; h.fine && sector::cell_at(G, t.level(), &q) == t) { fa = q.x; fb = q.y;
-            if (const float up = region::sample_raw(tile, float(fa), float(fb)); std::abs(up) > 0.05f && !only_road) problems.push_back(h.file + ": it moves the ground under the place's middle by " + std::to_string(up).substr(0, 5) + " m - its models stand where the `.places` file levels the land, not on this"); }
+            if (const float up = region::sample_raw(tile, float(fa), float(fb)); std::abs(up) > 0.05f && !only_road && !stands_at(up)) problems.push_back(h.file + ": it moves the ground under the place's middle by " + std::to_string(up).substr(0, 5) + " m - its models stand where the `.places` file levels the land, not on this (it is right when its `at` has that height)"); }
     }
     // for its maker: what is missing or not understood
     std::error_code ec;

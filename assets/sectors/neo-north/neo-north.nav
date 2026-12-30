@@ -1,0 +1,907 @@
+# Who lives and walks here (made by tools/planet/make_neo.py; docs/systems/hosting-a-sector.md "Its people").
+node g1_5 -178.02 0.00 -86.60
+node g1_11 -178.02 0.00 -21.65
+node g1_13 -178.02 0.00 0.00
+node g1_15 -178.02 0.00 21.65
+node g1_17 -178.02 0.00 43.30
+node g2_4 -167.20 0.00 -97.42
+node g2_6 -167.20 0.00 -75.77
+node g2_12 -167.20 0.00 -10.82
+node g2_18 -167.20 0.00 54.12
+node g2_20 -167.20 0.00 75.77
+node g3_3 -156.37 0.00 -108.25
+node g3_11 -156.37 0.00 -21.65
+node g3_17 -156.37 0.00 43.30
+node g3_21 -156.37 0.00 86.60
+node g4_2 -145.55 0.00 -119.07
+node g4_6 -145.55 0.00 -75.77
+node g4_12 -145.55 0.00 -10.82
+node g4_22 -145.55 0.00 97.42
+node g5_3 -134.72 0.00 -108.25
+node g5_5 -134.72 0.00 -86.60
+node g5_11 -134.72 0.00 -21.65
+node g5_17 -134.72 0.00 43.30
+node g5_21 -134.72 0.00 86.60
+node g5_23 -134.72 0.00 108.25
+node g6_2 -123.90 0.00 -119.07
+node g6_4 -123.90 0.00 -97.42
+node g6_6 -123.90 0.00 -75.77
+node g6_12 -123.90 0.00 -10.82
+node g6_20 -123.90 0.00 75.77
+node g6_24 -123.90 0.00 119.07
+node g7_1 -113.08 0.00 -129.90
+node g7_3 -113.08 0.00 -108.25
+node g7_5 -113.08 0.00 -86.60
+node g7_9 -113.08 0.00 -43.30
+node g7_11 -113.08 0.00 -21.65
+node g7_15 -113.08 0.00 21.65
+node g7_17 -113.08 0.00 43.30
+node g7_21 -113.08 0.00 86.60
+node g7_25 -113.08 0.00 129.90
+node g8_2 -102.25 0.00 -119.07
+node g8_4 -102.25 0.00 -97.42
+node g8_6 -102.25 0.00 -75.77
+node g8_8 -102.25 0.00 -54.12
+node g8_18 -102.25 0.00 54.12
+node g8_22 -102.25 0.00 97.42
+node g9_1 -91.42 0.00 -129.90
+node g9_3 -91.42 0.00 -108.25
+node g9_25 -91.42 0.00 129.90
+node g10_4 -80.60 0.00 -97.42
+node g10_6 -80.60 0.00 -75.77
+node g10_8 -80.60 0.00 -54.12
+node g10_18 -80.60 0.00 54.12
+node g10_20 -80.60 0.00 75.77
+node g10_22 -80.60 0.00 97.42
+node g11_5 -69.77 0.00 -86.60
+node g11_7 -69.77 0.00 -64.95
+node g11_19 -69.77 0.00 64.95
+node g11_25 -69.77 0.00 129.90
+node g12_6 -58.95 0.00 -75.77
+node g12_8 -58.95 0.00 -54.12
+node g12_18 -58.95 0.00 54.12
+node g12_20 -58.95 0.00 75.77
+node g12_22 -58.95 0.00 97.42
+node g13_5 -48.12 0.00 -86.60
+node g13_7 -48.12 0.00 -64.95
+node g14_6 -37.30 0.00 -75.77
+node g14_8 -37.30 0.00 -54.12
+node g14_18 -37.30 0.00 54.12
+node g14_20 -37.30 0.00 75.77
+node g15_5 -26.47 0.00 -86.60
+node g15_7 -26.47 0.00 -64.95
+node g15_19 -26.47 0.00 64.95
+node g16_2 -15.65 0.00 -119.07
+node g16_6 -15.65 0.00 -75.77
+node g16_8 -15.65 0.00 -54.12
+node g16_18 -15.65 0.00 54.12
+node g16_20 -15.65 0.00 75.77
+node g17_1 -4.83 0.00 -129.90
+node g17_3 -4.83 0.00 -108.25
+node g17_7 -4.83 0.00 -64.95
+node g17_19 -4.83 0.00 64.95
+node g18_4 6.00 0.00 -97.42
+node g18_6 6.00 0.00 -75.77
+node g18_8 6.00 0.00 -54.12
+node g18_18 6.00 0.00 54.12
+node g18_20 6.00 0.00 75.77
+node g18_22 6.00 0.00 97.42
+node g18_24 6.00 0.00 119.07
+node g19_7 16.82 0.00 -64.95
+node g19_19 16.82 0.00 64.95
+node g19_25 16.82 0.00 129.90
+node g20_4 27.65 0.00 -97.42
+node g20_6 27.65 0.00 -75.77
+node g20_10 27.65 0.00 -32.47
+node g20_12 27.65 0.00 -10.82
+node g20_14 27.65 0.00 10.82
+node g20_16 27.65 0.00 32.47
+node g20_18 27.65 0.00 54.12
+node g20_20 27.65 0.00 75.77
+node g21_19 38.47 0.00 64.95
+node g21_25 38.47 0.00 129.90
+node g22_2 49.30 0.00 -119.07
+node g22_4 49.30 0.00 -97.42
+node g22_10 49.30 0.00 -32.47
+node g22_14 49.30 0.00 10.82
+node g22_20 49.30 0.00 75.77
+node g22_22 49.30 0.00 97.42
+node g22_24 49.30 0.00 119.07
+node g23_1 60.12 0.00 -129.90
+node g23_3 60.12 0.00 -108.25
+node g23_7 60.12 0.00 -64.95
+node g23_9 60.12 0.00 -43.30
+node g23_11 60.12 0.00 -21.65
+node g23_13 60.12 0.00 0.00
+node g23_15 60.12 0.00 21.65
+node g23_17 60.12 0.00 43.30
+node g23_19 60.12 0.00 64.95
+node g23_23 60.12 0.00 108.25
+node g23_25 60.12 0.00 129.90
+node g24_2 70.95 0.00 -119.07
+node g24_4 70.95 0.00 -97.42
+node g24_6 70.95 0.00 -75.77
+node g24_22 70.95 0.00 97.42
+node g24_24 70.95 0.00 119.07
+node g25_19 81.77 0.00 64.95
+node g25_21 81.77 0.00 86.60
+node g26_8 92.60 0.00 -54.12
+node g26_10 92.60 0.00 -32.47
+node g26_12 92.60 0.00 -10.82
+node g26_14 92.60 0.00 10.82
+node g26_16 92.60 0.00 32.47
+node g26_18 92.60 0.00 54.12
+node g26_22 92.60 0.00 97.42
+node g27_5 103.42 0.00 -86.60
+node g27_9 103.42 0.00 -43.30
+node g27_11 103.42 0.00 -21.65
+node g27_15 103.42 0.00 21.65
+node g27_17 103.42 0.00 43.30
+node g27_21 103.42 0.00 86.60
+node g27_23 103.42 0.00 108.25
+node g28_6 114.25 0.00 -75.77
+node g28_12 114.25 0.00 -10.82
+node g28_18 114.25 0.00 54.12
+node g28_20 114.25 0.00 75.77
+node g28_22 114.25 0.00 97.42
+node g28_24 114.25 0.00 119.07
+node g29_1 125.07 0.00 -129.90
+node g29_3 125.07 0.00 -108.25
+node g29_5 125.07 0.00 -86.60
+node g29_7 125.07 0.00 -64.95
+node g29_13 125.07 0.00 0.00
+node g29_15 125.07 0.00 21.65
+node g29_17 125.07 0.00 43.30
+node g29_19 125.07 0.00 64.95
+node g29_21 125.07 0.00 86.60
+node g29_23 125.07 0.00 108.25
+node g30_2 135.90 0.00 -119.07
+node g30_4 135.90 0.00 -97.42
+node g30_6 135.90 0.00 -75.77
+node g30_20 135.90 0.00 75.77
+node g30_22 135.90 0.00 97.42
+node g31_3 146.72 0.00 -108.25
+node g31_7 146.72 0.00 -64.95
+node g32_4 157.55 0.00 -97.42
+node g32_6 157.55 0.00 -75.77
+node g32_20 157.55 0.00 75.77
+node g33_7 168.38 0.00 -64.95
+node g33_9 168.38 0.00 -43.30
+node g33_11 168.38 0.00 -21.65
+node g33_13 168.38 0.00 0.00
+node g33_15 168.38 0.00 21.65
+link g1_5 g2_6
+link g1_5 g2_4
+link g1_11 g2_12
+link g1_11 g3_11
+link g1_11 g1_13
+link g1_13 g1_15
+link g1_15 g1_17
+link g1_17 g2_18
+link g1_17 g3_17
+link g2_4 g3_3
+link g2_4 g2_6
+link g2_6 g4_6
+link g2_12 g4_12
+link g2_18 g2_20
+link g2_20 g3_21
+link g3_3 g4_2
+link g3_3 g5_3
+link g3_11 g5_11
+link g3_17 g5_17
+link g3_21 g4_22
+link g3_21 g5_21
+link g4_2 g5_3
+link g4_2 g6_2
+link g4_6 g5_5
+link g4_6 g6_6
+link g4_12 g5_11
+link g4_12 g6_12
+link g4_22 g5_23
+link g4_22 g5_21
+link g5_3 g6_4
+link g5_3 g6_2
+link g5_3 g7_3
+link g5_3 g5_5
+link g5_5 g6_6
+link g5_5 g6_4
+link g5_5 g7_5
+link g5_11 g6_12
+link g5_21 g6_20
+link g5_21 g7_21
+link g5_21 g5_23
+link g5_23 g6_24
+link g6_2 g7_3
+link g6_2 g7_1
+link g6_2 g8_2
+link g6_2 g6_4
+link g6_4 g7_5
+link g6_4 g7_3
+link g6_4 g8_4
+link g6_4 g6_6
+link g6_6 g7_5
+link g6_20 g7_21
+link g7_1 g8_2
+link g7_1 g9_1
+link g7_1 g7_3
+link g7_3 g8_4
+link g7_3 g8_2
+link g7_3 g9_3
+link g7_3 g7_5
+link g7_5 g8_4
+link g7_9 g8_8
+link g7_9 g7_11
+link g7_15 g7_17
+link g7_17 g8_18
+link g7_21 g8_22
+link g7_25 g9_25
+link g8_2 g9_3
+link g8_2 g9_1
+link g8_2 g8_4
+link g8_4 g9_3
+link g8_4 g10_4
+link g8_6 g10_6
+link g8_6 g8_8
+link g8_8 g10_8
+link g8_18 g10_18
+link g8_22 g10_22
+link g9_1 g9_3
+link g9_25 g11_25
+link g10_6 g11_7
+link g10_6 g11_5
+link g10_6 g12_6
+link g10_6 g10_8
+link g10_8 g11_7
+link g10_8 g12_8
+link g10_18 g11_19
+link g10_18 g12_18
+link g10_20 g11_19
+link g10_20 g12_20
+link g10_22 g12_22
+link g11_5 g12_6
+link g11_5 g11_7
+link g11_7 g12_8
+link g11_7 g12_6
+link g11_7 g13_7
+link g11_19 g12_20
+link g11_19 g12_18
+link g12_6 g13_7
+link g12_6 g13_5
+link g12_6 g14_6
+link g12_6 g12_8
+link g12_8 g13_7
+link g12_8 g14_8
+link g12_18 g14_18
+link g12_20 g14_20
+link g13_5 g14_6
+link g13_5 g15_5
+link g13_5 g13_7
+link g13_7 g14_8
+link g13_7 g14_6
+link g13_7 g15_7
+link g14_6 g15_5
+link g14_6 g16_6
+link g14_8 g15_7
+link g14_8 g16_8
+link g14_18 g15_19
+link g14_18 g16_18
+link g14_18 g14_20
+link g14_20 g15_19
+link g15_5 g16_6
+link g15_7 g16_8
+link g15_7 g17_7
+link g16_2 g17_3
+link g16_2 g17_1
+link g16_6 g17_7
+link g16_6 g18_6
+link g16_6 g16_8
+link g16_8 g17_7
+link g16_8 g18_8
+link g16_18 g18_18
+link g16_20 g17_19
+link g16_20 g18_20
+link g17_1 g17_3
+link g17_7 g18_8
+link g17_7 g18_6
+link g17_7 g19_7
+link g17_19 g18_20
+link g17_19 g18_18
+link g17_19 g19_19
+link g18_4 g20_4
+link g18_6 g19_7
+link g18_6 g20_6
+link g18_6 g18_8
+link g18_8 g19_7
+link g18_18 g19_19
+link g18_18 g20_18
+link g18_18 g18_20
+link g18_20 g19_19
+link g18_20 g20_20
+link g19_7 g20_6
+link g19_19 g20_20
+link g19_19 g20_18
+link g19_19 g21_19
+link g19_25 g21_25
+link g20_4 g22_4
+link g20_10 g22_10
+link g20_10 g20_12
+link g20_14 g22_14
+link g20_14 g20_16
+link g20_16 g20_18
+link g20_18 g21_19
+link g20_18 g20_20
+link g20_20 g21_19
+link g20_20 g22_20
+link g21_19 g22_20
+link g21_19 g23_19
+link g21_25 g23_25
+link g22_2 g23_3
+link g22_2 g23_1
+link g22_2 g24_2
+link g22_2 g22_4
+link g22_4 g23_3
+link g22_4 g24_4
+link g22_22 g23_23
+link g22_22 g24_22
+link g22_22 g22_24
+link g22_24 g23_25
+link g22_24 g23_23
+link g23_1 g24_2
+link g23_1 g23_3
+link g23_3 g24_4
+link g23_3 g24_2
+link g23_7 g24_6
+link g23_7 g23_9
+link g23_9 g23_11
+link g23_13 g23_15
+link g23_15 g23_17
+link g23_17 g23_19
+link g23_19 g25_19
+link g23_23 g24_22
+link g23_25 g24_24
+link g24_2 g24_4
+link g24_22 g24_24
+link g25_21 g26_22
+link g25_21 g27_21
+link g26_8 g27_9
+link g26_8 g26_10
+link g26_10 g27_11
+link g26_10 g27_9
+link g26_10 g26_12
+link g26_12 g27_11
+link g26_12 g26_14
+link g26_14 g27_15
+link g26_14 g26_16
+link g26_16 g27_17
+link g26_16 g27_15
+link g26_16 g26_18
+link g26_18 g27_17
+link g26_22 g27_23
+link g26_22 g27_21
+link g26_22 g28_22
+link g27_5 g28_6
+link g27_5 g29_5
+link g27_9 g27_11
+link g27_15 g27_17
+link g27_21 g28_22
+link g27_21 g28_20
+link g27_21 g29_21
+link g27_21 g27_23
+link g27_23 g28_24
+link g27_23 g28_22
+link g27_23 g29_23
+link g28_6 g29_7
+link g28_6 g29_5
+link g28_6 g30_6
+link g28_12 g29_13
+link g28_18 g29_19
+link g28_18 g29_17
+link g28_18 g28_20
+link g28_20 g29_21
+link g28_20 g29_19
+link g28_20 g30_20
+link g28_20 g28_22
+link g28_22 g29_23
+link g28_22 g29_21
+link g28_22 g30_22
+link g28_22 g28_24
+link g28_24 g29_23
+link g29_1 g30_2
+link g29_1 g29_3
+link g29_3 g30_4
+link g29_3 g30_2
+link g29_3 g31_3
+link g29_3 g29_5
+link g29_5 g30_6
+link g29_5 g30_4
+link g29_5 g29_7
+link g29_7 g30_6
+link g29_7 g31_7
+link g29_13 g29_15
+link g29_15 g29_17
+link g29_17 g29_19
+link g29_19 g29_21
+link g29_21 g30_22
+link g29_21 g30_20
+link g29_21 g29_23
+link g29_23 g30_22
+link g30_2 g31_3
+link g30_2 g30_4
+link g30_4 g31_3
+link g30_4 g32_4
+link g30_4 g30_6
+link g30_6 g31_7
+link g30_20 g30_22
+link g31_3 g32_4
+link g31_7 g32_6
+link g31_7 g33_7
+link g32_4 g32_6
+link g32_6 g33_7
+link g33_7 g33_9
+link g33_9 g33_11
+link g33_11 g33_13
+link g33_13 g33_15
+node c0a 60.27 0.00 78.15
+node c0b 63.29 0.00 89.97
+link c0a c0b
+link c0a g22_20
+link c0a g21_19
+link c0b g24_22
+link c0b g22_22
+node c1a 61.57 0.00 -82.44
+node c1b 63.09 0.00 -94.54
+link c1a c1b
+link c1a g24_6
+link c1a g23_7
+link c1b g24_4
+link c1b g23_3
+node c2a -35.90 0.00 78.38
+node c2b -34.48 0.00 90.50
+link c2a c2b
+link c2a g14_20
+link c2a g15_19
+node c3a -35.28 0.00 -88.33
+node c3b -34.54 0.00 -100.51
+link c3a c3b
+link c3a g15_5
+link c3a g14_6
+node c4a -110.33 0.00 -9.38
+node c4b -122.41 0.00 -7.66
+link c4a c4b
+link c4a g7_11
+link c4a g7_9
+link c4b g6_12
+link c4b g5_11
+node c5a 102.08 0.00 -13.82
+node c5b 114.24 0.00 -12.90
+link c5a c5b
+link c5a g27_11
+link c5a g26_12
+link c5b g28_12
+link c5b g29_13
+node c6a 101.37 0.00 51.25
+node c6b 112.89 0.00 55.27
+link c6a c6b
+link c6a g27_17
+link c6a g26_18
+link c6b g28_18
+link c6b g29_19
+node c7a -115.80 0.00 51.46
+node c7b -127.70 0.00 54.16
+link c7a c7b
+link c7a g7_17
+link c7a g8_18
+link c7b g5_17
+link c7b g6_20
+node d0 1.16 0.03 28.54
+node e0 15.70 0.00 47.51
+link d0 e0
+link e0 g18_18
+link e0 g20_18
+spot porch0 0.73 0.03 27.99 2.49
+node d1 1.16 0.03 -32.54
+node e1 15.70 0.00 -51.51
+link d1 e1
+link e1 g18_8
+link e1 g19_7
+spot porch1 0.73 0.03 -31.99 0.65
+node d2 -77.16 0.03 -32.54
+node e2 -91.70 0.00 -51.51
+link d2 e2
+link e2 g8_8
+link e2 g10_8
+spot porch2 -76.73 0.03 -31.99 -0.65
+node d3 -77.16 0.03 28.54
+node e3 -91.70 0.00 47.51
+link d3 e3
+link e3 g8_18
+link e3 g10_18
+spot porch3 -76.73 0.03 27.99 -2.49
+node d4 54.80 0.03 -45.68
+node e4 56.20 0.00 -45.68
+link d4 e4
+link e4 g23_9
+link e4 g23_7
+spot porch4 54.10 0.03 -45.68 1.57
+node d5 54.80 0.03 -67.68
+node e5 56.20 0.00 -67.68
+link d5 e5
+link e5 g23_7
+link e5 g24_6
+spot porch5 54.10 0.03 -67.68 1.57
+node d6 37.20 0.03 -45.68
+node e6 35.80 0.00 -45.68
+link d6 e6
+link e6 g20_10
+link e6 g20_12
+spot porch6 37.90 0.03 -45.68 -1.57
+node d7 37.20 0.03 -67.68
+node e7 35.80 0.00 -67.68
+link d7 e7
+link e7 g20_6
+link e7 g19_7
+spot porch7 37.90 0.03 -67.68 -1.57
+node d8 54.80 0.03 -2.04
+node e8 56.20 0.00 -2.04
+link d8 e8
+link e8 g23_13
+link e8 g23_15
+spot porch8 54.10 0.03 -2.04 1.57
+node d9 54.80 0.03 -18.04
+node e9 56.20 0.00 -18.04
+link d9 e9
+link e9 g23_11
+link e9 g23_9
+spot porch9 54.10 0.03 -18.04 1.57
+node d10 37.20 0.03 -2.04
+node e10 35.80 0.00 -2.04
+link d10 e10
+link e10 g20_16
+spot porch10 37.90 0.03 -2.04 -1.57
+node d11 37.20 0.03 -18.04
+node e11 35.80 0.00 -18.04
+link d11 e11
+link e11 g20_12
+link e11 g20_10
+spot porch11 37.90 0.03 -18.04 -1.57
+node d12 54.80 0.03 45.20
+node e12 56.20 0.00 45.20
+link d12 e12
+link e12 g23_17
+link e12 g23_19
+spot porch12 54.10 0.03 45.20 1.57
+node d13 54.80 0.03 25.20
+node e13 56.20 0.00 25.20
+link d13 e13
+link e13 g23_15
+link e13 g23_17
+spot porch13 54.10 0.03 25.20 1.57
+node d14 37.20 0.03 45.20
+node e14 35.80 0.00 45.20
+link d14 e14
+link e14 g20_18
+link e14 g20_16
+spot porch14 37.90 0.03 45.20 -1.57
+node d15 37.20 0.03 25.20
+node e15 35.80 0.00 25.20
+link d15 e15
+link e15 g20_16
+link e15 g20_14
+spot porch15 37.90 0.03 25.20 -1.57
+node d16 69.20 0.03 -61.20
+node e16 67.80 0.00 -61.20
+link d16 e16
+link e16 g23_7
+link e16 g23_9
+spot porch16 69.90 0.03 -61.20 -1.57
+node d17 69.20 0.03 -41.20
+node e17 67.80 0.00 -41.20
+link d17 e17
+link e17 g23_9
+link e17 g22_10
+spot porch17 69.90 0.03 -41.20 -1.57
+node d18 86.80 0.03 -61.20
+node e18 88.20 0.00 -61.20
+link d18 e18
+link e18 g26_8
+link e18 g27_9
+spot porch18 86.10 0.03 -61.20 1.57
+node d19 86.80 0.03 -41.20
+node e19 88.20 0.00 -41.20
+link d19 e19
+link e19 g26_10
+link e19 g26_8
+spot porch19 86.10 0.03 -41.20 1.57
+node d20 69.20 0.03 -13.32
+node e20 67.80 0.00 -13.32
+link d20 e20
+link e20 g23_11
+link e20 g23_13
+spot porch20 69.90 0.03 -13.32 -1.57
+node d21 69.20 0.03 8.68
+node e21 67.80 0.00 8.68
+link d21 e21
+link e21 g23_13
+link e21 g23_15
+spot porch21 69.90 0.03 8.68 -1.57
+node d22 86.80 0.03 -13.32
+node e22 88.20 0.00 -13.32
+link d22 e22
+link e22 g26_12
+link e22 g27_11
+spot porch22 86.10 0.03 -13.32 1.57
+node d23 86.80 0.03 8.68
+node e23 88.20 0.00 8.68
+link d23 e23
+link e23 g26_14
+link e23 g26_12
+spot porch23 86.10 0.03 8.68 1.57
+node d24 69.20 0.03 37.04
+node e24 67.80 0.00 37.04
+link d24 e24
+link e24 g23_17
+link e24 g23_15
+spot porch24 69.90 0.03 37.04 -1.57
+node d25 69.20 0.03 53.04
+node e25 67.80 0.00 53.04
+link d25 e25
+link e25 g23_17
+link e25 g23_19
+spot porch25 69.90 0.03 53.04 -1.57
+node d26 86.80 0.03 37.04
+node e26 88.20 0.00 37.04
+link d26 e26
+link e26 g26_16
+link e26 g27_17
+spot porch26 86.10 0.03 37.04 1.57
+node d27 86.80 0.03 53.04
+node e27 88.20 0.00 53.04
+link d27 e27
+link e27 g26_18
+link e27 g27_17
+spot porch27 86.10 0.03 53.04 1.57
+node d28 -146.73 0.03 -33.76
+node e28 -136.19 0.00 -23.22
+link d28 e28
+link e28 g5_11
+link e28 g4_12
+spot porch28 -147.22 0.03 -34.26 2.36
+node d29 -168.35 0.03 -57.17
+node e29 -179.59 0.00 -68.41
+link d29 e29
+link e29 g2_6
+link e29 g1_5
+spot porch29 -167.85 0.03 -56.67 -0.79
+node d30 -152.33 0.03 29.19
+node e30 -151.56 0.00 35.54
+link d30 e30
+link e30 g3_17
+link e30 g5_17
+spot porch30 -152.41 0.03 28.49 3.02
+node d31 -154.00 0.03 -1.20
+node e31 -154.00 0.00 -7.60
+link d31 e31
+link e31 g4_12
+link e31 g2_12
+spot porch31 -154.00 0.03 -0.50 -0.00
+node d32 -155.67 0.03 29.19
+node e32 -156.44 0.00 35.54
+link d32 e32
+link e32 g3_17
+link e32 g1_17
+spot porch32 -155.59 0.03 28.49 -3.02
+node d33 -148.50 0.03 72.60
+node e33 -148.50 0.00 77.50
+link d33 e33
+link e33 g3_21
+link e33 g5_21
+spot porch33 -148.50 0.03 71.90 3.14
+node d34 -148.50 0.03 51.40
+node e34 -148.50 0.00 46.50
+link d34 e34
+link e34 g3_17
+link e34 g5_17
+spot porch34 -148.50 0.03 52.10 -0.00
+node d35 -151.50 0.03 51.40
+node e35 -151.50 0.00 46.50
+link d35 e35
+link e35 g3_17
+link e35 g5_17
+spot porch35 -151.50 0.03 52.10 -0.00
+node d36 -151.50 0.03 72.60
+node e36 -151.50 0.00 77.50
+link d36 e36
+link e36 g3_21
+link e36 g5_21
+spot porch36 -151.50 0.03 71.90 3.14
+node d37 -52.00 0.03 -103.20
+node e37 -52.00 0.00 -101.80
+link d37 e37
+link e37 g10_4
+spot porch37 -52.00 0.03 -103.90 3.14
+node d38 -52.00 0.03 -130.80
+node e38 -52.00 0.00 -132.20
+link d38 e38
+spot porch38 -52.00 0.03 -130.10 0.00
+node d39 24.35 0.03 -121.05
+node e39 24.41 0.00 -131.45
+link d39 e39
+spot porch39 24.35 0.03 -120.35 0.01
+node d40 21.25 0.03 -120.97
+node e40 20.67 0.00 -131.35
+link d40 e40
+spot porch40 21.29 0.03 -120.27 -0.06
+node d41 24.08 0.03 -104.05
+node e41 24.06 0.00 -100.65
+link d41 e41
+link e41 g20_4
+link e41 g18_4
+spot porch41 24.08 0.03 -104.75 -3.14
+node d42 27.33 0.03 -104.31
+node e42 27.89 0.00 -100.96
+link d42 e42
+link e42 g20_4
+link e42 g22_4
+spot porch42 27.22 0.03 -105.00 2.98
+node d43 108.61 0.03 -100.16
+node e43 114.84 0.00 -91.22
+link d43 e43
+link e43 g29_5
+link e43 g27_5
+spot porch43 108.21 0.03 -100.73 2.53
+node d44 92.17 0.03 -123.58
+node e44 85.54 0.00 -132.86
+link d44 e44
+spot porch44 92.57 0.03 -123.01 -0.62
+node d45 157.14 0.03 -31.84
+node e45 165.71 0.00 -26.89
+link d45 e45
+link e45 g33_11
+link e45 g33_9
+spot porch45 156.53 0.03 -32.19 2.09
+node d46 130.86 0.03 -48.16
+node e46 122.29 0.00 -53.11
+link d46 e46
+link e46 g28_6
+link e46 g27_5
+spot porch46 131.47 0.03 -47.81 -1.05
+node d47 153.50 0.03 28.00
+node e47 157.90 0.00 28.00
+link d47 e47
+link e47 g33_15
+link e47 g33_13
+spot porch47 152.80 0.03 28.00 1.57
+node d48 132.50 0.03 28.00
+node e48 128.10 0.00 28.00
+link d48 e48
+link e48 g29_15
+link e48 g29_17
+spot porch48 133.20 0.03 28.00 -1.57
+node d49 -0.80 0.03 113.17
+node e49 4.60 0.00 113.17
+link d49 e49
+link e49 g18_24
+link e49 g18_22
+spot porch49 -1.50 0.03 113.17 1.57
+node d50 -43.20 0.03 112.33
+node e50 -48.60 0.00 112.33
+link d50 e50
+spot porch50 -42.50 0.03 112.33 -1.57
+node d51 -86.52 0.03 123.90
+node e51 -86.52 0.00 129.80
+link d51 e51
+link e51 g9_25
+link e51 g11_25
+spot porch51 -86.52 0.03 123.20 3.14
+node d52 -86.52 0.03 104.10
+node e52 -86.52 0.00 98.20
+link d52 e52
+link e52 g10_22
+link e52 g8_22
+spot porch52 -86.52 0.03 104.80 -0.00
+node d53 -89.48 0.03 104.10
+node e53 -89.48 0.00 98.20
+link d53 e53
+link e53 g10_22
+link e53 g8_22
+spot porch53 -89.48 0.03 104.80 -0.00
+node d54 -89.48 0.03 123.90
+node e54 -89.48 0.00 129.80
+link d54 e54
+link e54 g9_25
+link e54 g11_25
+spot porch54 -89.48 0.03 123.20 3.14
+node d55 31.50 0.03 123.60
+node e55 31.50 0.00 128.50
+link d55 e55
+link e55 g21_25
+link e55 g19_25
+spot porch55 31.50 0.03 122.90 3.14
+node d56 31.50 0.03 102.40
+node e56 31.50 0.00 97.50
+link d56 e56
+link e56 g22_22
+link e56 g18_22
+spot porch56 31.50 0.03 103.10 -0.00
+node d57 28.50 0.03 102.40
+node e57 28.50 0.00 97.50
+link d57 e57
+link e57 g22_22
+link e57 g18_22
+spot porch57 28.50 0.03 103.10 -0.00
+node d58 28.50 0.03 123.60
+node e58 28.50 0.00 128.50
+link d58 e58
+link e58 g21_25
+link e58 g19_25
+spot porch58 28.50 0.03 122.90 3.14
+node j0 3.00 0.00 -97.50
+link g17_3 j0
+link j0 g18_4
+node j1 85.50 0.00 64.50
+link g26_18 j1
+link j1 g25_19
+node j2 -49.50 0.00 111.00
+link e50 j2
+node j3 -57.00 0.00 97.50
+link j2 j3
+link j3 g12_22
+link e37 c3b
+node j4 138.00 0.00 78.00
+link g32_20 j4
+link j4 g30_20
+node j5 0.00 0.00 -132.00
+link e40 j5
+link j5 g17_1
+link e39 e40
+link e44 g23_1
+node j6 -55.50 0.00 130.50
+link g11_25 j6
+node j7 -49.50 0.00 112.50
+link j6 j7
+link j7 e50
+link e38 g9_1
+node j8 121.50 0.00 -51.00
+link e46 j8
+link j8 c5b
+villagers 80
+nightlife 0.60
+spot group 60.32 0 -130.52 3.44
+spot group 60.56 0 -129.42 5.54
+spot group 59.49 0 -129.76 7.64
+spot group 157.74 0 75.15 3.44
+spot group 157.99 0 76.25 5.54
+spot group 156.91 0 75.91 7.64
+spot group -47.93 0 -65.57 3.44
+spot group -47.69 0 -64.47 5.54
+spot group -48.76 0 -64.81 7.64
+spot group -145.36 0 -11.45 3.44
+spot group -145.11 0 -10.35 5.54
+spot group -146.19 0 -10.69 7.64
+spot group 168.57 0 -22.27 3.44
+spot group 168.81 0 -21.17 5.54
+spot group 167.74 0 -21.51 7.64
+spot group 60.32 0 107.63 3.44
+spot group 60.56 0 108.73 5.54
+spot group 59.49 0 108.39 7.64
+spot group 17.02 0 -65.57 3.44
+spot group 17.26 0 -64.47 5.54
+spot group 16.19 0 -64.81 7.64
+spot group -58.76 0 53.50 3.44
+spot group -58.51 0 54.60 5.54
+spot group -59.59 0 54.26 7.64
+spot group -167.01 0 75.15 3.44
+spot group -166.76 0 76.25 5.54
+spot group -167.84 0 75.91 7.64
+spot group 17.02 0 64.33 3.44
+spot group 17.26 0 65.43 5.54
+spot group 16.19 0 65.09 7.64
+spot terrace 135.90 0 75.77 0.15  143.00 14 28.00
+spot terrace -4.83 0 64.95 -2.79  -22.00 14 112.00
+spot terrace -178.02 0 -21.65 0.71  -157.00 14 -46.00
+spot terrace 60.12 0 21.65 -2.29  46.00 14 34.00
+spot terrace 135.90 0 97.42 0.10  143.00 14 28.00
+spot terrace -4.83 0 -64.95 1.71  46.00 14 -58.00
+spot dogwalk -4.83 0 -129.90 0
+spot dogwalk 16.82 0 129.90 0
+spot sweep 135.90 0 -75.77 0

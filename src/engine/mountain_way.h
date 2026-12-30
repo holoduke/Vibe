@@ -73,6 +73,8 @@ struct Way {
     std::vector<Pass> tried;
 };
 bool find(const Ask& q, Way& out, std::string* error = nullptr);
+// `b` goes on where `a` ends (the same point, the same way, the same height): one way of the two.
+void append(Way& a, const Way& b);
 // The bend's radius at each point of a line (1e9: straight), over `reach` points to either side.
 std::vector<double> radii(const std::vector<glm::dvec2>& p, int reach);
 

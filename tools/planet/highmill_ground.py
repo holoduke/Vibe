@@ -281,7 +281,13 @@ def taken(p, e=0.5):
     return bool(HERE.pool) and HERE.pool[0] - 1 - e < x < HERE.pool[2] + 1 + e and HERE.pool[1] - 1 - e < z < HERE.pool[3] + 1 + e
 
 
+def under_the_train(x, z, top):
+    import neo_line
+    o = getattr(HERE, 'at', (0.0, 0.0, 0.0)); return neo_line.overhead(x + o[0], z + o[2], o[1] + top + 0.5)
+
+
 def tree(x, z, kind, h, a):
+    if under_the_train(x, z, h): return
     for g, e, y in (('metal_d', a, 0.012), ('soil', a - 0.12, 0.020)): poly(g, [(x - e, y, z - e), (x + e, y, z - e), (x + e, y, z + e), (x - e, y, z + e)], (0, 1, 0), True)
     K.P.col.append('plant %s %.2f 0.01 %.2f %.1f out' % (kind, x, z, h)); solid((x - 0.16, 0, z - 0.16), (x + 0.16, 3, z + 0.16))
 
@@ -335,7 +341,9 @@ def oval(cx, cz, a, b, deg, k):
     n = max(3, round(a * b / 13)) if grove else 0
     for u, v in [(0.66 * math.sqrt((i + 0.5) / n) * math.cos(2.4 * i + cx), 0.62 * math.sqrt((i + 0.5) / n) * math.sin(2.4 * i + cx)) for i in range(n)] if grove else ((-0.45, 0.0), (0.45, 0.0)) if a > 7 else ((0.0, 0.0),):
         x, z = cx + u * a * math.cos(t) + v * b * math.sin(t), cz - u * a * math.sin(t) + v * b * math.cos(t)
-        K.P.col.append('plant %s %.2f 0.46 %.2f %.1f out' % (('mountain_birch', 'aspen', 'rowan')[int(R.random() * 3)], x, z, 6.0 + 2.5 * R.random())); solid((x - 0.15, 0, z - 0.15), (x + 0.15, 3, z + 0.15))
+        what, h = ('mountain_birch', 'aspen', 'rowan')[int(R.random() * 3)], 6.0 + 2.5 * R.random()
+        if under_the_train(x, z, h): continue
+        K.P.col.append('plant %s %.2f 0.46 %.2f %.1f out' % (what, x, z, h)); solid((x - 0.15, 0, z - 0.15), (x + 0.15, 3, z + 0.15))
     for i in range(-5, 6):                                # (what one bumps into: slices across it)
         u0, u1 = a * (i - 0.5) / 5.5, a * (i + 0.5) / 5.5; w = b * math.sqrt(max(0.0, 1 - (max(abs(u0), abs(u1)) / a) ** 2)); w = max(w, 0.35 * b)
         Q = [(cx + u * math.cos(t) + v * math.sin(t), cz - u * math.sin(t) + v * math.cos(t)) for u in (u0, u1) for v in (-w, w)]

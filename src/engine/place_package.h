@@ -59,7 +59,8 @@
 //                                the light its lamps leave in the air at night (shaders/air_light.glsl): a dome of that radius and height (m)
 //                                round the point; the colour is what a look through its middle adds. Four at most
 //   film <file>                  a film (.mp4, H.264, 2048 a side at most) its screens play: a material of slot -100 shows the manifest's first,
-//                                -101 the second .. -107 (systems/live_screens.h)
+//                                -101 the second .. -107 (systems/live_screens.h). A kit's or another place's: `pkg:neo_kit/film/ramen.mp4`; read once,
+//                                however many places show it
 //   shelf <file>                 where a shop's goods stand (places/shop_goods.cpp)
 //   lights <file>                the lights the place's own code lights (the launch site's: levels/city/code/rocket.cpp)
 //                                (2026-12-13: a place's side files are the package's, named here - no path in code. The format

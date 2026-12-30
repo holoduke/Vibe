@@ -1,10 +1,10 @@
-# python tools/sound/city_sounds.py [name ...]      -> assets/sectors/highmill/sound/<name>.ogg (mono, 32 kHz, seamless loops)
+# python tools/sound/city_sounds.py [name ...]      -> assets/kits/neo/sound/<name>.ogg (mono, 32 kHz, seamless loops)
 # What Neo City sounds like, every sample made here (no recordings): `passage` the music under the glass roof (64 s, 90 bpm), `bar` a slower tune for
 # the bars (68.6 s, 84 bpm), `city` the hum of streets and high traffic (48 s), `kitchen` woks, a ladle, bowls (24 s), `games` an arcade's machines (32 s),
 # `water` the long pool (20 s), `neon` a sign's transformer (8 s). Each is laid out on a circle (what rings past the end is heard at the beginning), so that a loop has no seam.
 import numpy as np, os, subprocess, sys, tempfile, wave
 SR = 32000
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets', 'sectors', 'highmill', 'sound')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets', 'kits', 'neo', 'sound')
 hz = lambda m: 440.0 * 2.0 ** ((m - 69) / 12.0)
 
 

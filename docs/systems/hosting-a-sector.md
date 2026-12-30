@@ -327,12 +327,18 @@ ends where the city's land ends); from there on the pieces in the register go on
 
 ```
 vibe_roadbake                                                      # after a change of the city's part
-vibe_sectors link assets/sectors home:mountain_road/west old-mill city-old-mill free -22915 -2612 215 free -22464 -2713 150   # (between the two northern quarters of Neo City)
+vibe_sectors link assets/sectors home:mountain_road/west old-mill city-old-mill via neo-lookout -21580 -4162 225.1 via neo-lookout -22230 -3727 216.1 via neo-lookout -22350 -3387 197.1 via - -22651 -2907 205   # (over the hill before Neo City)
 vibe_sectors overview assets/sectors
 ```
 
 `home:<package>/<road>` names the road; the last word is the name the link gets. The two meet at the same height, the same width and the same camber: the
 link begins with the city road's own cross-section and goes over into its own within some metres.
+
+Two words at the end of the command lead the road:
+
+- `via <place> <x> <z> <deg>`: it goes through that point (home coordinates), heading that way (0 north, 90 east), and the land there is the place's: its own ground, its own levelled
+  squares. So a place of your own can be a hill with a view that the road goes over. More than one in a row are gone through in that order. `-` for the place: just the point.
+- `free <x> <z> <r>`: it stays out of that circle. Where other places of the register stand it stays out by itself.
 
 `vibe_sectors way <x> <z> <deg> <x> <z> <deg> <picture.ppm>` only plans: from and to (home coordinates), the way each road leaves (0 north, 90 east), and a map
 of what it found.

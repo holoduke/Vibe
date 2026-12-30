@@ -42,7 +42,8 @@ TEST_CASE("video play: every film of the shipped places opens, has light in it a
         const auto named = p.files_of("film");
         for (const auto& m : p.materials) if (facade::film_wall(m.tex)) { INFO(m.name); REQUIRE(size_t(facade::kFilm - m.tex) < named.size()); }
         for (const std::string& f : named) {
-            const std::string at = (e.path() / f).string();
+            const std::string kit = "pkg:neo_kit/";      // (a film several places show is a kit's)
+            const std::string at = f.rfind(kit, 0) == 0 ? std::string(VIBE_SOURCE_DIR "/assets/kits/neo/") + f.substr(kit.size()) : (e.path() / f).string();
             INFO(at);
             REQUIRE(p.is_model(f));      // (fetched when somebody comes near, not with the small files)
             REQUIRE(std::filesystem::file_size(at) < 12u * 1024u * 1024u);

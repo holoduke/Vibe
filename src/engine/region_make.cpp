@@ -13,7 +13,7 @@ namespace fs = std::filesystem;
 
 std::vector<std::string> write(const std::string& folder, std::vector<Tile>& tiles, std::string* error) {
     std::erase_if(tiles, [](const Tile& t) { return std::all_of(t.h.begin(), t.h.end(), [](int16_t v) { return v == 0; }); });
-    if (tiles.empty()) { if (error) *error = "nothing in it: the ground stays as it is"; return {}; }
+    if (tiles.empty()) { if (error) *error = kNoGround; return {}; }
     for (Tile& t : tiles) t.joined = 0;
     for (size_t i = 0; i < tiles.size(); ++i) for (size_t j = i + 1; j < tiles.size(); ++j) if (edge_toward(tiles[i].id, tiles[j].id) >= 0) join_tiles(tiles[i], tiles[j]);
     for (Tile& t : tiles) join_corners(t, [&](sector::Id q) { return std::any_of(tiles.begin(), tiles.end(), [&](const Tile& o) { return o.id == q; }); });

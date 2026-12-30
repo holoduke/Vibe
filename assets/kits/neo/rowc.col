@@ -1,0 +1,17 @@
+# rowc: in its own frame (tools/planet/make_highmill.py)
+box -16.000 4.600 -7.500 -8.400 22.400 7.500
+box -8.400 4.600 -7.500 0.400 19.000 7.500
+box 0.400 4.600 -7.500 7.600 15.600 7.500
+box 7.600 4.600 -7.500 16.000 29.200 7.500
+lightin -10.67 3.70 8.90 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 0.1 1.1 0.55 glow
+lightin -2.67 3.70 8.90 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 0.55 0.22 1.4 glow
+lightin 10.67 3.70 8.90 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 1.4 0.62 0.12 glow
+lightin 10.67 3.70 -8.90 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 1.35 0.1 0.62 glow
+lightin 2.67 3.70 -8.90 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 0.1 1.1 0.55 glow
+lightin -10.67 3.70 -8.90 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 1.35 0.1 0.62 glow
+lightin -8.90 7.18 -9.10 1.60 spot 0.000 -0.958 -0.287 34 76 night reach 14 colour 0.55 0.22 1.4 glow
+lightin -7.90 7.65 9.10 1.60 spot 0.000 -0.958 0.287 34 76 night reach 14 colour 0.1 1.1 0.55 glow
+lightin 7.10 7.22 -9.10 1.60 spot 0.000 -0.958 -0.287 34 76 night reach 14 colour 0.1 0.75 1.3 glow
+lightin 8.10 7.78 9.10 1.60 spot 0.000 -0.958 0.287 34 76 night reach 14 colour 1.35 0.1 0.62 glow
+lightin 15.50 7.16 -9.10 1.60 spot 0.000 -0.958 -0.287 34 76 night reach 14 colour 1.35 0.1 0.62 glow
+box -16.000 0.000 -7.100 16.000 4.600 7.100

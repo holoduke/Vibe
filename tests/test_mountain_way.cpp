@@ -195,3 +195,21 @@ TEST_CASE("bridge: a line with one is written and read, stood on, and nobody's c
     for (const char* part : { "s.b_stone", "s.b_dressed", "s.b_walk", "l2.b_stone" }) { CAPTURE(part); CHECK(mesh.find(part) != std::string::npos); }
     CHECK(mesh.find("nan") == std::string::npos); CHECK(mesh.find("inf") == std::string::npos);
 }
+
+// (2026-12-30: the road from home goes over the hill before Neo City, where the view is: `via`)
+TEST_CASE("mountain way: two stretches put together are one way", "[link][mountain]") {
+    mw::Ask q;
+    q.height = [](double x, double z) { return 20.0 + 40.0 * std::exp(-((x - 900.0) * (x - 900.0) + (z - 300.0) * (z - 300.0)) / (2.0 * 260.0 * 260.0)); };
+    const glm::dvec2 top{ 900.0, 300.0 }, along = glm::normalize(glm::dvec2(1.0, 0.2));
+    q.a = { 0.0, 0.0 }; q.da = { 1.0, 0.0 }; q.ya = q.height(0.0, 0.0); q.b = top; q.db = -along; q.yb = 60.0;
+    mw::Way w, on; std::string err; REQUIRE(mw::find(q, w, &err));
+    q.a = top; q.da = along; q.ya = 60.0; q.b = { 2000.0, 100.0 }; q.db = { -1.0, 0.0 }; q.yb = q.height(2000.0, 100.0);
+    REQUIRE(mw::find(q, on, &err));
+    const size_t first = w.p.size(); const double metres = w.metres + on.metres;
+    mw::append(w, on);
+    CHECK(w.p.size() >= first + on.p.size() - 1); CHECK(w.p.size() <= first + on.p.size()); CHECK(w.y.size() == w.p.size());      // (the point they share: once, or twice a hand apart) CHECK(std::abs(w.metres - metres) < 1e-6);
+    CHECK(glm::distance(w.p[first - 1], top) < 0.5); CHECK(steepest(w) < mw::kSteep + 0.01);
+    // no step and no corner where they meet
+    double tight = 1e9; const auto r = mw::radii(w.p, 3); for (size_t i = first - 8; i < first + 8; ++i) tight = std::min(tight, r[i]);
+    CHECK(tight > 40.0); CHECK(std::abs(w.y[first] - w.y[first - 1]) < 0.5);
+}

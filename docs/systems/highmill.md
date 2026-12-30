@@ -5,7 +5,7 @@
 The owner asked for a small city of skyscrapers where the mill stands, about 1 x 1 km, of high quality and quick to draw. It began with one
 finished block of four towers. Having seen it they asked for **a district four times as large: more buildings, bends in the streets, a passage,
 a futuristic city with a touch of cyberpunk, modern and artistic**. That is what stands here now, about 430 x 460 m. The mill stays, as part of
-the city's park. The rest of the square kilometre is not built before the owner has seen this.
+the city's park. On 2026-12-30 it grew to the full square kilometre: three quarters on the hills round it, and a lookout on the road from home (below).
 
 It is a place of files only (`assets/sectors/highmill/`, hosted as `hosting-a-sector.md` tells), 550 m east of the mill, on the valley floor
 where the road from home comes down: home coordinates (-22700, 49.6, -2257), the origin of everything below (x east, z south).
@@ -75,6 +75,65 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
   coarser levels take for nothing, and the chairs stood there without a seat.
 - 160 people live there and walk the squares and the passage, more than half of them by night (`nightlife 0.55` in `highmill.nav`); the ring street has 12 cars. The south street is where the road to Brook Farm begins.
 
+## The quarters on the hills (2026-12-30)
+
+"Yes go" to the whole square kilometre, and: "the area doesn't need to be completely flat". So the city grew by three quarters, each a level terrace
+of its own at the land's height there, with green slopes between them. Each is a place of its own (`city neo`: one city to its people), with its own
+streets, ground, walking routes and people:
+
+| place | where (from the city's middle) | what |
+|---|---|---|
+| `neo-lake` | south, (5, 0, 405), on the valley's level | two still waters in the hollows; between them `frame`, with the hills in it |
+| `neo-north` | north-west, (-240, -5, -655), in the basin behind the mill's hill | the arena, and streets of narrow houses under lanterns |
+| `neo-heights` | north-east, (236, 23, -456), on the plateau | `bloom` in its park, and the tallest towers round it |
+
+- `tools/planet/neo_plan.py`: the plan of each (streets, towers, water, trees). `tools/planet/neo_towers.py`: fourteen new designs - bloom, sail, honey, terra,
+  arena, spiral, halo, frame, pagoda, cocoon, hive and three rows of narrow houses. `tools/planet/make_neo.py`: writes it all.
+- **The kit** (`assets/kits/neo/`): every design that more than one quarter uses lies there once; a package names it with `pkg:neo_kit/<file>`.
+- The road from home meets three places: the city's avenue (`highmill_plan.py` AVENUE) and the first point of the street `gate` of the northern two. When that road is
+  made anew, move those three points onto it and remake their roads.
+
+```
+python tools/planet/make_neo.py neo-lake streets package           # its streets, then their asphalt:
+build/vibe_sectors roads assets/sectors/neo-lake
+python tools/planet/make_neo.py neo-lake                           # ground, walking routes, package (half a minute; the three can run side by side)
+python tools/planet/make_neo.py kit [<design> ..]                  # the shared designs
+build/vibe_sectors link assets/sectors neo-lake:south:last brook-farm highmill-brook-farm
+build/vibe_sectors overview assets/sectors
+```
+
+## The train (2026-12-30)
+
+A line on piers, 2.9 km once round through all four quarters: past the towers of the valley, over the lakes, along the lantern streets, over the road from home where it comes
+into the city, through the park on the Heights and down again. Five stations with a stair and a lift, four trains of three cars, each back after some five minutes.
+
+- `tools/planet/neo_line.py`: its line (`LINE`: x, z, height, stations), the viaduct, the stations, the cars. `python tools/planet/neo_line.py check` tells how steep and how tight it is and
+  names everything that stands in its way: it reads every box of every sidecar of the city, the streets under it and the land. Run it after a tower or a street is moved.
+- It is a place of its own (`neo-line`), its register line named `"-"`: not a place to travel to.
+- The trains are parts of a model on a `track` (hosting-a-sector.md "A train, a cable car, a merry-go-round"): they follow the clock, no rule runs for them, and every machine of a
+  game sees them in the same place. A train costs a matrix a car each frame.
+- The quarters' trees keep off it (`highmill_ground.py under_the_train`), and so does the wood between them (`clear trees` in `neo-line.places`).
+
+## The lookout: the hill before the city (2026-12-30)
+
+The owner: "when you approach Neo City the road goes uphill, then on the top you have a great view on the city itself." The road from home came round the
+foot of the hills, and the city showed bit by bit. Now a long hill lies across its way, 75 m over the city's streets, a kilometre north of the Heights (`neo-lookout`):
+
+- It climbs from the north-east behind a wooded ridge (`RIDGE`) that hides the city for the last 650 m, at up to 7 in 100. On the crest the road turns left, and within 70 m the whole city is
+  there; from the top it comes down along the hill's back with the city ahead all the way.
+- **The hill is made round the road, not the road over a hill**: `neo_lookout.py` has the line (`WAY`), lays a long back under it that falls away to both sides, and
+  writes the difference with the natural land as the place's own ground. The link is then led over it with `via` (hosting-a-sector.md). A round hill as the first try made the
+  road go round it in hairpins.
+- On the crest, left of the road: a lay-by, and a terrace with a glass rail, telescopes, a plan of the city, food and tables, and a great frame of light with the city in it.
+  Its trees stand well back (`clear trees`), so nothing grows before the view, and what faces the city falls away from there (`OPEN`: a lid on the hill, 7 in 100 down).
+- It stays under the summer's snow and the bare stones above it (`shaders/snow_line.glsl`: from 122 m): the first one was 25 m higher, and white and grey on top.
+- A place on a hill of its own making stands at its levelled square and its tile together; `vibe_sectors check` knows that when its `at` has that height.
+
+```
+python tools/planet/neo_lookout.py hill      # the hill; prints the link command to run next
+python tools/planet/neo_lookout.py           # the terrace; then `vibe_sectors roads assets/sectors/neo-lookout`, and this once more
+```
+
 ## What flies
 
 104 small craft and buses in eight lanes, 34 to 136 m up, between the towers and round them (2026-12-30). **A lane is a circle and all its craft are one
@@ -129,6 +188,7 @@ the lattice towers, a robot cook and a flight between towers on the stacks, a sw
 (a still picture first, then a clip that begins and ends in it) and made into H.264 files without sound by `tools/planet/screen_films.sh`: 2.5 to 6 MB each.
 
 - **In a place's manifest**: `film <file>.mp4` lines, at most eight; a material of slot **-100 shows the first, -101 the second** .. -107. `uv` of such a wall is 0..1 across and up.
+  Two places that show the same film name one file, a kit's (`film pkg:neo_kit/film/ramen.mp4`: the valley and the Heights): it is read and kept once.
   A film is H.264, a side of 2048 at most, and is fetched like a model: when somebody comes near. So a place hosted elsewhere can have its own.
 - **Reading** (`engine/video_play.h`, Windows' own decoder, loaded when the first film is needed) is done by one thread of low priority, a few pictures ahead: 1.6 ms a picture.
   **Playing** (`systems/live_screens.h`, `places/live_screens.cpp`): only screens **in view and within 900 m** go on; a film nobody has seen for 20 s is

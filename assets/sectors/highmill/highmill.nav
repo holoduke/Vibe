@@ -1635,7 +1635,7 @@ link c12a g24_38
 link c12a g25_37
 link c12b g26_40
 link c12b g24_40
-node c13a -13.60 0.00 -131.18
+node c13a -13.60 0.00 -131.20
 node c13b -2.84 0.00 -134.30
 link c13a c13b
 link c13a g18_0

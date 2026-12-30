@@ -547,4 +547,21 @@ bool find(const Ask& q, Way& out, std::string* error) {
     return true;
 }
 
+void append(Way& a, const Way& b) {
+    if (a.p.empty()) { a = b; return; }
+    if (b.p.empty()) return;
+    double at = 0.0; for (size_t i = 1; i < a.p.size(); ++i) at += glm::distance(a.p[i], a.p[i - 1]);
+    const size_t from = glm::distance(a.p.back(), b.p.front()) < 0.05 ? 1 : 0;
+    a.p.insert(a.p.end(), b.p.begin() + long(from), b.p.end());
+    a.y.insert(a.y.end(), b.y.begin() + long(from), b.y.end());
+    if (b.off.size() == b.p.size()) a.off.insert(a.off.end(), b.off.begin() + long(from), b.off.end());
+    for (const glm::dvec2& t : b.tunnels) a.tunnels.push_back(t + glm::dvec2(at));
+    for (const glm::dvec2& t : b.bridges) a.bridges.push_back(t + glm::dvec2(at));
+    a.waters.insert(a.waters.end(), b.waters.begin(), b.waters.end());
+    a.metres += b.metres; a.up += b.up; a.hairpins += b.hairpins;
+    a.highest = std::max(a.highest, b.highest); a.steepest = std::max(a.steepest, b.steepest); a.cut = std::max(a.cut, b.cut); a.fill = std::max(a.fill, b.fill);
+    a.tightest = std::min(a.tightest, b.tightest); a.crest = std::min(a.crest, b.crest); a.mouths = std::min(a.mouths, b.mouths);
+    a.tried.insert(a.tried.end(), b.tried.begin(), b.tried.end());
+}
+
 }  // namespace vibe::mountain_way

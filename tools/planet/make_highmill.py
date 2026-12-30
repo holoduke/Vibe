@@ -28,8 +28,13 @@ for m, names in ((first, 'twist lattice lantern waves'), (neon, 'needle blade st
     for n in names.split(): DESIGNS[n] = getattr(m, n)
 
 
-def make(name, f):
-    K.begin(name)
+# the towers and what stands about are a kit (assets/kits/neo, `pkg:neo_kit/..`) that all of Neo City's quarters are built from: make_neo.py
+KIT = os.path.join(os.path.dirname(os.path.dirname(OUT)), 'kits', 'neo')
+SHARED = 'twist lattice lantern waves needle blade stack gate loop capsule stall terrace shelter pods bikes corner'.split()
+
+
+def make(name, f, OUT=OUT):
+    K.begin(name); OUT = KIT if name in SHARED else OUT
     for lod in (0, 1, 2):
         K.LOD = lod; K.SET = 's'
         f()
