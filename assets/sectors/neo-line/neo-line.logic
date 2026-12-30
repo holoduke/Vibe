@@ -87,15 +87,15 @@ track line speed 13 wait 16
   via  108.47 11.45 -0.00  105.62 11.14 5.28  102.81 10.85 10.58  100.05 10.59 15.91  97.25 10.36 21.22  94.38 10.16 26.49
   via  91.52 9.98 31.77  88.78 9.82 37.11  86.27 9.68 42.56  84.14 9.56 48.16
 
-prop t0a at 0 0 0 on line start 0.0000 behind 0.0 reach 3.6
-prop t0b at 0 0 0 on line start 0.0000 behind 11.6 reach 3.6
-prop t0c at 0 0 0 on line start 0.0000 behind 23.2 reach 3.6
-prop t1a at 0 0 0 on line start 0.2500 behind 0.0 reach 3.6
-prop t1b at 0 0 0 on line start 0.2500 behind 11.6 reach 3.6
-prop t1c at 0 0 0 on line start 0.2500 behind 23.2 reach 3.6
-prop t2a at 0 0 0 on line start 0.5000 behind 0.0 reach 3.6
-prop t2b at 0 0 0 on line start 0.5000 behind 11.6 reach 3.6
-prop t2c at 0 0 0 on line start 0.5000 behind 23.2 reach 3.6
-prop t3a at 0 0 0 on line start 0.7500 behind 0.0 reach 3.6
-prop t3b at 0 0 0 on line start 0.7500 behind 11.6 reach 3.6
-prop t3c at 0 0 0 on line start 0.7500 behind 23.2 reach 3.6
+prop t0a at 0 0 0 on line start 0.0250 behind 0.0 reach 3.6
+prop t0b at 0 0 0 on line start 0.0250 behind 11.6 reach 3.6
+prop t0c at 0 0 0 on line start 0.0250 behind 23.2 reach 3.6
+prop t1a at 0 0 0 on line start 0.2750 behind 0.0 reach 3.6
+prop t1b at 0 0 0 on line start 0.2750 behind 11.6 reach 3.6
+prop t1c at 0 0 0 on line start 0.2750 behind 23.2 reach 3.6
+prop t2a at 0 0 0 on line start 0.5250 behind 0.0 reach 3.6
+prop t2b at 0 0 0 on line start 0.5250 behind 11.6 reach 3.6
+prop t2c at 0 0 0 on line start 0.5250 behind 23.2 reach 3.6
+prop t3a at 0 0 0 on line start 0.7750 behind 0.0 reach 3.6
+prop t3b at 0 0 0 on line start 0.7750 behind 11.6 reach 3.6
+prop t3c at 0 0 0 on line start 0.7750 behind 23.2 reach 3.6
