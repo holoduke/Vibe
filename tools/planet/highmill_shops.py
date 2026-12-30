@@ -120,8 +120,9 @@ def cup(g, x, y, z): turned(g, x, y, z, ((0.026, 0.0), (0.040, 0.075), (0.035, 0
 
 
 def stool(x, z, g='sofa_r', h=0.66):
-    turned('metal_l', x, 0.03, z, ((0.20, 0.0), (0.20, 0.015), (0.035, 0.04), (0.028, h - 0.05)), 8); turned(g, x, h, z, ((0.19, -0.02), (0.205, 0.03), (0.18, 0.065), (0.0, 0.075)), 11)
-    hoop('metal_l', (x, 0.27, z), 0.15, 0.016, (1, 0, 0), (0, 0, -1), 7)
+    low = h < 0.6; m = 'black' if low else 'metal_l'        # (the low ones stand in the passage, right under its spots)
+    turned(m, x, 0.03, z, ((0.20, 0.0), (0.20, 0.015), (0.035, 0.04), (0.028, h - 0.05)), 14 if low else 10); turned(g, x, h, z, ((0.19, -0.02), (0.205, 0.03), (0.18, 0.065), (0.0, 0.075)), 16 if low else 12)
+    if not low: hoop(m, (x, 0.27, z), 0.15, 0.016, (1, 0, 0), (0, 0, -1), 8)
 
 
 def figure(x, z, g, legs, hang, pose=0, base=True):
@@ -641,6 +642,65 @@ def dog(x, z, g, t):
     for a in (-0.27, 0.27):
         for b in (-0.14, 0.14): h, k_, f = (x + a, y + 0.06, z + b), (x + a - 0.11, y - 0.19, z + b), (x + a - 0.01, 0.05, z + b); ball('metal_d', *h, 0.050, 8); cyl(g, h, k_, 0.036, 8, 0.028); ball('metal_d', *k_, 0.030, 7); rod('metal_l', k_, f, 0.015); ball('black', *f, 0.024, 6)
     rod('metal_d', (x + 0.30, y + 0.10, z), (x + 0.42, y + 0.24, z), 0.030, 8); box(g, (x + 0.34, y + 0.20, z - 0.075), (x + 0.56, y + 0.33, z + 0.075)); hoop('neon_' + t, (x + 0.565, y + 0.265, z), 0.045, 0.014, (0, 1, 0), (0, 0, 1), 12)
+
+
+# ------------------------------------------------------------------------------------------------ what stands in the passage itself
+def can(x, y, z, i):
+    turned(('sofa_r', 'btl_b', 'pod_o', 'pod_t', 'petal_v', 'black')[i % 6], x, y, z, ((0.033, 0.0), (0.033, 0.108)), 8); turned('metal_l', x, y + 0.108, z, ((0.033, 0.0), (0.024, 0.012)), 8)
+    L = label(i * 5 % 18); q = 0.0345; m = 0.5 * (L[0] + L[2])
+    for a, b, u0, u1 in ((-0.9, 0.0, L[0], m), (0.0, 0.9, m, L[2])): A, B = (x + q * math.sin(a), z + q * math.cos(a)), (x + q * math.sin(b), z + q * math.cos(b)); quv('goods', at3(A, y + 0.02), at3(B, y + 0.02), at3(B, y + 0.095), at3(A, y + 0.095), u0, u1, L[3], L[1])
+
+
+def vending(v, tone):
+    """A machine that sells drinks, 1 m wide, its back at z = 0: a lit window with shelves, a panel with a small screen, a flap, its name in light, a picture on either side."""
+    g = ('shell_w', 'sofa_r', 'pod_t', 'black', 'pod_o')[v % 5]; e, f = 0.49, 0.74; a, b, lo, hi = -0.43, 0.17, 0.60, 1.74
+    for x in (-0.40, 0.40):
+        for z in (0.08, 0.64): cyl('black', (x, 0.03, z), (x, 0.10, z), 0.035, 7)
+    box(g, (-e, 0.10, 0.0), (a, 1.95, f)); box(g, (b, 0.10, 0.0), (e, 1.95, f)); box(g, (a, 0.10, 0.0), (b, lo, f), skip='x'); box(g, (a, hi, 0.0), (b, 1.95, f), skip='x')
+    for x in (-e, e): rod('metal_l', (x, 0.10, f), (x, 1.95, f), 0.014, 6)
+    for y in (0.10, 1.95): rod('metal_l', (-e, y, f), (e, y, f), 0.014, 6)
+    # behind the glass: a wall of light, five shelves
+    quad('shelf_glow', (a, lo, 0.36), (b, lo, 0.36), (b, hi, 0.36), (a, hi, 0.36)); [box('led', (x - 0.012, lo, f - 0.05), (x + 0.012, hi, f - 0.03)) for x in (a + 0.012, b - 0.012)]
+    for r in range(4):
+        y = lo + 0.03 + r * 0.285; box('metal_l', (a, y - 0.02, 0.37), (b, y, f - 0.06)); box('black', (a, y - 0.035, f - 0.06), (b, y + 0.012, f - 0.052))
+        for i in range(6):
+            x = a + 0.055 + i * 0.098; k = v * 5 + r * 7 + i // 2; box('neon_' + tone, (x - 0.012, y - 0.022, f - 0.052), (x + 0.012, y - 0.004, f - 0.049), skip='zxy')
+            bottle(x, y, f - 0.14, k, 0.74) if r >= 2 else can(x, y, f - 0.14, k)
+    quad('lob_glass', (a, lo, f - 0.012), (b, lo, f - 0.012), (b, hi, f - 0.012), (a, hi, f - 0.012))
+    # the panel: a picture, keys, where a card goes, a slot
+    c = 0.5 * (b + e); box('black', (b + 0.03, 0.86, f), (e - 0.03, 1.70, f + 0.012)); face('cells_l', b + 0.05, e - 0.05, 1.45, 1.67, f + 0.014, cell((v * 7 + 3) % 25))
+    for r in range(4):
+        for i in range(3): x = c + (i - 1) * 0.055; box('metal_l' if r else 'white', (x - 0.019, 1.20 + r * 0.052, f + 0.012), (x + 0.019, 1.236 + r * 0.052, f + 0.018), skip='z')
+    box('metal_d', (c - 0.075, 1.03, f + 0.012), (c + 0.075, 1.15, f + 0.045), skip='z'); box('neon_' + tone, (c - 0.055, 1.125, f + 0.045), (c + 0.055, 1.135, f + 0.048)); box('metal_l', (c - 0.05, 0.90, f + 0.012), (c + 0.05, 0.99, f + 0.018), skip='z'); box('black', (c - 0.006, 0.915, f + 0.018), (c + 0.006, 0.975, f + 0.020), skip='z')
+    # the flap where it falls
+    box('metal_l', (a + 0.04, 0.20, f), (b - 0.04, 0.48, f + 0.010), skip='z'); poly('black', [(a + 0.065, 0.22, f + 0.012), (b - 0.065, 0.22, f + 0.012), (b - 0.065, 0.46, f + 0.030), (a + 0.065, 0.46, f + 0.030)], (0, 0.1, 1)); box('neon_' + tone, (a + 0.065, 0.462, f + 0.012), (b - 0.065, 0.470, f + 0.034))
+    media('script_' + tone, (-0.45, 1.775, f + 0.004), (0.45, 1.775, f + 0.004), (0.45, 1.925, f + 0.004), (-0.45, 1.925, f + 0.004), 340 + v * 3, 6.0, 1.0)
+    for q in (-1, 1):
+        r = art((v * 3 + (q > 0)) % 8); m, h = 0.5 * (r[0] + r[2]), 0.29 * (r[2] - r[0]); z0, z1 = (f - 0.04, 0.04) if q > 0 else (0.04, f - 0.04); x = q * (e + 0.002); quv('art_l', (x, 0.17, z0), (x, 0.17, z1), (x, 1.88, z1), (x, 1.88, z0), m - h, m + h, r[3], r[1])
+
+
+def table(x, z, k):
+    """Where one drinks a coffee: a turned foot, a round top, a small lamp, cups, a card; three stools."""
+    turned('black', x, 0.03, z, ((0.27, 0.0), (0.27, 0.012), (0.05, 0.05), (0.028, 0.10), (0.028, 0.60), (0.09, 0.665)), 18); turned('walnut', x, 0.695, z, ((0.10, 0.0), (0.350, 0.0), (0.360, 0.018), (0.350, 0.036), (0.0, 0.036)), 22)
+    y = 0.731; turned('metal_b', x, y, z, ((0.045, 0.0), (0.045, 0.008), (0.008, 0.014), (0.008, 0.17)), 10); turned('shelf_glow', x, y + 0.15, z, ((0.075, 0.0), (0.035, 0.085)), 14); turned('metal_b', x, y + 0.235, z, ((0.036, 0.0), (0.0, 0.006)), 14)
+    for i in range(2 + k % 2):
+        t = k * 1.3 + TAU * i / 3 + 0.5; u, v = x + 0.22 * math.sin(t), z + 0.22 * math.cos(t); turned('white', u, y, v, ((0.030, 0.0), (0.070, 0.012), (0.0, 0.008)), 10); cup(('white', 'pod_t', 'sofa_r')[(i + k) % 3], u, y + 0.010, v); cyl('broth', (u, y + 0.070, v), (u, y + 0.074, v), 0.034, 9)
+    t = k * 1.3 - 0.6; u, v = x + 0.24 * math.sin(t), z + 0.24 * math.cos(t); wrapped('goods', (u - 0.045, y, v - 0.012), (u + 0.045, y + 0.12, v + 0.012), label(k * 5 % 18))
+    for i in range(3): t = TAU * i / 3 + k; stool(x + 0.68 * math.sin(t), z + 0.68 * math.cos(t), ('sofa_r', 'pod_t', 'walnut')[i], 0.42)
+
+
+def standing():
+    """Against the piers between shops, and in the middle where highmill_fine.py keeps the place for tables."""
+    import highmill_arcade as A
+    def facing(s, w, q): r = A.frame(s)[2]; p = A.at(s, w, 0.0); return move(p[0], 0.0, p[2], math.degrees(math.atan2(-r[0] * q, -r[1] * q)))
+    for b in range(1, A.BAYS, 3):
+        for side in (1, -1):
+            with facing((b + (side > 0)) * A.BAY, side * (A.HALF - 0.05), side): vending(b // 3 * 2 + (side > 0), 'cmav'[(b + (side > 0)) % 4])
+    for b in range(2, A.BAYS - 1, 2):
+        for side in (1, -1):
+            if (b // 2 + (side > 0)) % 3 != 1: continue
+            for q in (-1.35, 1.35):
+                with facing((b + 0.5) * A.BAY + q, side * 2.3, side): table(0.0, 0.0, b + (q > 0))
 
 
 # ------------------------------------------------------------------------------------------------ all of them

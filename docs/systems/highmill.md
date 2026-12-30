@@ -59,6 +59,7 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
   galleries, arcades, electronics, aquariums, robot shops. `RIGHT` / `LEFT` say which kind has which bay; a kind is one method of `Room`, whose frame is x along the
   passage, y up, z toward the viewer (`hw(z)`: the room narrows where the passage bends). People go in: `visitors(side, b)` gives the walking map its stools and the places
   where one stands and looks. A picture that lights itself is a textured material with `glow 0 0 0 day`; the sheets are those the game had.
+  The drink machines against the piers and the café tables down the middle (`standing`) are made with the same bodies and pictures; they are in the passage's own model.
   Everything is in part `p`, so from further than 140 m it is not there. **Walls are dull on purpose**: smoother than 0.38 a surface asks for a mirror's ray at every pixel.
 - **The avenue** comes in from the road from home through a row of leaning neon frames. A koi of cloth and wire hangs over the pool; by the
   needle stands a garden of thin rods of light.
