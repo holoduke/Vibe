@@ -86,6 +86,7 @@
 #include "engine/sector_tunnel.h"
 #include "engine/sector_bridge.h"
 #include "engine/place_poles.h"
+#include "engine/lamp_strength.h"
 #include "engine/prop_break.h"
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/road_join_fit.h"
@@ -558,6 +559,7 @@ struct SideData {
     std::vector<collision::AABB> cols;
     std::vector<uint32_t> see;                          // (which of cols are see-through: the sidecar's `box .. see` - a fence's mesh; sight passes, nothing else)
     std::vector<glm::vec3> lamps;
+    std::vector<float> lamp_power, room_power;            // (their strength, and that of the rooms' lamps where those are lanterns at night: lamp_strength.h)
     std::vector<place_poles::Pole> poles;                 // (the posts that carry them, in the package's frame)
     std::vector<glm::vec4> room_lights;
     std::vector<int> room_light_plot;
@@ -677,6 +679,7 @@ struct VulkanEngine::PackageStreamState {
         bool arrived = false;                           // (it came while the game runs: pkg_arrive_poll - its doors are hung when its sidecar is in)
         std::vector<glm::vec4> boxes;                   // the manifest's boxes in the world: x0, z0, x1, z1 ([0] the plot)
         std::vector<glm::vec3> lamps;                   // `light`: night
+        std::vector<float> lamp_power, room_power;      // (how strong: lamp_strength.h)
         std::vector<place_poles::Pole> poles;           // the posts that carry them; which are down (poles_step)
         std::vector<char> pole_down, lamp_off;
         size_t col0 = 0;                                // (where its colliders begin in the packages' set)
@@ -1026,6 +1029,8 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
         D.plots.push_back(Q);
     }
     p_far_garden(D, b);
+    D.lamp_power = lamp_strength::all(D.lamps, D.cols, D.poles, b);
+    if (pk.room_night) for (const glm::vec4& l : D.room_lights) D.room_power.push_back(lamp_strength::of_height(lamp_strength::height_of(glm::vec3(l), D.cols, b.y)));
     return D;
 }
 }  // namespace
@@ -1205,7 +1210,7 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     pkg_ground(slot, true);
     P.plot_force = p_plot_force(pk);
     P.col_ok = D.col_ok;
-    P.lamps = std::move(D.lamps); P.room_lights = std::move(D.room_lights); P.room_light_plot = std::move(D.room_light_plot);
+    P.lamps = std::move(D.lamps); P.lamp_power = std::move(D.lamp_power); P.room_power = std::move(D.room_power); P.room_lights = std::move(D.room_lights); P.room_light_plot = std::move(D.room_light_plot);
     if (D.logic) {
         P.logic = std::make_unique<sector_logic::Place>(D.logic);
         P.prop_boxes = std::move(D.prop_boxes);
@@ -2589,17 +2594,17 @@ bool PackagesSys::place_drawn_near(const char* id) const {
 }
 
 // (eye and what is returned: the chart's; each package's lists are in its own terms, carried by its frame)
-void PackagesSys::pkg_stream_lamps_near(glm::vec3 eye_c, float reach, std::vector<glm::vec3>& out, std::vector<glm::vec3>* in_rooms) const {
+void PackagesSys::pkg_stream_lamps_near(glm::vec3 eye_c, float reach, std::vector<glm::vec3>& out, std::vector<float>& power, std::vector<glm::vec3>* in_rooms) const {
     if (!eng.pkgs_) return;
     for (const uint32_t k : eng.pkgs_->active) {
         const auto& P = eng.pkgs_->pkgs[k];
         if (P.side != PackageStreamState::kSideIn) continue;
         const glm::vec3 eye = P.to_home(eye_c);
         if (PackageStreamState::box_distance(P, 0, eye) > reach) continue;
-        for (size_t li = 0; li < P.lamps.size(); ++li) if (!P.lamp_off[li] && glm::distance(P.lamps[li], eye) < reach) out.push_back(P.to_chart(P.lamps[li]));
+        for (size_t li = 0; li < P.lamps.size(); ++li) if (!P.lamp_off[li] && glm::distance(P.lamps[li], eye) < reach) { out.push_back(P.to_chart(P.lamps[li])); power.push_back(P.lamp_power[li]); }
         // (`roomlights .. night`: the lamps inside as lanterns, only at night, while the nearest level is drawn - a yard's cabins)
         if (P.p->roomlights && P.p->room_night && P.drawn == 0)
-            for (size_t li = 0; li < P.room_lights.size(); ++li) if (const glm::vec4& p = P.room_lights[li]; P.room_light_shown(li) && glm::distance(glm::vec3(p), eye) < std::min(reach, P.p->room_fade1)) out.push_back(P.to_chart(glm::vec3(p)));
+            for (size_t li = 0; li < P.room_lights.size(); ++li) if (const glm::vec4& p = P.room_lights[li]; P.room_light_shown(li) && glm::distance(glm::vec3(p), eye) < std::min(reach, P.p->room_fade1)) { out.push_back(P.to_chart(glm::vec3(p))); power.push_back(P.room_power[li]); }
         // (`roomlights .. day`: by night the room lamps are lamps in rooms - the caller gives them a lantern's light, kept low)
         if (in_rooms && P.p->roomlights && P.p->room_day && P.drawn == 0)
             for (size_t li = 0; li < P.room_lights.size(); ++li) if (const glm::vec4& p = P.room_lights[li]; P.room_light_shown(li) && glm::distance(glm::vec3(p), eye) < std::min(reach, P.p->room_fade1)) in_rooms->push_back(P.to_chart(glm::vec3(p)));

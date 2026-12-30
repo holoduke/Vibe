@@ -1,5 +1,6 @@
 // The lamp posts of the places (engine/place_poles.h): found by their light and their box, taken out of the model whole.
 #include <catch2/catch_test_macros.hpp>
+#include "engine/lamp_strength.h"
 #include "engine/place_poles.h"
 #include "engine/prop_break.h"
 
@@ -64,4 +65,31 @@ TEST_CASE("place poles: every place has ids of its own", "[poles]") {
         CHECK(seen.insert(id).second);
     }
     CHECK(n > 20);
+}
+
+TEST_CASE("place lamps: a lamp is as strong as its height over the ground asks", "[poles][lampstrength]") {
+    const glm::vec3 base{ 100, 50, 200 };
+    std::vector<collision::AABB> cols = { { { -0.1f, 0, -0.1f }, { 0.1f, 7.4f, 0.1f } },             // a street lamp's post on the paving
+                                          { { 19.9f, 0, -0.1f }, { 20.1f, 4.7f, 0.1f } },            // a low post, its lamp in its head
+                                          { { 38, 0, -2 }, { 42, 3.0f, 2 } },                        // a terrace: a wall lamp over it
+                                          { { 40.5f, 4.0f, -2 }, { 42, 9.0f, 2 } } };                // (the wall itself)
+    std::vector<glm::vec3> lamps = { { 1.8f, 7.25f, 0 }, { 20, 4.35f, 0 }, { 40.2f, 5.2f, 0 }, { 60, 2.2f, 0 }, { 80, -19.0f, 0 }, { 90, 17.0f, 0 } };
+    for (auto& c : cols) { c.min += base; c.max += base; }
+    for (auto& l : lamps) l += base;
+    auto poles = place_poles::find(cols, lamps);
+    REQUIRE(poles.size() == 2);
+    for (auto& p : poles) p.foot -= base;
+    const auto s = lamp_strength::all(lamps, cols, poles, base);
+    REQUIRE(s.size() == lamps.size());
+    CHECK(s[0] == lamp_strength::kStreet);                                  // a street lamp: as ever
+    CHECK(s[1] > 0.4f * s[0]); CHECK(s[1] < 0.5f * s[0]);                   // the low post: under half
+    CHECK(std::abs(s[2] - lamp_strength::of_height(2.2f)) < 1e-3f);         // over the terrace, not over the ground
+    CHECK(std::abs(s[3] - lamp_strength::of_height(2.2f)) < 1e-3f);         // no box under it: over the place's own zero
+    CHECK(s[4] == lamp_strength::kStreet);                                  // under the zero and nothing known: as ever
+    CHECK(s[5] == lamp_strength::kStreet);                                  // a mast is no stronger than before
+    // right under it a low lamp is brighter than a street lamp, but never twice as bright
+    for (float h = 1.6f; h < 7.0f; h += 0.3f) {
+        const float under = lamp_strength::of_height(h) / (h * h), street = lamp_strength::kStreet / (lamp_strength::kStreetHigh * lamp_strength::kStreetHigh);
+        CHECK(under >= street); CHECK(under < 2.2f * street);
+    }
 }

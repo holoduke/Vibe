@@ -232,6 +232,33 @@ bool rm_bake_macro_n(vec3 pos, float t, out vec3 n_out, float min_a) {
     return true;
 }
 bool rm_bake_macro_n(vec3 pos, float t, out vec3 n_out) { return rm_bake_macro_n(pos, t, n_out, 0.995); }
+// THE GROUND'S RELIEF ROUND THE EYE (2026-12-30). The near march of rm_patch_hit (terrain_rm_heightfield.glsl) follows the view ray down into
+// the height the baked picture holds beside the colour: earth, clods, rock, scree, stones, a trail's edge, ruts - all layers already
+// laid over each other by their heights, so what stands higher in the colour is what stands higher here, in every border too. One read a
+// step. Before that rock and scree were marched from their own scans, on a plane taken from two pixels' heights: neighbouring
+// pixels lay on different ones and the relief was a speckle; and bare earth and moss, most of the ground, had none at all.
+// The displacement does the rest further off (gnd_near_share).
+// bk_march_begin ONCE a pixel. site: x its share, y 1 / the picture's width in metres, z its layer, w steps a metre along the ground.
+// land: the land's slope there, half a metre's, smooth from pixel to pixel - the relief stands out square to it.
+bool bk_march_begin(vec3 p, float t, out vec4 site, out vec2 land) {
+    site = vec4(0.0); land = vec2(0.0);
+    if (!GND_LAYERS || !GND_ROCK || t > 9.0 || g_bake_t0 <= 0.0 || (g_bake_fill && t < g_bake_t0 * exp2(g_bake_lmin))) return false;
+    // The third level at every distance, 3 cm a texel: what stands up is a clod or a stone, round. From the first (7.5 mm) every grain of
+    // the scan stood up to its full height and the ground was needles, each with one texel's colour drawn out along it; the grain is the normal's.
+    float l = max(2.0, g_bake_lmin), span = float(kBakeSize) * kBakeTexel0 * exp2(l);
+    // (nothing stands up round here - a lawn, sand, water: no march. The picture a level up: a hand's width)
+    if (l > 2.5 || textureLod(u_bake_a, vec3(p.xz / (2.0 * span), l + 1.0), 0.0).a < 0.012) return false;
+    vec2  n  = textureLod(u_bake_n, vec3(p.xz / (8.0 * span), l + 3.0), 0.0).rg * 2.0 - 1.0;
+    float ny = sqrt(max(1.0 - dot(n, n), 0.04));
+    // (not on steep faces: marched there - 45 to 55 degrees - the relief's risers stretched the picture into streaks and steps)
+    float share = smoothstep(0.70, 0.88, ny) * (1.0 - smoothstep(6.5, 9.0, t));
+    if (scene.water_params.x > 0.5) share *= smoothstep(0.2, 0.5, p.y - scene.water_params.y);
+    if (share < 0.02) return false;
+    land = -n / ny;
+    site = vec4(share * kGndSsdmMax * 0.4 / ny, 1.0 / span, l, 1.0 / (kBakeTexel0 * exp2(l)));      // (0.6: at its full height, 12 cm for the tallest, the risers are drawn out)
+    return true;
+}
+float bk_march_step(vec2 xz, vec4 site) { return min(max(textureLod(u_bake_a, vec3(xz * site.y, site.z), 0.0).a - 0.006, 0.0) * site.x, 0.06); }
 // How much of the sun the raised ground around leaves the point at `pos` (1 = all): the stones
 // the screen-space displacement lifts shade each other - cobbles, the soil's stones, kerbs. A
 // short march toward the sun over the baked height (u_bake_a.a), the ray starting on the

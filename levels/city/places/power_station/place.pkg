@@ -163,7 +163,7 @@ material p_tile_off     -1 0.22 0.23 0.22
 # Shaded cooling tower shells at all distances. The 70 m spotlights at the
 # feet and the red rim lights are separate. Only the dome drums keep the wash.
 material p_conc_t       63 1.08 1.07 1.03 tile 4.0
-material p_conc_wd      63 1.38 1.36 1.30 tile 4.0 glow 0.30 0.26 0.19 night lamp 0 1
+material p_conc_wd      63 1.38 1.36 1.30 tile 4.0 glow 0.085 0.074 0.054 night lamp 0 1
 material p_sign_b       -1 0.05 0.14 0.34 night room 0.25 0.30 0.50
 material p_sign_w       -1 0.84 0.84 0.82 nolod night room 1.60 1.60 1.50
 # THE INSTANCED FITTINGS (2026-12-19, round 2): designs on plots (engine/place_plots.h) - one model each, a plot per copy.

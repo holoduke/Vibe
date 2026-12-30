@@ -401,7 +401,7 @@ def night_lights():
             x, y = cx + rr * math.cos(a), cy + rr * math.sin(a)
             box('p_paint_k', (x - 0.3, y - 0.3, TOP + 1.6), (x + 0.3, y + 0.3, TOP + 2.05), show=200)
             box('p_lamp_w', (x - 0.25, y - 0.25, TOP + 2.05), (x + 0.25, y + 0.25, TOP + 2.07), show=200)
-            LIGHTS_IN.append((x, y, TOP + 2.2, 12.0, 'spot', -math.cos(a), 1.4, math.sin(a), 15, 35, 'night', 'reach', 70))
+            LIGHTS_IN.append((x, y, TOP + 2.2, 4.0, 'spot', -math.cos(a), 1.4, math.sin(a), 15, 35, 'night', 'reach', 70))
     # (round 4) the forecourt's name board lit from two lamps on short posts in front of it
     for xx in (76.0, 84.0):      # (the board: x 72 .. 88 at y -286, facing south - make_station.py gate_complex)
         box('p_paint_k', (xx - 0.15, -289.6, TOP), (xx + 0.15, -289.3, TOP + 0.7), show=200)

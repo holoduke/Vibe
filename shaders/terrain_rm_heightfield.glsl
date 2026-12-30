@@ -98,10 +98,11 @@ float gnd_scan_relief(float det, float rockw) {
 // The share of the near ground's relief the screen-space pass does NOT do at distance t: it is
 // turned down round the eye (ssdm_ground.frag kMaxPx - keep the two the same) and the parallax
 // march in terrain_rm_main_ground.glsl takes that share over.
+#include "ssdm_near.glsl"
 float gnd_near_share(float t) {
     float px_m = t * 2.0 * scene.viewport.w;                               // ~metres per pixel
     float nr = 6.0 * px_m / (kGndSsdmMax * (clamp(t * 0.01, 0.0, 1.0) * 4.0 + 1.0));
-    return 1.0 - clamp(nr, 0.0, 1.0) * smoothstep(0.10, 0.30, nr);
+    return 1.0 - ssdm_near_s(nr);
 }
 float g_snow_press = 0.0;                // ... and how hard it is trodden or driven flat there (snow_surface.glsl snow_light)
 float g_snow_lie = 0.0;                  // how much of this pixel lies under snow (0..1): the grass there is buried and casts no shade
@@ -722,6 +723,10 @@ float rm_patch_height(vec2 wp, float t, bool lite) {
 // The ground's normal at the patch mesh's own scale (its vertices' lite heights, a few metres apart
 // far off): what a pixel on a face the mesh cannot follow is shaded with. Worked out in rm_patch_hit's own loop: one copy of the height.
 float g_patch_steep = 0.0;
+// The near relief stands out along the land's normal, not straight up (2026-12-30: straight up, every clod on a bank was a flame, its
+// foot's texel drawn out up it). This is the way from the hit back to the place on the land it stands on: there its material and light are
+// asked for (`pos` in the ground pass), baked or not; it is drawn at the hit (`pos_drawn`). Hit record: z, w, and y from 4 up.
+vec3 g_relief_off = vec3(0.0);
 vec3  g_patch_n = vec3(0.0, 1.0, 0.0);   // (that normal at the pixel, where g_patch_steep > 0: the hit pass works it out, its record hands it to the ground pass)
 
 #ifndef VIBE_PATCH_VS
@@ -1250,8 +1255,13 @@ vec4  wf_site(vec2 xz, float ny);      // (terrain_rm_shading_helpers.glsl)
 float wf_mask(vec4 s);
 float rm_tidy(vec3 p, float t, out float lawn);
 float g_gr_cap = 0.0;      // (gr_march_begin: no higher than this does that relief stand here)
-bool  rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site);       // (... and the rock's and the scree's scanned relief)
-float rk_march_step(vec3 q, vec3 n_pl, vec4 site);
+bool  rk_march_begin(vec3 p, float t, out vec4 site);       // (... the wood's floor: leaves, needles)
+float rk_march_step(vec3 q, vec4 site);
+#endif
+#if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
+#define RM_BK_MARCH                       // (... and the ground's own, all its layers: terrain_rm_bake.glsl)
+bool  bk_march_begin(vec3 p, float t, out vec4 site, out vec2 land);
+float bk_march_step(vec2 xz, vec4 site);
 #endif
 // Distant mesh depth skips the open-air part of the march. Refine the
 // candidate against the actual procedural height, with the old far march
@@ -1280,70 +1290,11 @@ float rm_distant_hit(vec3 ro, vec3 rd, float limit, bool air) {
     g_far_mesh=vec3(t,pixel,mesh_t);      // (settled there, in the march's loop: 2026-12-28, one copy of the height fewer)
     return -1.;
 }
-float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
-    float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
-    if (zg <= 0.0) return -1.0;
-    // (row 3 of the view-projection: a point's distance along the view axis)
-    float t = (kPatchNear / zg) / max(dot(vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]), rd), 1e-4);
-    if (t > 1500.0 || (t_max > 0.0 && t > t_max)) return -1.0;
-    vec3 p = ro + rd * t;
-    if (tunnel_hole(p)) return -1.0;
-    // (2026-11-27, the "streaky cliff" under the castle lane's wall. Where the formula is steeper than
-    //  the mesh's vertices can follow - a bank cut sheer, a road's shelf - the mesh draws the face as a
-    //  slope a vertex spacing wide, and every pixel on it was put on the formula straight above or
-    //  below: on the flat ground at the face's top or foot. The ground pass then took that ground's
-    //  normal and its baked, top-down material - a metre of meadow stretched down the whole face in
-    //  vertical streaks. (Putting the point on the formula ALONG the ray instead was tried: the
-    //  formula's close relief on a near-vertical face is itself a heightfield stretched down it - finer
-    //  stripes, and crossings missed into the water behind.) Now: where the mesh is far off the formula
-    //  AND the ground at the mesh's own scale is steep, the point stays ON THE MESH and is flagged
-    //  (g_patch_steep; the hit record carries it to the ground pass): the ground pass shades it with
-    //  the mesh-scale normal (rm_patch_coarse_n), works its material out per pixel (the bake is
-    //  top-down) - so the face is the cliff's rock laid along the wall. g_patch_steep is a WEIGHT
-    //  (0..1, per pixel: how far off the mesh is, how steep its ground): the normal is blended by it,
-    //  so the rule comes in without an edge.)
-    g_patch_steep = 0.0;
-    float hp = 0.0, shx = 0.0, shy = 0.0;
-    vec2  sdx = vec2(0.0), sdy = vec2(0.0);
-    // (one copy of the height in the code: the first round is the pixel's own point; where the mesh is far off it, four round it at
-    //  the mesh's scale (`side`: g_patch_n); the others back out of a steep face)
-    int  i = 0, side = -1;
-    vec4 hs = vec4(0.0);
-    // (the quarry's benches are cut to a sharp lip: the mesh rounds it off by less than 30 cm, and the lip wore the flat ground's
-    //  picture drawn out down it. 2026-12-29. Near by only: farther off the mesh is coarser, and what stayed on it lay in the
-    //  formula's own shade - the sunlit lips were eaten away in patches)
-    float off = qr_in(p.xz) ? mix(0.05, 0.3, smoothstep(12.0, 28.0, t)) : 0.3;
-    RM_ONE_COPY for (int n = 0; n < 17; ++n) {
-        bool sides = side >= 0 && side < 4;
-        float e = clamp(t * 0.02, 0.4, 4.0);
-        vec2  o = !sides ? vec2(0.0) : (side < 2 ? vec2(e, 0.0) : vec2(0.0, e)) * ((side & 1) == 0 ? -1.0 : 1.0);
-        float h = rm_patch_height(p.xz + o, t, sides);
-        if (sides) {
-            hs[side] = h;
-            if (++side < 4) continue;
-            g_patch_n = normalize(vec3(hs.x - hs.y, 2.0 * e, hs.z - hs.w));
-            g_patch_steep = smoothstep(off, 2.6667 * off, abs(p.y - hp)) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
-            if (g_patch_steep <= 0.0) break;
-        } else hp = h;
-        if (n == 0) {
-            // (the ground's slope here from its neighbours on the screen: for the stones' march at the end)
-            sdx = dFdx(p.xz); sdy = dFdy(p.xz);
-            shx = dFdx(hp); shy = dFdy(hp);
-            if (abs(p.y - hp) <= off) break;
-            side = 0;
-            continue;
-        }
-        // (out of the formula's ground, back along the ray: a point inside it read as buried - black
-        //  under the occlusion and the light it gathers. Only the position: its normal and material
-        //  stay the mesh's, so the face's own relief does not come back as stripes.)
-        if (i++ == 12 || p.y >= hp + 0.05) return t;
-        t = max(t - 0.25, kPatchNear);
-        p = ro + rd * t;
-    }
-    p.y = hp;
-    vec3 d = p - ro;
-    t = max(length(d), 1e-3);
-    rd = d / t;
+// THE NEAR MARCH of rm_patch_hit: along the ray as it left the eye, over the MESH it met at p (t along it, its slope gr): what stands on the
+// ground there. The new t. (2026-12-30: over the mesh, not the formula. The hit is put on the formula straight above or below, which bends its ray;
+//  the ground pass has the ray as it was, and on a bank everything marched along the bent one was drawn out down it.)
+float rm_near_march(vec3 ro, vec3 rd, float t, vec3 p, vec2 gr) {
+    float hp = p.y;
     // The loose stones as REAL relief round the eye. Further out the screen-space displacement
     // raises them (it moves the finished picture: fine for a stone a few pixels high, a smear
     // for one that is forty - ssdm_ground.frag turns itself down there). Here, in the share of
@@ -1357,9 +1308,6 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     if (nk > 0.01 && p.y > 92.0 && !rm_far_chart())
         nk *= 1.0 - smoothstep(0.15, 0.60, brunaField(p.xz).z) * smoothstep(92.0, 150.0, p.y);
     if (nk > 0.01 && g_snow < 0.5) {
-        float sdet = sdx.x * sdy.y - sdx.y * sdy.x;
-        vec2 gr = abs(sdet) > 1e-12 ? vec2(shx * sdy.y - shy * sdx.y, shy * sdx.x - shx * sdy.x) / sdet : vec2(0.0);
-        gr = clamp(gr, vec2(-1.5), vec2(1.5));
         float slope = rd.y - dot(gr, rd.xz);                    // the ray's fall onto that plane, per metre
         // The castle road's paving the same way: its stones' height is the paving scan's (alpha of
         // its normal map), 6.5 cm from joint to top; the road's rows are straight over the short
@@ -1414,23 +1362,36 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             g_mr_site = t < 12.0 ? wf_site(p.xz, inversesqrt(1.0 + dot(gr, gr))) : vec4(0.0);
             bool gmarch = gr_march_begin(p, ro + rd * (t - back), inversesqrt(1.0 + dot(gr, gr)), t, gsite);
             vec4 rsite = vec4(0.0);
-            vec3 rn_pl = normalize(vec3(-gr.x, 1.0, -gr.y));
-            bool rmarch = rk_march_begin(p, rn_pl, t, rsite);
+            bool rmarch = rk_march_begin(p, t, rsite);
 #else
             const bool gmarch = false, rmarch = false;
-            vec4 rsite = vec4(0.0); vec3 rn_pl = vec3(0.0, 1.0, 0.0);
+            vec4 rsite = vec4(0.0);
 #endif
-            // (where the rock's scan is marched: a window of 9 cm of height, not the stones' 17 - its relief is fine, and 12 steps
-            //  over the long window came out as blocks and streaks; 24 over it cost +0.3 - 0.4 ms in terrain_hit at 640 x 360.
-            //  A stone taller than 9 cm on rock is cut flat at that height.)
-            if (rmarch) back = min(0.09 * nk * pw / -slope, min(1.2, t - 0.06));
+            vec4  bsite = vec4(0.0);
+            vec2  land  = gr;                              // (the land's slope there, from the picture: the way the relief stands out)
+#ifdef RM_BK_MARCH
+            bool bmarch = rsite.w < 0.98 && g_rm_tidy < 0.98 && bk_march_begin(p, t, bsite, land);
+#else
+            const bool bmarch = false;
+#endif
+            vec3 foot = vec3(land.x, -1.0, land.y) / (1.0 + dot(land, land));      // (from a point 1 m over the land, straight up, back to it)
+            // (steep by the mesh itself too, not only by the picture's half metre round it: over 45 degrees none)
+            if (bmarch) bsite.x *= (1.0 - g_rm_tidy) * smoothstep(0.70, 0.88, inversesqrt(1.0 + dot(gr, gr)));
+            // (where the scans' relief is marched: a window of 9 cm of height, not the stones' 17 - its relief is fine, and 12 steps
+            //  over the long window came out as blocks and streaks. A stone taller than 9 cm there is cut flat at that height.
+            //  A step is no longer than a texel and a half of the picture that holds the relief: longer ones missed what is a finger wide, pixel by pixel.)
+            if (rmarch || bmarch) back = min(0.09 * nk * pw / -slope, min(1.2, t - 0.06));
             int kS = gmarch && gsite.y > 0.01 ? 22 : (rmarch ? 14 : 12);
+            if (bmarch) {
+                kS = clamp(int(back * length(rd.xz + foot.xz * slope) * bsite.w), gmarch ? 22 : 10, 26);
+                bsite.x *= min(-slope * back / (0.09 * nk * pw), 1.0) * smoothstep(0.06, 0.30, -slope);      // (nearly along the ground the window ends under its tallest: a hole over a crest)
+            }
             float ta = t - back, dt = back / float(kS);
             float t0 = ta, t1 = -1.0;
             // (how thick the stones lie: at the march's two ends and its middle, a parabola between)
             vec4 da = vec4(0.0), db = vec4(0.0), dc = vec4(0.0);
             g_peb_keep = peb_wood(rm_trees(p.xz)) * (1.0 - g_rm_tidy);
-            if (g_peb_keep <= 0.0 && !gmarch && !rmarch) return t;      // (nothing stands out of the leaves: no march)
+            if (g_peb_keep <= 0.0 && !gmarch && !rmarch && !bmarch) return t;      // (nothing stands out of the leaves: no march)
             RM_ONE_COPY for (int i = 0; i < 3; ++i) { da = db; db = dc; dc = peb_march_dens(ro.xz + rd.xz * (ta + 0.5 * back * float(i))); }
             // (the parabola stands at most an eighth of its bend over its highest point)
             bool cobble = peb_cobble_near(ro.xz + rd.xz * ta, ro.xz + rd.xz * t, max(da.w, max(db.w, dc.w)) + 0.125 * abs(da.w - 2.0 * db.w + dc.w) + 1e-4);
@@ -1442,12 +1403,16 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
                 float top = q.y - (hp + dot(gr, q.xz - p.xz));                    // the ray's height over the ground's plane
                 vec4  dn  = mix(mix(da, db, 2.0 * u), mix(db, dc, 2.0 * u - 1.0), u);
                 if (!cobble) dn.w = -1.0;
-                float st  = min(peb_march(q.xz, tt, top / (nk * pw), dn), 0.17) * nk * pw;
+                float st  = min(peb_march(q.xz, tt, top / (nk * pw), dn), 0.17) * nk * pw, gh = 0.0;
 #if !defined(VIBE_LITE)
                 if (gmarch && top < g_gr_cap * nk) st = max(st, gr_march_step(q.xz, gsite) * nk);
-                if (rmarch && top < 0.06 * nk * rsite.y) st = max(st, rk_march_step(q, rn_pl, rsite) * nk);
+#ifdef RM_BK_MARCH
+                if (bmarch && top < 0.09 * nk) gh = bk_march_step(q.xz + foot.xz * top, bsite);
 #endif
-                if (top < st) t1 = tt; else t0 = tt;
+                if (rmarch && top < 0.06 * nk) gh = mix(gh, rk_march_step(q, rsite), rsite.w);
+                st = max(st, gh * nk);
+#endif
+                if (top < st) { t1 = tt; g_relief_off = bmarch && gh * nk >= st ? foot * top : vec3(0.0); } else t0 = tt;
                 if (fine > 0 ? ++fine > 4 : (t1 > 0.0 ? t1 >= t - 1e-4 : i == kS)) break;
                 if (t1 > 0.0 && fine == 0) fine = 1;
             }
@@ -1455,6 +1420,79 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
         }
     }
     return t;
+}
+float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
+    float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
+    if (zg <= 0.0) return -1.0;
+    // (row 3 of the view-projection: a point's distance along the view axis)
+    float t = (kPatchNear / zg) / max(dot(vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]), rd), 1e-4);
+    if (t > 1500.0 || (t_max > 0.0 && t > t_max)) return -1.0;
+    vec3 p = ro + rd * t;
+    if (tunnel_hole(p)) return -1.0;
+    // (2026-11-27, the "streaky cliff" under the castle lane's wall. Where the formula is steeper than
+    //  the mesh's vertices can follow - a bank cut sheer, a road's shelf - the mesh draws the face as a
+    //  slope a vertex spacing wide, and every pixel on it was put on the formula straight above or
+    //  below: on the flat ground at the face's top or foot. The ground pass then took that ground's
+    //  normal and its baked, top-down material - a metre of meadow stretched down the whole face in
+    //  vertical streaks. (Putting the point on the formula ALONG the ray instead was tried: the
+    //  formula's close relief on a near-vertical face is itself a heightfield stretched down it - finer
+    //  stripes, and crossings missed into the water behind.) Now: where the mesh is far off the formula
+    //  AND the ground at the mesh's own scale is steep, the point stays ON THE MESH and is flagged
+    //  (g_patch_steep; the hit record carries it to the ground pass): the ground pass shades it with
+    //  the mesh-scale normal (rm_patch_coarse_n), works its material out per pixel (the bake is
+    //  top-down) - so the face is the cliff's rock laid along the wall. g_patch_steep is a WEIGHT
+    //  (0..1, per pixel: how far off the mesh is, how steep its ground): the normal is blended by it,
+    //  so the rule comes in without an edge.)
+    g_patch_steep = 0.0;
+    float hp = 0.0, shx = 0.0, shy = 0.0;
+    vec2  sdx = vec2(0.0), sdy = vec2(0.0);
+    // (one copy of the height in the code: the first round is the pixel's own point; where the mesh is far off it, four round it at
+    //  the mesh's scale (`side`: g_patch_n); the others back out of a steep face)
+    int  i = 0, side = -1;
+    vec4 hs = vec4(0.0);
+    vec3 pm = p, rm = rd;                // (the point on the mesh and the ray to it: rm_near_march)
+    float tm = t;
+    // (the quarry's benches are cut to a sharp lip: the mesh rounds it off by less than 30 cm, and the lip wore the flat ground's
+    //  picture drawn out down it. 2026-12-29. Near by only: farther off the mesh is coarser, and what stayed on it lay in the
+    //  formula's own shade - the sunlit lips were eaten away in patches)
+    float off = qr_in(p.xz) ? mix(0.05, 0.3, smoothstep(12.0, 28.0, t)) : 0.3;
+    RM_ONE_COPY for (int n = 0; n < 17; ++n) {
+        bool sides = side >= 0 && side < 4;
+        float e = clamp(t * 0.02, 0.4, 4.0);
+        vec2  o = !sides ? vec2(0.0) : (side < 2 ? vec2(e, 0.0) : vec2(0.0, e)) * ((side & 1) == 0 ? -1.0 : 1.0);
+        float h = rm_patch_height(p.xz + o, t, sides);
+        if (sides) {
+            hs[side] = h;
+            if (++side < 4) continue;
+            g_patch_n = normalize(vec3(hs.x - hs.y, 2.0 * e, hs.z - hs.w));
+            g_patch_steep = smoothstep(off, 2.6667 * off, abs(p.y - hp)) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
+            if (g_patch_steep <= 0.0) break;
+        } else hp = h;
+        if (n == 0) {
+            // (the ground's slope here from its neighbours on the screen: for the stones' march at the end. The MESH's, 2026-12-30: the
+            //  formula's has every rill of a centimetre in it, each two pixels marched over a plane of their own and the relief was a speckle.
+            //  From the eye, not from the map's middle: there a place is known to a tenth of a millimetre, a tenth of the way to the next pixel)
+            vec3 e3 = rd * t;
+            sdx = dFdx(e3.xz); sdy = dFdy(e3.xz);
+            shx = dFdx(e3.y); shy = dFdy(e3.y);
+            if (abs(p.y - hp) <= off) break;
+            side = 0;
+            continue;
+        }
+        // (out of the formula's ground, back along the ray: a point inside it read as buried - black
+        //  under the occlusion and the light it gathers. Only the position: its normal and material
+        //  stay the mesh's, so the face's own relief does not come back as stripes.)
+        if (i++ == 12 || p.y >= hp + 0.05) return t;
+        t = max(t - 0.25, kPatchNear);
+        p = ro + rd * t;
+    }
+    p.y = hp;
+    vec3 d = p - ro;
+    t = max(length(d), 1e-3);
+    rd = d / t;
+    float sdet = sdx.x * sdy.y - sdx.y * sdy.x;
+    vec2  gr = abs(sdet) > 1e-12 ? vec2(shx * sdy.y - shy * sdx.y, shy * sdx.x - shx * sdy.x) / sdet : vec2(0.0);
+    return t + rm_near_march(ro, rm, tm, pm, clamp(gr, vec2(-1.5), vec2(1.5))) - tm;
 }
 #endif
 #endif /* ! VIBE_PATCH_VS */

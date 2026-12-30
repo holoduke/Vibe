@@ -538,6 +538,7 @@ vec2 surface_rough_metal(int tex_idx, bool foliage, bool mesh_draw) {
     if (tex_idx == -4) return vec2(0.10, 1.0);               // chrome
     if (tex_idx == -8) return vec2(0.02, 1.0);               // a silvered mirror (2026-12-22, the flat's bathroom): the glossy ray at the lowest roughness the lighting takes - a sharp image
     if (tex_idx == -6) return vec2(0.22, 0.0);               // a car's paint under its clear coat: glossy, not a metal
+    if (tex_idx == -87) return vec2(0.03, 0.0);              // still water in a basin (2026-12-30): dark to look down into, a mirror along its surface - a chrome's 5 % from every side was a black sheet
     // (the paint's finish, jeep.cpp: -13 clear coat over metallic flakes, -15 a work vehicle's dusty coat - both
     //  written as CAR PAINT by cube.frag where deferred lighting draws them; -14 matte / satin paint, no coat)
     if (tex_idx == -13) return vec2(0.22, 0.0);

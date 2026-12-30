@@ -63,20 +63,29 @@ void rm_det_sample(int idx, vec2 uv, float lod, out vec4 n, out vec3 a) {
 }
 // A SLOPE'S OWN PROJECTION for the rock and scree scans (2026-12-09; the tilted planes without the height since 2026-12-29). A scan laid
 // from above is stretched down a slope by 1 / n.y. So between the ground plane and the wall there are two more, for slopes round 45 and
-// round 60 degrees, turned toward the slope's side (x or z, whichever the normal leans to more): the scan is drawn together down the slope
+// round 60 degrees, turned toward the slope's side (x, z, or half way between - below): the scan is drawn together down the slope
 // by 1.41 and by 2, which leaves it a fifth too long or too short at most. They go by the place on the map alone: with the height in it
 // (a true plane, as it was) every bump of a few centimetres pulled the stones about, and no stone of the scan was left whole.
 // n: the LAND's slope over a metre (never a pixel's own normal: neighbouring pixels then lie on different planes - a mush).
 // uv0 = the plane the normal is nearest to, uv1 / w1 = the next one and its share where two meet (0: one sample). k0 / k1: how the scan's
 // normal turns into the ground's frame (dT = x on the surface, dB = -z): xy' = (k.x * n.x + k.y * n.y, k.z * n.x + k.w * n.y).
+// THE DIAGONALS (2026-12-30): with x and z alone a slope that faces north-east was drawn together along one of them and not down itself:
+// skewed, 1.6 times as long as wide at 45 degrees and 2.8 times at 60 - the ground at the feet looked dragged past. Four directions
+// leave 1.3 and 1.8 at the worst. The axes on the map: u along the contour, v up the slope.
+void rm_slope_axes(vec2 h, bool dia, out vec2 u, out vec2 v) {
+    vec2 s = vec2(h.x < 0.0 ? -1.0 : 1.0, h.y < 0.0 ? -1.0 : 1.0);
+    if (dia)                         { u = vec2(s.y, -s.x) * 0.70710678; v = s * -0.70710678; }
+    else if (abs(h.x) > abs(h.y))    { u = vec2(0.0, 1.0); v = vec2(-s.x, 0.0); }
+    else                             { u = vec2(1.0, 0.0); v = vec2(0.0, -s.y); }
+}
 void rm_slope_proj(vec3 p, vec3 n, out vec2 uv0, out vec2 uv1, out float w1, out vec4 k0, out vec4 k1) {
-    float lean = abs(n.x) - abs(n.z);
-    bool  ax = lean > 0.0;
-    float s  = ax ? (n.x < 0.0 ? -1.0 : 1.0) : (n.z < 0.0 ? -1.0 : 1.0);
-    vec2  dg = ax ? vec2(p.z, -s * p.x) : vec2(p.x, -s * p.z);
-    vec2  wl = ax ? p.zy : p.xy;
+    float side = min(abs(n.x), abs(n.z)) / max(max(abs(n.x), abs(n.z)), 1e-4);       // (0: it faces along x or z, 1: along a diagonal; 0.414 half way)
+    vec2  au, av;
+    rm_slope_axes(n.xz, side > 0.41421, au, av);
+    vec2  dg = vec2(dot(p.xz, au), dot(p.xz, av));
+    vec2  wl = vec2(dg.x, p.y);
     vec4  kt = vec4(1.0, 0.0, 0.0, 1.0);
-    vec4  ks = ax ? vec4(0.0, s, -1.0, 0.0) : vec4(1.0, 0.0, 0.0, -s);       // (the tilted planes and the wall turn alike)
+    vec4  ks = vec4(au.x, -av.x, -au.y, av.y);       // (the tilted planes and the wall turn alike)
     vec2  t1 = dg * vec2(1.0, 1.41421), t2 = dg * vec2(1.0, 2.0);
     float a = smoothstep(0.87, 0.93, n.y);       // 1: the ground plane
     float m = smoothstep(0.57, 0.63, n.y);       // 0: the steeper of the two between
@@ -86,12 +95,12 @@ void rm_slope_proj(vec3 p, vec3 n, out vec2 uv0, out vec2 uv1, out float w1, out
     else if (m > 0.5) { uv0 = t1; uv1 = t2; w1 = 1.0 - m; if (a > 0.0) { uv1 = p.xz; k1 = kt; w1 = a; } }
     else if (b > 0.5) { uv0 = t2; uv1 = wl; w1 = 1.0 - b; if (m > 0.0) { uv1 = t1; w1 = m; } }
     else              { uv0 = wl; uv1 = t2; w1 = b; }
-    // (a slope that faces between x and z: over from the one side's plane to the other's, where nothing else is blended)
-    float dgn = 0.5 - 6.0 * abs(lean) / max(abs(n.x) + abs(n.z), 1e-4);
+    // (a slope that faces half way between two of the four: over from the one's plane to the other's, where nothing else is blended)
+    float dgn = 0.5 - 6.0 * abs(side - 0.41421);
     if (dgn > w1 && a < 0.5 && b > 0.5) {
-        float so = ax ? (n.z < 0.0 ? -1.0 : 1.0) : (n.x < 0.0 ? -1.0 : 1.0);
-        uv1 = (ax ? vec2(p.x, -so * p.z) : vec2(p.z, -so * p.x)) * vec2(1.0, m > 0.5 ? 1.41421 : 2.0);
-        k1 = ax ? vec4(1.0, 0.0, 0.0, -so) : vec4(0.0, so, -1.0, 0.0);
+        rm_slope_axes(n.xz, side <= 0.41421, au, av);
+        uv1 = vec2(dot(p.xz, au), dot(p.xz, av)) * vec2(1.0, m > 0.5 ? 1.41421 : 2.0);
+        k1 = vec4(au.x, -av.x, -au.y, av.y);
         w1 = dgn;
     }
 }

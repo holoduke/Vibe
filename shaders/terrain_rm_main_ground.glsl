@@ -10,7 +10,7 @@
     // terrain in this mode; let the mesh show through.
     if (water_only) discard;
 
-    vec3 pos = ro + t * rd;
+    vec3 pos = ro + t * rd + g_relief_off;      // (on the land: the near relief stands out from there - terrain_rm_heightfield.glsl)
     // EARLY discard for castle-interior pixels. The original discard
     // at the end of the shader (~line 2524) fired AFTER calcNormal +
     // calcShadow + AO + GI + fog — all of that work was wasted on
@@ -143,7 +143,10 @@
             float st   = smoothstep(0.15, 0.6, rockw);
             // (nor before the feet, where the picture's own texels are finer than the pixel: g_bake_near. The layer is a guess, and on gravel
             //  it laid the earth's twigs over the stones.)
-            if (g_bake_near > 0.0) { float nf = smoothstep(2.7, 3.7, t); far_s *= nf; far_e *= nf; }
+            // (2026-12-30: but on a slope it is needed there too. The picture is laid out from above: its 3.75 mm are 6 down a slope of 50
+            //  degrees, two to four times the pixel's, and the rock at the feet was drawn out down it as if it had been dragged past)
+            float nf = g_bake_near > 0.0 ? smoothstep(2.7, 3.7, t) : 1.0;
+            far_s *= max(nf, 1.0 - smoothstep(0.72, 0.88, gm.y)); far_e *= nf;
             float w_sc = sm * far_s, w_rk = st * (1.0 - sm) * far_s, w_so = (1.0 - st) * (1.0 - sm) * far_e * (1.0 - lawn);
             if (wgm > 0.02) w_so *= smoothstep(0.0, 0.35, abs(wgm - 0.5));      // (in the border either may lie here)
             if (wg_on && w_so > 0.0) {
@@ -207,6 +210,7 @@
             if (gw > 0.03) {
                 float k = min(gw, 1.0);
                 vec3 gak = ga / gw;
+                gak = mix(vec3(dot(gak, vec3(0.299, 0.587, 0.114))), gak, nf);      // (before the feet its light and dark only: the layer is a guess, and a moss's green on a brown rock came out yellow)
                 if (rm_dry_on()) gak = mix(gak, vec3(dot(gak, vec3(0.299, 0.587, 0.114))), smoothstep(0.40, 0.62, rm_dry(pos.xz)));      // (as below)
                 mate *= mix(vec3(1.0), gak, k) * (1.0 + (0.9 - 0.6 * w_sc / gw) * gh / gw * k);                    // (and a little of the height: pits darker)
                 vec3 dT = normalize(vec3(1.0, 0.0, 0.0) - gm * gm.x);
@@ -343,7 +347,7 @@
         //  paving's stones - rm_patch_hit - and the patch's height on the road is the baked one already)
         float near_keep = (GND_SSDM && pc.tex_params.x < 0.0) ? 1.0 - gnd_near_share(t) : 1.0;
         t = mix(t, t_s, clamp(rm_road.x + rm_road.y * 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.02, 0.25, road_snow)) * near_keep);
-        pos = ro + t * rd;
+        pos = ro + t * rd + g_relief_off;
         rm_road = roadWeights(pos.xz, rm_road_uv, rm_road_dir);
     }
     g_rm_detail_mul = 1.0 - rm_road.x;

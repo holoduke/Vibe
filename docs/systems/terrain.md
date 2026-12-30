@@ -1056,8 +1056,8 @@ end before its edge.
 
 **What shades the ground is asked for at the ground as it is drawn (2026-12-30).** The displacement pass lifts the ground by up to 20 cm and the loose stones stand on
 that height. The sun's rays, the clutter's shadow map and the contact shadow were asked for at the surface beneath, so under a low sun every stone's
-shadow lay a hand to half a metre away from it. `pos_drawn` (`terrain_rm_main_light.glsl`) carries the pass's own amplitude and direction (round the eye the ground comes
-forward along the line of sight, not up: `ssdm_ground.frag`, its `s`); a new shadow term starts there. The ground's own relief shades itself over the slope it lies on, not over a level
+shadow lay a hand to half a metre away from it. `pos_drawn` (`terrain_rm_main_light.glsl`) carries the pass's own amplitude (less round the eye:
+`ssdm_near.glsl`); a new shadow term starts there. The ground's own relief shades itself over the slope it lies on, not over a level
 plane (`rm_bake_relief_shadow`, `rise`): a bank facing a low sun was striped with shadows a metre long.
 
 **The landscape's slope beyond the home tile (2026-12-30; `nf_land_n`, `terrain_rm_main_ground.glsl` part 3).** Under a low sun and past 40 m the ground is lit by the
@@ -1460,7 +1460,8 @@ behind them and get outlines. Further off the displacement raises the pixels by 
 relief shadow (`rm_bake_relief_shadow`) shades it.
 
 **Done**:
-- **The rock's and scree's scans in that march** (`terrain_rm_ground_relief.glsl rk_march_begin / rk_march_step`, called from
+- (Since 2026-12-30 replaced by one march for all ground, "The ground's relief round the eye" at the end of this file.)
+  **The rock's and scree's scans in that march** (`terrain_rm_ground_relief.glsl rk_march_begin / rk_march_step`, called from
   `rm_patch_hit`): where the ground layers show rock (by the slope) or scree (patches in the band between turf and rock) - the
   same rules as `terrain_rm_main_ground.glsl` "GROUND LAYERS" - the march reads that layer's own height map (slots 45 / 43,
   through the anti-tiling `rm_at`, laid on the slope's plane as the layer is: `rm_slope_proj`), within 9 m (fading from 6.5 m),
@@ -2371,3 +2372,28 @@ at the snow line, and between the two lay a smooth green carpet without a blade.
   picture in `terrain_textures.cpp`).
 - **Laid turf on a slope** (`terrain_rm_main_ground.glsl`, `kGlTurf`): it was laid from above, so a bank by a yard was a smear, and its contrast was meant for
   the grey of a wild meadow: on a lawn's own green it made emerald flecks. On the slope's own plane now, its colour mostly the lawn's.
+
+## The ground's relief round the eye, and how its layers meet (2026-12-30)
+
+Plain earth and moss at the feet had no relief at all, rock and scree a speckled one, and on slopes the ground looked dragged past.
+
+- **One march for all ground** (`terrain_rm_bake.glsl bk_march_begin / bk_march_step`, called from `rm_near_march` in `terrain_rm_heightfield.glsl`):
+  the view ray is followed, within 9 m, into the height the baked picture holds beside the colour. In that picture all layers are already laid over
+  each other by their heights, so in every border what stands higher in the colour is what stands higher in shape too. It took the place of the
+  march of rock's and scree's own scans; leaves and needles keep theirs (`rk_march_*`), mixed over it. Kept ground (lawns, paving) stays flat.
+- **Read from the third level, 3 cm a texel, at every distance.** From the finest one every grain of the scan stood up to its full height: needles,
+  each with one texel's colour drawn out along its side. The grain is the normal's business. Height at most 6 cm, 0.4 of what the displacement uses.
+- **Along the ray as it left the eye, over the mesh.** The hit is put on the formula straight above or below the mesh, which bends its ray; the ground pass
+  has the ray as it was. What was marched along the bent one was drawn out down every bank.
+- **It stands out square to the land, not straight up.** The hit record (z, w, and y from 4 up) carries the way back from the hit to the land under it
+  (`g_relief_off`): there material and light are asked for (`pos`), at the hit it is drawn (`pos_drawn`).
+- **None on steep faces**: fades from 28 to 45 degrees, by the picture's slope and by the mesh's. Lumps on a steep face show their sides, and those have no
+  colour of their own. Nor nearly along the ground: over a crest the march's window ends under its tallest lump - a black hole.
+- **The displacement round the eye** (`ssdm_near.glsl`, one rule for `ssdm_ground.frag`, the shadows' `pos_drawn` and the stones' height): it used to turn
+  its push toward the eye. A push along the line of sight moves nothing on the screen, but it hides: small stones went under, and grass had teeth along its
+  edge. Now the height itself is turned down.
+- **Scans on slopes** (`road_at.glsl rm_slope_proj`): four directions, the diagonals too, not two. And the scan's own grain lies over the two finest baked
+  levels on a slope as well: seen from above their texels are too long there.
+
+How to look at it: `VIBE_NO_ROCK_RELIEF=1` is the ground without the march. Compare on level stony ground, on a bank of 40 degrees and over a crest: each showed
+a fault the others did not.

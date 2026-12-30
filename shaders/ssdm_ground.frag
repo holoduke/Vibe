@@ -36,6 +36,8 @@ layout(set = 0, binding = 4) uniform sampler2D u_g1;
 
 layout(location = 0) out vec4 outHeight;
 
+#include "ssdm_near.glsl"
+
 vec3 rel(ivec2 p, out float z) {
     z = texelFetch(u_depth, p, 0).r; // absolute differences work in either convention
     vec2 ndc = (vec2(p) + 0.5) * pc.size.zw * 2.0 - 1.0;
@@ -68,24 +70,13 @@ void main() {
     // (the terrain shader's smallest value within reach is 0.006: "not raised"; 0.7 and below:
     //  out of its reach - fed with height 0, so the ground still counts as a neighbour)
     float h = max(e - 0.006, 0.0) * pc.misc.w;
-    // Close to the eye: the reference game's hand-off (its G-buffer shaders' "POM + SSDM hand-off"
-    // family and g_ssdmHeightScale, dev/cd-shaders/ssdm/REPORT.md A.3 / A.4). Within a few metres
-    // its material shader shows the relief by a parallax march and writes a weight s; the
-    // displacement pass then bends its direction toward the line of sight,
-    //     n' = normalize(lerp(dot(n, v) * v, n, s)),
-    // so at s = 0 a pixel is moved only ALONG the view ray: its depth comes forward by the
-    // material's height, its place on the screen stays. (Moved sideways there, a stone's side - a
-    // few pixels of colour - is pulled out over forty: smeared streaks round the player.)
-    // Here s goes by how many pixels the tallest relief would move (kMaxPx); the picture of the
-    // relief near the eye is the ground shader's (terrain_rm_heightfield.glsl gnd_near_share:
-    // the stones and the paving marched as shapes, the soil by parallax).
+    // Close to the eye the hand-off to the ground shader's own relief (the stones and the paving marched as shapes, the soil by
+    // parallax: terrain_rm_heightfield.glsl gnd_near_share), by how many pixels the tallest relief would move (kMaxPx): ssdm_near.glsl.
     const float kMaxPx = 6.0;
     float dist  = length(P0);
     float pix   = 0.5 * length(normalize(Pr) - normalize(Pl));          // a pixel's angle
     float max_m = pc.misc.w * 0.2 * pc.depth.w * (clamp(dist * 0.01, 0.0, 1.0) * 4.0 + 1.0);   // (ssdm_displace.glsl amp)
     float near_r = kMaxPx * pix * dist / max(max_m, 1e-4);
-    float s = clamp(near_r, 0.0, 1.0) * smoothstep(0.10, 0.30, near_r);
-    vec3  v = -P0 / max(dist, 1e-6);
-    n = normalize(mix(max(dot(n, v), 0.05) * v, n, s));
+    h *= ssdm_near_rise(n, -P0 / max(dist, 1e-6), near_r);
     outHeight = vec4(n, round(clamp(h, 0.0, 1.0) * 255.0) / 255.0);
 }

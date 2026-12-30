@@ -32,14 +32,12 @@
     // THE GROUND AS IT IS DRAWN (2026-12-30): the displacement pass lifts it by up to 20 cm (snow by 17), and the loose stones stand on that
     // height - but what shades it was asked for at the surface beneath, and under a low sun every stone's shadow lay a hand to half a metre
     // away from it, as if it hovered. (The pass's own amplitude over distance: ssdm_displace.glsl.)
-    vec3 pos_drawn = pos;
+    vec3 pos_drawn = pos - g_relief_off;
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
     if (GND_SSDM && t < kSsdmReach && g_gnd_ssdm_h > 0.0 && n_macro.y > 0.5) {
         float amp = 1.0 + 4.0 * clamp(t * 0.01, 0.0, 1.0);
-        // (round the eye it comes forward along the line of sight, not up: ssdm_ground.frag, its s and its direction)
-        float near_r = 6.0 * 2.0 * scene.viewport.w * t / (kGndSsdmMax * amp);
-        float s = clamp(near_r, 0.0, 1.0) * smoothstep(0.10, 0.30, near_r);
-        pos_drawn += normalize(mix(max(dot(n_macro, -rd), 0.05) * -rd, n_macro, s)) *
+        // (round the eye less: ssdm_near.glsl)
+        pos_drawn += n_macro * ssdm_near_rise(n_macro, -rd, 6.0 * 2.0 * scene.viewport.w * t / (kGndSsdmMax * amp)) *
                      (max(g_gnd_ssdm_h - 0.006 * kGndSsdmMax, 0.0) * amp * (1.0 - clamp(max(0.0, t - kSsdmReach * 0.75) / (kSsdmReach * 0.25), 0.0, 1.0)));
     }
 #endif

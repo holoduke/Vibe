@@ -69,7 +69,7 @@ template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     void      pkg_tiers_tick(double& ms);      // (its blocks between their tiers of detail: engine/chunk_store.h)
     std::future<std::vector<glm::vec3>> pkg_triangles_near(glm::vec3 lo, glm::vec3 hi) const;      // (package_stream.cpp: the streamed places' triangles that touch the box, read again from their files on a worker)
     void      pkg_stream_destroy();
-    void      pkg_stream_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out, std::vector<glm::vec3>* in_rooms = nullptr) const;      // (in_rooms: the `roomlights .. day` lamps at night - lamps in rooms, a lantern's light kept low)
+    void      pkg_stream_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out, std::vector<float>& power, std::vector<glm::vec3>* in_rooms = nullptr) const;      // (in_rooms: the `roomlights .. day` lamps at night - lamps in rooms, a lantern's light kept low)
     bool      pkg_stream_room_lights(glm::vec3 eye, std::vector<glm::vec4>& out) const;      // (appends; true if it added any)
     void      join_shots_tick();      // (vk_engine/places/join_shots.cpp, VIBE_JOIN_SHOTS: the road joins' pictures and numbers)
     void mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]);

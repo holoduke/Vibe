@@ -58,7 +58,7 @@ material stone           27 0.80 0.72 0.60 tile 3.2
 material white           -1 0.82 0.82 0.80
 material pave            41 0.86 0.83 0.78 tile 2.4
 material band            24 0.42 0.41 0.40 tile 3.0
-material water           -4 0.05 0.10 0.10
+material water           -87 0.010 0.022 0.022
 material planter         24 0.40 0.40 0.41 tile 2.0
 material leaf            -1 0.085 0.20 0.060
 material floor_d         27 0.20 0.20 0.21 tile 2.0

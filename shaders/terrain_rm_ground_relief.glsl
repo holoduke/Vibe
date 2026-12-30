@@ -318,74 +318,30 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
     }
     return col;
 }
-// THE ROCK'S RELIEF ROUND THE EYE (2026-12-12, agent "ground", round 3 - the owner: "rocky places where there is no grass
-// much more high detailed ... just like the cobblestone, so we see relief"). Where the ground is rock or scree (the ground
-// layers' own rule: terrain_rm_main_ground.glsl "GROUND LAYERS" - rock by the slope, scree in patches in the band between
-// turf and rock), the near march of rm_patch_hit (terrain_rm_heightfield.glsl, the cobbles' and loose stones' technique)
-// follows the view ray down into the layer's own scanned height map, laid on the slope's plane as the layer is: its ledges,
-// cracks and stones get outlines and hide what lies behind them within 9 m, in the share the screen-space displacement
-// leaves there (the displacement does a gentler relief further off - gnd_scan_relief); the baked relief shadow shades it.
-// rk_march_begin ONCE a pixel: whether and which layer (site.x 0 none, 1 rock, 2 scree), its share (y), its mip (z),
-// which of the slope's two planes (w: 0 / 1); rk_march_step at each step: the height (m), one anti-tiled read.
-// (A vec4 for the site: the struct types of this file come after terrain_rm_heightfield.glsl, which calls these.)
+// THE WOOD'S FLOOR ROUND THE EYE (2026-12-30): the march of rm_patch_hit (terrain_rm_heightfield.glsl), down into the scan of its leaves (site.x 3)
+// or needles (4), on its drifts. The drifts' height is taken once and carried along its slope. rk_march_begin ONCE a pixel: which
+// (x), its share (y), its mip (z), how much of the floor lies here (w: in its border the bare ground's relief is the rest);
+// rk_march_step at each step: the height (m), one read. The bare ground's own relief, rock and scree with it, is bk_march_*
+// (terrain_rm_bake.glsl). (A vec4 for the site: the struct types of this file come after terrain_rm_heightfield.glsl, which calls these.)
 vec3 g_rk_base = vec3(0.0);
-// THE WOOD'S FLOOR ROUND THE EYE (2026-12-30): the same march, down into the scan of its leaves (site.x 3) or needles (4), on its
-// drifts. The drifts' height is taken once and carried along its slope.
 vec2 g_rk_shift = vec2(0.0);
 vec3 g_rk_drift = vec3(0.0);
-bool rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site) {
+bool rk_march_begin(vec3 p, float t, out vec4 site) {
     site = vec4(0.0);
     g_rk_base = p;
     if (!GND_LAYERS || !GND_ROCK || t > 9.0) return false;
-    {
-        vec4  ws = g_mr_site;
-        float m = wf_mask(ws);
-        if (m > 0.05) {
-            if (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 0.3) return false;
-            g_rk_shift = wf_shift(wf_copy(p.xz));
-            g_rk_drift = litter_drift(p.xz);
-            site = vec4(ws.y > 0.0 ? 4.0 : 3.0, m * (1.0 - smoothstep(6.5, 9.0, t)),
-                        log2(max(t * 2.0 * scene.viewport.w * kWoodFloorK * float(textureSize(u_normal[kWoodFloor], 0).x), 1.0)), 0.0);
-            return true;
-        }
-    }
-    float rockw = 1.0 - smoothstep(0.5, 0.8, n_pl.y);
-    if (rockw < 0.05) return false;
-    if (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 0.3) return false;
-    if (rm_hw_in(p.xz) && rm_hw_ad(p.xz, rm_hw_dh(p.xz).x) < 9.0) return false;
-    float sm = rm_scree(p, rockw);          // (the ground's own rule: the stones that stand up are the ones that are painted)
-    bool scree = sm > 0.5;
-    // (not on steep faces: marched there - 45 - 55 degrees - the relief's risers stretched the scan into streaks and steps,
-    //  worse than the displacement alone; seen in the first two tries)
-    float share = (scree ? sm : smoothstep(0.15, 0.6, rockw)) * smoothstep(0.58, 0.70, n_pl.y);
-    if (share < 0.05) return false;
-    vec2 u0, u1; float w1; vec4 k0, k1;
-    rm_slope_proj(p, n_pl, u0, u1, w1, k0, k1);
-    float sc = scree ? 0.62 : 0.36;
-    int   ix = scree ? 43 : 45;
-    float lod = log2(max(t * 2.0 * scene.viewport.w * sc * float(textureSize(u_normal[ix], 0).x), 1.0));
-    site = vec4(scree ? 2.0 : 1.0, share * (1.0 - smoothstep(6.5, 9.0, t)), lod, w1 > 0.5 ? 1.0 : 0.0);
+    vec4  ws = g_mr_site;
+    float m = wf_mask(ws);
+    if (m <= 0.05 || (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 0.3)) return false;
+    g_rk_shift = wf_shift(wf_copy(p.xz));
+    g_rk_drift = litter_drift(p.xz);
+    site = vec4(ws.y > 0.0 ? 4.0 : 3.0, 1.0 - smoothstep(6.5, 9.0, t),
+                log2(max(t * 2.0 * scene.viewport.w * kWoodFloorK * float(textureSize(u_normal[kWoodFloor], 0).x), 1.0)), m);
     return true;
 }
-float rk_march_step(vec3 q, vec3 n_pl, vec4 site) {
-    if (site.x > 2.5) {
-        float d = textureLod(u_normal[kWoodFloor + int(site.x > 3.5)], q.xz * kWoodFloorK + g_rk_shift, site.z + 1.0).a;
-        float heap = clamp(g_rk_drift.x + dot(g_rk_drift.yz, q.xz - g_rk_base.xz), 0.0, 1.0);
-        return ((site.x > 3.5 ? 0.007 : 0.011) * max(d - 0.20, 0.0) / 0.80 + kDriftH * heap) * site.y;
-    }
-    // (the scan is read where the step stands over the surface, not at the step: on a face's own plane the step's height
-    //  slid the scan along the ray - a first try came out in blocks on the steep slope. q is put on the plane through the
-    //  march's ground point, which rk_march_begin keeps in g_rk_base.)
-    q -= n_pl * dot(q - g_rk_base, n_pl);
-    vec2 u0, u1; float w1; vec4 k0, k1;
-    rm_slope_proj(q, n_pl, u0, u1, w1, k0, k1);
-    bool scree = site.x > 1.5;
-    vec2 uv = (site.w > 0.5 ? u1 : u0) * (scree ? 0.62 : 0.36) + (scree ? vec2(2.9, 8.3) : vec2(5.3, 1.7));
-    // (a mip coarser than the pixel: the scan's grain marched as it is came out as blocks and steps from pixel to
-    //  pixel - the march follows the ledges and stones, the grain stays the light's; 6 cm from 0.3 of the scan's height)
-    float lod = site.z + 1.0;
-    RmAt A = rm_at(uv, lod);
-    float det = rm_at_normal(scree ? 43 : 45, A, lod).a;
-    return 0.06 * max(det - 0.30, 0.0) / 0.70 * site.y;      // (the cobbles' depth: 12 cm stretched the risers)
+float rk_march_step(vec3 q, vec4 site) {
+    float d = textureLod(u_normal[kWoodFloor + int(site.x > 3.5)], q.xz * kWoodFloorK + g_rk_shift, site.z + 1.0).a;
+    float heap = clamp(g_rk_drift.x + dot(g_rk_drift.yz, q.xz - g_rk_base.xz), 0.0, 1.0);
+    return ((site.x > 3.5 ? 0.007 : 0.011) * max(d - 0.20, 0.0) / 0.80 + kDriftH * heap) * site.y;
 }
 #endif

@@ -844,7 +844,9 @@ void VulkanEngine::update_scene_ubo() {
         if (night > 0.01f) sys<AirfieldSys>().airfield_lamps_near(player_.eye_position(), kLampPick, all_lamps);       // (the afterburners' light: airfield.cpp - the field's own lamps are its package's)
         if (night > 0.01f) sys<PowerStationSys>().power_lamps_near(player_.eye_position(), kLampPick, all_lamps);          // (the substations' yard lamps: power_station.cpp - the station's own are its package's)
         std::vector<glm::vec3> room_lamps;      // (the packages' `roomlights .. day` lamps at night: lamps in rooms - the pavilion, the station, the tower's lobby, the hospital)
-        if (night > 0.01f) sys<PackagesSys>().pkg_stream_lamps_near(player_.eye_position(), kLampPick, all_lamps, &room_lamps);     // (the streamed place packages' lamps - a car park's masts, wall lamps: package_stream.cpp)
+        static thread_local std::vector<float> place_power;      // (the places' lamps' strength, by how high each hangs: lamp_strength.h)
+        const size_t place0 = all_lamps.size(); place_power.clear();
+        if (night > 0.01f) sys<PackagesSys>().pkg_stream_lamps_near(player_.eye_position(), kLampPick, all_lamps, place_power, &room_lamps);     // (the streamed place packages' lamps - a car park's masts, wall lamps: package_stream.cpp)
         const size_t room0 = all_lamps.size();
         all_lamps.insert(all_lamps.end(), room_lamps.begin(), room_lamps.end());
         if (night > 0.01f && !all_lamps.empty()) {
@@ -890,7 +892,7 @@ void VulkanEngine::update_scene_ubo() {
             auto under_roof = [&](const glm::vec3& p) {
                 for (const Shelter& s : shelters_) if (p.x > s.lo.x && p.x < s.hi.x && p.z > s.lo.y && p.z < s.hi.y && p.y < s.top + 0.3f && p.y > s.top - 2.5f) return true;
                 return false; };
-            auto lamp_power = [&](size_t i) { return i >= room0 ? kIndoorLamp : i >= lamp_lights_.size() ?(under_roof(all_lamps[i]) ? kCanopyLamp : 16.0f) : indoor[i] == 2 ? kCanopyLamp : indoor[i] ? kIndoorLamp : 5.0f; };
+            auto lamp_power = [&](size_t i) { return i >= room0 ? kIndoorLamp : i >= lamp_lights_.size() ?(under_roof(all_lamps[i]) ? kCanopyLamp : i >= place0 ? place_power[i - place0] : 16.0f) : indoor[i] == 2 ? kCanopyLamp : indoor[i] ? kIndoorLamp : 5.0f; };
             std::sort(order.begin(), order.end());
             lamp_map_slot_ = -1;
             if (all_lamps.size() <= 8) {

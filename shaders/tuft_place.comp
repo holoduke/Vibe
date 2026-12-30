@@ -643,6 +643,7 @@ float carpet_fine_ground(vec2 xz, float dd) {
 // a few millimetres a texel: a stone stands on that very surface, whatever it is made of. Read at the level the ground is
 // drawn with at this distance, over the stone's own width; grown with distance and turned down near the eye as the
 // displacement is. < 0: not baked here (yet).
+#include "ssdm_near.glsl"
 float carpet_raised(uint PB, vec2 xz, float dd, float sz, vec3 Nn, vec3 to_eye) {
     vec4 B = P_PICK;                 // (the grass's row, for this kind the baked ground: plant_gpu.cpp)
     if (B.x <= 0.0 || B.z < 0.5 || dd > 47.0) return -1.0;
@@ -659,12 +660,11 @@ float carpet_raised(uint PB, vec2 xz, float dd, float sz, vec3 Nn, vec3 to_eye) 
         h += 0.2 * a; low = min(low, a);
     }
     // (between the middle and the lowest under it: on the mean alone a stone stood out over the dips - never in the air)
-    h = max(0.5 * (h + low) - 0.006, 0.0) * 0.20 * (1.0 + 0.04 * dd) * (1.0 - smoothstep(36.0, 47.0, dd));      // (kGndSsdmMax; ssdm_displace.glsl amp)
-    // Round the eye the ground comes forward along the LINE OF SIGHT, not up (ssdm_ground.frag, its s): what that hides of a
-    // stone standing on the plane below is the rise times the cosine to it - little at a flat view.
-    float near_r = 6.0 * dd / (P_PIX.x * 0.20 * (1.0 + 0.04 * dd));                 // (ssdm_ground.frag kMaxPx)
-    float s = clamp(near_r, 0.0, 1.0) * smoothstep(0.10, 0.30, near_r);
-    return h * mix(clamp(dot(Nn, to_eye), 0.05, 1.0), 1.0, s);
+    h = max(0.5 * (h + low) - 0.006, 0.0) * 0.20;      // (kGndSsdmMax)
+    // Round the eye the displacement raises it less (ssdm_near.glsl), and the marched relief does (terrain_rm_bake.glsl bk_march_begin).
+    float near_r = 6.0 * dd / (P_PIX.x * 0.20 * (1.0 + 0.04 * dd));      // (6: ssdm_ground.frag kMaxPx)
+    float near_h = min(h * 0.4, 0.06) * (1.0 - ssdm_near_s(near_r)) * (1.0 - smoothstep(6.5, 9.0, dd)) * smoothstep(0.70, 0.88, Nn.y);
+    return max(h * (1.0 + 0.04 * dd) * (1.0 - smoothstep(36.0, 47.0, dd)) * ssdm_near_rise(Nn, to_eye, near_r), near_h);      // (ssdm_displace.glsl amp)
 }
 // How much of the formula's close relief the drawn ground has here (terrain_rm_heightfield.glsl rm_ground_detail): none on
 // what the near-field bake cuts out - a highway's asphalt and verge, paving, a building -, half of it on a highway's graded
@@ -1016,8 +1016,8 @@ void carpet_place(uint PB, uint idx) {
     // close relief's lift only where the drawn ground has it (carpet_relief_keep; scatter.vert fades it with the terrain's
     // own over 10 - 26 m), less a centimetre of margin. Not the open ground's hummocks (grc_ground_h, round 1): the terrain
     // raises those by displacement only, which steps back round the eye - a pebble on them stood in the air. On rock and
-    // scree round 1's 3 cm stay: there the drawn ground IS higher round the eye (the scans' relief is marched within 9 m:
-    // rk_march_begin) - without them the pebbles went under it.
+    // scree round 1's 3 cm stay: there the drawn ground IS higher round the eye (the relief is marched within 9 m:
+    // bk_march_begin) - without them the pebbles went under it.
     const bool r1 = P_OBJ.y > 0.5;      // (VIBE_STONE_CARPET_R1: round 1's height, to compare)
     if (!r1) h = carpet_fine_ground(xz, dd);
     // IT LIES ON THE GROUND UNDER IT, not on the slope a metre round (2026-12-28, the owner: "did I see stones hovering?"): that bends

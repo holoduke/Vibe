@@ -39,8 +39,9 @@
     if (g_bake_t0 >= 4.0) { g_bake_t0 -= 4.0; g_bake_top = 6.0; }       // (no far levels: VIBE_NO_GROUND_VT=1 - terrain_rm_bake.glsl)
 #ifdef VIBE_GROUND
     float t = wrec.x;                                // (the ground's hit)
-    g_patch_steep = clamp((wrec.y - 3.0) * 2.0, 0.0, 1.0);      // (the weight of the patch mesh over the formula: terrain_rm_heightfield.glsl rm_patch_hit)
+    g_patch_steep = wrec.y >= 4.0 ? 0.0 : clamp((wrec.y - 3.0) * 2.0, 0.0, 1.0);      // (the weight of the patch mesh over the formula: terrain_rm_heightfield.glsl rm_patch_hit)
     if (g_patch_steep > 0.0) g_patch_n = vec3(wrec.z, sqrt(max(1.0 - dot(wrec.zw, wrec.zw), 0.0)), wrec.w);
+    if (wrec.y >= 4.0) g_relief_off = vec3(wrec.z, 4.0 - wrec.y, wrec.w);
     float t_water = -1.0;
     if (SW_ON(2048) && wrec.z > 0.5) {
         // VIBE_DEBUG_STREAM_EDGE=1: the rule that left this ground dry beside the stream (the hit
@@ -655,6 +656,7 @@
 #endif
     vec4 hit = t_water > 0.0
         ? water_hit_record(t_water, water_y, wt_stream_y, wt_sw_k, wt_fft_k, wt_shore ? water_shore_pack(wt_shore_g) : kNoShore)
+        : g_patch_steep <= 0.0 && g_relief_off.y < 0.0 && !SW_ON(2048) ? vec4(t, 4.0 - g_relief_off.y, g_relief_off.xz)
         : vec4(t, 3.0 + 0.5 * g_patch_steep, g_patch_steep > 0.0 && !SW_ON(2048) ? g_patch_n.xz : vec2(wt_dbg_r, wt_dbg_s));
     imageStore(u_water_hit, ivec2(gl_FragCoord.xy), hit);
     if (t_water > 0.0 && scene.water_tiles.w != 0u) {
