@@ -119,10 +119,14 @@ std::string local(std::string_view uri, bool must_exist) {
         const std::string_view rest = uri.substr(4);
         const size_t slash = rest.find('/');
         if (slash == std::string_view::npos) return {};
-        std::lock_guard<std::mutex> lk(g_mx);
-        const auto it = g_mounts.find(std::string(rest.substr(0, slash)));
-        if (it == g_mounts.end()) return {};
-        return it->second + "/" + std::string(rest.substr(slash + 1));
+        const std::string id(rest.substr(0, slash)), in = std::string(rest.substr(slash));
+        {
+            std::lock_guard<std::mutex> lk(g_mx);
+            if (const auto it = g_mounts.find(id); it != g_mounts.end()) return it->second + in;
+        }
+        // (a kit of the game's own, that places are built of: `pkg:neo_kit/x` is assets/kits/neo/x, mounted by nobody)
+        if (id.size() > 4 && id.compare(id.size() - 4, 4, "_kit") == 0) return asset_path("kits/" + id.substr(0, id.size() - 4) + in, must_exist);
+        return {};
     }
     return std::string(uri);
 }

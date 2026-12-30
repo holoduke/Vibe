@@ -131,6 +131,8 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             return fail("the first statement must be `vibe-place <format>`");
         } else if (kw == "id") {
             if (!(ls >> p.id) || !word_ok(p.id)) return fail("id <word>");
+        } else if (kw == "city") {
+            if (!(ls >> p.city) || !word_ok(p.city)) return fail("city <word>");
         } else if (kw == "slab") {
             p.slab = true;
         } else if (kw == "version") {

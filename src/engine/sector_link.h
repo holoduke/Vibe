@@ -36,7 +36,8 @@ bool find_way(const Ask& q, std::vector<glm::dvec2>& out, std::string* error = n
 
 struct Made { int pieces = 0; double metres = 0.0, straight = 0.0; size_t bytes = 0; std::vector<std::string> said; };
 // `from`, `to`: `<place>` or `<place>:<road>` or `<place>:<road>:first|last` (the end that lies best is taken, the road cars drive on first).
+// `free`: land that is to stay free of it, for what will be built there: discs, x and z in home coordinates and how far round (m).
 // `id`: the link's own name ("": `<place>-<place>`); its pieces go to <folder>/<id>/<n>, their lines into <folder>/root.sectors.
-bool make(const std::string& folder, const std::string& from, const std::string& to, std::string id, float water_level, Made& out, std::string* error = nullptr);
+bool make(const std::string& folder, const std::string& from, const std::string& to, std::string id, float water_level, Made& out, std::string* error = nullptr, const std::vector<glm::dvec3>& free = {});
 
 }  // namespace vibe::sector_link

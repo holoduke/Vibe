@@ -226,7 +226,7 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
 float World::Impl::road_s_of(glm::vec3 p) const {
     if (!road.at || road.length <= 0.0f) return 0.0f;
     float best = 0.0f, bd = 1e30f;
-    for (float s = 0.0f; s < road.length; s += 4.0f) {
+    for (float s = 0.0f; s < road.length; s = road.step(s, 4.0f)) {
         glm::vec3 q; glm::vec2 d;
         if (!road.at(s, q, d)) continue;
         const float dd = glm::distance(glm::vec2(q.x, q.z), glm::vec2(p.x, p.z));
@@ -430,7 +430,7 @@ void World::populate(uint32_t seed, int traffic) {
         for (int i = 0; i < n && int(w.agents.size()) < crowdLimit; ++i) {
             Agent c; c.kind = Kind::Car; c.cs = Cruise; c.pose = Pose::Drive; c.look = uint8_t(w.rng.pick(256));
             c.dir = i % 2 && !w.road.one_way ? -1 : 1;
-            c.s = w.road.length * (float(i) + w.rng.range(0.1f, 0.9f)) / float(n);
+            c.s = w.road.loops.empty() ? w.road.length * (float(i) + w.rng.range(0.1f, 0.9f)) / float(n) : w.road.part((float(i / 2) + w.rng.range(0.1f, 0.9f)) / float((n + 1) / 2));      // (several circuits: each way spread over all of them)
             // The island fills every agent slot before the end of populate.
             // Assign patrols in the existing traffic, one per sector with
             // the same seeded position jitter as civilian cars.

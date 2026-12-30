@@ -84,6 +84,14 @@ All but the light and the spindrift runs in the baked ground, once per texel. Th
 
 A wall of mountains runs 130 km parallel to the coast behind Mount Bruna: x from -5600 westward for 16.4 km, z from -65536 to +65536, nearly as tall as the volcano. [make_range.ps1](../../tools/range/make_range.ps1) compiles and runs `Range.cs`, which lays the ridges out and erodes them, and writes `levels/city/world/range.vgeo`. The game adds those heights to the land: `src/engine/range.cpp` on the CPU, `shaders/range.glsl` (binding 83) in `rm_world_h`. The two must give the same height: `tests/test_range.cpp`.
 
+**Foothills** (2026-12-30, the owner: "mountains should not start suddenly. Rolling hills"). The range rose out of a plain that was flat to the metre. The last pass of
+`Range.cs` (`Foothills`) lays a belt of round hills along both feet, a kilometre from top to top and 30 to 110 m high, with humps of half that length on them: from
+x -5720 westward, full after 1.7 km, and from x -21900 eastward, full after 2.9 km. They fade out where the mountains themselves reach 70 to 400 m, so no ridge moved, and
+keep off the volcano's survey (x > -7650, z -250 .. 7300), the rivers (190 to 990 m), the two bays of the sea that come in over the range's east edge (`Sea`) and the
+ground of a village the rule had put there (`Villages`: the rule finds villages by the land, and a hill or a filled bay kilometres off moves them; `[settlements]` says so).
+The mean height at x -7000 went from 7 to 42 m, at x -18000 from 33 to 88 m.
+Nothing of it costs a frame anything: they are samples of the same file. After a change of them the road over the mountains has to be laid again (places.md).
+
 `rangeClimateY` lowers the height that decides woods, turf and snow, so the tree line and the snow line sit at a natural share of these much higher slopes. Change the shape in `Range.cs`, run the script, then the `[range]` tests.
 
 In `compose.frag` ("THE LONG RANGE") the far range fades by the distance its march found. Only what stands out of the plain counts as the range. The plain inside its box fades as all other land does, or the box shows as a pale rectangle from the air.

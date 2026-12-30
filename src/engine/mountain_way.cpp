@@ -120,6 +120,22 @@ bool find(const Ask& q, Way& out, std::string* error) {
         const double x = std::clamp((p.x - lo.x) / G, 0.0, double(nx) - 1.001), z = std::clamp((p.y - lo.y) / G, 0.0, double(nz) - 1.001); const int i = int(x), j = int(z); const double u = x - i, v = z - j;
         return (double(wild[id(i, j)]) * (1 - u) + double(wild[id(i + 1, j)]) * u) * (1 - v) + (double(wild[id(i, j + 1)]) * (1 - u) + double(wild[id(i + 1, j + 1)]) * u) * v;
     };
+    // ON TOP OF A HILL OR IN A HOLLOW (kOnTop): what a metre costs there, by how far it lies over the land round it; a mountain's cost what they are
+    std::vector<float> view(n, 1.0f);
+    {
+        std::vector<double> sum(size_t(nx + 1) * size_t(nz + 1), 0.0); const auto su = [&](int i, int j) -> double& { return sum[size_t(j) * size_t(nx + 1) + size_t(i)]; };
+        for (int j = 0; j < nz; ++j) for (int i = 0; i < nx; ++i) su(i + 1, j + 1) = su(i, j + 1) + su(i + 1, j) - su(i, j) + double(H[id(i, j)]);
+        const int r = std::max(2, int(std::lround(kTopRound / G)));
+        for (int j = 0; j < nz; ++j) for (int i = 0; i < nx; ++i) {
+            const int a = std::max(i - r, 0), b = std::min(i + r + 1, nx), c = std::max(j - r, 0), d = std::min(j + r + 1, nz);
+            const double over = double(H[id(i, j)]) - (su(b, d) - su(a, d) - su(b, c) + su(a, c)) / double((b - a) * (d - c));
+            view[id(i, j)] = float(1.0 - kOnTop * std::clamp(over / kTopHigh, -1.0, 1.0) * (1.0 - double(wild[id(i, j)])));
+        }
+    }
+    const auto view_at = [&](glm::dvec2 p) {
+        const double x = std::clamp((p.x - lo.x) / G, 0.0, double(nx) - 1.001), z = std::clamp((p.y - lo.y) / G, 0.0, double(nz) - 1.001); const int i = int(x), j = int(z); const double u = x - i, v = z - j;
+        return (double(view[id(i, j)]) * (1 - u) + double(view[id(i + 1, j)]) * u) * (1 - v) + (double(view[id(i, j + 1)]) * (1 - u) + double(view[id(i + 1, j + 1)]) * u) * v;
+    };
     const auto river = [&](glm::dvec2 p) { return q.river ? q.river(p.x, p.y) : -1e9; };
     // (what is left to go from anywhere to b; `dear`: how many times over a cell costs)
     struct Coarse { std::vector<float> left; std::vector<uint32_t> next; };      // (next: the cell after it on the way to b)
@@ -140,7 +156,7 @@ bool find(const Ask& q, Way& out, std::string* error) {
                 const int u = i + d[0], v = j + d[1];
                 if (u < 0 || v < 0 || u >= nx || v >= nz || done[id(u, v)] || bar[id(u, v)]) continue;
                 const double len = G * std::sqrt(double(d[0] * d[0] + d[1] * d[1])), dh = std::abs(double(H[id(u, v)]) - double(H[k])), t = tilt(u, v) / 0.5;
-                const float c = left[k] + float(std::max(len, dh / kGrade) * (1.0 + 0.7 * std::min(t * t, 6.0)) * double(dear[id(u, v)])) + (wet[id(u, v)] && !wet[k] ? float(kBridgeOnce) : 0.0f);
+                const float c = left[k] + float(std::max(len, dh / kGrade) * (1.0 + 0.7 * std::min(t * t, 6.0)) * double(dear[id(u, v)]) * double(view[id(u, v)])) + (wet[id(u, v)] && !wet[k] ? float(kBridgeOnce) : 0.0f);
                 if (c < left[id(u, v)]) { left[id(u, v)] = c; out_c.next[id(u, v)] = k; open.push({ c, uint32_t(id(u, v)) }); }
             }
             // (through the mountain: the land rises before it, and comes down to where it comes out)
@@ -268,7 +284,8 @@ bool find(const Ask& q, Way& out, std::string* error) {
             const double across = (M.sample<false>(m + side * 14.0) - M.sample<false>(m - side * 14.0)) / 28.0, t = std::abs(across) / 0.45, lump = std::abs(raw - h1) / 4.0;
             if (river(e) > -1e8 || river(m) > -1e8) continue;      // (not in the river: a bridge, below)
             const double v = std::min(kFast, std::sqrt(2.6 * r)), swing = std::abs(bend - k0), dig = std::max(off - 2.5 * tame, 0.0);      // (in rolling land it goes through a small rise, not round it)
-            double w = len * (kFast / v) * (1.0 + 0.35 * g * g + 0.8 * std::min(t * t, 9.0) + 0.35 * std::min(lump * lump, 6.0) + dig * dig / 5.0);
+            const double roll = 1.0 - kWave * tame * std::max(0.0, 4.0 * g * (1.0 - g));      // (in rolling land an even climb or descent is no burden: it is what makes the road)
+            double w = len * view_at(m) * roll * (kFast / v) * (1.0 + 0.35 * g * g + 0.8 * std::min(t * t, 9.0) + 0.35 * std::min(lump * lump, 6.0) + dig * dig / 5.0);
             w += kTurn * tame * std::abs(bend) * len + 380.0 * swing + (r < 40.0 ? kTurnBack : 0.0) + (bend * k0 < 0.0 ? 5.0 : 0.0);      // (from one bend straight into another: no road is laid so where it need not)
             const float f = c.cost + float(w);
             Node& o = N[size_t(s)];

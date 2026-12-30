@@ -356,9 +356,9 @@ static int way(double x0, double z0, double t0, double x1, double z1, double t1,
     for (const auto& p : w.tried) std::printf("  over a pass of %.0f m: %s\n", p.top, p.cost < 1e29 ? (std::to_string(int(p.cost)) + " in all").c_str() : "no way for a road");
     return picture.empty() || way_picture(picture, land, w) ? 0 : 1;
 }
-static int link_two(const std::string& folder, const std::string& a, const std::string& b, const std::string& id) {
+static int link_two(const std::string& folder, const std::string& a, const std::string& b, const std::string& id, const std::vector<glm::dvec3>& free) {
     sector_link::Made m; std::string err;
-    if (!sector_link::make(folder, a, b, id, kWl, m, &err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+    if (!sector_link::make(folder, a, b, id, kWl, m, &err, free)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
     for (const std::string& s : m.said) std::printf("%s\n", s.c_str());
     std::printf("a road of %.1f km (%.1f as the crow flies) in %d pieces, %.0f KB in all; %s/root.sectors names them. Now: vibe_sectors overview %s\n", m.metres / 1000.0, m.straight / 1000.0, m.pieces, double(m.bytes) / 1024.0, folder.c_str(), folder.c_str());
     return 0;
@@ -438,7 +438,11 @@ int main(int n, char** v) {
     if (cmd == "ground" && n >= 5) return ground(v[2], n - 3, v + 3);
     if (cmd == "land" && n >= 3) return land(v[2], n > 3 ? std::atof(v[3]) : 400.0, n > 4 ? std::atof(v[4]) : 20.0);
     if (cmd == "roads" && n >= 3) return roads(v[2]);
-    if (cmd == "link" && n >= 5) return link_two(v[2], v[3], v[4], n > 5 ? v[5] : "");
+    if (cmd == "link" && n >= 5) {
+        std::vector<glm::dvec3> free; std::string id;
+        for (int k = 5; k < n; ++k) if (!std::strcmp(v[k], "free") && k + 3 < n) { free.push_back({ std::atof(v[k + 1]), std::atof(v[k + 2]), std::atof(v[k + 3]) }); k += 3; } else id = v[k];
+        return link_two(v[2], v[3], v[4], id, free);
+    }
     if (cmd == "way" && n >= 8) return way(std::atof(v[2]), std::atof(v[3]), std::atof(v[4]), std::atof(v[5]), std::atof(v[6]), std::atof(v[7]), n > 8 ? v[8] : "");
     if (cmd == "overview" || cmd == "card") res::mount("village_kit", res::where("asset:kits/village"));      // (a place may be built of its pieces: a village of the kit had no far picture, 2026-12-29)
     if (cmd == "overview" && n >= 3) return overview(v[2]);
@@ -447,6 +451,6 @@ int main(int n, char** v) {
 #ifdef _WIN32
     if (cmd == "serve" && n >= 3) return serve(v[2], n > 3 ? std::atoi(v[3]) : 8123);
 #endif
-    std::printf("vibe_sectors where <x> <z> | villages <x> <z> [<km>] | flat <x> <z> [<km>] | new <folder> <sector> [<id>] | new <folder> <x> <z> <id> [farm|mountain|oasis [<houses> [<quarter turns> [<name>]]]] | ground <place> <picture> <across> <low> <high> [<east> <south>] | ground <place> from <folder> | land <place> [<across> [<step>]] | roads <place> | check <folder> | link <register's folder> <place>[:<road>[:first|last]] <place>[..] [<id>] | overview <folder> | card <place> <picture.ppm> | serve <folder> [<port>]\n");
+    std::printf("vibe_sectors where <x> <z> | villages <x> <z> [<km>] | flat <x> <z> [<km>] | new <folder> <sector> [<id>] | new <folder> <x> <z> <id> [farm|mountain|oasis [<houses> [<quarter turns> [<name>]]]] | ground <place> <picture> <across> <low> <high> [<east> <south>] | ground <place> from <folder> | land <place> [<across> [<step>]] | roads <place> | check <folder> | link <register's folder> <place>[:<road>[:first|last]] <place>[..] [<id>] [free <x> <z> <r>].. | overview <folder> | card <place> <picture.ppm> | serve <folder> [<port>]\n");
     return 2;
 }

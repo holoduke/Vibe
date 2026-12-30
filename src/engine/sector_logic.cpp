@@ -169,6 +169,18 @@ struct Reader {
     bool thing(const std::string& kw) {
         std::string n;
         if (kw == "wake") { float m; if (!number(m) || m <= 0.0f) return fail("wake <metres>"); P.wake = std::min(m, kWakeMost); return true; }
+        if (kw == "via") {
+            if (P.tracks.empty()) return fail("`via` stands under a `track`");
+            Track& T = *P.tracks.back();
+            while (more()) {
+                glm::vec3 q;
+                if (!number(q.x) || !number(q.y) || !number(q.z)) return fail("via x y z [stop] x y z ..");
+                if (T.p.size() >= kViaMost) return fail("over " + std::to_string(kViaMost) + " points");
+                if (T.p.empty() || glm::distance(T.p.back(), q) > 0.05f) { T.s.push_back(T.p.empty() ? 0.0 : T.s.back() + double(glm::distance(T.p.back(), q))); T.p.push_back(q); }
+                if (take("stop")) T.stops.push_back(T.s.back());
+            }
+            return true;
+        }
         if (kw == "keep") {
             if (!word(n)) return fail("keep <variable> [= <number>]");
             const int v = var(n);
@@ -203,6 +215,15 @@ struct Reader {
             P.targets.push_back(g);
             return true;
         }
+        if (kw == "track") {
+            if (std::any_of(P.tracks.begin(), P.tracks.end(), [&](const auto& q) { return q->name == n; })) return fail("a second track `" + n + "`");
+            if (P.tracks.size() >= kTracksMost) return fail("over " + std::to_string(kTracksMost) + " tracks");
+            auto T = std::make_shared<Track>(); T->name = n;
+            if (take("speed") && (!number(T->speed) || !(T->speed >= 0.5f && T->speed <= 120.0f))) return fail("speed <0.5 .. 120 m/s>");
+            if (take("wait") && (!number(T->wait) || !(T->wait >= 0.0f && T->wait <= 600.0f))) return fail("wait <seconds, 600 at most>");
+            P.tracks.push_back(std::move(T));
+            return true;
+        }
         Prop p; p.name = n;      // prop
         if (!named("prop", n, P.prop_at(n) >= 0)) return false;
         if (P.props.size() >= kPropsMost) return fail("over " + std::to_string(kPropsMost) + " props");
@@ -210,6 +231,15 @@ struct Reader {
         if (take("axis")) { if (!word(k) || k.size() != 1 || k[0] < 'x' || k[0] > 'z') return fail("axis x, y or z"); p.axis = k[0] - 'x'; }
         if (take("hidden")) p.hidden = true;
         if (take("spin") && (!number(p.spin) || !(std::abs(p.spin) <= 720.0f))) return fail("spin <degrees a second, 720 at most>");
+        if (take("on")) {
+            if (!word(k)) return fail("on <track>");
+            const auto T = std::find_if(P.tracks.begin(), P.tracks.end(), [&](const auto& q) { return q->name == k; });
+            if (T == P.tracks.end()) return fail("no track `" + k + "` above this line");
+            p.on = *T;
+            if (take("start") && (!number(p.start) || !(p.start >= 0.0f && p.start <= 1.0f))) return fail("start <0..1>");
+            if (take("behind") && (!number(p.behind) || !(p.behind >= 0.0f && p.behind <= 500.0f))) return fail("behind <metres, 500 at most>");
+            if (take("reach") && (!number(p.reach) || !(p.reach >= 0.2f && p.reach <= 50.0f))) return fail("reach <metres, 0.2 .. 50>");
+        }
         P.props.push_back(p);
         return true;
     }
@@ -369,7 +399,7 @@ bool parse(std::string_view text, Program& out, std::string* error) {
     std::vector<std::string_view> lines;
     for (size_t a = 0; a <= text.size();) { size_t e = text.find('\n', a); if (e == std::string_view::npos) e = text.size(); lines.push_back(text.substr(a, e - a)); a = e + 1; }
     Reader R;
-    const auto part = [](const std::string& w) { return w == "wake" || w == "keep" || w == "area" || w == "target" || w == "prop"; };
+    const auto part = [](const std::string& w) { return w == "wake" || w == "keep" || w == "area" || w == "target" || w == "prop" || w == "track" || w == "via"; };
     for (int pass = 0; pass < 2; ++pass) {
         int format = 0;
         bool in_rule = false;
@@ -397,6 +427,7 @@ bool parse(std::string_view text, Program& out, std::string* error) {
             if (R.P.strings.size() > kStringsMost) return bad("over " + std::to_string(kStringsMost) + " different words");
         }
         if (!format) return say("empty");
+        if (pass == 0) for (const auto& T : R.P.tracks) if (!T->close()) return say("track " + T->name + ": three points at least, 40 m long at least, and its stations as far apart as a train needs to start and stop");
         if (pass == 1 && in_rule && !R.close_rule()) return say("the last rule: " + (R.open.empty() ? R.why : std::string("an `end` is missing")));
     }
     out = std::move(R.P);
@@ -413,7 +444,49 @@ float Motion::angle(double t) const {
     const float u = t1 <= t0 || t >= t1 ? 1.0f : eased(steady_turn, float((t - t0) / (t1 - t0)));
     return a0 + (a1 - a0) * u;
 }
+// ---- a track: between two stations as fast as it may, away from the one and up to the other evenly (kTrackPull)
+static double leg_time(double d, double v) { return d >= v * v / kTrackPull ? d / v + v / kTrackPull : 2.0 * std::sqrt(d / kTrackPull); }
+bool Track::close() {
+    if (p.size() < 3) return false;
+    s.push_back(s.back() + double(glm::distance(p.back(), p.front()))); p.push_back(p.front());
+    length = s.back();
+    if (length < 40.0) return false;
+    if (stops.empty()) { round = length / double(speed); return true; }
+    round = 0.0;
+    for (size_t i = 0; i < stops.size(); ++i) {
+        const double d = i + 1 < stops.size() ? stops[i + 1] - stops[i] : length - stops[i] + stops[0];
+        if (d < 10.0) return false;
+        round += double(wait) + leg_time(d, double(speed));
+    }
+    return true;
+}
+double Track::metres(double t) const {
+    t = std::fmod(t, round); if (t < 0.0) t += round;
+    const double v = double(speed);
+    if (stops.empty()) return t * v;
+    for (size_t i = 0; i < stops.size(); ++i) {
+        if (t <= double(wait)) return stops[i];
+        t -= double(wait);
+        const double d = i + 1 < stops.size() ? stops[i + 1] - stops[i] : length - stops[i] + stops[0], T = leg_time(d, v);
+        if (t >= T) { t -= T; continue; }
+        const double up = std::min(v / kTrackPull, 0.5 * T), top = up * kTrackPull;      // (how long it gathers speed, and to what)
+        const double u = t < up ? 0.5 * kTrackPull * t * t : t < T - up ? 0.5 * top * up + top * (t - up) : d - 0.5 * kTrackPull * (T - t) * (T - t);
+        return std::fmod(stops[i] + u, length);
+    }
+    return stops[0];
+}
+glm::vec3 Track::point(double m) const {
+    m = std::fmod(m, length); if (m < 0.0) m += length;
+    const size_t i = size_t(std::clamp<ptrdiff_t>(std::upper_bound(s.begin(), s.end(), m) - s.begin() - 1, 0, ptrdiff_t(p.size()) - 2));
+    return glm::mix(p[i], p[i + 1], float((m - s[i]) / std::max(s[i + 1] - s[i], 1e-6)));
+}
 glm::mat4 Motion::pose(const Prop& p, double t) const {
+    if (p.on) {      // (its middle lies between its axles, its front looks from the one to the other)
+        const double m = p.on->metres(t + double(p.start) * p.on->round) - double(p.behind);
+        const glm::vec3 a = p.on->point(m - double(p.reach)), b = p.on->point(m + double(p.reach)), x = glm::normalize(b - a), z = glm::normalize(glm::cross(x, glm::vec3(0.0f, 1.0f, 0.0f))), y = glm::cross(z, x);
+        const glm::mat4 F(glm::vec4(x, 0.0f), glm::vec4(y, 0.0f), glm::vec4(z, 0.0f), glm::vec4(0.5f * (a + b) + offset(t), 1.0f));
+        return glm::translate(F, -p.at);
+    }
     const glm::mat4 T = glm::translate(glm::mat4(1.0f), p.at + offset(t));
     glm::vec3 axis(0.0f); axis[p.axis] = 1.0f;
     const float a = angle(t) + (p.spin != 0.0f ? float(std::fmod(double(p.spin) * t, 360.0)) : 0.0f);

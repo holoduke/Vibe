@@ -29,22 +29,52 @@ KERB, WALK, LINE = 0.40, 5.15, 5.27                       # metres from a street
 SMALL = 3.0
 
 
+class Quarter:
+    """What a piece of the city's ground is made after. This one: the valley floor (highmill_plan.py); the others: neo_plan.py. All in the frame of its own place."""
+    folder = plan.OUT                                     # whose streets it is cut round (roads.ways)
+    edge, holes = plan.EDGE, ()                           # the paving's outer edge; the edges of what is let into it (the lakes)
+    plots, passage = plan.PLOTS, plan.PASSAGE
+    pool, beds, ovals, islands, garden, sculpture = POOL, BEDS, OVALS, ISLANDS, GARDEN, (2.0, 76.0)
+    lines = ((2.0 + 8.97, 2.0 - 8.97), -2.0)              # where the paving's bands lie: x to the right and to the left of the middle (from there every PITCH), z
+    treed = (('ring', 17.0), ('cross', 16.0))             # the streets with trees, how far apart; with lamps
+    lit = (('ring', 30.0), ('cross', 28.0), ('avenue', 26.0))
+    strung = 'cross'                                      # (the street with bulbs on cables between its lamps)
+    cross = (('cross', (3.0, 118)), ('cross', (-84, 118)), ('cross', (82, 113)), ('ring', (120, -34)), ('ring', (112, 58)), ('ring', (-113, 10)), ('ring', (-114, 84)), ('ring', (24, -120)), ('ring', (-34, -121)),
+             ('ring', (138, 172)), ('ring', (-133, 178)), ('ring', (-20, 295)), ('ring', (66, 273)), ('avenue', (-9, -132)))      # where one crosses: street, near which point
+
+    def zone(s, p):
+        """Which part of the city: its paving, its bands, what a crossing of two bands and a street's edge are made of."""
+        d = district(p)
+        return ('pave', 'band', 'band', 'led') if d == 'square' else ('pave_d', 'band_l', 'line_v', 'neon_m' if d == 'south' else 'neon_c')
+
+
+HERE = Quarter()
+
+
+def use(q):
+    """The quarter that is made from here on."""
+    global HERE, SITE
+    HERE = q; SITE = None
+
+
 class Site:
     """Distances to what the ground is cut by."""
     def __init__(s):
-        s.ways = plan.ways()
+        s.ways = plan.ways(HERE.folder)
         L = []
         for n, (P, H) in s.ways.items(): L.append(([(p[0], p[2]) for p in P], H))
         s.street = plan.Near(L, 15.0, 8.0)
-        s.E = plan.spline(plan.EDGE, True, 4.0)
-        s.edge_ = plan.Near([(s.E + [s.E[0]], [0.0] * (len(s.E) + 1))], 15.0, 8.0); s.known = {}
-        s.pass_ = plan.Near([(plan.spline(plan.PASSAGE, False, 2.0), [0.0] * 400)])
+        s.E = plan.spline(HERE.edge, True, 4.0); s.H = [plan.spline(h, True, 4.0) for h in HERE.holes]
+        s.edge_ = plan.Near([(E + [E[0]], [0.0] * (len(E) + 1)) for E in [s.E] + s.H], 15.0, 8.0); s.known = {}
+        s.pass_ = plan.Near([(plan.spline(HERE.passage, False, 2.0), [0.0] * 400)]) if HERE.passage else None
+        s.box = (min(p[0] for p in s.E), min(p[1] for p in s.E), max(p[0] for p in s.E), max(p[1] for p in s.E))
+    def within(s, p): return plan.inside(s.E, p) and not any(plan.inside(h, p) for h in s.H)
     def edge(s, p):
         """Metres inside the paving's edge (outside it: less than nothing)."""
         d = s.edge_(p)
-        if d < 15.0: return d if plan.inside(s.E, p) else -d
+        if d < 15.0: return d if s.within(p) else -d
         k = (int(p[0] // 8.0), int(p[1] // 8.0))          # (no edge within 15 m: the whole cell of 8 m is on one side of it)
-        if k not in s.known: s.known[k] = plan.inside(s.E, p)
+        if k not in s.known: s.known[k] = s.within(p)
         return d if s.known[k] else -d
 
 
@@ -65,9 +95,7 @@ def district(p):
 
 # ------------------------------------------------------------------------------------------------ the paving
 def paving():
-    S = site(); (px0, pz0, px1, pz1) = POOL
-    lines = [2.0 + s * (8.97 + PITCH * k) for s in (1, -1) for k in range(23)]
-    X = sorted(lines); Z = sorted(-2.0 + PITCH * k for k in range(-14, 32)); h = 0.42
+    S = site(); (px0, pz0, px1, pz1) = HERE.pool or (0, 0, -9, -9); X, Z = bands(); h = 0.42
     def cuts(L):
         out = []
         for a, b in zip(L, L[1:]): out += [(a - h, a + h, True), (a + h, b - h, False)]
@@ -87,8 +115,8 @@ def paving():
             if len(P) < 3: return []
         return P
     def put(mat, P, zone):
-        if mat == 'field': mat = zone[1]
-        elif mat == 'line': mat = zone[2]
+        if mat == 'field': mat = zone[0]
+        elif mat == 'line': mat = zone[1]
         poly(mat, [(p[0], 0.0, p[1]) for p in P], (0, 1, 0))
     def cell(x0, z0, x1, z1, zone, border):
         """border: the strips beside the streets and the edge's kerb; else the field between them."""
@@ -125,36 +153,41 @@ def paving():
     for xa, xb, bx in cuts(X):
         for za, zb, bz in cuts(Z):
             if xa >= px0 - 0.7 and xb <= px1 + 0.7 and za >= pz0 - 0.7 and zb <= pz1 + 0.7: continue      # (the pool)
-            d = district((0.5 * (xa + xb), 0.5 * (za + zb))); band_ = bx or bz
-            zone = (d, 'band' if band_ else 'pave', 'led') if d == 'square' else (d, 'line_v' if bx and bz else 'band_l' if band_ else 'pave_d', 'neon_m' if d == 'south' else 'neon_c')
-            cell(xa, za, xb, zb, zone, False)
-    for i in range(-20, 20):
-        for j in range(-14, 28):
-            a = (i * 12.0, j * 12.0); d = district((a[0] + 6, a[1] + 6)); cell(a[0], a[1], a[0] + 12.0, a[1] + 12.0, (d, 'pave', 'led' if d == 'square' else 'neon_m' if d == 'south' else 'neon_c'), True)
+            z = HERE.zone((0.5 * (xa + xb), 0.5 * (za + zb))); cell(xa, za, xb, zb, (z[2] if bx and bz else z[1] if bx or bz else z[0], z[3]), False)
+    for i in range(int(S.box[0] // 12), int(S.box[2] // 12) + 1):
+        for j in range(int(S.box[1] // 12), int(S.box[3] // 12) + 1):
+            a = (i * 12.0, j * 12.0); cell(a[0], a[1], a[0] + 12.0, a[1] + 12.0, ('pave', HERE.zone((a[0] + 6, a[1] + 6))[3]), True)
+
+
+def bands():
+    """Where the paving's bands lie: x, z."""
+    (r, l), z = HERE.lines; b = site().box
+    X = [r + PITCH * k for k in range(-60, 60) if r + PITCH * k > l + 0.1] + [l - PITCH * k for k in range(60)]
+    return sorted(x for x in X if b[0] - PITCH < x < b[2] + PITCH), sorted(z + PITCH * k for k in range(-60, 61) if b[1] - PITCH < z + PITCH * k < b[3] + PITCH)
 
 
 def plain():
     """The paving for the plain models: the edge's outline over everything, the streets lie on it."""
-    S = site(); step = PITCH * (1 if K.LOD == 1 else 2); n = int(480 / step)
-    for i in range(-n // 2 - 1, n // 2 + 2):
-        for j in range(-8, n + 2):
-            x0, z0 = i * step, -150 + j * step; C = [(x0, z0), (x0 + step, z0), (x0 + step, z0 + step), (x0, z0 + step)]
+    S = site(); step = PITCH * (1 if K.LOD == 1 else 2)
+    for i in range(int(S.box[0] // step), int(S.box[2] // step) + 1):
+        for j in range(int(S.box[1] // step), int(S.box[3] // step) + 1):
+            x0, z0 = i * step, j * step; C = [(x0, z0), (x0 + step, z0), (x0 + step, z0 + step), (x0, z0 + step)]
             e = [S.edge(p) for p in C]
             if max(e) <= 0: continue
             P = []
             for a, b, ea, eb in zip(C, C[1:] + C[:1], e, e[1:] + e[:1]):
                 if ea > 0: P.append(a)
                 if (ea > 0) != (eb > 0): P.append(lerp2(a, b, ea / (ea - eb)))
-            if len(P) >= 3: poly('pave' if district((x0 + step / 2, z0 + step / 2)) == 'square' else 'pave_d', [(p[0], -0.16, p[1]) for p in P], (0, 1, 0))
+            if len(P) >= 3: poly(HERE.zone((x0 + step / 2, z0 + step / 2))[0], [(p[0], -0.16, p[1]) for p in P], (0, 1, 0))
 
 
 def floors():
     """What is stood on: boxes, a row of them every metre along z, from border to border; where no grass grows."""
     S = site(); E = S.E; z0, z1 = min(p[1] for p in E), max(p[1] for p in E)
     def runs(z, lim, step=1.0):
-        out = []; x = -240.0; start = None; ok = lambda x: S.street((x, z)) > lim and S.edge((x, z)) > 0
+        out = []; x = S.box[0] - 8.0; start = None; ok = lambda x: S.street((x, z)) > lim and S.edge((x, z)) > 0
         was = False
-        while x <= 240.0:
+        while x <= S.box[2] + 8.0:
             now = ok(x)
             if now != was:                                # (the border itself, by halving)
                 a, b = x - step, x
@@ -201,8 +234,7 @@ def along(name, off, step, first=0.0):
 # where one crosses: street, metres along it (highmill.nav has the same)
 def crossings():
     S = site(); out = []
-    for name, p in (('cross', (3.0, 118)), ('cross', (-84, 118)), ('cross', (82, 113)), ('ring', (120, -34)), ('ring', (112, 58)), ('ring', (-113, 10)), ('ring', (-114, 84)), ('ring', (24, -120)), ('ring', (-34, -121)),
-                    ('ring', (138, 172)), ('ring', (-133, 178)), ('ring', (-20, 295)), ('ring', (66, 273)), ('avenue', (-9, -132))):
+    for name, p in HERE.cross:
         P, H = S.ways[name]; i = min(range(1, len(P) - 1), key=lambda i: math.hypot(P[i][0] - p[0], P[i][2] - p[1]))
         a, b = P[i - 1], P[i + 1]; l = math.hypot(b[0] - a[0], b[2] - a[2])
         out.append((P[i], ((b[0] - a[0]) / l, (b[2] - a[2]) / l), H[i]))
@@ -217,19 +249,20 @@ def beside_crossing(p, off=4.6):
     for c, d, half in crossings():
         u, v = (p[0] - c[0]) * d[0] + (p[1] - c[2]) * d[1], (p[1] - c[2]) * d[0] - (p[0] - c[0]) * d[1]
         if abs(u) < off and abs(v) < half + 3.0:
-            Q = [(p[0] + d[0] * (s * off - u), p[1] + d[1] * (s * off - u)) for s in ((1, -1) if u >= 0 else (-1, 1))]
-            if math.dist(p, plan.PASSAGE[0]) < 12.0: return max(Q)      # (before the passage: east, by the dark house - the white frame of the other burned out)
-            return next((q for q in Q if not footprint(q, 3.0)), Q[0])
+            W = [(p[0] + d[0] * (s * off - u), p[1] + d[1] * (s * off - u)) for s in ((1, -1) if u >= 0 else (-1, 1))]
+            if HERE.passage and math.dist(p, HERE.passage[0]) < 12.0: return max(W)      # (before the passage: east, by the dark house - the white frame of the other burned out)
+            return next((q for q in W if not footprint(q, 3.0)), W[0])
     return p
 
 
 def footprint(p, e=0.0):
     """Whether p is on ground a building covers (or within e metres of it)."""
-    for n, (x, z), m, c, q, half in plan.PLOTS:
+    for n, (x, z), m, c, q, half in HERE.plots:
         if half is None: continue
         a, b = half[::-1] if q % 2 else half
         if abs(p[0] - x) < a + e and abs(p[1] - z) < b + e: return True
-    A = plan.PASSAGE                                      # (the passage's houses: not beyond its two mouths)
+    if not HERE.passage: return False
+    A = HERE.passage                                         # (the passage's houses: not beyond its two mouths)
     for a, b in ((A[0], A[1]), (A[-1], A[-2])):
         l = math.dist(a, b)
         if ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l < -e and math.dist(p, a) < 40: return False
@@ -239,12 +272,13 @@ def footprint(p, e=0.0):
 def taken(p, e=0.5):
     """Whether something low stands there: a bed, the garden of light, the pool, the sculpture."""
     x, z = p
-    if any(abs(x - b[0]) < b[2] / 2 + e and abs(z - b[1]) < b[3] / 2 + e for b in BEDS): return True
-    for cx, cz, a, b, deg, k in OVALS:
+    if any(abs(x - b[0]) < b[2] / 2 + e and abs(z - b[1]) < b[3] / 2 + e for b in HERE.beds): return True
+    for cx, cz, a, b, deg, k in HERE.ovals:
         t = math.radians(deg); u, v = (x - cx) * math.cos(t) - (z - cz) * math.sin(t), (x - cx) * math.sin(t) + (z - cz) * math.cos(t)
         if (u / (a + e)) ** 2 + (v / (b + e)) ** 2 < 1: return True
-    if math.hypot(x - GARDEN[0], z - GARDEN[1]) < GARDEN[2] + e: return True
-    return POOL[0] - 1 - e < x < POOL[2] + 1 + e and POOL[1] - 1 - e < z < POOL[3] + 1 + e or math.hypot(x - 2.0, z - 76.0) < 5.0 + e
+    if HERE.garden and math.hypot(x - HERE.garden[0], z - HERE.garden[1]) < HERE.garden[2] + e: return True
+    if HERE.sculpture and math.dist(p, HERE.sculpture) < 5.0 + e: return True
+    return bool(HERE.pool) and HERE.pool[0] - 1 - e < x < HERE.pool[2] + 1 + e and HERE.pool[1] - 1 - e < z < HERE.pool[3] + 1 + e
 
 
 def tree(x, z, kind, h, a):
@@ -292,7 +326,7 @@ def oval(cx, cz, a, b, deg, k):
     band('white', P, 0.12, 0.48, 0.0, -0.55, bottom=True); band('black', F, 0.0, 0.12, 0.0, -0.3, top=False, bottom=False)
     band('neon_v' if k == 'mixed' else 'neon_c', F, 0.07, 0.115, 0.02, 0.0, top=False, bottom=False)
     lid('moss', I, 0.46)
-    R = random.Random(int(cx * 7 + cz * 3)); grove = a * b > 26 and (cx, cz, a, b, deg, k) in ISLANDS; g = 1.25 if grove else 0.95
+    R = random.Random(int(cx * 7 + cz * 3)); grove = a * b > 26 and (cx, cz, a, b, deg, k) in HERE.islands; g = 1.25 if grove else 0.95
     n = int(a / g) + 1
     for i in range(-n, n + 1):
         for j in range(-n, n + 1):
@@ -416,13 +450,12 @@ def mid3(a, b): return (0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + 
 
 
 # ------------------------------------------------------------------------------------------------ all of it
-def ground():
-    x0, z0, x1, z1 = POOL
+def valley():
+    """What only the valley floor has: the first square's pool with its bridges, the sculpture, the light art."""
+    x0, z0, x1, z1 = POOL; light_art()
     if K.LOD:
-        plain(); poly('water', [(x0, 0.10, z0), (x1, 0.10, z0), (x1, 0.10, z1), (x0, 0.10, z1)], (0, 1, 0)); light_art()
+        poly('water', [(x0, 0.10, z0), (x1, 0.10, z0), (x1, 0.10, z1), (x0, 0.10, z1)], (0, 1, 0))
         return
-    S = site()
-    paving(); floors(); light_art()
     # the pool: a rim to sit on, the water, two bridges, light along the rim's foot
     e = 0.55
     box('floor_d', (x0 - e, 0, z0 - e), (x0, 0.44, z1 + e)); box('floor_d', (x1, 0, z0 - e), (x1 + e, 0.44, z1 + e))
@@ -450,52 +483,77 @@ def ground():
         up_light((cx + 5.0 * math.cos(a + 0.45), 0.2, cz + 5.0 * math.sin(a + 0.45)), (-math.cos(a + 0.45) * 0.55, 1.0, -math.sin(a + 0.45) * 0.55), 1.4, 14, 30, 26)
         solid((min(p[0][0], p[1][0]) - 0.3, 0, min(p[0][2], p[1][2]) - 0.3), (max(p[0][0], p[1][0]) + 0.3, 5, max(p[0][2], p[1][2]) + 0.3))
     cyl('floor_d', (2.0, 0.0, 76.0), (2.0, 0.16, 76.0), 4.6, 32)
+
+
+def lakes():
+    """Still water let into the paving (Quarter.holes): a rim to sit on with a line of light under it, the water a hand's breadth lower; the towers stand in it upside down."""
+    for h in site().H:
+        P = h if plan.area(h) > 0 else h[::-1]            # (as rounded() goes round: outward is the way out of the water)
+        if K.LOD: P = P[::2]
+        c = (sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P))
+        for i in range(len(P)): tri('lake', (c[0], -0.24, c[1]), at3(P[i], -0.24), at3(P[(i + 1) % len(P)], -0.24))
+        if K.LOD: continue
+        band('floor_d', P, -0.60, 0.42, 0.75, 0.0); band('floor_d', offset(P, 0.0)[::-1], -0.60, 0.42, 0.0, 0.0, top=False, bottom=False)
+        band('neon_c', P, 0.05, 0.11, 0.77, 0.75, top=False, bottom=False)
+        for i in range(len(P)):
+            a, b = P[i], P[(i + 1) % len(P)]; o = outward(P, i)
+            for t in (0.0, 0.5): q = lerp2(a, b, t); x, z = q[0] + o[0] * 0.38, q[1] + o[1] * 0.38; e = 0.25 * max(abs(b[0] - a[0]), 0.7) + 0.12, 0.25 * max(abs(b[1] - a[1]), 0.7) + 0.12; solid((x - e[0], -0.5, z - e[1]), (x + e[0], 0.42, z + e[1]))
+
+
+def ground():
+    """A quarter's ground: its paving cut round its streets, lakes, trees, beds, lamps, crossings; then what it alone has (valley)."""
+    S = site()
+    if K.LOD: plain(); lakes(); HERE.art() if hasattr(HERE, 'art') else valley(); return
+    paving(); floors(); lakes(); HERE.art() if hasattr(HERE, 'art') else valley()
+    x0, z0, x1, z1 = HERE.pool or (0, 0, 0, 0)
     # trees: two rows along the pool, and along every street
     R = random.Random(11); n = 0
-    for i, (x, z) in enumerate((x, z) for x in (x0 - 6.5, x1 + 6.5) for z in (-2.0 + PITCH * (k + 0.5) for k in range(-6, 6)) if not -58 < z < -18 and not footprint((x, z), 1.2)): tree(x, z, ('aspen', 'mountain_birch')[i % 2], 7.5 + 2.5 * R.random(), 1.1); n += 1
-    for name, step in (('ring', 17.0), ('cross', 16.0)):
+    for i, (x, z) in enumerate((x, z) for x in (x0 - 6.5, x1 + 6.5) for z in (-2.0 + PITCH * (k + 0.5) for k in range(-6, 6)) if HERE.pool and not -58 < z < -18 and not footprint((x, z), 1.2)): tree(x, z, ('aspen', 'mountain_birch')[i % 2], 7.5 + 2.5 * R.random(), 1.1); n += 1
+    for name, step in HERE.treed:
         for i, (p, o, s) in enumerate(along(name, 2.9, step, 5.0)):
             if S.street(p) < 2.7 or S.edge(p) < 2.0 or footprint(p, 3.5) or taken(p, 1.0) or near_crossing(p, 4.5): continue
             tree(p[0], p[1], ('beech', 'rowan', 'alder')[i // 2 % 3], 7.0 + 2.5 * R.random(), 0.8); n += 1
     # and round the city's edge, two and three together
-    for i in range(0, len(S.E), 7):
-        a, b = S.E[i], S.E[(i + 1) % len(S.E)]; l = math.dist(a, b); q = ((-(b[1] - a[1]) / l), (b[0] - a[0]) / l)
+    for i, a, b in [(i, E[i], E[(i + 1) % len(E)]) for E in [S.E] + S.H for i in range(0, len(E), 7)]:
+        l = math.dist(a, b); q = ((-(b[1] - a[1]) / l), (b[0] - a[0]) / l)
         p = (a[0] + q[0] * 4.0, a[1] + q[1] * 4.0)
         if S.edge(p) < 2: p = (a[0] - q[0] * 4.0, a[1] - q[1] * 4.0)
         if S.street(p) < 7 or footprint(p, 4.0) or taken(p, 1.5): continue
         tree(p[0], p[1], ('beech', 'aspen', 'mountain_birch')[i % 3], 7.5 + 3.0 * R.random(), 1.1); n += 1
     # benches between the pool's trees: a long block of stone, a wooden seat on it
-    for x, s in ((x0 - 6.5, 1), (x1 + 6.5, -1)):
+    for x, s in ((x0 - 6.5, 1), (x1 + 6.5, -1)) if HERE.pool else ():
         for z in (-2.0 + PITCH * k for k in BENCHES):
             box('floor_d', (x - 0.26, 0, z - 1.5), (x + 0.26, 0.38, z + 1.5)); box('deck', (x - 0.34, 0.38, z - 1.7), (x + 0.34, 0.46, z + 1.7))
             solid((x - 0.34, 0, z - 1.7), (x + 0.34, 0.46, z + 1.7))
             box('led', (x + 0.27 * s, 0.06, z - 1.45), (x + 0.28 * s, 0.09, z + 1.45), fine=True)
-    for x, z, w, d, k in BEDS:
+    for x, z, w, d, k in HERE.beds:
         a = (x - w / 2, z - d / 2, x + w / 2, z + d / 2)
         box('planter', (a[0], 0, a[1]), (a[2], 0.48, a[3])); box('moss', (a[0] + 0.25, 0.48, a[1] + 0.25), (a[2] - 0.25, 0.50, a[3] - 0.25))
         solid((a[0], 0, a[1]), (a[2], 0.48, a[3])); bed(a, k)
-    for o in OVALS: oval(*o)
+    for o in HERE.ovals: oval(*o)
     # lamps: along the streets, their light over the road; low ones in the square and about the towers
     m = 0; posts = []
-    for name, step in (('ring', 30.0), ('cross', 28.0), ('avenue', 26.0)):
+    for name, step in HERE.lit:
         for i, (p, o, s) in enumerate(along(name, 1.1, step / 2, 12.0)):
             if (i // 2 + i) % 2 or S.street(p) < 1.0 or S.edge(p) < 1.0 or near_crossing(p, 0.5): continue      # (one side, then the other)
             p = beside_crossing(p)
             if footprint(p, 0.3): continue
             street_lamp(p, o, m); m += 1
-            if name == 'cross': posts.append(p)
-    fine.strings(posts); fine.in_the_street(S, crossings, near_crossing)
-    low = [(x, z) for x in (x0 - 3.4, x1 + 3.4) for z in (-48, -24, 8, 36, 60) if not footprint((x, z), 0.6)]
-    for i in range(-22, 23):
-        for j in range(-14, 31):
-            if (i + 2 * j) % 7 or i in (0, -1): continue
-            x, z = 2.0 + math.copysign(8.97, i + 0.5) + PITCH * (i if i > 0 else i + 1) + 0.9, -2.0 + PITCH * j + 0.9
+            if name == HERE.strung: posts.append(p)
+    fine.strings(posts); fine.in_the_street(S, crossings, near_crossing, [n for n, _ in HERE.treed])
+    low = [(x, z) for x in (x0 - 3.4, x1 + 3.4) for z in (-48, -24, 8, 36, 60) if HERE.pool and not footprint((x, z), 0.6)]
+    X, Z = bands(); mid_ = min(range(len(X)), key=lambda i: abs(X[i] - HERE.lines[0][0])); j0 = min(range(len(Z)), key=lambda j: abs(Z[j] - HERE.lines[1]))
+    for i, x in enumerate(X):
+        for j, z in enumerate(Z):
+            i_ = i - mid_ + 1
+            if (i_ - 1 + 2 * (j - j0)) % 7 or i_ in (0, 1): continue
+            x, z = X[i] + 0.9, z + 0.9
             if S.street((x, z)) > 6.0 and S.edge((x, z)) > 2.5 and not footprint((x, z), 1.6) and not taken((x, z), 1.0): low.append((x, z))
     # (a lamp close to a wall or under an overhang burns a white patch in it: such a post goes to the nearest free spot 4 m from the building, or is left out)
     def clear(p):
         if not footprint(p, 4.0): return p
-        Q = [(p[0] + r * 0.5 * math.sin(w * math.pi / 8), p[1] + r * 0.5 * math.cos(w * math.pi / 8)) for r in range(1, 11) for w in range(16)]
-        return next((q for q in Q if not footprint(q, 4.0) and S.street(q) > 1.3 and S.edge(q) > 2.5 and not taken(q, 1.0)), None)
+        W = [(p[0] + r * 0.5 * math.sin(w * math.pi / 8), p[1] + r * 0.5 * math.cos(w * math.pi / 8)) for r in range(1, 11) for w in range(16)]
+        return next((q for q in W if not footprint(q, 4.0) and S.street(q) > 1.3 and S.edge(q) > 2.5 and not taken(q, 1.0)), None)
     moved = [clear(p) for p in low]; print('low lamps: %d, %d moved away from a wall, %d left out' % (len(low), sum(q is not None and q != p for p, q in zip(low, moved)), moved.count(None)))
     for x, z in filter(None, moved):
         h = 3.9; cyl('metal_d', (x, 0, z), (x, h - 0.75, z), 0.05, 7, 0.045, caps=False); cyl('metal_d', (x, 0, z), (x, 0.5, z), 0.13, 8, 0.05, caps=False)
@@ -505,10 +563,10 @@ def ground():
     for c, d, half in crossings():
         r = (-d[1], d[0]); k = 0; w = -half + 0.35
         while w < half - 0.5:
-            Q = []
+            W = []
             for a, b in ((-1.9, w), (1.9, w), (1.9, w + 0.5), (-1.9, w + 0.5)):
-                Q.append((c[0] + d[0] * a + r[0] * b, c[1] + 0.03 * (1 - abs(b) / half) + 0.017, c[2] + d[1] * a + r[1] * b))
-            poly('r_white', Q, (0, 1, 0)); w += 1.0
+                W.append((c[0] + d[0] * a + r[0] * b, c[1] + 0.03 * (1 - abs(b) / half) + 0.017, c[2] + d[1] * a + r[1] * b))
+            poly('r_white', W, (0, 1, 0)); w += 1.0
         for q in (1, -1):
             for a in (-2.6, 2.6):
                 x, z = c[0] + d[0] * a + r[0] * q * (half + 0.55), c[2] + d[1] * a + r[1] * q * (half + 0.55)

@@ -188,6 +188,18 @@ struct Side {
         shape(p.shape, p.a); for (const auto& q : p.more) shape(q.first, q.second);
         return std::min(r, 600.0);
     }
+    // Metres from the home coordinates `h` to its outlines (what it levels, and stands on); without any: a great many
+    double beside(glm::dvec2 h) const {
+        double r = 1e9;
+        if (W.R.all().empty()) return r;
+        const places::Place& p = W.R.all()[0];
+        const auto shape = [&](places::Shape k, const glm::vec4& a) {
+            if (k == places::Shape::Rect) r = std::min(r, glm::length(glm::max(glm::max(glm::dvec2(a.x, a.y) - h, h - glm::dvec2(a.z, a.w)), glm::dvec2(0.0))));
+            else if (k == places::Shape::Disc) r = std::min(r, std::max(0.0, glm::distance(h, glm::dvec2(a.x, a.y)) - double(a.z)));
+        };
+        shape(p.shape, p.a); for (const auto& q : p.more) shape(q.first, q.second);
+        return r;
+    }
     glm::dvec2 out_of() const {      // (the way its road runs where it ends)
         const auto& p = roads[size_t(road)].p; const size_t n = p.size(), k = std::min<size_t>(2, n - 1);
         return glm::normalize(glm::dvec2(last ? flat(p[n - 1]) - flat(p[n - 1 - k]) : flat(p[0]) - flat(p[k])));
@@ -232,7 +244,7 @@ bool read_home(const std::string& road, float wl, Side& S, std::string& why) {
 std::vector<std::string> words(const std::string& s, char at) { std::vector<std::string> v(1); for (const char c : s) if (c == at) v.emplace_back(); else v.back() += c; return v; }
 }  // namespace
 
-bool make(const std::string& folder, const std::string& from, const std::string& to, std::string id, float wl, Made& out, std::string* error) {
+bool make(const std::string& folder, const std::string& from, const std::string& to, std::string id, float wl, Made& out, std::string* error, const std::vector<glm::dvec3>& free) {
     out = Made{};
     const auto no = [&](const std::string& s) { if (error) *error = s; return false; };
     std::string err, text; bool gone = false;
@@ -335,7 +347,8 @@ bool make(const std::string& folder, const std::string& from, const std::string&
     }
     // what it keeps clear of: the planet's own villages, other places of the register, and the two places themselves but where it joins them
     struct Disc { glm::dvec2 c; double r; };
-    std::vector<Disc> discs;
+    std::vector<Disc> discs; std::vector<std::pair<Disc, Side>> others;
+    constexpr double kClear = 30.0;      // (m from another place's outline: the ground round it goes over into the land there)
     const double around = 0.5 * best + std::max(1200.0, 0.35 * best);
     if (const res::Blob b = res::read("asset:kits/village/kit.txt"); b.ok) {
         const settlements::Kit kit = settlements::parse_kit(b.text());
@@ -350,17 +363,22 @@ bool make(const std::string& folder, const std::string& from, const std::string&
     }
     for (const sr::Entry& q : reg.entries) if (q.what == sr::Entry::Place && q.id != S[0].name && q.id != S[1].name) {
         Side o; std::string w;
-        if (!q.hosted() && read_side(q.from, wl, o, w)) discs.push_back({ M.local(o.W.G), std::min(400.0, o.grounds() + 40.0) });      // (by its own size: a road may begin beside a place - 2026-12-29)
+        if (!q.hosted() && read_side(q.from, wl, o, w)) {      // (by its own size: a road may begin beside a place - 2026-12-29; and by its outline, not a circle round it: one passes a town's edge - 2026-12-30)
+            if (o.beside(glm::dvec2(o.W.at.x, o.W.at.z)) > 1e8) discs.push_back({ M.local(o.W.G), std::min(400.0, o.grounds() + 40.0) });
+            else others.push_back({ { M.local(o.W.G), o.grounds() + kClear }, std::move(o) });
+        }
         else if (globe::ground_distance(sector::centre(q.sector), M.G) < around + 5000.0) discs.push_back({ M.local(sector::centre(q.sector)), 700.0 });
     }
     for (const Side& s : S) {
         discs.push_back({ M.local(s.W.G), s.grounds() });
     }
+    for (const glm::dvec3& f : free) { Land o; o.stand({ f.x, 0.0, f.y }, wl); discs.push_back({ M.local(o.G), f.z }); }
     ask.a = e[0]; ask.b = e[1]; ask.da = d[0]; ask.db = d[1]; ask.height = land; ask.water = double(wl) + 1.2;
     ask.shut = [&](double x, double z) {
         const glm::dvec2 p(x, z);
         if (glm::distance(p, e[0]) < 130.0 || glm::distance(p, e[1]) < 130.0) return false;
         for (const Disc& q : discs) if (glm::distance(p, q.c) < q.r) return true;
+        for (const auto& [q, o] : others) if (glm::distance(p, q.c) < q.r && o.beside(globe::home_az(M.point(x, z))) < kClear) return true;
         float o, y; if (near_them.near_edge(float(x), float(z), o, y) && o < 20.0f) return true;
         const glm::dvec2 h = globe::home_az(M.point(x, z));      // (the level's other roads, and its volcano's lava)
         return (S[0].level || S[1].level) && std::max(std::abs(h.x), std::abs(h.y)) < 9000.0 && (highway::distance(float(h.x), float(h.y)) < 45.0f || volcano::sample(float(h.x), float(h.y)).road < 45.0f || volcano::touches_lava(float(h.x), float(h.y), 14.0f));

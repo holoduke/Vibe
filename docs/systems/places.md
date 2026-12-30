@@ -935,6 +935,10 @@ a place from outside has **a small world of its own** (`vk_engine/places/sector_
 `nav` file when the player is within 420 m of its edge; while he is there it stands in `eng.npc_`, where home's stands else, and home's waits,
 as it does whenever he is away. So a guest is drawn, spoken to, struck and frightened by the code of the city's people, and that code asks
 `sys<SectorPeopleSys>().here()` only where it means the city itself (police, medics, the works, the story).
+- **A city of several places** (2026-12-30; `city <word>` in `place.pkg`): the places with one word are one world. `SectorPeopleSys::begin` takes every one of them that is there, in
+  the order of their names, once none has come in for a second (`seen_for_`); each brings its `nav` as a site at its own place and its ring as one circuit of the course
+  (`npc::roads_along`, `Road::loops`: stretches of `s` that close in themselves with 4 km of nothing between them, so nobody drives from the one to the other). When another
+  quarter comes in later the world is made again.
 - The villagers (`npc/npc_village.cpp`): a site with `villagers <n>` has residents and nobody else - no visitors, no crew.
 - The rule's villages have them too: `engine/settlement_people.cpp` writes `village.nav` out of the kit's doors, seats and solids (a way
   round every house to every door). Where a piece of the kit has its door, seats and walls: `assets/kits/village/kit.txt`, THE PEOPLE.
@@ -970,6 +974,12 @@ road's cross-section (`Line::crown_a`) and goes over into its own.
   (`kGoesOn`..`kGoesOnUp`); a hill's one side is neither. In rolling land the search has no bend under `kTightLow`, pays for turning, and digs through a small rise for
   nothing. Then, in every round of the sideways moves, the line is pulled straight like a rule on springs (`stretch`): stiff in rolling land, loose on a mountain, looser
   where the cuttings and banks get deeper than `kBandLow`/`kBandHigh`. It went from 100-325 degrees of turning per 500 m on level land to 5-30.
+- *Over the hills* (2026-12-30, the owner: "nice to have the road go up to the top of a hill, then down again"). In rolling land a metre of road costs up to `kOnTop` less on a
+  hill's top than on the level, and as much more in a hollow (`view`: its height against the mean of `kTopRound` round it), and a metre that climbs or falls half as fast as
+  it may costs `kWave` less. So the road takes one hill after another where it went along their feet: nine tops of over 8 m in the first 13 km from home, where there were none
+  of over 15 m before the foothills; 742 m up in all, no hairpin, banks up to 15 m.
+- *What it keeps clear of*: another place by that place's own outline and 30 m (`Side::beside`), not by a circle round it, so that it can pass a town's edge; and land named
+  after the word `free`, for what will be built there.
 - *Over small rises, not under them*: what is shorter than `kHillock` and lower than `kHillockHigh` is gone over in a cutting; a tunnel is for a mountain.
 - *A river is crossed by a bridge* (the owner: "there is no bridge over de river"). `Ask::river` gives the water's level; `find` steps over it straight and square, at most
   `kBridgeLongest` of water, the road at least `kOverWater` over it with approaches of 4 in 100, and that stretch stays where it is in the rounds after. The road maker's land

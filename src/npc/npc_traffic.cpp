@@ -26,11 +26,7 @@ bool World::Impl::queued(int key) const {
 }
 
 float World::Impl::sdiff(float a, float b) const {      // a - b along the road, the short way round
-    if (road.length <= 0.0f) return 0.0f;
-    float d = std::fmod(a - b, road.length);
-    if (d > 0.5f * road.length) d -= road.length;
-    if (d < -0.5f * road.length) d += road.length;
-    return d;
+    return road.between(a, b);
 }
 
 void World::Impl::make_driver(Agent& c, int cls) {
@@ -64,7 +60,7 @@ bool World::Impl::locate(glm::vec3 p, float hint, float& s_out_, float& goff, fl
         if (dd < bd) { bd = dd; best = s; }
     };
     if (hint >= 0.0f) for (float s = hint - 48.0f; s <= hint + 48.0f; s += 6.0f) probe(s);
-    if (hint < 0.0f || bd > 40.0f) for (float s = 0.0f; s < road.length; s += 10.0f) probe(s);
+    if (hint < 0.0f || bd > 40.0f) for (float s = 0.0f; s < road.length; s = road.step(s, 10.0f)) probe(s);
     const float mid = best;
     for (float s = mid - 5.0f; s <= mid + 5.0f; s += 1.0f) probe(s);
     glm::vec3 q; glm::vec2 d;
@@ -999,7 +995,7 @@ bool World::Impl::traffic_detour(Agent& c, const VBox& block) {
     const bool retry = c.cs == OnRoute;
     glm::vec3 dest; glm::vec2 dir;
     if (retry) dest = c.path.back();
-    else if (!lane_at(c, c.s + float(c.dir) * std::min(400.f, road.length * 0.4f), dest, dir, 0.f)) return false;
+    else if (!lane_at(c, c.s + float(c.dir) * std::min(400.f, (road.loops.empty() ? road.length : road.loop_of(c.s).length) * 0.4f), dest, dir, 0.f)) return false;
     const int from = graph.nearest(c.pos), to = graph.nearest(dest);
     if (from < 0 || to < 0 || graph.node(to).line != graph_course) return false;
     const RoadGraph::Obstruction avoid{{block.c.x, block.y, block.c.y}, std::max(block.hl, block.hw) + 1.5f};

@@ -223,6 +223,39 @@ struct Road {
     // course there and back, each half beside the other: nobody overtakes on it or turns round in it.
     float limit = 0.0f;
     bool  one_way = false;
+    // SEVERAL CIRCUITS IN ONE COURSE (2026-12-30; a city whose quarters have a street of their own each: roads_along): every one is a stretch of s
+    // that closes in itself, with kApart of nothing behind it. Who drives on one stays on it: `wrap` brings an s that is a little past its
+    // end back to its beginning, and one before its beginning to its end. None named: one circuit, 0 .. length, as every road is else.
+    struct Loop { float from = 0.0f, length = 0.0f; };
+    static constexpr float kApart = 4000.0f;
+    std::vector<Loop> loops;
+    const Loop& loop_of(float s) const { size_t i = 0; while (i + 1 < loops.size() && s >= loops[i].from + loops[i].length + 0.5f * kApart) ++i; return loops[i]; }
+    float wrap(float s) const {
+        if (length <= 0.0f) return 0.0f;
+        const Loop l = loops.empty() ? Loop{ 0.0f, length } : loop_of(s);
+        s = std::fmod(s - l.from, l.length);
+        return (s < 0.0f ? s + l.length : s) + l.from;
+    }
+    // a - b along it, the short way round; on two circuits: no way at all
+    float between(float a, float b) const {
+        if (length <= 0.0f) return 0.0f;
+        const Loop l = loops.empty() ? Loop{ 0.0f, length } : loop_of(b);
+        if (!loops.empty() && loop_of(a).from != l.from) return 1.0e6f;
+        float d = std::fmod(a - b, l.length);
+        if (d > 0.5f * l.length) d -= l.length;
+        if (d < -0.5f * l.length) d += l.length;
+        return d;
+    }
+    // the place u (0 .. 1) of all there is to drive on
+    float part(float u) const {
+        if (loops.empty()) return length * u;
+        float all = 0.0f; for (const Loop& l : loops) all += l.length;
+        u *= all;
+        for (const Loop& l : loops) { if (u < l.length) return l.from + u; u -= l.length; }
+        return loops.back().from;
+    }
+    // the next place to look at after s, looking along all of it in steps
+    float step(float s, float by) const { s += by; if (!loops.empty()) { const Loop& l = loop_of(s); if (s >= l.from + l.length) return &l == &loops.back() ? length : (&l + 1)->from; if (s < l.from) return l.from; } return s; }
     float swing(float s, int dir) const {
         float out = 0.0f;
         for (const Swing& w : swings) {
@@ -239,6 +272,8 @@ struct Road {
 
 // A course through points (the last is the first: npc_village.cpp), driven at `limit` m/s.
 Road road_along(const std::vector<glm::vec3>& points, float limit, bool one_way);
+// Several of them in one world (Road::loops), each a course through points as above; all of one kind.
+Road roads_along(const std::vector<std::vector<glm::vec3>>& courses, float limit, bool one_way);
 
 // THE COMMUTERS' ROADS (World::set_commute; npc/commute.h). The course (the Road above) is in it by
 // itself: both its directions, a lane kLane (1.9 m) right of the centre line. Everything else is given

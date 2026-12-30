@@ -16,6 +16,11 @@
 //   target plate box x0 y0 z0 x1 y1 z1            something a shot can hit
 //   prop  door  at x y z [axis x|y|z] [hidden]    the parts of the place's models in the set `door`: logic may hide, move, turn them
 //         [spin <degrees a second>]               ... and it goes round by itself, by the clock alone: no rule, no steps, awake or not
+//   track line [speed <m/s>] [wait <s>]           a closed way through the air or over the ground, driven by the clock alone (a train on its viaduct); its
+//     via x y z  x y z stop  ..                   points in a row, as many lines as it takes; `stop`: it stands still there for `wait` seconds
+//   prop  car at x y z on line [start <0..1>] [behind <m>] [reach <m>]
+//                                                 a part that rides on it: built round `at` with its front to the east; start: how far round it is at
+//                                                 the beginning; behind: metres behind the head of its train; reach: from its middle to its axles (5)
 //   keep  best = 0                                a variable that is remembered between sessions
 //
 //   on enter yard by player                       an event, and what follows from it, up to the next `on`
@@ -59,7 +64,7 @@
 namespace vibe::sector_logic {
 
 constexpr int    kFormat = 1;
-constexpr size_t kTextMost = 128u << 10, kStepsMost = 16000, kAreasMost = 64, kTargetsMost = 64, kPropsMost = 64, kRulesMost = 256, kVarsMost = 128, kStringsMost = 512;
+constexpr size_t kTextMost = 128u << 10, kStepsMost = 16000, kAreasMost = 64, kTargetsMost = 64, kPropsMost = 64, kRulesMost = 256, kVarsMost = 128, kStringsMost = 512, kTracksMost = 4, kViaMost = 2048;
 constexpr int    kStack = 24, kRunsMost = 32, kQueueMost = 48, kInsideMost = 48;
 constexpr float  kWake = 300.0f, kWakeMost = 1500.0f;
 constexpr uint32_t kRunaway = 60000, kStrikes = 3;      // steps without a wait; how often before the place sleeps
@@ -71,7 +76,20 @@ enum class Ask : uint8_t { Say, Title, Task, Sound, Effect, Show, Hide, Move, Tu
 
 struct Area   { std::string name; bool disc = true; glm::vec4 b{0.0f}; float lo = -6.0f, hi = 40.0f; bool range = false; };      // (disc: x z r)
 struct Target { std::string name; glm::vec3 lo{0.0f}, hi{0.0f}; };
-struct Prop   { std::string name; glm::vec3 at{0.0f}; int axis = 1; bool hidden = false; float spin = 0.0f; };
+// A WAY THAT IS DRIVEN BY THE CLOCK (2026-12-30; Neo City's train): where on it something is follows from the time alone, so any number of cars cost a
+// matrix each and every machine of a game sees them in the same place.
+struct Track {
+    std::string name;
+    std::vector<glm::vec3> p; std::vector<double> s;         // its points and the metres to each; the first once more at its end
+    std::vector<double> stops;                               // the metres of its stations
+    float  speed = 14.0f, wait = 14.0f;
+    double length = 0.0, round = 0.0;                        // m; the seconds a round takes
+    bool   close();                                          // (when all its points are in)
+    double metres(double t) const;                           // how far along it is after t seconds (0 .. length)
+    glm::vec3 point(double metres) const;                    // round and round
+};
+constexpr double kTrackPull = 1.1;                           // m/s2: away from a station and up to it
+struct Prop   { std::string name; glm::vec3 at{0.0f}; int axis = 1; bool hidden = false; float spin = 0.0f; std::shared_ptr<const Track> on; float start = 0.0f, behind = 0.0f, reach = 5.0f; };
 struct Rule   { On on = On::Start; Who who = Who::Player; int about = -1; float param = 0.0f; int words = -1; uint32_t pc = 0; };
 struct Step   { uint8_t op = 0, a = 0; uint16_t b = 0; float f = 0.0f; };
 
@@ -80,6 +98,7 @@ struct Program {
     std::vector<Area>   areas;
     std::vector<Target> targets;
     std::vector<Prop>   props;
+    std::vector<std::shared_ptr<Track>> tracks;
     std::vector<Rule>   rules;
     std::vector<Step>   steps;
     std::vector<std::string> strings, vars;

@@ -1122,7 +1122,7 @@ void PackagesSys::pkg_people_list(std::vector<PkgPeople>& out) const {
         float r = 0.0f;
         if (cars) for (const sector_roads::Line& l : *P.roads) if (l.cars > 0) for (const glm::vec3& p : l.p) r = std::max(r, glm::length(glm::vec2(p.x, p.z)));
         for (const float x : { P.plot_box.x, P.plot_box.z }) for (const float z : { P.plot_box.y, P.plot_box.w }) r = std::max(r, glm::length(glm::vec2(x - P.base.x, z - P.base.z)));
-        out.push_back({ P.id, f.empty() ? std::string() : P.p->uri(f), glm::dvec3(P.base), r, cars ? P.roads : nullptr });
+        out.push_back({ P.id, P.p->city, f.empty() ? std::string() : P.p->uri(f), glm::dvec3(P.base), r, cars ? P.roads : nullptr });
     }
 }
 

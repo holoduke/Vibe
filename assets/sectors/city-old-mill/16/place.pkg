@@ -1,7 +1,7 @@
 # city-old-mill: the road from home to old-mill, piece 16 of 26. Made by `vibe_sectors link`.
 vibe-place 2
 id city-old-mill-16
-version 4
+version 9
 places road.places
 heights ground/h_2-10-510-510.vht
 heights ground/h_2-10-510-511.vht
@@ -11,7 +11,7 @@ heights ground/h_2-14-8168-8175.vht
 heights ground/h_2-14-8168-8176.vht
 heights ground/h_2-14-8169-8175.vht
 heights ground/h_2-14-8169-8176.vht
-box plot -131.5 -123.6 500.6 345.3
+box plot -441.9 -297.0 435.3 145.9
 stream roads roads.ways read 5400 free 6200
 col roads.col
 ways roads.ways

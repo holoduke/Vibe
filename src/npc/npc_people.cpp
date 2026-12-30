@@ -1282,19 +1282,19 @@ void World::Impl::respawn(Agent& a) {
         if (home_nodes > 0) { const int nd = rng.pick(home_nodes); a.pos = nodes[size_t(nd)].p; a.at_node = nd; }
     } else {
         a.cs = Cruise; a.pose = Pose::Drive; a.dir = road.one_way || rng.chance(0.5f) ? 1 : -1;
-        a.s = rng.range(0.0f, std::max(road.length, 1.0f)); make_driver(a, police ? int(Police) : speeder ? int(Speeder) : -1); a.speed = a.v_want;
+        a.s = road_anywhere(rng); make_driver(a, police ? int(Police) : speeder ? int(Speeder) : -1); a.speed = a.v_want;
         if (was_bus) { a.bus = true; a.look = car_look(kTruck, look); a.cls = Slow; a.v_want = 15.0f; a.accel = 1.1f; a.side = 2.0f; a.gap_t = 1.9f; a.patience = 1e9f; a.speed = 0.0f; }
         // (not on top of the site, nor of another car)
         bool placed = false;
         for (int tries = 0; tries < 8 && !placed; ++tries) {
-            bool clear = !(site && std::abs(wrap_s(a.s - s_in + 0.5f * road.length) - 0.5f * road.length) < 400.0f);
-            for (const Agent& o : agents) if (&o != &a && o.kind == Kind::Car && o.gone <= 0.0f && o.cs == Cruise && std::abs(wrap_s(o.s - a.s + 0.5f * road.length) - 0.5f * road.length) < 40.0f) clear = false;
+            bool clear = !(site && road_apart(a.s, s_in) < 400.0f);
+            for (const Agent& o : agents) if (&o != &a && o.kind == Kind::Car && o.gone <= 0.0f && o.cs == Cruise && road_apart(o.s, a.s) < 40.0f) clear = false;
             if (clear && space) {                    // (nor on anything of another system's, nor where a player can see it appear: npc/vehicle_space.h)
                 glm::vec3 p; glm::vec2 fw;
                 if (lane_at(a, a.s, p, fw)) clear = !space->seen(p, 400.0f) && space->free(vs_box(vs_key_of(a), p, yaw_of(fw), 3.2f, 1.1f), 20.0f);
             }
             if (clear) { placed = true; break; }
-            a.s = rng.range(0.0f, std::max(road.length, 1.0f));
+            a.s = road_anywhere(rng);
         }
         car_on_road(a);
         if (!placed && space) { a.gone = 3.0f; a.hidden = true; a.pos.y -= 20000.0f; a.rear.y -= 20000.0f; }      // (no free place out of sight now: a little later)

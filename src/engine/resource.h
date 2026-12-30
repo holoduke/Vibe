@@ -9,6 +9,7 @@
 //                     the build folder, or the source tree a test was built from)
 //   cache:<path>      a file the game made or was given: cache/<path>
 //   pkg:<id>/<path>   a file of a mounted PLACE PACKAGE (engine/place_package.h): its folder, wherever it is
+//   pkg:<name>_kit/<path>   a file of a kit places are built of: assets/kits/<name>/<path> (no package, nothing to mount)
 //   file:<path>       a path as it is (a test's temporary folder, a modder's folder)
 //   <anything else>   taken as a path, as before (old call sites keep working)
 //
