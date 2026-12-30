@@ -117,6 +117,7 @@ struct VulkanEngine::PostFxState {
     VmaAllocation trk_alloc = nullptr;
     glm::vec2 trk_org{ 0.0f };
     bool trk_have = false;
+    bool trk_snowed = false;                        // the fine square of the snow's marks is kept (track_near.glsl)
     double trk_t = 0.0;                             // when the tracks were last stamped (their refill goes by time)
     float  trk_soil_acc = 0.0f;                     // [marks 2026-12-05] seconds gathered for the soil's next fade step (engine/soil_tracks.h fade_step)
     // [marks2 2026-12-05] the soil's wear in the WORLD's tiles (track_coarse.comp, scene bindings 72 + 73; engine/soil_tracks.h

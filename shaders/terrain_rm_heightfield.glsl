@@ -13,12 +13,10 @@
 // ray-marched snow scene - a bumpy sheet smoothly joined (smooth maximum) with
 // wind-blown drifts. It is part of the marched height, so it has a real
 // outline, hides the rills under it, shades and shadows itself.
-float snow_layer_h(vec2 wp) {            // metres of snow at full winter
-    float d1 = noise2(wp * 0.15 + 31.0);                 // drifts, several metres across
-    float d2 = noise2(wp * 0.50 + 7.0);                  // mounds
-    float d3 = noise2(wp * 2.6 + 3.0);                   // lumps
-    return 0.06 + 0.26 * d1 * d1 + 0.09 * d2 + 0.03 * d3;
-}
+#include "snow_depth.glsl"
+// How far off it is drawn at its depth (m from .. to): the snow buries what stands in it, so it has to be there long before one is.
+// (Till 2026-12-30 it went with the ground's small relief, over 10 to 26 m: the white land came up round everything as one walked.)
+const float kSnowFar0 = 45.0, kSnowFar1 = 130.0;
 float rm_smax(float a, float b, float k) { return log(exp(k * a) + exp(k * b)) / k; }
 // Ground relief `d` (already 0 on the paving) with the snow on top.
 // `road_keep`: 0 on the paving, 1 off it. On the paving the snow lies in
@@ -27,7 +25,7 @@ float rm_snow_on(float d, vec2 wp, float h, float road_keep) {
     float sn = g_snow;
     if (sn < 0.01 || (scene.water_params.x > 0.5 && h < scene.water_params.y + 0.05)) return d;
     float open_h = 0.0;
-    if (road_keep > 0.0) open_h = rm_smax(d, sn * snow_layer_h(wp), 28.0);
+    if (road_keep > 0.0) open_h = rm_smax(d, sn * snow_layer_h(wp) * (scene.water_params.x > 0.5 ? snow_shore(h - scene.water_params.y) : 1.0), 28.0);
     float road_h = 0.0;
     if (road_keep < 0.999)
         road_h = snow_road_patch(wp) * smoothstep(0.15, 0.6, sn) * (0.05 + 0.06 * noise2(wp * 1.7 + 5.0));
@@ -104,6 +102,7 @@ float gnd_near_share(float t) {
     float nr = 6.0 * px_m / (kGndSsdmMax * (clamp(t * 0.01, 0.0, 1.0) * 4.0 + 1.0));
     return 1.0 - ssdm_near_s(nr);
 }
+float g_snow_wall = 0.0;                 // how much of a trodden hole's side the pixel is on: broken loose, as white as the snow round it
 float g_snow_press = 0.0;                // ... and how hard it is trodden or driven flat there (snow_surface.glsl snow_light)
 float g_snow_lie = 0.0;                  // how much of this pixel lies under snow (0..1): the grass there is buried and casts no shade
 float g_gnd_ssdm_h = 0.0;                // metres, 0 = nothing to displace at this pixel
@@ -135,9 +134,10 @@ float circuit_relief(vec2 p, float ad) {
 // the road's shelf beside the gravel, full again from about 20 m (2026-11-30, the owner: the dirt
 // next to the main road had a little too much displacement).
 float rm_ground_relief_keep(vec2 wp, float t) {
-    if (t < 26. && !rm_far_chart() && brunaField(wp).y < 6.5) return 0.;
+    float far = g_snow > 0.01 ? kSnowFar1 : 26.0;
+    if (t < far && !rm_far_chart() && brunaField(wp).y < 6.5) return 0.;
     float keep = 1.0;
-    if (t < 26.0 && rm_hw_in(wp)) {
+    if (t < far && rm_hw_in(wp)) {
         // The rough edge of the paving can wander past 5.5 road units.
         // Skip junction work inside a lane, include bays and flares outside it.
         float d = rm_hw_dh(wp).x;
@@ -169,7 +169,8 @@ float rm_ground_detail(vec2 wp, float t, float h) {
 }
 float rm_ground_detail_raw(vec2 wp, float t, float h) {
     float w = 1.0 - smoothstep(10.0, 26.0, t);
-    if (w <= 0.0 || RMDBG(1024) || g_rm_no_relief) return 0.0;
+    float sw = g_snow < 0.01 ? w : 1.0 - smoothstep(kSnowFar0, kSnowFar1, t);      // (the snow's own reach)
+    if (sw <= 0.0 || RMDBG(1024) || g_rm_no_relief) return 0.0;
 #ifndef VIBE_LITE
     if (g_rm_ray_y > -1e8 && RMDBG(128)) return 0.0;       // profiling: the march without the relief (before any of its work: this measures what the relief costs the march)
 #endif
@@ -180,6 +181,12 @@ float rm_ground_detail_raw(vec2 wp, float t, float h) {
         float keep = scene.road_info.y;
         float rdist = rm_road_dist_thr(wp, keep + 0.9);                 // paving only; the dirt verge keeps its relief
         road_keep = smoothstep(keep + 0.1, keep + 0.9, rdist);
+    }
+    if (w <= 0.0) {      // (further off than the small relief: only the snow is left, without its lumps, and what is trodden in it as far as one sees that)
+        if (road_keep <= 0.0) return 0.0;
+        float s = g_snow * (snow_drift_h(wp) + 0.5 * kSnowLump) * (scene.water_params.x > 0.5 ? snow_shore(h - scene.water_params.y) : 1.0);
+        if (t < 45.0) s -= min(foot_depth(wp), s * 0.9);
+        return s * road_keep * sw;
     }
     // (only where there is road: this runs for every near step of the march, and the sand's
     // noise was being worked out - and thrown away - over all the open ground)
@@ -218,7 +225,7 @@ float rm_ground_detail_raw(vec2 wp, float t, float h) {
     sn_d = d * road_keep + rsand;
     }
     }
-    return rm_snow_on(sn_d, wp, h, road_keep) * w;
+    return rm_snow_on(g_snow < 0.01 ? sn_d : sn_d * w, wp, h, road_keep) * sw;
 }
 
 // Beyond the home tile: the ground round the camera as the engine bakes it while it moves
@@ -411,8 +418,8 @@ float terrainM_lod(vec2 p, float ray_t) {
     // single texture-bandwidth win on terrain pixels.
     h += sampleHeightDelta(wp);   // (reverted 80 m gate — no near/far seam)
 #ifndef VIBE_LITE      /* (the first-start build: the relief of a few centimetres is a fifth of its size) */
-    if (g_rm_ray_y - h > 0.34) {
-        if (!g_rm_no_relief) h += 0.30 * (1.0 - smoothstep(10.0, 26.0, ray_t)) * (1.0 - tpl);   // conservative bound
+    if (g_rm_ray_y - h > (g_snow < 0.01 ? 0.34 : 0.34 + kSnowDeepest)) {
+        if (!g_rm_no_relief) h += (0.30 * (1.0 - smoothstep(10.0, 26.0, ray_t)) + (g_snow < 0.01 ? 0.0 : kSnowDeepest * g_snow * (1.0 - smoothstep(kSnowFar0, kSnowFar1, ray_t)))) * (1.0 - tpl);   // conservative bound
     } else {
         h += rm_ground_detail(wp, ray_t, h) * (1.0 - tpl);
     }

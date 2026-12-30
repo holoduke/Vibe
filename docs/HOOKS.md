@@ -632,7 +632,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_GORE_PAVING` | `engine/vk_engine/places/bridges.cpp` |  | Junctions, measured: every mouth by rule, the tower's T, gores, pavements (2026-12-11, agent "junctions") |
 | `VIBE_NO_GPU_DECALS` | `engine/vk_engine/render/gpu_decals.cpp` |  | Shader size |
 | `VIBE_NO_GPU_MAP` | `engine/vk_engine/core/mem_log.cpp` | VIBE_NO_GPU_MAP=1: no table of what is where in video memory (the device-fault dump then names nothing) | The second machine (AMD): revalidation and the checklist (2026-12-04) |
-| `VIBE_NO_GPU_PARTICLES` | `engine/gpu_particles.cpp`, `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
+| `VIBE_NO_GPU_PARTICLES` | `engine/gpu_particles.cpp`, `engine/vk_engine/gpu_particles_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_GPU_RAIN` | `engine/vk_engine/fx.cpp` | rain on the GPU: engine/rain_params.h; VIBE_NO_GPU_RAIN=1: none at all, to measure what it costs | Rain at night: lit by the lamps, splashes, lamps in the wet road (2026-12-13, agent "rain") |
 | `VIBE_NO_GRASS_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` | VIBE_NO_GRASS_SHADOW=1: none; VIBE_GRASS_SHADOW=1: the long tufts only, 2: the near map only. | Levels of detail and shader builds |
 | `VIBE_NO_GRASS_TRAIL` | `engine/vk_engine/terrain/grass_trail.cpp`, `platform/macos/platform.cpp` | no trodden grass | Sound in space (2026-11-25; car sound, fifth pass) |
@@ -716,7 +716,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_OUTINGS` | `npc/commute.cpp` | VIBE_NO_OUTINGS=1: drivers only go to work and home, as before 2026-12-26 | Lives of their own: goals, people, outings (2026-12-26) |
 | `VIBE_NO_PAINT` | `engine/vk_engine/places/signals.cpp`, `engine/vk_engine/render/paint.cpp`, `engine/vk_engine/places/bridges.cpp` | other decks' and sheets' lines are made. With VIBE_NO_PAINT=1, or without the file, the ramps keep their mesh lines. | Painted markings (2026-12-11) |
 | `VIBE_NO_PARTICLE_COLLIDE` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
-| `VIBE_NO_PARTICLE_HALF` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
+| `VIBE_NO_PARTICLE_HALF` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_PARTY` | `levels/city/code/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
 | `VIBE_NO_PART_BATCH` | `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_PART_CULL` | `engine/vk_engine/render/mesh_part_cull.cpp`, `platform/macos/platform.cpp` |  | Cluster LOD (Nanite-style) - rocks |
@@ -971,7 +971,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_PEOPLE_SCALP` | `engine/vk_engine/player_body.cpp` | VIBE_PEOPLE_SCALP=<0..1>: every man's scalp hair that much (0 shaved), no hair cards (captures of a shaved head) | People's light, round two: hair, fine shade, materials, lamp shade, tee (2026-12-07, agent "plight2") |
 | `VIBE_PFX_AGX_LOOK` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_AUTO_EXPOSURE` | `engine/vk_engine/render/post_fx.cpp` |  | Post effects after the reference game (2026-11-26) |
-| `VIBE_PFX_BLOOM` | `engine/vk_engine/render/post_fx.cpp` |  |  |
+| `VIBE_PFX_BLOOM` | `engine/vk_engine/render/post_fx.cpp` |  | Levels of detail and shader builds |
 | `VIBE_PFX_COLORBLIND_MODE` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_CONTRAST` | `engine/vk_engine/render/post_fx.cpp` | VIBE_PFX_CONTRAST=<0..2>: the picture's contrast | The picture's contrast (2026-12-24) |
 | `VIBE_PFX_DOF_STRENGTH` | `engine/vk_engine/render/post_fx.cpp` |  | Post effects after the reference game (2026-11-26) |

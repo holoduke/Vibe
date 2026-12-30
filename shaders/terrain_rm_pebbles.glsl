@@ -343,7 +343,8 @@ float foot_prints(vec2 p);
 // beside a track (negative there: the snow pushed out of a rut stands up - the reference's
 // displacement -depth + 0.5 rim).
 float foot_depth(vec2 p, vec2 tr) {
-    return max(foot_prints(p), tr.x) - 0.5 * tr.y;
+    float fp = foot_prints(p);
+    return max(fp, tr.x + 0.35 * fp) - 0.5 * tr.y;      // (a hole trodden in deep snow: the sole's own shape at the bottom of it)
 }
 float foot_depth(vec2 p) { return foot_depth(p, track_dr(p)); }
 float foot_prints(vec2 p) {

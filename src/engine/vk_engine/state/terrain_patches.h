@@ -21,6 +21,11 @@ struct VulkanEngine::TerrainPatchState {
     // Each level doubles the spacing. Patches span 16 to 2048 metres.
     static constexpr float    kSpacing0   = 0.25f;
     static constexpr int      kLevels     = 8;
+    // IN SNOW THE MESH IS FINER ROUND THE EYE (2026-12-30): 12.5 and 6.25 cm, levels -1 and -2, so that a trench somebody trod has real
+    // walls and hides his legs. Only while snow lies; their boxes are their parent's.
+    static constexpr int      kSnowLevels = 2;
+    static constexpr float    kSnowReach[kSnowLevels] = { 18.0f, 9.0f };      // (a patch of level 0 / -1 nearer than this is split)
+    static float side(int level) { return level >= 0 ? float(kN) * kSpacing0 * float(1 << level) : float(kN) * kSpacing0 / float(1 << -level); }
     static constexpr uint32_t kMaxPatches = 1024;
     static constexpr uint32_t kTileAxis = 3;   // terrain_patch_tiles.glsl
     static constexpr uint32_t kTiles = kTileAxis * kTileAxis;

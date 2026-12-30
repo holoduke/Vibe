@@ -17,6 +17,7 @@ struct Stamp { vec4 seg; vec4 par; };   // (track_stamp.comp: seg xz + the way b
 layout(std430, set = 0, binding = 1) readonly buffer Stamps {
     vec4 head;          // (track_stamp.comp)
     vec4 org;
+    vec4 par2;
     vec4 flags;         // z: all the stamps (head.x: those for the fine window only - they come first)
     Stamp s[];
 } st;

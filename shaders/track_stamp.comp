@@ -7,7 +7,8 @@
 // so a fast car leaves an unbroken rut): a car its four wheels, a person a trodden path.
 // While snow falls (slowly) or with no snow lying (quickly) the tracks fill again (head.y:
 // the decay for this frame's time, post_fx.cpp).
-//   1024 x 1024 texels of 6.25 cm (a 64 m square).
+//   1024 x 1024 texels of 6.25 cm (a 64 m square), and in snow a second square under it in the same picture (rows N .. 2 N):
+//   the snow alone, 2.5 cm a texel, 25.6 m round the player (2026-12-30: a trench's edge at 6 cm was a saw).
 // [roads 2026-12-05] THE SOIL'S WEAR (.y; the owner: "also show tracks of cars", "also new tracks with displacement"):
 // beside the snow's depth, how often wheels have rolled over a texel - every pass adds about par.z (1 a car's tyre,
 // 0.25 a foot: a frame adds par.z x how much of the tyre's length this frame's move is, so a pass adds the same at
@@ -25,12 +26,16 @@ struct Stamp { vec4 seg; vec4 par; };   // seg: xz, the way back this frame (xz)
 layout(std430, set = 0, binding = 2) readonly buffer Stamps {
     vec4 head;          // x: stamps for this window (the nearest come first; flags.z all - track_coarse.comp), y: decay this frame, z: metres a texel, w: texels a side
     vec4 org;           // xy: this frame's window corner (world x, z), zw: the frame before's
+    vec4 par2;          // x: 1 = snow lies (its edges break off in clods and slide; the fine square is kept), y: 1 = since this frame
     vec4 flags;         // x: 2 = show the tracks in colour (VIBE_TEST_TRACKS=2), y: [ruts] 1 = the CPU's soil wear is in binding 4, z: all the stamps (track_coarse.comp), w: 1 = the world's tiles are there
     Stamp s[];
 } st;
 #include "post_fx.glsl"
 layout(std430, set = 0, binding = 3) buffer PostFxB { PostFxData d; } pfx;
 #include "track_soil.glsl"
+#include "track_near.glsl"
+shared uint g_n;
+shared int g_list[96];
 layout(std430, set = 0, binding = 4) readonly buffer SoilW { uint w[]; } soil;      // [ruts] the CPU's wear, two halves a word
 float soil_wear(ivec2 wt, int N) {      // (world texel wt; N a power of two: & is the mod, negatives too)
     ivec2 m = wt & ivec2(N - 1);
@@ -42,25 +47,56 @@ float soil_wear(ivec2 wt, int N) {      // (world texel wt; N a power of two: & 
 void main() {
     ivec2 t = ivec2(gl_GlobalInvocationID.xy);
     int N = int(st.head.w);
-    if (t.x >= N || t.y >= N) return;
-    if (t == ivec2(0)) { pfx.d.trk_x = st.org.x; pfx.d.trk_z = st.org.y; pfx.d.trk_on = max(st.flags.x, 1.0); }
-    float tex = st.head.z;
-    vec2 w = st.org.xy + (vec2(t) + 0.5) * tex;
-    ivec2 pt = t + ivec2(round((st.org.xy - st.org.zw) / tex));
-    float D = 0.0;
-    if (all(greaterThanEqual(pt, ivec2(0))) && all(lessThan(pt, ivec2(N)))) D = texelFetch(u_prev, pt, 0).x * st.head.y;
+    // THE MARKS THAT CAN REACH THIS GROUP of 8 x 8 texels, once for all of them
+    uint li = gl_LocalInvocationIndex;
+    if (li == 0u) g_n = 0u;
+    barrier();
+    bool near = int(gl_WorkGroupID.y) * 8 >= N;
+    float tex = near ? kTrkNearTexel : st.head.z;
+    vec2 org = st.org.xy + (near ? kTrkNearOff : 0.0);
+    if (near) t.y -= N;
     int n = int(st.head.x + 0.5);
-    for (int i = 0; i < n; ++i) {
+    {
+        vec2 c = org + (vec2(gl_WorkGroupID.xy) * 8.0 - vec2(0.0, near ? float(N) : 0.0) + 4.0) * tex;
+        for (int i = int(li); i < n; i += 64) {
+            vec2 a = st.s[i].seg.xy, ab = -st.s[i].seg.zw;
+            float h = clamp(dot(c - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+            if (length(c - (a + ab * h)) < st.s[i].par.x * 1.7 + 5.7 * tex) { uint k = atomicAdd(g_n, 1u); if (k < 96u) g_list[k] = i; }
+        }
+    }
+    barrier();
+    if (t.x >= N || t.y >= N) return;
+    if (!near && t == ivec2(0)) { pfx.d.trk_x = st.org.x; pfx.d.trk_z = st.org.y; pfx.d.trk_on = max(st.flags.x, 1.0); }
+    vec2 w = org + (vec2(t) + 0.5) * tex;
+    ivec2 pt = t + ivec2(round((st.org.xy - st.org.zw) / tex));
+    ivec2 row = ivec2(0, near ? N : 0);
+    float keep = near && st.par2.y > 0.5 ? 0.0 : st.head.y;      // (par2.y: the snow has only just come)
+    float D = 0.0;
+    if (all(greaterThanEqual(pt, ivec2(0))) && all(lessThan(pt, ivec2(N)))) D = texelFetch(u_prev, pt + row, 0).x * keep;
+    // DEEP SNOW DOES NOT STAND UPRIGHT (2026-12-30): what is steeper than about 65 degrees slides, a little each time the picture is made anew.
+    if (st.par2.x > 0.5) {
+        float hi = 0.0;
+        for (int k = 0; k < 4; ++k) {
+            ivec2 q = pt + (k < 2 ? ivec2(k * 2 - 1, 0) : ivec2(0, k * 2 - 5));
+            if (all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, ivec2(N)))) hi = max(hi, texelFetch(u_prev, q + row, 0).x * keep);
+        }
+        D = max(D, min(hi - 2.2 * tex, D + 0.02));
+    }
+    uint found = min(g_n, 96u);
+    float rag = st.par2.x > 0.5 && found > 0u ? (clod(w * 9.0) - 0.5) * 0.45 + (clod(w * 3.1 + 17.0) - 0.5) * 0.35 + (near ? (clod(w * 23.0 + 5.0) - 0.5) * 0.30 : 0.0) : 0.0;
+    for (uint f = 0u; f < found; ++f) {
+        int i = g_list[f];
         vec2 a = st.s[i].seg.xy, b = a - st.s[i].seg.zw;
         vec2 ab = b - a;
         float h = clamp(dot(w - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
         float d = length(w - (a + ab * h));
         float r = st.s[i].par.x;
+        d += rag * r * smoothstep(0.06, 0.20, st.s[i].par.y);
         if (d < r) D = max(D, st.s[i].par.y * smoothstep(r, r * 0.45, d));
     }
     // [ruts] the soil: the CPU's wear here, and the rut's depth spread across (within the window; soil_field.h sums the same)
     float W = 0.0, Bx = 0.0;
-    if (st.flags.y > 0.5) {
+    if (st.flags.y > 0.5 && !near) {
         ivec2 wt = ivec2(round(st.org.xy / tex)) + t;
         W = soil_wear(wt, N);
         float gs = 0.0;
@@ -72,5 +108,5 @@ void main() {
         }
         Bx /= gs;
     }
-    imageStore(o_depth, t, vec4(D, W, Bx, 0.0));
+    imageStore(o_depth, t + row, vec4(D, W, Bx, 0.0));
 }

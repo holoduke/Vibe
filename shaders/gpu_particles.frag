@@ -55,6 +55,12 @@ float vnoise(vec3 x) {
                mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 
+// SNOW IN THE AIR (powder, clods; 2026-12-30): as bright as the snow lying under it - by the sun's height, not by the way it faces: the light
+// goes in and comes out all round, so it is never dark in its own shade either. sun_in: the share of the sun, sky: of the sky.
+vec3 gp_snow_light(vec3 alb, vec3 sun, float vis, float up, float sun_in, float sky, vec3 lamps) {
+    return alb * (sun * (mix(0.25, 1.0, vis) * max(up, 0.06) * sun_in) + scene.sky_color.rgb * sky + lamps * (0.3 / (1.0 + max(lamps.r, max(lamps.g, lamps.b)))));
+}
+
 void main() {
     int   kind = int(vData.w + 0.5) & 15;
     int   fl   = int(vData.w + 0.5) >> 4;
@@ -127,9 +133,11 @@ void main() {
         vec3 hn = normalize(vec3(fract(seed * 13.7) - 0.5, fract(seed * 7.31) - 0.5, fract(seed * 3.17) - 0.5) + vec3(0.0, 0.0, 0.0001));
         vec3 N = normalize(V * 0.8 + hn);
         float fvis; vec3 flocal;
-        fxf_light(vWorld, -V, fvis, flocal);
-        vec3 alb = vColor.rgb * (0.75 + 0.5 * n);
+        float snow = smoothstep(0.70, 0.84, min(vColor.r, vColor.b));      // (a clod of snow: the light goes in and comes out all round)
+        fxf_light(vWorld + vec3(0.0, 0.5 * snow, 0.0), -V, fvis, flocal);
+        vec3 alb = vColor.rgb * mix(0.75 + 0.5 * n, 0.92 + 0.16 * n, snow);
         vec3 lit = alb * (sun * fvis * max(dot(N, L), 0.0) * 0.9 + scene.sky_color.rgb * 0.5 + flocal * 0.6 + 0.02);
+        if (snow > 0.0) lit = mix(lit, gp_snow_light(min(alb, vec3(0.97)), sun, fvis, L.y, 0.55 + 0.50 * max(dot(N, L), 0.0), 0.65, flocal), snow);
         float a = clamp(vColor.a * (1.0 - smoothstep(0.8, 1.0, k)), 0.0, 1.0);
         outColor = vec4(gp_fog(lit * a, a, dist), a);
         return;
@@ -322,14 +330,19 @@ void main() {
     // lit: a rounded puff (a normal from the quad's corner and the eye), the sun through the fog
     // volume's visibility with a forward-scattering lobe, the sky from above more than below
     vec3 Np = normalize(vRight * vUv.x + vUp * vUv.y + V * sqrt(max(1.0 - r2, 0.0)));
+    float powder = smoothstep(0.70, 0.84, min(vColor.r, vColor.b));      // (powder snow, by its whiteness)
     float fvis; vec3 flocal;
-    fxf_light(vWorld, -V, fvis, flocal);
+    fxf_light(vWorld + vec3(0.0, 0.5 * powder, 0.0), -V, fvis, flocal);      // (the fog's cells at the ground lie half in it: puffs there were white in one place, grey in the next)
     float mu = dot(-V, L);
     const float g = 0.35;
     float hg = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) * 0.25;
     float wrap = clamp(dot(Np, L) * 0.5 + 0.5, 0.0, 1.0);
     vec3 alb = vColor.rgb;
+    alb = min(alb, vec3(mix(4.0, 0.97, powder)));
     vec3 lit = alb * (sun * fvis * (0.55 * wrap + 0.6 * hg) + scene.sky_color.rgb * (0.42 + 0.18 * Np.y) + flocal * 0.75 + 0.02);
+    if (powder > 0.0) {
+        lit = mix(lit, gp_snow_light(alb, sun, fvis, L.y, 0.62 + 0.25 * wrap + 0.15 * pow(clamp(mu, 0.0, 1.0), 4.0), 0.58 + 0.10 * Np.y, flocal), powder);
+    }
     // embers in young smoke from a fire (flag 2): a dull glow from inside early on
     if ((fl & 2) != 0) lit += vec3(1.0, 0.32, 0.06) * (2.5 * exp(-k * 14.0) * body);
     float a = clamp(body * life_a * soft * near * vColor.a, 0.0, 1.0);

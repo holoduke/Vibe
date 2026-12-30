@@ -354,7 +354,9 @@ void GroundSys::grass_trail_update(VkCommandBuffer cmd) {
                 // (a part lying on the ground - within its radius and a little of it - presses its capsule in; one held up does not)
                 if (p.y - r - eng.sys<CarGroundSys>().people_ground(p.x, p.z) > 0.12f) continue;
                 const glm::vec3 ax = (q * glm::inverse(c.q0[part])) * c.half0[part];       // (half the capsule's axis, as corpse_bolt_hits)
-                stamp(glm::vec2(p.x + ax.x, p.z + ax.z), glm::vec2(2.0f * ax.x, 2.0f * ax.z), r * 1.15f, 0.6f * r);
+                // (in deep snow it lies in a hole down to the ground)
+                const float deep = std::max(0.6f * r, snow_at(p.x, p.z, p.y - r));
+                stamp(glm::vec2(p.x + ax.x, p.z + ax.z), glm::vec2(2.0f * ax.x, 2.0f * ax.z), snow_feet::mouth(r * 1.15f, deep), deep);
             }
         }
         int hard_n = 0, asked_n = 0; double hard_us = 0.0;      // ([marks3] cars on a hard road / asked, the time the asking took)
@@ -405,6 +407,15 @@ void GroundSys::grass_trail_update(VkCommandBuffer cmd) {
             }
             return soil_tracks::ground_kind(hard, dirt, wk);
         };
+        // THE LEGS OF THE PEOPLE NEAR BY, in snow (snow_feet.cpp): theirs need no print a stride.
+        snow_feet_marks(trk, cap, dt, [&](float x, float z, float y) { return ground_at(x, z, y) == soil_tracks::Ground::Hard; });
+        const bool snowed = eng.env_ && eng.env_->snow > 0.05f;
+        const auto legs_of = [&](int walker) {
+            const uint32_t who = walker == npc::kMaxViews ? ~0u : uint32_t(walker) + 1u;
+            return snowed && std::any_of(legs.begin(), legs.end(), [&](const snow_feet::Legs& l) { return l.who == who; });
+        };
+        // (a wheel goes down to the ground: 10 cm of it on a road or where little lies, all of it in a drift)
+        const auto rut = [&](glm::vec2 p, float ground) { return snowed ? std::max(0.10f, 0.9f * snow_at(p.x, p.y, ground)) : 0.10f; };
         // [ruts 2026-12-05] THE PLAYERS' CARS: each wheel where it is on the car (its body and wheel_pos - the place the physics
         // has it, the same on every machine from the car's replicated pose), at any distance (the other player's ruts must be
         // in this machine's field too: soil_field.h "the same on every machine"), while it touches the ground.
@@ -444,11 +455,23 @@ void GroundSys::grass_trail_update(VkCommandBuffer cmd) {
                     }
                     const auto pass = soil_tracks::tyre_pass(ground, puddle, r, slip, up, lift);
                     hard_n += pass.soil.press <= 0.0f ? 1 : 0;
-                    stamp(now[size_t(k)], back, pass.radius, 0.10f, pass.soil.press, pass.soil.cap);
+                    const float deep = rut(now[size_t(k)], w.y - J.wheel_radius);
+                    stamp(now[size_t(k)], back, pass.radius + snow_feet::kBank * (deep - 0.10f), deep, pass.soil.press, pass.soil.cap);
                 }
                 asked_n += moved ? 1 : 0;
                 wprev[c] = now; wok[c] = contacts;
             }
+        }
+        // How deep the player stands in it: his pace, the powder at his boots.
+        {
+            const glm::vec3 p = eng.player_.position;
+            const float feet = p.y - game::Player::kHalfExtents.y;
+            float deep = 0.0f;
+            if (snowed && !eng.body_seated_ && !eng.fly_mode_ && eng.player_.on_ground) {
+                const float g = eng.sys<CarGroundSys>().people_ground(p.x, p.z);
+                if (feet < g + 0.25f && ground_at(p.x, p.z, feet) != soil_tracks::Ground::Hard) deep = std::max(snow_at(p.x, p.z, g) - std::max(feet - g, 0.0f), 0.0f);
+            }
+            snow_underfoot += (deep - snow_underfoot) * std::min(dt * 8.0f, 1.0f);
         }
         int n_fine = -1;      // ([marks2] the stamps for the fine window: those of the bodies within it - the nearest come first)
         for (const Pusher& B : all) {
@@ -471,8 +494,11 @@ void GroundSys::grass_trail_update(VkCommandBuffer cmd) {
             if (B.r > 1.0f) {
                 if (sp < 0.3f) continue;
                 const glm::vec2 fw = vel / sp, rt(-fw.y, fw.x);
-                for (int k = 0; k < 4; ++k)
-                    stamp(pos + fw * ((k < 2) ? 1.3f : -1.3f) + rt * ((k & 1) ? 0.78f : -0.78f), back, 0.15f, 0.10f, pr.press, pr.cap);   // (a tyre's width, 10 cm deep in snow)
+                for (int k = 0; k < 4; ++k) {
+                    const glm::vec2 w = pos + fw * ((k < 2) ? 1.3f : -1.3f) + rt * ((k & 1) ? 0.78f : -0.78f);
+                    const float deep = rut(w, B.h.x + 0.2f);
+                    stamp(w, back, 0.15f + snow_feet::kBank * (deep - 0.10f), deep, pr.press, pr.cap);   // (a tyre's width, 10 cm deep in snow)
+                }
             } else {
                 // Plant one sole per stride. Never sweep both feet from frame to frame.
                 if (B.walker < 0) continue;
@@ -492,8 +518,9 @@ void GroundSys::grass_trail_update(VkCommandBuffer cmd) {
                 g.left = !g.left;
                 g.last = pos;
                 // The player has detailed heel and toe relief in the terrain shader.
-                const float depth = B.walker == npc::kMaxViews ? 0.f : .045f;
-                stamp(sole + forward * .085f, forward * .17f, .055f, depth,
+                const bool own = B.walker == npc::kMaxViews || legs_of(B.walker);
+                const float depth = own ? 0.f : snowed ? std::max(.045f, .8f * snow_at(sole.x, sole.y, B.h.x)) : .045f;
+                stamp(sole + forward * .085f, forward * .17f, depth > .06f ? snow_feet::mouth(.09f, depth) : .055f, depth,
                       soil_tracks::kFootPress, soil_tracks::wear_for_depth(.02f));
             }
         }

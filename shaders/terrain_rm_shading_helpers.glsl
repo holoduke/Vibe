@@ -107,7 +107,20 @@ vec3 calcNormal(vec3 pos, float t) {
     d3 = vec3(0.0);
     float stone_keep = 1.0;
     // (none at all where the slope leaves nothing of it)
-    RM_ONE_COPY for (int i = 0; i < (kf <= 0.0 ? 0 : RMDBG(1048576) ? 1 : 3); ++i) {
+    // (beyond the small relief's reach only the snow is left, and its noise knows its own slope: once, not three times over
+    //  with the roads and the prints each time - that was 2 ms on a white hillside, 2026-12-30)
+    bool only_snow = t >= 26.0 && g_snow > 0.01;
+    if (only_snow && kf > 0.0 && t < kSnowFar1 && !g_rm_no_relief && !RMDBG(1024)) {
+        float sk = rm_ground_relief_keep(pos.xz, t) * (1.0 - smoothstep(kSnowFar0, kSnowFar1, t)) * g_snow;
+        if (scene.water_params.x > 0.5) sk *= snow_shore(bC - scene.water_params.y);
+        float rk = scene.road_info.y;
+        sk *= smoothstep(rk + 0.1, rk + 0.9, rm_road_dist_thr(pos.xz, rk + 0.9));
+        if (sk > 0.0) {
+            vec3 sg = snow_layer_hg(pos.xz, 1.0 - smoothstep(30.0, 60.0, t)) * sk;
+            d3 = sg.xxx + vec3(0.0, sg.yz * eps);
+        }
+    }
+    RM_ONE_COPY for (int i = 0; i < (kf <= 0.0 || only_snow ? 0 : RMDBG(1048576) ? 1 : 3); ++i) {
         float keep;
         float dd = rm_ground_detail(i == 0 ? pos.xz : pos.xz + (i == 1 ? vec2(eps, 0.0) : vec2(0.0, eps)), t, i == 0 ? bC : (i == 1 ? bR : bU), keep);
         if (i == 0) { d3.x = dd; stone_keep = keep; }

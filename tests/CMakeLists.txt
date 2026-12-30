@@ -132,6 +132,7 @@ add_executable(vibe_tests
     test_shark.cpp
     test_place_poles.cpp
     test_road_surface.cpp
+    test_snow_depth.cpp
     test_road_decks.cpp
     test_soil_ruts.cpp
     test_sound_space.cpp

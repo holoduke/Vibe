@@ -24,6 +24,8 @@
 #include "engine/vk_engine.h"
 #include "engine/sky_light.h"
 #include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/car_ground.h"
+#include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -858,7 +860,29 @@ void VulkanEngine::update_footprints(float dt) {
         left = !left;
         last = pos;
     };
-    step(player_.position, player_.velocity, player_.yaw, player_.on_ground && !player_swimming_ && !fly_mode_ && !body_seated_, foot_last_, foot_left_);
+    // THE PLAYER'S PRINTS LIE WHERE HIS FEET STAND (2026-12-30, engine/snow_feet.h): a print a stride, a hand's width left and right of the way
+    // he went, lay beside the boots that were drawn. Without a body that is drawn (none loaded yet): a print a stride.
+    const auto& legs = sys<GroundSys>().legs;
+    const bool walks = player_.on_ground && !player_swimming_ && !fly_mode_ && !body_seated_;
+    static snow_feet::Legs was; static bool known = false; static glm::vec2 last[2]{};
+    if (walks && !legs.empty() && legs[0].who == ~0u) {
+        const snow_feet::Legs& now = legs[0];
+        if (known && prints_at(player_.position))
+            for (int l = 0; l < 2; ++l) {
+                const glm::vec3 a = now.j[l][1], b = now.j[l][2];
+                if (!snow_feet::planted(now, was, l, dt, sys<CarGroundSys>().people_ground(a.x, a.z), last[l])) continue;
+                const glm::vec2 fw = glm::vec2(b.x - a.x, b.z - a.z) / std::max(glm::length(glm::vec2(b.x - a.x, b.z - a.z)), 1e-3f);
+                const glm::vec2 mid = glm::vec2(a.x, a.z) + fw * 0.075f;
+                last[l] = { a.x, a.z };
+                footprints_[foot_next_] = glm::vec4(mid, std::atan2(fw.x, -fw.y), 1.0f);
+                foot_next_ = (foot_next_ + 1) % 32;
+            }
+        was = now; known = true;
+        foot_last_ = player_.position;
+    } else {
+        known = false;
+        step(player_.position, player_.velocity, player_.yaw, walks, foot_last_, foot_left_);
+    }
     for (auto& a : mp_->avatars) {
         if (!a.id) continue;
         step(glm::vec3(a.st.px, a.st.py, a.st.pz), glm::vec3(a.st.vx, a.st.vy, a.st.vz), a.st.yaw,

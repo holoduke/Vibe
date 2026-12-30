@@ -1,6 +1,10 @@
 #pragma once
 // terrain/blast_dirt.cpp, terrain/craters.cpp, terrain/grass_trail.cpp, terrain/ground_fx.cpp, terrain/ground_shapes.cpp, terrain/kit_atlas.cpp, terrain/terrain_patches.cpp, terrain/trails_gpu.cpp, terrain/wind_fluid.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
+#include "engine/snow_feet.h"
+
+#include <functional>
+#include <vector>
 
 namespace vibe {
 
@@ -46,6 +50,15 @@ template<> struct VulkanEngine::Sys<GroundSysTag> : SysBase {
     void init_grass_trail();
     void destroy_grass_trail();
     void grass_trail_update(VkCommandBuffer cmd);
+    // The snow round the feet (terrain/snow_feet.cpp).
+    float snow_at(float x, float z, float ground) const;      // how deep it lies on the open ground there (m)
+    // what this frame's legs press out of it, two rows a mark; hard(x, z, y): paving, a floor - nothing lies there
+    void snow_feet_marks(std::vector<glm::vec4>& out, size_t most, float dt, const std::function<bool(float, float, float)>& hard);
+    float snow_on_legs(uint32_t who) const;      // how high it clings to somebody's legs (m over the sole)
+    float snow_settled = 0.0f;                   // 0..1: what falling snow has left on people's hair and shoulders
+    std::vector<glm::vec4> scratch_marks;
+    std::vector<snow_feet::Legs> legs;      // the legs of the people near by as they were last drawn (people/people_caps.cpp), the player's first
+    float snow_underfoot = 0.0f;            // how deep the player stands in it (0 on paving, on a floor, in the air)
     // The wind field round the camera (vk_engine/wind_fluid.cpp): scene binding 45.
     void init_wind_fluid();
     void destroy_wind_fluid();

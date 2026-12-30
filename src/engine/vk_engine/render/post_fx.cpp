@@ -304,16 +304,16 @@ void VulkanEngine::pfx_create_passes() {
     // Tracks in snow and sand: two passes, the stamps' buffer, the two pictures (fixed size).
     P.p_trk_stamp = pfx_make_pass(device_, pipeline_cache_, "track_stamp.comp.spv", { S, I, B, B, B }, 16);      // ([ruts] 4: the CPU's soil wear - engine/soil_field.h)
     P.p_trk_coarse = pfx_make_pass(device_, pipeline_cache_, "track_coarse.comp.spv", { I, B, B }, 32);      // [marks2 2026-12-05] the soil's wear in the world
-    P.p_trk_rim   = pfx_make_pass(device_, pipeline_cache_, "track_rim.comp.spv",   { S, I }, 16);
+    P.p_trk_rim   = pfx_make_pass(device_, pipeline_cache_, "track_rim.comp.spv",   { S, I }, 32);
     {
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bci.size = 48 + size_t(PostFxState::kTrkMaxStamps) * 32;
+        bci.size = 64 + size_t(PostFxState::kTrkMaxStamps) * 32;
         bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
         vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &P.trk_buf, &P.trk_alloc, nullptr), "track stamps");
-        const VkExtent2D te{ PostFxState::kTrkN, PostFxState::kTrkN };
+        const VkExtent2D te{ PostFxState::kTrkN, 2 * PostFxState::kTrkN };      // (under the 64 m window the snow's fine square: track_near.glsl)
         pfx_make_image(device_, allocator_, P.trk_c, te, 1, VK_FORMAT_R16G16B16A16_SFLOAT, "tracks");      // (snow depth, its rim, the soil's wear, its rut's rim: track_rim.comp)
         pfx_make_image(device_, allocator_, P.trk_tmp, te, 1, VK_FORMAT_R16G16B16A16_SFLOAT, "tracks depth");      // (snow depth, the soil's wear, [ruts] its depth spread across)
         // [ruts 2026-12-05] the window's soil wear from the CPU (engine/soil_field.h sync_window): host-visible, written in place
@@ -1203,7 +1203,9 @@ void VulkanEngine::post_fx_tracks(VkCommandBuffer cmd, const std::vector<glm::ve
     // [marks 2026-12-05] in steps of 6 s, not a little every frame: the wear is a half float, and a factor of 0.99999 a frame
     // took a whole step of it off each frame - the ruts were gone in seconds (engine/soil_tracks.h fade_step)
     const float soil_decay = soil_tracks::fade_step(P.trk_soil_acc, tdt);
-    struct { glm::vec4 head, org, flags; glm::vec4 s[2 * PostFxState::kTrkMaxStamps]; } blk{};
+    struct { glm::vec4 head, org, par2, flags; glm::vec4 s[2 * PostFxState::kTrkMaxStamps]; } blk{};
+    const bool snowed = snow * 255.0f >= 14.0f;      // (track_read.glsl asks the same)
+    blk.par2 = glm::vec4(snowed ? 1.0f : 0.0f, snowed && !P.trk_snowed ? 1.0f : 0.0f, 0.0f, 0.0f);
     std::vector<glm::vec4> st = stamps;
     // ([marks2] the stamps for the fine window come first - grass_trail.cpp; the rest only for the world's coarse window)
     int n_fine = P.trk_n_fine < 0 ? int(st.size() / 2) : std::min(P.trk_n_fine, int(st.size() / 2));
@@ -1286,7 +1288,7 @@ void VulkanEngine::post_fx_tracks(VkCommandBuffer cmd, const std::vector<glm::ve
                        std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - q0).count());
     }
     blk.flags = glm::vec4(tt && (std::atoi(tt) == 2 || std::atoi(tt) == 3) ? float(std::atoi(tt)) : 1.0f, soil_cpu ? 1.0f : 0.0f, float(n), P.trk_tiles ? 1.0f : 0.0f);
-    vkCmdUpdateBuffer(cmd, P.trk_buf, 0, 48 + size_t(n) * 32, &blk);
+    vkCmdUpdateBuffer(cmd, P.trk_buf, 0, 64 + size_t(n) * 32, &blk);
     // [marks2 2026-12-05] THE SOIL'S WEAR IN THE WORLD'S TILES (track_coarse.comp; engine/soil_tracks.h "THE MARKS IN THE
     // WORLD"): the tiles this frame's wheels mark get a slot (a slot newly given is cleared first), the table goes to the GPU
     // when it changed; then the fade's step (every layer, seldom) and the stamps, per tile over the box round its stamps.
@@ -1365,11 +1367,14 @@ void VulkanEngine::post_fx_tracks(VkCommandBuffer cmd, const std::vector<glm::ve
         pfx_barrier(cmd);      // (the fine window takes what re-enters it from here: track_stamp.comp)
     }
     // Nothing new: no print, no fade's step, the window where it was - the picture of the frame before stands.
-    if (prev == P.trk_org && n_fine == 0 && decay == 1.0f && soil_new == 0) return;
-    const uint32_t N = PostFxState::kTrkN;
-    pfx_dispatch(cmd, P.p_trk_stamp, P.s_trk_stamp, glm::vec4(0.0f), N, N);
+    if (prev == P.trk_org && n_fine == 0 && decay == 1.0f && soil_new == 0 && snowed == P.trk_snowed) return;
+    P.trk_snowed = snowed;
+    const uint32_t N = PostFxState::kTrkN, H = snowed ? 2 * N : N;
+    pfx_dispatch(cmd, P.p_trk_stamp, P.s_trk_stamp, glm::vec4(0.0f), N, H);
     pfx_barrier(cmd);
-    pfx_dispatch(cmd, P.p_trk_rim, P.s_trk_rim, glm::vec4(float(N), 2.6f, soil_cpu ? 1.0f : 0.0f, 0.0f), N, N);
+    const glm::vec4 rim[2] = { glm::vec4(float(N), 2.6f, soil_cpu ? 1.0f : 0.0f, snowed ? 1.0f : 0.0f), glm::vec4(P.trk_org, 0.0f, 0.0f) };
+    vkCmdPushConstants(cmd, P.p_trk_rim.layout, VK_SHADER_STAGE_COMPUTE_BIT, 16, 16, &rim[1]);
+    pfx_dispatch(cmd, P.p_trk_rim, P.s_trk_rim, rim[0], N, H);
     pfx_barrier(cmd);
 }
 

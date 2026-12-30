@@ -6,6 +6,8 @@
 
 #include "engine/vk_engine.h"
 #include "engine/sector_tunnel.h"
+#include "engine/vk_engine/systems/ground.h"
+#include "engine/snow_depth.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/stair_walk.h"
 #include "engine/vk_engine/systems/tunnels.h"
@@ -629,7 +631,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 pin.swim = player_swimming_;
                 pin.water_y = wl;
                 pin.wade = player_swimming_ ? 0.0f : glm::smoothstep(0.08f, 0.6f, sub);
-                pin.wade_pace = open_w && !player_swimming_ ? game::swim::wade_pace(wl - feet0) : 1.0f;
+                pin.wade_pace = open_w && !player_swimming_ ? game::swim::wade_pace(wl - feet0) : snow_depth::pace(sys<GroundSys>().snow_underfoot);
                 pin.stair_pace = player_.on_ground && !player_swimming_ && !fly_mode_ ? sys<StairStepsSys>().pace(game::kPlayerMove.max_walk_speed *
                     game::pace_mult(pin.sprint && !pin.crawl, pin.crawl, pin.aiming) * std::min(glm::length(pin.move_axis()), 1.0f)) : 1.0f;
                 // Entering the water: a splash sized by how hard we hit it.
@@ -1076,7 +1078,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     const auto surface=footsteps::surface(paved,feet-h,h-rt_.water_level,ny,season_w_[3]);
                     const float vol=glm::clamp(.132f+.022f*speed,.15f,.39f)*(1-.55f*player_.crouch_factor);
                     // POWDER: the boot throws a little loose snow forwards and up, more of it at a run (snow_surface.glsl is the snow it lies in)
-                    if (surface==footsteps::Snow && gpup::on() && env_->ws.melt<.15f) {
+                    if (surface==footsteps::Snow && gpup::on() && env_->ws.melt<.15f && sys<GroundSys>().snow_underfoot<.12f) {      // (deeper: the legs do it, snow_feet.cpp)
                         const float run=glm::smoothstep(1.2f,6.0f,speed);
                         const glm::vec3 way=glm::vec3(player_.velocity.x,0,player_.velocity.z)/std::max(speed,.1f);
                         gpup::Burst b; b.kind=gpup::Dust; b.count=uint32_t(3+int(9*run));
@@ -1087,7 +1089,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                         b.color=glm::vec3(1.62f,1.70f,1.80f); b.opacity=.30f+.25f*run; b.floor_y=feet-.03f;
                         gpup::emit(b);
                     }
-                    const float wet = 1.0f - pin.wade_pace;      // (through water: the ground under it is dull, the leg splashes)
+                    const float wet = surface==footsteps::Snow ? 0.0f : 1.0f - pin.wade_pace;      // (through water: the ground under it is dull, the leg splashes)
                     if (heard) audio_->play_local(ClipID(int(ClipID::StepFirst)+surface*footsteps::variants+variant),vol*(1.0f-0.9f*std::min(wet*4.0f,1.0f)),.045f,.085f);
                     if (heard && wet > 0.02f) world_sound_->play_effect(ClipID::Splash,glm::vec3(x,feet+0.1f,z),glm::clamp(.05f+.30f*wet,.05f,.20f)*glm::clamp(speed*.5f,.3f,1.0f),1.05f+.08f*float(variant),0.0f,3200.0f);
                     if (static const bool lg=std::getenv("VIBE_LOG_STEPS")!=nullptr; lg)
