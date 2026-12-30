@@ -2133,7 +2133,8 @@ void main() {
     }
     // (what fell from the trees lies on the ground as drawn: between the height's 1 m samples a knoll bulges centimetres over the line,
     //  and its leaves were under it)
-    if (fallen && !flat_under) pos.y = carpet_fine_ground(xz, d3) + 0.004;
+    if (fallen && !flat_under) pos.y = carpet_fine_ground(xz, d3) + 0.004 +
+        (0.005 + kDriftH * litter_drift(xz).x) * wood_floor(canopy, root, crowd_noise(wood_floor_at(xz))) * (1.0 - smoothstep(20.0, 30.0, d3));      // (on the drifts, among the scan's leaves: they stand up from the ground as drawn)
     else if (woodland >= 0 && !flat_under) pos.y = carpet_fine_ground(xz, d3) - 0.02;
     if (dhard && !flat_under) {
         rel_h = rel_h * carpet_relief_keep(xz) - 0.01;

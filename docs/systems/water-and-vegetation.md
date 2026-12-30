@@ -30,6 +30,14 @@ Since 2026-12-30 the ground under trees is a floor of fallen leaves or needles w
 
 **The ground** (`terrain_rm_main_ground.glsl`, "THE FLOOR OF A WOOD"): the leaf or needle scan (texture slots 96, 97) is read in the place of the soil's, not over it, so it costs no extra reads. A leaf has one size near and far: instead of larger tiles with distance, the two samples are the same scan shifted by the steps of a slow noise, which also hides the repeat. Moss fills the low places first. Fallen leaves cover the formula's pebbles and gravel (`g_peb_keep`, one value a pixel for the march, the light and the stones' shadows).
 
+**Its borders are drawn by height** (within 40 m; `by_h` in `terrain_rm_main_ground.glsl`). The floor's border is a band; in it the second of the two samples is the earth's scan, and the higher of the two shows (`rm_height_blend`), so whole leaves lie over the earth. Leaves meet needles the same way, and so do the two copies of one scan, which a cross-fade showed through each other. No sample more than before.
+
+**Relief.** Three things agree on it. The drifts (`litter_drift` in `wood_floor.glsl`: 3 cm high, half a metre to a metre across) are in the ground's displaced height, in its normal and under the loose pieces. Within 9 m the view ray is marched into the scan of the leaves or needles, as it is into rock (`rk_march_begin`, site 3 and 4). And the grain laid over the baked ground close by is the floor's own scan; it was taken for a lawn and had none.
+
+**No marched shape where the colour shows none**: `gr_march_begin` (mud plates, mole hills, burrows) keeps off a wood's floor and kept ground (`g_mr_site`, `g_rm_tidy`), and the loose stones off kept ground (`g_peb_keep`). They did not: the plates' edges stood as smeared steps in the needles, and a stone painted with grass as a striped bar in a lawn.
+
+**Loose leaves** (`strand_place.glsl leaf_shape`) are one mesh, bent in the vertex shader: curled along the rib, cupped and twisted by where each lies. One in three rocks in a gust within 14 m. The shadow pass bends them the same way. Their surface (`scatter.frag leaf_worn`, for the leaf heaps too) has blotches, specks and a browned, bitten edge within 9 m; twigs have bark, and each needle its own age.
+
 **The open grass** (`tuft_place.comp`, wild turf only: none of it on mown or planted ground): long and short patches some ten metres across, dead straw-coloured clumps gathered in others, and clover in the short grass - the sorrel mesh of the wood, placed by the debris.
 
 **What lies on it** (`tuft_place.comp`): around trunks nothing but grit lay before, because a foot counted as cleared ground. The debris now takes the trees from the same mask, and a second pass of the same rule (`plant_gpu.cpp` kind 18, THE LITTER CLOSE BY) lays leaves, twigs and cones four times as thick within 17 m.

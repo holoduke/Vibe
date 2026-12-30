@@ -229,8 +229,10 @@ void main() {
         vec3 gn = strand_up(tint.gb);
         tint.gb = fract(tint.gb);
         mat3 G = strand_frame(gn);
+        vec3 ln = inNormal;
+        if (loose_leaf(inUv.x)) leaf_shape(lpos, ln, base.xz, dist < 14.0 ? leaf_gust(base.xz, pc.color.xyz, pc.grass_params.z) : 0.0, pc.grass_params.z);
         world = G * (R * (lpos * scale)) + base + gn * kStrandLift;
-        wnormal = G * (R * inNormal);
+        wnormal = G * (R * ln);
     }
     // THE STONE CARPET: the record's up axis (octahedral, 2 x 11 bits), colour (3 x 8 bits, 1/128), buried share and moss
     // (tuft_place.comp carpet_place). uv.y of the mesh = half its height; the ground line goes to local y 0.
@@ -341,6 +343,13 @@ void main() {
         vec3 pw = sea_part == 74 ? sl_bubble(inNormal, inUv.y, base, rot, tp) : sea_part >= 69 ? sl_reef_swims(sea_part, lpos, pn, clamp((inUv.x - float(sea_part)) / 0.4, -1.0, 1.0), inUv.y, base, scale, rot, tint, tp)
                                  : sl_reef_grown(sea_part, lpos, pn, inUv.y, base, scale, rot, tp);
         vPrevClip = pc.prev_mvp * vec4(pw, 1.0);
+    }
+    // (a leaf that rocks: where it was a frame ago)
+    if (debris && dist < 14.0 && loose_leaf(inUv.x) && scene.water_sun.w > 0.0) {
+        float tp = pc.grass_params.z - scene.water_sun.w;
+        vec3  lp = inPos, ln = inNormal, gn = strand_up(inRotTint.zw);
+        leaf_shape(lp, ln, base.xz, leaf_gust(base.xz, pc.color.xyz, tp), tp);
+        vPrevClip = pc.prev_mvp * vec4(strand_frame(gn) * (R * (lp * scale)) + base + gn * kStrandLift, 1.0);
     }
     vWorldPos   = world;
     vNormal     = wnormal;

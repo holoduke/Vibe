@@ -133,11 +133,24 @@
             grn_scree = sm;
             // No earth grain under a lawn (the turf layer's own rule): the floor under the grass stays as it was.
             float lawn = far_e > 0.0 ? smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)) : 0.0;
+            // (a wood's floor has the grain of its own leaves or needles, 2026-12-30: it was taken for a lawn and had none)
+            vec4  wg  = far_e > 0.0 ? wf_site(pos.xz, gm.y) : vec4(0.0);
+            float wgm = wf_mask(wg), wgl_;
+            if (wgm > 0.02) wgm *= 1.0 - rm_tidy(pos, t, wgl_);
+            bool  wg_on = wgm > 0.5;
+            vec2  wgo = vec2(0.0);
+            lawn *= 1.0 - wgm;
             float st   = smoothstep(0.15, 0.6, rockw);
             // (nor before the feet, where the picture's own texels are finer than the pixel: g_bake_near. The layer is a guess, and on gravel
             //  it laid the earth's twigs over the stones.)
             if (g_bake_near > 0.0) { float nf = smoothstep(2.7, 3.7, t); far_s *= nf; far_e *= nf; }
             float w_sc = sm * far_s, w_rk = st * (1.0 - sm) * far_s, w_so = (1.0 - st) * (1.0 - sm) * far_e * (1.0 - lawn);
+            if (wgm > 0.02) w_so *= smoothstep(0.0, 0.35, abs(wgm - 0.5));      // (in the border either may lie here)
+            if (wg_on && w_so > 0.0) {
+                vec2 cp = wf_copy(pos.xz);
+                wgo = wf_shift(cp);
+                w_so *= abs(2.0 * cp.y - 1.0) * smoothstep(0.0, 0.12, abs(wg.y)) * (1.0 - wf_moss(pos.xz, step(0.0, wg.y)));
+            }
             // Loose earth's scanned clods shouldn't reappear on top of a cached beach.
             if (w_so > 0.0) w_so *= 1.0 - smoothstep(0.12, 0.45, rm_bay);
             // (2026-12-22: nor over summer's old snow, whose twigs and stones lie under it. The baked colour tells it: pale, and no redder than blue.)
@@ -163,14 +176,16 @@
             float bt0 = g_bake_t0 * exp2(bl0);
             float fix_s = mix(rm_gl_fix_stone(bt0), rm_gl_fix_stone(2.0 * bt0), blw);
             float fix_e = mix(rm_gl_fix_earth(bt0, lawn), rm_gl_fix_earth(2.0 * bt0, lawn), blw);
-            vec3  mS = w_so < 0.03 ? vec3(1.0) : max(textureLod(u_albedo[9], vec2(0.5), 12.0).rgb, vec3(0.02));
+            int   ix_so = wg_on ? kWoodFloor + int(wg.y > 0.0) : 9;
+            float so_k = wg_on ? 0.74 : 0.85, so_top = wg_on ? 1.9 : 1.3;
+            vec3  mS = w_so < 0.03 ? vec3(1.0) : max(textureLod(u_albedo[ix_so], vec2(0.5), 12.0).rgb, vec3(0.02));
             vec3 ga = vec3(0.0); vec2 gn = vec2(0.0); float gh = 0.0, gw = 0.0;
             RM_ONE_COPY for (int li = 0; li < 3; ++li) {
                 float w  = li == 0 ? w_rk : (li == 1 ? w_sc : w_so);
                 if (w < 0.03) continue;
-                int   ix = li == 0 ? 45 : (li == 1 ? 43 : 9);
-                float sc = li == 0 ? 0.36 : (li == 1 ? 0.62 : 0.45);
-                vec2  of = li == 0 ? vec2(5.3, 1.7) : (li == 1 ? vec2(2.9, 8.3) : vec2(0.0));
+                int   ix = li == 0 ? 45 : (li == 1 ? 43 : ix_so);
+                float sc = li == 0 ? 0.36 : (li == 1 ? 0.62 : (wg_on ? kWoodFloorK : 0.45));
+                vec2  of = li == 0 ? vec2(5.3, 1.7) : (li == 1 ? vec2(2.9, 8.3) : wgo);
                 float ts = float(textureSize(u_albedo[ix], 0).x);
                 float lf = log2(max(fpx * sc * ts, 1.0));
                 float lc = log2(max(btex * sc * ts, 1.0)) + 0.5 + (li < 2 ? fix_s : fix_e);      // (+ 0.5: the baked texel is read between its neighbours; + the bias the bake left out here)
@@ -185,8 +200,8 @@
                 //  round its mean, held to 0.45 .. 1.8 - "bare earth takes more of its scan close by", below - so its
                 //  fine part is put back by that same rule: at full strength its twigs stood out like glass.)
                 vec3  gr = li < 2 ? af / max(ac, vec3(0.02))
-                                  : clamp(mix(vec3(1.0), af / mS, 0.85), vec3(0.45), vec3(1.8)) / clamp(mix(vec3(1.0), ac / mS, 0.85), vec3(0.45), vec3(1.8));
-                ga += clamp(gr, vec3(0.45), vec3(li < 2 ? 2.2 : 1.3)) * w;      // (the earth's grain brightens little: its pale twigs read as glass in the sun - 2026-12-10)
+                                  : clamp(mix(vec3(1.0), af / mS, so_k), vec3(0.45), vec3(1.8)) / clamp(mix(vec3(1.0), ac / mS, so_k), vec3(0.45), vec3(1.8));
+                ga += clamp(gr, vec3(0.45), vec3(li < 2 ? 2.2 : so_top)) * w;      // (the earth's grain brightens little: its pale twigs read as glass in the sun - 2026-12-10)
                 gn += (nf.xy - nc.xy) * w; gh += (nf.a - nc.a) * w; gw += w;
             }
             if (gw > 0.03) {
@@ -368,7 +383,7 @@
         rm_h3_fetch(pos.xz, t, want, h3_high);
     }
     // (wholly the mesh's face: the formula's own slope there has no part in it, and its three rounds of relief are not worked out)
-    if (t < 26.0) g_peb_keep = peb_wood(rm_trees(pos.xz));
+    if (t < 26.0) g_peb_keep = peb_wood(rm_trees(pos.xz)) * (1.0 - g_rm_tidy);
     if (g_patch_steep > 0.999) { g_nb_ok = false; g_pebN_h = -1.0; g_pebN_k = 0.0; g_pebN_ao = 0.0; g_peb_mode = 0; nor = g_patch_n; }
     else
 #endif
@@ -529,27 +544,28 @@
         dw *= 1.0 - 0.94 * dry_sand;      // (loose sand has none of the soil's scan)
         // THE FLOOR OF A WOOD (wood_floor.glsl): leaves or needles lie in the earth's place, not over it - the same samples from
         // another scan. The border is torn leaf by leaf close by, soft further off; the grass stands where it does not lie.
-        float wf_pine = 0.0;
+        // Within 40 m the border is a band, and in it the higher of the two scans shows: leaf by leaf over the earth (the loop below).
+        float wf_pine = 0.0, wf_m = 0.0, wf_px = 0.0;
         g_wf_w = 0.0;
         if (dw > 0.01 && t < 620.0 && nor.y > 0.55 && !water_only) {
-            vec3 tw = rm_trees(pos.xz);
-            if (tw.x + tw.y > 0.02) {
-                float pocket = rm_field_noise(wood_floor_at(pos.xz)), torn = rm_field_noise(pos.xz * 2.3);
-                g_wf_w = wood_floor(tw.y * (1.0 - g_rm_tidy), tw.x, pocket) * smoothstep(0.55, 0.72, nor.y) * dw;
-                g_wf_w = mix(g_wf_w, smoothstep(0.42, 0.58, g_wf_w + 1.1 * torn * min(4.0 * g_wf_w * (1.0 - g_wf_w), 1.0)), 1.0 - smoothstep(18.0, 60.0, t));
-                wf_pine = wood_needles(tw.z, pocket + 0.5 * torn) ? 1.0 : 0.0;
+            vec4 ws = wf_site(pos.xz, nor.y);
+            if (ws.x > 0.0) {
+                ws.x *= dw;
+                wf_m = wf_mask(ws);
+                g_wf_w = mix(smoothstep(0.42, 0.58, ws.x + 4.4 * ws.z * ws.x * (1.0 - ws.x)), ws.x, smoothstep(18.0, 60.0, t));
+                wf_px = ws.y; wf_pine = step(0.0, ws.y);
             }
         }
         if (dw > 0.01 && !RMDBG(1)) {
             const int kRock = 7;
             int kSoil = 9;
-            const int kWoodFloor = 96;                                   // vk_engine.h kTexWoodFloor: leaves, needles after it
-            bool floor_here = g_wf_w > 0.5;
+            bool floor_here = t < 40.0 ? wf_m > 0.02 : g_wf_w > 0.5;
             // (dry country: the wood's floor, twigs and moss, gives way to plain silt, and what colour a scan has left to its light and dark)
             float det_dry = rm_dry_on() ? rm_dry(pos.xz) : 0.0;
             if (det_dry > 0.30) det_dry += 0.26 * dry_patches(pos.xz);
             if (det_dry > 0.62) kSoil = 44;
             det_dry = smoothstep(0.40, 0.62, det_dry);
+            int kEarth = kSoil;
             if (floor_here) kSoil = kWoodFloor + int(wf_pine);
             float rockw = 1.0 - smoothstep(0.5, 0.8, nor.y);
             float fp = t * 2.0 * scene.viewport.w;                       // ~metres per pixel
@@ -559,12 +575,12 @@
             // A leaf has one size, near or far: the wood's floor takes no larger tiles with distance. Its two samples are the same
             // scan, each shifted by a step of a slow noise - neighbouring patches show other parts of it and no tile repeats.
             float soilK = 0.45;                                          // tiles a metre
+            float earthA = sA, earthB = bi;                              // (the earth's own band, for the floor's border)
             vec2  soilO = vec2(0.0);                                     // (the shift of the copy that shows most: the relief is read there)
             if (floor_here) {
-                soilK = 0.62; sA = 1.0;
-                float v = 5.0 + 5.0 * rm_field_noise(pos.xz * 0.13 + 2.9);
-                bi = floor(v); bw = smoothstep(0.34, 0.66, v - bi);
-                soilO = vec2(17.37, 9.13) * (bi + step(0.5, bw));
+                soilK = kWoodFloorK; sA = 1.0;
+                vec2 cp = wf_copy(pos.xz);
+                bi = cp.x; bw = cp.y; soilO = wf_shift(cp);
             }
             // Soil: planar from above. Rock: project along the wall.
             vec2 uvS = pos.xz * soilK;
@@ -631,21 +647,39 @@
             vec3 mR = rockw <= 0.01 ? vec3(1.0) : max(textureLod(u_albedo[kRock], vec2(0.5), 12.0).rgb, vec3(0.02));
 #ifdef VIBE_BAKE
             // (the lawn's share by the turf layer's own rule, below: the earth's taps under a lawn keep the bias - RM_BAKE_FIX_E)
-            float bk_lawn = (GND_LAYERS && t < 9.0) ? smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)) : 0.0;
+            float bk_lawn = (GND_LAYERS && t < 9.0) ? smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)) * (1.0 - wf_m) : 0.0;
 #else
             const float bk_lawn = 0.0;
 #endif
             vec4 nD = vec4(0.0);
             vec3 aD = vec3(0.0), aK = vec3(0.0);
+            // THE WOOD'S FLOOR IS LAID BY HEIGHT, 2026-12-30: the second sample is the earth at the floor's border, the other litter
+            // where leaves meet needles, else the next copy of the scan - and of the two the one that stands higher shows. A leaf
+            // lies whole over the earth and over the next leaf; a cross-fade showed both at once.
+            bool  by_h = floor_here && t < 40.0;
+            int   wf_edge = !by_h ? 0 : (wf_m < 0.98 ? 1 : (abs(wf_px) < 0.12 ? 2 : 0));
+            int   kTwo = kSoil;
+            float kTwoK = soilK, h_one = 0.0, w_two = 0.0;
+            vec3  mTwo = mS;
+            vec2  oTwo = vec2(17.37, 9.13) * (bi + 1.0);
+            if (wf_edge != 0) {
+                bi += step(0.5, bw);
+                bw = wf_edge == 1 ? 1.0 - wf_m : 0.5 - abs(wf_px) / 0.24;
+                kTwo = wf_edge == 1 ? kEarth : 2 * kWoodFloor + 1 - kSoil;
+                if (wf_edge == 1) { kTwoK = 0.45 * earthA; oTwo = vec2(17.37, 9.13) * earthB; }
+                mTwo = max(textureLod(u_albedo[kTwo], vec2(0.5), 12.0).rgb, vec3(0.02));
+            }
             for (int b = 0; b < 2; ++b) {
                 float sc = b == 0 || floor_here ? sA : sA * 0.25, wb = b == 0 ? 1.0 - bw : bw;
                 if (wb < 0.004) continue;
                 vec4 nS = vec4(0.5, 0.5, 1.0, 0.5), nR = nS;
                 vec3 aS = vec3(1.0), aR = vec3(1.0);
-                vec2 bo = vec2(17.37, 9.13) * (bi + float(b));           // (each size shifted: no common origin)
+                vec2 bo = b == 0 ? vec2(17.37, 9.13) * bi : oTwo;        // (each size shifted: no common origin)
+                int   kb = b == 0 ? kSoil : kTwo;
+                float kk = (b == 0 ? soilK : kTwoK) * sc;
                 if (rockw < 0.99) {
-                    rm_det_sample_slope(kSoil, pos, slope_n, soilK * sc, bo + (sc > 0.99 ? par * smoothstep(0.86, 0.94, slope_n.y) : vec2(0.0)), log2(max(fp * soilK * sc * tsS, 1.0)) + (sc > 0.99 ? RM_BAKE_FIX_E(t, bk_lawn) : 0.0), nS, aS);      // (2026-12-10: on the slope's own plane, as the rock and scree layers - laid from above, the earth between the stones streaked down a steep slope)
-                    aS /= mS;
+                    rm_det_sample_slope(kb, pos, slope_n, kk, bo + (sc > 0.99 ? par * (kk / soilK) * smoothstep(0.86, 0.94, slope_n.y) : vec2(0.0)), log2(max(fp * kk * (kb == kSoil ? tsS : float(textureSize(u_albedo[kb], 0).x)), 1.0)) + (sc > 0.99 ? RM_BAKE_FIX_E(t, bk_lawn) : 0.0), nS, aS);      // (2026-12-10: on the slope's own plane, as the rock and scree layers - laid from above, the earth between the stones streaked down a steep slope)
+                    aS /= b == 0 ? mS : mTwo;
                 }
                 if (rockw > 0.01) {
                     float lodR = log2(max(fp * 0.30 * sc * tsR, 1.0));
@@ -663,11 +697,20 @@
                     }
                     aR /= mR;
                 }
-                aK += aR * wb;
+                float under = 1.0;
+                if (by_h) {
+                    if (b == 0) { h_one = nS.a; wb = 1.0; }
+                    else { wb = w_two = mix(rm_height_blend(h_one, nS.a, bw), bw, smoothstep(24.0, 40.0, t)); under = 1.0 - wb; }
+                }
+                aK = aK * under + aR * wb;
                 // (soil against rock by their heights: the rock's ribs come through the soil first)
                 float rwb = (GND_SSDM && rockw > 0.01 && rockw < 0.99) ? rm_height_blend(nS.a, nR.a, rockw) : rockw;
-                nD += mix(nS, nR, rwb) * wb;
-                aD += mix(aS, aR, rwb) * wb;
+                nD = nD * under + mix(nS, nR, rwb) * wb;
+                aD = aD * under + mix(aS, aR, rwb) * wb;
+            }
+            if (by_h) {
+                g_wf_w = mix(wf_edge == 1 ? 1.0 - w_two : 1.0, g_wf_w, smoothstep(24.0, 40.0, t));
+                if (wf_edge == 2) wf_pine = mix(wf_pine, 1.0 - wf_pine, w_two);
             }
             // ---- GROUND LAYERS close by (2026-12-09; scene rm_perf bit 128, VIBE_NO_GROUND_LAYERS=1 off) ----
             // The reference game's ground is a few real material layers - each its own colour, normal and
@@ -818,7 +861,11 @@
             float cav = mix(0.62, 1.10, smoothstep(0.15, 0.85, nD.a));  // pits darker, bumps a touch brighter
             if (g_wf_w > 0.0) {
                 // Moss on it, about the stems and in pockets: it fills the floor's low places first.
-                float ms = smoothstep(0.02, 0.42, rm_field_noise(pos.xz * 0.61 + 3.7)) * (1.0 - 0.6 * wf_pine);
+                float ms = wf_moss(pos.xz, wf_pine);
+                // (the drifts: half a metre across, 3 cm high - displaced and marched as well)
+                vec3  dr = litter_drift(pos.xz);
+                g_wf_h = dr.x;
+                nor = normalize(nor - vec3(dr.y, 0.0, dr.z) * (kDriftH * g_wf_w * (1.0 - smoothstep(60.0, 160.0, t))));
                 vec3  mossy = vec3(0.046, 0.066, 0.021);
                 if (ms > 0.01 && t < 40.0) {
                     vec2  uvM = pos.xz * 0.85 + 0.3;
@@ -831,7 +878,7 @@
                 }
                 vec3 fallen = mix(vec3(0.092, 0.066, 0.041), vec3(0.098, 0.060, 0.033), wf_pine) * mix(0.84, 1.16, tile_noise2(pos.xz, 0.31, vec2(8.0)));
                 if (floor_here) fallen *= clamp(mix(vec3(1.0), aD, 0.74), vec3(0.28), vec3(2.3));
-                g_wf_c = mix(fallen, mossy, ms) * mix(1.0, mix(0.62, 1.12, smoothstep(0.12, 0.80, nD.a)), (1.0 - smoothstep(30.0, 90.0, t)) * float(floor_here));
+                g_wf_c = mix(fallen, mossy, ms) * mix(1.0, mix(0.80, 1.12, dr.x), 1.0 - smoothstep(60.0, 160.0, t)) * mix(1.0, mix(0.62, 1.12, smoothstep(0.12, 0.80, nD.a)), (1.0 - smoothstep(30.0, 90.0, t)) * float(floor_here));
                 lay_own = max(lay_own, g_wf_w);
             }
             gnd_det_h = clamp(nD.a, 0.0, 1.0) * dw; gnd_rockw = rockw;
@@ -1169,7 +1216,7 @@
         // (not under a lawn: the blades stand on the surface and hide it)
         float bare = 1.0 - smoothstep(0.30, 0.65, gnd_lawn);
         // the scan of soil / rock: what stands above its middle - stones, clods, ribs
-        float h = gnd_scan_relief(gnd_det_h, gnd_rockw) * (1.0 - 0.45 * g_wf_w);      // (leaves lie flatter than clods) (terrain_rm_heightfield.glsl: rock and scree deeper since 2026-12-12)
+        float h = gnd_scan_relief(gnd_det_h, gnd_rockw) * (1.0 - 0.45 * g_wf_w) + kDriftH * g_wf_h * g_wf_w;      // (leaves lie flatter than clods, and in drifts) (terrain_rm_heightfield.glsl: rock and scree deeper since 2026-12-12)
         // Bare earth has more on it than the scan carries: clods a hand across and crumbs,
         // most where the scan is flat.
         if (bare > 0.01 && t < 14.0 && rm_road.x < 0.99) {

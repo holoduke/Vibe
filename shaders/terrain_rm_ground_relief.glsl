@@ -214,7 +214,11 @@ bool gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site) {      //
     site = vec4(ny, 0.0, 0.0, 0.0);
     S.ny = ny; S.dry = 0.0; S.worn = 0.0; S.fpx = t * 2.0 * scene.viewport.w;
     S.mk = (1.0 - smoothstep(9.0, 12.0, t)) * smoothstep(0.55, 0.65, ny);
-    if (!GND_RELIEF || S.mk <= 0.0) return false;
+    // (2026-12-30: not under a wood's leaves nor on kept ground, where the colour shows none of it. It was marched there all the same:
+    //  mud plates nobody saw, their edges as smeared steps through the needles and as a striped bar in the lawn by the shops)
+    g_grc_kept = g_rm_tidy;
+    S.mk *= (1.0 - wf_mask(g_mr_site)) * (1.0 - g_rm_tidy);
+    if (!GND_RELIEF || S.mk <= 0.02) return false;
     vec2 c, c1; float R, H, R1, H1;
     // (only where a mole hill or a burrow is in reach: worn earth lies everywhere in a patch, and marched it cost +0.3 ms in
     //  terrain_hit at 640 x 360 across a patch - its clods and ruts keep the displacement and the normal)
@@ -325,10 +329,26 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
 // which of the slope's two planes (w: 0 / 1); rk_march_step at each step: the height (m), one anti-tiled read.
 // (A vec4 for the site: the struct types of this file come after terrain_rm_heightfield.glsl, which calls these.)
 vec3 g_rk_base = vec3(0.0);
+// THE WOOD'S FLOOR ROUND THE EYE (2026-12-30): the same march, down into the scan of its leaves (site.x 3) or needles (4), on its
+// drifts. The drifts' height is taken once and carried along its slope.
+vec2 g_rk_shift = vec2(0.0);
+vec3 g_rk_drift = vec3(0.0);
 bool rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site) {
     site = vec4(0.0);
     g_rk_base = p;
     if (!GND_LAYERS || !GND_ROCK || t > 9.0) return false;
+    {
+        vec4  ws = g_mr_site;
+        float m = wf_mask(ws);
+        if (m > 0.05) {
+            if (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 0.3) return false;
+            g_rk_shift = wf_shift(wf_copy(p.xz));
+            g_rk_drift = litter_drift(p.xz);
+            site = vec4(ws.y > 0.0 ? 4.0 : 3.0, m * (1.0 - smoothstep(6.5, 9.0, t)),
+                        log2(max(t * 2.0 * scene.viewport.w * kWoodFloorK * float(textureSize(u_normal[kWoodFloor], 0).x), 1.0)), 0.0);
+            return true;
+        }
+    }
     float rockw = 1.0 - smoothstep(0.5, 0.8, n_pl.y);
     if (rockw < 0.05) return false;
     if (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 0.3) return false;
@@ -348,6 +368,11 @@ bool rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site) {
     return true;
 }
 float rk_march_step(vec3 q, vec3 n_pl, vec4 site) {
+    if (site.x > 2.5) {
+        float d = textureLod(u_normal[kWoodFloor + int(site.x > 3.5)], q.xz * kWoodFloorK + g_rk_shift, site.z + 1.0).a;
+        float heap = clamp(g_rk_drift.x + dot(g_rk_drift.yz, q.xz - g_rk_base.xz), 0.0, 1.0);
+        return ((site.x > 3.5 ? 0.007 : 0.011) * max(d - 0.20, 0.0) / 0.80 + kDriftH * heap) * site.y;
+    }
     // (the scan is read where the step stands over the surface, not at the step: on a face's own plane the step's height
     //  slid the scan along the ray - a first try came out in blocks on the steep slope. q is put on the plane through the
     //  march's ground point, which rk_march_begin keeps in g_rk_base.)

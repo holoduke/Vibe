@@ -26,7 +26,6 @@ float terrainCavityAO(vec2 p) {
 }
 
 float grassEligibility(vec2 worldXZ, float terrainY);
-float g_rm_tidy = 0.0;      // kept or planted ground here, 0..1 (terrain_rm_main_ground.glsl keptGround): no loose stones on it
 vec3 calcNormal(vec3 pos, float t) {
     g_nb_ok = false;
     // From the air (hits of raymarch_far, beyond the normal range): the slope of the
@@ -446,6 +445,7 @@ float grassEligibility(vec2 worldXZ, float terrainY) {
 // What the wood's floor is here (wood_floor.glsl; set in terrain_rm_main_ground.glsl): its share of the ground, and its colour.
 float g_wf_w = 0.0;
 vec3  g_wf_c = vec3(0.0);
+float g_wf_h = 0.0;               // ... and how high its drifts lie here, 0..1 (litter_drift)
 
 // How much of a flower field a place is in: 1 inside, 0 outside, the edge frayed - the rule the
 // meadow's plants are placed by (tuft_place.comp field_w and crowd_noise: keep in step).
@@ -467,6 +467,23 @@ float rm_field_noise(vec2 p) {
 float g_meadow_lim = 0.0;
 #include "flower_drift.glsl"
 #include "wood_floor.glsl"
+// The wood's floor at a place, for all three that draw it: the baked ground, the grain laid over that, the march round the eye.
+// x its share, y > 0 needles and < 0 leaves (by how much), z the noise that tears the borders.
+vec4 wf_site(vec2 xz, float ny) {
+    if (ny <= 0.55) return vec4(0.0);
+    vec3 tw = rm_trees(xz);
+    if (tw.x + tw.y <= 0.02) return vec4(0.0);
+    float pocket = rm_field_noise(wood_floor_at(xz)), torn = rm_field_noise(xz * 2.3);
+    return vec4(wood_floor(tw.y * (1.0 - g_rm_tidy), tw.x, pocket) * smoothstep(0.55, 0.72, ny), tw.z + 0.45 * (pocket + 0.5 * torn) - 0.5, torn, 0.0);
+}
+// ... close by: a wide border, in which the scans' own heights draw the line (rm_height_blend)
+float wf_mask(vec4 s) { return clamp(s.x + 2.0 * s.z * s.x * (1.0 - s.x), 0.0, 1.0); }
+// Which copy of the scan lies here (x), and how much of the next (y).
+vec2 wf_copy(vec2 xz) { float v = 5.0 + 5.0 * rm_field_noise(xz * 0.13 + 2.9); return vec2(floor(v), smoothstep(0.34, 0.66, fract(v))); }
+vec2 wf_shift(vec2 c) { return vec2(17.37, 9.13) * (c.x + step(0.5, c.y)); }
+float wf_moss(vec2 xz, float pine) { return smoothstep(0.02, 0.42, rm_field_noise(xz * 0.61 + 3.7)) * (1.0 - 0.6 * pine); }
+const int   kWoodFloor = 96;      // vk_engine.h kTexWoodFloor: leaves, needles after it
+const float kWoodFloorK = 0.62;   // tiles a metre
 float rm_flower_field(vec2 xz) {
     float w = scene.flower_field[0].z > 0.0 ? coast_meadow(xz) : 0.0;
     for (int i = 0; i < 4; ++i) {

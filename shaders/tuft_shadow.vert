@@ -74,7 +74,9 @@ void main() {
         vec2 dd = base.xz - pc.model[0].xz;
         if (outside(base, dd)) return;
         float c = cos(inRotTint.x), s = sin(inRotTint.x);
-        vec3 lp = inPos * -inPosScale.w;
+        vec3 lp = inPos, ln = vec3(0.0, 1.0, 0.0);
+        if (loose_leaf(inUv.x)) leaf_shape(lp, ln, base.xz, distance(base, scene.camera_pos.xyz) < 14.0 ? leaf_gust(base.xz, pc.color.xyz, pc.grass_params.z) : 0.0, pc.grass_params.z);
+        lp *= -inPosScale.w;
         vec3 w = base + vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z);
         if (packed_ground_part(inUv.x)) {
             vec3 up = strand_up(inRotTint.zw);

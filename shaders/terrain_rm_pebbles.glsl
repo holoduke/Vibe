@@ -145,6 +145,9 @@ int g_peb_mode = 0;
 // Fallen leaves and needles cover the ground's own stones (1 = none lie here, 0 = no stone shows). Set per pixel from the
 // trees over it, the same for the march, the light and the stones' shadows (terrain_rm_heightfield.glsl peb_wood).
 float g_peb_keep = 1.0;
+// Kept or planted ground here, 0..1 (rm_tidy): no loose stones on it, no mud plates, no mole hills. Set by the march (rm_patch_hit) and again
+// for the shading (terrain_rm_main_ground.glsl).
+float g_rm_tidy = 0.0;
 // The stone under the pixel being shaded (left by calcNormal's centre tap).
 float g_pebN_h = 0.0, g_pebN_id = 0.0, g_pebN_k = 0.0, g_pebN_sz = 0.0, g_pebN_ao = 0.0;      // (_ao: g_peb_ao there)
 // Loose sand buries most of the gravel. Use the same distribution in

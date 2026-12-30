@@ -12,4 +12,19 @@ float wood_floor(float cover, float foot, float n) {
 }
 // Where the needles lie, between the leaves: 1 needles. `pine` = the conifers' share of the crowns there.
 bool wood_needles(float pine, float n) { return pine + 0.45 * n > 0.5; }
+// THE DRIFTS: what has fallen lies in low heaps half a metre to a metre across. x = their height 0..1, yz = its slope a metre.
+// One formula for the displaced and marched ground, its normal, and the loose pieces, which lie on it.
+const float kDriftH = 0.032;      // metres
+vec3 litter_drift(vec2 p) {
+    vec3 r = vec3(0.5, 0.0, 0.0);
+    float a = 0.25, k = 4.9;
+    vec2 ax = vec2(1.0, 0.0);
+    for (int i = 0; i < 3; ++i) {
+        vec2 az = vec2(-ax.y, ax.x);
+        float u = dot(p, ax) * k + 1.7 * float(i), v = dot(p, az) * k + 0.6;
+        r += a * vec3(sin(u) * sin(v), (cos(u) * sin(v) * ax + sin(u) * cos(v) * az) * k);
+        a *= 0.58; k *= 1.93; ax = vec2(0.8 * ax.x - 0.6 * ax.y, 0.6 * ax.x + 0.8 * ax.y);
+    }
+    return r;
+}
 #endif
