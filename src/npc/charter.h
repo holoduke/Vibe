@@ -43,6 +43,7 @@ public:
     JetPilot pilot;
     Field    from = Home, to = Neo;            // of the flight (parked: `to` is where it goes next)
     float    s = 0, pace = 0, pull = 0;        // on the ground's way: m along it, m/s, m/s2
+    float    going = 0;                        // s since it left the stand
     bool     committed = false;                // it comes down now
     bool     go = true;                        // room at the other end (its passengers may board)
     int      rings = 0;
@@ -60,6 +61,21 @@ private:
     AirWay ring; bool ringing = false, round = false;
     glm::dvec2 off{0}; float off_yaw = 0;      // rolling off the runway: beside its line by so much still
     float hang = 0;                            // s it has stood at its stand
+};
+
+// WHO MOVES THEM ON. In home's town that is the town's own traffic (npc/taxi.h: they share its runway); where that does not run, the frame does.
+// Never both: until 2026-12-30 the one came before the other in every frame, each saw that it had not been done yet, and every jet and every
+// passenger went at twice his speed (the owner: "people walking to the plane are sliding too much, moving too fast").
+struct CharterTurn {
+    uint64_t town = 0, last = ~0ull;      // the frame the town did it last; the frame anybody did
+    // How many of this frame's seconds are this caller's.
+    float share(uint64_t frame, bool by_town, float dt) {
+        if (by_town) town = frame;
+        else if (town && frame <= town + 1) return 0.f;
+        const bool again = last == frame;
+        last = frame;
+        return again ? 0.f : dt;
+    }
 };
 
 class CharterLine {

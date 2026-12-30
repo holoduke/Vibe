@@ -219,6 +219,7 @@ void CharterLine::drive(CharterJet& j, const GroundWay& w, bool stop, float h) {
     const auto here = w.point(j.s);
     most = std::max(most, here.back ? .25f : .16f);                                        // (never quite nothing: between two legs, at the very end)
     if (stop && j.s <= w.hold) most = std::min(most, std::sqrt(2.f * a * std::max(0.f, w.hold - j.s - .3f)));
+    j.going += h;
     if (j.state == CharterJet::TaxiOut && j.t < 7.f && j.s < .1f) most = 0;                // (the fans first)
     const float want = std::clamp((most - j.pace) / .45f, -1.5f, here.back ? .35f : .72f);
     j.pull = toward(j.pull, want, (want < j.pull ? 2.6f : 1.1f) * h);
@@ -231,7 +232,11 @@ void CharterLine::drive(CharterJet& j, const GroundWay& w, bool stop, float h) {
     const float v = (p.back ? -1.f : 1.f) * j.pace * p.share, rate = p.bend * j.pace;
     auto& W = j.body.want;
     W.steer = j.pace > .02f || std::abs(j.body.steer) > .3f ? std::atan2(JetBody::kBase * p.bend * (p.back ? -1.f : 1.f), std::max(p.share, .05f)) : 0.f;
-    W.flap = j.state == CharterJet::TaxiOut && j.s > .35f * end ? .4f : 0.f; W.spoiler = 0; W.reverse = 0; W.gear = 1; W.elevator = W.aileron = W.rudder = 0;
+    // (out at the stand already, in again on the way in: whoever stands there sees it go)
+    W.flap = j.state == CharterJet::TaxiOut && j.going > 4.f ? .4f : 0.f; W.spoiler = 0; W.reverse = 0; W.gear = 1;
+    // Controls, full and free: as it sets off, each once all the way to either side.
+    const auto swing = [&](float from) { const float u = (j.going - from) / 3.2f; return j.state == CharterJet::TaxiOut && u > 0.f && u < 1.f ? std::sin(6.2831853f * u) : 0.f; };
+    W.aileron = swing(2.f); W.elevator = swing(5.4f); W.rudder = swing(8.8f);
     W.brake = j.pull < -.2f ? .3f : 0.f;
     // What the fans do: more to get it rolling than to keep it so, and more in a bend.
     const float n = j.pull < -.35f || j.pace < .02f ? JetBody::kIdle : JetBody::kIdle + .008f * j.pace + .30f * std::abs(rate) + .13f * std::max(j.pull, 0.f) + (j.pace < 2.f && j.pull > .02f ? .05f : 0.f);
@@ -254,7 +259,7 @@ void CharterLine::one(CharterJet& j, float h) {
         bool other = false;      // (one is about to come in here)
         for (const auto& k : jet) if (&k != &j && ((k.state == CharterJet::Flying && k.to == j.field && k.committed && k.left() < (j.field == Regional::Home ? 5200.0 : 7000.0)) || (k.field == j.field && (k.state == CharterJet::TaxiIn || k.state == CharterJet::TaxiOut) && (j.field == Regional::Home || k.s < 330.f || k.state == CharterJet::TaxiIn)))) other = true;
         if (!clear || other || j.visitor) break;
-        j.state = CharterJet::TaxiOut; j.s = j.pace = j.pull = 0; j.off = {}; j.off_yaw = 0; j.t = 0; ++j.journey;
+        j.state = CharterJet::TaxiOut; j.s = j.pace = j.pull = 0; j.off = {}; j.off_yaw = 0; j.t = j.going = 0; ++j.journey;
         j.from = j.field; j.to = j.field == Regional::Home ? Regional::Neo : Regional::Home;
         break; }
 

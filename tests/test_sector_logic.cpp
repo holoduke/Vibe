@@ -247,6 +247,37 @@ TEST_CASE("logic: a train on its track", "[sector][logic]") {
     CHECK_FALSE(sector_logic::parse("vibe-logic 1\ntrack t speed 900\n", bad, &err));
 }
 
+// `pace`: slowly through the town, fast over the country, and in time slow enough again; the same everywhere is the same timetable as without it.
+TEST_CASE("logic: a train that may go faster on part of its track", "[sector][logic]") {
+    const auto ring = [](const char* at90, const char* at270) {
+        std::string t = "vibe-logic 1\ntrack line speed 13 wait 20\n";
+        for (int a = 0; a < 360; a += 3) {
+            const float r = glm::radians(float(a)); char b[120];
+            std::snprintf(b, sizeof(b), "  via %.2f 5 %.2f%s%s\n", double(600.0f * std::cos(r)), double(600.0f * std::sin(r)), a == 90 ? at90 : a == 270 ? at270 : "", a == 30 || a == 180 ? " stop left" : "");
+            t += b;
+        }
+        return t + "prop car at 0 0 0 on line reach 4\n";
+    };
+    std::string err;
+    sector_logic::Program plain, same, fast, bad;
+    REQUIRE(sector_logic::parse(ring("", ""), plain, &err)); REQUIRE(sector_logic::parse(ring(" pace 13", ""), same, &err)); REQUIRE(sector_logic::parse(ring(" pace 26", " pace 13"), fast, &err));
+    const auto &A = *plain.tracks[0], &B = *same.tracks[0], &F = *fast.tracks[0];
+    CHECK(B.round == Catch::Approx(A.round).margin(0.2)); CHECK(F.round < A.round - 40.0);
+    for (double t = 0.0; t < A.round; t += 0.37) CHECK(std::abs(A.metres(t) - B.metres(t)) < 1.0);
+    double last = F.metres(0.0), v0 = 0.0, quickest = 0.0, slow = 0.0, hardest = 0.0; int stood = 0;
+    for (int k = 1; k < int(F.round * 20.0); ++k) {
+        const double t = k / 20.0, m = F.metres(t); double d = m - last; if (d < -0.5 * F.length) d += F.length;
+        const double v = d * 20.0; const auto s = F.stand(t);
+        CAPTURE(t, m, v);
+        REQUIRE(d > -1e-6); hardest = std::max(hardest, std::abs(v - v0) * 20.0); v0 = v; last = m;
+        const double a = m / F.length * 360.0; if (a > 91.0 && a < 269.0) quickest = std::max(quickest, v); else if (a < 89.0 || a > 271.0) slow = std::max(slow, v);
+        if (s.since > 0.0) { ++stood; CHECK(std::abs(m - F.stops[size_t(s.stop)]) < 1e-6); } else if (s.since < -0.2) CHECK(std::abs(m - F.stops[size_t(s.stop)]) > 0.01);
+        CHECK(s.left <= F.round);
+    }
+    CHECK(quickest > 24.0); CHECK(quickest < 26.2); CHECK(slow < 13.2); CHECK(hardest < 1.4); CHECK(stood > 790);
+    CHECK_FALSE(sector_logic::parse(ring(" pace 0", ""), bad, &err));
+}
+
 // Its doors open on the platform's side while it stands there, the platform's own with them, and none is open while it moves.
 TEST_CASE("logic: the doors of a train and of its platforms", "[sector][logic]") {
     auto P = std::make_shared<sector_logic::Program>();

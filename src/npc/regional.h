@@ -123,7 +123,7 @@ struct Regional {
         return pi*(ease((when-busOut)/busRide)+ease((when-busBack)/busRide));
     }
     float shuttle_angle() const { return shuttle_angle(t); }
-    static constexpr float busOut=40, busBack=143, busRide=19;
+    static constexpr float busOut=43.5f, busBack=140, busRide=19;
     float shuttle_speed() const {
         const float u=std::clamp((t-(t<100 ? busOut : busBack))/busRide,0.f,1.f);
         return phase==Stand && field==Home ? 13*pi*6*u*(1-u)/busRide : 0;
@@ -142,7 +142,7 @@ struct Regional {
     // Seconds into the visit: the first off the jet at its door, the last
     // aboard at its door, the first up from the seat in the shuttle at
     // Operations, the last down on one there. The others follow by `gap`.
-    static constexpr float unloadAt=6.2f, boardAt=195.5f, hallAt=59.f, shuttleAt=138.f, gap=2.1f;
+    static constexpr float unloadAt=6.6f, boardAt=194.8f, hallAt=62.5f, shuttleAt=129.f, gap=2.1f;
     using Rider=Passenger;      // (aboard: in the shuttle)
     // FROM SEAT TO SEAT (2026-12-28, the owner: "people stepping in the airplane ... from walking instant at higher position").
     // A passenger gets up, turns, walks the whole way - along the cabin, down the treads, over the apron, up the bus's step and
@@ -178,7 +178,7 @@ struct Regional {
         const glm::vec3 q[]={
             {2.2f,2.65f,0},{1.46f,2.65f,0},{.95f,2.65f,busStep},{.45f,2.65f,busFloor},
             {0,2.40f,busFloor},{0,row,busFloor},{.17f*bus_side(i),row,busFloor}};
-        const float pace[]={1.42f,1.15f,.5f,.5f,.9f,1.0f,.8f};
+        const float pace[]={stride,1.05f,.5f,.5f,.85f,.95f,.8f};
         constexpr int n=int(sizeof(q)/sizeof(q[0]));
         for (int k=0;k<n;++k) {
             const auto& c=q[out ? n-1-k : k];
@@ -200,6 +200,9 @@ struct Regional {
     // Cabin seat to bus seat. Points 3 and 4 are the head and the foot of
     // the stairs: a body's height runs through the middles of the treads.
     static constexpr int doorPoint=3;
+    // HOW FAST THEY WALK, m/s. All eight at one pace, or the last would walk through the first; and at one that every way of walking there
+    // is can be walked at (npc/walk_ways.h: made at 1.0 to 1.4). It was 1.42: somebody strolling, his hands in his pockets, hurried.
+    static constexpr float stride=1.2f;
     Trip apron_trip(int i, bool toBus = true) const {
         const float side=i%2 ? -1.f : 1.f, row=cabin_row(i);
         const float head=treadAt+.5f*going-(deck-1.44f)*going/riser;
@@ -208,7 +211,7 @@ struct Regional {
         r.to=bus_seat(i,false);
         r.way.begin(p+glm::vec3(side*.244f,deck,-row));
         r.way.to(p+glm::vec3(0,deck,-row),.8f);
-        r.way.to(p+glm::vec3(0,deck,-5),1.22f);
+        r.way.to(p+glm::vec3(0,deck,-5),1.0f);
         r.way.to(p+glm::vec3(head,deck,-5),.75f);
         r.way.to(p+glm::vec3(head+deck*going/riser,0,-5),stairPace);
         r.way.to(p+glm::vec3(4.62f,0,-4.9f),.95f);      // (into a stride again, not at once)
@@ -220,7 +223,7 @@ struct Regional {
         const float side = leaving ? -.46f : .46f;
         const float hall = -501.5f + side, front = 1366.5f-side;
         const auto seat=pickup(id);
-        constexpr float floor = 66.2f, pace = 1.42f;
+        constexpr float floor = 66.2f, pace = stride;
         Trip r;
         r.from=bus_seat(id%seats,true);
         r.to=waiting(id);
@@ -249,7 +252,7 @@ struct Regional {
                             glm::vec3(front-1.f,hallFloor,-5+side),glm::vec3(front,hallFloor,-4+side),
                             glm::vec3(front,hallFloor,seat.z-2.25f),glm::vec3(front-.75f,hallFloor,seat.z-1.5f),
                             glm::vec3(seat.x+.2f,hallFloor,seat.z-1.5f)})
-            r.way.to(p+q,1.42f);
+            r.way.to(p+q,stride);
         r.way.to(p+seat-glm::vec3(0,0,.65f),.9f);
         return r;
     }

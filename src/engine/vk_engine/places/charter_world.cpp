@@ -51,7 +51,7 @@ int test_place(npc::CharterLine& L, int& filmed) {      // 1, 2: he sits, left o
 }
 
 bool CharterSys::step(float dt, npc::TaxiSim* taxi, bool occupied, bool blocked) {
-    stepped_ = eng.frame_number_;
+    if (taxi) dt = turn_.share(eng.frame_number_, true, dt);
     if (!here() || (eng.net_ && eng.net_->role() == net::Role::Client)) return false;
     if (const int s = test_place(line, filmed)) { line.choose(eng.player_.position); take_seat(s == 2); seat_k_ = 1.0f; }
     const glm::vec3 at = eng.player_.position;
@@ -69,7 +69,7 @@ bool CharterSys::step(float dt, npc::TaxiSim* taxi, bool occupied, bool blocked)
 void CharterSys::tick(float dt) {
     boards_tick(dt);
     if (!tried_) make();
-    if (stepped_ != eng.frame_number_ && dt > 0.0f) step(dt, nullptr, false, false);
+    if (const float mine = turn_.share(eng.frame_number_, false, dt); mine > 0.0f) step(mine, nullptr, false, false);
 }
 
 void CharterSys::frame(float dt) {

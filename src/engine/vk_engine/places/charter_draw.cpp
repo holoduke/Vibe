@@ -64,6 +64,8 @@ void CharterSys::make() {
         dress_group(g.mesh, finish);
         // Enamel over the hull. The glass pass derives absorption from the tint.
         if (finish == "g_white" || finish == "g_red") g.mesh.tex_normal = g.mesh.tex_albedo = -6;
+        // (what moves on the wings and the tail is grey: white on white nobody sees it go)
+        if (finish == "g_white" && group >= FlapL && group <= Elev) g.mesh.tint = { 0.50f, 0.53f, 0.56f };
         if (finish == "g_glass_t") g.mesh.tint = { .027f, .035f, .055f };
         g.mesh.bmin = glm::vec3(1e9f); g.mesh.bmax = glm::vec3(-1e9f);
         for (const auto& v : g.mesh.verts) { g.mesh.bmin = glm::min(g.mesh.bmin, v.p); g.mesh.bmax = glm::max(g.mesh.bmax, v.p); }
@@ -116,10 +118,16 @@ void CharterSys::parts(std::vector<const CastleMeshGpu*>& out) {
                 const auto& q = joints_[size_t(FlapL + s)];
                 m[FlapL + s] = M * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.03f, 0.20f) * std::min(1.0f, 1.6f * b.flap)) * about(q.at, q.along, 36.0f * kRad * b.flap);
             }
-            turn(SpoilL, -52.0f * kRad * b.spoiler); turn(SpoilR, -52.0f * kRad * b.spoiler);
-            turn(AilL, 19.0f * kRad * b.aileron); turn(AilR, -19.0f * kRad * b.aileron);
-            turn(Elev, (parked ? 9.0f : -21.0f * b.elevator) * kRad);
-            turn(Rud, 22.0f * kRad * b.rudder);
+            // (The pilot's hand is light: in calm air he asks for a twentieth of what there is, one degree, and nobody saw them work. A surface goes further for the
+            //  first of it, as the gearing of a real one does; and into a turn the plates on the wing that goes down come up a little with it.)
+            const auto geared = [](float x) { return std::copysign(std::pow(std::abs(x), 0.62f), x); };
+            const float roll = parked ? 0.0f : glm::clamp((std::abs(b.aileron) - 0.07f) / 0.6f, 0.0f, 1.0f) * float(b.flying());
+            turn(SpoilL, -kRad * std::max(52.0f * b.spoiler, b.aileron < 0.0f ? 30.0f * roll : 0.0f)); turn(SpoilR, -kRad * std::max(52.0f * b.spoiler, b.aileron > 0.0f ? 30.0f * roll : 0.0f));
+            turn(AilL, 23.0f * kRad * geared(b.aileron)); turn(AilR, -23.0f * kRad * geared(b.aileron));
+            // (without pressure in its pipes the elevator hangs; it comes up as the engines start)
+            const float hangs = parked ? ease((j.t - 14.0f) / 9.0f) : j.state == J::TaxiOut ? 1.0f - ease(j.going / 1.8f) : 0.0f;
+            turn(Elev, (9.0f * hangs - 22.0f * b.elevator * (1.0f - hangs)) * kRad);
+            turn(Rud, 23.0f * kRad * geared(b.rudder));
             for (int s = 0; s < 2; ++s) turn(FanL + s, fan_[k][s]);
             // The legs: the mains fold up to the middle, the nose leg forward; the piston slides; the wheels go round.
             const float up = ease(1.0f - b.gear);

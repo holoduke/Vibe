@@ -138,6 +138,22 @@ TEST_CASE("a landing is broken off when the runway is taken, and made on the nex
     CHECK(glm::distance(j.p, R::stand(R::Home, 0)) < .001f);
 }
 
+TEST_CASE("the charter's clock runs as fast as everybody's, whoever moves it on and in whatever order", "[charter][airfield]") {
+    constexpr float dt = 1.f / 60.f;
+    for (int order = 0; order < 4; ++order) {      // the town first, the frame first, no town at all, a town that comes and goes
+        npc::CharterTurn turn;
+        float t = 0;
+        for (uint64_t frame = 1; frame <= 3600; ++frame) {
+            const bool town = order < 2 || (order == 3 && frame / 600 % 2);
+            if (town && order == 0) t += turn.share(frame, true, dt);
+            t += turn.share(frame, false, dt);
+            if (town && order != 0) t += turn.share(frame, true, dt);
+        }
+        CAPTURE(order, t);
+        CHECK(std::abs(t - 60.f) < .15f);
+    }
+}
+
 TEST_CASE("who flies with the charter leans as the cabin leans, and jumps out with its speed", "[charter][airfield]") {
     CharterLine L;
     auto& r = L.jet[0];

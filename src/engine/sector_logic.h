@@ -90,6 +90,7 @@ struct Track {
     std::vector<int8_t> side;                                // ... and where the platform lies: 1 left, -1 right of the way it drives, 0 not said
     std::vector<float>  starts;                              // where the trains on it are at the beginning, 0..1 of a round, each once (from the props that ride on it)
     float  speed = 14.0f, wait = 14.0f;
+    std::vector<std::pair<double, float>> paces;             // (`pace`: from these metres on it may go so fast; before the first as fast as after the last)
     double length = 0.0, round = 0.0;                        // m; the seconds a round takes
     bool   close();                                          // (when all its points are in)
     double metres(double t) const;                           // how far along it is after t seconds (0 .. length)
@@ -101,6 +102,12 @@ struct Track {
     // How far its doors are open, 0..1: shut a moment after it came to stand, and again before it leaves.
     static float doors(const Stand& s);
     float  gate(int stop, double t) const;                   // ... of any of its trains, at that stop
+private:
+    // With paces: how it goes, worked out once - its metres every step of the way, how fast it is there, the seconds it has driven until then (its stops not counted).
+    struct Run { double m, v, t; };
+    std::vector<Run> run_;
+    std::vector<double> legs_;                               // the seconds from each stop to the next
+    void   work_out();
 };
 constexpr double kTrackPull = 1.1;                           // m/s2: away from a station and up to it
 constexpr double kDoorsAfter = 0.8, kDoorsTake = 1.5, kDoorsBefore = 1.6;      // s: from standing to the doors' first move, a door's way, and shut so long before it leaves

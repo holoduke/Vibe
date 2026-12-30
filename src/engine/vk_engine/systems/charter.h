@@ -91,7 +91,7 @@ private:
     float smoke_[npc::CharterLine::kJets][3]{};
     int   phase_[npc::CharterLine::kJets]{-1, -1, -1};
     bool  touched_[npc::CharterLine::kJets]{};
-    uint64_t stepped_ = ~0ull;
+    npc::CharterTurn turn_;
     float yaw_ = 0.0f; int rode_ = -1;
     int   seat_ = -1; float seat_k_ = 0.0f, since_ = 0.0f, doze_ = 0.0f;   // which seat (2 x row + 1 on the right); how far he has sat down; the doze's clock
     glm::vec3 seat_eye_{0.0f};

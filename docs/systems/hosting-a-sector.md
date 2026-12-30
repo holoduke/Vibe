@@ -196,6 +196,13 @@ prop  tail  at 0 0 0 on line behind 17 reach 6          # 17 m behind the head
 prop  next  at 0 0 0 on line start 0.5 reach 6          # half a round further on
 ```
 
+It need not go equally fast everywhere. `pace <m/s>` behind a point is the most it may go from there on, until the next one: slowly through a town, fast over the country. It speeds up and slows
+down in time by itself, as it does for its stops.
+
+```
+  via  .. 400 14 90 pace 26  900 20 300  2100 18 900 pace 13  ..
+```
+
 It can have doors, a platform doors of its own, and lamps that go with it. Say on which side of its way the platform lies, and each leaf is a part that slides while the train stands there:
 
 ```
