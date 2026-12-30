@@ -107,7 +107,21 @@ On 2026-12-19 the median of the final four `w_terrain_water` GPU reports in 480-
 
 [wild_trees.h](../../src/engine/wild_trees.h) adds 16 northern trees (fir, spire spruce, wind-bent pine, juniper, holly, beech, rowan, aspen, alder, hawthorn, mountain birch, young ones) and 7 bushes, 0.5 to 30 m high. `in_wood` swaps about half of the closed woods' trees for them. A second planting grid of its own (`tree_at`, `bush_at`) puts copses, lone trees, understorey and dwarf trees up to 92 - 122 m over the water on the open land. The home tile (`world_props.cpp place_vegetation`) and the streamed cells (`veg_stream.cpp`) ask the same functions. The volcano keeps its own succession.
 
-Their leaves are cells 8 - 15 of the leaf atlas (now 4 x 4, `assets/foliage/leaf_atlas3.png`, made by `tools/foliage/make_leaf_atlas3.py`); an odd cell is evergreen. Cost over six views at 3440 x 1369: 0.1 ms on average. `VIBE_NO_WILD_TREES=1` leaves them out. Tests: `[wildtrees]`.
+Their leaves are cells 8 - 15 of the leaf atlas (now 4 x 4, `assets/foliage/leaf_atlas3.png`, made by `tools/foliage/make_leaf_atlas3.py`); an odd cell is evergreen (but for 7, the shrubs'). Cost over six views at 3440 x 1369: 0.1 ms on average. `VIBE_NO_WILD_TREES=1` leaves them out. Tests: `[wildtrees]`.
+
+## Leaves instead of blobs (2026-12-30)
+
+The owner: "groups of leaves are solid blobs with hard edges". Five causes, each with its own answer:
+
+1. *The sprays had eleven leaves of 30 cm.* `tools/foliage/make_leaf_sprays.py` paints a branched twig with 100 - 280 leaves of 5 - 11 cm into the cells of oak, spruce, birch, pine, maple, willow, beech and aspen, and one with larger leaves for shrubs (cell 7, `wild::ShrubLeaf`: the one odd cell that is not a needle tree's - `veg_needle_cell`). Each cell keeps its mean colour. A spray covers 32 - 45 % of its card.
+2. *The smaller levels of the sheets closed up.* `tex_format.h` `Cover`: every level of the leaf sheets is scaled so that as large a share of each cell passes the cut as in the full picture.
+3. *The air between the boughs was cut per pixel*, with a hard edge through the leaves. `veg_void.glsl` decides it per whole spray, by the point it grows from; the vertex shader leaves the card out. The baked far trees use the same rule.
+4. *A thinned tree's leaves grew.* Further off a tree is drawn with fewer sprays, each up to four times as large. Such a card now shows 2 x 2, 3 x 3 or 4 x 4 small sprays (`veg.vert` `sprays`, `veg_leaf.glsl` `veg_card_tile`), so a leaf keeps its size at every distance. Each card changes over at its own moment.
+5. *The shaded half of a crown was forty times darker than the lit half*: several darkening factors multiplied. They are milder now (`cube.frag` `crown`, `deferred_lighting.frag` canopy, `veg_impostor.cpp`).
+
+Twigs just under a pixel wide are drawn a pixel wide, so the outer sprays do not hang in the air.
+
+**Cost** (GPU, 2560 x 1440, the owner's settings, against the version before it, same views): depth and colour of the trees together 1.01 -> 0.84 ms inside a wood, 0.80 -> 0.71 at its edge, 1.04 -> 0.95 over a wood from 45 m up; whole frame 10.29 -> 10.24, 9.80 -> 9.77, 9.50 -> 9.50. Two things pay for it: what is the same all over a spray (air, hue) comes from the vertex shader (`vShellBase`), and since enlarged sprays keep their leaves, every level of detail starts a fifth nearer (`PlantsSys::veg_lod_res_scale`, 0.8; the ray scene and the shadows ask the same function).
 
 ## Forest stands
 

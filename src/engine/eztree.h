@@ -90,7 +90,7 @@ struct EzTreeOptions {
     float leaf_size = 2.5f;
     float leaf_size_variance = 0.7f;
     bool  leaf_double = true;        // two crossed cards per leaf
-    float leaf_kind = 0.0f;          // atlas cell: 0 oak, 1 spruce, 2 birch, 3 pine (odd = conifer)
+    float leaf_kind = 0.0f;          // atlas cell: 0 oak, 1 spruce, 2 birch, 3 pine (odd = conifer; 7: the shrubs' leaves)
     // Roots at the foot of the trunk (eztree.cpp, Roots): 0 = none, 1 = a well rooted tree,
     // more for old giants. The flared foot and the roots that run out of it.
     float roots = 0.0f;

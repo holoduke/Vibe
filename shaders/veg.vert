@@ -6,6 +6,8 @@
 #include "veg_slots.glsl"
 #include "forest_transition.glsl"
 #include "forest_material.glsl"
+#include "veg_void.glsl"      // (veg_spray_void)
+#include "value_noise.glsl"   // (tnoise)
 // GPU-driven vegetation / rock instances (vegetation.cpp). Draws come from
 // vkCmdDrawIndexedIndirect buckets (archetype x LOD) written by
 // veg_cull.comp; gl_InstanceIndex (incl. firstInstance) indexes the
@@ -126,7 +128,7 @@ void main() {
         float tone = fract(sin(dot(origin, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
         // Winter: the leaf trees stand bare. Every leaf lets go at its own
         // moment as winter comes in (and they come back the same way).
-        if (species.w > 0.5 && species.w < 1.5 && (matRaw == 7 || (matRaw & 1) == 0))
+        if (species.w > 0.5 && species.w < 1.5 && (matRaw == 7 || (matRaw & 1) == 0 || matRaw == 15))
             g *= 1.0 - smoothstep(tone * 0.6, tone * 0.6 + 0.4, scene.season.w);
         // A leaf the tree's detail leaves out (or that has fallen): its four corners all get
         // g = 0, so the card is a point. Out of the view at once - the wind, the crown's
@@ -134,7 +136,12 @@ void main() {
         if (g <= 0.0) { gl_Position = vec4(2.0, 2.0, dz_buf(2.0), 1.0); return; }
         Pl = origin + inNormal * (g * comp);
         card_org = origin;
-        card_uvk = vec3(mod(corner, 2.0), floor(corner * 0.5 + 0.01), (matRaw == 7 ? 0.0 : float(matRaw - 8)) + 0.05 + 0.9 * tone);   // z = atlas cell + tone
+        // A CARD THAT STANDS FOR FOUR SHOWS FOUR (2026-12-30, "groups of leaves are solid blobs"): a tree further off is drawn with fewer sprays, each of
+        // them `comp` times as large - and so were its leaves, half a metre long at 50 m. Such a card now holds 2 x 2, 3 x 3 or 4 x 4 of the same small
+        // spray (veg_leaf.glsl veg_card_tile): the leaves keep their size at every distance and the card costs what it did. Every card changes over at
+        // a moment of its own (tone), so no tree changes all at once. (A bush or a young tree has small sprays to begin with: never finer than a grown tree's.)
+        float sprays = clamp(floor(comp * min(species.y * 2.0 * I.pos_scale.w / 9.0, 1.0) + 0.25 + 0.5 * fract(tone * 7.13)), 1.0, 4.0);
+        card_uvk = vec3(vec2(mod(corner, 2.0), floor(corner * 0.5 + 0.01)) * sprays, (matRaw == 7 ? 0.0 : float(matRaw - 8)) + 0.05 + 0.9 * tone);   // z = atlas cell + tone
         Nl = vec3(0.0, 1.0, 0.0);
         mat0 = 7;
     } else if (matRaw == 8) {                    // branch tube: thins to nothing
@@ -148,8 +155,10 @@ void main() {
         float pxm = distance(scene.camera_pos.xyz, I.pos_scale.xyz) * 2.0 * scene.viewport.w;      // ~metres a pixel
         float diameter = 2.0 * r * I.pos_scale.w / max(pxm, 1e-5);
         bool pine = species.w < 0.5;
-        g *= pine ? smoothstep(0.12, 0.55, diameter) : smoothstep(0.45, 1.0, diameter);
-        Pl = inPosition - inNormal * (r * (1.0 - g));
+        // One just under a pixel is drawn a pixel wide (2026-12-30): a line, not a row of dots - without it the outer sprays hung in the air.
+        g *= pine ? smoothstep(0.12, 0.45, diameter) : smoothstep(0.24, 0.42, diameter);
+        float wide = max(1.0, 0.9 / max(diameter, 0.2));
+        Pl = inPosition - inNormal * (r * (1.0 - g * wide));
         mat0 = 0;
     }
     // Rock: a real mesh (world_props.cpp builds it from rock_sdf.glsl's
@@ -161,7 +170,7 @@ void main() {
         vec4 air = arch[uint(I.rot_arch_phase.y + 0.5)];
         if (air.z < -0.5) rock_tag = air.z;
     }
-    bool needleCard = matRaw >= 9 && (matRaw & 1) != 0;
+    bool needleCard = matRaw >= 9 && (matRaw & 1) != 0 && matRaw != 15;      // (15: cell 7, the shrubs' leaves - veg_needle_cell)
     if (matRaw >= 7) {                           // wind weight from the position in the tree
 
         float Hl = max(species.y * 2.0, 0.5);
@@ -182,6 +191,12 @@ void main() {
         ln = vec3(ln.x, ct * ln.y - st * ln.z, st * ln.y + ct * ln.z);
     }
     vec3 wp = vec3(c * lp.x - sn * lp.z, lp.y, sn * lp.x + c * lp.z) + I.pos_scale.xyz;
+    bool depth_only = pc.model[1].w > 0.5;
+    vec2 air = vec2(0.5);
+    if (mat0 == 7 && I.rot_arch_phase.z >= -0.5) {      // a spray that grows in the air between the boughs is left out (veg_void.glsl; not in a clipped garden shrub: phase < 0, garden_world.cpp)
+        vec3 root = card_org * vec3(s, s * ysq, s);
+        if (veg_spray_void(vec3(c * root.x - sn * root.z, root.y, sn * root.x + c * root.z) + I.pos_scale.xyz, !depth_only, air)) { gl_Position = vec4(2.0, 2.0, dz_buf(2.0), 1.0); return; }
+    }
     vec3 N  = normalize(vec3(c * ln.x - sn * ln.z, ln.y, sn * ln.x + c * ln.z));
     // A root (tree_roots.h: material 8 with its ground weight in the fraction, v = 8 + 0.45 (0.02 + 0.98 w)): laid on
     // the ground as it is drawn here (not for a garden's plants, phase < -0.5: a planter's soil is not the ground), and
@@ -239,7 +254,7 @@ void main() {
         float H  = ai.y * 2.0 * s * ysq;
         vec3  base = I.pos_scale.xyz;
         vec3  dc;
-        if (mat0 == 1 || (mat0 == 7 && mod(floor(card_uvk.z), 2.0) > 0.5)) {   // conifer: outward from the trunk, a little up
+        if (mat0 == 1 || (mat0 == 7 && veg_needle_cell(card_uvk.z))) {   // conifer: outward from the trunk, a little up
             vec2 o = wp.xz - base.xz;
             dc = normalize(vec3(o.x, 0.45 * length(o) + 0.05, o.y));
         } else {
@@ -251,7 +266,6 @@ void main() {
     // frame's pose (previous wind clock in pc.model[0].w) feeds the motion vector so
     // swaying crowns reproject correctly in TAA.
     float w = windW;
-    bool depth_only = pc.model[1].w > 0.5;
     vec3 wp_prev = wp;
     // (a house plant indoors stands still: its phase is under -2.5 - garden_world.cpp)
     if ((w > 0.001 || (mat0 != 4 && mat0 != 5 && pc.emissive.w > 0.5)) && !(I.rot_arch_phase.z < -2.5 && rock_tag > -0.5)) {
@@ -310,6 +324,7 @@ void main() {
         vObjectNormal = vec3(s, ysq, I.rot_arch_phase.x);
     }
     if (depth_only) return;
+    if (mat0 == 7) vShellBase = vec3(air, tnoise(I.pos_scale.xz * 0.07 + vec2(3.1, 7.7)));      // what a leaf pixel would work out again and again: the air round its spray, its tree's hue (cube.frag)
     if (matRaw == 8 && inUv.y < 8.0 && pc.model[2].w > 0.5) {
         // forest_bark.h. Interpolate around the wrap without a duplicate
         // vertex at the seam. V follows the arc length of the resting stem.
@@ -345,14 +360,14 @@ void main() {
             float Hc = max(species.y * 2.0 * s * ysq, 0.3);
             vec3  rel = rest_wp - I.pos_scale.xyz;
             float rr;
-            if (mod(floor(card_uvk.z), 2.0) > 0.5) {          // conifer: distance from the trunk
+            if (veg_needle_cell(card_uvk.z)) {          // conifer: distance from the trunk
                 float rad = max(0.34 * Hc * (1.0 - clamp(rel.y / Hc, 0.0, 0.95)), 0.25);
                 rr = length(rel.xz) / rad;
             } else {                                           // broadleaf / bush: from the crown centre
                 float cy = Hc * (species.w > 1.5 ? 0.45 : 0.66);
                 rr = length(vec3(rel.x, (rel.y - cy) * 1.25, rel.z)) / max(0.36 * Hc, 0.3);
             }
-            float inner = outdoor_tree ? 0.42 + 0.18 * smoothstep(0.03, 0.45, detail) : 0.42;
+            float inner = outdoor_tree ? 0.56 + 0.10 * smoothstep(0.03, 0.45, detail) : 0.50;
             inner_k = mix(inner, 1.0, smoothstep(0.15, 0.85, rr));
         }
         col = forest_card_tint(uint(card_uvk.z)) * (0.80 + 0.40 * tone) * inner_k;
@@ -364,7 +379,7 @@ void main() {
     else if (mat == 4) { col = vec3(1.4, 1.34, 1.27); tp = vec4(7.0, 7.0, 0.22, 0.0); }
     // Per-instance hue jitter so a forest isn't one green.
     float hj = fract(I.rot_arch_phase.z * 0.6180339);
-    bool needles = mat == 1 || (mat == 7 && mod(floor(card_uvk.z), 2.0) > 0.5) || (mat0 == 5 && species.w < 0.5);
+    bool needles = mat == 1 || (mat == 7 && veg_needle_cell(card_uvk.z)) || (mat0 == 5 && species.w < 0.5);
     vec3 tree_tint = veg_tree_tint(hj, veg_draw_stand(draw_word), needles);
     // (dry country: small leathery leaves, olive to grey - dry_ground.glsl)
     if (rm_dry_on()) tree_tint *= mix(vec3(1.0), needles ? vec3(1.24, 1.00, 0.84) : vec3(1.72, 1.06, 0.98), smoothstep(0.26, 0.62, rm_dry_lo(I.pos_scale.xz)));

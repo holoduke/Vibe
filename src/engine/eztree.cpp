@@ -830,7 +830,7 @@ EzTreeOptions ez_preset_bush() {
     }
     o.force_strength = 0.012f;
     o.leaf_angle = 50; o.leaf_count = 5; o.leaf_start = 0.1f; o.leaf_size = 5.0f; o.leaf_size_variance = 0.4f;
-    o.leaf_double = true; o.leaf_kind = 0.0f;
+    o.leaf_double = true; o.leaf_kind = 7.0f;            // (the shrubs' own leaves: tools/foliage/make_leaf_sprays.py)
     return o;
 }
 

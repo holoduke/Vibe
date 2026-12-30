@@ -147,6 +147,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | `climate.glsl`, `climate_read.glsl`, `dry_ground.glsl` | how dry the country is, the dunes and red rock of the deserts, the ground's colour from green land to desert (the game's side: `src/engine/climate.cpp`; terrain.md, "Deserts and dry country") | |
 | `scene_ubo.glsl` | the scene uniform block shared by all | |
 | `corner_hash.glsl` | the hashes of a noise cell's corners, all at once: what every value noise is made of (build-and-release.md, "Shader size") | |
+| `value_noise.glsl` | bilinear value noise (`tnoise`), for `cube.frag` and `veg.vert` | |
 
 **Shaders by family.** The folder is flat on purpose (the build's glob, the hot reload, `#include` and the start-up
 stamp check all take a file by its bare name); the first word of a name is its family, and a family's shared code is
@@ -169,6 +170,7 @@ its local variables and are not self-contained.
 | Stone relief on straight walls (depth, corners, edges) | `shaders/cube_wall_relief.glsl` (helpers), `shaders/cube_main_surfaces.glsl` (the march); which faces count as open: `compute_brush_face_masks` in `world_render.cpp` |
 | Round towers' stonework | `shaders/cube_main_surfaces.glsl` (static-mesh branch) |
 | Tree look (crown shading, leaf cards) | `shaders/cube.frag` (foliage block after the includes); tree shapes: `world_props_meshes.inl`; where trees stand: `world_props.cpp` |
+| The leaves of trees and shrubs | `tools/foliage/make_leaf_sprays.py` -> cells 0 - 4, 6, 7, 10, 12 of `assets/foliage/leaf_atlas*.png`; the air between the boughs `shaders/veg_void.glsl`; many small sprays on one enlarged card `veg.vert` `sprays`; the sheets' smaller levels `tex_format.h` `Cover` (water-and-vegetation.md, "Leaves instead of blobs") |
 | A flower / plant / water lily shape | `scatter_plant_meshes.inl`; its colours: `shaders/scatter.frag`; where it grows: `scatter.cpp` |
 | Wild flowers, ferns, shrubs over the whole procedural world (the plant communities: coast, meadow, wet, woodland floor, hill heath, alpine, rare patches) | the rule: `shaders/flora_community.glsl` = `engine/flora_community.h` (KEEP IN STEP; tests `[flora]`); placed by `shaders/tuft_place.comp flora_place` (plant_gpu.cpp kind 14, the flora grid); its own plants (sea thrift, gorse, cushion, bramble): `scatter_flora_meshes.inl`; "The wild flora" below |
 | Ground colour, pebbles, puddles, shore | `shaders/terrain_rm_shading_helpers.glsl`, `terrain_rm_pebbles.glsl`, tail of `terrain_raymarch.frag` |

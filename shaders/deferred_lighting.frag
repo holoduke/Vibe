@@ -2281,7 +2281,7 @@ void dl_main(ivec2 frag, float z_buf) {
         // VIBE_LEAF_SHADE_OLD=1 -> scene.lp_flags bit 1024: the old rule, in any shadow.)
         float canopy = (scene.lp_flags.x & 1024) != 0 ? 1.0
                      : 1.0 - smoothstep(4.0, 12.0, g_sun_blocker_t);
-        ambient_term *= mix(mix(1.0, 0.45, canopy), 1.0, lit);
+        ambient_term *= mix(mix(1.0, 0.60, canopy), 1.0, lit);
         vec3  spec_keep = sun_term - diff_albedo * sun_rad;          // specular part computed above
         // (a leaf card is not a glossy sheet: seen toward the sun its highlight turned whole
         // sprays of needles white)
@@ -2332,7 +2332,9 @@ void dl_main(ivec2 frag, float z_buf) {
                 if (!scene_sheltered(world_pos)) {
                     float inside = smoothstep(0.0, 0.4, -dot(N, Vv));
                     float under  = smoothstep(0.0, 0.5, -N.y) * smoothstep(0.25, 0.6, -Vv.y);
-                    sun_term += sunE * through * (max(inside, under) * canopy * (1.0 - lit) * (1.0 - toward) * 0.5);
+                    // (never nothing, 0.10: a leaf in its own crown's shade gets what the leaves round it let through and throw back, from every
+                    //  side. Without it the shaded half of a crown was one flat dark patch - 2026-12-30, "solid blobs with hard edges".)
+                    sun_term += sunE * through * (max(max(inside, under), 0.20) * canopy * (1.0 - lit) * (1.0 - toward) * 0.5);
                 }
             }
         }

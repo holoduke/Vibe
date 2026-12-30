@@ -34,7 +34,7 @@ inline const char* name(int k) {
 }
 
 // Cells of the foliage atlas' third sheet (tools/foliage/make_leaf_atlas3.py).
-enum Leaf { RowanLeaf = 8, FirLeaf, BeechLeaf, JuniperLeaf, AspenLeaf, GorseLeaf, HawthornLeaf, HollyLeaf, LeafEnd };
+enum Leaf { ShrubLeaf = 7, RowanLeaf = 8, FirLeaf, BeechLeaf, JuniperLeaf, AspenLeaf, GorseLeaf, HawthornLeaf, HollyLeaf, LeafEnd };
 
 // How each is grown (eztree.h TreeHabit): height (m), leaf cell, habit, age, crown width, foliage density, lean, roots.
 struct Spec { float height; int leaf, habit; float age, crown, density, lean, roots; };
@@ -63,7 +63,7 @@ inline Spec spec(int k) {
         case HawthornBush:  return {  2.50f, HawthornLeaf,  0, 0.0f, 0.80f, 1.0f, 0.0f, 0.0f };
         case HollyBush:     return {  1.60f, HollyLeaf,     0, 0.0f, 0.75f, 1.0f, 0.0f, 0.0f };
         case RowanShoot:    return {  2.20f, RowanLeaf,     0, 0.0f, 0.55f, 1.0f, 0.0f, 0.0f };
-        default:            return {  1.50f, BeechLeaf,     0, 0.0f, 0.70f, 1.0f, 0.0f, 0.0f };      // BeechShoot
+        default:            return {  1.50f, ShrubLeaf,     0, 0.0f, 0.70f, 1.0f, 0.0f, 0.0f };      // BeechShoot
     }
 }
 
