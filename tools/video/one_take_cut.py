@@ -19,7 +19,7 @@ _u = np.linspace(0, 1, 241); _s = _u * 24; _e = lambda x: np.clip(x, 0, 1) ** 2 
 NEO_HOUR = list(zip(_u, np.where(_s < 12, sun(16.4, 24.0, _e((_s - .6) / 6.4)), sun(24.0, 32.8, _e((_s - 16.8) / 6.4)))))
 exec(open('tools/video/crash_cut.py', encoding='utf8').read())      # crash()
 # (the race car's flames: he lifts, the gears go down one after the other, and off he goes)
-TUN = (1028, 1377, 1626, 2950)      # (the pictures `plan` names: he is in, he lifts, he is slowest, he is out)
+TUN = (1027, 1377, 1625, 2949)      # (the pictures `plan` names: he is in, he lifts, he is slowest, he is out)
 TUN_FLAMES = [(TUN[1] + a, b) for a, b in [(6, .95), (14, .5), (25, .8), (37, .4), (51, .9), (70, .6), (88, 1), (101, .45), (123, .85), (145, .5), (167, 1), (190, .7), (208, .95), (226, .5), (244, 1)]] + [(TUN[2] + 61, .6), (TUN[2] + 137, .7), (TUN[3] - 63, .8), (TUN[3] - 49, .5)]
 RACE_FLAMES = [(2655, .95), (2664, .5), (2677, .8), (2695, .6), (2712, 1), (2731, .5), (2752, .85), (2775, .6), (2800, .95), (2826, .7)]      # (and in the race: he brakes for the first corner, the camera behind his pipes)
 SCENES = [
