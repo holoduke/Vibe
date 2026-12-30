@@ -1,26 +1,281 @@
+# WESTVALE AUTO SALVAGE - a place package (engine/place_package.h), made by tools/salvage/make_salvage.py (rebuilt 2026-12-30).
+# The yard itself (ground, fence, press, workshop) is yard.mesh; every thing that stands in it - wrecks, racks, the crane, containers, tyres,
+# heaps of parts - is a DESIGN on plots: one model on the GPU however many stand there. Materials: shaders/wreck_finish.glsl (-40 .. -43).
 vibe-place 2
 id westvale_salvage
-version 1
+version 2
 places salvage.places
 stream far yard_far.mesh read 3500 free 4200
 stream main yard.mesh read 630 free 790
-level near in 530 out 700 draw main:*
-level far draw far:*
+level near in 530 out 700 draw main:* plots
+level far draw far:* merged
 col yard.col
 roomlights 90 125
-material sv_slab 24 0.44 0.41 0.37 tile 3
-material sv_wall 24 0.70 0.62 0.48 tile 1.8
-material sv_steel -2 0.40 0.43 0.42
-material sv_slate -2 0.065 0.105 0.125
-material sv_clad 40 0.21 0.29 0.31 tile 2
-material sv_ink -1 0.022 0.031 0.039
-material sv_rubber -1 0.028 0.025 0.023
-material sv_glass -4 0.08 0.18 0.21
-material sv_yellow -1 1.00 0.53 0.025
-material sv_white -1 0.90 0.86 0.72
-material sv_red -2 0.57 0.049 0.024
-material sv_rust -2 0.39 0.105 0.033
-material sv_blue -2 0.025 0.23 0.35
-material sv_green -2 0.11 0.22 0.13
-material sv_lit -1 1.00 0.92 0.72 glow 3.2 2.5 1.8 night lamp 4 4 nolod
-material sv_amber -1 1.00 0.48 0.04 glow 3.7 1.34 0.05 night lamp 4 4 nolod
+material conc -41 0.25 0.242 0.222
+material lane_y -43 0.52 0.30 0.030
+material lane_w -43 0.50 0.49 0.45
+material wall 24 0.70 0.62 0.48 tile 1.8
+material wood -80 0.46 0.37 0.27
+material paint -40 0.46 0.035 0.025
+material dark -40 0.050 0.050 0.054
+material metal -40 0.34 0.34 0.335
+material rust -40 0.17 0.085 0.050
+material rack -40 0.055 0.17 0.30
+material steel -40 0.30 0.31 0.31
+material slate -40 0.065 0.090 0.105
+material silver -40 0.33 0.34 0.34
+material clad_a -40 0.17 0.25 0.27
+material clad_b -40 0.33 0.34 0.33
+material clad_c -40 0.22 0.27 0.17
+material yellow -40 0.78 0.42 0.030
+material white -40 0.70 0.68 0.61
+material red -40 0.46 0.040 0.025
+material blue -40 0.030 0.12 0.27
+material green -40 0.070 0.17 0.095
+material ink -40 0.026 0.030 0.035
+material box -40 0.36 0.24 0.14
+material rubber -42 0.026 0.025 0.024
+material hose -42 0.020 0.020 0.020
+material trim -42 0.045 0.043 0.040
+material seat -79 0.17 0.14 0.11
+material chrome -4 0.80 0.80 0.80
+material glass -3 0.10 0.14 0.14
+material ice -1 0.42 0.52 0.50
+material lens -1 0.62 0.62 0.58
+material lens_r -1 0.36 0.012 0.010
+material lens_a -1 0.62 0.24 0.010
+material lit -1 1.00 0.92 0.72 glow 3.2 2.5 1.8 night lamp 0.7 1.2 nolod
+material amber -1 1.00 0.48 0.04 glow 3.7 1.34 0.05 night lamp 0.6 1.1 nolod
+material lamp -1 0.90 0.88 0.80 glow 6 5.4 4.4 night lamp 0 1 nolod
+# PLOTS BEGIN (written by tools/salvage/make_salvage.py - do not edit by hand)
+design b_red model b_red.mesh col b_red.col
+design b_two model b_two.mesh col b_two.col
+design bottles model bottles.mesh col bottles.col
+design container model container.mesh col container.col
+design crane model crane.mesh col crane.col
+design doors model doors.mesh col doors.col
+design drums model drums.mesh col drums.col
+design engines model engines.mesh col engines.col
+design f_estate model f_estate.mesh col f_estate.col
+design f_hatch model f_hatch.mesh col f_hatch.col
+design f_saloon model f_saloon.mesh col f_saloon.col
+design heap_a model heap_a.mesh col heap_a.col
+design heap_b model heap_b.mesh col heap_b.col
+design mast model mast.mesh col mast.col
+design rack2 model rack2.mesh col rack2.col
+design rack3 model rack3.mesh col rack3.col
+design skip model skip.mesh col skip.col
+design tyre_heap model tyre_heap.mesh col tyre_heap.col
+design tyres model tyres.mesh col tyres.col
+design w_estate model w_estate.mesh col w_estate.col
+design w_hatch model w_hatch.mesh col w_hatch.col
+design w_muscle model w_muscle.mesh col w_muscle.col
+design w_pickup model w_pickup.mesh col w_pickup.col
+design w_saloon model w_saloon.mesh col w_saloon.col
+design w_suv model w_suv.mesh col w_suv.col
+design w_van model w_van.mesh col w_van.col
+design wheels model wheels.mesh col wheels.col
+plots read 630 free 790 shell s 75 90 props p 26 34 plain l1 260 300 box l2
+colour 0 paint -40 0.460 0.035 0.025
+colour 1 paint -40 0.620 0.600 0.550
+colour 2 paint -40 0.030 0.085 0.240
+colour 3 paint -40 0.340 0.350 0.350
+colour 4 paint -40 0.050 0.130 0.075
+colour 5 paint -40 0.500 0.420 0.280
+colour 6 paint -40 0.030 0.032 0.036
+colour 7 paint -40 0.660 0.360 0.035
+colour 8 paint -40 0.200 0.270 0.310
+colour 9 paint -40 0.240 0.028 0.040
+colour 10 paint -40 0.130 0.300 0.360
+colour 11 paint -40 0.400 0.150 0.040
+plot rack2 0 5 0 -30.000 0.000 -26.500 1
+plot w_saloon 0 8 0 -30.000 0.230 -26.558 2
+plot rack3 0 9 0 -30.000 0.000 -20.600 3
+plot w_suv 0 9 0 -30.000 0.230 -20.493 4
+plot w_muscle 0 5 0 -30.000 2.230 -20.560 5
+plot w_estate 0 0 0 -30.000 4.230 -20.635 6
+plot rack2 0 11 0 -30.000 0.000 -14.700 7
+plot w_hatch 0 7 2 -30.000 0.230 -14.794 8
+plot w_van 0 1 0 -30.000 2.230 -14.776 9
+plot rack2 0 6 0 -30.000 0.000 14.700 10
+plot w_suv 0 3 0 -30.000 0.230 14.657 11
+plot rack3 0 9 0 -30.000 0.000 20.600 12
+plot w_saloon 0 5 2 -30.000 0.230 20.480 13
+plot w_hatch 0 0 0 -30.000 2.230 20.638 14
+plot w_van 0 8 2 -30.000 4.230 20.557 15
+plot rack3 0 2 0 -30.000 0.000 26.500 16
+plot w_estate 0 7 2 -30.000 0.230 26.511 17
+plot w_saloon 0 9 0 -30.000 2.230 26.497 18
+plot w_suv 0 8 2 -30.000 4.230 26.461 19
+plot rack2 0 4 0 1.000 0.000 -26.500 20
+plot w_muscle 0 8 0 1.000 0.230 -26.525 21
+plot w_estate 0 6 0 1.000 2.230 -26.420 22
+plot rack2 0 4 0 1.000 0.000 -20.600 23
+plot w_hatch 0 5 2 1.000 0.230 -20.697 24
+plot w_saloon 0 9 2 1.000 2.230 -20.555 25
+plot rack3 0 3 0 1.000 0.000 -14.700 26
+plot w_suv 0 5 2 1.000 0.230 -14.712 27
+plot w_muscle 0 10 2 1.000 2.230 -14.727 28
+plot w_hatch 0 2 2 1.000 4.230 -14.763 29
+plot rack3 0 9 0 1.000 0.000 -8.800 30
+plot w_suv 0 11 0 1.000 0.230 -8.790 31
+plot w_pickup 0 4 0 1.000 4.230 -8.760 32
+plot rack3 0 0 0 1.000 0.000 8.800 33
+plot w_saloon 0 7 2 1.000 2.230 8.858 34
+plot w_muscle 0 2 0 1.000 4.230 8.816 35
+plot rack2 0 3 0 1.000 0.000 14.700 36
+plot w_pickup 0 1 0 1.000 2.230 14.802 37
+plot rack2 0 1 0 1.000 0.000 20.600 38
+plot w_van 0 5 0 1.000 2.230 20.606 39
+plot rack2 0 8 0 1.000 0.000 26.500 40
+plot w_suv 0 11 0 1.000 0.230 26.641 41
+plot w_muscle 0 7 0 1.000 2.230 26.523 42
+plot rack3 0 9 0 33.000 0.000 -26.500 43
+plot w_saloon 0 5 2 33.000 0.230 -26.576 44
+plot w_hatch 0 4 2 33.000 2.230 -26.419 45
+plot w_van 0 2 2 33.000 4.230 -26.504 46
+plot rack3 0 5 0 33.000 0.000 -20.600 47
+plot w_muscle 0 9 2 33.000 0.230 -20.610 48
+plot w_estate 0 7 2 33.000 2.230 -20.632 49
+plot w_suv 0 4 2 33.000 4.230 -20.598 50
+plot rack3 0 8 0 33.000 0.000 -14.700 51
+plot w_saloon 0 9 2 33.000 0.230 -14.635 52
+plot w_muscle 0 6 2 33.000 2.230 -14.654 53
+plot rack2 0 9 0 33.000 0.000 -8.800 54
+plot w_hatch 0 0 0 33.000 0.230 -8.861 55
+plot w_suv 0 10 0 33.000 2.230 -8.846 56
+plot rack3 0 7 0 33.000 0.000 -2.900 57
+plot w_muscle 0 0 2 33.000 0.230 -2.959 58
+plot w_hatch 0 11 2 33.000 2.230 -2.822 59
+plot w_van 0 11 2 33.000 4.230 -2.953 60
+plot rack2 0 11 0 33.000 0.000 3.000 61
+plot w_pickup 0 3 0 33.000 2.230 2.983 62
+plot rack3 0 3 0 33.000 0.000 8.900 63
+plot w_muscle 0 10 2 33.000 0.230 8.896 64
+plot w_estate 0 6 0 33.000 2.230 8.824 65
+plot w_suv 0 6 0 33.000 4.230 8.890 66
+plot rack2 0 7 0 33.000 0.000 14.800 67
+plot w_muscle 0 7 0 33.000 0.230 14.754 68
+plot w_van 0 5 2 33.000 2.230 14.803 69
+plot rack2 0 8 0 33.000 0.000 20.700 70
+plot w_suv 0 4 2 33.000 0.230 20.759 71
+plot w_estate 0 4 2 33.000 2.230 20.742 72
+plot rack3 0 6 0 33.000 0.000 26.600 73
+plot w_saloon 0 6 0 33.000 0.230 26.631 74
+plot w_hatch 0 3 2 33.000 2.230 26.607 75
+plot w_pickup 0 5 2 33.000 4.230 26.619 76
+plot b_two 0 3 1 6.024 0.000 -28.360 77
+plot b_two 0 6 3 5.998 0.830 -28.423 78
+plot b_two 0 10 1 5.984 1.660 -28.471 79
+plot b_red 0 7 1 7.653 0.000 -28.414 80
+plot b_red 0 9 1 7.590 0.830 -28.384 81
+plot b_two 0 8 3 7.640 1.660 -28.539 82
+plot b_red 0 5 3 7.592 2.490 -28.347 83
+plot b_red 0 8 1 9.246 0.000 -28.357 84
+plot b_two 0 1 3 9.261 0.830 -28.378 85
+plot b_red 0 3 1 9.289 1.660 -28.361 86
+plot b_red 0 11 3 10.877 0.000 -28.427 87
+plot b_red 0 9 1 10.862 0.830 -28.368 88
+plot b_red 0 6 1 12.537 0.000 -28.389 89
+plot b_two 0 3 3 12.459 0.830 -28.430 90
+plot b_two 0 9 1 12.455 1.660 -28.429 91
+plot b_two 0 7 1 12.528 2.490 -28.445 92
+plot b_two 0 6 3 14.094 0.000 -28.329 93
+plot b_red 0 0 1 14.136 0.830 -28.492 94
+plot b_two 0 7 3 14.101 1.660 -28.410 95
+plot b_red 0 5 1 15.729 0.000 -28.390 96
+plot b_red 0 1 1 15.697 0.830 -28.430 97
+plot b_red 0 0 3 15.738 1.660 -28.285 98
+plot b_red 0 4 1 17.311 0.000 -28.428 99
+plot b_red 0 8 3 17.359 0.830 -28.360 100
+plot b_red 0 7 1 17.374 1.660 -28.385 101
+plot b_two 0 3 3 17.312 2.490 -28.424 102
+plot b_red 0 4 1 18.953 0.000 -28.332 103
+plot b_two 0 3 1 18.961 0.830 -28.352 104
+plot b_red 0 0 1 18.990 1.660 -28.406 105
+plot b_two 0 0 1 18.959 2.490 -28.397 106
+plot b_red 0 8 1 20.540 0.000 -28.475 107
+plot b_two 0 3 3 20.503 0.830 -28.476 108
+plot b_two 0 9 1 22.242 0.000 -28.389 109
+plot b_two 0 11 1 22.207 0.830 -28.355 110
+plot b_two 0 7 3 22.230 1.660 -28.369 111
+plot b_red 0 6 1 23.802 0.000 -28.420 112
+plot b_two 0 2 1 23.833 0.830 -28.378 113
+plot b_two 0 0 3 23.821 1.660 -28.369 114
+plot b_two 0 10 1 25.456 0.000 -28.426 115
+plot b_two 0 1 1 25.448 0.830 -28.367 116
+plot b_red 0 1 1 25.472 1.660 -28.415 117
+plot b_two 0 4 3 25.478 2.490 -28.531 118
+plot b_red 0 6 1 27.046 0.000 -28.353 119
+plot b_red 0 3 3 27.095 0.830 -28.367 120
+plot b_red 0 11 1 28.681 0.000 -28.479 121
+plot f_hatch 0 8 2 6.644 0.000 -22.909 122
+plot f_saloon 0 6 0 6.563 0.500 -22.997 123
+plot f_estate 0 0 0 6.584 0.970 -22.926 124
+plot f_estate 0 9 2 6.532 1.420 -22.954 125
+plot f_saloon 0 0 2 6.522 1.870 -22.923 126
+plot f_estate 0 6 0 6.534 2.340 -22.984 127
+plot f_hatch 0 1 2 9.218 0.000 -22.674 128
+plot f_saloon 0 1 0 8.849 0.500 -22.706 129
+plot f_hatch 0 9 2 9.184 0.970 -22.651 130
+plot f_estate 0 4 2 9.222 1.470 -22.763 131
+plot f_hatch 0 11 2 9.185 1.920 -22.774 132
+plot f_estate 0 2 2 9.183 2.420 -22.588 133
+plot f_estate 0 7 2 9.085 2.870 -22.561 134
+plot f_saloon 0 3 2 9.068 3.320 -22.805 135
+plot f_estate 0 2 2 11.510 0.000 -22.876 136
+plot f_saloon 0 10 2 11.677 0.450 -22.896 137
+plot f_estate 0 3 0 11.642 0.920 -23.190 138
+plot f_estate 0 1 2 11.435 1.370 -22.839 139
+plot f_hatch 0 4 0 11.489 1.820 -22.966 140
+plot f_hatch 0 1 0 6.805 0.000 -17.308 141
+plot f_estate 0 8 2 6.634 0.500 -17.150 142
+plot f_estate 0 7 2 6.879 0.950 -17.377 143
+plot f_estate 0 8 0 6.670 1.400 -17.286 144
+plot f_saloon 0 8 2 6.795 1.850 -17.241 145
+plot f_estate 0 9 2 6.758 2.320 -17.185 146
+plot f_saloon 0 6 2 6.850 2.770 -16.959 147
+plot f_hatch 0 9 0 9.151 0.000 -17.347 148
+plot f_hatch 0 6 0 9.341 0.500 -17.132 149
+plot f_hatch 0 10 2 9.164 1.000 -17.263 150
+plot f_estate 0 11 0 9.186 1.500 -17.383 151
+plot container 0 2 0 23.600 0.000 -23.400 152
+plot container 0 11 2 23.600 0.000 -20.700 153
+plot container 0 8 0 23.000 2.590 -23.400 154
+plot skip 0 4 0 15.400 0.000 -14.600 155
+plot engines 0 0 0 21.600 0.000 -15.600 156
+plot drums 0 0 0 26.000 0.000 -15.800 157
+plot bottles 0 0 0 29.000 0.000 -15.600 158
+plot heap_a 0 0 0 11.000 0.000 -4.000 159
+plot heap_b 0 0 1 22.500 0.000 -5.200 160
+plot tyre_heap 0 0 1 27.000 0.000 2.600 161
+plot tyres 0 0 0 -20.500 0.000 -14.200 162
+plot tyres 0 0 2 -20.400 0.000 -16.400 163
+plot tyres 0 0 1 -5.900 0.000 25.600 164
+plot tyres 0 0 1 29.000 0.000 14.500 165
+plot drums 0 0 0 -16.000 0.000 -26.600 166
+plot drums 0 0 1 -6.000 0.000 18.600 167
+plot doors 0 0 0 18.600 0.000 7.200 168
+plot doors 0 0 2 22.600 0.000 7.300 169
+plot wheels 0 0 0 18.800 0.000 10.000 170
+plot wheels 0 0 0 23.000 0.000 10.100 171
+plot engines 0 0 2 -10.400 0.000 14.900 172
+plot crane 0 0 0 11.000 0.000 13.000 173
+plot mast 0 0 3 -38.200 0.000 -10.600 174
+plot mast 0 0 3 -38.200 0.000 28.400 175
+plot mast 0 0 2 17.000 0.000 28.900 176
+plot mast 0 0 1 5.000 0.000 -14.000 177
+plot w_van 0 1 0 -12.600 0.000 -23.000 178
+plot w_pickup 0 7 2 -9.600 0.000 -22.600 179
+plot w_suv 0 6 0 -6.700 0.000 -23.200 180
+plot w_van 0 5 1 -11.000 0.000 -15.600 181
+plot w_estate 0 9 0 18.600 0.000 18.400 182
+plot w_hatch 0 0 2 21.400 0.000 18.700 183
+plot w_saloon 0 3 0 24.200 0.000 18.200 184
+plot w_pickup 0 2 2 19.400 0.000 24.600 185
+plot w_muscle 0 7 0 22.600 0.000 25.000 186
+plot w_suv 0 4 0 25.600 0.000 24.400 187
+plot w_hatch 0 10 1 -5.400 0.000 13.200 188
+plot w_muscle 0 0 0 -15.100 1.600 21.800 189
+plot w_hatch 0 5 1 11.000 5.380 -4.000 190
+# PLOTS END

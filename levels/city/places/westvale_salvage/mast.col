@@ -1,0 +1,4 @@
+# mast (tools/salvage/make_salvage.py): its own frame, the origin on the ground under its middle
+box -0.350 0.000 -0.350 0.350 0.300 0.350
+box -0.100 0.000 -0.100 0.100 9.000 0.100
+light 0 8.3 1.6

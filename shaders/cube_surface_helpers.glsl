@@ -556,6 +556,7 @@ vec2 surface_rough_metal(int tex_idx, bool foliage, bool mesh_draw) {
     if (tex_idx == -89 || tex_idx == -90) return vec2(0.80, 0.0);      // ... its cast vault, its kerbs
     if (tex_idx == -91) return vec2(0.88, 0.0);              // ... its portal's granite (tunnel_stone.glsl)
     if (tex_idx == -79) return vec2(0.48, 0.0);              // upholstery (forecourt_finish.glsl)
+    if (tex_idx <= -40 && tex_idx >= -43) return vec2(0.80, 0.0);      // the scrapyard's old paint, its concrete (wreck_finish.glsl sets its own where the mesh pass draws)
     if (mesh_draw && tex_idx < 0) return vec2(0.62, 0.0);    // painted vehicles / jets
     switch (tex_idx) {
         case 0:  return vec2(0.88, 0.0);   // Ground054

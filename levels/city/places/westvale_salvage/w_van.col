@@ -1,0 +1,3 @@
+# w_van (tools/salvage): its own frame, the origin on the ground under its middle, the front north
+box -1.073 0.000 -2.506 1.084 1.264 2.462
+box -0.980 1.264 -1.281 1.036 2.066 2.450

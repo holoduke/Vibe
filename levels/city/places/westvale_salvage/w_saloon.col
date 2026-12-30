@@ -1,0 +1,3 @@
+# w_saloon (tools/salvage): its own frame, the origin on the ground under its middle, the front north
+box -1.030 0.000 -1.972 1.047 0.788 2.177
+box -0.975 0.788 -1.634 0.922 1.257 1.657
