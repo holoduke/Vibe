@@ -20,7 +20,7 @@ film film/ronin.mp4
 film film/skull.mp4
 film pkg:neo_kit/film/ramen.mp4
 film pkg:neo_kit/film/flight.mp4
-film film/whale.mp4
+film pkg:neo_kit/film/whale.mp4
 film film/racer.mp4
 
 # The towers are designs on plots: each design is in memory once, however many of it stand in the city.

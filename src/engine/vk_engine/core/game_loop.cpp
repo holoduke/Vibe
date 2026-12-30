@@ -43,6 +43,7 @@
 #include "engine/vk_engine/systems/far_sectors.h"
 #include "engine/vk_engine/systems/place_sounds.h"
 #include "engine/vk_engine/systems/train_walk.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/spotting.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/speedboats.h"
@@ -157,29 +158,11 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     prev_edit_key_ = in.edit_key;
     if (!tps_) tps_ = new TpsState();
     auto& chute = tps_->chute;
-    auto* cabin = airfield_ ? &airfield_->regional : nullptr;
-    if (cabin && cabin->passenger && ((mp_ && mp_->health<=0.f) || !globe::current().home ||
-        (net_ && net_->role()==net::Role::Client))) cabin->passenger=false;
     const bool use_on_foot = state_==State::Playing && !terrain_edit_mode_ && !fly_mode_ &&
         !sys<RestSys>().seat_busy() && !sys<RestSys>().sleep_busy() && (!mp_ || mp_->health>0.f) && sys<HudSys>().hud_mode()==HudMode::OnFoot;
-    if (cabin && edit_edge && use_on_foot && !chute.active && (cabin->passenger ||
-        (player_.on_ground && (!net_ || net_->role()!=net::Role::Client) && cabin->inside(player_.position)))) {
-        edit_edge=in.edit_key=false;
-        if (cabin->can_jump()) {
-            cabin->jump(player_.position,player_.velocity);
-            prev_player_position_=player_.position;
-            player_.on_ground=false;
-        } else if (cabin->passenger && cabin->phase==npc::Regional::Stand) {
-            cabin->passenger=false;
-            cabin->t=std::min(cabin->t,npc::Regional::visit-2);
-        } else if (!cabin->passenger && cabin->board(player_.position)) {
-            holstered_=true;
-            player_.traversal={};
-            player_.velocity={};
-            player_.crouch_factor=0;
-        }
-    }
-    const bool passenger = cabin && cabin->passenger;
+    // (at the charter's door, or aboard: places/charter_world.cpp)
+    if (sys<CharterSys>().use(edit_edge && use_on_foot && !chute.active)) edit_edge = in.edit_key = false;
+    const bool passenger = sys<CharterSys>().aboard();
     if (passenger) {
         in.fire=in.fire_held=in.alt_fire_held=in.brush_mode_next=in.edit_key=false;
         edit_edge=false;
@@ -281,7 +264,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     sys<BodySys>().tps_keys(in);                      // T: third person; middle mouse: the other shoulder (tps.cpp)
     if (in.fly_key && !prev_fly_key_ && state_ == State::Playing) {
         fly_mode_ = !fly_mode_;
-        if (cabin) cabin->passenger=false;
+        sys<CharterSys>().leave();
         chute = {};
         player_.velocity = glm::vec3(0.0f);
         if (!fly_mode_) {
@@ -306,7 +289,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     if (in.home_key && !prev_home_key_ && state_ == State::Playing) {
         fly_mode_ = false;
         sys<ChartsSys>().globe_go_home();
-        if (airfield_) airfield_->regional.passenger=false;
+        sys<CharterSys>().leave();
         chute = {};
         player_.position = glm::vec3(30.741f, 27.9f, 118.9f);
         player_.velocity = glm::vec3(0.0f);
@@ -743,20 +726,12 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 ++last_physics_ticks_;
                 continue;
             }
-            if (sys<RestSys>().seat_busy() || (airfield_ && airfield_->regional.passenger)) {
+            if (sys<RestSys>().seat_busy() || sys<CharterSys>().aboard()) {
                 // On a seat (player/seat.cpp): the root is where sitting down or getting up puts it - no walking, no
                 // collisions (he is in the chair's box); the rest of the world steps as ever.
                 { CPU_SCOPE("tick-aabbs"); sys<PropsSys>().rebuild_tick_aabbs(); }
                 if (sys<RestSys>().seat_busy()) sys<RestSys>().seat_place_player();
-                else {
-                    auto& r=airfield_->regional;
-                    r.walk(pin.ay+float(pin.fwd)-float(pin.back),pin.ax+float(pin.right)-float(pin.left),
-                           player_.yaw,kFixedDt);
-                    player_.position=r.passenger_centre();
-                    player_.velocity={};
-                    player_.on_ground=true;
-                    player_.step_smooth_offset=player_.step_smooth_prev=0;
-                }
+                else sys<CharterSys>().sit(pin, kFixedDt);
                 step_world();
                 sys<CombatSys>().update_projectiles(kFixedDt);
                 sys<CombatSys>().update_particles(kFixedDt);
@@ -1215,6 +1190,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     { CPU_SCOPE("airfield"); sys<AirfieldSys>().airfield_poll(); }                         // (the airfield's model streamed in near it: airfield.cpp)
     { CPU_SCOPE("sectors"); sys<SectorsSys>().tick(state_ == State::Playing ? frame_dt : 0.0f); }      // (which sectors stand round the player, what happens in them: places/sectors.cpp, sector_events.cpp)
     sys<TrainWalkSys>().after(frame_dt);
+    sys<CharterSys>().tick(frame_dt);
     { CPU_SCOPE("far-sectors"); sys<FarSectorsSys>().tick(); }      // (the places seen from far away: places/far_sectors.cpp)
     { CPU_SCOPE("place packages"); sys<PackagesSys>().pkg_stream_poll(); }                  // (the streamed place packages: their files by distance, what is drawn of each - package_stream.cpp)
     { CPU_SCOPE("place sounds"); sys<PlaceSoundsSys>().tick(frame_dt); }                  // (the loops a place brings with it, near the player: places/place_sounds.cpp)

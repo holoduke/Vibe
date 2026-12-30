@@ -263,10 +263,6 @@ void AirfieldCity::airfield_destroy() {
     for (auto& p : eng.airfield_->gear) { std::vector<CastleMeshGpu> one{ p.part }; eng.sys<PackagesSys>().destroy_mesh_parts(one); }
     eng.airfield_->gear.clear();
     eng.airfield_->jet_inst.clear();
-    eng.sys<PackagesSys>().destroy_mesh_parts(eng.airfield_->regional_body);
-    eng.sys<PackagesSys>().destroy_mesh_parts(eng.airfield_->regional_gear);
-    eng.sys<PackagesSys>().destroy_mesh_parts(eng.airfield_->regional_steps);
-    eng.sys<PackagesSys>().destroy_mesh_parts(eng.airfield_->regional_door);
     auto& t = eng.airfield_->trainer;
     for (auto* p : t.groups()) eng.sys<PackagesSys>().destroy_mesh_parts(*p);
     eng.sys<PackagesSys>().destroy_mesh_parts(eng.airfield_->jet_body);
@@ -696,25 +692,6 @@ void AirfieldCity::airfield_jet_parts_make() {
     }
     for (auto* parts : t.groups())
         if (!parts->empty()) eng.sys<PackagesSys>().build_mesh_part_blas(*parts);
-    for (auto& g : game::load_mesh_groups(res::where("asset:airfield/regional.mesh").c_str())) {
-        if (g.mesh.idx.empty()) continue;
-        auto& dst=g.name.starts_with("leg_") ? A.regional_gear :
-                  g.name.starts_with("air_") ? A.regional_steps :
-                  g.name.starts_with("cls_") ? A.regional_door : A.regional_body;
-        const auto finish = g.name.substr(4);
-        dress_group(g.mesh,finish);
-        // Enamel over the hull. The glass pass derives absorption from the tint.
-        if (finish=="g_white" || finish=="g_red")
-            g.mesh.tex_normal = g.mesh.tex_albedo = -6;
-        if (finish=="g_glass_t") g.mesh.tint = {.027f,.035f,.055f};
-        g.mesh.bmin=glm::vec3(1e9f); g.mesh.bmax=glm::vec3(-1e9f);
-        for (auto& v:g.mesh.verts) {
-            g.mesh.bmin=glm::min(g.mesh.bmin,v.p); g.mesh.bmax=glm::max(g.mesh.bmax,v.p);
-        }
-        dst.push_back(made("regional", g.mesh));
-    }
-    for (auto* parts:{&A.regional_body,&A.regional_gear,&A.regional_steps,&A.regional_door})
-        if (!parts->empty()) eng.sys<PackagesSys>().build_mesh_part_blas(*parts);
     for (auto& g : game::load_mesh_groups(res::where("asset:airfield/jetgear.mesh").c_str())) {
         if (g.mesh.idx.empty()) continue;
         AirfieldState::GearPart p;
@@ -761,7 +738,7 @@ void AirfieldCity::airfield_jet_parts_make() {
     }
     if (eng.tier_pool_) {      // (the lists are complete: their templates stay where they are)
         for (auto* v : t.groups()) for (auto& g : *v) eng.tier_pool_->bind(g);
-        for (auto* v : { &A.regional_body, &A.regional_gear, &A.regional_steps, &A.regional_door, &A.jet_body }) for (auto& g : *v) eng.tier_pool_->bind(g);
+        for (auto* v : { &A.jet_body }) for (auto& g : *v) eng.tier_pool_->bind(g);
         for (auto& p : A.gear) eng.tier_pool_->bind(p.part);
     }
     log::infof("[airfield] the aircraft as parts: %zu of the model, %zu of the gear (axles: nose %.2f, mains %.2f model units)",
@@ -896,24 +873,6 @@ void AirfieldCity::airfield_jet_instances() {
     A.jet_inst.clear();
     // (each copy says how far off it is: which tier of the model is on the card - state/tier_pool.h)
     const auto told = [&](const CastleMeshGpu& g) { if (eng.tier_pool_) eng.tier_pool_->near_by(g, director::swept_box(eng.player_.eye_position(), director::the().lead, g.bmin, g.bmax), eng.frame_number_); };
-    const auto& r=A.regional;
-    if (r.phase!=npc::Regional::Away) {
-        glm::mat4 m=glm::translate(glm::mat4(1),r.p);
-        m=glm::rotate(m,-r.yaw,glm::vec3(0,1,0));
-        m=glm::rotate(m,r.pitch,glm::vec3(1,0,0));
-        auto add=[&](const auto& parts) {
-            for (auto g:parts) {
-                g.xf=m;
-                g.xf_prev=glm::distance(glm::vec3(A.regional_prev[3]),r.p)<50 ? A.regional_prev : m;
-                g.bmin=r.p-glm::vec3(12); g.bmax=r.p+glm::vec3(12);
-                A.jet_inst.push_back(g); told(g);
-            }
-        };
-        add(A.regional_body);
-        if (r.wheels()) add(A.regional_gear);
-        add(r.stairs() ? A.regional_steps : A.regional_door);
-        A.regional_prev=m;
-    }
     if (!eng.spacejet_ || A.jet_body.empty()) { if (eng.spacejet_) for (auto& f : eng.spacejet_->flights) f.as_parts = false; return; }
     static const bool off = std::getenv("VIBE_NO_JET_SHADOWS") != nullptr;
     const glm::vec3 eye = eng.player_.eye_position();
@@ -1165,7 +1124,7 @@ void AirfieldCity::airfield_heat_sources(std::vector<glm::vec4>& out, glm::vec3 
 uint64_t AirfieldCity::airfield_jet_signature() const {
     if (!eng.airfield_ || !eng.spacejet_ || eng.airfield_->jet_body.empty() || !globe::current().home) return 0;
     const glm::vec3 eye = eng.player_.eye_position();
-    uint64_t n = eng.airfield_->regional.phase!=npc::Regional::Away ? 1 : 0;
+    uint64_t n = 0;
     for (const auto& f : eng.spacejet_->flights)
         if (!f.dead && !f.destroying && glm::distance(f.pos, eye) < (aircraft::trainer(f.plane) ? 2400.0f : kJetPartsReach)) ++n;
     return n ? (eng.frame_number_ * 8u + n) : 0;

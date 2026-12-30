@@ -105,6 +105,15 @@ static int flat(double x, double z, double km) {
     for (const Spot& s : out) std::printf("%9.0f %9.0f  %6.1f m over the sea, uneven by %4.1f m within 40 m%s, sector %s\n", s.x, s.z, double(s.h - kWl), double(s.uneven), s.rise > 12.0f ? ", a hilltop" : "", sector::name(sector::cell_at(globe::to_planet(globe::Chart{}, s.x, s.z), 9)).c_str());
     return 0;
 }
+// The land's heights over the sea on a grid, a row to a line (z from z0 on, x from x0 on): to look for a site with, or to draw a map.
+static int heights(double x0, double z0, double x1, double z1, double step) {
+    if (!(step >= 1.0) || !(x1 > x0) || !(z1 > z0) || (x1 - x0) / step * ((z1 - z0) / step) > 4e6) { std::fprintf(stderr, "heights <x0> <z0> <x1> <z1> <step>\n"); return 1; }
+    for (double z = z0; z <= z1; z += step) {
+        for (double x = x0; x <= x1; x += step) std::printf("%.1f ", double(world_ground_at(globe::to_planet(globe::Chart{}, x, z), kWl, 9) - kWl));
+        std::printf("\n");
+    }
+    return 0;
+}
 // A place of one's own at (x, z), in a register that may be there already: a small village of the kit to start from.
 static int fresh_at(const std::string& folder, double x, double z, const std::string& id, const std::string& kind, int houses, int turns, const std::string& name) {
     const settlements::Kit k = kit();
@@ -432,6 +441,7 @@ int main(int n, char** v) {
     if (cmd == "where" && n >= 4) return where(std::atof(v[2]), std::atof(v[3]));
     if (cmd == "villages" && n >= 4) return villages(std::atof(v[2]), std::atof(v[3]), n > 4 ? std::atof(v[4]) : 30.0);
     if (cmd == "flat" && n >= 4) return flat(std::atof(v[2]), std::atof(v[3]), n > 4 ? std::atof(v[4]) : 3.0);
+    if (cmd == "heights" && n >= 7) return heights(std::atof(v[2]), std::atof(v[3]), std::atof(v[4]), std::atof(v[5]), std::atof(v[6]));
     if (cmd == "new" && n >= 6 && !std::strchr(v[3] + 1, '-')) return fresh_at(v[2], std::atof(v[3]), std::atof(v[4]), v[5], n > 6 ? v[6] : "farm", n > 7 ? std::atoi(v[7]) : 0, n > 8 ? std::atoi(v[8]) : 0, n > 9 ? v[9] : "");
     if (cmd == "new" && n >= 4) return fresh(v[2], v[3], n > 4 ? v[4] : "");
     if (cmd == "many" && n >= 6) return many(v[2], std::atof(v[3]), std::atof(v[4]), std::atoi(v[5]));
@@ -455,6 +465,6 @@ int main(int n, char** v) {
 #ifdef _WIN32
     if (cmd == "serve" && n >= 3) return serve(v[2], n > 3 ? std::atoi(v[3]) : 8123);
 #endif
-    std::printf("vibe_sectors where <x> <z> | villages <x> <z> [<km>] | flat <x> <z> [<km>] | new <folder> <sector> [<id>] | new <folder> <x> <z> <id> [farm|mountain|oasis [<houses> [<quarter turns> [<name>]]]] | ground <place> <picture> <across> <low> <high> [<east> <south>] | ground <place> from <folder> | land <place> [<across> [<step>]] | roads <place> | check <folder> | link <register's folder> <place>[:<road>[:first|last]] <place>[..] [<id>] [free <x> <z> <r>].. [keep <x> <z>] [via <place or -> <x> <z> <deg>].. [straight <place or -> <x> <z>].. | overview <folder> | card <place> <picture.ppm> | serve <folder> [<port>]\n");
+    std::printf("vibe_sectors where <x> <z> | villages <x> <z> [<km>] | flat <x> <z> [<km>] | heights <x0> <z0> <x1> <z1> <step> | new <folder> <sector> [<id>] | new <folder> <x> <z> <id> [farm|mountain|oasis [<houses> [<quarter turns> [<name>]]]] | ground <place> <picture> <across> <low> <high> [<east> <south>] | ground <place> from <folder> | land <place> [<across> [<step>]] | roads <place> | check <folder> | link <register's folder> <place>[:<road>[:first|last]] <place>[..] [<id>] [free <x> <z> <r>].. [keep <x> <z>] [via <place or -> <x> <z> <deg>].. [straight <place or -> <x> <z>].. | overview <folder> | card <place> <picture.ppm> | serve <folder> [<port>]\n");
     return 2;
 }

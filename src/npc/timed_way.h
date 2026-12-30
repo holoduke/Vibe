@@ -42,14 +42,15 @@ struct TimedWay {
     }
     Step step(float t) const {
         const float a = t - kBlend, b = t + kBlend;
-        glm::vec3 sum = at[0] * std::max(0.f, std::min(b, when[0]) - a) +
-                        at[n-1] * std::max(0.f, b - std::max(a, when[n-1]));
+        // (measured from where it begins: 24 km out a float's rounding in the seconds would be centimetres in the mean)
+        const glm::vec3 o = at[0];
+        glm::vec3 sum = (at[n-1] - o) * std::max(0.f, b - std::max(a, when[n-1]));
         for (int k = 1; k < n; ++k) {
             const float lo = std::max(a, when[k-1]), hi = std::min(b, when[k]);
-            if (hi > lo) sum += (hi - lo) * glm::mix(at[k-1], at[k], (.5f * (lo + hi) - when[k-1]) / (when[k] - when[k-1]));
+            if (hi > lo) sum += (hi - lo) * glm::mix(at[k-1] - o, at[k] - o, (.5f * (lo + hi) - when[k-1]) / (when[k] - when[k-1]));
         }
         const glm::vec3 d = (line(b) - line(a)) / (2.f * kBlend);
-        return {sum / (2.f * kBlend), {d.x, d.z}};
+        return {o + sum / (2.f * kBlend), {d.x, d.z}};
     }
     // The way somebody faces who walks it forward (0 looks toward -z, as npc::View::yaw).
     float facing(float t) const {

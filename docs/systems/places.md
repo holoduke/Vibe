@@ -495,7 +495,9 @@ Each pane replaces a section of the outer skin. Its rim, seal, glass and interio
 
 The parked jet contributes its nine stair treads, handrails, deck, seat rows, galley and bulkheads to the player's static collision list each tick. Walk up the stairs and into the aisle. [Regional](../../src/npc/regional.h) waits while a visitor is aboard. Press Use to join the flight, or press again at the gate to resume exploring. The boarding timer follows the scheduled passenger transfer. Runway traffic and vehicles on the connector can still delay departure.
 
-The local passenger walks along the aisle in the aircraft's moving frame. The camera, passenger and five cabin lamps follow the jet through taxi and climb. The passenger has clearance for the runway. Press Use again once the jump prompt appears to exit at the side door with the jet's velocity. The [parachute](gameplay.md#player-parachute) becomes available during the fall. The end of the flight releases a remaining passenger before the model disappears. The regional service currently runs in solo and host sessions. Network clients receive the taxi fleet only.
+**Since 2026-12-30 three of them fly between here and Neo City, by their forces: [charter.md](charter.md).** What this section says of the cabin, the stairs and the passengers holds for all three, at both ends; the way they move is told there.
+
+The local passenger walks along the aisle in the aircraft's moving frame. The camera, passenger and five cabin lamps follow the jet through taxi and climb. The passenger has clearance for the runway. Press Use again once the jump prompt appears to exit at the side door with the jet's velocity. The [parachute](gameplay.md#player-parachute) becomes available during the fall. The regional service currently runs in solo and host sessions. Network clients receive the taxi fleet only.
 
 Each service alternates two groups of four persistent NPCs. Each group uses its own row in the departure hall. The arriving group can sit down while the outbound group waits for the shuttle. The occupied seats follow the aircraft through taxi and takeoff. The squad drills on the north edge of the apron.
 
@@ -525,11 +527,11 @@ The [airfield tests](../../tests/test_taxi.cpp) check the actual walk up and dow
 
 ### GH-08 engine sound
 
-[RegionalPower](../../src/engine/regional_sound.h) estimates fan speed (N1) from the passenger service phase, position, acceleration and heading change. The route sets the runway speed field only during parts of the trip. The sound follows measured motion through the turns and settles to idle during a hold. The auxiliary power unit runs at the gate. The right engine starts first during pushback. Landing adds a short reverse-thrust sound as speed drops.
+[RegionalPower](../../src/engine/regional_sound.h) takes the fans' speed (N1) from the aircraft itself (`Regional::n1`, `npc/jet_body.h`), for the one of the three that is nearest or that the player is in. The auxiliary power unit runs at the gate. The right engine starts first during pushback. Landing adds a short reverse-thrust sound as speed drops.
 
 [The aircraft mixer](../../src/engine/vk_engine/vehicles/pilot.cpp) places one stream at each nacelle. Each fan has 23 blades to match the model. The mixer passes fan speed and the bearing to the listener to the audio thread, with world attenuation, Doppler and obstruction outside. Stream slots are released beyond earshot while the spool state continues to advance.
 
-To hear a departure, start near (1316, 67, -460) with `VIBE_TEST_REGIONAL=203` and `VIBE_TAXI_PLANES=0`. Keep the player outside the connector clearance. `VIBE_LOG_PILOT=1` prints speed, N1, RPM, range and output level for each engine. `VIBE_AUDIO_RECORD` captures the mix.
+To hear a departure, start near (1316, 67, -460) with `VIBE_TEST_REGIONAL=203` (or `VIBE_TEST_CHARTER=0,outhome,300`) and `VIBE_TAXI_PLANES=0`. Keep the player outside the connector clearance. `VIBE_LOG_PILOT=1` prints speed, N1, RPM, range and output level for each engine. `VIBE_AUDIO_RECORD` captures the mix.
 
 ## Tower and hotel
 

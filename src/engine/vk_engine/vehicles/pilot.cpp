@@ -29,6 +29,7 @@
 // (right, up, ahead of its middle); VIBE_LOG_PILOT=1.
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/film.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/pilot.h"
@@ -511,7 +512,7 @@ double g_heard_clock = 0.0;
 size_t roar_read(void* user, float* out, size_t frames) { return static_cast<jet_roar::RoarStream*>(user)->read(out, frames); }
 double dbfs(float rms) { return rms > 1.0e-6f ? 20.0 * std::log10(double(rms)) : -120.0; }
 
-// The GH-08 is scheduled by the passenger service, not the fighter flight
+// The GH-08s are flown by the charter (npc/charter.h), not in the fighter flight
 // list. Keep the two stream addresses stable until stream_stop completes.
 struct RegionalAudio {
     struct Voice {
@@ -543,7 +544,7 @@ struct RegionalAudio {
         }
         power.step(*flight,dt);
         constexpr sound_space::Shape shape{20.f,11500.f,2900.f,.0045f,125.f};
-        const bool cabin = flight->aboard(eye) && std::abs(eye.x-flight->p.x)<1.1f;
+        const bool cabin = flight->passenger || flight->aboard(eye);
         for (int i=0;i<2;++i) {
             const auto& engine=power.engine[i];
             auto& v=voices[i];
@@ -581,11 +582,11 @@ struct RegionalAudio {
         }
     }
 };
-RegionalAudio g_regional_audio;
+RegionalAudio g_regional_audio[npc::CharterLine::kJets];
 }  // namespace
 
 void PilotSys::pilot_audio_stop() {
-    g_regional_audio.stop(eng.world_sound_.get());
+    for (auto& a : g_regional_audio) a.stop(eng.world_sound_.get());
     if (eng.world_sound_) for (auto& kv : g_jet_voices) eng.world_sound_->stream_stop(kv.second.snd);
     if (eng.world_sound_ && g_air_snd) eng.world_sound_->stream_stop(g_air_snd);
     g_air_snd = 0;
@@ -602,8 +603,9 @@ void PilotSys::pilot_audio_tick(float dt) {
     // that has a voice counts as a little nearer: two equally far do not take it in turn).
     static const bool recorded = std::getenv("VIBE_JET_RECORDED") != nullptr;
     const glm::vec3 eye = eng.player_.eye_position();
-    g_regional_audio.tick(*eng.world_sound_, eng.airfield_ && globe::current().home ? &eng.airfield_->regional : nullptr,
-                          eye, dt, p_log() && eng.frame_number_ % 120 == 0);
+    for (int k = 0; k < npc::CharterLine::kJets; ++k)
+        g_regional_audio[k].tick(*eng.world_sound_, globe::current().home ? &eng.sys<CharterSys>().line.jet[k] : nullptr,
+                                 eye, dt, p_log() && eng.frame_number_ % 120 == 0);
     // JETS HEARD FROM AFAR (engine/jet_roar.h). First, for every aircraft in the air: its track, where
     // its sound heard now left from (the moment found in the track), its height over the ground there,
     // and its share of the recordings' roar, followed. VIBE_NO_JET_ROAR=1: the engine alone, as before.

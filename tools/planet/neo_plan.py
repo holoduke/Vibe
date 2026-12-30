@@ -15,7 +15,7 @@ CITY = (-22700.0, 49.6, -2257.0)                           # the middle of the f
 # half the ground a design covers (before its quarter turns)
 HALF = {'twist': (24, 24), 'lattice': (26, 19), 'lantern': (26, 26), 'waves': (31, 15), 'needle': (19, 19), 'blade': (23, 20), 'stack': (23, 23), 'gate': (17, 50), 'loop': (14, 42), 'capsule': (15, 15),
         'bloom': (26, 25), 'sail': (23, 14.5), 'honey': (21, 19), 'terra': (42, 29), 'arena': (64, 49), 'spiral': (22, 22), 'halo': (12, 12), 'frame': (47, 11), 'pagoda': (22, 22), 'cocoon': (21, 21),
-        'hive': (34.5, 13.2), 'rowa': (22.4, 8.2), 'rowb': (20.4, 8.2), 'rowc': (16.4, 8.2)}
+        'hive': (34.5, 13.2), 'rowa': (22.4, 8.2), 'rowb': (20.4, 8.2), 'rowc': (16.4, 8.2), 'airhall': (56, 140), 'airtower': (10.5, 10.5)}
 
 
 # what the valley has no word for; and what a design wears where it stands in another colour (P(.., colours): the numbers of `colour`)
@@ -38,6 +38,9 @@ class Neo(ground_.Quarter):
     paves = ('pave_d', 'band_l', 'line_v', 'neon_c')       # paving, bands, their crossings, the streets' edge
     villagers, night = 70, 0.6
     blend = '40'                                           # m, over which its level goes into the land round it; less on a side where a road lies near
+    rooms = (230, 330)                                     # m: its rooms' lamps fade out between the two
+    stands = ()                                            # what stands about at a place of its own choice: (design, (x, z), quarter turns)
+    reach = 26                                             # m from a door the pavement is looked for
     materials = []                                         # its own, over the valley's (place.pkg `material` lines)
     want = (('stall', 3), ('terrace', 3), ('shelter', 2), ('pods', 2), ('bikes', 4), ('corner', 4))      # what stands about (furnish)
 
@@ -46,6 +49,7 @@ class Neo(ground_.Quarter):
         s.islands = tuple(o for o in s.ovals if o[2] * o[3] > 40)
     def zone(s, p): return s.paves
     def art(s): pass
+    def people(s, node, link, out): pass                    # ways, seats and spots of its own (indoors), over what `nav` finds in the streets
     def home(s, x, z): return CITY[0] + s.at[0] + x, CITY[2] + s.at[2] + z
 
 
@@ -103,4 +107,63 @@ class Heights(Neo):
     villagers = 60
 
 
-QUARTERS = {q.id: q for q in (Lake(), North(), Heights())}
+class Airport(Neo):
+    """Three kilometres south of the city, on the terrace of its airfield (neo_airport.py; docs/systems/charter.md "The airport"): the hall and the tower of neo_airhall.py, and before them a
+    ring road round a garden. Its frame's middle lies 270 m east of the airfield's, on the same level; its west edge is the glass before the apron."""
+    id, title, at, tile = 'neo-airport', 'Neo City Airport', (-970.0, 9.94, 2657.0), 14
+    meets, blend = (), '12 west 2'
+    streets = [
+        Street('ring', [(10, -70), (10, 0), (10, 70), (17, 95), (35, 107), (58, 105), (76, 91), (84, 64), (84, 0), (84, -64), (76, -91), (58, -105), (35, -107), (17, -95)], 'past the doors and round the garden', True, 9, 'cars 5 limit 30\n  '),
+        Street('gate', [(84, -30), (100, -31), (126, -32), (160, -32), (196, -31)], 'to the road between Neo City and Brook Farm (`vibe_sectors link assets/sectors neo-airport:gate:last neo-fork:stub:last neo-airport-road`)', step=7.0)]
+    edge = [(-84, -150), (-84, -186), (-68, -204), (-42, -207), (-16, -196), (10, -166), (44, -142), (82, -134), (112, -112), (128, -72), (133, -34), (133, 4), (128, 62), (110, 112), (76, 136), (32, 142), (-20, 146), (-62, 153), (-79, 151), (-84, 140), (-84, 100), (-84, 50), (-84, 0), (-84, -50), (-84, -100)]
+    plots = [P('airhall', -54, 0), P('airtower', -56, -164)]
+    ovals = ((46, -66, 19, 10, 82, 'mixed'), (46, 66, 19, 10, 98, 'mixed'), (110, 28, 16, 6.5, 84, 'mixed'), (104, -92, 11, 6, 58, 'grass'), (98, 98, 12, 6.5, 128, 'mixed'), (28, 124, 14, 6, 4, 'grass'), (-18, -176, 13, 7, -42, 'mixed'), (62, -120, 13, 5, -8, 'mixed'), (24, -136, 10, 5, -26, 'grass'), (-40, 146, 9, 3.4, -6, 'grass'))
+    paves = ('pave', 'band', 'band', 'led')
+    treed, lit = (('ring', 15.0),), (('ring', 26.0), ('gate', 26.0))
+    cross = (('ring', (10, 3.1)), ('ring', (10, -3.1 - 8)), ('ring', (10, 62)), ('ring', (10, -62)), ('ring', (84, 10)), ('ring', (47, 107)), ('ring', (47, -107)))
+    villagers, night = 70, 0.8
+    want = (('stall', 0), ('terrace', 0), ('shelter', 0), ('pods', 0), ('bikes', 3), ('corner', 4))
+    stands = [('pods', (18.7, z), 3) for z in (-44.0, -30.0, 30.0, 44.0)] + [('pods', (75.3, z), 1) for z in (-64.0, -50.0, 44.0, 58.0)] + [('shelter', (16.9, 15.0), 3), ('shelter', (16.9, -18.0), 3), ('shelter', (91.0, 12.0), 3), ('stall', (97.0, 0.0), 3), ('terrace', (99.0, -11.0), 3)]
+    lines, reach = ((3.6, -7.225), 0.0), 34
+    rooms = (400, 460)                                     # (the hall shines out over its apron: as long as its near model is drawn)
+    materials = [l for l in """material skin            -6 0.86 0.86 0.85
+material skin_c          -1 0.80 0.80 0.79 night room 0.10 0.085 0.06
+material soffit          26 1.35 1.13 0.86 tile 2.6 night room 0.15 0.095 0.045
+material soffit_far      -1 0.52 0.37 0.22 night room 0.26 0.155 0.07
+material hall_far        -1 0.075 0.10 0.125 night window 0.80 0.50 0.24
+material floor_h         67 0.80 0.78 0.75 tile 2.6 own 0.020 0.019 0.017 night room 0.10 0.072 0.040
+material lens_far        -1 0.34 0.40 0.45 night room 0.40 0.27 0.15
+material sofa_n          29 0.20 0.36 0.50 tile 0.6
+material carpet_n        29 0.17 0.30 0.37 tile 1.1
+material sign_y          -1 0.95 0.62 0.03 glow 0.42 0.25 0.012 day
+material sign_w          -1 0.030 0.032 0.036 glow 1.5 1.55 1.65 night lamp 0 1
+material ink             -1 0.012 0.012 0.014
+material ink_w           -1 0.92 0.93 0.95 glow 0.42 0.44 0.47 day""".split('\n')]
+
+    def art(s):
+        """The garden's middle: three ribbons that leave the ground one after another and go up round each other, as what takes off here does."""
+        import highmill_lib as lib, highmill_neon as neon, kit_lib as K
+        n = (90, 30, 12)[K.LOD]; cx, cz = 46.0, 0.0; T = math.tau
+        for k in range(3):
+            P_, O = [], []
+            for i in range(n + 1):
+                t = i / n; a = T * (k / 3 + 0.78 * t); r = 13.0 - 10.2 * t ** 0.85 + 5.5 * max(0.0, t - 0.72) ** 1.2 * 3; y = 0.05 + (17.0 + 2.2 * k) * t ** 1.9; P_.append((cx + r * math.sin(a), y, cz + r * math.cos(a))); O.append(K.norm((math.sin(a), 0.55 * t, math.cos(a))))
+            neon.ribbon('skin', P_, O, 1.5, 0.16, ('neon_c', 'neon_w', 'neon_v')[k], 0.16)
+            for i in range(0, n + 1, 9):
+                p = P_[i]
+                if K.LOD == 0 and p[1] < 2.4: K.solid((p[0] - 0.7, 0, p[2] - 0.7), (p[0] + 0.7, p[1] + 0.6, p[2] + 0.7))
+        if K.LOD == 0: K.nograss(-87, -152, 34, 152)              # (the hall's floor: nothing grows through it)
+        with K.move(cx, 0, cz): neon.revolve('band_l', ((14.6, 0.0), (14.55, 0.10), (14.2, 0.12)), (72, 30, 14)[K.LOD]); lib.lid('water', neon.circle(14.2, (72, 30, 14)[K.LOD]), 0.06); lib.lid('black', neon.circle(14.2, (40, 20, 10)[K.LOD]), 0.02)
+        if K.LOD == 0:
+            for k in range(6): a = T * k / 6; lib.up_light((cx + 11 * math.sin(a), 0.4, cz + 11 * math.cos(a)), (-0.6 * math.sin(a), 1, -0.6 * math.cos(a)), 3.0, 18, 46, 34)
+            # stone posts before the hall, where nobody is to drive in
+            for z in [-73.5 + 7.0 * i for i in range(22)]:
+                if min(abs(z - c) for c in (3.1, -3.1, 62, -62)) < 2.2: continue
+                K.cyl('band_l', (4.2, 0, z), (4.2, 0.78, z), 0.16, 14); K.cyl('neon_w', (4.2, 0.70, z), (4.2, 0.73, z), 0.163, 14, caps=False); K.solid((4.05, 0, z - 0.16), (4.35, 0.78, z + 0.16))
+
+    def people(s, node, link, out):
+        import neo_airhall
+        neo_airhall.people(s, node, link, out)
+
+
+QUARTERS = {q.id: q for q in (Lake(), North(), Heights(), Airport())}

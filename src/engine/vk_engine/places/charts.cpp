@@ -1,6 +1,7 @@
 // THE PLANET'S CHARTS: the engine's flat coordinates and the round planet (engine/globe.h). Split out of places/rocket.cpp, where it began.
 
 #include "engine/vk_engine/systems/charts.h"
+#include "engine/vk_engine/systems/charter.h"
 
 #include "engine/globe.h"
 #include "engine/log.h"
@@ -119,13 +120,14 @@ void ChartsSys::globe_update() {
         // each one dropping what the woods' generators had under way - no trees at all out there,
         // and everything that follows the chart laid out again each time.
         if (eng.sys<PilotSys>().pilot_flying()) return;
+        if (eng.sys<CharterSys>().holds_chart(x, z, 3200.0)) return;      // (the charter flies in home's coordinates too, and stands in them at the other end)
     } else {
         const glm::dvec3 G = globe::to_planet(c, x, z);
         const glm::dvec2 ha = globe::home_az(G);
         rh = glm::length(ha);
         static const bool test_near2 = std::getenv("VIBE_TEST_NEAR_CHART") != nullptr;
         if (globe::near_home(ha.x, ha.y, test_near2 ? 2500.0 : globe::kHomeNearBack) || (rh < globe::kHomeBack && up > globe::kHighUp)) { globe_go_home(); return; }
-        if (rh < globe::kHomeBack && c.site <= 0) { const glm::dvec2 hp = globe::to_chart(globe::Chart{}, G); if (car_by(hp.x, hp.y, 700.0) || (up < globe::kHighDown && eng.sys<PackagesSys>().pkg_traffic_by(hp.x, hp.y, 700.0))) { globe_go_home(); return; } }      // (back to his car)
+        if (rh < globe::kHomeBack && c.site <= 0) { const glm::dvec2 hp = globe::to_chart(globe::Chart{}, G); if (car_by(hp.x, hp.y, 700.0) || (up < globe::kHighDown && eng.sys<CharterSys>().holds_chart(hp.x, hp.y, 2600.0)) || (up < globe::kHighDown && eng.sys<PackagesSys>().pkg_traffic_by(hp.x, hp.y, 700.0))) { globe_go_home(); return; } }      // (back to his car)
         // A site's own chart (engine/globe.h): taken up near the site, kept until well away.
         if (c.site > 0 && globe::ground_distance(G, globe::site(c.site).G) < globe::kSiteLeave) return;     // (fixed: never re-anchored)
         if (eng.site_near_ > 0 && eng.site_near_ != c.site && eng.site_near_dist_ < globe::kSiteReach) {

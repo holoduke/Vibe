@@ -2,6 +2,7 @@
 // says what there is to hold and where the feet go; here it is given to the body that is drawn.
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/hold_on.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/state/airfield.h"
 #include "anim/character_animator.h"
 #include "engine/airfield.h"
@@ -20,7 +21,7 @@ void HoldOnSys::people(const npc::View& v, const glm::mat4& model, anim::Charact
     npc::Aid aid;
     const int own = (v.id * 2654435761u >> 27) % 4u ? 1 : 0;                  // (most of them the right hand)
     const int lead = (in.hold_hands >> own) & 1u ? own ^ 1 : own;
-    const bool there = (eng.airfield_ && globe::current().home && npc::handholds::airfield(eng.airfield_->regional, v.pos, v.yaw, lead, aid)) ||
+    const bool there = (globe::current().home && npc::handholds::airfield(eng.sys<CharterSys>().seen(), v.pos, v.yaw, lead, aid)) ||
                        (eng.npc_ && eng.npc_->bus_aid(v.pos, v.yaw, aid));
     if (!there) return;
     in.footholds = aid.feet;

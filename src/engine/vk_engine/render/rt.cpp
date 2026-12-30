@@ -3,6 +3,7 @@
 #include "engine/hit_geometry.h"
 #include "engine/facade_glass.h"
 #include "engine/vk_engine/systems/live_screens.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/veg_lod.h"
 #include "engine/forest_groves.h"
 #include "engine/vk_engine/settings_types.h"
@@ -118,6 +119,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     }
     sig = mix64(sig, sys<PropsSys>().objects_rt_revision());      // (the rocks and object fields near the eye: which, and how far grown in)
     sig = mix64(sig, sys<CarSeatsSys>().jeep_signature());
+    sig = mix64(sig, sys<CharterSys>().signature());
     sig = mix64(sig, sys<AirfieldSys>().airfield_jet_signature());      // (the aircraft near the eye, as mesh parts: they move every frame - airfield.cpp)
     sig = mix64(sig, rt_.textures_enabled ? 1u : 0u);
     sig = mix64(sig, rt_.use_merged_static_blas ? 1u : 0u);

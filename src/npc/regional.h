@@ -1,25 +1,38 @@
 #pragma once
 #include "npc/seat_trip.h"
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
 
 namespace vibe::npc {
-// Westbound runway 27. Positions are metres in the home island frame.
-// Keep the runway through backtracking and the A connector. The passenger
-// stand lies beyond the parallel taxiway, east of the S6 traffic.
+// ONE GH-08 AND WHO IS IN IT. How it moves is npc/charter.h's (three of them between home's airfield and Neo City's, by their forces:
+// npc/jet_body.h); here: what it is to somebody beside it or aboard - its stairs, its cabin, its passengers and their walks.
+// Positions are metres in the home island frame. At both airports it stands level, looking north, its door to the east.
 struct Regional {
     enum Phase { Away, Approach, Missed, Roll, Turn, Backtrack, Exit, Apron,
-                 Stand, Push, LineUp, Depart, Climb };
+                 Stand, Push, LineUp, Depart, Climb, Cruise };
+    enum Field { Home, Neo };
     Phase phase = Away;
-    float t = 0, wait = 20, v = 0, yaw = 0, pitch = 0;
-    glm::vec3 p{0};
+    Field field = Home;                 // where it stands; in the air: whichever is the nearer
+    int gate = 0;                       // which of Neo City's stands
+    float t = 0, v = 0, yaw = 0, pitch = 0, roll = 0;
+    float above = 0;                    // m over the ground, in the air
+    float n1[2] = {0, 0}, reverse = 0;  // the fans, of full speed; the reversers, 0 .. 1
+    glm::vec3 p{0}, velocity{0};
+    glm::quat turn{1, 0, 0, 0};
     unsigned journey = 0, arrivals = 0;
+    bool moving() const { return phase != Stand && phase != Away; }
+    bool airborne() const { return phase == Approach || phase == Missed || phase == Climb || phase == Cruise; }
     static constexpr int seats = 4, passengers = seats * 2;
     static constexpr float pi = 3.14159265f, ground = 66.04f;
     static constexpr float visit = 204;
-    bool held() const { return (phase >= Approach && phase <= Apron) || phase == Push ||
-                               phase == LineUp || phase == Depart || (phase == Climb && p.y < ground+65); }
+    // NEO CITY'S AIRPORT (tools/planet/neo_airport.py; keep in step): its middle, three stands in a row before the hall, each with a
+    // covered way to a door in the glass, and seats behind it.
+    static constexpr glm::vec3 neo{-23940.f, 59.54f, 400.f};
+    static constexpr int gates = 3;
+    static constexpr float gateX = 150.f, gateApart = 62.f, hallX = 186.f, hallFloor = .10f;
+    static glm::vec3 stand(Field f, int g) { return f == Home ? glm::vec3(1300, ground, -514) : neo + glm::vec3(gateX, 0, gateApart * float(1 - g)); }
     bool stairs() const { return phase == Stand && t > 1 && t < visit-1; }
     // The stand is level, facing north. Keep the final two seconds in
     // reserve while a visitor is in the cabin or on the folding steps.
@@ -41,25 +54,19 @@ struct Regional {
         visitor=false;
         return true;
     }
-    glm::vec3 world(glm::vec3 q) const {
-        const float z=q.z*std::cos(pitch)+q.y*std::sin(pitch);
-        return p+glm::vec3(q.x*std::cos(yaw)-z*std::sin(yaw),
-                           q.y*std::cos(pitch)-q.z*std::sin(pitch),
-                           q.x*std::sin(yaw)+z*std::cos(yaw));
-    }
+    glm::vec3 world(glm::vec3 q) const { return p + turn * q; }
     glm::vec3 passenger_centre() const {
-        return world({0,deck,aisle})+glm::vec3(0,.9f,0);
+        return world({0,deck+.9f,aisle});
     }
     void walk(float forward, float right, float look, float dt) {
         const float speed=forward*std::cos(look-yaw)-right*std::sin(look-yaw);
         aisle=std::clamp(aisle-std::clamp(speed,-1.f,1.f)*1.6f*dt,-5.f,2.1f);
     }
-    bool can_jump() const { return passenger && phase==Climb && p.y>ground+18; }
-    void jump(glm::vec3& centre,glm::vec3& velocity) {
+    bool can_jump() const { return passenger && airborne() && above>18; }
+    void jump(glm::vec3& centre,glm::vec3& speed) {
         passenger=false;
         centre=world({2.1f,deck+.9f,-5});
-        velocity=glm::vec3(std::sin(yaw),.13f,-std::cos(yaw))*v+
-                 glm::vec3(std::cos(yaw)*6.f,-2.f,std::sin(yaw)*6.f);
+        speed=velocity+turn*glm::vec3(6.f,-2.f,0);
     }
     bool aboard(glm::vec3 foot) const {
         const auto d=foot-p;
@@ -109,18 +116,17 @@ struct Regional {
         y+=p.y;
         return y>under && y<footY+.6f ? y : under;
     }
-    bool wheels() const { return p.y < ground+180 && phase != Away; }
     // A circular shuttle route. At the aircraft the right doors face west,
     // at Operations they face east. Both stops have zero velocity.
     float shuttle_angle(float when) const {
-        if (phase!=Stand) return 0;
+        if (phase!=Stand || field!=Home) return 0;
         return pi*(ease((when-busOut)/busRide)+ease((when-busBack)/busRide));
     }
     float shuttle_angle() const { return shuttle_angle(t); }
     static constexpr float busOut=40, busBack=143, busRide=19;
     float shuttle_speed() const {
         const float u=std::clamp((t-(t<100 ? busOut : busBack))/busRide,0.f,1.f);
-        return phase==Stand ? 13*pi*6*u*(1-u)/busRide : 0;
+        return phase==Stand && field==Home ? 13*pi*6*u*(1-u)/busRide : 0;
     }
     glm::vec3 shuttle() const { return shuttle(t); }
     glm::vec3 shuttle(float when) const {
@@ -128,7 +134,7 @@ struct Regional {
         return {1331-13*std::cos(a),ground,-509+13*std::sin(a)};
     }
     bool doors() const {
-        return phase==Stand && (t<busOut-1 || (t>busOut+busRide+1 && t<busBack-1) || (t>busBack+busRide+1 && t<200));
+        return phase==Stand && field==Home && (t<busOut-1 || (t>busOut+busRide+1 && t<busBack-1) || (t>busBack+busRide+1 && t<200));
     }
     // Two groups alternate. Count actual arrivals so an aborted approach
     // cannot exchange the manifest or teleport people waiting landside.
@@ -182,23 +188,19 @@ struct Regional {
         }
     }
 
-    // Positions from make_regional.py. Keep the same people in the window
-    // seats through taxi and departure, using the aircraft's pitch and yaw.
+    // Positions from make_regional.py. The same people stay in the window
+    // seats all the way, however the aircraft leans.
     static float cabin_row(int i) { return 3.88f-1.46f*i; }
     Rider cabin_seat(int i) const {
-        const float side=i%2 ? -1.f : 1.f, row=cabin_row(i);
-        const float h=cushion*std::cos(pitch)+row*std::sin(pitch);
-        const float f=row*std::cos(pitch)-cushion*std::sin(pitch);
-        const float x=seatX*side;
-        Rider r{p+glm::vec3(x*std::cos(yaw)+f*std::sin(yaw),h-(cushion-deck),
-                            x*std::sin(yaw)-f*std::cos(yaw)),yaw,0,true,cushion-deck};
+        const float side=i%2 ? -1.f : 1.f;
+        Rider r{world({seatX*side,cushion,-cabin_row(i)})-glm::vec3(0,cushion-deck,0),yaw,0,true,cushion-deck};
         r.own_floor=true;
         return r;
     }
     // Cabin seat to bus seat. Points 3 and 4 are the head and the foot of
     // the stairs: a body's height runs through the middles of the treads.
     static constexpr int doorPoint=3;
-    Trip apron_trip(int i) const {
+    Trip apron_trip(int i, bool toBus = true) const {
         const float side=i%2 ? -1.f : 1.f, row=cabin_row(i);
         const float head=treadAt+.5f*going-(deck-1.44f)*going/riser;
         Trip r;
@@ -210,7 +212,7 @@ struct Regional {
         r.way.to(p+glm::vec3(head,deck,-5),.75f);
         r.way.to(p+glm::vec3(head+deck*going/riser,0,-5),stairPace);
         r.way.to(p+glm::vec3(4.62f,0,-4.9f),.95f);      // (into a stride again, not at once)
-        bus_way(r.way,i,false,false);
+        if (toBus) bus_way(r.way,i,false,false);
         return r;
     }
     static Trip hall_trip(int id, bool leaving) {
@@ -231,11 +233,32 @@ struct Regional {
         r.way.to(seat-glm::vec3(0,0,.65f),.9f);
         return r;
     }
+    // At Neo City there is no bus: down the stairs, under the roof to the
+    // glass, in, and round the end of the seats.
+    static glm::vec3 lounge(int g, int id) {
+        return stand(Neo,g)+glm::vec3(hallX-gateX+12.f+.86f*(id%seats),hallFloor,1.5f+3.f*(id/seats));
+    }
+    static Rider resting(int g, int id) { return {lounge(g,id),0,0,true,.5f}; }
+    Trip gate_trip(int id, bool leaving) const {
+        const float side = leaving ? -.55f : .55f, out = hallX-gateX;
+        const auto seat=lounge(gate,id)-p;
+        Trip r=apron_trip(id%seats,false);
+        r.to=resting(gate,id);
+        const float front=seat.x-.86f*(id%seats)+3.7f-side;
+        for (glm::vec3 q : {glm::vec3(7.5f,0,-5+side),glm::vec3(out-1.2f,0,-5+side),glm::vec3(out+.4f,hallFloor,-5+side),
+                            glm::vec3(front-1.f,hallFloor,-5+side),glm::vec3(front,hallFloor,-4+side),
+                            glm::vec3(front,hallFloor,seat.z-2.25f),glm::vec3(front-.75f,hallFloor,seat.z-1.5f),
+                            glm::vec3(seat.x+.2f,hallFloor,seat.z-1.5f)})
+            r.way.to(p+q,1.42f);
+        r.way.to(p+seat-glm::vec3(0,0,.65f),.9f);
+        return r;
+    }
     // Both walks of passenger `id` in this visit, and where the visit's
     // clock is along them (from the jet's side to the hall's; before the
     // start and past the end: seated).
     struct Itinerary { Trip apron, hall; bool back; };
     Itinerary itinerary(int id) const {
+        if (field==Neo) return {gate_trip(id,outbound(id)),{},outbound(id)};
         return {apron_trip(id%seats),hall_trip(id,outbound(id)),outbound(id)};
     }
     struct Clock { float apron, hall; };
@@ -246,20 +269,26 @@ struct Regional {
     }
     // Seated in the shuttle between the two walks.
     bool riding(int id) const {
-        if (phase != Stand) return false;
+        if (phase != Stand || field != Home) return false;
         const auto w=itinerary(id);
         const Clock c=clock(w,id,t);
         return c.apron>=w.apron.total() && c.hall<=0;
     }
     Rider rider(int id) const {
         if (phase == Stand) return rider(itinerary(id),id,t);
-        if (!outbound(id)) return waiting(id);
-        if (phase>=Roll && (passenger || p.y<ground+180)) return cabin_seat(id%seats);
+        if (!outbound(id)) return field==Home ? waiting(id) : resting(gate,id);
+        if (phase!=Away && (passenger || !airborne() || above<180)) return cabin_seat(id%seats);
         return {{0,0,0},0,0,false};
     }
     // The same at another moment of the visit.
     Rider rider(const Itinerary& w, int id, float when) const {
         const Clock c=clock(w,id,when);
+        if (field==Neo) {
+            Rider r=w.apron.at(c.apron,w.back);
+            r.own_floor=r.pos.y-p.y>.01f && r.pos.x<p.x+hallX-gateX-1;
+            r.yaw=std::remainder(r.yaw,2*pi);
+            return r;
+        }
         const bool inHall=c.hall>0;
         Rider r=inHall ? w.hall.at(c.hall,w.back) : w.apron.at(c.apron,w.back);
         if (!inHall && c.apron>=w.apron.total()) {      // riding: the seat goes round with the bus
@@ -277,113 +306,17 @@ struct Regional {
     void start(Phase s) {
         if (s == Stand && phase != Stand) {
             ++arrivals;
-            p={1300,ground,-514}; yaw=pitch=v=0;
+            p=stand(field,gate); turn=glm::quat(1,0,0,0); yaw=pitch=roll=v=above=0; velocity=glm::vec3(0);
         }
         phase=s; t=0;
     }
+    // The visit's clock. It waits for who is still on the stairs, and, long enough before the end for everybody to board, for
+    // word that there will be room at the other end (`go`).
+    static constexpr float call=visit-96;
+    void stay(float dt, bool go) {
+        t=t<=call && !go ? std::min(t+dt,call) : t+dt;
+        if (visitor) t=std::min(t,visit-2);
+    }
     static float ease(float x) { x=std::clamp(x,0.f,1.f); return x*x*(3-2*x); }
-    void step(float dt, float hour, bool occupied, bool apronBlocked) {
-        while (dt > 0) {
-            float h = std::min(dt,.05f);
-            dt -= h;
-            tick(h,hour,occupied,apronBlocked);
-            // Match engine/airfield.h level along the sloped runway.
-            if (phase>=Roll && phase<=Depart)
-                p.y=ground+.01f*std::clamp(1000-p.x,0.f,900.f);
-        }
-    }
-    void tick(float h, float hour, bool occupied, bool blocked) {
-        constexpr float west=-pi*.5f, east=pi*.5f;
-        t += h;
-        switch (phase) {
-        case Away:
-            wait -= h;
-            if (wait<=0 && hour>=6 && hour<21 && !occupied && !blocked) {
-                ++journey;
-                p={21380,ground+1053,-330}; v=112; yaw=west; pitch=-.052f;
-                start(Approach);
-            }
-            break;
-        case Approach: {
-            if (occupied || (blocked && p.x<2400)) { start(Missed); break; }
-            v=61+51*ease((p.x-2100)/14500);
-            p.x=std::max(1120.f,p.x-v*h);
-            const float d=p.x-1120;
-            p.y=ground+.052f*d*(d<160 ? d/160 : 1);
-            pitch=.055f-.107f*ease(d/220);
-            if (d<=0) start(Roll);
-            break;
-        }
-        case Missed:
-            pitch=std::min(.15f,pitch+.12f*h);
-            v=std::min(120.f,v+3*h); p.x-=v*h;
-            p.y=std::max(ground+.01f*std::clamp(1000-p.x,0.f,900.f),p.y+v*std::sin(pitch)*h);
-            if (p.x<-19000) { wait=30; start(Away); }
-            break;
-        case Roll:
-            pitch=std::max(0.f,pitch-.025f*h);
-            v=std::max(5.f,v-h*3.1f); p.x-=v*h;
-            if (v<=5) start(Turn);
-            break;
-        case Turn: {
-            const float a=std::min(pi,t*.5f), prev=std::max(0.f,(t-h)*.5f);
-            p.x-=10*(std::sin(a)-std::sin(prev)); p.z=-320-10*std::cos(a); yaw=west-a;
-            if (a>=pi) { yaw=east; start(Backtrack); }
-            break;
-        }
-        case Backtrack:
-            v=std::min({v+h,14.f,6.f+.35f*(1280-p.x)});
-            p.x=std::min(1280.f,p.x+h*v);
-            p.z=std::max(-330.f,p.z-h*.75f);
-            if (p.x>=1280) start(Exit);
-            break;
-        case Exit: {
-            float a=std::min(east,t*.30f);
-            p.x=1280+20*std::sin(a); p.z=-350+20*std::cos(a); yaw=east-a;
-            if (a>=east) start(Apron);
-            break;
-        }
-        case Apron:
-            if (blocked && p.z < -380) break;
-            p.z=std::max(-514.f,p.z-h*std::min(6.f,std::sqrt(3.f*(514+p.z))));
-            if (p.z<=-514) start(Stand);
-            break;
-        case Stand:
-            if (visitor) t=std::min(t,visit-2);
-            if (t>=visit && !occupied && !blocked) start(Push);
-            break;
-        case Push: {
-            // Reverse, turn nose east, then pull forward onto connector A.
-            if (blocked || occupied) { t-=h; break; }
-            if (t<=8) { p.z=-514+3*t; break; }
-            yaw=std::min(east,(t-8)*.25f);
-            p.x=1289+11*std::cos(yaw); p.z=-490+11*std::sin(yaw);
-            if (yaw>=east) start(LineUp);
-            break;
-        }
-        case LineUp:
-            if (occupied || blocked) break;
-            if (yaw<pi) {
-                yaw=std::min(pi,yaw+h*.25f);
-                p.x=1289-11*std::cos(yaw); p.z=-468-11*std::sin(yaw);
-                break;
-            }
-            if (p.z < -350) { p.z=std::min(-350.f,p.z+5*h); break; }
-            yaw=std::min(pi+east,yaw+h*.25f);
-            p.x=1280+20*std::cos(yaw-pi); p.z=-350+20*std::sin(yaw-pi);
-            if (yaw>=pi+east) { yaw=west; v=5; start(Depart); }
-            break;
-        case Depart:
-            v=std::clamp(v+h*(occupied && v<40 ? -5.f : 3.45f),0.f,65.f);
-            p.x-=h*v; pitch=.12f*ease((v-51)/14);
-            if (v>=63) start(Climb);
-            break;
-        case Climb:
-            v=std::min(133.f,v+h*2); p.x-=v*h; p.y+=h*v*.13f;
-            pitch=.13f;
-            if (p.x<-19000) { wait=150; start(Away); }
-            break;
-        }
-    }
 };
 } // namespace vibe::npc

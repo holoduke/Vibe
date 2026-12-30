@@ -1,5 +1,12 @@
 """Island regional jet GH-08. Blender background export, +Y forward, Z up.
 Run blender -b --python tools/airfield/make_regional.py from the repo root.
+
+What moves on it is a group of its own, by the first four letters of its name; regional.txt beside the mesh says about which line
+(a point and a direction, in the game's axes: x right, y up, z back). Who moves them: src/engine/vk_engine/places/charter_draw.cpp.
+  jet_ the body   air_ the stairs   cls_ the door
+  fll_ flr_ flaps   spl_ spr_ spoilers   all_ alr_ ailerons   elv_ elevator   rud_ rudder   fnl_ fnr_ the fans
+  bay_ the wells the main legs come out of (dark; shut while they are up)
+  g0u_ g1u_ g2u_ a leg's upper part (nose, left, right: folds up)   g0s_ .. its lower part (slides in it)   g0w_ .. its wheels
 """
 from pathlib import Path
 src = Path(__file__).with_name('make_airfield.py')
@@ -22,6 +29,39 @@ def face(mat, vertices, normals):
     for i in range(1,len(vertices)-1):
         ids = (0,i+1,i) if flip else (0,i,i+1)
         tri(mat, *(vertices[k] for k in ids), [normals[k] for k in ids])
+
+
+def headroom(p,n):
+    # Raise the crown above the glass and ease it back into the nose and tail.
+    # Deform both skins and door hardware together. Normals follow the inverse
+    # transpose of the local stretch so the lacquer keeps smooth reflections.
+    if p.z <= 2.64 or p.y <= -5.4 or p.y >= 7.4 or abs(p.x) > 1.15:
+        return p,n
+    def ramp(x,a,b):
+        u=max(0.,min(1.,(x-a)/(b-a)))
+        return u*u*(3-2*u), 6*u*(1-u)/(b-a)
+    w,dy = ramp(p.y,-5.4,-3.) if p.y<0 else ramp(p.y,7.4,5.62)
+    rise,dz = ramp(p.z,2.64,2.868)
+    h=.525
+    nz=n.z/(1+h*w*dz)
+    return Vector((p.x,p.y,p.z+h*w*rise)),Vector((n.x,n.y-nz*h*dy*rise,nz)).normalized()
+
+
+class whole:
+    """What is built inside keeps its own shape where headroom() below stretches the crown: it only rises, as much as height z does."""
+    def __init__(self,z): self.z = z
+    def __enter__(self): self.had = {k:len(v) for k,v in G.items()}
+    def __exit__(self,*_):
+        up = headroom(Vector((0,0,self.z)),Vector((0,0,1)))[0].z-self.z
+        for k,v in G.items():
+            for i in range(self.had.get(k,0),len(v)):
+                p,n,uv = v[i]; lo,hi = p.z-.6,p.z+up
+                for _ in range(40):
+                    m = .5*(lo+hi)
+                    if headroom(Vector((0,0,m)),n)[0].z < p.z+up: lo = m
+                    else: hi = m
+                z = .5*(lo+hi); d = headroom(Vector((0,0,z+.0005)),n)[0].z-headroom(Vector((0,0,z-.0005)),n)[0].z
+                v[i] = (Vector((p.x,p.y,z)),Vector((n.x,n.y,n.z*d/.001)).normalized(),uv)
 
 
 def patch(mat, surface, u0, u1, v0, v1, nu, nv):
@@ -228,8 +268,8 @@ def cabin(s):
             cyl(A,(-.59,y,2.12),(-.545,y,2.12),.018,10)
         cyl('jet_d85.g_lcd',(-.548,4.52,2.762),(-.548,5.45,2.762),.019,10)
     for i,y in enumerate(WINDOWS):
-        # Fabric shades, partly lowered in a few seats.
-        stop = (.34,.235,.391,.4,.305,.15,.4,.353,.4)[(i+2*s)%9]
+        # Fabric shades, partly lowered by some who sit there (Regional::cabin_seat); the free seats have their view.
+        stop = (.4,.4,.305,.4,.391,.4,.235,.4,.34)[i] if ((8-i)//2)%2==(0 if s>0 else 1) else .4
         if stop < .39:
             patch('jet_d85.g_table',lambda t,a:shell(t,a,-.032),y-.185,y+.185,stop,.443,1,6)
             cyl(LINER,shell(y-.181,stop,-.032)[0],shell(y+.181,stop,-.032)[0],.009,6)
@@ -257,16 +297,19 @@ def cabin(s):
         # and the reading lights, air outlets and call buttons underneath.
         x=s*.502
         box(LINER,(x-.111,y-.35,2.786),(x+.111,y+.35,2.811))
-        for dy,mat,r in ((-.216,D,.054),(-.066,'jet_d85.g_lcd',.028),(.028,BLUE,.016)):
-            cyl(A,(x,y+dy,2.780),(x,y+dy,2.787),r+.008,12)
-            cyl(mat,(x,y+dy,2.778),(x,y+dy,2.781),r,12)
+        with whole(2.786):
+            for dy,mat,r in ((-.216,D,.054),(-.066,'jet_d85.g_lcd',.028),(.028,BLUE,.016)):
+                cyl(A,(x,y+dy,2.780),(x,y+dy,2.787),r+.008,12)
+                cyl(mat,(x,y+dy,2.778),(x,y+dy,2.781),r,12)
         box(cloth,(s*.368,y-.353,2.82),(s*.39,y+.353,3.019))
-        box(D,(s*.364,y-.069,2.833),(s*.369,y+.069,2.863))
-        cyl(A,(s*.361,y-.057,2.852),(s*.361,y+.057,2.852),.006,8)
+        with whole(2.85):
+            box(D,(s*.364,y-.069,2.833),(s*.369,y+.069,2.863))
+            cyl(A,(s*.361,y-.057,2.852),(s*.361,y+.057,2.852),.006,8)
     box(BLUE,(s*.383,-2.61,2.8),(s*.62,4.35,2.90))
     box(BLUE,(s*.383,-2.61,2.89),(s*.49,4.35,3.025))
-    cyl('jet_d85.g_lcd',(s*.383,-2.61,2.8),(s*.383,4.35,2.8),.013,8)
-    cyl(A,(s*.62,-2.61,2.8),(s*.62,4.35,2.8),.016,8)
+    with whole(2.8):
+        cyl('jet_d85.g_lcd',(s*.383,-2.61,2.8),(s*.383,4.35,2.8),.009,8)
+        cyl(A,(s*.62,-2.61,2.8),(s*.62,4.35,2.8),.016,8)
     cockpit(s)
 
 
@@ -356,6 +399,11 @@ def foil(s,rows,mat,segments=32):
         face(mat,(prev[0][0],prev[k][0],prev[k+1][0]),[Vector((s,0,0))]*3)
 
 
+LINES = {}
+def line(group,at,along):
+    LINES[group] = (Vector(at),Vector(along).normalized())
+
+
 def turbofan(s):
     x,z = 1.65*s,2.54
     # Tapered pylon, separate nacelle panels and a rolled inlet with a dark return.
@@ -368,6 +416,8 @@ def turbofan(s):
             (-3.485,.505,z,D),(-3.64,.496,z,B)],56)
     cyl(B,(x,-3.69,z),(x,-3.655,z),.502,52)
     # Twisted fan blades with swept tips. Leave actual dark gaps between blades.
+    fan = 'fnr' if s>0 else 'fnl'
+    line(fan,(x,-3.5,z),(0,-1,0))
     for k in range(23):
         angle = TAU*k/23
         def blade(t,b):
@@ -376,10 +426,15 @@ def turbofan(s):
             return (x+r*cos(q),-3.501-.079*b-.017*t,z+r*sin(q))
         for j in range(4):
             t,u = j/4,(j+1)/4
-            quad2('jet_g_roof',blade(t,0),blade(u,0),blade(u,1),blade(t,1))
-            quad2(A,blade(t,0),blade(u,0),blade(u,.072),blade(t,.072))
-    loft(x,[(-3.62,.144,z,D),(-3.48,.142,z,B),(-3.39,.116,z,B),
-            (-3.32,.078,z,B),(-3.285,.026,z,B),(-3.28,.001,z,B)],28)
+            quad2(fan+'_g_roof',blade(t,0),blade(u,0),blade(u,1),blade(t,1))
+            quad2(fan+'_g_brushed',blade(t,0),blade(u,0),blade(u,.072),blade(t,.072))
+    black = fan+'_g_black'
+    loft(x,[(-3.62,.144,z,fan+'_g_steel'),(-3.48,.142,z,black),(-3.39,.116,z,black),
+            (-3.32,.078,z,black),(-3.285,.026,z,black),(-3.28,.001,z,black)],28)
+    # (a white comma on the spinner: one sees it turn)
+    for k in range(9):
+        a,b = .5*k,.5*(k+1); at = lambda q,r: (x+r*cos(q),-3.372+.34*(.1-r)+.012,z+r*sin(q))
+        quad2(fan+'_g_white',at(a,.104-.009*k),at(b,.095-.009*k),at(b,.081-.009*k),at(a,.088-.009*k))
     cyl(B,(x,-6.192,z),(x,-6.182,z),.269,36)
     cyl(D,(x,-6.185,z),(x,-6.33,z),.183,28,r1=.043)
     text(W,'GH-08',.245,(s*2.282,-4.36,2.511),'E' if s>0 else 'W',depth=.002)
@@ -388,15 +443,22 @@ def turbofan(s):
 
 
 def undercarriage(x,y,r):
-    steel,bright,rubber = 'leg_g_steel','leg_g_chrome','leg_g_black'
-    alloy = 'leg_g_brushed'
-    cyl(steel,(x,y,r),(x,y,1.43),.068,16)
-    cyl(bright,(x,y,r+.068),(x,y,.724),.074,16)
-    cyl(steel,(x,y,.696),(x,y,1.38),.094,18)
-    cyl(alloy,(x,y,.683),(x,y,.753),.109,18)
-    cyl(steel,(x,y,.57),(x*.69,y+.59,1.36),.042,12)
-    cyl(bright,(x,y,.567),(x,y-.153,.648),.021,10)
-    cyl(steel,(x,y-.153,.648),(x,y,.82),.023,10)
+    # The upper part folds up (the mains to the middle, the nose leg forward), the chrome piston slides in it with the axle on its end.
+    g = 'g%d'%(0 if not x else 1 if x<0 else 2)
+    steel,bright,rubber,alloy = (g+q for q in ('u_g_steel','s_g_chrome','w_g_black','u_g_brushed'))
+    line(g+'u',(x,y,1.40),(0,1,0) if x else (1,0,0)); line(g+'s',(x,y,r),(0,0,1)); line(g+'w',(x,y,r),(1,0,0))
+    cyl(g+'s_g_steel',(x,y,r-.05),(x,y,r+.10),.068,16)
+    cyl(bright,(x,y,r+.05),(x,y,1.02),.066,18)
+    cyl(steel,(x,y,.76),(x,y,1.40),.094,20)
+    cyl(alloy,(x,y,.745),(x,y,.80),.109,20)
+    cyl(alloy,(x,y,1.30),(x,y,1.345),.112,20)
+    if x: cyl(steel,(x,y,.98),(x*.72,y+.02,1.36),.036,12); cyl(steel,(x,y-.33,1.40),(x,y+.33,1.40),.062,14)      # (its side stay; what it folds about)
+    else: cyl(steel,(x,y,.98),(x,y-.52,1.38),.034,12); cyl(steel,(-.24,y,1.40),(.24,y,1.40),.052,14)
+    # The scissors that keep the axle straight: one half on each part.
+    cyl(steel,(x,y-.09,.80),(x,y-.21,.67),.020,10); cyl(g+'s_g_steel',(x,y-.05,r+.09),(x,y-.21,.645),.020,10)
+    cyl(g+'s_g_brushed',(x-.045,y-.21,.657),(x+.045,y-.21,.657),.026,10)
+    cyl(g+'s_g_black',(x+.055,y-.04,r+.12),(x+.07,y-.09,.74),.010,8)                                       # (a brake line)
+    bright,steel,alloy = (g+'w'+q for q in ('_g_chrome','_g_steel','_g_brushed'))
     width = .17 if x else .127
     for d in (-1,1):
         # Rounded tyre shoulders, separate hub, flange and recessed hub bolts.
@@ -411,24 +473,116 @@ def undercarriage(x,y,r):
             q = TAU*k/8
             shift = Vector((0,.395*r*cos(q),.395*r*sin(q)))
             cyl(bright,Vector(axle(1.04))+shift,Vector(axle(1.087))+shift,r*.066,6)
+    cyl(g+'s_g_steel',(x-(.058+width*.5),y,r),(x+(.058+width*.5),y,r),.034,14)
     if x:
-        box('leg_g_white',(x*.915,y-.232,.67),(x*.944,y+.274,1.398))
+        # The leg's own door, outside of it: it closes the wing when the leg is up.
+        box(g+'u_g_white',(x*1.066,y-.24,.72),(x*1.082,y+.27,1.395))
+        box(g+'u_g_steel',(x*1.03,y-.03,.86),(x*1.066,y+.03,.92))
     else:
         for d in (-1,1):
-            box('leg_g_white',(.155*d,y-.273,.806),(.183*d,y+.26,1.167))
-            cyl('leg_g_light',(.143*d,y+.264,.974),(.143*d,y+.287,.974),.055,14)
+            box(g+'u_g_white',(.155*d,y-.273,.806),(.183*d,y+.26,1.167))
+            box(g+'u_g_steel',(.09*d,y-.02,.95),(.157*d,y+.02,.99))
+            cyl(g+'u_g_steel',(.143*d,y+.15,1.02),(.143*d,y+.264,1.02),.062,16)
+            cyl(g+'u_g_light',(.143*d,y+.264,1.02),(.143*d,y+.287,1.02),.055,16)
 
 
+def section(rows,x):
+    """A wing's row at a place between two of them."""
+    for a,b in zip(rows,rows[1:]):
+        if x <= b[0]: return tuple(p+(q-p)*(x-a[0])/(b[0]-a[0]) for p,q in zip(a,b))
+    return rows[-1]
+
+
+def aero(row,t,side):
+    """A point of an aerofoil's skin: t from the nose to the tail, side 1 on top, -1 below."""
+    x,y,z,chord,thickness = row
+    return Vector((x,y+chord*(.45-t),z+side*thickness*2*(max(t*(1-t),0))**.5*(1.-.52*t)+.018*chord*t*(1-t)))
+
+
+def wing(s,rows,mat,cuts,segments=40):
+    """A foil whose tail is cut away over some of its length (from, to, t): there is a wall there, dark, and what moves stands behind it."""
+    xs = sorted({r[0] for r in rows}|{x for c in cuts for x in c[:2]})
+    for a,b in zip(xs,xs[1:]):
+        cut = next((c[2] for c in cuts if c[0]<=a+1e-6 and b<=c[1]+1e-6),None)
+        ends = [section(rows,a),section(rows,b)]
+        if cut is None:
+            foil(s,ends,mat,segments)
+            continue
+        m = segments//2; prev = None
+        for i in range(2):
+            ring = []
+            for k in range(2*m+1):      # from the wall below, round the nose, to the wall on top
+                w = k/m-1; t = cut*(1-cos(HALF*abs(w)))
+                p = lambda t,side: Vector((s,1,1))*0+Vector((s*aero(ends[i],t,side).x,*aero(ends[i],t,side)[1:]))
+                side = 1 if w>=0 else -1; q = p(t,side); e = .002
+                along = (p(t+e,side)-p(max(t-e,0),side))*side if t>e else Vector((0,0,1))
+                span = Vector((s*(ends[1][0]-ends[0][0]),*(aero(ends[1],t,side)-aero(ends[0],t,side))[1:]))
+                n = along.cross(span); n = n if n.dot(q-p(.4,1)*.5-p(.4,-1)*.5)>0 else -n
+                ring.append((q,n.normalized()))
+            if prev:
+                for j in range(2*m):
+                    pts,ns = zip(prev[j],prev[j+1],ring[j+1],ring[j]); mid = abs((j+.5)/m-1)
+                    face(A if mid<.12 and mat==W else mat,pts,ns)
+                face(D,(prev[0][0],prev[-1][0],ring[-1][0],ring[0][0]),[Vector((0,-1,0))]*4)
+            prev = ring
+
+
+def movable(s,rows,x0,x1,cut,mat,group,down=0.,gap=.012,segments=22):
+    """What stands behind such a wall: the tail of the foil with a round nose of its own. It turns about a line just behind that nose."""
+    xs = [x0+gap]+[r[0] for r in rows if x0+gap<r[0]<x1-gap]+[x1-gap]; prev = None; rings = []
+    for x in xs:
+        row = section(rows,x); ring = []
+        for k in range(segments):
+            a = TAU*k/segments; u = .5-.5*cos(a); t = cut+.006+(1-cut-.006)*u; side = 1 if a<=pi else -1
+            nose = min(1.,(u/.16))**.5 if u<.16 else 1.
+            top,low = aero(row,t,1),aero(row,t,-1); mid = (top+low)/2
+            ring.append(mid+((top if side>0 else low)-mid)*nose*.985)
+        rings.append(ring)
+    for i,ring in enumerate(rings):
+        out = []
+        for k,p in enumerate(ring):
+            tangent = ring[(k+1)%segments]-ring[k-1]; span = rings[min(i+1,len(rings)-1)][k]-rings[max(i-1,0)][k]
+            n = tangent.cross(span); c = sum(ring,Vector())/segments; n = n if n.dot(p-c)>0 else -n
+            out.append((Vector((s*p.x,p.y,p.z)),Vector((s*n.x,n.y,n.z)).normalized()))
+        if prev:
+            for j in range(segments):
+                pts,ns = zip(prev[j-1],prev[j],out[j],out[j-1]); face(mat,pts,ns)
+        prev = out
+        if i in (0,len(rings)-1):
+            for k in range(1,segments-1): face(mat,(out[0][0],out[k][0],out[k+1][0]),[Vector((s*(1 if i else -1),0,0))]*3)
+    a,b = (aero(section(rows,x),cut+.07*(1-cut)/.27,-1)+Vector((0,0,-down)) for x in (x0,x1))
+    line(group,(s*a.x,a.y,a.z),(s*(b.x-a.x),b.y-a.y,b.z-a.z) if s>0 else (-s*(b.x-a.x),a.y-b.y,a.z-b.z))      # (always to the right: one turn, one sense)
+
+
+WINGS = [(.38,-1.47,1.448,4.23,.24),(1.18,-1.69,1.456,3.5,.205),(3.16,-2.16,1.503,2.61,.156),(6.13,-3.005,1.777,1.54,.101),(7.94,-3.59,1.968,.989,.062)]
+TAIL = [(0,-7.305,5.451,1.994,.128),(1.64,-7.737,5.531,1.265,.08),(2.975,-8.057,5.623,.739,.042),(3.054,-8.07,5.626,.645,.029)]
 for s in (-1,1):
-    foil(s,[(.38,-1.47,1.448,4.23,.24),(1.18,-1.69,1.456,3.5,.205),
-            (3.16,-2.16,1.503,2.61,.156),(6.13,-3.005,1.777,1.54,.101),
-            (7.94,-3.59,1.968,.989,.062)],W,40)
+    lr = 'r' if s>0 else 'l'
+    wing(s,WINGS,W,[(1.40,5.05,.74),(5.20,7.62,.74)])
+    movable(s,WINGS,1.40,5.05,.74,'fl'+lr+'_g_white','fl'+lr,.05)
+    movable(s,WINGS,5.20,7.62,.74,'al'+lr+'_g_white','al'+lr)
+    # Three fairings under the flap: its tracks.
+    for x in (1.9,3.3,4.7):
+        r = section(WINGS,x); at = aero(r,.72,-1)
+        ball(W,(s*x,at.y,at.z-.035),.075,1.,.95,12,8); cyl(W,(s*x,at.y+.42,at.z+.012),(s*x,at.y,at.z-.035),.03,12,r1=.072); cyl(W,(s*x,at.y,at.z-.035),(s*x,at.y-.62,at.z-.012),.072,12,r1=.012)
+    # Two spoiler plates on top, before the flap; they stand up from their front edge.
+    P = 'sp'+lr
+    for x0,x1 in ((1.95,3.18),(3.24,4.6)):
+        a,b = section(WINGS,x0),section(WINGS,x1); lift = Vector((0,0,.006)); q = [aero(a,.56,1)+lift,aero(b,.56,1)+lift,aero(b,.725,1)+lift,aero(a,.725,1)+lift]
+        q = [Vector((s*p.x,p.y,p.z)) for p in q]; low = [p-Vector((0,0,.012)) for p in q]; n = (q[1]-q[0]).cross(q[2]-q[0]); n = (n if n.z>0 else -n).normalized()
+        face(P+'_g_white',q,[n]*4); face(P+'_g_red',low,[-n]*4)
+        for i in range(4):
+            j = (i+1)%4; m = (q[i]+q[j])/2-sum(q,Vector())/4; face(P+'_g_steel',(q[i],q[j],low[j],low[i]),[m.normalized()]*4)
+        face(D,[p-Vector((0,0,.0135)) for p in q],[n]*4)      # (what is under it)
+    a,b = (aero(section(WINGS,x),.56,1) for x in (1.95,4.6)); line(P,(s*a.x,a.y,a.z),(b.x-a.x,s*(b.y-a.y),s*(b.z-a.z)))
+    # The leg's bay under the wing, dark, seen while the leg is down.
+    box('bay_g_black',(s*1.02,-2.02,1.262),(s*1.80,-1.42,1.272))
     foil(s,[(7.94,-3.59,1.968,.989,.062),(8.10,-3.67,2.024,.94,.06),
             (8.22,-3.764,2.191,.824,.058),(8.49,-4.169,2.989,.417,.027),
             (8.5,-4.193,3.016,.356,.019)],R,40)
     ball('jet_g_neon_r' if s<0 else 'jet_g_neon_g',(s*8.071,-3.228,2.015),.052,1.2,.72,14,7)
-    foil(s,[(0,-7.305,5.451,1.994,.128),(1.64,-7.737,5.531,1.265,.08),
-            (2.975,-8.057,5.623,.739,.042),(3.054,-8.07,5.626,.645,.029)],W)
+    wing(s,TAIL,W,[(.24,2.86,.68)],32)
+    movable(s,TAIL,.24,2.86,.68,'elv_g_white','elv')
     # Fin with a rounded leading edge, tapered trailing edge and inset rudder line.
     def fin(v,a):
         c = 3.78-2.46*v
@@ -440,12 +594,31 @@ for s in (-1,1):
     for j in range(20):
         u,v = pi*j/20,pi*(j+1)/20
         for lo,hi,mat in ((0,.66,R),(.66,.698,W),(.698,.722,R),(.722,.786,W),(.786,1,R)):
+            # (behind the gap: the rudder)
             if j == 14:
                 patch(D,skin,lo,hi,u,u+.012,1,1)
-            patch(mat,skin,lo,hi,u+.012 if j==14 else u,v,1,1)
+            patch(mat.replace('jet_','rud_') if j>=14 else mat,skin,lo,hi,u+.012 if j==14 else u,v,1,1)
     turbofan(s)
     undercarriage(s*1.87,-1.72,.34)
 undercarriage(0,5.39,.225)
+# The rudder's line, and the walls either side of the gap before it.
+def spine(v,a=14/20*pi+.012):
+    c = 3.78-2.46*v
+    return Vector((0,-4.25-2.471*v-c*(.5-.5*cos(a)),2.68+2.823*v)),(.154-.089*v)*sin(a)*(1.+.45*cos(a))
+(lo,w0),(hi,w1) = spine(0),spine(1)
+line('rud',lo,hi-lo)
+for g,k in (('rud_g_steel',1),('jet_g_steel',-1)):
+    face(g,[lo+Vector((-w0,0,0)),lo+Vector((w0,0,0)),hi+Vector((w1,0,0)),hi+Vector((-w1,0,0))],[Vector((0,k,0))]*4)
+# A smooth belly under the wing's middle: the wheels lie in it.
+def belly(u,a):
+    # (it comes out of the hull by degrees, is at its fullest where the wheels lie, and goes back into it)
+    y = -1.0+3.3*cos(u); f = .5-.5*cos(pi*min(1.,min((2.3-y)/2.6,(y+4.3)/2.1)))
+    return Vector(((.40+.91*f)*cos(a),y,1.52+(.12+.455*f)*sin(a)))
+def belly_skin(u,a):
+    n = (belly(u+.004,a)-belly(u-.004,a)).cross(belly(u,a+.004)-belly(u,a-.004)); p = belly(u,a)
+    n = n if n.dot(p-Vector((0,p.y,1.52)))>0 else -n
+    return p,(n.normalized() if n.length>1e-9 else Vector((0,0,-1)))
+patch(W,belly_skin,.0,pi,-pi,0,48,28)
 
 # Door threshold and rails match npc::Regional::rider.
 for k in range(9):
@@ -463,22 +636,6 @@ for y in (4.52,5.48):
         cyl('air_g_steel',(x,y,z),(x,y,z+1.046),.022,10)
 box('air_g_brushed',(.78,4.52,1.405),(1.175,5.48,1.447))
 
-def headroom(p,n):
-    # Raise the crown above the glass and ease it back into the nose and tail.
-    # Deform both skins and door hardware together. Normals follow the inverse
-    # transpose of the local stretch so the lacquer keeps smooth reflections.
-    if p.z <= 2.64 or p.y <= -5.4 or p.y >= 7.4 or abs(p.x) > 1.15:
-        return p,n
-    def ramp(x,a,b):
-        u=max(0.,min(1.,(x-a)/(b-a)))
-        return u*u*(3-2*u), 6*u*(1-u)/(b-a)
-    w,dy = ramp(p.y,-5.4,-3.) if p.y<0 else ramp(p.y,7.4,5.62)
-    rise,dz = ramp(p.z,2.64,2.868)
-    h=.525
-    nz=n.z/(1+h*w*dz)
-    return Vector((p.x,p.y,p.z+h*w*rise)),Vector((n.x,n.y-nz*h*dy*rise,nz)).normalized()
-
-
 def number(x):
     return '0' if abs(x) < .00005 else ('%.4f'%x).rstrip('0').rstrip('.')
 
@@ -490,4 +647,8 @@ with target.open('w',newline='\n') as f:
         for p,n,uv in vertices:
             p,n=headroom(p,n)
             f.write(' '.join(map(number,(p.x,p.z,-p.y,n.x,n.z,-n.y,*uv)))+'\n')
+with target.with_suffix('.txt').open('w',newline='\n') as f:
+    for name,(p,d) in sorted(LINES.items()):
+        p,_ = headroom(p,Vector((0,0,1)))
+        f.write('line %s %s\n'%(name,' '.join(map(number,(p.x,p.z,-p.y,d.x,d.z,-d.y)))))
 print('GH-08:',len(G),'parts,',sum(len(v)//3 for v in G.values()),'triangles')

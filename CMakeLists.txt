@@ -552,6 +552,10 @@ add_library(vibe_core STATIC
     src/npc/security.cpp
     src/npc/manoeuvre.cpp
     src/npc/taxi.cpp
+    src/npc/jet_body.cpp
+    src/npc/jet_pilot.cpp
+    src/npc/ground_way.cpp
+    src/npc/charter.cpp
     src/npc/cost.cpp
     src/npc/brain.cpp
     src/engine/car_damage.cpp
@@ -830,6 +834,9 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/place_sounds.cpp
     src/engine/vk_engine/places/sector_people.cpp
     src/engine/vk_engine/places/train_walk.cpp
+    src/engine/vk_engine/places/charter_world.cpp
+    src/engine/vk_engine/places/charter_draw.cpp
+    src/engine/vk_engine/places/charter_field.cpp
     src/engine/vk_engine/places/through_traffic.cpp
     src/engine/vk_engine/places/highway_field.cpp
     src/engine/vk_engine/render/light_port.cpp

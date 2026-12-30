@@ -1,0 +1,6 @@
+# Only ground: neo-airfield has the rest (tools/planet/neo_airport.py).
+vibe-place 2
+id neo-airfield-bed
+version 1
+places neo-airfield-bed.places
+level near

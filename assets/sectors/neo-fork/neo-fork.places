@@ -1,0 +1,12 @@
+# Where the road to Neo City's airport leaves the one to Brook Farm (tools/planet/neo_airport.py fork).
+place neo-fork
+  shape rect -22184 60 -22122 100
+  at -22150 48.620 82
+  clear rocks 8
+  clear props 6
+  clear trees 9
+  ground flat 48.370 blend 45 east 7
+  woods 8 50
+# --- the roads (made by `vibe_sectors roads`: change the roads file and make them again)
+  road 4.3 -22113.9 81.1 -22123.9 81.6 -22134.0 82.2 -22144.0 82.7 -22154.1 83.3 -22164.1 84.2 -22174.0 85.4 -22184.0 86.8
+# --- to here

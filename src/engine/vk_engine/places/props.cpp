@@ -5,6 +5,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/combat.h"
 #include "engine/vk_engine/systems/story.h"
@@ -907,8 +908,8 @@ void PropsSys::rebuild_tick_aabbs() {
     });
     // A parked jet has a walkable floor and nine fixed stair treads.
     // Rebuild these outside the scenery cache so they leave with the plane.
-    if (eng.airfield_ && globe::current().home && glm::distance(eng.player_.position,eng.airfield_->regional.p)<18.f)
-        eng.airfield_->regional.walk_boxes([&](glm::vec3 lo,glm::vec3 hi) { eng.tick_aabbs_.push_back({lo,hi}); });
+    if (globe::current().home && glm::distance(eng.player_.position,eng.sys<CharterSys>().seen().p)<18.f)
+        eng.sys<CharterSys>().seen().walk_boxes([&](glm::vec3 lo,glm::vec3 hi) { eng.tick_aabbs_.push_back({lo,hi}); });
     eng.sys<CargoShipSys>().cargo_ship_boxes(eng.tick_aabbs_);               // the cargo ship's decks, walls and stairs (cargo_ship.cpp): in the static prefix, so he steps up her treads
     eng.tick_static_count_ = eng.tick_aabbs_.size();
     if (!eng.physics_) return;

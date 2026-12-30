@@ -279,6 +279,7 @@ vibe_sectors roads my-world/brook-farm
 ```
 
 `vibe_sectors land my-world/brook-farm 800 40` prints how high the land lies round your place, to choose a line that does not climb.
+`vibe_sectors heights <x0> <z0> <x1> <z1> <step>` prints the land's own height over the sea on any grid (home coordinates): to look for a site.
 
 The tool makes the road's model in two versions, levels the land under it and lets its banks run out into the slopes, keeps trees, rocks and
 grass off it, and writes all that into your place as ordinary files. Nothing of it is worked out while somebody plays.

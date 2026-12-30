@@ -30,6 +30,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/pilot.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
@@ -191,7 +192,7 @@ void TownWorkSys::taxi_tick(float dt) {
             }
         }
         if (home) {
-            if (!A.regional.passenger && on_runway(eng.player_.position, 10.0f) && std::abs(eng.player_.position.y - (airfield::level(eng.player_.position.x) + airfield::kPaveTop)) < 4.0f && !eng.sys<PilotSys>().pilot_flying()) busy = true;
+            if (!eng.sys<CharterSys>().aboard() && on_runway(eng.player_.position, 10.0f) && std::abs(eng.player_.position.y - (airfield::level(eng.player_.position.x) + airfield::kPaveTop)) < 4.0f && !eng.sys<PilotSys>().pilot_flying()) busy = true;
             for (const JeepState* c : eng.jeep_all_) {
                 if (!c || !c->loaded || !c->posed) continue;
                 const glm::vec3 p(c->st.body[3]);
@@ -200,43 +201,14 @@ void TownWorkSys::taxi_tick(float dt) {
         }
         bool blocked=false;
         if (home) {
-            blocked=!A.regional.passenger && npc::blocks_regional_connector(eng.player_.position);
+            blocked=!eng.sys<CharterSys>().aboard() && npc::blocks_regional_connector(eng.player_.position);
             for (const JeepState* c : eng.jeep_all_)
                 if (c && c->loaded && c->posed && npc::blocks_regional_connector(glm::vec3(c->st.body[3]))) blocked=true;
         }
         for (const auto& plane : M.planes())
             if (plane.agl<5 && std::abs(plane.pos.x-1300)<16 && plane.pos.z<-367 && plane.pos.z>-531) blocked=true;
-        auto& flight=A.regional;
-        if (home) {
-            static const int preview=env_int("VIBE_TEST_REGIONAL",0);
-            if (preview && !flight.journey) {
-                flight.journey=1; flight.p={1300,66.04f,-514};
-                flight.start(npc::Regional::Stand); flight.t=float(preview);
-            }
-            flight.visitor=!flight.passenger && flight.aboard(eng.player_.position);
-            const float previousYaw=flight.yaw;
-            const auto before=flight.phase;
-            const bool active=npc::step_regional(flight,M,dt,eng.rt_.time_of_day,busy || reserved,blocked);
-            if (flight.passenger) {
-                eng.player_.yaw+=std::remainder(flight.yaw-previousYaw,2.f*npc::Regional::pi);
-                if (flight.phase==npc::Regional::Away) {
-                    flight.jump(eng.player_.position,eng.player_.velocity);
-                    eng.player_.on_ground=false;
-                } else {
-                    eng.player_.position=flight.passenger_centre();
-                    eng.player_.velocity={};
-                    eng.player_.on_ground=true;
-                }
-                eng.prev_player_position_=eng.player_.position;
-            }
-            busy = busy || active;
-            if (before!=flight.phase) {
-                static constexpr const char* phases[]={"away","approach","go-around","touchdown","turn",
-                    "backtrack","exit","apron","passenger transfer","pushback","line up","take-off","climb"};
-                log::infof("[airfield] regional %u: %s at (%.0f, %.0f, %.0f)", flight.journey,
-                           phases[flight.phase],flight.p.x,flight.p.y,flight.p.z);
-            }
-        }
+        // The charter's three aircraft land and leave here too (systems/charter.h).
+        if (home && eng.sys<CharterSys>().step(dt, &M, busy || reserved, blocked)) busy = true;
         A.runway_obstructed = busy;
         busy = busy || reserved;
         if (busy != T.busy && lg) log::infof("[taxi] the runway is %s", busy ? "somebody else's: nobody of ours enters it" : "free again");

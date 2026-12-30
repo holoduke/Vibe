@@ -20,6 +20,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/water.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/far_sectors.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/outdoor.h"
@@ -345,6 +346,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
     const glm::vec3 eye = fv.eye_pos;
     std::vector<glm::vec4> hot;
     const bool cabin = sys<CarLampsSys>().jeep_heat_sources(hot, eye);
+    sys<CharterSys>().heat(hot, eye);
     sys<AirfieldSys>().airfield_heat_sources(hot, eye);              // (the aircraft's engines: airfield.cpp)
     sys<CarCrashSys>().car_crashfx_heat(hot, eye);                   // (a burning car: car_crashfx.cpp)
     float rain = kTestRain >= 0.0f ? kTestRain : glm::clamp(env_->rain, 0.0f, 1.0f);

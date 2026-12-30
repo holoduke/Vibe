@@ -12,6 +12,7 @@
 #include "game/body_hit.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/sound_env.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/hold_on.h"
 #include "engine/vk_engine/systems/through_traffic.h"
 #include "engine/vk_engine/systems/sector_people.h"
@@ -1207,7 +1208,7 @@ void NpcsSys::npc_tick(float dt) {
     eng.npc_->sample_frame(eng.last_frame_dt_);
     eng.npc_->set_cold(std::clamp((8.f-eng.env_->temp_c)/12.f,0.f,1.f));
     eng.npc_->set_fair_weather(npc_fair);            // (few come to the beach in the rain)
-    if (eng.airfield_ && !guest) eng.npc_->set_regional(eng.airfield_->regional);
+    eng.npc_->set_regional(eng.sys<CharterSys>().seen(), globe::current().home);
     eng.npc_->set_time_of_day(npc_hours);            // (the commuters' day: npc/commute.h; the beach's: npc/beach_day.h)
     g_npc_hours = npc_hours;                     // (and what the beach's guests wear on the way home: npc_pose, engine/beach_dress.h)
     vibe::fn_part([&] {
@@ -1277,6 +1278,7 @@ void NpcsSys::npc_tick(float dt) {
         c.av.drawn=false;
     }
     if (!eng.npc_->replica()) eng.npc_->views(eng.npc_views_);
+    if (globe::current().home) eng.npc_->ride_along(eng.sys<CharterSys>().seen(), eng.npc_views_);
     // No remote passengers or scripted occupants in a free-roam solo car.
     glm::mat4 passenger(1);
     bool seatAvailable=false;
@@ -4454,6 +4456,12 @@ void NpcsSys::npc_pose(float dt) {
             // eye offset and floor probe would pull feet off the equipment.
             rf.model=glm::translate(glm::mat4(1),v.pos)*glm::rotate(glm::mat4(1),-v.yaw,glm::vec3(0,1,0));
             lw.weight=0.f;
+        }
+        if (v.tilt.x != 0.0f || v.tilt.y != 0.0f) {      // (in a cabin that leans: about his seat, as it does)
+            const glm::vec3 ahead(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)), right(std::cos(v.yaw), 0.0f, std::sin(v.yaw));
+            const glm::quat lean = glm::angleAxis(v.tilt.x, right);
+            rf.model = glm::translate(glm::mat4(1.0f), v.pos) * glm::mat4_cast(glm::angleAxis(v.tilt.y, lean * ahead) * lean) * glm::translate(glm::mat4(1.0f), -v.pos) * rf.model;
+            lw.weight = 0.0f;
         }
         const bool cloth = sway::simulate_visible(a.lod, li.distance, li.in_view && !eng.chr_occl_hidden(a.id), a.die);
         posed.push_back({ &a, in, rf, skip, near_[k].view, near_[k].car < 0, lw, cloth });

@@ -1,0 +1,5 @@
+# ground: in its own frame (tools/planet/make_highmill.py)
+box 25.300 0.000 -14.450 27.900 7.600 -13.550
+box 24.800 -0.400 -15.800 28.400 0.200 -12.200
+lightin 26.50 0.40 -12.30 1.60 spot 0.000 0.977 -0.215 20 44 night reach 12 warm
+lightin 26.50 0.40 -15.70 1.60 spot 0.000 0.977 0.215 20 44 night reach 12 warm

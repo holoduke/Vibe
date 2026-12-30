@@ -21,6 +21,7 @@
 #include "engine/resource.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/sound_env.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/beach.h"
 #include "engine/vk_engine/systems/smoke.h"
@@ -997,6 +998,8 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
         }
     }
 
+    eng.sys<CharterSys>().field_lamps(eye, cam_fwd, eng.env_->night >= 0.f ? eng.env_->night : 1.f - glm::smoothstep(-2.f, 14.f, eng.rt_.sun_pitch_deg), point_glow, now);      // (Neo City's airfield: places/charter_field.cpp)
+
     // VAPOUR TRAILS (2026-12-24, the owner: "trail of planes is a bit unrealistic. water vapour must be better shown"). It was one soft ribbon that
     // began at the tail and was gone after six seconds. The water in an exhaust freezes a plane's length behind it: a clear gap, then a thin
     // dense line from each engine; the wings' wake rolls the two up, carries them down and apart; after some seconds they billow into puffs,
@@ -1116,6 +1119,7 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
         else if (kind == 1) glow.segment(a, b, min_w(a, w, 1.0f), alpha, tint);
         else smoke.segment(a, b, min_w(a, w, 1.0f), alpha, tint);
     }, [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); }, now);
+    eng.sys<CharterSys>().lamps(eye, [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); }, now);      // (the charter's lamps: places/charter_draw.cpp)
     // The beach bar's evening (levels/city/code/beach.cpp "THE EVENING"): beams of its lamps, flames, glints
     eng.sys<BeachSys>().beach_party_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });

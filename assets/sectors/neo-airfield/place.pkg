@@ -1,0 +1,55 @@
+# THE AIRFIELD OF NEO CITY (tools/planet/neo_airport.py; docs/systems/charter.md): runway 36 / 18, its taxiways, the apron with three stands. The aircraft: src/npc/charter.h.
+vibe-place 2
+id neo-airfield
+version 1
+city neo
+places neo-airfield.places
+box plot -30 -910 186 910 top 20
+slab
+roomlights 550 700
+paint marks.paint
+
+stream ground ground.mesh read 7000 free 8000
+col ground.col
+level near in 420 out 480 draw ground:s
+level plain in 3200 out 3500 draw ground:l1
+level far draw ground:l2
+
+material metal_l         -2 0.62 0.63 0.64
+material metal_d         -2 0.12 0.12 0.13
+material white           -1 0.82 0.82 0.80
+material sofa            29 0.62 0.58 0.50 tile 0.6
+material lamp            -1 1.0 0.92 0.78 glow 1.0 0.88 0.68 night lamp 0.4 5.0
+material warn            -1 1.0 0.10 0.06 glow 3.0 0.20 0.10 day point 6
+material neon_c          -1 0.02 0.52 0.86 glow 0.010 0.24 0.46 night lamp 11 1
+material neon_g          -1 0.03 0.78 0.26 glow 0.010 0.42 0.10 night lamp 11 1
+material neon_w          -1 0.70 0.80 0.96 glow 0.22 0.27 0.36 night lamp 11 1
+material screen_lines    -99 1.00 1.00 1.00
+material black           -2 0.040 0.041 0.046
+material pod_o           -1 0.86 0.25 0.045
+material pod_t           -1 0.050 0.36 0.39
+material btl_r           -6 0.36 0.014 0.030
+material btl_b           -6 0.045 0.19 0.44
+material band_l          24 0.74 0.73 0.71 tile 3.0
+material tar             38 0.74 0.74 0.76 tile 4.0
+material tar_t           38 0.80 0.80 0.81 tile 4.0
+material tar_b           38 1.05 1.04 1.02 tile 4.0
+material conc            24 0.98 0.965 0.94 tile 5.0
+material conc_b          24 1.04 1.025 1.00 tile 5.0
+material conc_c          24 0.92 0.91 0.885 tile 5.0
+material joint           -1 0.085 0.082 0.078 near 110
+material grate           -2 0.10 0.10 0.105 near 90
+material mark            -1 0.80 0.80 0.78
+material mark_s          -1 0.78 0.77 0.73
+material mark_y          -1 0.82 0.56 0.05
+material skin            -6 0.86 0.86 0.85
+material rubber          -1 0.030 0.030 0.032
+material sign_y          -1 0.95 0.62 0.03 glow 0.55 0.33 0.02 night lamp 0.35 1
+material sign_r          -1 0.70 0.03 0.03 glow 0.42 0.015 0.012 night lamp 0.35 1
+material ink             -1 0.012 0.012 0.014
+material ink_w           -1 0.92 0.93 0.95 glow 0.50 0.52 0.56 night lamp 0.35 1
+material lens_w          -1 1.0 0.94 0.82 glow 3.0 2.8 2.4 night lamp 0.15 1 point 0.2
+material lens_g          -1 0.06 0.90 0.30 glow 0.10 2.8 0.70 night lamp 0.15 1 point 0.2
+material lens_r          -1 0.95 0.06 0.03 glow 3.2 0.14 0.05 night lamp 0.15 1 point 0.2
+material lens_b          -1 0.05 0.20 0.95 glow 0.10 0.50 3.4 night lamp 0.15 1 point 0.2
+material lens_y          -1 1.0 0.62 0.08 glow 3.0 1.7 0.20 night lamp 0.15 1 point 0.2

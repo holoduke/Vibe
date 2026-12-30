@@ -10,6 +10,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/rest.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/water.h"
@@ -540,7 +541,7 @@ float BodySys::anim_ground_height(float x, float z, float feet_y, float box_top)
         g = eng.npc_->bus_step({x,z},feet_y,g);
     }
     // (the treads and the deck of the jet at the stand: no solid of the scenery, props.cpp gives them to the walker alone)
-    if (eng.airfield_ && globe::current().home) g = eng.airfield_->regional.floor(x,z,feet_y,g);
+    if (globe::current().home) g = eng.sys<CharterSys>().seen().floor(x,z,feet_y,g);
     for (const collision::AABB& a : eng.near_static_) {
         if (x < a.min.x || x > a.max.x || z < a.min.z || z > a.max.z) continue;
         if (a.max.y > feet_y + 0.6f || a.max.y > box_top) continue;               // above the knees: a wall, not a floor

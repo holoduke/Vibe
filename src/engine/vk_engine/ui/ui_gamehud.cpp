@@ -5,6 +5,7 @@
 // The look (colours, panels, text shadow) is ui/hud_style.h, shared by every HUD drawer.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/talk.h"
 #include "engine/vk_engine/systems/custody.h"
@@ -386,16 +387,21 @@ void HudSys::draw_game_hud() {
 
     if (eng.tps_ && eng.state_ == State::Playing && hud_mode() == HudMode::OnFoot) {
         const auto& wing = eng.tps_->chute;
-        if (eng.airfield_ && !eng.fly_mode_ && !wing.active && (!eng.net_ || eng.net_->role()!=net::Role::Client)) {
-            const auto& r=eng.airfield_->regional;
-            if (r.can_jump() || (r.passenger && r.phase==npc::Regional::Stand) ||
-                (!r.passenger && eng.player_.on_ground && r.inside(eng.player_.position))) {
-                char caption[80]="BOARD GH-08";
-                if (r.can_jump()) std::snprintf(caption,sizeof caption,"JUMP FROM GH-08");
-                else if (r.passenger && r.t>=r.visit) std::snprintf(caption,sizeof caption,"LEAVE FLIGHT    /    AWAITING CLEARANCE");
-                else if (r.passenger) std::snprintf(caption,sizeof caption,"LEAVE FLIGHT    /    BOARDING   %.0f s",r.visit-r.t);
-                hud::key_prompt(dl,fs,s,W*.5f,H*.67f,bind_label(Action::Use).c_str(),caption);
-            }
+        if (globe::current().home && !eng.fly_mode_ && !wing.active && (!eng.net_ || eng.net_->role()!=net::Role::Client)) {
+            auto& charter=eng.sys<CharterSys>();
+            const auto& r=charter.seen();
+            const bool stands=r.phase==npc::Regional::Stand;
+            char caption[80]="";
+            if (r.passenger && stands && r.t>=r.visit) std::snprintf(caption,sizeof caption,"LEAVE FLIGHT    /    AWAITING CLEARANCE");
+            else if (r.passenger && stands) std::snprintf(caption,sizeof caption,"LEAVE FLIGHT    /    %s   %.0f s",r.field==npc::Regional::Home ? "TO NEO CITY" : "TO VIBE CITY",r.visit-r.t);
+            // (in the air the prompts go once they have been read: the view is what one is there for)
+            else if (charter.can_doze() && charter.prompts()) std::snprintf(caption,sizeof caption,"DOZE UNTIL THE DESCENT");
+            else if (charter.can_jump() && charter.prompts()) std::snprintf(caption,sizeof caption,"JUMP FROM GH-08");
+            else if (!r.passenger && eng.player_.on_ground && r.inside(eng.player_.position)) std::snprintf(caption,sizeof caption,"BOARD GH-08    /    %s",r.field==npc::Regional::Home ? "NEO CITY" : "VIBE CITY");
+            if (caption[0]) hud::key_prompt(dl,fs,s,W*.5f,H*.67f,bind_label(Action::Use).c_str(),caption);
+            if (r.passenger && !charter.dozing() && charter.prompts())
+                hud::key_prompt(dl,fs,s,W*.5f,H*.73f,bind_label(Action::Crouch).c_str(),charter.seated() ? "STAND UP" : "WINDOW SEAT");
+            if (const float shut=charter.dark_eyes(); shut>0) dl->AddRectFilled(ImVec2(0,0),ImVec2(W,H),IM_COL32(0,0,0,int(255*shut)));
         }
         if (eng.tps_->can_deploy)
             hud::key_prompt(dl,fs,s,W*.5f,H*.67f,bind_label(Action::Use).c_str(),"DEPLOY PARACHUTE");

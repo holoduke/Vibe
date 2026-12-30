@@ -120,6 +120,7 @@ add_executable(vibe_tests
     test_recovery.cpp
     test_vehicles_all.cpp
     test_taxi.cpp
+    test_charter.cpp
     test_bus_ride.cpp
     test_train_ride.cpp
     test_handholds.cpp

@@ -7,12 +7,12 @@ import math, os, random, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit_lib as K
 import highmill_lib as lib, highmill_plan as plan, highmill_ground as ground_, highmill_street as street_
-import neo_plan as neo, neo_towers as towers
+import neo_plan as neo, neo_towers as towers, neo_airhall as air
 import highmill_sound as sound_
 import make_highmill as mk
 
 NEW = 'bloom sail honey terra arena spiral halo frame pagoda cocoon hive rowa rowb rowc'.split()
-DESIGNS = dict(mk.DESIGNS); DESIGNS.update({n: getattr(towers, n) for n in NEW})
+DESIGNS = dict(mk.DESIGNS); DESIGNS.update({n: getattr(towers, n) for n in NEW}); DESIGNS.update(airhall=air.airhall, airtower=air.airtower)      # (the airport's: neo_airhall.py)
 ROADS = 'r_asphalt r_dirt r_verge r_paint r_rail r_post r_black r_red r_glint'.split()      # (the roads' materials: vibe_sectors writes them itself)
 FRONT = {0: (0, 1), 1: (1, 0), 2: (0, -1), 3: (-1, 0)}
 
@@ -90,6 +90,7 @@ def furnish(q):
     for n, (x, z), m, c, t, h in P_:
         a, b = h[::-1] if t % 2 else h; doors += [(x, z + b + 5), (x, z - b - 5), (x + a + 5, z), (x - a - 5, z)]
     ring = [(p[0], p[2]) for p in S.ways['ring'][0][::3]]; want = dict(q.want); out = pick('stall', want['stall'], doors, 40, 2.0, face=True, most=16)
+    for n, (x, z), t in q.stands: out.append((n, (x, z), t)); a, b_ = plan.SIZE[n][::-1] if t % 2 else plan.SIZE[n]; done.append((x, z, a, b_))
     out += pick('terrace', want['terrace'], [(p[0] + 7 * FRONT[t][0], p[1] + 7 * FRONT[t][1]) for n, p, t in out] or doors, 20, 2.0, most=18)
     out += pick('shelter', want['shelter'], ring, 110, 0.5, kerb=(0.5, 1.6), most=9) + pick('pods', want['pods'], ring, 110, 0.5, kerb=(0.6, 3.0), most=12)
     out += pick('bikes', want['bikes'], doors, 45, most=14) + pick('corner', want['corner'], ring, 60, 1.4, most=14)
@@ -141,7 +142,7 @@ def package(q):
     mk.make('bays', lambda: mk.street_.bays(q.plots), q.folder); g = sum(p[0] == 'pods' for p in q.plots)      # (the bays with a charger, and the game's own cars in them)
     s += '\nstream ground ground.mesh read 5400 free 6200\ncol ground.col\n' + mk.street_.PARKED % (mk.street_.TAKE, mk.street_.TAKE, mk.street_.bay_seed(g, 1000 * (1 + list(neo.QUARTERS).index(q.id)))) + roads
     s += 'level near in 300 out 340 plots cars draw ground%s bays:*\nlevel plain in 1100 out 1250 plots draw ground%s\nlevel far plots draw ground%s\n' % (r, r.replace(':s', ':l1', 1), r.replace(':s', ':l2'))
-    s += sound_.quarter(q) + ''.join('air %s\n' % a for a in q.air) + 'roomlights 230 330\n\n' + '\n'.join(mats) + '\n' + '\n'.join(neo.COLOURS) + '\n'
+    s += sound_.quarter(q) + ''.join('air %s\n' % a for a in q.air) + 'roomlights %d %d\n\n' % q.rooms + '\n'.join(mats) + '\n' + '\n'.join(neo.COLOURS) + '\n'
     open(f, 'w', newline='\n').write(s)
     print('package    %s: %d towers of %d designs, %d materials' % (q.id, len(q.towers), len(used), len(mats)))
 
@@ -181,9 +182,10 @@ def nav(q):
         hz = neo.HALF.get(name, (0, 0))[1]
         for c, o, h in list(lib.DOORS) or ([((0, 0, s * (hz - 1.0)), (0, 0, s), 3.0) for s in (1, -1)] if hz else []):      # (no lobby: shops along both its long sides)
             c, o = turn(c), turn(o); x, z = sx + c[0], sz + c[2]; k = 3.0
-            while (ground_.footprint((x + o[0] * k, z + o[2] * k), 0.5) or not free(x + o[0] * k, z + o[2] * k, 0.3)) and k < 26: k += 0.5
+            while (ground_.footprint((x + o[0] * k, z + o[2] * k), 0.5) or not free(x + o[0] * k, z + o[2] * k, 0.3)) and k < q.reach: k += 0.5
             node('d%d' % p, x + o[0] * 1.6, 0.03, z + o[2] * 1.6); node('e%d' % p, x + o[0] * k, 0.0, z + o[2] * k); link('d%d' % p, 'e%d' % p); tie('e%d' % p)
             out.append('spot porch%d %.2f 0.03 %.2f %.2f' % (p, x + o[0] * 0.9, z + o[2] * 0.9, math.atan2(o[0], -o[2]))); p += 1
+    q.people(node, link, out)
     def pieces():
         seen = {}; size = {}
         for n in N:

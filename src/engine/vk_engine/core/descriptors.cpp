@@ -10,6 +10,7 @@
 #include "engine/terrain.h"
 #include <glm/packing.hpp>
 #include "engine/vk_engine/systems/live_screens.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/internal.h"
@@ -944,11 +945,11 @@ void VulkanEngine::update_scene_ubo() {
             // parked. Fade them before the windows are too small to see in.
             const auto cabinEye=player_.eye_position();
             const auto beforeCabin=af.size();
-            if (airfield_ && globe::current().home && (airfield_->regional.phase==npc::Regional::Stand || airfield_->regional.passenger)) {
-                const auto p=airfield_->regional.p;
+            if (const auto& jet=sys<CharterSys>().seen(); globe::current().home && (jet.phase!=npc::Regional::Cruise || jet.passenger)) {
+                const auto p=jet.p;
                 const float f=1.f-glm::smoothstep(8.f,22.f,glm::distance(p,cabinEye));
                 if (f>0) for (int i=0;i<5;++i)
-                    af.emplace_back(airfield_->regional.world({0,3.28f,1.66f*i-4.9f}),.34f*f);
+                    af.emplace_back(jet.world({0,3.28f,1.66f*i-4.9f}),.34f*f);
             }
             const bool fixed_rooms=!room_lights_.empty() && globe::current().home;
             if (fixed_rooms) {
@@ -1790,6 +1791,7 @@ void VulkanEngine::update_scene_ubo() {
         if (sys<CarLampsSys>().pilot_landing_light(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);
         else if (join_shots::beam(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);      // (the road joins' night pictures: a dipped beam before the seam)
         else if (sys<CarLampsSys>().jeep_headlights(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);
+        else if (sys<CharterSys>().beam(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);      // (a charter that comes or goes)
         else if (sys<TownWorkSys>().taxi_spot_light(data.flash_pos, data.flash_dir, data.flash_col)) data.flash_vp = glm::mat4(0.0f);      // (an aircraft taxiing after dusk: taxi_world.cpp)
     }
     // Glow lights: anti-aircraft muzzle flashes and the tracer rounds
@@ -1832,6 +1834,7 @@ void VulkanEngine::update_scene_ubo() {
             static std::vector<glm::vec4> ex;
             ex.clear();
             sys<AirfieldSys>().airfield_exhaust_lights(ex);
+            sys<CharterSys>().lights(ex);                     // (the charter's lamps: places/charter_draw.cpp)
             sys<TownLifeSys>().camp_fire_lights(ex);          // (the hikers' campfires: places/camp_fire.cpp)
             sys<CarCrashSys>().car_crashfx_lights(ex);        // (a burning engine, a scrape's sparks: car_crashfx.cpp)
             for (size_t i = 0; i + 1 < ex.size(); i += 2) add(glm::vec3(ex[i]), ex[i].w, glm::vec3(ex[i + 1]), 1.0f, true);
