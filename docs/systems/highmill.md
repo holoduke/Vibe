@@ -22,6 +22,7 @@ Everything comes from `tools/planet/make_highmill.py` (no Blender, under a minut
 | `highmill_neon.py` | the six of the district; screens, ribbons, lines of light, coloured lamps |
 | `highmill_arcade.py` | the passage: vault, gallery, bridges, shop fronts |
 | `highmill_shops.py` | what stands behind those fronts: thirty rooms of ten kinds |
+| `highmill_lobby.py` | what stands in the towers' lobbies: lifts, the art over them, desks, seats |
 | `highmill_street.py` | what stands on the squares: food stall, terrace, shelter, electric pods, bikes and scooters, info pillars and vending machines |
 | `highmill_fine.py` | the small things on what others made: the passage's lanterns, cables, tables and trees, awnings and units on fronts, a roof's machines, gutters, gratings, strings of lamps |
 | `highmill_screens.py` | the great screens that play a film, and where such a film goes in a wall; `screen_films.sh` makes their files |
@@ -61,6 +62,10 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
   where one stands and looks. A picture that lights itself is a textured material with `glow 0 0 0 day`; the sheets are those the game had.
   The drink machines against the piers and the café tables down the middle (`standing`) are made with the same bodies and pictures; they are in the passage's own model.
   Everything is in part `p`, so from further than 140 m it is not there. **Walls are dull on purpose**: smoother than 0.38 a surface asks for a mirror's ray at every pixel.
+- **The lobbies** (`highmill_lobby.py`, 2026-12-30): each tower has its own art over the lifts (koi, paintings, a flow of light, a garden on the wall: `seed % 4`), a desk where a
+  robot receives, seats under rings of light. Their lamps hang at 4.9 m, over desks and seats: right under a ceiling 12 m up they lit nothing and the halls were black at night.
+  A lobby is 12,000 - 34,000 triangles in part `p` (not in the table above), the growing walls the dearest.
+  **The food stalls** have painted backs and sides, a cook, and lamps of their own reach: a street lamp's light (`light`) 2.6 m over the ground burned it white.
 - **The avenue** comes in from the road from home through a row of leaning neon frames. A koi of cloth and wire hangs over the pool; by the
   needle stands a garden of thin rods of light.
 - **At eye level** each thing's small parts are in part `p` of its design (`place.pkg`: `props p 120 140 untraced`): there from 120 - 140 m, and none of it costs
@@ -166,6 +171,7 @@ The craft, the dragon and the light in the air (2026-12-30) are not to be found 
 
 The shops as rooms (2026-12-30, 22 h, five places, before -> after): along the passage 22.4 -> 22.5 ms and 23.9 -> 24.0; right in front of a noodle bar
 24.2 -> 25.3, a florist's 21.5 -> 23.5, an electronics shop 20.7 -> 21.8. What it costs is light on real walls where glowing panels stood; one lamp a shop.
+The lobbies and the stalls (six places on the squares and before the glass, 22 h): 22.4 -> 22.3 ms, 22.7 -> 22.4, 22.3 -> 22.2, 22.0 -> 22.1, from the air 21.3 -> 21.4.
 
 At home nothing changed: the same six places before and after, day and night, within 0.25 ms either way. Until somebody comes near only its card is there (`root.cards`).
 

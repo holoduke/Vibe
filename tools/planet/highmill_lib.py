@@ -164,50 +164,16 @@ def lobby(P, h, core, glass='lob_glass', door_sides=(0.0, 0.5), seed=1):
     lid('floor', P, 0.03)
     with part('p'):
         lid('ceil', P, h, up=False)
-        # the core: stone, a wide joint every 3 m, four lift doors to the south and the north
-        for y0, y1 in ((0.0, 0.18), (0.18, h)):
-            box('core' if y0 > 0 else 'metal_d', (-hx, y0, -hz), (hx, y1, hz), skip='yY')
-        for z, s in ((hz, 1), (-hz, -1)):
-            for i in range(4):
-                x = (i - 1.5) * min(3.0, hx * 0.45)
-                box('metal_b', (x - 0.85, 0.03, z), (x + 0.85, 2.72, z + 0.07 * s))
-                box('metal_l', (x - 0.70, 0.03, z + 0.03 * s), (x - 0.015, 2.55, z + 0.09 * s)); box('metal_l', (x + 0.015, 0.03, z + 0.03 * s), (x + 0.70, 2.55, z + 0.09 * s))
-                box('glow_in', (x + 0.93, 1.32, z), (x + 1.01, 1.44, z + 0.04 * s))
-            # a wide art wall of light over the lifts
-            box('glow_art', (-hx * 0.80, 3.6, z), (hx * 0.80, h - 1.6, z + 0.05 * s))
-            for i in range(9):
-                x = -hx * 0.80 + hx * 1.60 * i / 8
-                box('metal_b', (x - 0.05, 3.5, z), (x + 0.05, h - 1.5, z + 0.16 * s))
+        import highmill_lobby; highmill_lobby.furnish(h, core, seed)      # (the lifts, the art over them, the desk, where one waits)
         # light: thin rings in the ceiling
         for d in (1.6, 4.2):
             Q = offset(P, -d); Q2 = offset(P, -d - 0.16)
             for i in range(n):
                 j = (i + 1) % n
                 poly('glow_in', [at3(Q[i], h - 0.02), at3(Q[j], h - 0.02), at3(Q2[j], h - 0.02), at3(Q2[i], h - 0.02)], (0, -1, 0))
-        # the desk, seats on a rug, plants
-        for s in (1, -1):
-            z = s * (hz + 5.2)
-            box('desk', (-3.0, 0.03, z - 0.45), (3.0, 1.06, z + 0.45)); box('floor_d', (-3.1, 1.06, z - 0.55), (3.1, 1.12, z + 0.55))
-            box('glow_in', (-2.9, 0.12, z + 0.46 * s), (2.9, 0.16, z + 0.47 * s))
-            solid((-3.1, 0, z - 0.55), (3.1, 1.12, z + 0.55))
-        for sx in (1, -1):
-            x = sx * (hx + 4.4)
-            box('rug', (x - 2.2, 0.03, -3.4), (x + 2.2, 0.05, 3.4))
-            for sz in (-1, 1):
-                z = 2.35 * sz
-                box('sofa', (x - 1.5, 0.12, z - 0.42), (x + 1.5, 0.44, z + 0.42)); box('sofa', (x - 1.5, 0.44, z + 0.20 * sz), (x + 1.5, 0.82, z + 0.45 * sz))
-                box('metal_d', (x - 1.4, 0.03, z - 0.36), (x + 1.4, 0.12, z + 0.36))
-            box('floor_d', (x - 0.7, 0.30, -0.5), (x + 0.7, 0.36, 0.5)); box('metal_b', (x - 0.1, 0.05, -0.1), (x + 0.1, 0.30, 0.1))
-            solid((x - 1.6, 0, -2.9), (x + 1.6, 0.8, 2.9))
-        if not K.LOD:
-            for sx in (1, -1):
-                for sz in (1, -1):
-                    x, z = sx * (hx + 1.0), sz * (hz + 1.2)
-                    cyl('pot', (x, 0.03, z), (x, 0.72, z), 0.42, 14, 0.50)
-                    K.P.col.append('pot fiddle %.2f 0.70 %.2f 0.40 in' % (x, z))
     solid((-hx, 0, -hz), (hx, h, hz))
-    for sx in (1, -1):
-        for sz in (1, -1): room_light(sx * (hx + 3.6), h - 1.3, sz * (hz + 3.2), 1.6, down=True)
+    y = min(h - 1.3, 4.9)                                 # (where its lamps hang: over the desks, in the rings over the seats; under a ceiling 12 m up they lit nothing)
+    for s in (1, -1): room_light(s * (hx + 4.0), y, 0.0, 1.7, down=True); room_light(0.0, y, s * (hz + 4.4), 1.7, down=True)
     # the glass: panes 3 m wide between slim mullions; two of them are open: the way in
     L = [0.0]
     for i in range(n): L.append(L[-1] + math.dist(P[i], P[(i + 1) % n]))
@@ -234,7 +200,11 @@ def lobby(P, h, core, glass='lob_glass', door_sides=(0.0, 0.5), seed=1):
                 e = add(c3, mul(m, t * w))
                 beam('metal_b', e, add(e, (0, 3.2, 0)), f, 0.30, 0.55, back=True)
             pts = [add(add(c3, mul(m, x * (0.5 * w + 0.7))), mul(f, z)) for x, z in ((-1, -0.3), (1, -0.3), (1, 3.0), (-1, 3.0))]
-            poly('metal_b', [add(p, (0, 3.42, 0)) for p in pts], (0, 1, 0)); poly('glow_soft', [add(p, (0, 3.22, 0)) for p in pts], (0, -1, 0))
+            poly('metal_b', [add(p, (0, 3.42, 0)) for p in pts], (0, 1, 0)); poly('ceil', [add(p, (0, 3.22, 0)) for p in pts], (0, -1, 0))
+            with part('p'):                               # (lines of light under it, one round its edge)
+                q = lambda x, z, y: add(add(add(c3, mul(m, x * (0.5 * w + 0.7))), mul(f, z)), (0, y, 0))
+                for x in (-0.72, -0.24, 0.24, 0.72): beam('led', q(x, -0.1, 3.212), q(x, 2.8, 3.212), (0, -1, 0), 0.05, 0.02)
+                for a1, b1 in (((-1, 3.0), (1, 3.0)), ((-1, -0.3), (-1, 3.0)), ((1, 3.0), (1, -0.3))): beam('neon_' + 'camvcgam'[seed % 8], q(*a1, 3.25), q(*b1, 3.25), f if a1[1] == b1[1] else mul(m, a1[0]), 0.035, 0.02)
             for k in range(4):
                 a1, b1 = pts[k], pts[(k + 1) % 4]
                 poly('metal_b', [add(a1, (0, 3.22, 0)), add(b1, (0, 3.22, 0)), add(b1, (0, 3.42, 0)), add(a1, (0, 3.42, 0))], sub(mul(add(a1, b1), 0.5), c3))
