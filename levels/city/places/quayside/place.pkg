@@ -15,7 +15,7 @@ nav quayside.nav
 material art 61 1 1 1 glow 0.26 0.21 0.14 night lamp 0 1
 material stock 62 1 1 1 glow 0.19 0.15 0.1 night lamp 0 1
 material brass -2 0.82 0.51 0.17
-material stucco 4 1 0.91 0.78 tile 3
+material stucco 48 1 0.91 0.78 tile 2
 material walnut 2 0.64 0.40 0.28 tile 1.8
 material paving 41 0.45 0.43 0.39 tile 2.45
 material rock 7 0.88 0.85 0.78 tile 2

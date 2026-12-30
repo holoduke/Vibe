@@ -122,6 +122,31 @@ def hydrant(x, y):
     collide((x - 0.15, y - 0.15, 0.0), (x + 0.15, y + 0.15, 0.85))
 
 
+def bicycle(x, y, paint):
+    """A bicycle along y (its front at +y): tyres and rims as rings, spokes, a diamond frame, cranks, saddle and bar. Some 700 triangles, gone at 80 m."""
+    P = lambda b, h, s=0.0: (x + s, y + b, TOP + h)
+    R, n = 0.34, 18
+    for c in (-0.52, 0.52):
+        for e in range(n):
+            a0, a1 = TAU * e / n, TAU * (e + 1) / n
+            for g, r, w in (('p_tyre', R - 0.018, 0.018), ('p_galv', R - 0.042, 0.009)):
+                cyl(g, P(c + r * math.cos(a0), R + r * math.sin(a0)), P(c + r * math.cos(a1), R + r * math.sin(a1)), w, 5, caps=False, show=80)
+        for e in range(9):
+            a = TAU * e / 9
+            beam('p_galv', P(c, R, 0.02 if e % 2 else -0.02), P(c + (R - 0.04) * math.cos(a), R + (R - 0.04) * math.sin(a)), 0.004, show=40, ends=False)
+        cyl('p_steel', P(c, R, -0.05), P(c, R, 0.05), 0.022, 7, show=80)
+    seat, crank, head, low = (-0.20, 0.80), (-0.08, 0.30), (0.34, 0.84), (0.38, 0.70)
+    for a, b, r in ((seat, crank, 0.016), (crank, low, 0.019), ((-0.18, 0.75), head, 0.016), (head, low, 0.02), (crank, (-0.52, R), 0.010), ((-0.185, 0.76), (-0.52, R), 0.009)):
+        cyl(paint, P(*a), P(*b), r, 7, show=80)
+    for s in (-0.045, 0.045): cyl(paint, P(*low, s * 0.6), P(0.52, R, s), 0.011, 6, show=80)                         # the fork
+    cyl('p_galv', P(*seat), P(-0.225, 0.93), 0.012, 6, show=80); box('p_tyre', (x - 0.07, y - 0.36, TOP + 0.93), (x + 0.07, y - 0.11, TOP + 0.97), show=80)
+    cyl('p_galv', P(*head), P(0.315, 0.97), 0.013, 6, show=80); cyl('p_galv', P(0.33, 0.98, -0.28), P(0.33, 0.98, 0.28), 0.011, 6, show=80)
+    for s in (-0.25, 0.25): cyl('p_tyre', P(0.33, 0.98, s * 0.72), P(0.33, 0.98, s * 1.14), 0.017, 6, show=80)
+    cyl('p_steel', P(*crank, 0.03), P(*crank, 0.04), 0.09, 12, show=80)
+    for s, d in ((0.05, 1), (-0.05, -1)):
+        beam('p_steel', P(*crank, s), P(-0.08 + 0.12 * d, 0.30 - 0.12 * d, s), 0.014, show=80); box('p_tyre', (x + s - 0.045 + 0.05 * d, y - 0.12 + 0.12 * d, TOP + 0.29 - 0.12 * d), (x + s + 0.045 + 0.05 * d, y - 0.04 + 0.12 * d, TOP + 0.31 - 0.12 * d), show=40)
+
+
 def bike_rack(x, y, n=6):
     for k in range(n):
         xx = x + k * 0.8
@@ -130,12 +155,7 @@ def bike_rack(x, y, n=6):
             cyl('p_galv', (xx, y - 0.4 * math.cos(a0), TOP + 0.8 * math.sin(a0)), (xx, y - 0.4 * math.cos(a1), TOP + 0.8 * math.sin(a1)), 0.025, 6, show=200)
     box('p_galv', (x - 0.1, y - 0.45, TOP), (x + (n - 1) * 0.8 + 0.1, y - 0.35, TOP + 0.05), show=200)
     box('p_galv', (x - 0.1, y + 0.35, TOP), (x + (n - 1) * 0.8 + 0.1, y + 0.45, TOP + 0.05), show=200)
-    for k in range(n): pass
-    for k in (1, 3, 4):                                                                    # bikes as wheels and a frame
-        xx = x + k * 0.8 + 0.25
-        for s in (-0.55, 0.55): cyl('p_tyre', (xx - 0.02, y + s, TOP + 0.34), (xx + 0.02, y + s, TOP + 0.34), 0.33, 12, show=80)
-        beam('p_paint_r' if k != 3 else 'p_paint_b', (xx, y - 0.55, TOP + 0.34), (xx, y + 0.1, TOP + 0.75), 0.03, show=80)
-        beam('p_paint_r' if k != 3 else 'p_paint_b', (xx, y + 0.1, TOP + 0.75), (xx, y + 0.55, TOP + 0.34), 0.03, show=80)
+    for k in (1, 3, 4): bicycle(x + k * 0.8 + 0.25, y, 'p_paint_r' if k != 3 else 'p_paint_b')      # (2026-12-30: they were two black discs and two sticks)
 
 
 def smoking_shelter(x, y):
@@ -334,7 +354,7 @@ def buildings_round3():
         sign('p_paint_b', 'p_paint_w', 'AND BOOTS', (x, y + 2.2, 1.7), (-1, 0), 0.09, show=200)
     # building numbers, big, on the main blocks
     for (x, y, f, t) in ((-25.0, -35.3, (0, -1), '02'), (-51.0, -29.1, (0, -1), '03'), (101.0, -206.1, (0, -1), '11'), (112.0, -36.1, (0, -1), '21'), (112.0, -14.1, (0, -1), '22')):
-        text('p_paint_k', t, (x - 6.0 if t == '02' else x, y, 4.5 if t != '02' else 14.5), (1, 0, 0), (0, 0, 1), 0.8, show=500, out=(0, -1, 0))
+        text('p_paint_k', t, (x - 12.5 if t == '02' else x, y, 4.5 if t != '02' else 12.9), (1, 0, 0), (0, 0, 1), 0.8, show=500, out=(0, -1, 0))
 
 
 def surfaces():
