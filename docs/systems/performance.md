@@ -378,7 +378,7 @@ For frame work that borrows local data, declare `jobs::FrameJobs` from `engine/f
 | Thousands of parts of the left place freed in one frame, 21 ms | 1 ms a frame |
 | Shapes of the solid boxes round the feet, one after the other | side by side |
 
-Frames of more than 25 ms in the seconds after a jump: 14 to 18 before, 2 to 3 now. After coming home: 11 before, 2 to 3 now; there it was the card (next paragraph).
+Frames of more than 25 ms in the seconds after a jump: 14 to 18 before, 2 to 4 now. After coming home: 11 before, 2 to 3 now; there it was the card (next paragraph).
 Left: the ground under the player's car (10 ms once a jump, on all cores already), the exchange of the height map (11 ms, it waits for the card), and now and then a single model whose hand-over to the card takes 25 to 35 ms (`+pf-mesh`; not every time, cause not found).
 
 **The ground's pictures are filled by the card's clock** (`bake_tiles.h` `Pace`): a tile beside a paved place costs 6 ms, in open land a tenth of that. Four tiles a frame made 24 frames of 25 to 38 ms after coming home. Now as many tiles are drawn as fit in 6 ms by the times of the last frames, one at least; until a level is whole the ground is worked out per pixel as ever, so the picture is the same.
@@ -390,6 +390,10 @@ Left: the ground under the player's car (10 ms once a jump, on all cores already
 | Shoreside | 5.71 | 5.37 | 10.68 | 9.87 |
 | Hotel forecourt | 6.13 | 5.64 | 11.23 | 10.14 |
 | Highway at (1302, 1534) | 5.29 | 5.15 | 9.74 | 8.87 |
+| Castle area | 4.69 | 4.68 | 6.37 | 5.79 |
+| Neo City at night | 6.08 | 5.84 | 5.21 | 5.70 |
+
+One run of each, so read it as: a few per cent to a tenth less where many people and cars are, nothing certain at the castle and in Neo City (there the two pairs contradict each other).
 
 At full resolution the card needs longer than the frame thread in all of these: there the gain is in the longest frames, not in the average.
 
