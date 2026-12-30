@@ -2415,6 +2415,17 @@ Plain earth and moss at the feet had no relief at all, rock and scree a speckled
 - **Scans on slopes** (`road_at.glsl rm_slope_proj`): four directions, the diagonals too, not two. And the scan's own grain lies over the two finest baked
   levels on a slope as well: seen from above their texels are too long there. Its light and dark only: with its colour a brown rock got yellow stripes.
 
+- **What falls from the trees lies between the stones** (`terrain_rm_main_ground.glsl`, after the scree): the wood's floor was weighed against the earth
+  only; rock and scree came over it later, and the leaves ended across them in one line. Now the leaves' height meets theirs, and under the outer
+  crown lies a loose fringe (`wf_site` w), in the low places first.
+- **Each scan is weighed by its own lows and highs** (`rm_h01`, `kSpan*`: the 5th and 95th hundredth of its height picture). The scree's runs from 0.40 to
+  0.62, the leaves' from 0.17 to 0.76, rock's from 0.24 to 0.89. Compared as they are, all stones won or lost at one place: "the higher one shows"
+  drew a line. A new scan needs its span measured before it is laid by height.
+- **The scree's palest stones are held down** (0.42 of what they stand over the mean): they burnt out white under loose stones half as bright.
+- **A tree by itself has no round mat any more** (`near_ground.h under, with_foot`; `near_ground.glsl near_trees1`): beyond the home tile a byte of the cut
+  mask says a tree's foot or the crowns' cover, not both, and every foot stood for a whole crown to its last metre. A foot's share runs out now, its
+  border wanders (`wood_floor.glsl`), and where the crowns take more than that theirs is kept. Test `[kept]`: from the stem out the cover never jumps.
+
 *Measured* (RTX 4080, 3440 x 1400 at half scale, old and new): a mossy bank with a brown face at the feet `terrain_hit` 3.06 -> 1.92 ms; meadow, castle car park,
 scree by the road +-0.03; `w_ssdm` 0.02 to 0.06 less. The baked height is one picture where the march of the scans read two or three.
 

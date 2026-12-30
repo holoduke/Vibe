@@ -468,13 +468,15 @@ float g_meadow_lim = 0.0;
 #include "flower_drift.glsl"
 #include "wood_floor.glsl"
 // The wood's floor at a place, for all three that draw it: the baked ground, the grain laid over that, the march round the eye.
-// x its share, y > 0 needles and < 0 leaves (by how much), z the noise that tears the borders.
+// x its share, y > 0 needles and < 0 leaves (by how much), z the noise that tears the borders, w the loose fringe round it: under
+// the outer crown a few leaves lie, in the low places first.
 vec4 wf_site(vec2 xz, float ny) {
     if (ny <= 0.55) return vec4(0.0);
     vec3 tw = rm_trees(xz);
     if (tw.x + tw.y <= 0.02) return vec4(0.0);
     float pocket = rm_field_noise(wood_floor_at(xz)), torn = rm_field_noise(xz * 2.3);
-    return vec4(wood_floor(tw.y * (1.0 - g_rm_tidy), tw.x, pocket) * smoothstep(0.55, 0.72, ny), tw.z + 0.45 * (pocket + 0.5 * torn) - 0.5, torn, 0.0);
+    return vec4(wood_floor(tw.y * (1.0 - g_rm_tidy), tw.x, pocket) * smoothstep(0.55, 0.72, ny), tw.z + 0.45 * (pocket + 0.5 * torn) - 0.5, torn,
+                smoothstep(0.03, 0.36, max(tw.y * (1.0 - g_rm_tidy), 0.8 * tw.x) + 0.16 * torn) * smoothstep(0.55, 0.72, ny));
 }
 // ... close by: a wide border, in which the scans' own heights draw the line (rm_height_blend)
 float wf_mask(vec4 s) { return clamp(s.x + 2.0 * s.z * s.x * (1.0 - s.x), 0.0, 1.0); }

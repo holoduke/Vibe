@@ -130,14 +130,15 @@
             float far_s = 1.0 - smoothstep(20.0, 30.0, t), far_e = 1.0 - smoothstep(5.0, 9.0, t);
             float sm = rm_scree(pos, rockw), lw_;
             if (sm > 0.01) sm *= 1.0 - rm_tidy(pos, t, lw_);
-            grn_scree = sm;
             // No earth grain under a lawn (the turf layer's own rule): the floor under the grass stays as it was.
             float lawn = far_e > 0.0 ? smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)) : 0.0;
             // (a wood's floor has the grain of its own leaves or needles, 2026-12-30: it was taken for a lawn and had none)
-            vec4  wg  = far_e > 0.0 ? wf_site(pos.xz, gm.y) : vec4(0.0);
+            vec4  wg  = far_e > 0.0 || sm > 0.01 ? wf_site(pos.xz, gm.y) : vec4(0.0);
             float wgm = wf_mask(wg), wgl_;
             if (wgm > 0.02) wgm *= 1.0 - rm_tidy(pos, t, wgl_);
             bool  wg_on = wgm > 0.5;
+            float bare = 1.0 - smoothstep(0.25, 0.60, wgm);      // (leaves over stones: not the stones' grain on them)
+            sm *= bare; grn_scree = sm;
             vec2  wgo = vec2(0.0);
             lawn *= 1.0 - wgm;
             float st   = smoothstep(0.15, 0.6, rockw);
@@ -147,7 +148,7 @@
             //  degrees, two to four times the pixel's, and the rock at the feet was drawn out down it as if it had been dragged past)
             float nf = g_bake_near > 0.0 ? smoothstep(2.7, 3.7, t) : 1.0;
             far_s *= max(nf, 1.0 - smoothstep(0.72, 0.88, gm.y)); far_e *= nf;
-            float w_sc = sm * far_s, w_rk = st * (1.0 - sm) * far_s, w_so = (1.0 - st) * (1.0 - sm) * far_e * (1.0 - lawn);
+            float w_sc = sm * far_s, w_rk = st * (1.0 - sm) * far_s * bare, w_so = (1.0 - st) * (1.0 - sm) * far_e * (1.0 - lawn);
             if (wgm > 0.02) w_so *= smoothstep(0.0, 0.35, abs(wgm - 0.5));      // (in the border either may lie here)
             if (wg_on && w_so > 0.0) {
                 vec2 cp = wf_copy(pos.xz);
@@ -553,9 +554,9 @@
         g_wf_w = 0.0;
         if (dw > 0.01 && t < 620.0 && nor.y > 0.55 && !water_only) {
             vec4 ws = wf_site(pos.xz, nor.y);
-            if (ws.x > 0.0) {
+            if (ws.x + ws.w > 0.0) {
                 ws.x *= dw;
-                wf_m = wf_mask(ws);
+                wf_m = max(wf_mask(ws), 0.50 * ws.w * dw);
                 g_wf_w = mix(smoothstep(0.42, 0.58, ws.x + 4.4 * ws.z * ws.x * (1.0 - ws.x)), ws.x, smoothstep(18.0, 60.0, t));
                 wf_px = ws.y; wf_pine = step(0.0, ws.y);
             }
@@ -664,6 +665,8 @@
             int   wf_edge = !by_h ? 0 : (wf_m < 0.98 ? 1 : (abs(wf_px) < 0.12 ? 2 : 0));
             int   kTwo = kSoil;
             float kTwoK = soilK, h_one = 0.0, w_two = 0.0;
+            vec4  n_one = vec4(0.5, 0.5, 1.0, 0.5);                      // (the floor's own sample: for its border with stones, below)
+            vec3  a_one = vec3(1.0);
             vec3  mTwo = mS;
             vec2  oTwo = vec2(17.37, 9.13) * (bi + 1.0);
             if (wf_edge != 0) {
@@ -703,7 +706,7 @@
                 }
                 float under = 1.0;
                 if (by_h) {
-                    if (b == 0) { h_one = nS.a; wb = 1.0; }
+                    if (b == 0) { h_one = nS.a; n_one = nS; a_one = aS; wb = 1.0; }
                     else { wb = w_two = mix(rm_height_blend(h_one, nS.a, bw), bw, smoothstep(24.0, 40.0, t)); under = 1.0 - wb; }
                 }
                 aK = aK * under + aR * wb;
@@ -733,12 +736,15 @@
             if (lay_lw > 0.01) {
                 const int kGlRock = kRock, kGlScree = 43, kGlTurf = 8;
                 float rb = 0.0;
+                float low01 = floor_here ? 0.45 : rm_h01(nD.a, kSpanSoil), top01 = 0.0;      // (what lies under the stones, and they: each by its own lows and highs)
                 if (rockw > 0.01) {
                     vec3 mK = max(textureLod(u_albedo[kGlRock], vec2(0.5), 12.0).rgb, vec3(0.02));
                     float lodK = log2(max(fp * 0.36 * float(textureSize(u_albedo[kGlRock], 0).x), 1.0)) + RM_BAKE_FIX_S(t);
                     vec4 nK = vec4(0.5, 0.5, 1.0, 0.5); vec3 aKn = vec3(1.0);
                     rm_det_sample_slope(kGlRock, pos, slope_n, 0.36, vec2(5.3, 1.7), lodK, nK, aKn);
-                    rb = rockw < 0.99 ? rm_height_blend(nD.a, nK.a, rockw) : 1.0;
+                    top01 = rm_h01(nK.a, kSpanRock);
+                    rb = rockw < 0.99 ? rm_height_blend(low01, top01, rockw) : 1.0;
+                    low01 = mix(low01, top01, rb);
                     nD = mix(nD, nK, rb * lay_lw);
                     aK = mix(aK, aKn / mK, lay_lw);                        // (a steep face's own colour takes the same grain: rm_cliff_alb)
                     // (the scan's light and dark and its moss, at a tone half-way between the scan's and the palette's rock)
@@ -754,11 +760,25 @@
                     vec3 mC = max(textureLod(u_albedo[kGlScree], vec2(0.5), 12.0).rgb, vec3(0.02));
                     vec4 nC; vec3 aC;
                     rm_det_sample_slope(kGlScree, pos, slope_n, 0.62, vec2(2.9, 8.3), log2(max(fp * 0.62 * float(textureSize(u_albedo[kGlScree], 0).x), 1.0)) + RM_BAKE_FIX_S(t), nC, aC);
-                    float sb = rm_height_blend(nD.a * 0.8, nC.a, sm) * lay_lw;
+                    float sc01 = rm_h01(nC.a, kSpanScree);
+                    float sb = rm_height_blend(low01 * 0.7, sc01, sm);
+                    top01 = mix(top01, sc01, sb);
+                    sb *= lay_lw;
                     nD = mix(nD, nC, sb);
-                    g_gl_scree_c = aC * sqrt(scene.rm_rock.rgb / mC) * 1.15;
+                    // (its palest stones at under half of what they stand over the mean: in the sun they burnt out white under the grey loose ones)
+                    float lC = dot(aC, vec3(0.299, 0.587, 0.114)) / max(dot(mC, vec3(0.299, 0.587, 0.114)), 0.02);
+                    g_gl_scree_c = aC * sqrt(scene.rm_rock.rgb / mC) * 1.15 * (lC > 1.0 ? (1.0 + 0.42 * (lC - 1.0)) / lC : 1.0);
                     g_gl_scree_w = sb;
                     lay_own = max(lay_own, sb);
+                }
+                // The wood's floor against stones: the loop above weighed it against the earth, but here rock or scree lies over that, and the
+                // litter ended across the stones in one line, like a mat. What falls lies between them first, and their tops stand out of it.
+                if (by_h && lay_own > 0.01) {
+                    float over = 1.0 - rm_height_blend(0.15 + 0.85 * rm_h01(h_one, kSpanFloor), top01, 1.0 - 0.92 * wf_m);
+                    g_wf_w = mix(g_wf_w, over, lay_own * (1.0 - smoothstep(24.0, 40.0, t)));
+                    float lie = lay_own * g_wf_w;
+                    nD = mix(nD, n_one, lie); aD = mix(aD, a_one, lie);
+                    lay_own *= 1.0 - g_wf_w;
                 }
                 // turf under the blades
                 lay_stone = lay_own;
@@ -892,7 +912,7 @@
             if (lay_lw > 0.01) {
                 vec3 tn = clamp(mix(vec3(1.0), aD, mix(0.55, 0.85, lay_lw)), vec3(0.45), vec3(1.8));
                 float cav2 = mix(cav, mix(0.50, 1.12, smoothstep(0.12, 0.80, nD.a)), lay_own);
-                cav2 = mix(cav2, mix(0.80, 1.06, smoothstep(0.12, 0.80, nD.a)), g_gl_scree_w);      // (the scree's photograph has the dark between its stones already)
+                cav2 = mix(cav2, mix(0.80, 1.06, smoothstep(0.12, 0.80, nD.a)), g_gl_scree_w * (1.0 - g_wf_w));      // (the scree's photograph has the dark between its stones already)
                 rm_det_tint = mix(vec3(1.0), mix(tn, vec3(1.0), lay_own) * cav2, dw);
             }
             // (2026-12-28: a sea cliff's bare face between the scanned walls: the whole of the scan's light and dark, as they have it -

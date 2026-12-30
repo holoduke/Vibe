@@ -8,7 +8,8 @@
 //   n      the pockets: crowd_noise / rm_field_noise of wood_floor_at(xz), one field for all
 vec2 wood_floor_at(vec2 xz) { return xz * 0.27 + 7.13; }
 float wood_floor(float cover, float foot, float n) {
-    return max(smoothstep(0.20, 0.44, cover + 0.30 * n * smoothstep(0.02, 0.2, cover)), smoothstep(0.08, 0.55, foot));
+    // (the foot's border wanders as the crowns' does: a tree by itself stood on a round mat)
+    return max(smoothstep(0.20, 0.44, cover + 0.30 * n * smoothstep(0.02, 0.2, cover)), smoothstep(0.10, 0.62, foot + 0.34 * n * smoothstep(0.02, 0.3, foot) * (1.0 - smoothstep(0.6, 0.9, foot))));
 }
 // Where the needles lie, between the leaves: 1 needles. `pine` = the conifers' share of the crowns there.
 bool wood_needles(float pine, float n) { return pine + 0.45 * n > 0.5; }

@@ -45,7 +45,10 @@ bool near_unmown(float a) { return a < 0.5 / 255.0 || (a > 62.0 / 255.0 && a < 1
 vec4 near_trees1(float a) {
     float v = floor(a * 255.0 + 0.5);
     if (v > 240.5 && v < 254.5) { bool p = v < 247.5; return vec4(0.0, ((p ? 248.0 : 255.0) - v) * (p ? vec2(1.0) : vec2(1.0, 0.0)) / 7.0, 1.0); }
-    if (v > 0.5 && v < 62.5) return vec4(1.0 - (v - 1.0) / 62.0, 1.0, mod(v, 2.0) < 0.5 ? 1.0 : 0.0, 1.0);
+    if (v > 0.5 && v < 62.5) {      // (near_ground.h under: the crown a foot stands for runs out with it)
+        float s = 1.0 - (v - 1.0) / 62.0, c = min(0.8 * s + 0.56 * smoothstep(0.55, 0.75, s), 1.0);
+        return vec4(s, c, mod(v, 2.0) < 0.5 ? c : 0.0, 1.0);
+    }
     return vec4(0.0, 0.0, 0.0, a);
 }
 vec4 near_trees(sampler2D ground, vec2 cell) {

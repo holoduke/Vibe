@@ -1310,7 +1310,7 @@ void PlantsSys::wv_nf_poll() {
                     const float t = std::clamp((std::hypot(ox + float(i) - g.x, oz + float(j) - g.z) - inner) / (outer - inner), 0.0f, 1.0f);
                     unsigned char& al = px[(size_t(j) * N + size_t(i)) * 4 + 3];
                     const float s = 1.0f - t * t * (3.0f - 2.0f * t);
-                    if (s > 0.02f && al > 0) al = std::min(al, near_ground::foot(s, g.conifer));
+                    al = near_ground::with_foot(al, s, g.conifer);
                 }
         }
         cover::cut_alpha(px.data(), N, ox, oz, 1.0f, decks, cover::bake_reach(1.0f), 1);      // (row 0 is the bake's own header)
