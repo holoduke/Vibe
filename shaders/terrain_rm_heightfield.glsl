@@ -54,7 +54,7 @@ bool g_rm_no_relief = false;
 // Only upward: shadows, collision and the grass's roots stay those of the marched surface.
 #define GND_SSDM ((scene.rm_perf.flags & 64) != 0)
 #define GND_LAYERS ((scene.rm_perf.flags & 128) != 0)     // (the ground's material layers close by: terrain_rm_main_ground.glsl)
-#define GND_ROCK ((scene.rm_perf.flags & 16384) != 0)     // (the rock's and the scree's deeper relief, displaced and marched round the eye: gnd_scan_relief, rk_march_* - VIBE_NO_ROCK_RELIEF=1 off)
+#define GND_ROCK ((scene.rm_perf.flags & 16384) != 0)     // (the ground's relief round the eye: gnd_scan_relief, bk_march_*, rk_march_* - VIBE_NO_ROCK_RELIEF=1 off)
 // The texture sampler's mip bias under an upscaler, as a positive number of mips (descriptors.cpp: bits 256..2048 of
 // rm_perf.flags, in quarters; 2 at half size, 0 without an upscaler or at full size).
 #define RM_TEX_BIAS (float((scene.rm_perf.flags >> 8) & 15) * 0.25)
@@ -85,12 +85,12 @@ const float kSsdmReach  = 48.0;          // (ssdm.cpp kSsdmReach: the displaceme
 // agent "ground", round 3 - the owner: "rocky places ... much more high detailed ... just like the cobblestone, so we see
 // relief"): soil as before (what lies above 0.4 of its height, 7 cm), rock and scree more and deeper - up to 15 cm, from
 // 0.22 of the scan's height, so its ledges, cracks and stones stand out and its pits lie low. The displacement's height
-// (terrain_rm_main_ground.glsl gnd_h) and the near march of the rock (terrain_rm_ground_relief.glsl rk_march_*) both
+// (terrain_rm_main_ground.glsl gnd_h) and the near march of the wood's floor (terrain_rm_ground_relief.glsl rk_march_*) both
 // come through here, so the marched shape round the eye is the displaced one further off.
 float gnd_scan_relief(float det, float rockw) {
     if (!GND_ROCK) return mix(0.07, 0.09, rockw) * max(det - 0.4, 0.0) / 0.6;      // (as before 2026-12-12)
     // (moderate: a first try at 15 cm from 0.22 of the scan smeared the steep faces into blocks - the displacement moves
-    //  pixels, most where the ground stands up; the shapes round the eye are the march's, rk_march_step)
+    //  pixels, most where the ground stands up; the shapes round the eye are the march's, bk_march_step)
     float rk = smoothstep(0.05, 0.60, rockw) * (1.0 - smoothstep(0.70, 0.90, rockw));      // (steep faces as before)
     float th = mix(0.40, 0.30, rk);
     return mix(mix(0.07, 0.09, rockw), 0.11, rk) * max(det - th, 0.0) / (1.0 - th);

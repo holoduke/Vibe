@@ -2384,7 +2384,9 @@ Plain earth and moss at the feet had no relief at all, rock and scree a speckled
 - **Read from the third level, 3 cm a texel, at every distance.** From the finest one every grain of the scan stood up to its full height: needles,
   each with one texel's colour drawn out along its side. The grain is the normal's business. Height at most 6 cm, 0.4 of what the displacement uses.
 - **Along the ray as it left the eye, over the mesh.** The hit is put on the formula straight above or below the mesh, which bends its ray; the ground pass
-  has the ray as it was. What was marched along the bent one was drawn out down every bank.
+  has the ray as it was. What was marched along the bent one was drawn out down every bank. The mesh's slope is taken from the way from the EYE to the
+  pixel and its neighbours: from places on the map it was a tenth off (1.5 km out a number holds a tenth of a millimetre, a pixel at the feet is one), and
+  every pixel marched over a slope of its own - the speckle there had always been on rock and scree.
 - **It stands out square to the land, not straight up.** The hit record (z, w, and y from 4 up) carries the way back from the hit to the land under it
   (`g_relief_off`): there material and light are asked for (`pos`), at the hit it is drawn (`pos_drawn`).
 - **None on steep faces**: fades from 28 to 45 degrees, by the picture's slope and by the mesh's. Lumps on a steep face show their sides, and those have no
@@ -2393,7 +2395,10 @@ Plain earth and moss at the feet had no relief at all, rock and scree a speckled
   its push toward the eye. A push along the line of sight moves nothing on the screen, but it hides: small stones went under, and grass had teeth along its
   edge. Now the height itself is turned down.
 - **Scans on slopes** (`road_at.glsl rm_slope_proj`): four directions, the diagonals too, not two. And the scan's own grain lies over the two finest baked
-  levels on a slope as well: seen from above their texels are too long there.
+  levels on a slope as well: seen from above their texels are too long there. Its light and dark only: with its colour a brown rock got yellow stripes.
+
+*Measured* (RTX 4080, 3440 x 1400 at half scale, old and new): a mossy bank with a brown face at the feet `terrain_hit` 3.06 -> 1.92 ms; meadow, castle car park,
+scree by the road +-0.03; `w_ssdm` 0.02 to 0.06 less. The baked height is one picture where the march of the scans read two or three.
 
 How to look at it: `VIBE_NO_ROCK_RELIEF=1` is the ground without the march. Compare on level stony ground, on a bank of 40 degrees and over a crest: each showed
 a fault the others did not.
