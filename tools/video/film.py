@@ -28,6 +28,7 @@ def load(p):
     return _c[p]
 def find(n):
     if n[0] == '@': return f'levels/city/story/{n[1:]}.ogg'
+    if n[0] == '%': return f'assets/kits/neo/sound/{n[1:]}.ogg'
     for e in ('', '.wav', '.ogg', '.mp3'):
         if os.path.isfile(f'assets/sounds/{n}{e}'): return f'assets/sounds/{n}{e}'
     raise SystemExit('no sound ' + n)

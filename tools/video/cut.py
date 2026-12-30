@@ -1,5 +1,5 @@
 # The film's cut, read by film.py: (clip, from s, length s, sounds ...); ('#', chapter, name) begins a chapter there.
-# A sound: "<file> <dB>" the whole piece through (<file>~: as it sounds in a tunnel), "<file> <dB> @<from s>[+<length>]" once. '@name': levels/city/story. Beats fall every half second.
+# A sound: "<file> <dB>" the whole piece through (<file>~: as it sounds in a tunnel), "<file> <dB> @<from s>[+<length>]" once. '@name': levels/city/story; '%name': Neo City's own (assets/kits/neo/sound). Beats fall every half second.
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
 LOOK = {'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1'}
@@ -16,7 +16,7 @@ CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 44, 2, 8, -5)      # the f
 # a part goes on where its chords allow it (they go round in 16). 'neo': Neo City's own music (neo_music.py) while its lights are on, the theme is back with the sun.
 SCORE = [(4, 44),                 # down from space, the island, the ship, the boat; the break over the cliffs and the balloon; the volcano
          (8, 8), (16, 8),         # the night road and the bar: the groove; bowling and the jet's stairs: the theme
-         (14, 2), (32, 4), (16, 10), (26, 3),      # into the tunnel; the break as he lifts and brakes; the theme on the picture he puts his foot down; Neo City by day
+         (14, 2), (32, 4), (16, 8), (40, 5),       # into the tunnel; the break as he lifts and brakes; the theme on the picture he puts his foot down; the bright one as he comes over the hill and there is Neo City
          ('neo', 8),              # its night
          (16, 16), (32, 4),       # home by the coast, the crashes
          (36, 12),                # two races
@@ -39,7 +39,8 @@ AT = {
  'bowling': (0, 0, ['party/crowd -18', 'party/strike -20 @-.6+2.4', 'party/drop -9 @1.72', 'party/roll -5 @1.74+2.6', 'party/strike -4 @4.33']),
  'boarding': ('morning', 'Boarding', ['@city_air -12', *steps('hard', 6, -18, .8, .5)]),
  'tunThrough': ('tunnel', 'Through the mountain', []),
- 'neoCity': ('neo', 'Neo City', ['@city_air -10', '@lift_hum -26 @7+10', 'party/crowd -21 @10+6']),
+ 'neoHill': ('neo', 'Neo City', ['@morning_air -16']),
+ 'neoCity': (0, 0, ['%city -11', '%neon -20 @8.6+9', '%passage -9 @10.3+6', 'party/crowd -22 @10.3+5.6']),
  'coastOne': ('road', 'On the road', []),
  'crash': (0, 0, ['engines/hatchback_04957_on -9 @.25+.5', *crash(.52, ('heavy_2', 0, -2), ('heavy_1', .025, -4), ('mid_7', 0, -6), ('mid_2', 1.13, -7), ('heavy_4', 1.27, -8), ('scrape_2', 1.4, -15), ('mid_5', 1.98, -13), ('mid_4', 2.4, -10), ('light_3', 2.62, -14))]),
  **{n: (0, 0, crash(None, *q)) for n, q in dict(                    # (each from the moment it hits)

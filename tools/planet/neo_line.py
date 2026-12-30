@@ -15,6 +15,7 @@ ID = 'neo-line'
 OUT = os.path.join(neo.ROOT, 'assets', 'sectors', ID)
 MID = (60.0, -130.0)                                        # where its place stands
 SPEED, WAIT, CAR, TRAINS = 13.0, 16, 11.6, 4                # m/s; s at a station; m from car to car; how many go round
+PHASE = 0.10                                              # their clock's offset, of the time between two of them: the film's camera meets one (tools/video/moves_cut.py neo_city)
 # x, z, how high the rails lie; a station's name where one is (its middle)
 LINE = [
     (143, -78, 9.4), (141, -45, 9), (141, 8, 9, 'east'), (141, 62, 9), (142, 100, 9), (148, 140, 9), (149, 175, 9), (143, 212, 9), (122, 250, 9), (92, 281, 9), (68, 308, 9), (58, 340, 9),
@@ -306,7 +307,7 @@ def write_logic():
     for i in I: T.append('%.2f %.2f %.2f%s' % (P[i][0] - MID[0], P[i][1], P[i][2] - MID[1], ' stop' if i in stops else ''))
     s = 'vibe-logic 1\n# NEO CITY\'S TRAIN (made by tools/planet/neo_line.py; what these lines are: src/engine/sector_logic.h). Metres from its place\'s middle.\nwake 1500\n\ntrack line speed %g wait %d\n' % (SPEED, WAIT)
     s += ''.join('  via  ' + '  '.join(T[i:i + 6]) + '\n' for i in range(0, len(T), 6)) + '\n'
-    for t in range(TRAINS): s += ''.join('prop t%d%s at 0 0 0 on line start %.4f behind %.1f reach 3.6\n' % (t, c, t / TRAINS, CAR * j) for j, c in enumerate('abc'))
+    for t in range(TRAINS): s += ''.join('prop t%d%s at 0 0 0 on line start %.4f behind %.1f reach 3.6\n' % (t, c, (t + PHASE) / TRAINS, CAR * j) for j, c in enumerate('abc'))
     open(os.path.join(OUT, ID + '.logic'), 'w', newline='\n').write(s); print('trains     %d points, %d stops, %d trains' % (len(T), len(stops), TRAINS))
 
 
