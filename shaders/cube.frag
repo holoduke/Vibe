@@ -1313,7 +1313,13 @@ void main() {
             float deep = scene_snow() * gp_snow_depth(vWorldPos.xz);
             float over = gs.above - deep;
             float reach = (0.30 + 0.34 * tnoise(vWorldPos.xz * 2.1 + 3.0)) * smoothstep(0.02, 0.5, scene_snow());
+            // (up a steep side a hand at most: the snow's pattern is seen from straight above, and half a metre of it there was drawn
+            //  out into upright stripes; 2026-12-30)
+            reach *= mix(0.28, 1.0, smoothstep(0.35, 0.75, N.y));
             float k = 1.0 - smoothstep(0.25 * reach, reach, over + 0.05 * (tnoise(vWorldPos.xz * 9.0 + vWorldPos.y * 5.0) - 0.5));
+            // (one ragged edge close by: half turned, the snow's own pattern from above decided, in upright stripes)
+            float rag = tnoise(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 1.7) * 7.0) + 0.5 * tnoise(vec2(vWorldPos.x - vWorldPos.z, vWorldPos.y * 1.7) * 19.0);
+            k = mix(k, smoothstep(0.42, 0.58, k + 0.30 * (rag - 0.75)), 1.0 - smoothstep(25.0, 60.0, cam_dist));
             N = normalize(mix(N, normalize(gp_slope(gs) + vec3(0.0, 0.35, 0.0)), k * (1.0 - smoothstep(160.0, 220.0, cam_dist))));
         }
     }

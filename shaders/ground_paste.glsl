@@ -214,6 +214,10 @@ void gp_distant_rock(inout vec3 colour, inout vec3 normal, vec3 wp, float dist, 
 float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, float dist, float zone, GpGround g, bool self_rock, float shade, out float bare) {
     bare = 0.0;
     if (g.above >= gp_reach(zone)) return 0.0;
+    // In winter a stone's foot stands in the snow, not in the soil. (The soil is seen from straight above: on a boulder's steep side it
+    // was drawn out into upright stripes, half of them white; 2026-12-30)
+    float thaw = self_rock ? 1.0 - smoothstep(0.10, 0.45, scene_snow()) : 1.0;
+    if (thaw <= 0.0) return 0.0;
     float gn1 = fine, gn2 = tnoise(wp.xz * 0.7 + 9.0);
     vec3 slope = gp_slope(g);
     float grassy = g.source == 1 ? textureLod(u_grass_mask, g.uv, 0.0).r : 0.0;
@@ -273,12 +277,13 @@ float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, f
             g_col *= mix(1.0, grain, wall);
             share *= 1.0 - 0.36 * wall * smoothstep(0.02, 0.42, t + 0.14);
         }
+        share *= thaw;
         N = normalize(mix(N, g_nrm, share));
     }
     // above the zone: earth thrown up by rain, thinner with height and ragged; the damp below it
     // (not on the cliff's own rock)
-    float stain = (1.0 - smoothstep(0.0, 0.75, above - 0.20 * gn1 + 0.05)) * (1.0 - g_rock) * mix(0.44, 0.22, mh);
-    float damp  = (1.0 - smoothstep(0.0, 0.40, above - 0.12 * gn2)) * (1.0 - g_rock);
+    float stain = (1.0 - smoothstep(0.0, 0.75, above - 0.20 * gn1 + 0.05)) * (1.0 - g_rock) * mix(0.44, 0.22, mh) * thaw;
+    float damp  = (1.0 - smoothstep(0.0, 0.40, above - 0.12 * gn2)) * (1.0 - g_rock) * thaw;
     albedo = mix(albedo, earth * 1.05, stain * (1.0 - share));
     albedo *= mix(1.0, 0.78, damp * (1.0 - share) * mix(0.5, 1.0, 1.0 - mh));
     albedo = mix(albedo, g_col, share);
