@@ -540,7 +540,8 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     }
                 }
             }
-            const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f : 0.0f) * (dry_max < 0.24f ? 1.0f : 1.0f - stand::smoothstep(0.26f, 0.46f, dry_at(lx, lz).dry));
+            // (the lone trees of the open land ask the places too - 2026-12-30: a pine stood in the hospital's paving; the woods' `f` always did)
+            const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f * PL.woods(x0 + lx, z0 + lz) : 0.0f) * (dry_max < 0.24f ? 1.0f : 1.0f - stand::smoothstep(0.26f, 0.46f, dry_at(lx, lz).dry));
             const bool snag=pick<grove.density*density;
             if (!snag && pick>=dens*density) continue;
             if (on_bruna && (volcano::touches_lava(x0+lx,z0+lz,6.f) || volcano::in_giant(x0+lx,z0+lz,.6f))) continue;      // (the streams on the flanks)

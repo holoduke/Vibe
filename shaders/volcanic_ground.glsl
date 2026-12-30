@@ -91,6 +91,7 @@ void brunaDetail(vec3 p,float t,vec3 rd,vec3 gm,inout vec3 albedo,inout vec3 n) 
     float px=t*1.45*scene.viewport.w*inversesqrt(max(.15,abs(dot(gm,rd))));
     float gain=smoothstep(12.,30.,t)*smoothstep(.05,.46,f.z)*smoothstep(5.4,8.,f.y)*
                (1.-smoothstep(.035,.145,px))*(1.-smoothstep(70.,120.,t));
+    gain*=1.-snow_of(albedo);      // (2026-12-30: a scree's light and dark at two thirds of the snow's white made a field of terrazzo of the summit)
     if (gain<.01) return;
     vec2 uv,uv1; vec4 k,k1; float w1;
     rm_slope_proj(p,gm,uv,uv1,w1,k,k1);
@@ -123,7 +124,10 @@ void brunaDetail(vec3 p,float t,vec3 rd,vec3 gm,inout vec3 albedo,inout vec3 n) 
 // How far a lava stream has burnt the ground beside it, 0..1: bare black clinker, wider in places. d: metres from the vent.
 // (that evening, the owner: "this black thick stroke is not nice" - from afar the snow and the slope go up to the thread of light itself)
 float brunaBurnt(vec2 d,float edge,float t) { return (1.-smoothstep(250.,900.,t))*(1.-smoothstep(1.5,10.,edge+7.*(brunaRock(d,57.,t).r-.5))); }      // (2026-12-26: 30 m of black on either side made a thin stream a broad dark band from afar)
-float g_bruna_drift=0.;      // the old snow brunaGround laid on this pixel, 0..1 (old_snow_prints)
+// The old snow brunaGround laid on this pixel, 0..1, its relief (m), colour and surface: the ground pass lays it once more, over what is
+// loose on the ground (terrain_rm_main_light.glsl).
+float g_bruna_drift=0.,g_bruna_snow_h=0.;
+vec3  g_bruna_snow_c=vec3(0.),g_bruna_snow_n=vec3(0.,1.,0.);
 void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec3 n) {
     if (f.z < .001) return;
     vec2 d = p.xz-brunaCentre;
@@ -203,7 +207,7 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
     // Use the landscape slope before the scan's small bumps. Above the
     // highest possible end of the snow band the noise cannot change it.
     float drift=0.;
-    vec3 firn=n;
+    vec3 firn=n, hollow=vec3(1.);
     if (p.y>kSnowLowest && f.y>7. && vent>119.) {
         vec3 slope=g_nb_ok ? normalize(vec3(g_nb.x,1.,g_nb.y)) : n;
         float nz=.5;
@@ -211,21 +215,36 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
             nz=tile_noise2(p.xz,.04,vec2(0.))*tile_noise2(p.xz,.005,vec2(0.));
         float summer=snow_summer(p.y,nz,slope.z);
         float shelter=basin.g+.34*(crag.r-.54)+.22*(chip.r-.54);
-        drift=brunaRetention(summer,slope.y,slope.z,vent,f.y,drainage,shelter);
-        drift=brunaCover(drift,p.y,slope.y,slope.z,vent,f.y,drainage,shelter);
+        // (how steep it is for the snow: over the neighbouring points of the 3 m survey. The surface itself is one slope a cell, and the
+        //  snow ended in straight steps along the cells, 2026-12-30)
+        vec3 bank=slope;
+#ifndef VIBE_WATER
+        vec4 hs;
+        RM_ONE_COPY for (int i=0;i<4;++i) hs[i]=brunaField(p.xz+vec2(i==0 ? 3. : i==1 ? -3. : 0.,i==2 ? 3. : i==3 ? -3. : 0.)).x;
+        bank=normalize(vec3(hs.y-hs.x,6.,hs.w-hs.z));
+#endif
+        drift=brunaRetention(summer,bank.y,bank.z,vent,f.y,drainage,shelter);
+        drift=brunaCover(drift,p.y,bank.y,bank.z,vent,f.y,drainage,shelter);
         // (no snow in the ground itself where the lava has burnt it: what is drawn from this ground - the tops of rocks, stones,
         //  pebbles, out of the baked texture - wore white caps on the black banks, which are only laid over it later)
         if (drift>.004) { vec2 fromVent=d+vec2(56.,28.); float e=lavaStream(fromVent).edge; if (e<40.) drift*=1.-brunaBurnt(fromVent,e,t); }
 #ifndef VIBE_WATER
         float spx=t*1.5*scene.viewport.w;
         drift=snow_edge(drift,p.xz,spx,1.1*(drainage-.35));
-        if (drift>.01) firn=normalize(slope/max(slope.y,.2)-vec3(snow_relief(p.xz,spx,slope.y).xy,0.).xzy);
+        if (drift>.01) {
+            vec4 rel=snow_relief(p.xz,spx,slope.y);
+            firn=normalize(slope/max(slope.y,.2)-vec3(rel.xy,0.).xzy);
+            hollow=snow_hollow(rel.z,spx);
+            g_bruna_snow_h=.02+.45*rel.z+.05*smoothstep(.25,.85,drift);      // (a blanket over a whole mountain: no thicker than its edge has to show; its ridges low - the sun grazes these banks)
+        }
 #endif
         // Ash accumulates around melting edges. Dark grit breaks up the
         // cleaner centres without a second set of texture reads.
         float dirt=.37+.41*(1.-drift)+.48*(midRock.g-.5)+.52*(grain.r-.54)+.26*chip.a;
         float fresh=brunaSummit(p.y);                     // (up there it is this year's, clean and white)
-        stone=mix(stone,mix(brunaIce(dirt)*(.82+.32*chip.r),vec3(.735,.765,.81)*(.93+.12*chip.r),fresh*smoothstep(.35,.9,drift)),drift);
+        g_bruna_snow_c=mix(brunaIce(dirt)*(.82+.32*chip.r),vec3(.735,.765,.81)*(.93+.12*chip.r),fresh*smoothstep(.35,.9,drift))*hollow;
+        g_bruna_snow_n=firn;
+        stone=mix(stone,g_bruna_snow_c,drift);
     }
     float barren = smoothstep(83.,142.,p.y+35.*(farRock.g-.55));
     float paved = 1.-smoothstep(4.53,4.76,f.y+.14*(grain.g-.5));

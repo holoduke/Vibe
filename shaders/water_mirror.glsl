@@ -7,12 +7,6 @@
 // scene.water_mirror: x 1 = the picture may be read; y which of the two it is in, + 2 = the land's heights are there; zw the corner of
 // those (vk_engine/water/water_mirror.cpp).
 layout(set = 0, binding = 89) uniform sampler2D u_last_view[2];
-layout(set = 0, binding = 90) uniform sampler2D u_mirror_land;      // metres, every 16 m, 4 km each way of the eye
-const float kMirrorLandN = 512.0, kMirrorLandStep = 16.0;
-float wm_land(vec2 p) {
-    vec2 uv = ((p - scene.water_mirror.zw) / kMirrorLandStep + 0.5) / kMirrorLandN;
-    return scene.water_mirror.y > 1.5 && all(greaterThan(uv, vec2(0.002))) && all(lessThan(uv, vec2(0.998))) ? textureLod(u_mirror_land, uv, 0.0).r : -1e9;
-}
 
 const float kMirrorReach = 14000.0;      // = raymarchReflectHM's
 struct MirrorView { float a, b; vec2 k; vec2 size; };      // the buffer's depth = a + b / w; ndc * k = the ray's slope; the picture's pixels

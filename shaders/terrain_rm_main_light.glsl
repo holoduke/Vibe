@@ -29,6 +29,20 @@
     //  step below has nothing to do)
     if (dif_macro > -0.03 && scene.rt_params.w > 1e-3 && !RMDBG(4)) self_shadow = lo_ok ? lo_sh.x : rm_self_shadow_base(pos, nor, sunDir);
     float dbg_sh_self = self_shadow;      // (the sun-term debug views, terrain_rm_main_gi.glsl)
+    // THE GROUND AS IT IS DRAWN (2026-12-30): the displacement pass lifts it by up to 20 cm (snow by 17), and the loose stones stand on that
+    // height - but what shades it was asked for at the surface beneath, and under a low sun every stone's shadow lay a hand to half a metre
+    // away from it, as if it hovered. (The pass's own amplitude over distance: ssdm_displace.glsl.)
+    vec3 pos_drawn = pos;
+#if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
+    if (GND_SSDM && t < kSsdmReach && g_gnd_ssdm_h > 0.0 && n_macro.y > 0.5) {
+        float amp = 1.0 + 4.0 * clamp(t * 0.01, 0.0, 1.0);
+        // (round the eye it comes forward along the line of sight, not up: ssdm_ground.frag, its s and its direction)
+        float near_r = 6.0 * 2.0 * scene.viewport.w * t / (kGndSsdmMax * amp);
+        float s = clamp(near_r, 0.0, 1.0) * smoothstep(0.10, 0.30, near_r);
+        pos_drawn += normalize(mix(max(dot(n_macro, -rd), 0.05) * -rd, n_macro, s)) *
+                     (max(g_gnd_ssdm_h - 0.006 * kGndSsdmMax, 0.0) * amp * (1.0 - clamp(max(0.0, t - kSsdmReach * 0.75) / (kSsdmReach * 0.25), 0.0, 1.0)));
+    }
+#endif
 
 
     // Fake grass-cast shadow: probe the grass mask along the sun's
@@ -52,7 +66,7 @@
     // Flowers / ferns / clutter rocks: dedicated small-caster depth map
     // around the camera (same test as deferred_lighting.frag).
     if (scene.clutter_vp[3].w > 0.5 && dif > 0.0 && self_shadow < 0.995 && !RMDBG(16)) {
-        vec4 lc = scene.clutter_vp * vec4(pos, 1.0);
+        vec4 lc = scene.clutter_vp * vec4(pos_drawn, 1.0);
         vec2 luv = lc.xy * 0.5 + 0.5;
         if (all(greaterThan(luv, vec2(0.002))) && all(lessThan(luv, vec2(0.998))) &&
             lc.z > 0.0 && lc.z < 1.0) {
@@ -137,7 +151,7 @@
     // (`RMDBG` 65536: only where the ground faces the sun, as it was - to compare)
     vec2 sun_sky = vec2(0.0);
     if (dif > 0.0 || !RMDBG(65536))
-        sun_sky = lo_ok ? vec2(lo_sh.y) : rm_rt_sun_shadow(pos, dif_macro, sunDir, self_shadow);
+        sun_sky = lo_ok ? vec2(lo_sh.y) : rm_rt_sun_shadow(pos_drawn, dif_macro, sunDir, self_shadow);
     dyn_shadow = sun_sky.x;
     // [rocks2 2026-12-08] How much of this shadow also takes the SKY's light (terrain_rm_main_gi.glsl, the
     // shadow of a canopy). A blocker covers the sky only when it is near: a crown a few metres over the
@@ -187,7 +201,7 @@
     if ((scene.lp_flags.x & 1) != 0 && dif > 0.0 && shadow < 0.995 && t < 400.0 && !RMDBG(32)) {
         float cs_len = max(mix(0.2, 1.2, abs(nor.y)), min(t * 0.03, 8.0));
         vec2  cs_uv;
-        float cs_occ = contact_shadow(u_prepass_depth, pos + nor * clamp(t * 0.002, 0.005, 0.5), sunDir, cs_len,
+        float cs_occ = contact_shadow(u_prepass_depth, pos_drawn + nor * clamp(t * 0.002, 0.005, 0.5), sunDir, cs_len,
                                       0.35 + 0.30 * rmRand(uvec3(ivec3(floor(pos*20.0))) + uvec3(0u, 211u, 7u)), cs_uv);
         shadow = sl_shadow_union(shadow, cs_occ * 0.85 * clamp(scene.rt_params.w, 0.0, 1.0));
         dbg_sh_cs = cs_occ;
@@ -201,7 +215,7 @@
     if (GND_SSDM && t < kSsdmReach && shadow < 0.98 && g_gnd_ssdm_h > 0.0 && n_macro.y > 0.55) {
         float rs_fade = 1.0 - clamp(max(0.0, t - kSsdmReach * 0.75) / (kSsdmReach * 0.25), 0.0, 1.0);
         float rs_amp  = rs_fade * (1.0 + 4.0 * clamp(t * 0.01, 0.0, 1.0));       // (the displacement's own amplitude over distance: ssdm_displace.glsl)
-        rm_road_vis = min(rm_road_vis, mix(1.0, rm_bake_relief_shadow(pos, t, sunDir, rs_amp), 0.85 * smoothstep(0.55, 0.78, n_macro.y)));
+        rm_road_vis = min(rm_road_vis, mix(1.0, rm_bake_relief_shadow(pos, t, sunDir, rs_amp, land_known ? n_macro : vec3(0.0, 1.0, 0.0)), 0.85 * smoothstep(0.55, 0.78, n_macro.y)));
     }
 #endif
     if (rm_road_vis < 1.0 && g_snow >= 0.01) rm_road_vis = mix(rm_road_vis, 1.0, snow_road_patch(pos.xz) * smoothstep(0.15, 0.6, g_snow));
@@ -791,6 +805,7 @@
             // Brightness relative to the soil they lie on (the ground palette
             // varies a lot), stone-grey rather than soil-coloured.
             float gl  = max(dot(mate, vec3(0.3, 0.5, 0.2)), 0.02);
+            if (g_bruna_drift > 0.0) gl = min(gl, 0.16);      // (the rock's own, not the thin snow's)
             vec3 pc0 = gl * mix(vec3(1.25, 1.22, 1.18), vec3(1.55, 1.38, 1.15), fract(id * 5.3)) *
                        mix(0.80, 1.25, fract(id * 23.1));
             pc0 = mix(pc0, gl * vec3(0.50, 0.52, 0.58), step(0.82, fract(id * 3.1)));     // dark basalt
@@ -875,9 +890,19 @@
         // (the edge itself crisp, and the ground under the lip in its shade and wet from it)
         float lie = smoothstep(0.30, 0.62, old_snow); peb_cover *= 1.0 - lie;
         mate *= 1.0 - 0.42 * smoothstep(0.02, 0.30, old_snow);
+        if (lie > 0.5) peb0_h = -1.0;      // (what is covered shades nothing: part 4)
         mate = mix(mate, old_snow_c * (1.0 - 0.10 * smoothstep(0.35, 1.1, length(old_snow_lip))), lie);
         nor = normalize(mix(nor, old_snow_n, lie));
         if (GND_SSDM && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = mix(g_gnd_ssdm_h, clamp(old_snow_h, 0.006 * kGndSsdmMax, kGndSsdmMax), lie);
+    }
+    // THE CONE'S SNOW LIES OVER ALL THIS TOO (2026-12-30). brunaGround had laid it before the clods, the stalks and the painted pebbles: they
+    // came back on top, each as bright as the snow - a summit of terrazzo, stones like cream and green pictures with a grey rim.
+    if (g_bruna_drift > 0.01) {
+        float lie = smoothstep(0.30, 0.62, g_bruna_drift); peb_cover *= 1.0 - lie;
+        if (lie > 0.5) peb0_h = -1.0;
+        mate = mix(mate, g_bruna_snow_c, lie);
+        nor = normalize(mix(nor, g_bruna_snow_n, lie));
+        if (GND_SSDM && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = mix(g_gnd_ssdm_h, clamp(g_bruna_snow_h, 0.006 * kGndSsdmMax, kGndSsdmMax), lie);
     }
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_BAKE)
     // PRINTS IN THE OLD SNOW: the high ground's snow is there all year, and winter's prints (below) only know winter's sheet.
@@ -1230,13 +1255,13 @@
     }
     // (VIBE_RM_SKIP=134217728: red where the material was worked out per pixel, not read from the
     //  baked ground texture - terrain_rm_bake.glsl)
-    //  by reason: red not usable (steep, water, castle), magenta beyond the last level, yellow tracks,
+    //  by reason: red not usable (water, castle), white and orange a steep face, magenta beyond the last level, yellow tracks,
     //  green footprints, blue not tried (a face the patch mesh cannot follow, or no texture this frame)
     g_dbg_mate = mate; g_dbg_nor = nor; g_dbg_mat = vec3(hw_pave, sand_cov, hw_gloss);
     if (RMDBG(134217728) && !rm_baked)
         mate = g_bake_t0 <= 0.0 || g_patch_steep > 0.0 ? vec3(0.0, 0.0, 0.8) : g_bake_why == 1 ? vec3(0.8, 0.0, 0.8)
              : g_bake_why == 2 ? vec3(0.0, 0.8, 0.0) : g_bake_why == 3 ? vec3(0.8, 0.8, 0.0)
-             : vec3(0.8, 0.0, 0.0) + vec3(0.0, 1.6, 1.6) * min(g_bake_ma, 0.5);     // (red to cyan: the flag read, 0 .. 0.5+)
+             : g_bake_ma > 0.83 ? vec3(0.8) : g_bake_ma > 0.65 ? vec3(0.8, 0.3, 0.0) : vec3(0.8, 0.0, 0.0);     // (white: 44 to 60 degrees and no finer level there; orange: steeper)
     // The far ground carries the colour of the objects placed on it (ground_lsd.glsl: a capture
     // from above round the camera; nothing close by, where the meshes themselves are drawn).
     // After the material, baked or not: the capture is redrawn as objects come and go, so it is

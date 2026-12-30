@@ -319,8 +319,10 @@ void p_make_lods(std::vector<PItem>& items) {
     static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
     if (no_lod) return;
     for (PItem& it : items) {
+        // (no levels handed on: 10 cm strips - a simplifier folds them away at the first level; their own distance cuts them. Before the size test,
+        //  2026-12-30: a small part without an answer has its levels made later on, and a wall's lettering lost its strokes)
+        if (it.mt && it.mt->nolod) { it.has_lods = true; continue; }
         if (it.mesh.idx.size() < 600 || it.mesh.sway || it.mesh.tex_albedo == -3 || facade::draws_itself(it.mesh.tex_albedo) || it.mesh.full_emissive) continue;
-        if (it.mt && it.mt->nolod) { it.has_lods = true; continue; }      // (no levels handed on: 10 cm strips - a simplifier folds them away at the first level; their own distance cuts them)
         it.lods = vibe::build_mesh_lods_cached(reinterpret_cast<const vibe::Vertex*>(it.mesh.verts.data()), it.mesh.verts.size(), it.mesh.idx.data(), it.mesh.idx.size());
         it.has_lods = true;
     }

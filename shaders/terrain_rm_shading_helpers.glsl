@@ -172,6 +172,7 @@ vec3 calcNormal(vec3 pos, float t) {
 // Land receivers follow the height bake to avoid self-intersection. A
 // water receiver already sits above it. Subtracting the depth of the
 // water from the ray here would start it on the bed and shadow the glint.
+const float kLandMapClear = 12.0;      // m: what 16 m between two heights and its six octaves may hide
 float nf_shadow_h(vec2 xz, bool high) { return high ? nf_height_lin(xz) : nf_height(xz); }
 float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // Driven by global Shadow softness slider × per-terrain
@@ -231,6 +232,12 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // Those steps are free: only FBM steps count against `kSteps` (so the
     // march reaches at least as far as before).
     float maxH_sh = terrainMaxHeight();
+    // CLEAR OF EVERYTHING (2026-12-30): that height is the volcano's within 5 km of it, so in all of the town a lit pixel's ray went on in
+    // steps of 100 m to its end 800 m off - eight of its fourteen reads, 2 ms of a frame on a wide hillside. Land does not climb
+    // more than one and a half to one over such lengths: a ray over 60 m up that no such climb reaches before its end is in the light, and
+    // one 300 m up may go 300 m at once.
+    float climb_sh = max(1.5 * length(sunDir.xz) - sunDir.y, 0.0);
+#define RM_SH_CLEAR(hh) ((hh) > 60.0 && (hh) > (800.0 - t) * climb_sh)
     int fbm_steps = 0;
     bool  nf_recv = false;
     float nf_d0 = 0.0;
@@ -266,7 +273,8 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
             if (hm_recv) {
                 float hn = p.y - hm_d0 - meshHeight(p.xz);
                 RM_SH_EDGE(hn, t)
-                t += clamp(hn, min_step, 100.0);
+                if (RM_SH_CLEAR(hn)) break;
+                t += clamp(hn, min_step, 400.0);
                 if (t > 800.0 || res < 0.001) break;
                 continue;
             }
@@ -284,11 +292,26 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
             if (nh > -1e8) {
                 float hn = p.y - nf_d0 - nh;
                 RM_SH_EDGE(hn, t)
-                t += clamp(hn, min_step, 100.0);
+                if (RM_SH_CLEAR(hn)) break;
+                t += clamp(hn, min_step, 400.0);
                 if (t > 800.0 || res < 0.001) break;
                 continue;
             }
         }
+#ifndef VIBE_WATER
+        // BEYOND THE BAKED KILOMETRE (2026-12-30): the hills out there had the whole formula for every step - 2.5 of the 2.8 ms of reading the
+        // ground on a view over far hills. The land's heights every 16 m (land_map.glsl) say where the ray is well clear of them: there no step
+        // can darken it. The shadow's edge is the formula's as before.
+        if (far_soft > 0.0 && !RMDBG(16384)) {
+            float lh = p.y - wm_land(p.xz) - kLandMapClear;
+            if (lh < 1e8 && lh > max(t / k, max(min(wide, 0.3 * t), dune_sh * t))) {
+                if (RM_SH_CLEAR(lh)) break;
+                t += clamp(lh, min_step, 400.0);
+                if (t > 800.0) break;
+                continue;
+            }
+        }
+#endif
         if (++fbm_steps > kSteps) break;
         // Coarse FBM (same user octaves, no sculpt-delta tap).
         // Local-Lipschitz overstep doesn't help here — the shadow
@@ -313,6 +336,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         if (t > 800.0 || res < 0.001) break;
     }
 #undef RM_SH_EDGE
+#undef RM_SH_CLEAR
     res = clamp(res, 0.0, 1.0);
     return res * res * (3.0 - 2.0 * res);
 }

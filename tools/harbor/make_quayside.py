@@ -149,6 +149,39 @@ for i,m in enumerate(shops):
                         for v in (-.22,.22):
                             tube('iron',(a+u,y+v,0),(a+u,y+v,.46),.029,seg=6)
                     box(m,(a+s*.23-.04,y-.26,.49),(a+s*.23+.04,y+.26,.91))
+# The rear walls. The shops stand 4 cm apart and one looked through between them: a strip a centimetre back closes the joint,
+# a rainwater pipe runs down it. Every shop has its service door, a lamp over it, the kitchen's vent and a meter cabinet.
+def rear_wall(i):
+    y=9.7
+    a=-5.3 if i%2 else 5.3
+    for s in (-1,1): box('steel',(a+s*.55-.05,y,0),(a+s*.55+.05,y+.045,2.2))
+    box('steel',(a-.6,y,2.2),(a+.6,y+.045,2.3))
+    box('green',(a-.5,y,.03),(a+.5,y+.022,2.2))
+    box('steel',(a-.44,y+.022,.08),(a+.44,y+.026,.34))
+    box('slate',(a-.6,y,-.02),(a+.6,y+.3,.03))
+    b=a+(.36 if i%2 else -.36)
+    tube('brass',(b,y+.02,1.02),(b,y+.07,1.02),.014,seg=8)
+    cbox('brass',(b-.02 if i%2 else b-.12,y+.06,1.0),(b+.12 if i%2 else b+.02,y+.085,1.04))
+    box('iron',(a-.14,y,2.52),(a+.14,y+.17,2.58))
+    box('light',(a-.11,y+.02,2.47),(a+.11,y+.14,2.52))
+    v=-a*.5
+    for lo,hi in (((v-.62,y,2.55),(v+.62,y+.05,2.6)),((v-.62,y,3.2),(v+.62,y+.05,3.25)),((v-.62,y,2.6),(v-.57,y+.05,3.2)),((v+.57,y,2.6),(v+.62,y+.05,3.2))):
+        box('iron',lo,hi)
+    box('rubber',(v-.57,y,2.6),(v+.57,y+.006,3.2))
+    for j in range(7):
+        z=2.64+j*.08
+        quad2('iron',(v-.57,y+.045,z),(v+.57,y+.045,z),(v+.57,y+.008,z+.06),(v-.57,y+.008,z+.06))
+    w=a*.55
+    cbox('steel',(w-.28,y,1.0),(w+.28,y+.16,1.75))
+    tube('steel',(w,y+.07,1.75),(w,y+.07,4.6),.024,seg=8)
+for i,x in enumerate(shop_centres):
+    with at(x,-16,0,180): rear_wall(i)
+for x,x1 in zip(shop_centres,shop_centres[1:]):
+    c=(x+x1)/2
+    box('stucco',(c-.03,-25.69,0),(c+.03,-16.01,6.6))
+    tube('iron',(c,-25.79,.12),(c,-25.79,6.3),.052,seg=12)
+    tube('iron',(c,-25.79,.12),(c,-25.9,.03),.052,seg=12)
+    for z in (.7,2.5,4.3,6.0): tube('iron',(c,-25.79,z),(c,-25.79,z+.05),.066,seg=12)
 # Shelves, counters and island footprints remain visible beyond the goods stream.
 print(write_mesh(str(out/'quayside.mesh')),'main triangles')
 G.clear()

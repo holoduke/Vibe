@@ -327,3 +327,39 @@ TEST_CASE("mesh_lod: a miniature keeps the outline of many loose parts in a few 
     miniature_mesh({}, {}, 500, o, oi);
     CHECK(o.empty());
 }
+
+// A word on a wall: 40 strokes, each a loose quad 1.6 m long and 0.2 m wide in one plane, most of them touching another's end.
+namespace {
+void lettering(std::vector<Vertex>& v, std::vector<uint32_t>& idx) {
+    v.clear(); idx.clear();
+    auto stroke = [&](glm::vec2 a, glm::vec2 b) {
+        const glm::vec2 d = glm::normalize(b - a) * 0.1f, s(-d.y, d.x);
+        const glm::vec2 q[4] = { a - d - s, b + d - s, b + d + s, a - d + s };
+        for (int k : { 0, 1, 2, 0, 2, 3 }) { idx.push_back(uint32_t(v.size())); v.push_back({ glm::vec3(q[k], 0.0f), glm::vec3(0, 0, 1), glm::vec2(0.0f) }); }
+    };
+    for (int i = 0; i < 10; ++i) {
+        const float x = 1.5f * float(i);
+        stroke({ x, 0.0f }, { x, 1.6f }); stroke({ x, 1.6f }, { x + 1.0f, 1.6f }); stroke({ x + 1.0f, 1.6f }, { x + 1.0f, 0.0f }); stroke({ x, 0.8f }, { x + 1.0f, 0.8f });
+    }
+}
+}  // namespace
+
+TEST_CASE("mesh_lod: a word's strokes are not halved at a level that claims a small error", "[mesh_lod]") {
+    std::vector<Vertex> v; std::vector<uint32_t> idx;
+    lettering(v, idx);
+    const MeshLods L = build_mesh_lods(v.data(), v.size(), idx.data(), idx.size());
+    const float whole = tri_area(v, idx.data(), idx.size());
+    for (int k = 0; k < L.levels; ++k) {
+        const float kept = tri_area(v, L.indices.data() + L.first[k], L.count[k]) / whole;
+        UNSCOPED_INFO("level " << k << ": " << L.count[k] / 3 << " triangles, error " << L.error[k] << " m, area kept " << kept);
+        if (L.error[k] < 0.4f) CHECK(kept > 0.9f);
+    }
+    // (a floor of the same quads side by side is one surface: it has levels)
+    v.clear(); idx.clear();
+    for (int i = 0; i < 20; ++i)
+        for (int j = 0; j < 20; ++j) {
+            const glm::vec2 q[4] = { { i, j }, { i + 1, j }, { i + 1, j + 1 }, { i, j + 1 } };
+            for (int k : { 0, 1, 2, 0, 2, 3 }) { idx.push_back(uint32_t(v.size())); v.push_back({ glm::vec3(q[k], 0.0f), glm::vec3(0, 0, 1), glm::vec2(0.0f) }); }
+        }
+    CHECK(build_mesh_lods(v.data(), v.size(), idx.data(), idx.size()).levels > 1);
+}

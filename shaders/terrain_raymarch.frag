@@ -708,6 +708,7 @@ vec3 sample_sky(vec3 dir) {
 #include "terrain_rm_pebbles.glsl"   // Procedural pebbles, lake-bed stones, foam cells
 #include "beach_profile.glsl"
 #include "terrain_rm_heightfield.glsl"   // Terrain height (FBM + ground relief) and the ray march against it
+#include "land_map.glsl"             // the land's heights every 16 m, 4 km round
 #ifdef VIBE_WATER_PASS
 #include "water_history.glsl"
 #include "water_mirror.glsl"         // the water mirrors the last frame's picture
