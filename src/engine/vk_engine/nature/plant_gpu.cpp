@@ -62,12 +62,13 @@ static_assert(ScatterSet::kStoneSpecies0 == scarpet::kSpecies0 &&
               ScatterSet::kStoneSpecies1 + 1 == scarpet::kSpecies0 + scarpet::kShapes);
 // The kinds of grass tuft_place.comp places (the game: the objects of a placement group), and
 // how many vec4 each has after the species table in the buffer at binding 3.
-constexpr int kGrassKinds = 18;          // 0 = long tufts (species 15), 1 = turf (species 17), 2 = flowering meadow (species 18, in fields only), 3 = small debris (species 19..29 by rule),
+constexpr int kGrassKinds = 19;          // 0 = long tufts (species 15), 1 = turf (species 17), 2 = flowering meadow (species 18, in fields only), 3 = small debris (species 19..29 by rule),
                                          // 4..8 = the sea's life (species 30..34: sea grass, kelp, fish shoals, gulls, kelp rafts - tuft_place.comp "THE SEA"), 9 = the far turf (species 17 again: THE FAR TURF),
                                          // 10..12 = THE HEATH (engine/heath.h): plume grass (species 35), heather (36), rusty tussocks (the long tuft's mesh, 15)
                                          // 13 = THE STONE CARPET (engine/stone_carpet.h): stones on rocky ground (species 37..44, one per shape)
                                          // 14 = THE WILD FLORA (engine/flora_community.h): the plant communities - species 0..14, 45..48 (+ 15, 36), one per slot
                                          // 15..17 = THE REEF (2026-12-25): what grows on the sea's bed (species 59..65), what swims (66..70), giant kelp (58)
+                                         // 18 = THE LITTER CLOSE BY (2026-12-30): the debris' own rule under trees only, four times as thick, to 17 m
 constexpr uint32_t kReefRoom[ScatterSet::kReefKinds] = { 14000u, 5000u, 7000u, 6000u, 4000u, 4000u, 3000u, 3000u, 200u, 600u, 200u, 200u, 100u, 16u };
 const float kReefShape[3][4] = { { 0.8f, 0.0f, 0.8f, 0.0f }, { 1.0f, 0.0f, 7.0f, 0.0f }, { 6.0f, 0.0f, 1.6f, 0.0f } };      // (height and reach at size 1; reef_place culls by its own spheres)
 constexpr int kGrassParams = 17 + grass_lod::kCells; // P_* rows through P_FAR, then the visible cell centres and rotations
@@ -867,6 +868,12 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
             { ScatterSet::kReef, float(eng.pg_->reef_room[0]), 80.0f, 0.26f,
               1.0f, 0.0f, 0.0f, 60.0f,
               1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.8f, 1.0f, kReefShape[2], 13,
+              glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
+            // THE LITTER CLOSE BY (2026-12-30; the small debris' own rule and lists, `cluster` 1 = under trees only): leaves, twigs
+            // and cones where they can be seen for what they are, the last half of the range shrinking away.
+            { 19, float(eng.pg_->debris_room), 17.0f, 4.6f,
+              12.0f, 0.0f, 1.0f, 42.0f,
+              0.60f, 1.20f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, kDebrisShape, 3,
               glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
         };
         const int kFarTurf = 9;

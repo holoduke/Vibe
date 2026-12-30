@@ -29,6 +29,23 @@ float near_verge(float a, float kept) {
 }
 // ... what a mower leaves standing beside it: paving, a wall, a verge.
 bool near_unmown(float a) { return a < 0.5 / 255.0 || (a > 62.0 / 255.0 && a < 102.0 / 255.0); }
+// THE TREES in the cut mask (engine/near_ground.h foot, wood): x the tree's foot, 1 at the stem; y how much of the sky the crowns
+// take there, 0 open .. 1 deep in a wood; z the conifers' share of them; w the mask with the trees taken out of it (their ground is
+// open ground). Each byte is read for itself: between a foot and the grass beside it the sampler blended through every other meaning.
+vec4 near_trees1(float a) {
+    float v = floor(a * 255.0 + 0.5);
+    if (v > 240.5 && v < 254.5) { bool p = v < 247.5; return vec4(0.0, ((p ? 248.0 : 255.0) - v) * (p ? vec2(1.0) : vec2(1.0, 0.0)) / 7.0, 1.0); }
+    if (v > 0.5 && v < 62.5) return vec4(1.0 - (v - 1.0) / 62.0, 1.0, mod(v, 2.0) < 0.5 ? 1.0 : 0.0, 1.0);
+    return vec4(0.0, 0.0, 0.0, a);
+}
+vec4 near_trees(sampler2D ground, vec2 cell) {
+    vec2 b = floor(cell), f = cell - b;
+    vec4 g = textureGather(ground, (b + 1.0) / vec2(textureSize(ground, 0)), 3);
+    if (g.x == 1.0 && g == g.xxxx) return vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 r = mix(mix(near_trees1(g.w), near_trees1(g.z), f.x), mix(near_trees1(g.x), near_trees1(g.y), f.x), f.y);
+    r.z /= max(r.y, 1e-3);
+    return r;
+}
 bool near_lawn(sampler2D ground, vec2 cell) {
     if (!g_nf_lawns) return false;
     return near_planted(texelFetch(ground, ivec2(floor(cell + 0.5)), 0).a);

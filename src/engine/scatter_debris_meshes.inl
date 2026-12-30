@@ -106,12 +106,12 @@ void build_debris(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int kind) {
     // (a low heap, thickest in the middle, the needles crossing at slants: it reads as a mat of
     //  needles from standing height and stands above the ground's own relief)
     if (kind == 3) for (int i = 0; i < 90; ++i) {
-        float ang = u01(rng) * 6.2831853f, l = 0.025f + 0.02f * u01(rng);
+        float ang = u01(rng) * 6.2831853f, l = 0.017f + 0.014f * u01(rng);      // (finer since 2026-12-30: at the mats' size they were as long as matches)
         float rx = u01(rng) * 2.0f - 1.0f, rz = u01(rng) * 2.0f - 1.0f;
         float heap = std::max(0.0f, 1.0f - (rx * rx + rz * rz));
         glm::vec3 c(rx * 0.2f, 0.004f + 0.028f * heap * u01(rng), rz * 0.2f);
         float tilt = (u01(rng) - 0.5f) * 0.4f * l;
-        glm::vec3 ax(std::cos(ang) * l, tilt, std::sin(ang) * l), az(-std::sin(ang) * 0.0022f, 0.0f, std::cos(ang) * 0.0022f);
+        glm::vec3 ax(std::cos(ang) * l, tilt, std::sin(ang) * l), az(-std::sin(ang) * 0.0014f, 0.0f, std::cos(ang) * 0.0014f);
         debris_quad(v, ix, c, ax, az, 0.0f, 23.0f);
     }
     // 4 cone: a stack of scales round an axis lying along x

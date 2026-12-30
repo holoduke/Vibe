@@ -142,6 +142,9 @@ float peb_vnoise(vec2 wp, float k, vec2 off) {
 // 0 = everything (shading), 1 = while marching (only what moves the
 // silhouette, near the camera), 2 = shadow walk (no grit), -1 = off.
 int g_peb_mode = 0;
+// Fallen leaves and needles cover the ground's own stones (1 = none lie here, 0 = no stone shows). Set per pixel from the
+// trees over it, the same for the march, the light and the stones' shadows (terrain_rm_heightfield.glsl peb_wood).
+float g_peb_keep = 1.0;
 // The stone under the pixel being shaded (left by calcNormal's centre tap).
 float g_pebN_h = 0.0, g_pebN_id = 0.0, g_pebN_k = 0.0, g_pebN_sz = 0.0, g_pebN_ao = 0.0;      // (_ao: g_peb_ao there)
 // Loose sand buries most of the gravel. Use the same distribution in
@@ -156,15 +159,15 @@ float peb_dune(float bay) { return 1.0; }
 vec3 peb_density(vec2 wp, float bay) {
     float dens = smoothstep(0.30, 0.75, peb_vnoise(wp, 0.45, vec2(7.1)));
     vec3 count = vec3(0.05, 0.10, 0.45) + vec3(0.38, 0.45, 0.40) * dens;
-    return count * peb_dune(bay) * mix(vec3(1.0), vec3(0.07, 0.10, 0.20) * (1.0 - 0.85 * (bay > 0.0 ? beach_use(wp) : 0.0)), bay);      // (2026-12-22: a third of before, next to none where people walk)
+    return count * (g_peb_keep * peb_dune(bay)) * mix(vec3(1.0), vec3(0.07, 0.10, 0.20) * (1.0 - 0.85 * (bay > 0.0 ? beach_use(wp) : 0.0)), bay);      // (2026-12-22: a third of before, next to none where people walk)
 }
 float peb_cobble_density(vec2 wp, float bay) {
-    return peb_dune(bay) * (0.03 + 0.30 * smoothstep(0.45, 0.80, peb_vnoise(wp, 0.30, vec2(31.7)))) * (1.0 - bay * (bay > 0.0 ? 0.95 + 0.05 * beach_use(wp) : 0.0));
+    return peb_dune(bay) * g_peb_keep * (0.03 + 0.30 * smoothstep(0.45, 0.80, peb_vnoise(wp, 0.30, vec2(31.7)))) * (1.0 - bay * (bay > 0.0 ? 0.95 + 0.05 * beach_use(wp) : 0.0));
 }
 // Height of the stones at wp (metres). t = distance along the view ray.
 float rm_pebbles(vec2 wp, float t) {
     g_peb_k = 0.0; g_peb_sz = 0.0;
-    if (g_peb_mode < 0 || t > 26.0) return 0.0;
+    if (g_peb_mode < 0 || t > 26.0 || g_peb_keep <= 0.0) return 0.0;
     float fp = max(t, 0.05) * 2.0 * scene.viewport.w;        // ~metres per pixel
     float wA = smoothstep(2.5, 6.0, 0.110 / fp);
     float wB = smoothstep(2.5, 6.0, 0.034 / fp);
@@ -245,7 +248,7 @@ float rm_pebbles_g(vec2 wp, float t, out vec2 grad) {
     g_peb_k = 0.0; g_peb_sz = 0.0;
     g_peb_ao = 0.0;
     grad = vec2(0.0);
-    if (t > 26.0) return 0.0;
+    if (t > 26.0 || g_peb_keep <= 0.0) return 0.0;
     float fp = max(t, 0.05) * 2.0 * scene.viewport.w;
     float wA = smoothstep(2.5, 6.0, 0.110 / fp);
     float wB = smoothstep(2.5, 6.0, 0.034 / fp);

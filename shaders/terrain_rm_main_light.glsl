@@ -409,17 +409,6 @@
                 mate *= 1.0 - cover * (1.0 - rm_road.x);
             }
         }
-        // A TREE'S FOOT (roots, 2026-12-12; rm_tree_foot - the home tile's cover picture, the streamed woods' near-field
-        // bake): forest floor - dark soil and leaf litter, patches of moss - the collar the roots lie in.
-        {
-            float foot = rm_tree_foot(pos.xz) * (1.0 - rm_road.x);
-            if (foot > 0.01) {
-                    float n1 = tile_noise2(pos.xz, 2.3, vec2(17.0)), n2 = tile_noise2(pos.xz, 7.1, vec2(41.0));
-                    vec3 litter = mix(vec3(0.060, 0.044, 0.030), vec3(0.090, 0.066, 0.040), n2);           // soil and brown leaves
-                    litter = mix(litter, vec3(0.050, 0.072, 0.030), smoothstep(0.55, 0.80, n1) * 0.8);       // moss
-                    mate = mix(mate, litter, smoothstep(0.0, 0.7, foot) * 0.85);
-            }
-        }
         // The streamed woods thin tree by tree. Fill the missing cover with
         // the local species' average and, farther out, groups of baked crowns.
         // The terrain forest mask continues beyond the last individual card.
@@ -640,9 +629,12 @@
             mate = mix(mate, turfc, turf * mix(0.85, 0.97, g_rm_tidy));
         }
     }
+    // The floor of a wood in the turf's place: leaves, needles, moss (terrain_rm_main_ground.glsl; wood_floor.glsl).
+    if (g_wf_w > 0.0) mate = mix(mate, g_wf_c, g_wf_w);
     // Tint the scanned ground before covering it with the same clods,
     // cracks, loose stones and contact shadows as the rest of the island.
-    if (brunaLand.z > 0. && hw_pave < .1) brunaGround(pos,t,brunaLand,rm_det_tint,mate,nor);
+    // (the volcano's ash and cinder: not where its woods' floor lies)
+    if (brunaLand.z > 0. && hw_pave < .1) brunaGround(pos,t,vec3(brunaLand.xy, brunaLand.z * (1.0 - g_wf_w)),rm_det_tint,mate,nor);
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
     // (the open ground close up - terrain_rm_ground_relief.glsl: the floor's light and dark and the bare features'
     //  colour. After the wider world's turf colour above, which stood over all of it beyond the home tile. The hue

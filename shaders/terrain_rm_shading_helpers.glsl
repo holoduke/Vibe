@@ -26,7 +26,6 @@ float terrainCavityAO(vec2 p) {
 }
 
 float grassEligibility(vec2 worldXZ, float terrainY);
-float rm_tree_foot(vec2 xz);
 float g_rm_tidy = 0.0;      // kept or planted ground here, 0..1 (terrain_rm_main_ground.glsl keptGround): no loose stones on it
 vec3 calcNormal(vec3 pos, float t) {
     g_nb_ok = false;
@@ -444,25 +443,9 @@ float grassEligibility(vec2 worldXZ, float terrainY) {
     return mg.r * slope_w * alt_factor * underwater;
 }
 
-// A TREE'S FOOT (roots, 2026-12-12): 0 .. 1, how much this is the forest floor round a tree's foot - soil, litter
-// and moss, no turf, no hummocks. The home tile: the B of the vegetation cover picture (world_textures.cpp
-// bake_veg_shade_pixels); beyond it the near-field bake's alpha 1 .. 63 (veg_stream.cpp wv_nf_poll: 1 = the middle
-// of a foot; 0 is a road or a building, 64 and over grass - neither is a foot).
-float rm_tree_foot(vec2 xz) {
-    if (!g_far_chart && max(abs(xz.x), abs(xz.y)) < 1020.0) return textureLod(u_albedo[22], xz / 2048.0 + 0.5, 0.0).b;
-    if (scene.globe_info.z < 0.5) return 0.0;
-    vec3 nm = texelFetch(u_normal[22], ivec2(2, 0), 0).rgb * 255.0;
-    if (abs(nm.r - 77.0) > 0.5 || abs(nm.g - 123.0) > 0.5 || abs(nm.b - 201.0) > 0.5) return 0.0;
-    vec3 na = texelFetch(u_normal[22], ivec2(0, 0), 0).rgb * 255.0, nb = texelFetch(u_normal[22], ivec2(1, 0), 0).rgb * 255.0;
-#ifdef VIBE_METAL      // (a byte read back is not quite whole on Apple's GPUs: times 65536 the window lay tens of metres off)
-    na = round(na); nb = round(nb);
-#endif
-    vec2 org = (vec2(na.r * 65536.0 + na.g * 256.0 + na.b, nb.r * 65536.0 + nb.g * 256.0 + nb.b) - 8388608.0) * 64.0;
-    vec2 l = xz - org;
-    if (any(lessThan(l, vec2(4.0))) || any(greaterThan(l, vec2(1019.0)))) return 0.0;      // (veg_stream.cpp kNfSide 1024)
-    float a = texelFetch(u_normal[22], ivec2(l), 0).a * 255.0;
-    return (a > 0.5 && a < 63.5) ? 1.0 - (a - 1.0) / 62.0 : 0.0;
-}
+// What the wood's floor is here (wood_floor.glsl; set in terrain_rm_main_ground.glsl): its share of the ground, and its colour.
+float g_wf_w = 0.0;
+vec3  g_wf_c = vec3(0.0);
 
 // How much of a flower field a place is in: 1 inside, 0 outside, the edge frayed - the rule the
 // meadow's plants are placed by (tuft_place.comp field_w and crowd_noise: keep in step).
@@ -483,6 +466,7 @@ float rm_field_noise(vec2 p) {
 // (the limit of the meadow's cut by size on the screen rides in F.w's fraction - scene_ubo.glsl)
 float g_meadow_lim = 0.0;
 #include "flower_drift.glsl"
+#include "wood_floor.glsl"
 float rm_flower_field(vec2 xz) {
     float w = scene.flower_field[0].z > 0.0 ? coast_meadow(xz) : 0.0;
     for (int i = 0; i < 4; ++i) {
