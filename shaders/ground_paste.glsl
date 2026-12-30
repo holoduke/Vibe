@@ -56,7 +56,7 @@ struct GpGround {
 #include "near_ground.glsl"
 const float kGpNfSide = 1024.0; // veg_stream.cpp kNfSide
 float gp_nf(vec2 uv) {
-    return near_ground_height(textureLod(u_normal[22], uv, 0.0).rgb);
+    return near_ground_linear(u_normal[22], uv * kGpNfSide - 0.5);
 }
 
 // Only the centre height is needed to reject high or indoor pixels.

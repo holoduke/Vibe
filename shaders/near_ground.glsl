@@ -5,6 +5,16 @@
 float near_ground_height(vec3 rgb) {
     return dot(rgb,vec3(255.*16.,255./16.,255./4096.))-64.;
 }
+// The height between the samples, `cell` = metres from the window's origin: the DECODED heights are blended. The sampler blends the
+// packed bytes, too coarsely for that: the height jumped by a hand to a metre wherever the top byte turns over, every 16 m of height
+// (2026-12-30: a sawtooth across a boulder's foot; the water's bed had it on 2026-12-05). near_ground_height of a filtered read is wrong.
+float near_ground_linear(sampler2D ground, vec2 cell) {
+    vec2  b = floor(cell), f = cell - b;
+    ivec2 i = ivec2(b);
+    vec4  h = vec4(near_ground_height(texelFetch(ground, i, 0).rgb), near_ground_height(texelFetch(ground, i + ivec2(1, 0), 0).rgb),
+                   near_ground_height(texelFetch(ground, i + ivec2(0, 1), 0).rgb), near_ground_height(texelFetch(ground, i + ivec2(1, 1), 0).rgb));
+    return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+}
 bool g_nf_lawns = false;
 bool near_ground_marker(vec4 marker) {
     bool ok = all(lessThan(abs(marker.rgb * 255.0 - vec3(77,123,201)), vec3(0.5)));

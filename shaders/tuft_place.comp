@@ -151,8 +151,7 @@ float nf_rim(vec2 wp, vec2 mid) {
     return 1.0 - smoothstep(0.5 * kNfSide - 130.0, 0.5 * kNfSide - 11.0, max(a.x, a.y));
 }
 float nf_height(vec2 wp) {
-    vec3 c = textureLod(u_near, (wp - g_nf_org + 0.5) / kNfSide, 0.0).rgb;
-    return near_ground_height(c);
+    return near_ground_linear(u_near, wp - g_nf_org);
 }
 // The trees over a place beyond the home tile, and the cut mask without them (near_ground.glsl near_trees).
 vec4 nf_trees(vec2 wp) { return near_trees(u_near, wp - g_nf_org); }

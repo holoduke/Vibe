@@ -261,7 +261,8 @@ float nf_height(vec2 wp) {
 }
 // The same bake's height, bilinear on the DECODED texels (2026-12-05, the water pass off the home map): nf_height
 // lets the sampler blend the packed bytes, which is a metre off wherever a byte carries over between two texels -
-// harmless for a shadow ray's margin, not for the bed under a few centimetres of water. Four fetches.
+// harmless for a shadow ray's margin, not for the bed under a few centimetres of water. Four fetches. (near_ground.glsl
+// near_ground_linear is the same for everybody else; this one also knows ground too high for the bake.)
 float nf_height_lin(vec2 wp) {
     vec2 l = wp - g_nf_org;
     if (!g_nf_ok || any(lessThan(l, vec2(3.0))) || any(greaterThan(l, vec2(kNfSide - 4.0)))) return -1e9;
