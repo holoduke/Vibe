@@ -233,6 +233,11 @@ They come when a player is within 420 m of the place's edge and cost nothing bef
 them, a third on the way, the rest on their doorsteps. One place's people are about at a time, the
 nearest's; round the city itself (9 km) there are the city's and no others.
 
+**Cars that stand there.** `bay x y z yaw toward` in the place's sidecar, or `park x y z` in a design's (its nose to the building), and in `place.pkg`
+`parked take 0.75 0.75 with <stream> [within <in> <out>] [seed <n>]` and the word `cars` on the nearest `level`: three of four bays then have one of the game's own cars, to be
+driven off by whoever comes. They are read with that stream: give it a small one of its own, read a little farther than the nearest level's `in`. `seed`: another choice of cars. A car that is part of a model
+is only a picture of one.
+
 **Parts nobody walks between.** The platforms of a line, two islands: a `nav` line in `place.pkg` for each, with its own nodes, door and `villagers`. Everybody keeps to the part he lives in.
 
 **A town of several places.** A place lies on one level, so a town on terraces is several. The line `city <word>`, the same in each one's `place.pkg`, makes them one

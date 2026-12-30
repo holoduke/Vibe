@@ -54,20 +54,22 @@ plot stall    0 0 0  -84 0 -143 17
 plot terrace  1 0 0  -92 0 69 18
 plot shelter  0 0 0  14 0 -93 19
 plot shelter  0 0 3  -76 0 19 20
-plot pods     0 0 2  -12 0 95 21
-plot pods     1 0 1  78 0 -33 22
+plot pods     0 0 2  22 0 -77 21
+plot pods     1 0 0  -8 0 79 22
 plot bikes    0 0 0  -120 0 -21 23
 plot bikes    1 0 0  -120 0 29 24
 plot bikes    0 0 0  -86 0 79 25
 plot bikes    1 0 0  -86 0 133 26
 plot corner   0 0 1  -90 0 27 27
 plot corner   0 0 0  24 0 -93 28
-plot corner   0 0 1  92 0 -43 29
-plot corner   0 0 0  -16 0 79 30
+plot corner   0 0 0  -10 0 95 29
+plot corner   0 0 1  92 0 -43 30
 plots read 5400 free 6200 shell s 430 480 props p 120 140 untraced plain l1 1500 1700 box l2
 
 stream ground ground.mesh read 5400 free 6200
 col ground.col
+stream bays bays.mesh read 380 free 460
+parked take 0.75 0.75 with bays within 165 205 seed 3326
 # --- the roads (made by `vibe_sectors roads`: change the roads file and make them again)
 stream roads roads.ways read 5400 free 6200
 col roads.col
@@ -82,7 +84,7 @@ material r_black   -1 0.035 0.035 0.038
 material r_red     -6 0.60 0.045 0.035
 material r_glint   -6 0.95 0.80 0.45
 # --- to here
-level near in 300 out 340 plots draw ground:s roads:s
+level near in 300 out 340 plots cars draw ground:s roads:s bays:*
 level plain in 1100 out 1250 plots draw ground:l1 roads:s
 level far plots draw ground:l2 roads:l2
 sound pkg:neo_kit/sound/city.ogg level 0.24 full 110 hear 380 tone 5000 round along 0.0 9.0 -86.0  44.2 9.0 -82.6  80.0 9.0 -56.0  86.0 9.0 -12.0  82.6 9.0 32.1  61.0 9.0 71.5  20.0 9.0 87.0  -24.5 9.0 85.2  -65.8 9.0 68.0  -82.4 9.0 30.2  -87.2 9.0 -14.3  -75.6 9.0 -57.4  -41.2 9.0 -83.1  0.0 9.0 -86.0

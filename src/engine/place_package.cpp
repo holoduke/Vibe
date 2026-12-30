@@ -341,8 +341,12 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             } else if (kw == "parked") {
                 std::string t, wi, sn;
                 if (!(ls >> t >> p.parked.take_far >> p.parked.take_near >> wi >> sn) || t != "take" || wi != "with" || (p.parked.stream = p.stream_at(sn)) < 0)
-                    return fail("parked take <far> <near> with <stream> [within <in> <out>]");
-                if (ls >> t) { if (t != "within" || !(ls >> p.parked.in >> p.parked.out) || !(p.parked.out > p.parked.in)) return fail("parked .. within <in> <out>"); }
+                    return fail("parked take <far> <near> with <stream> [within <in> <out>] [seed <n>]");
+                while (ls >> t) {
+                    if (t == "within") { if (!(ls >> p.parked.in >> p.parked.out) || !(p.parked.out > p.parked.in)) return fail("parked .. within <in> <out>"); }
+                    else if (t == "seed") { if (!(ls >> p.parked.seed) || p.parked.seed < 0 || p.parked.seed > 100000) return fail("parked .. seed <0 .. 100000>"); }
+                    else return fail("parked: `" + t + "` is not known");
+                }
                 p.parked.on = true;
             } else {
                 if (!(ls >> p.room_fade0 >> p.room_fade1) || !(p.room_fade1 > p.room_fade0)) return fail("roomlights <fade0> <fade1> [from <box>] [night | day]");

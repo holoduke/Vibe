@@ -269,6 +269,15 @@ def footprint(p, e=0.0):
     return site().pass_(p) < plan.PASS_HALF + plan.PASS_DEEP + e
 
 
+def before_bays(p, e=0.5):
+    """Whether p lies where the cars of a row of bays come out (highmill_street.py pods): no post, no tree there."""
+    for n, (x, z), m, c, q, half in HERE.plots:
+        if n != 'pods': continue
+        t = math.radians(90.0 * q); dx, dz = p[0] - x, p[1] - z; u, v = dx * math.cos(t) - dz * math.sin(t), dx * math.sin(t) + dz * math.cos(t)
+        if abs(u) < 6.4 + e and 0 < v < 10.0 + e: return True
+    return False
+
+
 def taken(p, e=0.5):
     """Whether something low stands there: a bed, the garden of light, the pool, the sculpture."""
     x, z = p
@@ -525,14 +534,14 @@ def ground():
     for i, (x, z) in enumerate((x, z) for x in (x0 - 6.5, x1 + 6.5) for z in (-2.0 + PITCH * (k + 0.5) for k in range(-6, 6)) if HERE.pool and not -58 < z < -18 and not footprint((x, z), 1.2)): tree(x, z, ('aspen', 'mountain_birch')[i % 2], 7.5 + 2.5 * R.random(), 1.1); n += 1
     for name, step in HERE.treed:
         for i, (p, o, s) in enumerate(along(name, 2.9, step, 5.0)):
-            if S.street(p) < 2.7 or S.edge(p) < 2.0 or footprint(p, 3.5) or taken(p, 1.0) or near_crossing(p, 4.5): continue
+            if S.street(p) < 2.7 or S.edge(p) < 2.0 or footprint(p, 3.5) or taken(p, 1.0) or near_crossing(p, 4.5) or before_bays(p, 1.5): continue
             tree(p[0], p[1], ('beech', 'rowan', 'alder')[i // 2 % 3], 7.0 + 2.5 * R.random(), 0.8); n += 1
     # and round the city's edge, two and three together
     for i, a, b in [(i, E[i], E[(i + 1) % len(E)]) for E in [S.E] + S.H for i in range(0, len(E), 7)]:
         l = math.dist(a, b); q = ((-(b[1] - a[1]) / l), (b[0] - a[0]) / l)
         p = (a[0] + q[0] * 4.0, a[1] + q[1] * 4.0)
         if S.edge(p) < 2: p = (a[0] - q[0] * 4.0, a[1] - q[1] * 4.0)
-        if S.street(p) < 7 or footprint(p, 4.0) or taken(p, 1.5): continue
+        if S.street(p) < 7 or footprint(p, 4.0) or taken(p, 1.5) or before_bays(p, 1.5): continue
         tree(p[0], p[1], ('beech', 'aspen', 'mountain_birch')[i % 3], 7.5 + 3.0 * R.random(), 1.1); n += 1
     # benches between the pool's trees: a long block of stone, a wooden seat on it
     for x, s in ((x0 - 6.5, 1), (x1 + 6.5, -1)) if HERE.pool else ():
@@ -551,7 +560,7 @@ def ground():
         for i, (p, o, s) in enumerate(along(name, 1.1, step / 2, 12.0)):
             if (i // 2 + i) % 2 or S.street(p) < 1.0 or S.edge(p) < 1.0 or near_crossing(p, 0.5): continue      # (one side, then the other)
             p = beside_crossing(p)
-            if footprint(p, 0.3) or train_by(p, 3.6): continue
+            if footprint(p, 0.3) or train_by(p, 3.6) or before_bays(p): continue
             street_lamp(p, o, m); m += 1
             if name == HERE.strung: posts.append(p)
     fine.strings(posts); fine.in_the_street(S, crossings, near_crossing, [n for n, _ in HERE.treed])
@@ -565,9 +574,9 @@ def ground():
             if S.street((x, z)) > 6.0 and S.edge((x, z)) > 2.5 and not footprint((x, z), 1.6) and not taken((x, z), 1.0): low.append((x, z))
     # (a lamp close to a wall, a pier of the train or under an overhang burns a white patch in it: such a post goes to the nearest free spot 4 m from the building, or is left out)
     def clear(p):
-        if not footprint(p, 4.0) and not train_by(p, 5.5): return p
+        if not footprint(p, 4.0) and not train_by(p, 5.5) and not before_bays(p): return p
         W = [(p[0] + r * 0.5 * math.sin(w * math.pi / 8), p[1] + r * 0.5 * math.cos(w * math.pi / 8)) for r in range(1, 13) for w in range(16)]
-        return next((q for q in W if not footprint(q, 4.0) and not train_by(q, 5.5) and S.street(q) > 1.3 and S.edge(q) > 2.5 and not taken(q, 1.0)), None)
+        return next((q for q in W if not footprint(q, 4.0) and not train_by(q, 5.5) and S.street(q) > 1.3 and S.edge(q) > 2.5 and not taken(q, 1.0) and not before_bays(q)), None)
     moved = [clear(p) for p in low]; print('low lamps: %d, %d moved away from a wall, %d left out' % (len(low), sum(q is not None and q != p for p, q in zip(low, moved)), moved.count(None)))
     for x, z in filter(None, moved):
         h = 4.7; cyl('metal_d', (x, 0, z), (x, h - 0.75, z), 0.05, 7, 0.045, caps=False); cyl('metal_d', (x, 0, z), (x, 0.5, z), 0.13, 8, 0.05, caps=False)

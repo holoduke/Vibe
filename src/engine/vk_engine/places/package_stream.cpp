@@ -1215,7 +1215,7 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     // A bay (the sidecar's `bay`, a design's `park` on each of its plots): has it a car, and which.
     const bool no_cars = !pk.parked.on || p_no_cars(pk);
     for (const SideData::Bay& bay : D.bays) {
-        const int i = int(P.bays++);
+        const int i = int(P.bays++) + pk.parked.seed;
         if (no_cars || !pkg_levels::bay_taken(i, bay.toward, pk.parked.take_far, pk.parked.take_near)) continue;
         if (place_bay_reserved(pk.id, b, bay.pos)) continue;      // (behaviour by the place's id: bays somebody else parks in)
         const pkg_levels::BayCar bc = pkg_levels::bay_car(i, resi_car_kinds(), int(std::size(kPaints)));

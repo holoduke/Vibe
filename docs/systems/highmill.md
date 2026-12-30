@@ -67,6 +67,10 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
   robot receives, seats under rings of light. Their lamps hang at 4.9 m, over desks and seats: right under a ceiling 12 m up they lit nothing and the halls were black at night.
   A lobby is 12,000 - 34,000 triangles in part `p` (not in the table above), the growing walls the dearest.
   **The food stalls** have painted backs and sides, a cook, and lamps of their own reach: a street lamp's light (`light`) 2.6 m over the ground burned it white. The same holds for the tram shelters and the charging bays: whatever hangs under a roof is an `up_light` turned down or a `glow_lamp`, never a `light`. A street lamp whose turn falls on a crossing stands beside it (`beside_crossing`), away from the nearest wall.
+- **The cars** (2026-12-30, the owner: "make sure we don't have fake ugly cars in neo city that do not work"): every car on the ground is one of the game's own. Those that drive are the
+  ring roads' traffic; those that stand are in the bays with a charger (`highmill_street.py pods`: nine rows of four, three of four taken), put there by the package's `parked` line and the
+  design's `park` lines: got into, driven off, dented like any other. Until then small pod cars that were part of the model stood there. What is painted on a quarter's bays is `bays.mesh`,
+  the stream its parked cars are read with (380 m); `bay_seed` picks which cars. No post and no tree stands where they come out (`highmill_ground.py before_bays`).
 - **The avenue** comes in from the road from home through a row of leaning neon frames. A koi of cloth and wire hangs over the pool; by the
   needle stands a garden of thin rods of light.
 - **At eye level** each thing's small parts are in part `p` of its design (`place.pkg`: `props p 120 140 untraced`): there from 120 - 140 m, and none of it costs

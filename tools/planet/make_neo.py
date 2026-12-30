@@ -138,8 +138,9 @@ def package(q):
     s += '\n' + ''.join('design %-7s model pkg:neo_kit/%s.mesh col pkg:neo_kit/%s.col\n' % (d, d, d) for d in used)
     s += ''.join('plot %-8s %d %d %d  %g 0 %g %d\n' % (n, m, c, t, x, z, i + 1) for i, (n, (x, z), m, c, t, _) in enumerate(q.plots))
     s += 'plots read 5400 free 6200 shell s 430 480 props p 120 140 untraced plain l1 1500 1700 box l2\n'
-    s += '\nstream ground ground.mesh read 5400 free 6200\ncol ground.col\n' + roads
-    s += 'level near in 300 out 340 plots draw ground%s\nlevel plain in 1100 out 1250 plots draw ground%s\nlevel far plots draw ground%s\n' % (r, r.replace(':s', ':l1', 1), r.replace(':s', ':l2'))
+    mk.make('bays', lambda: mk.street_.bays(q.plots), q.folder); g = sum(p[0] == 'pods' for p in q.plots)      # (the bays with a charger, and the game's own cars in them)
+    s += '\nstream ground ground.mesh read 5400 free 6200\ncol ground.col\n' + mk.street_.PARKED % (mk.street_.TAKE, mk.street_.TAKE, mk.street_.bay_seed(g, 1000 * (1 + list(neo.QUARTERS).index(q.id)))) + roads
+    s += 'level near in 300 out 340 plots cars draw ground%s bays:*\nlevel plain in 1100 out 1250 plots draw ground%s\nlevel far plots draw ground%s\n' % (r, r.replace(':s', ':l1', 1), r.replace(':s', ':l2'))
     s += sound_.quarter(q) + ''.join('air %s\n' % a for a in q.air) + 'roomlights 230 330\n\n' + '\n'.join(mats) + '\n' + '\n'.join(neo.COLOURS) + '\n'
     open(f, 'w', newline='\n').write(s)
     print('package    %s: %d towers of %d designs, %d materials' % (q.id, len(q.towers), len(used), len(mats)))

@@ -38,11 +38,11 @@ STREET = [
     ('stall', (-132, 60), 1), ('stall', (16, 78), 1), ('stall', (140, 62), 2), ('stall', (-18, 66), 3), ('stall', (34, -20), 3), ('stall', (42, 200), 2),
     ('terrace', (28, 78), 0), ('terrace', (146, 50), 0), ('terrace', (18, -24), 0), ('terrace', (-126, 50), 0), ('terrace', (32, 192), 0), ('terrace', (-126, 72), 1),
     ('shelter', (-144, 160), 1), ('shelter', (8, -128), 0), ('shelter', (0, 290), 0), ('shelter', (-114, -30), 3),
-    ('pods', (-6, -114), 2), ('pods', (128, -50), 3), ('pods', (-102, 52), 3),
+    ('pods', (-6, -112), 2), ('pods', (130, -50), 3), ('pods', (-101, 52), 3),
     ('bikes', (-162, 188), 1), ('bikes', (-150, -12), 1), ('bikes', (-144, 88), 1), ('bikes', (-70, 135), 0), ('bikes', (-36, -38), 0), ('bikes', (-32, 14), 0), ('bikes', (64, -22), 0), ('bikes', (69, 20), 0), ('bikes', (74, 203), 0),
     ('corner', (14, 238), 0), ('corner', (2, 98), 0), ('corner', (-20, -114), 0), ('corner', (8, 304), 0), ('corner', (-128, -20), 1), ('corner', (124, 4), 1), ('corner', (112, -56), 1), ('corner', (-144, 170), 1), ('corner', (104, 70), 1),
 ]
-SIZE = {'stall': (3.3, 4.4), 'terrace': (5.0, 4.6), 'shelter': (4.0, 1.9), 'pods': (5.1, 2.2), 'bikes': (4.1, 1.1), 'corner': (3.7, 0.6)}      # (half of what each takes, as it stands with its front to the south)
+SIZE = {'stall': (3.3, 4.4), 'terrace': (5.0, 4.6), 'shelter': (4.0, 1.9), 'pods': (6.4, 3.2), 'bikes': (4.1, 1.1), 'corner': (3.7, 0.6)}      # (half of what each takes, as it stands with its front to the south)
 PLOTS += [(n, (float(x), float(z)), i % 2 if n in ('terrace', 'bikes', 'pods') else 0, 0, t, SIZE[n]) for i, (n, (x, z), t) in enumerate(STREET)]
 # THE GREAT SCREENS (highmill_screens.py): on a tower's wall, their foot in the air: design, (x, y, z), turn
 HANG = [

@@ -139,56 +139,63 @@ def shelter():
     up_light((0.0, 2.5, 0.0), (0.0, -1.0, 0.1), 0.6, 50, 84, 7); glow_lamp((0.0, 2.9, 1.5), (0, -1, 0.2), 0.6, 40, 76, 9, 'w')      # (as at the stall: a street lamp's light under a low roof burned all of it white)
 
 
-# ------------------------------------------------------------------------------------------------ small electric pods on their chargers
-def pod_car(x, z, body, seed):
-    """A one-box car for two: a body like a pebble, one great pane over it, lights as a line all round."""
-    prof = [(-1.32, 0.42, 0.72, 0.66), (-1.20, 0.30, 1.05, 0.74), (-0.75, 0.24, 1.46, 0.80), (0.0, 0.24, 1.58, 0.82), (0.62, 0.24, 1.42, 0.80), (1.05, 0.27, 0.98, 0.76), (1.32, 0.40, 0.70, 0.66)]      # (z, foot, head, half width)
-    def ring(q, m=14):
-        zz, y0, y1, w = q; P = []
-        for i in range(m):
-            a = TAU * i / m; c, s = math.cos(a), math.sin(a); e = 0.62
-            P.append((x + w * math.copysign(abs(s) ** e, s), 0.5 * (y0 + y1) + 0.5 * (y1 - y0) * math.copysign(abs(c) ** e, c), z + zz))
-        return P
-    R = [ring(q) for q in prof]; m = len(R[0]); C = [(x, 0.5 * (q[1] + q[2]), z + q[0]) for q in prof]
-    for k in range(len(R) - 1):
-        for i in range(m):
-            j = (i + 1) % m; y = 0.25 * (R[k][i][1] + R[k][j][1] + R[k + 1][i][1] + R[k + 1][j][1]); o = sub(mul(add(R[k][i], R[k + 1][j]), 0.5), mul(add(C[k], C[k + 1]), 0.5))
-            poly('lob_glass' if y > 0.92 else body if y > 0.40 else 'black', [R[k][i], R[k][j], R[k + 1][j], R[k + 1][i]], o)
-    for k, o in ((0, (0, 0, -1)), (-1, (0, 0, 1))): poly(body, R[k], o)
-    for s in (1, -1):
-        for zz in (-0.78, 0.80): cyl('black', (x + s * 0.60, 0.29, z + zz), (x + s * 0.83, 0.29, z + zz), 0.29, 16); cyl('metal_l', (x + s * 0.83, 0.29, z + zz), (x + s * 0.838, 0.29, z + zz), 0.19, 12)
-        with part('p'): beam('black', (x + s * 0.80, 0.98, z + 0.30), (x + s * 0.97, 1.02, z + 0.34), (0, 1, 0), 0.10, 0.05, back=True)
-    box('neon_w', (x - 0.52, 0.60, z + 1.32), (x + 0.52, 0.635, z + 1.335)); box('neon_m', (x - 0.52, 0.62, z - 1.335), (x + 0.52, 0.65, z - 1.32))
-    solid((x - 0.8, 0, z - 1.3), (x + 0.8, 1.4, z + 1.3))
+# ------------------------------------------------------------------------------------------------ bays with a charger each
+BAYS = (-4.5, -1.5, 1.5, 4.5)      # (their middles; 3 m from one to the next: a door opens between two cars)
 
 
 def pods():
-    """Four bays under a roof of solar panels: three small cars on their cables, one bay free."""
-    L = 4.9
-    if K.LOD:
-        box('black', (-L, 2.75, -1.9), (L, 2.95, 1.6)); [box(g, (x - 0.8, 0.3, -1.3), (x + 0.8, 1.4, 1.3)) for x, g in ((-3.6, 'pod_o'), (-1.2, 'white'), (3.6, 'pod_t'))] if K.LOD == 1 else None
-        return
-    for i in range(5):                                    # the roof: panels in thin frames, leaning to the light
-        a, b = -L + i * 2 * L / 5 + 0.03, -L + (i + 1) * 2 * L / 5 - 0.03; P = [(a, 2.72, 1.7), (b, 2.72, 1.7), (b, 3.15, -1.95), (a, 3.15, -1.95)]
+    """Four bays under a roof of solar panels, a charger at the head of each. The cars in them are the game's own (`park`, place_package.h): they are got into, driven off, dented.
+    (Until 2026-12-30 three small cars stood here that were part of the model. The owner: "make sure we don't have fake ugly cars in neo city that do not work". None may come back.)"""
+    L, B, F = 6.2, -3.0, 2.3
+    if K.LOD: box('black', (-L, 2.75, B), (L, 2.95, F)); return
+    for i in range(6):                                    # the roof: panels in thin frames, leaning to the light
+        a, b = -L + i * 2 * L / 6 + 0.03, -L + (i + 1) * 2 * L / 6 - 0.03; P = [(a, 2.72, F), (b, 2.72, F), (b, 3.25, B), (a, 3.25, B)]
         poly('solar', P, (0, 1, 0.1)); poly('metal_d', [add(p, (0, -0.06, 0)) for p in P], (0, -1, 0))
         for u, v in ((0, 1), (3, 2), (0, 3), (1, 2)): beam('metal_l', P[u], P[v], (0, 1, 0), 0.05, 0.05)
         with part('p'):
             for t in (1 / 3, 2 / 3): beam('metal_l', lerp_(P[0], P[1], t), lerp_(P[3], P[2], t), (0, 1, 0), 0.018, 0.012)
-            for t in (0.25, 0.5, 0.75): beam('metal_l', lerp_(P[0], P[3], t), lerp_(P[1], P[2], t), (0, 1, 0), 0.018, 0.012)
-    box('neon_g', (-L, 2.66, 1.70), (L, 2.70, 1.72))
+            for t in (0.2, 0.4, 0.6, 0.8): beam('metal_l', lerp_(P[0], P[3], t), lerp_(P[1], P[2], t), (0, 1, 0), 0.018, 0.012)
+    box('neon_g', (-L, 2.66, F), (L, 2.70, F + 0.02)); solid((-L, 2.6, B), (L, 3.2, F))
     for i in range(5):
-        x = -4.8 + 2.4 * i; beam('metal_d', (x, 0, -1.85), (x, 3.05, -1.85), (0, 0, 1), 0.12, 0.12, back=True); beam('metal_d', (x, 2.55, -1.8), (x, 2.75, 1.5), (0, -1, 0), 0.10, 0.10, back=True); solid((x - 0.08, 0, -1.95), (x + 0.08, 3.0, -1.75))
-        box('r_white', (x - 0.05, 0.0, -1.5), (x + 0.05, 0.012, 2.1)) if 0 <= i else None
-    for i, x in enumerate((-3.6, -1.2, 1.2, 3.6)):        # the chargers, and cables to those that stand there
-        box('white', (x - 0.17, 0, -1.78), (x + 0.17, 1.45, -1.56)); box('neon_g' if i != 2 else 'neon_c', (x - 0.12, 1.30, -1.56), (x + 0.12, 1.34, -1.545)); solid((x - 0.17, 0, -1.78), (x + 0.17, 1.45, -1.56))
+        x = -6.0 + 3.0 * i; beam('metal_d', (x, 0, B + 0.08), (x, 3.12, B + 0.08), (0, 0, 1), 0.14, 0.14, back=True); beam('metal_d', (x, 3.02, B + 0.1), (x, 2.62, F - 0.15), (0, -1, 0), 0.10, 0.12, back=True)
+        beam('metal_d', (x, 2.1, B + 0.1), (x, 2.86, B + 1.5), (0, -1, 0), 0.06, 0.06, back=True); solid((x - 0.08, 0, B), (x + 0.08, 3.0, B + 0.16)); box('r_white', (x - 0.05, 0.0, B + 0.5), (x + 0.05, 0.012, 3.0))
+    for i, x in enumerate(BAYS):
+        z = B + 0.10; free = i == 2                       # the charger, its cable in a loop on its hook, a stop for the wheels
+        box('white', (x - 0.19, 0.10, z), (x + 0.19, 1.62, z + 0.24)); box('black', (x - 0.21, 0, z - 0.02), (x + 0.21, 0.10, z + 0.26)); box('black', (x - 0.15, 0.98, z + 0.24), (x + 0.15, 1.46, z + 0.25)); solid((x - 0.21, 0, z - 0.02), (x + 0.21, 1.62, z + 0.26))
+        box('neon_c' if free else 'neon_g', (x - 0.19, 1.62, z + 0.02), (x + 0.19, 1.65, z + 0.22)); box('metal_d', (x - 0.85, 0.0, B + 0.52), (x + 0.85, 0.11, B + 0.66)); solid((x - 0.85, 0, B + 0.52), (x + 0.85, 0.11, B + 0.66))
         with part('p'):
-            panel('script_g' if i != 2 else 'script_c', x - 0.12, x + 0.12, 0.95, 1.22, -1.55, 40 + i, 3.0, 2.0)
-            if i != 2:
-                Q = [(x + 0.1, 0.85 - 0.62 * math.sin(math.pi * t / 6) * (1 - 0.3 * t / 6), -1.55 + 0.30 * t / 6) for t in range(7)]
-                for a, b in zip(Q, Q[1:]): cyl('black', a, b, 0.016, 5, caps=False)
-    for x, g, s in ((-3.6, 'pod_o', 1), (-1.2, 'white', 2), (3.6, 'pod_t', 3)): pod_car(x, 0.15, g, s)
-    for x in (-2.4, 2.4): up_light((x, 2.55, 0.4), (0.0, -1.0, 0.0), 0.55, 50, 84, 7)
-    glow_lamp((0.0, 3.0, 2.2), (0, -1, 0.2), 0.7, 42, 78, 10, 'g')
+            panel('script_c' if free else 'script_g', x - 0.13, x + 0.13, 1.16, 1.43, z + 0.255, 40 + i, 3.0, 2.0); box('metal_l', (x + 0.19, 1.05, z + 0.08), (x + 0.27, 1.12, z + 0.16)); cyl('black', (x + 0.23, 0.98, z + 0.12), (x + 0.23, 1.20, z + 0.12), 0.030, 7)
+            Q = [(x + 0.23 + 0.09 * math.sin(TAU * t / 14), 0.72 + 0.32 * math.cos(TAU * t / 14), z + 0.12 + 0.03 * (t / 14)) for t in range(15)]
+            for a, b in zip(Q, Q[1:]): cyl('black', a, b, 0.016, 5, caps=False)
+        K.P.col.append('park %.2f 0.0 0.15' % x)
+    for x in (-4.0, 0.0, 4.0): up_light((x, 2.62, 0.6), (0.0, -1.0, 0.0), 0.55, 50, 84, 7)
+    glow_lamp((0.0, 3.0, 2.8), (0, -1, 0.2), 0.7, 42, 78, 11, 'g')
+
+
+def bays(plots):
+    """What is painted on the ground of a quarter's bays: a flash at the mouth of each. A model of its own (bays.mesh), for the parked cars are read and given back with it."""
+    M = [(0.07, 2.20), (-0.26, 2.62), (-0.03, 2.62), (-0.07, 3.04), (0.26, 2.62), (0.03, 2.62)]
+    if K.LOD: return
+    for n, (sx, sz), mirror, c, turns, half in plots:
+        if n != 'pods': continue
+        t = TAU * turns / 4; c, s = math.cos(t), math.sin(t)
+        for x in BAYS:
+            for f in ((0, 2, 1), (0, 5, 2), (3, 4, 5), (3, 5, 2)): poly('neon_g', [(sx + c * (x + M[k][0]) + s * M[k][1], 0.014, sz - s * (x + M[k][0]) + c * M[k][1]) for k in f], (0, 1, 0))
+
+
+TAKE = 0.75
+def bay_seed(groups, start):
+    """The first number from `start` on with which three of every four bays are taken and no two cars side by side are alike (engine/package_levels.h bay_taken, bay_car)."""
+    M = 0xffffffff
+    def h(b): v = ((b + 7) * 2654435761) & M; v ^= v >> 15; v = (v * 2246822519) & M; return v ^ (v >> 13)
+    def car(b): v = h((b * 3 + 1) & M); return (5 if (v >> 5) & 7 == 3 else (v >> 17) % 5), (v >> 22) % 8
+    for n in range(start, start + 90000):
+        T = [[car(n + 4 * g + i) if (h(n + 4 * g + i) & 1023) < TAKE * 1024 else None for i in range(4)] for g in range(groups)]
+        if all(sum(c is not None for c in t) == 3 and len({c[0] for c in t if c}) == 3 and len({c[1] for c in t if c}) == 3 for t in T) and len({t.index(None) for t in T}) > 1: return n
+    return start
+
+
+PARKED = 'stream bays bays.mesh read 380 free 460\nparked take %g %g with bays within 165 205 seed %d\n'      # (the cars come with it: as near as they are drawn, and a little before)
 
 
 def lerp_(a, b, t): return tuple(p + (q - p) * t for p, q in zip(a, b))

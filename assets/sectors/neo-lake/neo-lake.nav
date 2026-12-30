@@ -30,7 +30,6 @@ node g10_16 -102.25 0.00 97.42
 node g11_1 -91.42 0.00 -64.95
 node g11_13 -91.42 0.00 64.95
 node g12_2 -80.60 0.00 -54.12
-node g12_4 -80.60 0.00 -32.47
 node g12_14 -80.60 0.00 75.77
 node g13_1 -69.77 0.00 -64.95
 node g13_11 -69.77 0.00 43.30
@@ -188,7 +187,6 @@ link g9_15 g10_16
 link g9_15 g10_14
 link g10_2 g11_1
 link g10_2 g12_2
-link g10_4 g12_4
 link g10_14 g11_13
 link g10_14 g12_14
 link g10_14 g10_16
@@ -197,7 +195,6 @@ link g11_1 g13_1
 link g11_13 g12_14
 link g12_2 g13_1
 link g12_2 g14_2
-link g12_4 g14_4
 link g12_14 g14_14
 link g13_1 g14_2
 link g13_1 g15_1
@@ -410,7 +407,7 @@ node c1a -6.67 0.00 62.63
 node c1b -7.23 0.00 74.81
 link c1a c1b
 link c1a g18_12
-link c1a g20_12
+link c1a g19_11
 link c1b g18_14
 link c1b g20_14
 node c2a -129.87 0.00 4.25
@@ -581,30 +578,30 @@ link j1 j2
 link j2 g22_10
 villagers 50
 nightlife 0.60
-spot group 17.02 0 42.68 3.44
-spot group 17.26 0 43.78 5.54
-spot group 16.19 0 43.44 7.64
-spot group 60.32 0 107.63 3.44
-spot group 60.56 0 108.73 5.54
-spot group 59.49 0 108.39 7.64
-spot group 60.32 0 -22.27 3.44
-spot group 60.56 0 -21.17 5.54
-spot group 59.49 0 -21.51 7.64
-spot group 157.74 0 -11.45 3.44
-spot group 157.99 0 -10.35 5.54
-spot group 156.91 0 -10.69 7.64
-spot group -145.36 0 53.50 3.44
-spot group -145.11 0 54.60 5.54
-spot group -146.19 0 54.26 7.64
-spot group 125.27 0 -65.57 3.44
-spot group 125.51 0 -64.47 5.54
-spot group 124.44 0 -64.81 7.64
-spot terrace -48.12 0 -64.95 2.61  -2.00 14 14.00
+spot group -69.58 0 107.63 3.44
+spot group -69.34 0 108.73 5.54
+spot group -70.41 0 108.39 7.64
+spot group -15.46 0 -11.45 3.44
+spot group -15.21 0 -10.35 5.54
+spot group -16.29 0 -10.69 7.64
+spot group 81.97 0 -65.57 3.44
+spot group 82.21 0 -64.47 5.54
+spot group 81.14 0 -64.81 7.64
+spot group 60.32 0 42.68 3.44
+spot group 60.56 0 43.78 5.54
+spot group 59.49 0 43.44 7.64
+spot group 27.84 0 -11.45 3.44
+spot group 28.09 0 -10.35 5.54
+spot group 27.01 0 -10.69 7.64
+spot group 6.19 0 96.80 3.44
+spot group 6.44 0 97.90 5.54
+spot group 5.36 0 97.56 7.64
 spot terrace 157.55 0 10.82 2.99  162.00 14 40.00
-spot terrace 27.65 0 -10.82 -2.27  -2.00 14 14.00
-spot terrace 81.77 0 86.60 -1.84  66.00 14 91.00
-spot terrace -188.85 0 -10.82 0.62  -168.00 14 -40.00
-spot terrace 157.55 0 -54.12 2.70  168.00 14 -32.00
-spot dogwalk -48.12 0 -21.65 0
-spot dogwalk -15.65 0 -10.82 0
-spot sweep -4.83 0 108.25 0
+spot terrace -145.55 0 54.12 -0.57  -166.00 14 22.00
+spot terrace -48.12 0 -21.65 2.23  -2.00 14 14.00
+spot terrace 157.55 0 75.77 0.12  162.00 14 40.00
+spot terrace 27.65 0 32.47 -1.01  -2.00 14 14.00
+spot terrace 81.77 0 108.25 -0.74  66.00 14 91.00
+spot dogwalk -188.85 0 -10.82 0
+spot dogwalk -15.65 0 32.47 0
+spot sweep -48.12 0 -64.95 0

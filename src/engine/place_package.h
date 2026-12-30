@@ -113,6 +113,7 @@
 //                                is picked per plot (place_plots.h window_lit)
 //   stream .. joins              the model's paving is fitted at the road joins it reaches (engine/road_joins.h)
 //   parked .. within <in> <out>  each car is drawn by its own distance
+//   parked .. seed <n>           which bays are taken and by which cars goes by the bay's number: another <n>, another choice (Neo City's quarters)
 // A design's sidecar also takes `park x y z` (a bay on its drive, nose to the building), `bed`, `mown`; every sidecar `mown x0 z0 x1 z1`
 // (short grass), `lawn x0 z0 x1 z1` (dense planted turf) and `bed x y z x y z yaw` (where a player lies down).
 //   lamps code                   the sidecar's `light` lines are not lanterns of the loader: the place's own code (hooked
@@ -197,7 +198,7 @@ struct Stream {
 struct DrawRef { int stream = -1; std::string set; };      // set "*": every group of the file
 struct Level { std::string name; float in = 0, out = 0; std::vector<DrawRef> draw; bool cars = false, carboxes = false, plots = false, merged = false; };
 struct Detail { std::string name; float in = 0, out = 0; int box = 0, with = 0; std::vector<DrawRef> draw; };
-struct Parked { bool on = false; float take_far = 0, take_near = 0; int stream = -1; float in = 0, out = 0; };      // (in / out: `within` - each car by its own distance; 0: every car while its level is drawn)
+struct Parked { bool on = false; float take_far = 0, take_near = 0; int stream = -1; float in = 0, out = 0; int seed = 0; };      // (in / out: `within` - each car by its own distance; 0: every car while its level is drawn. seed: another choice of cars and bays)
 // DESIGNS ON PLOTS (engine/place_plots.h): a design is a model, a sidecar in its own frame and perhaps rooms and doors;
 // a plot places one by quarter turns; the rules say what is drawn of a plot at which distance.
 struct Design { std::string name, model, col, rooms, doors, skyline; };

@@ -1,5 +1,6 @@
 // A hosted place's own roads: engine/sector_roads.h (what they are) and sector_roads_make.h (the files made of them).
 #include "engine/globe.h"
+#include "engine/package_levels.h"
 #include "engine/place_package.h"
 #include "engine/region_tile.h"
 #include "engine/resource.h"
@@ -240,5 +241,14 @@ TEST_CASE("Neo City: its quarters read, and their streets begin on the road they
         place_package::Package p; INFO(id); REQUIRE(place_package::parse(text(dir / id / "place.pkg"), p, &err));
         CHECK(p.city == "neo"); CHECK(p.files_of("nav").size() == (std::string(id) == "neo-line" ? 5u : 1u));
         for (const std::string& f : p.files_of("nav")) { INFO(f); const std::string n = text(dir / id / f); CHECK(n.find("villagers ") != std::string::npos); CHECK(n.find("spot porch0 ") != std::string::npos); }
+        if (std::string(id) == "neo-line") continue;
+        // its bays have the game's own cars: whoever stands in one can be driven (the owner, 2026-12-30: no fake cars that do not work)
+        REQUIRE(p.parked.on); CHECK(p.streams[size_t(p.parked.stream)].name == "bays"); CHECK(p.levels.front().cars); CHECK(p.parked.seed > 0);
+        int rows = 0, taken = 0; for (const place_package::Plot& q : p.plots) rows += p.designs[size_t(q.design)].name == "pods";
+        for (int i = 0; i < 4 * rows; ++i) taken += pkg_levels::bay_taken(i + p.parked.seed, 1.0f, p.parked.take_far, p.parked.take_near);
+        CHECK(rows >= 2); CHECK(taken == 3 * rows);
     }
+    const std::string pods = text("assets/kits/neo/pods.col"); int bays = 0;
+    for (size_t a = pods.find("\npark "); a != std::string::npos; a = pods.find("\npark ", a + 1)) ++bays;
+    CHECK(bays == 4); CHECK(text("assets/kits/neo/pods.mesh").find("pod_") == std::string::npos);      // (the paints of the cars that were part of the model)
 }

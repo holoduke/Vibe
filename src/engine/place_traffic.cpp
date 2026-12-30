@@ -311,7 +311,7 @@ void append_all(npc::CommuteSetup& S) {
             for (std::string ln; std::getline(in, ln);) {
                 glm::vec3 p; float yaw = 0.0f, toward = 0.0f;
                 if (std::sscanf(ln.c_str(), "bay %f %f %f %f %f", &p.x, &p.y, &p.z, &yaw, &toward) != 5) continue;
-                const bool car = pk->parked.on && pkg_levels::bay_taken(int(bays.size()), toward, pk->parked.take_far, pk->parked.take_near) && !T->cleared({ p.x, p.z });
+                const bool car = pk->parked.on && pkg_levels::bay_taken(int(bays.size()) + pk->parked.seed, toward, pk->parked.take_far, pk->parked.take_near) && !T->cleared({ p.x, p.z });
                 bays.push_back({ p, yaw, car });
             }
         }

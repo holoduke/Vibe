@@ -83,9 +83,9 @@ plot shelter  0 0 1  -144 0 160 29
 plot shelter  0 0 0  8 0 -128 30
 plot shelter  0 0 0  0 0 290 31
 plot shelter  0 0 3  -114 0 -30 32
-plot pods     0 0 2  -6 0 -114 33
-plot pods     1 0 3  128 0 -50 34
-plot pods     0 0 3  -102 0 52 35
+plot pods     0 0 2  -6 0 -112 33
+plot pods     1 0 3  130 0 -50 34
+plot pods     0 0 3  -101 0 52 35
 plot bikes    1 0 1  -162 0 188 36
 plot bikes    0 0 1  -150 0 -12 37
 plot bikes    1 0 1  -144 0 88 38
@@ -154,7 +154,10 @@ material r_black   -1 0.035 0.035 0.038
 material r_red     -6 0.60 0.045 0.035
 material r_glint   -6 0.95 0.80 0.45
 # --- to here
-level near in 300 out 340 plots draw ground:s roads:s air:*
+# the bays with a charger, and the game's own cars in them (tools/planet/highmill_street.py bays, bay_seed)
+stream bays bays.mesh read 380 free 460
+parked take 0.75 0.75 with bays within 165 205 seed 1300
+level near in 300 out 340 plots cars draw ground:s roads:s air:* bays:*
 level plain in 1100 out 1250 plots draw ground:l1 roads:s air:*
 level far plots draw ground:l2 roads:l2 air:*
 # the light its lamps leave in the air at night: over the streets, the dome over the city, the signs on either side
