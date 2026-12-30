@@ -250,48 +250,155 @@ def rim():
     return out
 
 
-def the_mouth():
-    """A wall along the terrace's edge, and in it a shell of white from under which the viaduct comes."""
-    P = rim(); a0, a1 = MX - 5.0, MX + 5.0; P = sorted(P + [(x, P[min(range(len(P)), key=lambda i: abs(P[i][0] - x))][1]) for x in (a0, a1)]); step = (1, 2, 4)[K.LOD]; z0 = min(p[1] for p in P if a0 - 1 < p[0] < a1 + 1)
-    I = sorted(set(range(0, len(P), step)) | {i for i, p in enumerate(P) if p[0] in (a0, a1)} | {len(P) - 1})
-    for i, j in zip(I, I[1:]):
-        a, b = P[i], P[j]; l = math.dist(a, b); o = ((b[1] - a[1]) / l, 0, -(b[0] - a[0]) / l); inside = a0 - 1e-3 <= a[0] and b[0] <= a1 + 1e-3
-        for y0, y1, g in (((-0.95, 0.0, 'band_l'),) if inside else ((-11.0, -0.95, 'stone_w'), (-0.95, 0.0, 'band_l'))): poly(g, [(a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], y1, b[1]), (a[0], y1, a[1])], o)
-        if K.LOD < 2: poly('neon_c', [(a[0] + o[0] * 0.02, -0.30, a[1] + o[2] * 0.02), (b[0] + o[0] * 0.02, -0.30, b[1] + o[2] * 0.02), (b[0] + o[0] * 0.02, -0.22, b[1] + o[2] * 0.02), (a[0] + o[0] * 0.02, -0.22, a[1] + o[2] * 0.02)], o)
-        if K.LOD == 0:                                      # glass before the drop
-            q = lambda p, d: (p[0] - o[0] * d, p[1] - o[2] * d); u, v = q(a, 0.55), q(b, 0.55)
-            for e in (1, -1): poly('rail_glass', [(u[0], 0.05, u[1]), (v[0], 0.05, v[1]), (v[0], 1.05, v[1]), (u[0], 1.05, u[1])], (o[0] * e, 0, o[2] * e))
-            lib.beam('metal_l', (u[0], 1.05, u[1]), (v[0], 1.05, v[1]), (0, 1, 0), 0.07, 0.05, back=True); solid((min(u[0], v[0]) - 0.05, 0, min(u[1], v[1]) - 0.05), (max(u[0], v[0]) + 0.05, 1.1, max(u[1], v[1]) + 0.05), see=True)
-    # the shell: arches one before the other, each a little wider and higher, leaning out over the tracks
-    m, R = ((40, 12), (16, 5), (8, 2))[K.LOD]; low = -9.0
-    def arch(t, a, thick):
-        c, n = math.cos(a), math.sin(a); w = 5.0 + 1.9 * t ** 1.5 + thick; h = 8.05 + 1.15 * t ** 1.6 + thick; u = math.copysign(abs(c) ** 0.62, c) * w; y = max(0.0, n) ** 0.62 * h; e = 0.30 + 0.70 * min(1.0, y / 8.0) ** 1.4; return (MX + u, low + y, z0 + 0.9 - (0.9 + 8.6 * t) * e)
-    for (thick, face) in ((0.0, -1), (0.55, 1)):
-        N = lambda t, a: (lambda n: norm(n if n[0] * math.cos(a) + n[1] * math.sin(a) + 1e-9 > 0 else (-n[0], -n[1], -n[2])))(cross(sub(arch(min(1, t + .02), a, thick), arch(max(0, t - .02), a, thick)), sub(arch(t, min(math.pi, a + .02), thick), arch(t, max(0.0, a - .02), thick))))
-        for r in range(R):
-            for i in range(m):
-                t0, t1, a, b = r / R, (r + 1) / R, math.pi * i / m, math.pi * (i + 1) / m; Q = [arch(t0, a, thick), arch(t0, b, thick), arch(t1, b, thick), arch(t1, a, thick)]; M = [N(t0, a), N(t0, b), N(t1, b), N(t1, a)]
-                if face < 0: M = [tuple(-v for v in q) for q in M]
-                for f in ((0, 1, 2), (0, 2, 3)):
-                    p, q = [Q[v] for v in f], [M[v] for v in f]; c = cross(sub(p[1], p[0]), sub(p[2], p[0]))
-                    if sum(c[v] * (q[0][v] + q[1][v] + q[2][v]) for v in range(3)) < 0: p, q = [p[0], p[2], p[1]], [q[0], q[2], q[1]]
-                    tri('skin_in' if face < 0 else 'skin', *p, tuple(q))
-    for i in range(m):                                      # its lip, a line of light in it
-        a, b = math.pi * i / m, math.pi * (i + 1) / m; p, q, r, s = arch(1, a, 0), arch(1, b, 0), arch(1, b, 0.55), arch(1, a, 0.55); poly('skin', [p, q, r, s], (0, 0, -1)); f = lambda v, w, t: (v[0] + (w[0] - v[0]) * t, v[1] + (w[1] - v[1]) * t, v[2] + (w[2] - v[2]) * t - 0.02)
-        if K.LOD < 2: poly('neon_w', [f(p, s, 0.38), f(q, r, 0.38), f(q, r, 0.62), f(p, s, 0.62)], (0, 0, -1))
-    # between the shell and the tubes: a wall of dark rings
+# THE WING (2026-12-30, the owner: "make it architectural nice. Almost art", "don't like the gray wall"). One thing made forty times: a blade of white, thin as a leaf. At the terrace the blades
+# lie over one another like scales and are a vault; the further out over the track, the more each is turned about its own length, until they stand edge-on with the sky between them; on the
+# way they rise to a crest higher than the terrace, part over the track and lean back like the petals of a lily. They stand in a sheet of water, which makes the other half of each. Beside the
+# vault its folds go on as a shell of white flutes into two banks of grass: no wall is left. By night one slow current of light runs through all of them (texture -96, its coordinates the same
+# field for all). Everything hangs on t: 0 at the terrace, 1 the last blade.
+BLADES, REACH, DEEP, WATER = 42, 74.0, -9.6, -8.78         # how many; how far they go out; their feet; the water
+LAND = -9.2                                                 # the meadow they stand in
+def smooth(a, b, x): x = min(1.0, max(0.0, (x - a) / (b - a))); return x * x * (3 - 2 * x)
+def mix(a, b, k): return a + (b - a) * k
+def out_at(t): return 0.75 + (REACH - 0.75) * (0.34 * t + 0.66 * t * t)      # (closer together where they are a vault)
+def stand(t): return 5.9 + 6.6 * math.sin(math.pi * 0.90 * t) ** 1.15      # half the width between their feet
+def crest(t, s):                                           # how high over its foot, east (s 1) higher and later than west
+    k = t if s < 0 else max(0.0, t - 0.05 * smooth(0.2, 0.6, t)); return 8.5 * (1 - 0.42 * smooth(0.6, 1.0, t)) + (8.6 + 2.6 * s * smooth(0.25, 0.6, t)) * max(0.0, math.sin(math.pi * k ** 0.92)) ** 1.35
+
+
+def blade(t, s, v):
+    """A blade's middle line at v (0 its foot, 1 its tip): x, y, z in the airport's frame, over the ground before the terrace (z: out from the wall)."""
+    W, H, o = stand(t), crest(t, s), smooth(0.27, 0.96, t); shut = ((W, 0), (W * 1.03, 0.64 * H), (0.64 * W, H), (0, H)); wide = ((W, 0), (W - 1.2, 0.36 * H), (W - 1.6, 0.74 * H), (W + 1.5, H))
+    P = [(mix(a[0], b[0], o), mix(a[1], b[1], o)) for a, b in zip(shut, wide)]; w = 1 - v; B = (w * w * w, 3 * w * w * v, 3 * w * v * v, v * v * v); u, h = sum(b * q[0] for b, q in zip(B, P)), sum(b * q[1] for b, q in zip(B, P))
+    return MX + s * u, DEEP + h, WALL - out_at(t) - (0.5 + 7.6 * smooth(0.08, 0.75, t) * (1 - 0.45 * smooth(0.65, 1.0, t))) * (h / H) ** 1.5
+
+
+def section(t, s, v):
+    """There: the point, the blade's breadth, its thickness, the way across it (its outer edge flared away from the track) and out of it."""
+    e = 0.012; p = blade(t, s, v); T = norm(sub(blade(t, s, min(1, v + e)), blade(t, s, max(0, v - e)))); D = (0, 0, -1); k = K.dot(T, D); D = norm(sub(D, K.mul(T, k))); M = norm(cross(T, D))
+    if M[0] * s < -1e-9 or abs(M[0]) < 1e-6 and M[1] < 0 or v > 0.6 and M[1] < 0 and t < 0.3: M = K.mul(M, -1)
+    o = smooth(0.27, 0.96, t); f = math.radians(13 + 40 * smooth(0.05, 0.95, t) + 34 * o * (v - 0.35)); C = K.add(K.mul(D, math.cos(f)), K.mul(M, math.sin(f))); B = norm(K.add(K.mul(M, math.cos(f)), K.mul(D, -math.sin(f))))
+    c = mix(1.42, 1.02, t) * mix(1.0, (0.70 + 0.55 * math.sin(math.pi * min(1.0, v * 0.95)) ** 0.8) * (1 - 0.94 * smooth(0.50, 1.0, v) ** 1.25), smooth(0.24, 0.42, t)); return p, c, 0.05 + 0.15 * c, C, B
+
+
+def current(p): return ((p[2] - WALL) * 1.9 + (p[0] - MX) * 0.7, p[1] * 2.2)      # (where in the current of light a point lies)
+def light_strip(a, b, c, d, n):                            # a b along, c d back
+    g = 'mouth_l'; f = cross(sub(b, a), sub(c, a)); q = (a, b, c, d) if K.dot(f, n) > 0 else (d, c, b, a); k = 256.0 * 4 + 196
+    for i, j, m in ((0, 1, 2), (0, 2, 3)): lib.tuv(g, q[i], q[j], q[m], *[(k + current(q[w])[0], current(q[w])[1]) for w in (i, j, m)], (n, n, n))
+
+
+def soft(g, Q, N):
+    """A four-cornered piece with a normal at each corner, its front where they look."""
+    for f in ((0, 1, 2), (0, 2, 3)):
+        p, q = [Q[i] for i in f], [N[i] for i in f]; c = cross(sub(p[1], p[0]), sub(p[2], p[0]))
+        if K.dot(c, K.add(K.add(q[0], q[1]), q[2])) < 0: p, q = [p[0], p[2], p[1]], [q[0], q[2], q[1]]
+        tri(g, *p, tuple(q))
+
+
+def the_wing():
+    m, X, step = ((30, (-1, -0.62, 0, 0.62, 1), 1), (11, (-1, 0, 1), 1), (5, (-1, 1), 3))[K.LOD]; fat = (1.0, 1.15, 2.6)[K.LOD]; line_w = (0.055, 0.11, 0.30)[K.LOD]
+    for i in range(0, BLADES, step):
+        t = i / (BLADES - 1)
+        for s in (1, -1):
+            R = []
+            for j in range(m + 1):
+                p, c, d, C, B = section(t, s, j / m); c *= fat; R.append([(K.add(K.add(p, K.mul(C, 0.5 * c * x)), K.mul(B, e * 0.5 * d * (1 - x * x))), norm(K.add(K.mul(B, e), K.mul(C, 2 * x * d / c)))) for e in (1, -1) for x in X] + [(p, c, d, C, B)])
+            n = len(X)
+            for a, b in zip(R, R[1:]):
+                for e in (0, 1):
+                    for x in range(n - 1):
+                        q = [a[e * n + x], a[e * n + x + 1], b[e * n + x + 1], b[e * n + x]]
+                        if K.LOD == 2: q = [(v, K.mul(a[-1][4], 1 - 2 * e)) for v, _ in q]
+                        soft('skin' if e == 0 else 'skin_in', [v[0] for v in q], [v[1] for v in q])
+                # the line of light: on its inner side, along the edge that looks out
+                def on(r, x): p, c, d, C, B = r[-1]; return K.add(K.add(p, K.mul(C, 0.5 * c * 0.80 + x * line_w)), K.mul(B, -0.5 * d * (1 - 0.64) - 0.012))
+                light_strip(on(a, -1), on(b, -1), on(b, 1), on(a, 1), K.mul(a[-1][4], -1))
+            if K.LOD == 0:
+                for j in range(0, m, 5):                   # (solid as far up as anybody gets)
+                    p, q = R[j][-1][0], R[min(m, j + 5)][-1][0]
+                    if min(p[1], q[1]) < -2.0: solid([min(p[k], q[k]) - (0.25, 0, 0.45)[k] for k in range(3)], [max(p[k], q[k]) + (0.25, 0, 0.45)[k] for k in range(3)])
+
+
+def half_pool(z):
+    """Half the water's width, so far out from the wall."""
+    if z <= 0: return stand(0) + 0.6
+    lo, hi = 0.0, 1.0
+    for _ in range(30): m = 0.5 * (lo + hi); lo, hi = (m, hi) if out_at(m) < z else (lo, m)
+    return mix(stand(lo) + 1.7, 0.0, max(0.0, (z - REACH + 6) / 16.0) ** 2.2 if z > REACH - 6 else 0.0)
+
+
+def the_water():
+    """A plate of still water a hand over the meadow, in a rim of dark stone; a thread of light under the rim."""
+    n = (60, 24, 10)[K.LOD]; end = REACH + 10.0; S = [-0.85 if i == 0 else end * i / n for i in range(n + 1)]; L = [(half_pool(z), WALL - z) for z in S]; e = 0.55
+    Q = [(MX + w, z) for w, z in L] + [(MX - w, z) for w, z in L[::-1]][1:]; W = []
+    for i, p in enumerate(Q): a, b = Q[max(0, i - 1)], Q[min(len(Q) - 1, i + 1)]; l = math.dist(a, b); W.append((p[0] - (b[1] - a[1]) / l * e, p[1] + (b[0] - a[0]) / l * e))
+    if (W[2][0] - Q[2][0]) < 0: W = [(2 * q[0] - w[0], 2 * q[1] - w[1]) for q, w in zip(Q, W)]
+    for (w0, z0), (w1, z1) in zip(L, L[1:]): poly('mirror', [(MX - w0, WATER, z0), (MX + w0, WATER, z0), (MX + w1, WATER, z1), (MX - w1, WATER, z1)], (0, 1, 0))
+    for a, b, c, d in zip(Q, Q[1:], W[1:], W):
+        o = (d[0] - a[0], 0, d[1] - a[1]); poly('sill', [at3(a, WATER + 0.015), at3(b, WATER + 0.015), at3(c, WATER + 0.015), at3(d, WATER + 0.015)], (0, 1, 0)); poly('sill', [at3(d, LAND - 0.8), at3(c, LAND - 0.8), at3(c, WATER + 0.015), at3(d, WATER + 0.015)], o)
+        if K.LOD < 2: k = lambda q: (q[0] + o[0] * 0.03, q[1] + o[2] * 0.03); light_strip(at3(k(d), WATER - 0.13), at3(k(c), WATER - 0.13), at3(k(c), WATER - 0.07), at3(k(d), WATER - 0.07), norm(o))
     if K.LOD == 0:
-        y1 = -5.44 + 4.05
-        for x0, x1, a, b in ((MX - 5.1, MX - 2.2 - WIDE, low, 0.0), (MX + 2.2 + WIDE, MX + 5.1, low, 0.0), (MX - 5.1, MX + 5.1, y1, -0.4), (MX - 5.1, MX + 5.1, low, -5.44)): poly('tube_d', [(x0, a, z0 + 0.85), (x1, a, z0 + 0.85), (x1, b, z0 + 0.85), (x0, b, z0 + 0.85)], (0, 0, -1))
-        for k in range(5): p = arch(0.12 + 0.2 * k, 0.5 * math.pi, 0.0); K.room_light(MX - 2.2, p[1] - 0.5, p[2], 0.5, down=True); K.room_light(MX + 2.2, p[1] - 0.5, p[2], 0.5, down=True)
-    elif K.LOD == 1: poly('black', [(MX - 5.1, low, z0 + 0.8), (MX + 5.1, low, z0 + 0.8), (MX + 5.1, -0.4, z0 + 0.8), (MX - 5.1, -0.4, z0 + 0.8)], (0, 0, -1))
+        for (w0, z0), (w1, z1) in list(zip(L, L[1:]))[::2]: w = max(w0, w1); solid((MX - w - e, LAND - 1.0, min(z0, z1) - end / n), (MX + w + e, WATER, max(z0, z1))); K.nograss(MX - w - 0.8, min(z0, z1) - end / n, MX + w + 0.8, max(z0, z1))
+
+
+def at3(p, y): return (p[0], y, p[1])
+
+
+def the_shell(P):
+    """Beside the vault: flutes that go out from its outline like the folds of a shell, along the terrace's edge and down into the banks."""
+    F, r_, w_ = ((26, 9, 6), (26, 3, 2), (9, 1, 1))[K.LOD]; FAR = 36.0
+    for s in (1, -1):
+        E = [p for p in P if (p[0] - MX) * s > 0]; E = E if s > 0 else E[::-1]; E = [(MX, WALL)] + E; D = [0.0]
+        for a, b in zip(E, E[1:]): D.append(D[-1] + math.dist(a, b))
+        def along(d):                                      # the point of the terrace's edge so far from the middle, and the way out there
+            i = max(0, min(len(E) - 2, next((k for k in range(len(D) - 1) if D[k + 1] >= d), len(D) - 2))); a, b = E[i], E[i + 1]; k = (d - D[i]) / max(1e-6, D[i + 1] - D[i]); l = math.dist(a, b); return (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k), ((b[1] - a[1]) / l * s, 0, -(b[0] - a[0]) / l * s)
+        whole = FAR + 10.0
+        def ray(f):                                        # from the vault's outline (f 0 its crown, 1 its foot) to the edge, or down in the bank: (metres from the middle, height)
+            x, y, _ = blade(0.0, s, 1 - f); d = 1.2 + (whole - 1.2) * f ** 1.25; return ((x - MX) * s * 0.985, y - 0.03), (min(d, FAR), -0.93 - max(0.0, d - FAR))
+        def at(k, r):                                      # k: which flute and where across it; r: 0 .. 1 out
+            f = k / F; a, b = ray(f); u, y = mix(a[0], b[0], r), mix(a[1], b[1], r); q, o = along(u); g0, g1 = ray(math.floor(min(k, F - 1e-6)) / F), ray((math.floor(min(k, F - 1e-6)) + 1) / F)
+            wide = math.hypot(mix(g1[0][0] - g0[0][0], g1[1][0] - g0[1][0], r), mix(g1[0][1] - g0[0][1], g1[1][1] - g0[1][1], r)); c = k - math.floor(min(k, F - 1e-6)); d = 0.10 + 0.34 * wide * math.sqrt(max(0.0, 1 - (2 * c - 1) ** 2)) * (1 - r ** 14) + 0.9 * math.sin(math.pi * r) ** 1.5 * smooth(0, 0.3, f)
+            return q[0] + o[0] * d, y, q[1] + o[2] * d
+        for k in range(F):
+            for r in range(r_):
+                r0, r1 = r / r_, (r + 1) / r_
+                for c in range(w_):
+                    k0, k1 = k + c / w_, k + (c + 1) / w_; Q = [at(k0, r0), at(k0, r1), at(k1 - 1e-7, r1), at(k1 - 1e-7, r0)]; mid = along(ray((k + .5) / F)[1][0])[1]
+                    def nn(a, r):
+                        lo, hi = k + 1e-4, k + 1 - 1e-4; p, q = at(max(lo, a - 0.04), r), at(min(hi, a + 0.04), r); u, v = at(min(hi, max(lo, a)), max(0, r - 0.02)), at(min(hi, max(lo, a)), min(1, r + 0.02)); n = norm(cross(sub(q, p), sub(v, u))); return n if K.dot(n, mid) > 0 else K.mul(n, -1)
+                    soft('skin', Q, [mid] * 4 if K.LOD == 2 else [nn(k0, r0), nn(k0, r1), nn(k1, r1), nn(k1, r0)])
+                if K.LOD < 2 and k:                        # (a thread of the same light in each fold)
+                    a, b = at(k, r0), at(k, r1); o = along(ray(k / F)[1][0])[1]; q = lambda p, w: (p[0] + o[0] * 0.05, p[1] + w, p[2] + o[2] * 0.05); light_strip(q(a, -0.02), q(b, -0.035), q(b, 0.035), q(a, 0.02), o)
+
+
+WALL = -202.6                                               # (where the terrace's edge crosses the line)
+def the_mouth():
+    """The terrace's edge, and in it the way under the ground."""
+    P = rim(); step = (1, 2, 4)[K.LOD]; I = sorted(set(range(0, len(P), step)) | {len(P) - 1})
+    for i, j in zip(I, I[1:]):
+        a, b = P[i], P[j]; l = math.dist(a, b); o = ((b[1] - a[1]) / l, 0, -(b[0] - a[0]) / l); q = lambda p, d: (p[0] - o[0] * d, p[1] - o[2] * d)
+        poly('skin', [at3(a, -0.95), at3(b, -0.95), at3(b, 0.0), at3(a, 0.0)], o)
+        if K.LOD < 2: a_, b_ = q(a, -0.02), q(b, -0.02); poly('neon_c', [at3(a_, -0.30), at3(b_, -0.30), at3(b_, -0.24), at3(a_, -0.24)], o)
+        if K.LOD == 0:                                      # glass before the drop
+            u, v = q(a, 0.55), q(b, 0.55)
+            for e in (1, -1): poly('rail_glass', [at3(u, 0.05), at3(v, 0.05), at3(v, 1.05), at3(u, 1.05)], (o[0] * e, 0, o[2] * e))
+            lib.beam('metal_l', at3(u, 1.05), at3(v, 1.05), (0, 1, 0), 0.07, 0.05, back=True); solid((min(u[0], v[0]) - 0.05, 0, min(u[1], v[1]) - 0.05), (max(u[0], v[0]) + 0.05, 1.1, max(u[1], v[1]) + 0.05), see=True)
+    the_shell(P); the_wing(); the_water()
+    # behind the vault, round the two tubes: dark, and a line of light round them
+    x0, x1, z = MX - 6.4, MX + 6.4, WALL + 0.85; top = -5.44 + 4.05; a, b = MX - 2.2 - WIDE, MX + 2.2 + WIDE
+    if K.LOD: poly('black', [(x0, DEEP, z), (x1, DEEP, z), (x1, -0.4, z), (x0, -0.4, z)], (0, 0, -1)); return
+    for u, v, h0, h1 in ((x0, a, DEEP, -0.3), (b, x1, DEEP, -0.3), (a, b, top, -0.3), (a, b, DEEP, -5.44)): poly('tube_d', [(u, h0, z), (v, h0, z), (v, h1, z), (u, h1, z)], (0, 0, -1))
+    for u, v, h0, h1 in ((a - 0.16, a - 0.04, -5.4, top + 0.16), (b + 0.04, b + 0.16, -5.4, top + 0.16), (a - 0.04, b + 0.04, top + 0.04, top + 0.16)): light_strip((u, h0, z - 0.03), (v, h0, z - 0.03), (v, h1, z - 0.03), (u, h1, z - 0.03), (0, 0, -1))
+    # lamps in the water's edge that wash them, cool; under the vault warm ones
+    for t, w in ((0.08, 0.40), (0.24, 0.52), (0.38, 0.70), (0.51, 0.88), (0.63, 0.98), (0.75, 0.98), (0.87, 0.86), (0.98, 0.7)):
+        for s in (1, -1): K.P.col.append('lightin %.2f %.2f %.2f %.2f spot %.3f %.3f %.3f 30 72 night reach 24 colour %s glow' % (MX + s * (stand(t) - 3.2), WATER + 0.25, WALL - out_at(t), w, *norm((s * 0.42, 1, -0.10)), '0.36 0.62 1.25' if s > 0 else '0.70 0.44 1.22'))
+    for t in (0.06, 0.20):
+        for s in (1, -1): p = blade(t, s, 0.86); K.room_light(p[0], p[1] - 0.6, p[2], 0.5, down=True)
 
 
 # ------------------------------------------------------------------------------------------------ the whole
 def metro():
     W = wells()
     for H in W: round_a_well(H, 1 if H[0][1] > 0 else -1)
-    the_mouth()
     if K.LOD: return
     with part('u'):                                         # (under the ground: drawn only from near)
         the_hall(); the_platform(); tubes(); the_stair(1); the_stair(-1)
@@ -329,6 +436,9 @@ material tube_d          -1 0.115 0.118 0.125 own 0.004 0.004 0.006
 material stone_d         27 0.20 0.20 0.21 tile 2.0
 material stone_w         27 0.62 0.60 0.57 tile 3.2
 material skin            -6 0.86 0.86 0.85
+material mouth_l        -96 1.00 1.00 1.00
+material mirror          -87 0.010 0.022 0.022
+material sill            24 0.16 0.16 0.17 tile 2.0
 material skin_in         -6 0.80 0.80 0.79 night room 0.10 0.085 0.06
 material led_d           -1 0.95 0.94 0.90 glow 1.7 1.58 1.36 day
 material neon_cd         -1 0.02 0.52 0.86 glow 0.06 1.05 1.9 day
@@ -345,11 +455,14 @@ def make():
     r = lambda x0, z0, x1, z1: '  shape rect %.1f %.1f %.1f %.1f\n' % (X + x0, Z + z0, X + x1, Z + z1)
     open(os.path.join(OUT, ID + '.places'), 'w', newline='\n').write('# The bed of the station and the tunnels under Neo City\'s airport (tools/planet/neo_metro.py): the land under the paving lies lower there.\nplace %s\n' % ID
         + r(-27, line.PORTAL + 0.5, 2.6, 60) + r(-67, 26, 2.6, 139) + '  at %.0f %.3f %.0f\n  ground sink 9.80 feather -4.2 -0.4\n  order 2\n' % (X, Y, Z))
-    # and before the mouth it goes down from the country to just under the rails (a place of its own: a place has one way of shaping the land)
+    # and before the mouth it goes down from the country to just under the rails, between two banks. A place of its own, the wing with it: a place has one way of shaping the land, and one distance
+    # to which its lamps burn (the wing's by night are seen from the road, those under the ground from the platform)
     G = os.path.join(neo.ROOT, 'assets', 'sectors', 'neo-mouth'); os.makedirs(G, exist_ok=True); f = os.path.join(G, 'place.pkg'); v = re.search(r'^version (\d+)', open(f).read(), re.M) if os.path.exists(f) else None
-    open(os.path.join(G, 'neo-mouth.places'), 'w', newline='\n').write('# The land before the mouth of the train\'s tunnel at Neo City\'s airport (tools/planet/neo_metro.py).\nplace neo-mouth\n' + r(-36, -330, 14, line.PORTAL - 5)
-        + '  at %.0f %.3f %.0f\n  clear rocks 4\n  clear props 4\n  clear trees 9\n  ground slope %.2f at %.0f %.0f to %.2f at %.0f %.0f blend 24\n  order 1\n' % (X - 11, Y, Z - 260, Y - 8.0, X - 11, Z + line.PORTAL, neo.CITY[1] + 2.4, X - 11, Z - 330))
-    open(f, 'w', newline='\n').write('# The land before the tunnel\'s mouth (tools/planet/neo_metro.py).\nvibe-place 2\nid neo-mouth\nversion %s\nplaces neo-mouth.places\n' % (v.group(1) if v else '1'))
+    open(os.path.join(G, 'neo-mouth.places'), 'w', newline='\n').write('# The land before the mouth of the train\'s tunnel at Neo City\'s airport (tools/planet/neo_metro.py).\nplace neo-mouth\n' + r(MX - 9.5, WALL - 14, MX + 9.5, WALL - 5) + r(MX - 16.5, WALL - 78, MX + 16.5, WALL - 13) + r(MX - 8, -330, MX + 8, WALL - 77)
+        + '  at %.0f %.3f %.0f\n  clear rocks 4\n  clear props 4\n  clear trees 9\n  ground slope %.2f at %.0f %.0f to %.2f at %.0f %.0f blend 22\n  order 1\n' % (X, Y, Z, Y + LAND, X - 11, Z + WALL - 80, Y + LAND + 0.6, X - 11, Z - 330))
+    mk.make('mouth', the_mouth, G); have = line.materials(); have.update({l.split()[1]: l for l in MATERIALS.split('\n')}); want = dict.fromkeys(g.split('@')[0] for g in mn.groups(os.path.join(G, 'mouth.mesh')))
+    open(f, 'w', newline='\n').write('# THE WING OVER THE MOUTH OF THE TRAIN\'S TUNNEL at Neo City\'s airport, its water, and the land before it (tools/planet/neo_metro.py; docs/systems/highmill.md "The train").\nvibe-place 2\nid neo-mouth\nversion %s\nplaces neo-mouth.places\n' % (v.group(1) if v else '1')
+        + 'box plot -84 -296 34 -124 top 13\n\nstream mouth mouth.mesh read 2200 free 2600\ncol mouth.col\nlevel near in 330 out 370 draw mouth:s\nlevel plain in 1500 out 1650 draw mouth:l1\nlevel far draw mouth:l2\nroomlights 520 640\n\n' + '\n'.join(have[g] for g in want) + '\n')
     f = os.path.join(OUT, 'place.pkg'); v = re.search(r'^version (\d+)', open(f).read(), re.M) if os.path.exists(f) else None; have = line.materials(); have.update({l.split()[1]: l for l in MATERIALS.split('\n')})
     want = dict.fromkeys(g.split('@')[0] for g in mn.groups(os.path.join(OUT, 'metro.mesh'))); lost = [g for g in want if g not in have]
     if lost: sys.exit('neo_metro.py: no material for ' + ' '.join(lost))

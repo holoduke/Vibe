@@ -120,10 +120,18 @@ tracks (two stops of the line), seven trains of three cars, one every hundred se
 | The viaduct and the stations in the city | `assets/sectors/neo-viaduct` | `neo_line.py city` |
 | Two tracks side by side over the country, a pier shaped like a cup every 36 m | `neo-rail` | `neo_line.py rail` |
 | The trains, the platforms' doors, who waits there, the timetable | `neo-line` | `neo_line.py line` |
-| The station under the airport, the tunnels, the loop, the mouth in the terrace | `neo-metro` (and `neo-mouth`: the land before it) | `neo_metro.py` |
+| The station under the airport, the tunnels, the loop | `neo-metro` | `neo_metro.py` |
+| The wing over the tunnel's mouth, its water, the land before it | `neo-mouth` | `neo_metro.py` (`the_mouth`) |
 
 - **The way there** (`ROUTE`, `RISE`: the middle between the two tracks and how high the rails lie): west out of the lakes, over the hills round the city where they are lowest, then straight
   over the valleys, up to 29 m above them. At 26 m/s there, 13 in the city, 8 round the loop (`paces()`; a point of the track says `pace`).
+- **The wing over the tunnel's mouth** (2026-12-30, the owner: "make it architectural nice. Almost art", "don't like the gray wall"; `neo_metro.py the_wing`): one thing made forty-two times on either side,
+  a white blade as thin as a leaf. All hangs on `t`, 0 at the terrace and 1 the last blade: `blade` is its middle line (a curve that goes from half an arch to a petal that leans back), `section` its breadth
+  and how far it is turned about its own length. So at the terrace they lie over one another like scales and are a vault, further out they stand edge-on with the sky between them. Beside the vault its folds
+  go on as a shell of flutes (`the_shell`) into two banks of grass: the land falls to the track in a hollow and meets the terrace's edge everywhere else, so there is no retaining wall. They stand in a plate
+  of still water (`the_water`) that lies a hand over the meadow, not in a hole. By night a slow current of light runs through all of it: every line of light is the material `-96` with its coordinates out of one
+  field (`current`), so that it is one current and not eighty; sixteen coloured lamps in the water's edge wash the blades, blue on the east, violet on the west. It costs nothing that shows: 8.0 - 9.3 ms a
+  picture at 2560 x 1440 beside it, by day and by night, as the airport's other views. A place of its own because its lamps must burn to 520 m and the station's only to 40 m.
 - **Under the airport** the rails lie 7.42 m below the paving. The land there is lowered under the paving only (`ground sink`), so nothing of it shows; the forecourt has two oval openings
   (`Airport.wells` in `neo_plan.py`), a stair in each, and the hall's own columns that stand there go on down to the platform. Two lifts are the way in and out of who waits (`neo_metro.waiting`).
   It is drawn only within 60 m of it (`detail below`), its lamps likewise; rain and snow fall in through the openings and nowhere else (`shelter`).

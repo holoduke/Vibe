@@ -581,7 +581,7 @@ def materials():
     have = {l.split()[1]: l.rstrip('\n') for l in open(os.path.join(plan.OUT, 'place.pkg')) if l.startswith('material ')}
     have['train_win'] = 'material train_win       -2 0.022 0.028 0.036 glow 1.7 1.35 0.90 night lamp 0 1 untraced'
     have.update({m: 'material %-15s %s' % (m, v) for m, v in train.MATERIALS.items()})
-    have['pier'] = 'material pier            -1 0.44 0.44 0.43'; have['beam'] = 'material beam            -1 0.60 0.60 0.585'      # (concrete, not paint: under a street lamp white burns)
+    have['pier'] = 'material pier            -1 0.44 0.44 0.43'; have['beam'] = 'material beam            -1 0.60 0.60 0.585'; have['stone'] = 'material stone           -1 0.52 0.52 0.51'      # (concrete, not paint: under a street lamp white burns)
     return have
 
 
