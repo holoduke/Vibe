@@ -3,6 +3,12 @@
 
 #include "soil_relief.glsl"
 
+// (RM_ONE_COPY: [[dont_unroll]] where the includer defines it so, as terrain_raymarch.frag does;
+//  other includers get a plain loop)
+#ifndef RM_ONE_COPY
+#define RM_ONE_COPY
+#endif
+
 // Winter: the snow is a layer of its own on top of the ground, as in a
 // ray-marched snow scene - a bumpy sheet smoothly joined (smooth maximum) with
 // wind-blown drifts. It is part of the marched height, so it has a real
@@ -459,11 +465,6 @@ float terrainB_lod_pw(vec2 p, float ray_t, float tpl) {
 // road's shelf, sculpting) is still evaluated at the three points, with the formula's value
 // stepped along its slope. Was three passes of up to 20 octaves a pixel: the largest single
 // item of the shading (docs/ARCHITECTURE.md, where the frame goes).
-// (RM_ONE_COPY: [[dont_unroll]] where the includer defines it so, as terrain_raymarch.frag does;
-//  other includers get a plain loop)
-#ifndef RM_ONE_COPY
-#define RM_ONE_COPY
-#endif
 float terrainB_slope(vec2 wp, float ray_t, float tpl, float e, out float bR, out float bU) {
     vec2 p = rm_flat_p0(wp);
     int oct_full = int(pc.tex_params.w);
