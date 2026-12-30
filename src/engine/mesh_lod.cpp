@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <atomic>
+#include <unordered_map>
 #include <unordered_set>
 #include <mutex>
 #include <thread>
@@ -24,7 +25,7 @@ uint64_t fnv1a(const void* data, size_t n, uint64_t h) {
     for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; }
     return h;
 }
-constexpr uint32_t kCacheVersion = 7;      // bump when the levels are made another way (4: the halving chain, eight levels; 5: loose pieces pruned from the first level; 6: a step that will not go is tried with a later step's error; 7: two-sided sheets get none)
+constexpr uint32_t kCacheVersion = 8;      // bump when the levels are made another way (4: the halving chain, eight levels; 5: loose pieces pruned from the first level; 6: a step that will not go is tried with a later step's error; 7: two-sided sheets get none; 8: nor does lettering)
 constexpr size_t   kMinTris = 64;           // a mesh under this keeps its one list
 constexpr size_t   kFloorTris = 24;         // no level under this many triangles
 // The error each step may make at most, as a share of the mesh's size (meshopt_simplifyScale):
@@ -55,6 +56,46 @@ bool mostly_two_sided(const std::vector<uint32_t>& welded) {
     for (size_t t = 0; t < n; ++t) twins += tris.count(key(welded[3 * t], welded[3 * t + 2], welded[3 * t + 1]));
     return twins * 2 > n;
 }
+
+// LETTERING (2026-12-30; a hall's name had lost half its strokes at 40 m). A sign's word, a painted mark, a row of panes: loose quads
+// of two triangles in one plane. An edge collapse can only make a wedge of such a quad - half of it gone at an error of its
+// width, four pixels -, never a simpler quad. A mesh whose triangles are mostly such pairs, each in the plane of the pair before
+// or after it, gets no levels: it has two triangles a stroke as it is.
+bool mostly_strokes(const std::vector<uint32_t>& welded, const Vertex* verts) {
+    const size_t n = welded.size() / 3;
+    auto corner = [&](size_t t, size_t c) { return welded[3 * t + c]; };
+    // (how many triangles have an edge: strokes that meet share a corner, never an edge)
+    auto edge = [&](size_t t, size_t c) {
+        const uint32_t a = corner(t, c), b = corner(t, (c + 1) % 3);
+        return (uint64_t((std::min)(a, b)) << 32) | (std::max)(a, b);
+    };
+    std::unordered_map<uint64_t, uint32_t> uses;
+    uses.reserve(3 * n);
+    for (size_t t = 0; t < n; ++t) for (size_t c = 0; c < 3; ++c) ++uses[edge(t, c)];
+    struct Quad { glm::vec3 n{0.0f}, p{0.0f}; bool loose = false; };
+    size_t in_plane = 0;
+    Quad last;
+    bool last_counted = false;
+    for (size_t t = 0; t + 1 < n; ++t) {
+        uint32_t shared = 0, others = 0;
+        for (size_t a = 0; a < 3; ++a) {
+            const uint64_t e = edge(t, a), f = edge(t + 1, a);
+            shared += e == edge(t + 1, 0) || e == edge(t + 1, 1) || e == edge(t + 1, 2) ? 1u : 0u;
+            others += uses[e] + uses[f];
+        }
+        if (shared != 1 || others != 8) continue;              // (the diagonal twice two, the four sides one each)
+        const glm::vec3 a = verts[corner(t, 0)].position, x = glm::cross(verts[corner(t, 1)].position - a, verts[corner(t, 2)].position - a);
+        const float l = glm::length(x);
+        Quad q;
+        q.p = a; q.n = l > 1e-12f ? x / l : glm::vec3(0.0f); q.loose = l > 1e-12f;
+        const bool same = q.loose && last.loose && glm::dot(q.n, last.n) > 0.999f && std::abs(glm::dot(q.p - last.p, q.n)) < 0.03f;
+        if (same) in_plane += last_counted ? 2 : 4;
+        last_counted = same;
+        last = q;
+        ++t;                                                   // (the pair's second triangle)
+    }
+    return in_plane * 2 > n;
+}
 }  // namespace
 
 MeshLods build_mesh_lods(const Vertex* verts, size_t vertex_count, const uint32_t* indices, size_t index_count) {
@@ -69,6 +110,7 @@ MeshLods build_mesh_lods(const Vertex* verts, size_t vertex_count, const uint32_
     std::vector<uint32_t> welded(index_count);
     meshopt_generateShadowIndexBuffer(welded.data(), indices, index_count, &verts[0].position.x, vertex_count, sizeof(glm::vec3), sizeof(Vertex));
     if (mostly_two_sided(welded)) return L;
+    if (mostly_strokes(welded, verts)) return L;
 
     // (each vertex's representative in the welded mesh)
     std::vector<uint32_t> rep(vertex_count);
