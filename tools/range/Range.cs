@@ -142,6 +142,51 @@ public static class Range
         return u;
     }
 
+    // THE FOOTHILLS (2026-12-30, the owner: "mountains should not start suddenly. Rolling hills"; and roads that go up to a hill's top and down
+    // again). The rivers' map alone goes from the plain to slopes of forty in a hundred within half a kilometre. So on top of it lies a belt of
+    // rolling land, two kilometres wide toward the sea and four behind: round hills of 30 to 110 m, a kilometre from top to top. It fills the
+    // mountains' lowest valleys too and fades as they climb (`keep`: no summit, saddle or high slope is moved by it).
+    // Not on the volcano's survey (src/engine/volcano.h), nor beside the rivers of home.streams: their valleys were laid out on the land as it is.
+    static double Grad(double x, double y, int seed) {              // gradient noise, about -1 .. 1: round everywhere
+        double i = Math.Floor(x), j = Math.Floor(y), u = x-i, v = y-j;
+        Func<double,double> s = t => t*t*t*(t*(t*6-15)+10);
+        Func<int,int,double> g = (a, b) => { double t = Hash((int)i+a, (int)j+b, seed)*2*Math.PI; return Math.Cos(t)*(u-a)+Math.Sin(t)*(v-b); };
+        return 1.6*Mix(Mix(g(0,0), g(1,0), s(u)), Mix(g(0,1), g(1,1), s(u)), s(v));
+    }
+    // (the rule's villages that stood on this plain before it had hills keep their ground: they are found by the land, and would stand elsewhere -
+    //  tests/test_settlements.cpp "they stay where they are". x, z, metres round it that stay as they were)
+    static readonly double[][] Villages = { new double[]{-6330, 23273, 900} };      // Beaconstrand
+    // (where the sea comes in over the range's east edge: z, how far west; the hills keep off it - they had filled two bays. From `vibe_sectors land`, every 250 m)
+    static readonly double[] Sea = {
+        22500,-5750, 22750,-5750, 23000,-6000, 23250,-6000, 23500,-5750, 33250,-6750, 33500,-7000, 33750,-7000, 34000,-7500, 34250,-7250, 34500,-7250,
+        34750,-7500, 35000,-7500, 35250,-7250, 35500,-7250, 35750,-7000, 36000,-7000, 36250,-7000, 36500,-7250, 36750,-7500, 37000,-7250, 37250,-7500,
+        37500,-7500, 37750,-6750, 38000,-7250, 38250,-7250, 38500,-7250, 38750,-7250, 39000,-7000, 39250,-6750, 39500,-6750, 41250,-6750, 47250,-6250,
+        47500,-7500, 47750,-8250, 48000,-8750, 48250,-8750, 48500,-8500, 48750,-8250, 49000,-7500, 49250,-7000, 49500,-7000, 49750,-6750, 50000,-6750,
+        50250,-6750, 50500,-6750, 50750,-6500, 51000,-6500, 51250,-6500, 51500,-6250, 51750,-6250, 52000,-6000
+    };
+    static void Foothills(float[] f, string streams) {
+        const double East = -5600, North = -65536;                  // (src/engine/range.h)
+        var river = new System.Collections.Generic.List<double[]>(); bool on = false;
+        foreach (string l in File.ReadAllLines(streams)) {
+            string[] w = l.Split(new char[]{' ','\t'}, StringSplitOptions.RemoveEmptyEntries); if (w.Length < 2) continue;
+            if (w[0] == "river" || w[0] == "stream") on = w[0] == "river";
+            else if (w[0] == "at" && on) { var C = System.Globalization.CultureInfo.InvariantCulture; double x = double.Parse(w[1], C), z = double.Parse(w[2], C); if (x < East+1400) river.Add(new double[]{x, z}); }
+        }
+        Parallel.For(0, H, y => { for (int x = 0; x < W; ++x) {
+            double X = East-(y+.5)*Cell, Z = North+(x+.5)*Cell, s = (x+.5)*Cell, h0 = f[y*W+x];
+            double e = Ease((-5720-X)/1700)*Ease((X+21900)/2900)*Ease(s/9000)*Ease((W*Cell-s)/9000)*(1-Ease((h0-70)/330));
+            e *= Math.Max(Ease((-7650-X)/700), Math.Max(Ease((-250-Z)/700), Ease((Z-7300)/700)));
+            if (e <= 0) continue;
+            double near = 1e9; foreach (double[] p in river) near = Math.Min(near, (X-p[0])*(X-p[0])+(Z-p[1])*(Z-p[1]));
+            e *= Ease((Math.Sqrt(near)-190)/800);
+            for (int i = 0; i < Sea.Length; i += 2) { double u = Math.Max(0, Sea[i+1]-X), v = Z-Sea[i], d = u*u+v*v; if (d < 1300*1300) e *= Ease((Math.Sqrt(d)-300)/950); }
+            foreach (double[] v in Villages) e *= Ease((Math.Sqrt((X-v[0])*(X-v[0])+(Z-v[1])*(Z-v[1]))-v[2])/900);
+            double a = X/1000, b = Z/1000, wa = a+.35*Grad(a/2.3, b/2.3, 201), wb = b+.35*Grad(a/2.3, b/2.3, 202);
+            double h = 58+34*Grad(a/4.6, b/4.6, 206)+86*Grad(wa/1.2, wb/1.2, 203)+50*Grad(wa/.70+3.1, wb/.70, 204)+5*Grad(wa/.34, wb/.34+7.7, 205);
+            f[y*W+x] = (float)(h0+e*8*Math.Log(1+Math.Exp(h/8)));   // (never under the plain, and no edge where it would be)
+        } });
+    }
+
     public static void Bake(string dir, string preview) {
         // large valleys at 64 m, then the side valleys and spurs at 32 m
         int w = W/2, d = H/2;
@@ -156,10 +201,11 @@ public static class Range
         }
         f = Erode(f, Lift(W, H, Cell), W, H, Cell, 60, KK, UU, 1.05);
         float top = 0; foreach (float z in f) top = Math.Max(top, z);
+        for (int i = 0; i < f.Length; ++i) f[i] = (float)(Peak*(1-Math.Pow(1-Sat(f[i]/top), 1.22)));      // (the lower crests lifted a little: a barrier, not one summit)
+        Foothills(f, Path.Combine(dir, "home.streams"));
         byte[] raw = new byte[W*H*2];
         double[] ridge = new double[W];
         for (int i = 0; i < f.Length; ++i) {
-            f[i] = (float)(Peak*(1-Math.Pow(1-Sat(f[i]/top), 1.22)));      // (the lower crests lifted a little: a barrier, not one summit)
             int c = (int)Math.Round(f[i]*64); raw[2*i] = (byte)c; raw[2*i+1] = (byte)(c>>8);
             ridge[i%W] = Math.Max(ridge[i%W], f[i]);
         }

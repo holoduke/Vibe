@@ -94,6 +94,22 @@ Road road_along(const std::vector<glm::vec3>& points, float limit, bool one_way)
     return r;
 }
 
+Road roads_along(const std::vector<std::vector<glm::vec3>>& courses, float limit, bool one_way) {
+    auto all = std::make_shared<std::vector<Road>>();
+    for (const auto& c : courses) if (Road r = road_along(c, limit, one_way); r.at) all->push_back(std::move(r));
+    if (all->empty()) return {};
+    if (all->size() == 1) return all->front();
+    Road out;
+    out.limit = limit; out.one_way = one_way;
+    float s = 0.0f;
+    for (const Road& r : *all) { out.loops.push_back({ s, r.length }); out.length = s + r.length; s = out.length + Road::kApart; }
+    out.at = [all, loops = out.loops](float at, glm::vec3& pos, glm::vec2& dir) {
+        size_t i = 0; while (i + 1 < loops.size() && at >= loops[i].from + loops[i].length + 0.5f * Road::kApart) ++i;
+        return (*all)[i].at(at - loops[i].from, pos, dir);
+    };
+    return out;
+}
+
 void World::set_hikers(bool on) { d_->hikers = on; }
 
 bool World::shift(glm::vec3 d) {

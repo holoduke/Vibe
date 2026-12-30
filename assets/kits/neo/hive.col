@@ -1,0 +1,12 @@
+# hive: in its own frame (tools/planet/make_highmill.py)
+lightin -23.25 3.80 10.30 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 0.1 1.1 0.55 glow
+lightin -11.62 3.80 10.30 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 1.35 0.1 0.62 glow
+lightin 7.75 3.80 10.30 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 0.1 0.75 1.3 glow
+lightin 19.38 3.80 10.30 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 0.1 1.1 0.55 glow
+lightin 23.25 3.80 -10.30 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 1.4 0.62 0.12 glow
+lightin 11.63 3.80 -10.30 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 0.55 0.22 1.4 glow
+lightin -7.75 3.80 -10.30 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 1.35 0.1 0.62 glow
+lightin -19.38 3.80 -10.30 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 0.55 0.22 1.4 glow
+box -31.000 0.000 -8.600 31.000 88.500 8.600
+box -34.400 0.000 -3.200 34.400 88.500 3.200
+box -31.000 6.000 -10.400 31.000 88.500 10.400

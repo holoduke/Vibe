@@ -5,7 +5,7 @@
 # A clip whose last picture is not its first (the flight) goes over into its own beginning.
 set -e
 RAW="$1"; shift
-OUT="$(cd "$(dirname "$0")/../.." && pwd)/assets/sectors/highmill/film"
+OUT="$(cd "$(dirname "$0")/../.." && pwd)/assets/sectors/highmill/film"      # (ramen and flight are shown in the Heights too: those two go to assets/kits/neo/film)
 mkdir -p "$OUT"
 one() {      # name, width x height, a filter for its picture
     local n="$1" size="$2" look="$3" src="$RAW/$1.mp4"

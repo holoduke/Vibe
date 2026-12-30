@@ -178,7 +178,8 @@ def check():
         n, mir, turn, x, y, z = w[1], int(w[2]), int(w[4]), float(w[5]), float(w[6]), float(w[7])
         if n not in seen:
             V = []; use = False
-            for m in open(os.path.join(plan.OUT, n + '.mesh')):
+            f = os.path.join(plan.OUT, n + '.mesh')
+            for m in open(f if os.path.exists(f) else os.path.join(plan.OUT, '..', '..', 'kits', 'neo', n + '.mesh')):
                 if m[0] == 'm': use = m.split()[1].split('.')[0] in ('s', 'l1')
                 elif use: V.append(m.split()[:3])
             seen[n] = np.array(V, float).reshape(-1, 3, 3)

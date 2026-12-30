@@ -921,7 +921,11 @@ struct World::Impl {
     // jumped two metres sideways where the way in left the lane, and turned on the spot.)
     static constexpr float kWheelbase = 2.7f, kMaxSteer = 0.60f, kSteerRate = 1.5f;
     static constexpr float kAccel = 1.8f, kBrake = 3.2f, kSideways = 2.6f;
-    float wrap_s(float s) const { if (road.length <= 0.0f) return 0.0f; s = std::fmod(s, road.length); return s < 0.0f ? s + road.length : s; }
+    float wrap_s(float s) const { return road.wrap(s); }
+    // somewhere on the road, by chance
+    float road_anywhere(Rng& r) const { return road.loops.empty() ? r.range(0.0f, std::max(road.length, 1.0f)) : road.part(r.uni()); }
+    // how far apart two places on it are
+    float road_apart(float a, float b) const { return road.loops.empty() ? std::abs(wrap_s(a - b + 0.5f * road.length) - 0.5f * road.length) : std::abs(road.between(a, b)); }
     // The middle of the car's lane `s` along the road, and the way it runs for this car.
     // (`lat`: so far right of the centre line instead - a car that passes another drives on the left)
     bool lane_at(const Agent& c, float s, glm::vec3& p, glm::vec2& fwd, float lat = kLane) const;

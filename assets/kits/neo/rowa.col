@@ -1,0 +1,24 @@
+# rowa: in its own frame (tools/planet/make_highmill.py)
+box -22.000 4.600 -7.500 -15.000 19.000 7.500
+box -15.000 4.600 -7.500 -8.800 29.200 7.500
+box -8.800 4.600 -7.500 -0.400 22.400 7.500
+box -0.400 4.600 -7.500 6.400 15.600 7.500
+box 6.400 4.600 -7.500 13.800 25.800 7.500
+box 13.800 4.600 -7.500 22.000 32.600 7.500
+lightin -16.50 3.70 8.90 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 1.35 0.1 0.62 glow
+lightin -8.25 3.70 8.90 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 0.1 0.75 1.3 glow
+lightin 5.50 3.70 8.90 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 1.4 0.62 0.12 glow
+lightin 13.75 3.70 8.90 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 1.4 0.62 0.12 glow
+lightin 16.50 3.70 -8.90 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 0.1 0.75 1.3 glow
+lightin 8.25 3.70 -8.90 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 1.4 0.62 0.12 glow
+lightin -5.50 3.70 -8.90 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 0.55 0.22 1.4 glow
+lightin -13.75 3.70 -8.90 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 0.55 0.22 1.4 glow
+lightin -15.50 6.97 -9.10 1.60 spot 0.000 -0.958 -0.287 34 76 night reach 14 colour 1.35 0.1 0.62 glow
+lightin -14.50 6.94 9.10 1.60 spot 0.000 -0.958 0.287 34 76 night reach 14 colour 1.4 0.62 0.12 glow
+lightin -9.30 8.28 -9.10 1.60 spot 0.000 -0.958 -0.287 34 76 night reach 14 colour 1.4 0.62 0.12 glow
+lightin -0.90 7.57 -9.10 1.60 spot 0.000 -0.958 -0.287 34 76 night reach 14 colour 0.55 0.22 1.4 glow
+lightin 0.10 7.23 9.10 1.60 spot 0.000 -0.958 0.287 34 76 night reach 14 colour 0.1 1.1 0.55 glow
+lightin 13.30 8.50 -9.10 1.60 spot 0.000 -0.958 -0.287 34 76 night reach 14 colour 0.1 0.75 1.3 glow
+lightin 14.30 6.72 9.10 1.60 spot 0.000 -0.958 0.287 34 76 night reach 14 colour 1.35 0.1 0.62 glow
+lightin 21.50 8.15 -9.10 1.60 spot 0.000 -0.958 -0.287 34 76 night reach 14 colour 1.35 0.1 0.62 glow
+box -22.000 0.000 -7.100 22.000 4.600 7.100

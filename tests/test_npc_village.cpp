@@ -214,3 +214,39 @@ TEST_CASE("Cars keep to a small place's own road: its limit, one way, nobody tur
     CHECK(way > 5 * 240.0 * 4.0);                               // (they get on)
     REQUIRE(w.sane());
 }
+
+TEST_CASE("A city's cars drive on several streets, each on its own", "[npc][village]") {
+    // two rings beside each other, 700 m apart, and a third of another length: one course with nothing between them (Road::loops)
+    const auto circle = [](glm::vec3 c, float R, int n) { std::vector<glm::vec3> p; for (int i = 0; i <= n; ++i) { const float a = 6.2831853f * float(i % n) / float(n); p.push_back(c + glm::vec3(R * std::cos(a), 0.0f, R * std::sin(a))); } return p; };
+    const glm::vec3 mid[3] = { { 0, 0, 0 }, { 700, 20, 0 }, { 0, 0, -800 } }; const float R[3] = { 120.0f, 90.0f, 200.0f };
+    const Road r = roads_along({ circle(mid[0], R[0], 180), circle(mid[1], R[1], 140), circle(mid[2], R[2], 300) }, 11.0f, false);
+    REQUIRE(r.loops.size() == 3);
+    // over an end it goes on at the same circuit's beginning, back over a beginning at its end; between two circuits there is no way
+    for (const Road::Loop& l : r.loops) {
+        CHECK(std::abs(r.wrap(l.from + l.length + 5.0f) - (l.from + 5.0f)) < 0.01f); CHECK(std::abs(r.wrap(l.from - 5.0f) - (l.from + l.length - 5.0f)) < 0.01f);
+        CHECK(std::abs(r.between(l.from + 3.0f, l.from + l.length - 4.0f) - 7.0f) < 0.01f);
+    }
+    CHECK(r.between(r.loops[0].from + 1.0f, r.loops[1].from + 1.0f) > 1.0e5f);
+    int looked = 0; for (float s = 0.0f; s < r.length; s = r.step(s, 10.0f)) { ++looked; glm::vec3 p; glm::vec2 d; REQUIRE(r.at(s, p, d)); }
+    CHECK(looked < 290); CHECK(looked > 250);                       // (2,576 m of road: the nothing between them is not looked along)
+
+    World w; w.configure_town({}, {}, kMaxAgents); w.set_hikers(false);
+    w.set_road(r);
+    REQUIRE(w.add_site_text(kSite, glm::vec3(0.0f)));
+    w.populate(5u, 18);
+    const auto on = [&](glm::vec3 p) { for (int k = 0; k < 3; ++k) if (std::abs(glm::length(glm::vec2(p.x - mid[k].x, p.z - mid[k].z)) - R[k]) < 8.0f) return k; return -1; };
+    int cars[3] = {}, off = 0; std::vector<int> home; std::vector<double> way(w.state().size(), 0.0); std::vector<View> last = w.state();
+    for (const View& v : w.state()) { home.push_back(v.kind == Kind::Car && !v.hidden ? on(v.pos) : -2); if (home.back() >= 0) ++cars[home.back()]; }
+    CHECK(cars[0] >= 3); CHECK(cars[1] >= 2); CHECK(cars[2] >= 6);
+    for (int i = 0; i < 1800; ++i) {
+        w.set_time_of_day(11.0f); w.set_eyes({ glm::vec3(300, 1.7f, 0), glm::vec3(0, 1.7f, -500) }); w.update(0.1f);
+        for (size_t k = 0; k < w.state().size(); ++k) if (home[k] >= 0 && !w.state()[k].hidden) {
+            if (on(w.state()[k].pos) != home[k]) ++off;
+            way[k] += double(glm::distance(last[k].pos, w.state()[k].pos));
+        }
+        last = w.state();
+    }
+    CHECK(off == 0);
+    for (size_t k = 0; k < way.size(); ++k) if (home[k] >= 0) { CAPTURE(k, home[k]); CHECK(way[k] > 180.0 * 3.0); }
+    REQUIRE(w.sane());
+}

@@ -37,42 +37,51 @@ uint32_t seed_of(const std::string& id) { uint32_t h = 2166136261u; for (const c
 }  // namespace
 
 void SectorPeopleSys::frame_of(Guest& g) const {
-    const glm::dmat4 X = place_frame::to_chart(globe::current(), g.base);
-    g.at = glm::vec3(X[3]);
-    g.turn = float(std::atan2(X[0].z, X[0].x));
+    for (Part& p : g.parts) {
+        const glm::dmat4 X = place_frame::to_chart(globe::current(), p.of.base);
+        p.at = glm::vec3(X[3]);
+        p.turn = float(std::atan2(X[0].z, X[0].x));
+    }
     g.serial = globe::chart_serial();
 }
 
-void SectorPeopleSys::begin(const PkgPeople& p) {
+void SectorPeopleSys::begin(std::vector<PkgPeople> all) {
     Guest g;
-    g.id = p.id; g.base = p.base; g.reach = p.reach;
+    g.id = name_of(all.front());
+    const bool roads = std::any_of(all.begin(), all.end(), [](const PkgPeople& p) { return bool(p.roads); });
+    for (PkgPeople& p : all) g.parts.push_back({ std::move(p) });
     frame_of(g);
-    const bool cars = p.roads && globe::current().home && !eng.npc_cars_.empty();
-    g.carless = p.roads && !cars && !eng.npc_cars_.empty();
-    job_ = std::async(std::launch::async, [g = std::move(g), nav = p.nav, roads = cars ? p.roads : nullptr]() mutable {
+    const bool drive = roads && globe::current().home && !eng.npc_cars_.empty();
+    g.carless = roads && !drive && !eng.npc_cars_.empty();
+    job_ = std::async(std::launch::async, [g = std::move(g), drive]() mutable {
         jobs::Background bg;
         const auto t0 = std::chrono::steady_clock::now();
-        const res::Blob file = nav.empty() ? res::Blob{} : res::read(nav);
-        if (!nav.empty() && !file.ok) { log::warnf("[people] %s: %s", g.id.c_str(), file.error.c_str()); return std::move(g); }
         auto w = std::make_unique<npc::World>();
         w->configure_town({}, {}, npc::kMaxAgents);      // (as many as there can be here, and nothing kept on the disk)
         w->set_hikers(false);
-        if (!nav.empty() && !w->add_site_text(std::string(file.text()), g.at, g.turn)) { log::warnf("[people] %s: no `node` in %s", g.id.c_str(), nav.c_str()); return std::move(g); }
-        // (its road, and who drives there: engine/sector_roads.h)
-        int cars = 0;
-        if (roads) for (const sector_roads::Line& l : *roads) if (l.cars > 0) {
-            std::vector<glm::vec3> way = sector_roads::course(l);
-            const float c = std::cos(g.turn), s = std::sin(g.turn);
-            for (glm::vec3& q : way) q = g.at + glm::vec3(c * q.x - s * q.z, q.y, s * q.x + c * q.z);
-            w->set_road(npc::road_along(way, l.limit, !l.loop));
-            cars = l.cars;
+        for (const Part& p : g.parts) if (!p.of.nav.empty()) {
+            const res::Blob file = res::read(p.of.nav);
+            if (!file.ok) { log::warnf("[people] %s: %s", p.of.id.c_str(), file.error.c_str()); return std::move(g); }
+            if (!w->add_site_text(std::string(file.text()), p.at, p.turn)) { log::warnf("[people] %s: no `node` in %s", p.of.id.c_str(), p.of.nav.c_str()); return std::move(g); }
+        }
+        // (the roads, and who drives there: engine/sector_roads.h. A place has one with cars. Rings go together, each a circuit of its own; a road with two ends
+        //  is another kind of course - there and back - and is driven where it is the only one, or the first)
+        int cars = 0; float limit = 0.0f; bool one_way = false;
+        std::vector<std::vector<glm::vec3>> ways;
+        for (const Part& p : g.parts) if (drive && p.of.roads) for (const sector_roads::Line& l : *p.of.roads) if (l.cars > 0) {
+            if (!ways.empty() && (one_way || !l.loop)) break;
+            ways.push_back(sector_roads::course(l));
+            const float c = std::cos(p.turn), s = std::sin(p.turn);
+            for (glm::vec3& q : ways.back()) q = p.at + glm::vec3(c * q.x - s * q.z, q.y, s * q.x + c * q.z);
+            limit = std::max(limit, l.limit); one_way = !l.loop; cars += l.cars;
             break;
         }
+        if (!ways.empty()) w->set_road(npc::roads_along(ways, limit, one_way));
         w->set_through_cars(ThroughTrafficSys::kCars);
         w->populate(seed_of(g.id), cars);
         const npc::World::Census c = w->census();
         if (c.people + c.cars > 0) g.w = std::move(w);
-        log::infof("[people] %s: %d people, %d cars, made in %.1f ms on a worker", g.id.c_str(), c.people, c.cars, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        log::infof("[people] %s%s: %d people, %d cars, made in %.1f ms on a worker", g.id.c_str(), g.parts.size() > 1 ? (" (" + std::to_string(g.parts.size()) + " quarters)").c_str() : "", c.people, c.cars, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         return std::move(g);
     });
 }
@@ -120,14 +129,16 @@ void SectorPeopleSys::leave(const char* why) {
 
 void SectorPeopleSys::carry() {
     npc::World* w = on_ ? eng.npc_.get() : g_.w.get();
-    const glm::vec3 was_at = g_.at; const float was_turn = g_.turn;
+    if (g_.parts.empty()) { g_ = Guest{}; return; }
+    const glm::vec3 was_at = g_.parts[0].at; const float was_turn = g_.parts[0].turn;
     frame_of(g_);
+    const glm::vec3 now_at = g_.parts[0].at; const float now_turn = g_.parts[0].turn;
     if (!w) return;
     const bool cars_now = g_.carless && globe::current().home;      // (made without its cars, and here they can drive: made again)
     // Another chart near here is the old one moved (engine/globe.h near_chart); turned by more than a hair it is another country.
     const bool cars_gone = !globe::current().home && w->census().cars > 0;
-    if (!cars_now && !cars_gone && std::abs(std::remainder(g_.turn - was_turn, 6.2831853f)) < 0.004f && w->shift(g_.at - was_at)) {
-        for (npc::View& v : eng.npc_views_) if (on_) { v.pos += g_.at - was_at; v.aim += g_.at - was_at; }
+    if (!cars_now && !cars_gone && std::abs(std::remainder(now_turn - was_turn, 6.2831853f)) < 0.004f && w->shift(now_at - was_at)) {
+        for (npc::View& v : eng.npc_views_) if (on_) { v.pos += now_at - was_at; v.aim += now_at - was_at; }
         return;
     }
     if (on_) leave("another chart");
@@ -148,18 +159,18 @@ void SectorPeopleSys::tick(float dt) {
     look_in_ = 0.25f;
     CPU_SCOPE("+sector-people");
     const glm::vec3 me = eng.player_.position;
-    const auto edge = [&](const Guest& g) { return glm::length(glm::vec2(me.x - g.at.x, me.z - g.at.z)) - g.reach; };
+    const auto edge = [&](const Guest& g) { float d = 1e9f; for (const Part& p : g.parts) d = std::min(d, glm::length(glm::vec2(me.x - p.at.x, me.z - p.at.z)) - p.of.reach); return d; };
     // (round home there is the city: its people, not a neighbour's)
     const bool homes = home_world() && glm::length(globe::home_az(globe::to_planet(globe::current(), double(me.x), double(me.z)))) < kHomes;
     static thread_local std::vector<PkgPeople> near_;
     near_.clear();
     if (!homes) eng.sys<PackagesSys>().pkg_people_list(near_);
-    const PkgPeople* best = nullptr; float bd = kCome; Guest probe;
-    bool still = false;
+    const PkgPeople* best = nullptr; float bd = kCome; Guest probe; probe.parts.resize(1);
+    size_t still = 0;      // (how many of the places whose people these are are still there)
     for (const PkgPeople& p : near_) {
-        still = still || p.id == g_.id;
-        if (p.id == failed_) continue;
-        probe.base = p.base; probe.reach = p.reach; frame_of(probe);
+        still += name_of(p) == g_.id;
+        if (name_of(p) == failed_) continue;
+        probe.parts[0].of.base = p.base; probe.parts[0].of.reach = p.reach; frame_of(probe);
         if (const float d = edge(probe); d < bd) { bd = d; best = &p; }
     }
     if (on_) {
@@ -167,13 +178,21 @@ void SectorPeopleSys::tick(float dt) {
         if (homes) leave("home");
         else if (missing_ > 2.0f) { leave("the place left"); g_ = Guest{}; }
         else if (edge(g_) > kGo) leave("far behind");
-        else if (best && best->id != g_.id && bd + 60.0f < edge(g_)) leave("another place is nearer");
+        else if (still > g_.parts.size()) { seen_for_ += 0.25f; if (seen_for_ > 3.0f) { leave("another quarter of it came"); g_ = Guest{}; } }
+        else if (best && name_of(*best) != g_.id && bd + 60.0f < edge(g_)) leave("another place is nearer");
         return;
     }
     if (!best || job_.valid()) return;
     if (!eng.npc_ && eng.station_pos_ != glm::vec3(0.0f) && !std::getenv("VIBE_NO_NPC")) return;      // (home's are still being made: npc_tick)
-    if (g_.id == best->id && g_.w) { enter(); return; }
-    begin(*best);
+    if (g_.id == name_of(*best) && g_.w) { seen_for_ = 0.0f; enter(); return; }
+    // (all of the city's quarters that are there, always in one order; and only when none has come in for a second)
+    std::vector<PkgPeople> all; std::string who;
+    for (const PkgPeople& p : near_) if (name_of(p) == name_of(*best)) all.push_back(p);
+    std::sort(all.begin(), all.end(), [](const PkgPeople& a, const PkgPeople& b) { return a.id < b.id; });
+    for (const PkgPeople& p : all) who += p.id + " ";
+    if (who != seen_) { seen_ = who; seen_for_ = 0.0f; }
+    seen_for_ += 0.25f;
+    if (best->city.empty() || seen_for_ > 1.0f) begin(std::move(all));
 }
 
 void SectorPeopleSys::stop() {

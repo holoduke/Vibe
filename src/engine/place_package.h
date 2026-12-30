@@ -49,6 +49,8 @@
 //   paint <file>                 its painted markings (engine/paint.h, `vibe-paint 1`): lines, zebras, arrows, numbers,
 //                                hatched areas, projected onto its surfaces by vk_engine/render/paint.cpp. While a package
 //                                has none, markings it models as meshes are drawn as they are.
+//   city <word>                  it is a quarter of that city: the places of one city have their people and their cars in one world (places/sector_people.cpp),
+//                                so that a street of one is not empty while the player stands in another
 //   nav <file> | tex <file>      further content, named for the systems that will read it (nav: an NPC site, npc/npc.h)
 //   doors <file>                 the doors of a place that stands once (places/doors.cpp: hung at the place's `at`, at start-up)
 //   traffic <file>               who drives here, when, and the ways round its car park (engine/place_traffic.h)
@@ -57,7 +59,8 @@
 //                                the light its lamps leave in the air at night (shaders/air_light.glsl): a dome of that radius and height (m)
 //                                round the point; the colour is what a look through its middle adds. Four at most
 //   film <file>                  a film (.mp4, H.264, 2048 a side at most) its screens play: a material of slot -100 shows the manifest's first,
-//                                -101 the second .. -107 (systems/live_screens.h)
+//                                -101 the second .. -107 (systems/live_screens.h). A kit's or another place's: `pkg:neo_kit/film/ramen.mp4`; read once,
+//                                however many places show it
 //   shelf <file>                 where a shop's goods stand (places/shop_goods.cpp)
 //   lights <file>                the lights the place's own code lights (the launch site's: levels/city/code/rocket.cpp)
 //                                (2026-12-13: a place's side files are the package's, named here - no path in code. The format
@@ -235,6 +238,7 @@ struct Package {
     int version = 0;
     bool slab = false;                      // `slab`: every part is kept clean of the ground paste (Material::clean for all)
     std::string root;                       // the folder (a local path)
+    std::string city;                       // the city it is a quarter of (`city`; empty: none)
     std::string places;                     // its level-file block(s): a file of the package
     std::vector<std::string> models, cols;
     std::vector<Material> materials;

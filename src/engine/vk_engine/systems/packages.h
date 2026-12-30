@@ -13,7 +13,7 @@ struct PkgNear { const std::string* id; const place_package::Package* p; glm::ma
 
 namespace sector_roads { struct Line; }
 namespace npc { struct RoadPiece; }
-struct PkgPeople { std::string id, nav; glm::dvec3 base{0.0}; float reach = 0.0f; std::shared_ptr<const std::vector<sector_roads::Line>> roads; };      // (nav: its file; base: home's coordinates; reach: m from there to its furthest corner)
+struct PkgPeople { std::string id, city, nav; glm::dvec3 base{0.0}; float reach = 0.0f; std::shared_ptr<const std::vector<sector_roads::Line>> roads; };      // (city: the one it is a quarter of, or nothing; nav: its file; base: home's coordinates; reach: m from there to its furthest corner)
 
 template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     using SysBase::SysBase;

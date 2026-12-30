@@ -210,3 +210,38 @@ TEST_CASE("logic: the range's score knows every target of its lanes", "[sector][
     CHECK(p.offer(me.at) == r);
     CHECK_FALSE(p.asleep());
 }
+
+// What rides on a `track` follows from the clock alone too: it stands at its stations, never jumps, and turns with its way.
+TEST_CASE("logic: a train on its track", "[sector][logic]") {
+    auto P = std::make_shared<sector_logic::Program>();
+    std::string err;
+    // a ring of 400 x 300 m with round corners, two stations; two trains half a round apart, the first of two cars
+    std::string text = "vibe-logic 1\ntrack line speed 16 wait 10\n";
+    std::vector<glm::vec2> c; const auto arc = [&](float x, float z, float a0) { for (int k = 0; k <= 8; ++k) { const float a = a0 + 1.5707963f * float(k) / 8.0f; c.push_back({ x + 60.0f * std::cos(a), z + 60.0f * std::sin(a) }); } };
+    arc(140, 90, 0.0f); arc(-140, 90, 1.5707963f); arc(-140, -90, 3.1415927f); arc(140, -90, 4.712389f);
+    for (size_t i = 0; i < c.size(); ++i) { char b[96]; std::snprintf(b, sizeof(b), "  via %.2f %.2f %.2f%s\n", double(c[i].x), 12.0 + (i > 9 && i < 27 ? 5.0 : 0.0), double(c[i].y), i == 4 || i == 22 ? " stop" : ""); text += b; }
+    text += "prop head at 5 1 7 on line reach 6\nprop tail at 5 1 7 on line behind 14 reach 6\nprop other at 5 1 7 on line start 0.5 reach 6\n";
+    INFO(text);
+    REQUIRE(sector_logic::parse(text, *P, &err));
+    const sector_logic::Track& T = *P->tracks[0];
+    REQUIRE(T.stops.size() == 2); CHECK(T.round > T.length / 16.0 + 20.0);
+    const sector_logic::Place p(P);
+    const auto where = [&](int k, double t) { return glm::vec3(p.motions()[size_t(k)].pose(P->props[size_t(k)], t) * glm::vec4(5, 1, 7, 1)); };
+    glm::vec3 last = where(0, 0.0); double fastest = 0.0, still = 0.0, hardest = 0.0, v0 = 0.0;
+    for (int k = 1; k <= int(T.round * 60.0) + 60; ++k) {
+        const double t = k / 60.0; const glm::vec3 at = where(0, t); const double v = double(glm::distance(at, last)) * 60.0;
+        fastest = std::max(fastest, v); if (v < 0.01) still += 1.0 / 60.0; if (k > 1) hardest = std::max(hardest, std::abs(v - v0)); v0 = v; last = at;
+        CHECK(std::abs(glm::distance(at, where(1, t)) - 14.0f) < 1.5f);
+    }
+    CHECK(fastest < 16.6); CHECK(fastest > 15.0); CHECK(still > 18.0); CHECK(hardest < 1.0);
+    CHECK(glm::distance(where(0, 3.0), where(0, 3.0 + 1000.0 * T.round)) < 0.05f);
+    CHECK(glm::distance(where(2, 0.0), where(0, 0.5 * T.round)) < 0.05f);
+    // its front (east as it is built) looks the way it goes
+    const glm::mat4 M = p.motions()[0].pose(P->props[0], 20.0); const glm::vec3 go = where(0, 20.1) - where(0, 19.9);
+    CHECK(glm::dot(glm::normalize(glm::vec3(M[0])), glm::normalize(go)) > 0.98f); CHECK(M[1].y > 0.95f);
+    sector_logic::Program bad;
+    CHECK_FALSE(sector_logic::parse("vibe-logic 1\nprop a at 0 0 0 on nothing\n", bad, &err));
+    CHECK_FALSE(sector_logic::parse("vibe-logic 1\ntrack t\n via 0 0 0 5 0 0\n", bad, &err));
+    CHECK_FALSE(sector_logic::parse("vibe-logic 1\nvia 0 0 0\n", bad, &err));
+    CHECK_FALSE(sector_logic::parse("vibe-logic 1\ntrack t speed 900\n", bad, &err));
+}

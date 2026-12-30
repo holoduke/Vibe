@@ -3,6 +3,7 @@
 vibe-place 2
 id highmill
 version 1
+city neo
 places highmill.places
 heights ground/h_2-10-509-511.vht
 heights ground/h_2-12-2038-2046.vht
@@ -17,31 +18,31 @@ film film/dragon.mp4
 film film/oracle.mp4
 film film/ronin.mp4
 film film/skull.mp4
-film film/ramen.mp4
-film film/flight.mp4
+film pkg:neo_kit/film/ramen.mp4
+film pkg:neo_kit/film/flight.mp4
 film film/whale.mp4
 film film/racer.mp4
 
 # The towers are designs on plots: each design is in memory once, however many of it stand in the city.
-design twist   model twist.mesh   col twist.col
-design lattice model lattice.mesh col lattice.col
-design lantern model lantern.mesh col lantern.col
-design waves   model waves.mesh   col waves.col
-design needle  model needle.mesh  col needle.col
-design blade   model blade.mesh   col blade.col
-design stack   model stack.mesh   col stack.col
-design gate    model gate.mesh    col gate.col
-design loop    model loop.mesh    col loop.col
-design capsule model capsule.mesh col capsule.col
+design twist   model pkg:neo_kit/twist.mesh col pkg:neo_kit/twist.col
+design lattice model pkg:neo_kit/lattice.mesh col pkg:neo_kit/lattice.col
+design lantern model pkg:neo_kit/lantern.mesh col pkg:neo_kit/lantern.col
+design waves   model pkg:neo_kit/waves.mesh col pkg:neo_kit/waves.col
+design needle  model pkg:neo_kit/needle.mesh col pkg:neo_kit/needle.col
+design blade   model pkg:neo_kit/blade.mesh col pkg:neo_kit/blade.col
+design stack   model pkg:neo_kit/stack.mesh col pkg:neo_kit/stack.col
+design gate    model pkg:neo_kit/gate.mesh col pkg:neo_kit/gate.col
+design loop    model pkg:neo_kit/loop.mesh col pkg:neo_kit/loop.col
+design capsule model pkg:neo_kit/capsule.mesh col pkg:neo_kit/capsule.col
 design arcade  model arcade.mesh  col arcade.col
 design shops   model shops.mesh   col shops.col
 # what stands about in the streets (tools/planet/highmill_street.py)
-design stall   model stall.mesh col stall.col
-design terrace model terrace.mesh col terrace.col
-design shelter model shelter.mesh col shelter.col
-design pods    model pods.mesh col pods.col
-design bikes   model bikes.mesh col bikes.col
-design corner  model corner.mesh col corner.col
+design stall   model pkg:neo_kit/stall.mesh col pkg:neo_kit/stall.col
+design terrace model pkg:neo_kit/terrace.mesh col pkg:neo_kit/terrace.col
+design shelter model pkg:neo_kit/shelter.mesh col pkg:neo_kit/shelter.col
+design pods    model pkg:neo_kit/pods.mesh col pkg:neo_kit/pods.col
+design bikes   model pkg:neo_kit/bikes.mesh col pkg:neo_kit/bikes.col
+design corner  model pkg:neo_kit/corner.mesh col pkg:neo_kit/corner.col
 # the screens that hang on the towers (highmill_screens.py), what they play and in which order: the first is slot -100, the second -101 ..
 design scr_dragon model scr_dragon.mesh col scr_dragon.col
 design scr_whale model scr_whale.mesh col scr_whale.col
@@ -112,30 +113,33 @@ plot scr_racer 0 0 0  52.0 16.0 -27.5 59
 plot shops    0 0 0  0.0 0.0 0.0 60
 # --- to here (plots)
 # --- the sounds (`make_highmill.py sounds`)
-sound sound/city.ogg level 0.34 full 160 hear 520 tone 5000 round along -0.0 9.0 -121.0  44.0 9.0 -118.0  87.6 9.0 -107.0  115.6 9.0 -73.7  120.9 9.0 -30.2  114.6 9.0 14.0  110.5 9.0 58.2  120.2 9.0 101.4  134.7 9.0 142.9  136.8 9.0 185.7  119.6 9.0 225.5  88.0 9.0 256.0  52.9 9.0 281.4  11.0 9.0 296.3  -32.5 9.0 292.9  -70.0 9.0 270.6  -97.8 9.0 237.5  -125.0 9.0 203.0  -137.0 9.0 161.1  -126.8 9.0 118.1  -112.4 9.0 76.2  -111.4 9.0 32.1  -119.6 9.0 -12.0  -119.1 9.0 -56.0  -100.6 9.0 -95.4  -63.7 9.0 -116.6  -20.2 9.0 -121.3  -0.0 9.0 -121.0
-sound sound/passage.ogg level 0.34 full 9 hear 32 tone 11000 along 3.0 4.4 127.0  -1.5 4.4 133.6  -5.9 4.4 140.3  -9.6 4.4 147.4  -13.0 4.4 154.9  -15.4 4.4 162.7  -15.9 4.4 170.4  -14.2 4.4 178.3  -11.0 4.4 185.9  -7.2 4.4 192.9  -1.9 4.4 199.1  3.2 4.4 205.1  6.8 4.4 212.1  8.9 4.4 219.8  10.9 4.4 227.5  11.0 4.4 228.0
-sound sound/kitchen.ogg level 0.60 full 2.2 hear 24 tone 11000 hours 8 3 at -130.1 1.9 60.0 at 17.9 1.9 78.0 at 140.0 1.9 60.1 at -19.9 1.9 66.0 at 32.1 1.9 -20.0 at 42.0 1.9 198.1 at -19.4 2.2 176.1 at 4.1 2.2 218.8 at -8.6 2.2 156.1
+sound pkg:neo_kit/sound/city.ogg level 0.34 full 160 hear 520 tone 5000 round along -0.0 9.0 -121.0  44.0 9.0 -118.0  87.6 9.0 -107.0  115.6 9.0 -73.7  120.9 9.0 -30.2  114.6 9.0 14.0  110.5 9.0 58.2  120.2 9.0 101.4  134.7 9.0 142.9  136.8 9.0 185.7  119.6 9.0 225.5  88.0 9.0 256.0  52.9 9.0 281.4  11.0 9.0 296.3  -32.5 9.0 292.9  -70.0 9.0 270.6  -97.8 9.0 237.5  -125.0 9.0 203.0  -137.0 9.0 161.1  -126.8 9.0 118.1  -112.4 9.0 76.2  -111.4 9.0 32.1  -119.6 9.0 -12.0  -119.1 9.0 -56.0  -100.6 9.0 -95.4  -63.7 9.0 -116.6  -20.2 9.0 -121.3  -0.0 9.0 -121.0
+sound pkg:neo_kit/sound/passage.ogg level 0.34 full 9 hear 32 tone 11000 along 3.0 4.4 127.0  -1.5 4.4 133.6  -5.9 4.4 140.3  -9.6 4.4 147.4  -13.0 4.4 154.9  -15.4 4.4 162.7  -15.9 4.4 170.4  -14.2 4.4 178.3  -11.0 4.4 185.9  -7.2 4.4 192.9  -1.9 4.4 199.1  3.2 4.4 205.1  6.8 4.4 212.1  8.9 4.4 219.8  10.9 4.4 227.5  11.0 4.4 228.0
+sound pkg:neo_kit/sound/kitchen.ogg level 0.60 full 2.2 hear 24 tone 11000 hours 8 3 at -130.1 1.9 60.0 at 17.9 1.9 78.0 at 140.0 1.9 60.1 at -19.9 1.9 66.0 at 32.1 1.9 -20.0 at 42.0 1.9 198.1 at -19.4 2.2 176.1 at 4.1 2.2 218.8 at -8.6 2.2 156.1
 sound sound/games.ogg level 0.40 full 2.2 hear 18 tone 6000 at -19.4 2.2 160.0 at 5.7 2.2 225.7 at 6.6 2.2 202.2
-sound sound/water.ogg level 0.40 full 7 hear 48 tone 9000 along 2.0 0.3 -63.0  2.0 0.3 59.0
-sound sound/neon.ogg level 0.22 full 1.6 hear 13 tone 7000 at 3.0 5.0 127.0 at 11.0 5.0 228.0 at -17.0 2.2 152.8 at 1.7 2.2 196.4
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -55.5 3.4 34.5  -36.5 3.4 34.5  -36.5 3.4 53.5  -55.5 3.4 53.5  -55.5 3.4 34.5
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 43.0 3.4 37.0  65.0 3.4 37.0  65.0 3.4 51.0  43.0 3.4 51.0  43.0 3.4 37.0
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 40.5 3.4 -63.5  63.5 3.4 -63.5  63.5 3.4 -40.5  40.5 3.4 -40.5  40.5 3.4 -63.5
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -62.0 3.4 -63.2  -38.0 3.4 -63.2  -38.0 3.4 -52.8  -62.0 3.4 -52.8  -62.0 3.4 -63.2
-sound sound/bar.ogg level 0.34 full 4 hear 12 tone 7000 along 1.6 3.4 253.6  14.4 3.4 253.6  14.4 3.4 266.4  1.6 3.4 266.4  1.6 3.4 253.6
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -94.0 3.4 153.0  -78.0 3.4 153.0  -78.0 3.4 167.0  -94.0 3.4 167.0  -94.0 3.4 153.0
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 78.0 3.4 155.0  94.0 3.4 155.0  94.0 3.4 169.0  78.0 3.4 169.0  78.0 3.4 155.0
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -175.2 3.4 -39.0  -164.8 3.4 -39.0  -164.8 3.4 -21.0  -175.2 3.4 -21.0  -175.2 3.4 -39.0
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 54.8 3.4 216.8  65.2 3.4 216.8  65.2 3.4 227.2  54.8 3.4 227.2  54.8 3.4 216.8
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -65.0 3.4 210.0  -51.0 3.4 210.0  -51.0 3.4 232.0  -65.0 3.4 232.0  -65.0 3.4 210.0
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -179.0 3.4 64.0  -165.0 3.4 64.0  -165.0 3.4 80.0  -179.0 3.4 80.0  -179.0 3.4 64.0
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 162.0 3.4 75.0  178.0 3.4 75.0  178.0 3.4 89.0  162.0 3.4 89.0  162.0 3.4 75.0
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 172.5 3.4 170.5  191.5 3.4 170.5  191.5 3.4 189.5  172.5 3.4 189.5  172.5 3.4 170.5
-sound sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -189.2 3.4 160.0  -178.8 3.4 160.0  -178.8 3.4 184.0  -189.2 3.4 184.0  -189.2 3.4 160.0
+sound pkg:neo_kit/sound/water.ogg level 0.40 full 7 hear 48 tone 9000 along 2.0 0.3 -63.0  2.0 0.3 59.0
+sound pkg:neo_kit/sound/neon.ogg level 0.22 full 1.6 hear 13 tone 7000 at 3.0 5.0 127.0 at 11.0 5.0 228.0 at -17.0 2.2 152.8 at 1.7 2.2 196.4
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -55.5 3.4 34.5  -36.5 3.4 34.5  -36.5 3.4 53.5  -55.5 3.4 53.5  -55.5 3.4 34.5
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 43.0 3.4 37.0  65.0 3.4 37.0  65.0 3.4 51.0  43.0 3.4 51.0  43.0 3.4 37.0
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 40.5 3.4 -63.5  63.5 3.4 -63.5  63.5 3.4 -40.5  40.5 3.4 -40.5  40.5 3.4 -63.5
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -62.0 3.4 -63.2  -38.0 3.4 -63.2  -38.0 3.4 -52.8  -62.0 3.4 -52.8  -62.0 3.4 -63.2
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 12 tone 7000 along 1.6 3.4 253.6  14.4 3.4 253.6  14.4 3.4 266.4  1.6 3.4 266.4  1.6 3.4 253.6
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -94.0 3.4 153.0  -78.0 3.4 153.0  -78.0 3.4 167.0  -94.0 3.4 167.0  -94.0 3.4 153.0
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 78.0 3.4 155.0  94.0 3.4 155.0  94.0 3.4 169.0  78.0 3.4 169.0  78.0 3.4 155.0
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -175.2 3.4 -39.0  -164.8 3.4 -39.0  -164.8 3.4 -21.0  -175.2 3.4 -21.0  -175.2 3.4 -39.0
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 54.8 3.4 216.8  65.2 3.4 216.8  65.2 3.4 227.2  54.8 3.4 227.2  54.8 3.4 216.8
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -65.0 3.4 210.0  -51.0 3.4 210.0  -51.0 3.4 232.0  -65.0 3.4 232.0  -65.0 3.4 210.0
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -179.0 3.4 64.0  -165.0 3.4 64.0  -165.0 3.4 80.0  -179.0 3.4 80.0  -179.0 3.4 64.0
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 162.0 3.4 75.0  178.0 3.4 75.0  178.0 3.4 89.0  162.0 3.4 89.0  162.0 3.4 75.0
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along 172.5 3.4 170.5  191.5 3.4 170.5  191.5 3.4 189.5  172.5 3.4 189.5  172.5 3.4 170.5
+sound pkg:neo_kit/sound/bar.ogg level 0.34 full 4 hear 18 tone 7000 along -189.2 3.4 160.0  -178.8 3.4 160.0  -178.8 3.4 184.0  -189.2 3.4 184.0  -189.2 3.4 160.0
 # --- to here (sounds)
 
 stream ground ground.mesh read 5400 free 6200
 col ground.col
+# the craft between the towers (tools/planet/highmill_air.py; highmill.logic turns their lanes)
+logic highmill.logic
+stream air air.mesh read 5400 free 6200
 # --- the roads (made by `vibe_sectors roads`: change the roads file and make them again)
 stream roads roads.ways read 5400 free 6200
 col roads.col
@@ -150,9 +154,6 @@ material r_black   -1 0.035 0.035 0.038
 material r_red     -6 0.60 0.045 0.035
 material r_glint   -6 0.95 0.80 0.45
 # --- to here
-# the craft between the towers (tools/planet/highmill_air.py; highmill.logic turns their lanes)
-logic highmill.logic
-stream air air.mesh read 5400 free 6200
 level near in 300 out 340 plots draw ground:s roads:s air:*
 level plain in 1100 out 1250 plots draw ground:l1 roads:s air:*
 level far plots draw ground:l2 roads:l2 air:*
@@ -172,6 +173,7 @@ material blade.glass     -92 0.62 0.60 0.86
 material stack.glass_b   -93 0.86 0.82 0.92
 material gate.glass      -92 0.66 0.90 0.98
 material needle.glass    -92 0.86 0.96 1.00
+material pagoda.lantern_r -1 0.90 0.075 0.03 glow 0.55 0.030 0.008 day
 material glass_b         -93 0.82 0.80 0.86
 material glass_g         -95 0.95 0.98 1.00
 material glass           -92 0.92 0.97 1.00

@@ -151,7 +151,7 @@ def roof_kit(P, y, hole, seed):
 
 
 # ------------------------------------------------------------------------------------------------ what lies in the streets
-def in_the_street(S, crossings, near_crossing):
+def in_the_street(S, crossings, near_crossing, streets):
     """Gratings in the gutter, covers in the asphalt, a pale strip of studs before every crossing."""
     def spot(name, step, first):
         """Points along a street: the middle there, its way, its right, half its width."""
@@ -163,7 +163,7 @@ def in_the_street(S, crossings, near_crossing):
             l += e
     top = lambda c, w, h: c[1] + 0.03 * (1 - min(1.0, abs(w) / h)) + 0.019
     n = 0
-    for name, first in (('ring', 6.0), ('cross', 8.0)):
+    for name, first in zip(streets, (6.0, 8.0, 7.0, 5.0)):
         for k, (c, d, r, h) in enumerate(spot(name, 13.0, first)):
             if near_crossing((c[0], c[2]), 2.5): continue
             for q in (1, -1):

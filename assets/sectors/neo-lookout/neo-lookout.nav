@@ -1,0 +1,78 @@
+# Who looks out here (tools/planet/neo_lookout.py).
+node gate -14.40 0 -11.40
+node e1 -12.00 0 -7.00
+node e2 -12.60 0 6.80
+node m1 -3.10 0 1.60
+node m2 3.10 0 1.60
+node m0 -9.30 0 1.60
+node w1 9.30 0 1.60
+node w0 13.20 0 -4.40
+node n1 4.40 0 -5.40
+node n2 -6.50 0 -5.80
+node w2 12.60 0 6.80
+node f1 12.40 0 12.00
+node f2 -12.40 0 12.00
+node s1 4.00 0 13.20
+node s2 -4.00 0 13.20
+node s3 8.20 0 13.60
+node s4 -8.20 0 13.60
+node k 9.50 0 -5.20
+node h0 5.95 0 -13.10
+node h1 8.00 0 -13.10
+node h2 8.00 0 -15.10
+node h3 10.40 0 -15.30
+node h4 10.40 0 -16.70
+node b1 -6.20 0 2.55
+node b2 0.00 0 2.55
+node b3 6.20 0 2.55
+link gate e1
+link e1 n2
+link n2 n1
+link n1 k
+link k w0
+link w0 w1
+link w1 m2
+link m2 m1
+link m1 m0
+link m0 n2
+link n1 m2
+link n2 m1
+link w1 w2
+link w2 f1
+link f1 s3
+link s3 s1
+link s1 s2
+link s2 s4
+link s4 f2
+link f2 e2
+link e2 m0
+link e1 m0
+link n1 h0
+link h0 h1
+link h1 h2
+link h2 h3
+link h3 h4
+link b1 m0
+link b1 m1
+link b2 m1
+link b2 m2
+link b3 m2
+link b3 w1
+villagers 9
+nightlife 0.6
+spot porch0 8.1 0 -16.75 1.57
+spot terrace -4.60 0 14.60 3.14  -503.0 -60 1446.0
+spot terrace 3.40 0 14.40 3.14  -503.0 -60 1446.0
+spot terrace -8.40 0 14.90 3.14  -503.0 -60 1446.0
+spot terrace 8.00 0 14.90 3.14  -503.0 -60 1446.0
+spot terrace -12.60 0 11.20 3.14  -503.0 -60 1446.0
+spot terrace 12.80 0 11.40 3.14  -503.0 -60 1446.0
+seat bench -6.90 0.50 3.68 3.14
+seat bench -5.50 0.50 3.68 3.14
+seat bench -0.70 0.50 3.68 3.14
+seat bench 0.70 0.50 3.68 3.14
+seat bench 5.50 0.50 3.68 3.14
+seat bench 6.90 0.50 3.68 3.14
+spot group -9.01 0 -3.82 3.44
+spot group -8.76 0 -2.72 5.54
+spot group -9.84 0 -3.06 7.64

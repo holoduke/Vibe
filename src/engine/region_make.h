@@ -11,6 +11,8 @@
 
 namespace vibe::region {
 
+inline constexpr const char* kNoGround = "nothing in it: the ground stays as it is";      // (what make_ground says when no tile holds anything)
+
 // `at`: the place's middle (home coordinates); the shape reaches `half` metres each way from (east, south) of it, and `height` says what is
 // added there. Written into `folder`/ground, what was there is replaced. Returns the files, named from `folder` ("" and `error`: none).
 std::vector<std::string> make_ground(const std::string& folder, glm::dvec2 at, glm::dvec2 shift, double half,

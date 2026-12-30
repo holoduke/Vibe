@@ -1,0 +1,198 @@
+# NEO CITY, THE LAKES (tools/planet/make_neo.py, neo_plan.py; docs/systems/highmill.md "The quarters on the hills"). Its towers are of the kit assets/kits/neo.
+vibe-place 2
+id neo-lake
+version 1
+city neo
+places neo-lake.places
+heights ground/h_2-10-509-511.vht
+heights ground/h_2-12-2038-2047.vht
+heights ground/h_2-14-8154-8188.vht
+heights ground/h_2-14-8154-8189.vht
+heights ground/h_2-14-8155-8188.vht
+heights ground/h_2-14-8155-8189.vht
+box plot -204 -76 205 123 top 60
+roads neo-lake.roads
+nav neo-lake.nav
+
+design frame   model pkg:neo_kit/frame.mesh col pkg:neo_kit/frame.col
+design hive    model pkg:neo_kit/hive.mesh col pkg:neo_kit/hive.col
+design spiral  model pkg:neo_kit/spiral.mesh col pkg:neo_kit/spiral.col
+design honey   model pkg:neo_kit/honey.mesh col pkg:neo_kit/honey.col
+design cocoon  model pkg:neo_kit/cocoon.mesh col pkg:neo_kit/cocoon.col
+design sail    model pkg:neo_kit/sail.mesh col pkg:neo_kit/sail.col
+design halo    model pkg:neo_kit/halo.mesh col pkg:neo_kit/halo.col
+design capsule model pkg:neo_kit/capsule.mesh col pkg:neo_kit/capsule.col
+design stall   model pkg:neo_kit/stall.mesh col pkg:neo_kit/stall.col
+design terrace model pkg:neo_kit/terrace.mesh col pkg:neo_kit/terrace.col
+design shelter model pkg:neo_kit/shelter.mesh col pkg:neo_kit/shelter.col
+design pods    model pkg:neo_kit/pods.mesh col pkg:neo_kit/pods.col
+design bikes   model pkg:neo_kit/bikes.mesh col pkg:neo_kit/bikes.col
+design corner  model pkg:neo_kit/corner.mesh col pkg:neo_kit/corner.col
+plot frame    0 0 0  -2 0 14 1
+plot hive     0 1 1  -166 0 22 2
+plot spiral   0 0 0  -168 0 -40 3
+plot honey    0 0 0  168 0 -32 4
+plot cocoon   0 1 0  162 0 40 5
+plot sail     0 0 0  -72 0 91 6
+plot halo     0 1 0  -8 0 95 7
+plot capsule  0 2 0  66 0 91 8
+plot stall    0 0 1  -26 0 95 9
+plot stall    0 0 0  -2 0 -3 10
+plot stall    0 0 0  50 0 13 11
+plot terrace  1 0 0  50 0 33 12
+plot terrace  0 0 0  -28 0 85 13
+plot terrace  1 0 0  -28 0 105 14
+plot shelter  0 0 0  -18 0 -51 15
+plot shelter  0 0 2  -26 0 75 16
+plot pods     0 0 0  -70 0 -49 17
+plot pods     1 0 0  34 0 61 18
+plot bikes    0 0 1  -100 0 91 19
+plot bikes    1 0 1  -44 0 91 20
+plot bikes    0 0 1  46 0 91 21
+plot bikes    1 0 0  -166 0 61 22
+plot corner   0 0 0  8 0 -51 23
+plot corner   0 0 0  -16 0 61 24
+plot corner   0 0 0  44 0 75 25
+plot corner   0 0 0  -60 0 -35 26
+plots read 5400 free 6200 shell s 430 480 props p 120 140 untraced plain l1 1500 1700 box l2
+
+stream ground ground.mesh read 5400 free 6200
+col ground.col
+# --- the roads (made by `vibe_sectors roads`: change the roads file and make them again)
+stream roads roads.ways read 5400 free 6200
+col roads.col
+ways roads.ways
+material r_asphalt 38 0.85 0.85 0.87 tile 3.0
+material r_dirt    9  0.98 0.88 0.74 tile 2.2
+material r_verge   9  0.74 0.71 0.66 tile 1.6
+material r_paint   -1 0.66 0.66 0.62
+material r_rail    -5 0.40 0.415 0.425
+material r_post    -6 0.84 0.84 0.81
+material r_black   -1 0.035 0.035 0.038
+material r_red     -6 0.60 0.045 0.035
+material r_glint   -6 0.95 0.80 0.45
+# --- to here
+level near in 300 out 340 plots draw ground:s roads:s
+level plain in 1100 out 1250 plots draw ground:l1 roads:s
+level far plots draw ground:l2 roads:l2
+sound pkg:neo_kit/sound/city.ogg level 0.24 full 110 hear 380 tone 5000 round along 0.0 9.0 -44.0  44.4 9.0 -43.1  90.0 9.0 -40.0  128.0 9.0 -20.0  132.7 9.0 21.5  101.6 9.0 52.0  60.0 9.0 65.4  16.4 9.0 69.2  -28.2 9.0 67.4  -72.3 9.0 61.1  -113.1 9.0 43.9  -135.7 9.0 7.5  -119.0 9.0 -31.6  -77.0 9.0 -41.3  -32.3 9.0 -43.7  0.0 9.0 -44.0
+sound pkg:neo_kit/sound/kitchen.ogg level 0.60 full 2.2 hear 24 tone 11000 hours 8 3 at -24.1 1.9 95.0 at -2.0 1.9 -1.1 at 50.0 1.9 14.9
+sound pkg:neo_kit/sound/water.ogg level 0.30 full 5 hear 34 tone 9000 along -86.0 0.2 -26.0  -68.0 0.2 -22.3  -57.7 0.2 -9.1  -55.9 0.2 10.1  -59.1 0.2 28.4  -72.5 0.2 41.3  -89.3 0.2 43.1  -105.5 0.2 34.9  -117.4 0.2 21.1  -119.9 0.2 4.5  -113.1 0.2 -12.6  -98.1 0.2 -23.2  -86.0 0.2 -26.0
+sound pkg:neo_kit/sound/water.ogg level 0.30 full 5 hear 34 tone 9000 along 84.0 0.2 -26.0  101.6 0.2 -20.7  114.2 0.2 -7.7  117.5 0.2 9.5  108.6 0.2 25.1  94.8 0.2 37.6  78.2 0.2 41.8  62.0 0.2 34.0  55.6 0.2 16.6  55.9 0.2 -2.8  63.3 0.2 -19.3  80.1 0.2 -25.8  84.0 0.2 -26.0
+sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along 161.0 3.4 -39.0  175.0 3.4 -39.0  175.0 3.4 -25.0  161.0 3.4 -25.0  161.0 3.4 -39.0
+sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along 155.2 3.4 33.2  168.8 3.4 33.2  168.8 3.4 46.8  155.2 3.4 46.8  155.2 3.4 33.2
+sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along -81.0 3.4 86.4  -63.0 3.4 86.4  -63.0 3.4 95.6  -81.0 3.4 95.6  -81.0 3.4 86.4
+sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along -13.6 3.4 89.4  -2.4 3.4 89.4  -2.4 3.4 100.6  -13.6 3.4 100.6  -13.6 3.4 89.4
+sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along 60.8 3.4 85.8  71.2 3.4 85.8  71.2 3.4 96.2  60.8 3.4 96.2  60.8 3.4 85.8
+roomlights 230 330
+
+material glass_b         -93 0.82 0.80 0.86
+material glass_g         -95 0.95 0.98 1.00
+material glass           -92 0.92 0.97 1.00
+material flats           -95 0.95 0.98 1.00
+material glass_far       -95 0.95 0.98 1.00
+material lob_glass       -3 0.055 0.068 0.070
+material rail_glass      -3 0.075 0.095 0.095
+material fin             -2 0.60 0.62 0.64
+material metal_b         -2 0.46 0.30 0.16
+material metal_l         -2 0.62 0.63 0.64
+material metal_d         -2 0.12 0.12 0.13
+material polish          -4 0.80 0.82 0.84
+material louvre          -2 0.24 0.25 0.26
+material column          24 0.92 0.91 0.88 tile 4.0
+material white           -1 0.82 0.82 0.80
+material white_u         -1 0.74 0.74 0.72 night room 0.10 0.075 0.045
+material terrace         27 0.62 0.60 0.56 tile 2.0
+material roof            24 0.46 0.46 0.46 tile 4.0
+material pave            41 0.86 0.83 0.78 tile 2.4
+material band            24 0.42 0.41 0.40 tile 3.0
+material walk            41 0.56 0.56 0.56 tile 1.8
+material kerb            -1 0.36 0.36 0.35
+material water           -4 0.05 0.10 0.10
+material soil            9  0.42 0.34 0.28 tile 1.6
+material planter         24 0.40 0.40 0.41 tile 2.0
+material leaf            -1 0.085 0.20 0.060
+material floor           67 0.80 0.78 0.75 tile 2.6 own 0.020 0.019 0.017
+material floor_d         27 0.20 0.20 0.21 tile 2.0
+material ceil            69 1.10 1.00 0.90 tile 2.2 own 0.05 0.036 0.022
+material soffit          69 1.10 1.00 0.90 tile 2.2 night room 0.16 0.11 0.06
+material core            68 1.05 1.12 1.08 tile 2.4 own 0.012 0.013 0.012
+material desk            69 1.25 1.15 1.05 tile 1.6
+material rug             29 0.30 0.10 0.06 tile 1.2
+material sofa            29 0.62 0.58 0.50 tile 0.6
+material pot             -1 0.10 0.10 0.105
+material glow_in         -1 1.0 0.90 0.72 glow 1.9 1.55 1.05 day
+material glow_art        -1 1.0 0.70 0.40 glow 0.85 0.52 0.24 day
+material glow_soft       -1 1.0 0.88 0.68 glow 1.2 0.95 0.62 night lamp 1 1
+material led             -1 1.0 0.90 0.72 glow 1.0 0.84 0.60 night lamp 1 1
+material lamp            -1 1.0 0.92 0.78 glow 1.0 0.88 0.68 night lamp 0.4 5.0
+material warn            -1 1.0 0.10 0.06 glow 3.0 0.20 0.10 day point 6
+material neon_c          -1 0.02 0.52 0.86 glow 0.010 0.24 0.46 night lamp 11 1
+material neon_m          -1 0.88 0.03 0.34 glow 0.48 0.008 0.17 night lamp 11 1
+material neon_v          -1 0.32 0.06 0.92 glow 0.14 0.018 0.50 night lamp 11 1
+material neon_a          -1 0.92 0.30 0.02 glow 0.46 0.13 0.006 night lamp 11 1
+material neon_g          -1 0.03 0.78 0.26 glow 0.010 0.42 0.10 night lamp 11 1
+material neon_w          -1 0.70 0.80 0.96 glow 0.22 0.27 0.36 night lamp 11 1
+material crown_c         -2 0.10 0.11 0.12 glow 0.004 0.115 0.23 night lamp 0 1
+material crown_a         -2 0.10 0.11 0.12 glow 0.26 0.070 0.003 night lamp 0 1
+material crown_v         -2 0.10 0.11 0.12 glow 0.075 0.008 0.27 night lamp 0 1
+material line_v          -1 0.30 0.26 0.40 glow 0.40 0.10 1.10 night lamp 0.05 0.8
+material screen_flow     -96 1.00 1.00 1.00
+material screen_koi      -98 1.00 1.00 1.00
+material screen_lines    -99 1.00 1.00 1.00
+material script_c        -97 0.10 0.78 1.00
+material script_m        -97 1.00 0.10 0.46
+material script_v        -97 0.52 0.24 1.00
+material script_a        -97 1.00 0.52 0.08
+material script_w        -97 0.88 0.94 1.00
+material script_g        -97 0.12 1.00 0.48
+material lantern_w       -1 1.0 0.80 0.52 glow 1.15 0.70 0.30 day
+material lantern_r       -1 0.95 0.14 0.06 glow 1.70 0.20 0.06 day
+material pod_w0          -1 0.10 0.12 0.14 night window 0.86 0.42 0.13
+material pod_w1          -1 0.12 0.16 0.18 night window 0.05 0.42 0.62
+material pod_w2          -1 0.07 0.08 0.09 night room 0.09 0.07 0.05
+material black           -2 0.040 0.041 0.046
+material fin_d           -2 0.090 0.092 0.100
+material soffit_d        -1 0.070 0.070 0.080
+material pod_o           -1 0.86 0.25 0.045
+material pod_t           -1 0.050 0.36 0.39
+material vault           -3 0.060 0.078 0.085
+material moss            -1 0.075 0.135 0.042
+material solar           -4 0.020 0.030 0.075
+material cloth_i         29 0.10 0.14 0.34 tile 0.6
+material iron            -2 0.20 0.19 0.18
+material sofa_r          29 0.55 0.045 0.040 tile 0.6
+material art_l           79 1.80 1.80 1.80 glow 0.0 0.0 0.0 day
+material mall            58 0.95 0.95 0.95
+material goods           47 0.95 0.95 0.95
+material oak             26 0.98 0.86 0.68 tile 1.2
+material walnut          26 0.36 0.215 0.135 tile 1.5
+material wall_r          48 0.22 0.035 0.045 tile 2.0
+material shell_w         -6 0.80 0.81 0.82
+material btl_a           -6 0.34 0.12 0.012
+material btl_g           -6 0.022 0.16 0.060
+material btl_b           -6 0.045 0.19 0.44
+material btl_c           -6 0.46 0.55 0.57
+material btl_k           -6 0.016 0.016 0.020
+material broth           -4 0.42 0.17 0.035
+material noodle          -1 0.86 0.64 0.27
+material petal_p         -1 0.86 0.36 0.50
+material petal_w         -1 0.84 0.82 0.78
+material petal_y         -1 0.90 0.60 0.045
+material petal_v         -1 0.36 0.16 0.66
+material shelf_glow      -1 1.0 0.66 0.30 glow 0.30 0.145 0.036 day
+material bloom           -1 0.80 0.16 0.50
+material band_l          24 0.74 0.73 0.71 tile 3.0
+material r_white         -1 0.50 0.50 0.49
+material lake            -4 0.016 0.036 0.042
+colour 1 glass  -92 0.52 0.92 0.88
+colour 1 bronze -2 0.62 0.64 0.66
+colour 2 glass  -93 0.96 0.80 0.70
+colour 2 glass_b -92 0.72 0.94 0.90
+colour 2 white  -2 0.42 0.27 0.15
+colour 3 glass  -92 0.90 0.62 0.70
+colour 4 glass  -92 0.68 0.70 1.00
+colour 4 screen -92 0.68 0.70 1.00
+colour 4 fin    -2 0.16 0.16 0.18
+colour 5 white  -1 0.16 0.165 0.18
+colour 5 white_u -1 0.14 0.14 0.15

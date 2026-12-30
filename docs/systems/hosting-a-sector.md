@@ -130,7 +130,8 @@ a boulder of 3 m (l), 2 m (m) or 80 cm (s), an outcrop 6 m wide. A place may hav
 car or an aircraft within 100 km.
 
 **Out of the kit.** The planet's own villages are made of pieces every player already has: `pkg:village_kit/farm_a.mesh` and the
-others in `assets/kits/village/`. A place that uses them has almost nothing to download.
+others in `assets/kits/village/`. A place that uses them has almost nothing to download. Every folder of `assets/kits/` can be named so: `pkg:neo_kit/twist.mesh`
+is a tower of Neo City (`assets/kits/neo/`).
 
 **Its sounds.** `sound <file> at <x> <y> <z>` in `place.pkg` is a loop (ogg or wav, five minutes at most) that sounds from there while somebody is near;
 `at` may be said more than once - it is then heard from the nearest of them - and `along <x> <y> <z> <x> <y> <z> ..` makes it a line (a street, a stream) on which it
@@ -185,6 +186,16 @@ is remembered between sessions on the player's own machine. The full list: the h
 
 A part that moves is solid where it stands still and not while it moves; give its box in the `.col` file the end `prop <name>`.
 
+**A train, a cable car, a merry-go-round.** A part can follow a closed line by the clock alone; no rule runs for it, and every player sees it in the same spot:
+
+```
+track line speed 18 wait 14
+  via  0 14 -120  60 14 -120 stop  140 16 -80  ..      # x y z, as many lines as it takes; `stop`: it stands there for 14 s
+prop  head  at 0 0 0 on line reach 6                    # built round (0, 0, 0), its front to the east; reach: from its middle to its axles
+prop  tail  at 0 0 0 on line behind 17 reach 6          # 17 m behind the head
+prop  next  at 0 0 0 on line start 0.5 reach 6          # half a round further on
+```
+
 ## Its people
 
 A place with a `nav <file>` line in its `place.pkg` has people. You write no routines: you say where the ways are and where there is
@@ -222,6 +233,11 @@ They come when a player is within 420 m of the place's edge and cost nothing bef
 them, a third on the way, the rest on their doorsteps. One place's people are about at a time, the
 nearest's; round the city itself (9 km) there are the city's and no others.
 
+**Parts nobody walks between.** The platforms of a line, two islands: a `nav` line in `place.pkg` for each, with its own nodes, door and `villagers`. Everybody keeps to the part he lives in.
+
+**A town of several places.** A place lies on one level, so a town on terraces is several. The line `city <word>`, the same in each one's `place.pkg`, makes them one
+to its people: all who live in the ones that are there are about together, and each may have its own ring road with cars.
+
 ## Its roads
 
 ```
@@ -258,7 +274,7 @@ grass off it, and writes all that into your place as ordinary files. Nothing of 
 | `marks none\|middle\|edges\|both` | the paint |
 | `wear used\|none` | `used` without a word: patches, cracks, potholes, a little settled and dented, as a road that has been driven on for years. `none`: new and flat |
 | `turn` | a turning place at each end, 9.5 m round its last point |
-| `cars <n> [limit <km/h>]` | traffic, 12 cars at most, on one road of a place. A road with two ends gets its turning places by itself: they drive there, round, and back |
+| `cars <n> [limit <km/h>]` | traffic, 12 cars at most, on one road of a place (the places of one `city`: on one road of each, if they are rings). A road with two ends gets its turning places by itself: they drive there, round, and back |
 
 `meets <folder>`, before the first `road`, names another place (seen from this one's folder: `meets ../city-old-mill/26`) whose roads lie there already.
 Your roads join them at their height, and your ground leaves them as they are, also where your own `ground flat` would raise or lower it; without that line the two places both raise the land where the roads
@@ -278,6 +294,7 @@ Two places of one register, each with a road (above), and one command:
 ```
 vibe_sectors link my-world brook-farm old-harbour            # the two road ends that lie nearest each other
 vibe_sectors link my-world brook-farm:lane:last old-harbour  # ... or the end you name: the last point of the road `lane`
+vibe_sectors link my-world brook-farm old-harbour free -2400 810 300  # ... round land that is to stay free: x and z (home coordinates), metres round it
 vibe_sectors overview my-world                               # so that it is seen from far away too
 ```
 
@@ -312,12 +329,18 @@ ends where the city's land ends); from there on the pieces in the register go on
 
 ```
 vibe_roadbake                                                      # after a change of the city's part
-vibe_sectors link assets/sectors home:mountain_road/west old-mill city-old-mill
+vibe_sectors link assets/sectors home:mountain_road/west old-mill city-old-mill via neo-lookout -21580 -4162 225.1 via neo-lookout -22230 -3727 216.1 via neo-lookout -22350 -3387 197.1 via - -22651 -2907 205   # (over the hill before Neo City)
 vibe_sectors overview assets/sectors
 ```
 
 `home:<package>/<road>` names the road; the last word is the name the link gets. The two meet at the same height, the same width and the same camber: the
 link begins with the city road's own cross-section and goes over into its own within some metres.
+
+Two words at the end of the command lead the road:
+
+- `via <place> <x> <z> <deg>`: it goes through that point (home coordinates), heading that way (0 north, 90 east), and the land there is the place's: its own ground, its own levelled
+  squares. So a place of your own can be a hill with a view that the road goes over. More than one in a row are gone through in that order. `-` for the place: just the point.
+- `free <x> <z> <r>`: it stays out of that circle. Where other places of the register stand it stays out by itself.
 
 `vibe_sectors way <x> <z> <deg> <x> <z> <deg> <picture.ppm>` only plans: from and to (home coordinates), the way each road leaves (0 north, 90 east), and a map
 of what it found.

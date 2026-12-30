@@ -42,6 +42,11 @@ constexpr int    kPasses = 6;                                              // th
 // how far the line may lie over or under the land before it is moved (kBand..), and how long the wiggles are that are pulled out of it a round (kStiff..; m)
 constexpr double kRolling = 0.23, kSteepLand = 0.40, kGoesOn = 0.13, kGoesOnUp = 0.24, kTightLow = 105.0, kTurn = 260.0;
 constexpr double kBandLow = 3.2, kBandHigh = 2.6, kStiffLow = 85.0, kStiffHigh = 20.0;
+// OVER THE HILLS (2026-12-30, the owner: "nice to have the road go up to the top of a hill, then down again"): in rolling land a metre of road on a hill's top costs so much less than one
+// on the level, and one in a hollow so much more; how far round a place its height is measured against the land's (m), and how far over that it is all of a top (m)
+constexpr double kOnTop = 0.30, kTopRound = 650.0, kTopHigh = 30.0;
+// ... and how much less a metre costs that climbs or falls half as fast as it may: it goes over the hills one after another, not along the foot of them
+constexpr double kWave = 0.30;
 // A BRIDGE: the longest river, how high over the water it lies, how far onto the land it goes, what it costs (metres of road): once, and each metre
 constexpr double kBridgeLongest = 95.0, kOverWater = 6.4, kOnLand = 7.0, kBridgeOnce = 700.0, kBridge = 45.0;
 
@@ -68,6 +73,8 @@ struct Way {
     std::vector<Pass> tried;
 };
 bool find(const Ask& q, Way& out, std::string* error = nullptr);
+// `b` goes on where `a` ends (the same point, the same way, the same height): one way of the two.
+void append(Way& a, const Way& b);
 // The bend's radius at each point of a line (1e9: straight), over `reach` points to either side.
 std::vector<double> radii(const std::vector<glm::dvec2>& p, int reach);
 
