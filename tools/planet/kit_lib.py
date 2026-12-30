@@ -205,9 +205,9 @@ def wall(a, b, t, y0, y1, outer, inner, holes=(), base=None):
 def light(x, y, z):
     if LOD: return
     p = xp((x, y, z)); P.col.append('light %.3f %.3f %.3f' % p)
-def room_light(x, y, z, k=0.5):
+def room_light(x, y, z, k=0.5, down=False):      # (down: a downlight - close under a ceiling a lamp that shines all round burns a white patch in it)
     if LOD: return
-    p = xp((x, y, z)); P.col.append('lightin %.3f %.3f %.3f %.2f' % (*p, k))
+    p = xp((x, y, z)); P.col.append('lightin %.3f %.3f %.3f %.2f' % (*p, k) + (' spot 0 -1 0 50 84' if down else ''))
 def shelter(x0, z0, x1, z1, top, clear=1.5):
     if LOD: return
     P.col.append('shelter %.3f %.3f %.3f %.3f %.3f %.2f' % (x0, z0, x1, z1, top, clear))
