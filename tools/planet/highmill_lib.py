@@ -207,7 +207,7 @@ def lobby(P, h, core, glass='lob_glass', door_sides=(0.0, 0.5), seed=1):
                     K.P.col.append('pot fiddle %.2f 0.70 %.2f 0.40 in' % (x, z))
     solid((-hx, 0, -hz), (hx, h, hz))
     for sx in (1, -1):
-        for sz in (1, -1): room_light(sx * (hx + 3.6), h - 1.3, sz * (hz + 3.2), 1.6)
+        for sz in (1, -1): room_light(sx * (hx + 3.6), h - 1.3, sz * (hz + 3.2), 1.6, down=True)
     # the glass: panes 3 m wide between slim mullions; two of them are open: the way in
     L = [0.0]
     for i in range(n): L.append(L[-1] + math.dist(P[i], P[(i + 1) % n]))

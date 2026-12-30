@@ -479,7 +479,13 @@ def ground():
             if (i + 2 * j) % 7 or i in (0, -1): continue
             x, z = 2.0 + math.copysign(8.97, i + 0.5) + PITCH * (i if i > 0 else i + 1) + 0.9, -2.0 + PITCH * j + 0.9
             if S.street((x, z)) > 6.0 and S.edge((x, z)) > 2.5 and not footprint((x, z), 1.6) and not taken((x, z), 1.0): low.append((x, z))
-    for x, z in low:
+    # (a lamp close to a wall or under an overhang burns a white patch in it: such a post goes to the nearest free spot 4 m from the building, or is left out)
+    def clear(p):
+        if not footprint(p, 4.0): return p
+        Q = [(p[0] + r * 0.5 * math.sin(w * math.pi / 8), p[1] + r * 0.5 * math.cos(w * math.pi / 8)) for r in range(1, 11) for w in range(16)]
+        return next((q for q in Q if not footprint(q, 4.0) and S.street(q) > 1.3 and S.edge(q) > 2.5 and not taken(q, 1.0)), None)
+    moved = [clear(p) for p in low]; print('low lamps: %d, %d moved away from a wall, %d left out' % (len(low), sum(q is not None and q != p for p, q in zip(low, moved)), moved.count(None)))
+    for x, z in filter(None, moved):
         h = 3.9; cyl('metal_d', (x, 0, z), (x, h - 0.75, z), 0.05, 7, 0.045, caps=False); cyl('metal_d', (x, 0, z), (x, 0.5, z), 0.13, 8, 0.05, caps=False)
         cyl('lamp', (x, h - 0.75, z), (x, h - 0.05, z), 0.085, 9, caps=False); cyl('metal_d', (x, h - 0.05, z), (x, h + 0.02, z), 0.11, 8); light(x, h - 0.35, z)
         solid((x - 0.12, 0, z - 0.12), (x + 0.12, h, z + 0.12))
