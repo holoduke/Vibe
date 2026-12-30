@@ -147,6 +147,9 @@ bronze, -94 dark (between stone piers), -95 clear (flats). One quad may be a who
 
 - **Behind the pane** is a room (`interior_window.glsl interior_room`, the shader the home tower's windows have), other rooms on every storey;
   a storey in seven works late.
+- **A storey under nought** (v -8 .. -7: the passage's houses at the street and above the shops) has no office but a room where something goes
+  on (`fg_venue`): a bar with its bottles lit from behind, a gallery, a green lounge, a room to play in - by the room's number, each with its
+  own neon. Arithmetic, as the offices are. Where a wall's bays are counted the other way round the rooms turn with it.
 - **The mirror** is not drawn there. `cube.frag` leaves the light through the glass and marks the pixel (material 5, `gbuffer1.a` = 1, `.b` how
   much it mirrors head-on, `gbuffer0.rgb` the mirror's colour). `deferred_lighting.frag` adds what stands before the glass: beyond 260 m the
   sky as it is, with the real clouds, over the land (`facade_sky.glsl fg_outside`); within 190 m one ray a pixel (`refl_trace.comp`,

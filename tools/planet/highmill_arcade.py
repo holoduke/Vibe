@@ -139,14 +139,14 @@ def arcade():
             u0 = 1000 * hi
             # toward the passage: the gallery's shops, a belt over them; over the vault the storeys
             if K.LOD == 0:
-                upright('glass_g', s0, s1, side * (HALF + 0.9), GAL + 0.2, GAL + 3.6, -side, 2, (u0, 1.75, 0, 1)); upright('fin_d', s0, s1, In, GAL + 3.6, SPRING, -side, 2)
+                upright('glass_g', s0, s1, side * (HALF + 0.9), GAL + 0.2, GAL + 3.6, -side, 2, (u0, 1.75, -8, -7)); upright('fin_d', s0, s1, In, GAL + 3.6, SPRING, -side, 2)
                 for y in (GAL + 3.75, SPRING - 0.35): bar('neon_v' if hi % 2 else 'neon_c', s0, s1, side * (HALF - 0.02), side * (HALF + 0.05), y, y + 0.06, True, False, 2)
                 strip('soffit_d', s0, s1, In, side * (HALF + 0.9), GAL + 3.6, False, 2)
             else: upright('fin_d', s0, s1, In, 0.0, SPRING, -side)
             upright(g, s0, s1, up, SPRING, top, -side, None, (u0, 1.6, 0, floors + 1.2 / FL))
             strip('roof', s0, s1, In, up, SPRING, True)
             # toward the street: a high ground floor, the storeys
-            upright('glass_g', s0, s1, Out, 0.25, SHOP + 0.7, side, None, (u0 + 40, 1.75, 0, 1)); upright(fr, s0, s1, side * (w1 + 0.02), 0.0, 0.25, side)
+            upright('glass_g', s0, s1, Out, 0.25, SHOP + 0.7, side, None, (u0 + 40, 1.75, -8, -7)); upright(fr, s0, s1, side * (w1 + 0.02), 0.0, 0.25, side)
             upright(g, s0, s1, Out, SHOP + 0.7, top, side, None, (u0 + 80, 1.6, 0, round((top - SHOP - 0.7) / FL)))
             strip('terrace' if K.LOD == 0 else 'roof', s0, s1, up, Out, top, True)
             if K.LOD < 2:
@@ -198,7 +198,7 @@ def arcade():
             if (side > 0) == (way > 0): a, c = c, a       # (seen from outside its foot runs counter-clockwise)
             L = math.dist(a, c)
             if not y0:                                    # (the lower part reaches to the passage; over the vault it stands back)
-                quv('glass_g', (a[0], 0.0, a[2]), (c[0], 0.0, c[2]), (c[0], ya, c[2]), (a[0], ya, a[2]), 0, round(L / 1.75), 0, 1)
+                quv('glass_g', (a[0], 0.0, a[2]), (c[0], 0.0, c[2]), (c[0], ya, c[2]), (a[0], ya, a[2]), 0, round(L / 1.75), -8, -7)      # (a storey under nought: a bar, a gallery, a lounge - facade_glass.glsl fg_venue)
                 quv(g, (a[0], ya, a[2]), (c[0], ya, c[2]), (c[0], SPRING, c[2]), (a[0], SPRING, a[2]), 300, 300 + round(L / 1.6), v(ya), v(SPRING)); ya = SPRING
                 a, c = at(s, side * (HALF + 2.6), 0), at(s, side * w1, 0)
                 if (side > 0) == (way > 0): a, c = c, a
