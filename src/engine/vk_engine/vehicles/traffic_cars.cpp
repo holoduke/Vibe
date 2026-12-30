@@ -2,6 +2,8 @@
 // (One of the files of the cars: jeep.cpp is the driving itself, vehicles/car_shared.h what they share.)
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/vk_engine/systems/story.h"
+#include "engine/cpu_prof.h"
+#include "engine/jobs.h"
 #include "engine/vk_engine/systems/town_bus.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_stream.h"
@@ -119,6 +121,7 @@ void CarStreamSys::npc_car_add(const JeepState& T) {
 }
 
 void CarStreamSys::npc_cars_place(const std::vector<npc::View>& views, float dt, float sim_rate) {
+    cpuprof::Lap lap;
     if (eng.sys<StorySys>().story_active()) {                  // (a story scene's bus on rails: one more bus view - levels/city/code/story.cpp)
         std::vector<npc::View> with = views;
         eng.sys<StorySys>().story_bus_views(with);
@@ -126,6 +129,7 @@ void CarStreamSys::npc_cars_place(const std::vector<npc::View>& views, float dt,
     } else
     eng.sys<TownBusSys>().bus_place(views, dt);
     if (eng.npc_cars_.empty()) return;
+    CPU_LAP(lap, "+nc-buses");
     const glm::vec3 eye = eng.player_.eye_position();
     constexpr float kReach = 700.0f;
     // ---- which NPC cars are shown: those lent a car already (while in reach), then the nearest
@@ -291,9 +295,14 @@ void CarStreamSys::npc_cars_place(const std::vector<npc::View>& views, float dt,
             entry->applied = c.car;
         }
     });
+    CPU_LAP(lap, "+nc-lend");
     // ---- where they are
     const bool dark = eng.sys<CarLampsSys>().cars_need_lights();
     dt = std::max(dt, 1e-4f);
+    // (their parts - a hundred matrices and boxes a car, its own alone - are put there after the loop, over all cores)
+    struct Placed { JeepState* car; PhysicsWorld::VehicleState was; };
+    static std::vector<Placed> placed;
+    placed.clear();
     for (NpcCar& c : eng.npc_cars_) {
         if (c.agent < 0) continue;
         const npc::View& v = views[size_t(c.agent)];
@@ -575,9 +584,14 @@ void CarStreamSys::npc_cars_place(const std::vector<npc::View>& views, float dt,
         });
         J.body_prev = jump ? B : prev.body;
         J.posed = true;
-        eng.sys<CarSeatsSys>().jeep_place(J, jump ? J.st : prev, dt);
+        placed.push_back({ &J, jump ? J.st : prev });
         c.last = v.pos; c.last_yaw = v.yaw; c.last_speed = v.speed;
     }
+    CPU_LAP(lap, "+nc-ride");
+    jobs::parallel_for(int(placed.size()), 2, [&](int a, int b) {
+        for (int i = a; i < b; ++i) eng.sys<CarSeatsSys>().jeep_place(*placed[size_t(i)].car, placed[size_t(i)].was, dt);
+    });
+    CPU_LAP(lap, "+nc-place");
 }
 
 // A seat of the car lent to an NPC car (0 the driver's, 1 beside): where the hips are and the

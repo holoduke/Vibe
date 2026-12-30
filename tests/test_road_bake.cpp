@@ -6,6 +6,7 @@
 
 #include "engine/highway.h"
 #include "engine/highway_net.h"
+#include "engine/jobs.h"
 #include "city_roads.h"
 #include "engine/highway_roadnet.h"
 #include "engine/northbank.h"
@@ -533,6 +534,13 @@ TEST_CASE("the land as the picture draws it does not stand through a ramp", "[ro
     const glm::vec2 centre(1472.0f, 1664.0f);
     std::vector<uint8_t> A, B; glm::vec4 bounds;
     REQUIRE(highway::bake(centre, A, B, bounds, {}, nullptr));
+    {   // (over all cores - after a jump the frame waits for it - it is the same picture, byte for byte)
+        jobs::init();
+        std::vector<uint8_t> A2, B2; glm::vec4 b2;
+        CHECK(highway::bake(centre, A2, B2, b2, {}, nullptr, true));
+        jobs::shutdown();
+        CHECK((A == A2 && B == B2 && bounds == b2));
+    }
     const auto land = [&](float x, float z, float& g) {      // (as road_field.glsl reads it: the four texels round it)
         const float fx = (x - centre.x + 0.5f * highway::kFieldSide) / highway::kFieldCell - 0.5f, fz = (z - centre.y + 0.5f * highway::kFieldSide) / highway::kFieldCell - 0.5f;
         const int ix = int(std::floor(fx)), iz = int(std::floor(fz));

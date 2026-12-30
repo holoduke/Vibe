@@ -968,7 +968,7 @@ float stone_bridge_deck_height(glm::vec3 a, glm::vec3 b, float width, float x, f
 // the copy is read (one read) as long as both still match. A model that is made again (the
 // Blender scripts) is cooked once more. VIBE_NO_MESH_CACHE=1: always the source.
 // VIBE_LOG_MESH_COOK=1: a line per model - cooked or read, and how long.
-std::vector<MeshGroup> load_mesh_groups(const char* name) {
+std::vector<MeshGroup> load_mesh_groups(const char* name, const std::function<bool(const char*)>& keep) {
     const std::string at = res::where(name);      // (a file of the level may lie in the level's own folder: engine/resource.h)
     const char* path = at.c_str();
     std::vector<MeshGroup> out;
@@ -984,7 +984,7 @@ std::vector<MeshGroup> load_mesh_groups(const char* name) {
     const std::string cooked = meshcook::cooked_path(made ? (at + "#" + std::to_string(made)).c_str() : path);
     if (keyed) {
         std::vector<meshcook::Group> cg;
-        if (meshcook::read(cooked, key, cg)) {
+        if (keep ? meshcook::read_some(cooked, key, keep, cg) : meshcook::read(cooked, key, cg)) {
             out.resize(cg.size());
             for (size_t g = 0; g < cg.size(); ++g) {
                 out[g].name = std::move(cg[g].name);
@@ -1041,6 +1041,7 @@ std::vector<MeshGroup> load_mesh_groups(const char* name) {
         std::filesystem::remove(cooked.substr(0, cooked.size() - 4) + ".vmc", ec);
     }
     if (log_it) std::printf("[mesh-cook] %s: cooked %zu groups in %.1f ms\n", path, out.size(), took());
+    if (keep) std::erase_if(out, [&](const MeshGroup& g) { return !keep(g.name.c_str()); });
     return out;
 }
 

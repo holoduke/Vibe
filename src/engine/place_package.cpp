@@ -384,12 +384,26 @@ bool parse(std::string_view text, Package& out, std::string* error) {
         if (!drawn) return fail("designs, but no level says `plots`");
         for (const Design& d : p.designs) rooms = rooms || !d.rooms.empty();
         if (p.streams.size() + 2 > 16) return fail("at most 16 streams (the designs take two)");
-        // (every design's model is one stream of the loader, their rooms another that waits for it)
+        // (every design's far models are one stream of the loader, their rooms another that waits for it; then each design's shell and props,
+        //  streams that go by the distance to that design's own plots)
         Stream s; s.name = "plots"; s.read = p.plot_rules.read; s.free_m = p.plot_rules.free_m; s.kind = Stream::kDesigns;
         p.streams.push_back(s);
         if (rooms && p.plot_rules.rooms_read > 0.0f) {
             Stream r; r.name = "plotrooms"; r.read = p.plot_rules.rooms_read; r.free_m = p.plot_rules.rooms_free; r.kind = Stream::kDesignRooms; r.after = int(p.streams.size()) - 1;
             p.streams.push_back(r);
+        }
+        const PlotRules& R = p.plot_rules;
+        int far_at = -1;
+        for (size_t i = 0; i < p.streams.size(); ++i) if (p.streams[i].kind == Stream::kDesigns) far_at = int(i);
+        for (size_t d = 0; d < p.designs.size(); ++d) {
+            if (std::none_of(p.plots.begin(), p.plots.end(), [&](const Plot& q) { return q.design == int(d); })) continue;
+            for (const bool props : { false, true }) {
+                const float out = props ? R.props_out : R.shell_out;
+                if (!(out > 0.0f)) continue;
+                Stream n; n.name = p.designs[d].name + (props ? ", inside" : ", close by"); n.kind = Stream::kDesignNear; n.design = int(d); n.props = props; n.after = far_at;
+                n.read = std::min(PlotRules::near_read(out), R.read); n.free_m = std::min(PlotRules::near_free(out), R.free_m);
+                p.streams.push_back(n);
+            }
         }
     }
     if (p.streamed()) {

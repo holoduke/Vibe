@@ -848,7 +848,8 @@ void VulkanEngine::run() {
             dir.motion.update(player_.eye_position(), frame_dt, chart != globe::chart_serial());
             chart = globe::chart_serial();
             dir.lead = no_director ? glm::vec3(0.0f) : dir.motion.lead();
-            dir.turns.begin(double(hz_frame_ms), frame_number_ < 90);
+            dir.turns.begin(double(hz_frame_ms), frame_number_ < 90 || dir.nothing_here);
+            dir.nothing_here = false;
             dir.turns.off = no_director;
             static const bool filming = std::getenv("VIBE_TEST_CINEMA") != nullptr;      // VIBE_TEST_CINEMA=1: the streamers load as far as in a story scene, whichever camera has the picture (tools/video/capture.sh)
             dir.room.most = (dir.cinema || filming) && !no_director ? director::Room::kFilm : 1.0f;
@@ -1297,6 +1298,7 @@ void VulkanEngine::run() {
             { static const long long gm_at = [] { const char* e = std::getenv("VIBE_TEST_GPU_MAP"); return e ? std::atoll(e) : -1ll; }();      // VIBE_TEST_GPU_MAP=<frame>: the fault dump's address lookup tried on a live and a destroyed buffer (mem_log.cpp)
               if (gm_at >= 0 && frame_number_ == uint64_t(gm_at)) gpu_map_selftest(); }
             cpuprof::end_frame();
+            jobs::end_frame();
             CPU_SCOPE("loop-tail");       // (what follows belongs to the next frame's time: logs, the quality steps)
             { static const char* af = std::getenv("VIBE_TEST_ANIM_FROM");      // VIBE_TEST_ANIM_FROM=<seconds>: the animation clock reads that at the first game frame and runs on (a long play's water, wind and clouds without playing an hour)
               static const double from = af ? std::atof(af) - glfwGetTime() : 0.0;

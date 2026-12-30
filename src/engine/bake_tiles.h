@@ -1,8 +1,8 @@
 #pragma once
 
 #include "engine/clipmap_scroll.h"
-#ifdef __APPLE__
 #include <algorithm>
+#ifdef __APPLE__
 #include <cstdlib>
 #endif
 
@@ -25,11 +25,26 @@ struct Level {
     }
 };
 
+// WHAT A TILE COSTS ON THIS CARD, HERE (2026-12-30): beside a paved place with many layers a tile of the finest levels takes 6 ms and
+// more, in open land a tenth of that. A fill counted in tiles alone made every frame for a third of a second after coming home 25 - 38 ms
+// long. So the card's own time of the last frames sets how many tiles the next may draw; what is not there yet is worked out per pixel.
+struct Pace {
+    static constexpr float kBudgetMs = 6.0f;
+    float tile_ms = 0.0f;       // a whole tile's, as measured (0: not yet)
+    void measured(float ms, uint32_t texels, int tile) {
+        const uint32_t area = uint32_t(tile * tile);
+        if (texels < area) return;      // (thin strips say little about a tile)
+        const float one = ms * float(area) / float(texels);
+        tile_ms = one > tile_ms ? one : tile_ms + (one - tile_ms) * 0.2f;
+    }
+    int tiles() const { return tile_ms > 0.0f ? std::clamp(int(kBudgetMs / tile_ms), 1, 16) : 16; }
+};
+
 // Keep small edits and motion strips exact. On a jump, defer the biggest
 // level first, retaining all tiles outside its exposed strips. A partially
 // updated level cannot be sampled. Coarser levels become usable first.
 inline int schedule(clipmap::Updates& updates, std::span<Level> levels, int first,
-                    int tile, bool flying) {
+                    int tile, bool flying, int most_tiles = 16) {
     const uint32_t area = uint32_t(tile * tile);
     // A move large enough to expose most of a level can also refresh
     // shadows and visibility in this frame. Save headroom on that frame.
@@ -59,9 +74,9 @@ inline int schedule(clipmap::Updates& updates, std::span<Level> levels, int firs
     }
 
 #ifdef __APPLE__      // (a laptop's GPU: a jump's fill takes longer, and no frame of it is four times as long)
-    const int limit = flying ? kFew : (jump ? move_limit : 4 * kFew);
+    const int limit = std::min(most_tiles, flying ? kFew : (jump ? move_limit : 4 * kFew));
 #else
-    const int limit = flying ? 4 : (jump ? move_limit : 16);
+    const int limit = std::min(most_tiles, flying ? 4 : (jump ? move_limit : 16));
 #endif
     int spent = int((texels + area - 1) / area);
     for (int l = int(levels.size()) - 1; l >= first; --l) {

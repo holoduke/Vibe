@@ -143,10 +143,10 @@ void RocksSys::rockf_poll() {
     if (!globe::current().home) {
         if (!R.draw.empty()) { R.draw.clear(); R.tris = 0; std::fill(R.lod.begin(), R.lod.end(), rock_lod::State{}); ++eng.hw_gen_; }
         rockf_drop_colliders();
-        // (a cliff cell still being made read the home chart's ground: let it finish and drop it, else
+        // (a cliff cell still being made read the home chart's ground: it is dropped when it comes, else
         //  its walls - made on the ground of the chart left behind - were taken in back home)
-        rockf::cliff_wait();
-        rockf::sand_wait();
+        rockf::cliff_leave();
+        rockf::sand_leave();
         return;
     }
     if (!R.tried) {

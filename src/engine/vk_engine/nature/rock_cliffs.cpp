@@ -879,6 +879,10 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
 }
 
 
+// THE CHART WAS LEFT (a jump, a drive into the next one): what is being made reads the ground of a chart the engine is no longer in, so it is
+// thrown away when it comes. Nobody waits for it - four cells are up to half a second (2026-12-30: that stood in the first frame of a jump).
+void cliff_leave() { if (g_job.live) g_job.stale = true; }
+
 void cliff_wait() {
     if (g_job.live) { g_job.fut.wait(); g_job.live = false; g_job.fut = {}; }
 }

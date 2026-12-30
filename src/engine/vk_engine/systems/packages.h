@@ -13,6 +13,7 @@ struct PkgNear { const std::string* id; const place_package::Package* p; glm::ma
 
 namespace sector_roads { struct Line; }
 namespace npc { struct RoadPiece; }
+struct RoadSurface { std::shared_ptr<const std::vector<glm::vec3>> tri; glm::mat4 X; };      // (a hosted place's roads: three points a triangle in its own frame, and that frame -> the chart)
 struct PkgPeople { std::string id, city, nav; glm::dvec3 base{0.0}; float reach = 0.0f; std::shared_ptr<const std::vector<sector_roads::Line>> roads; };      // (city: the one it is a quarter of, or nothing; nav: its file; base: home's coordinates; reach: m from there to its furthest corner)
 
 template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
@@ -48,7 +49,7 @@ template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     void      pkg_logic_list(std::vector<PkgLogic>& out) const;      // (package_stream.cpp) the places within reach whose rules are read
     void      pkg_near_list(std::vector<PkgNear>& out) const;      // (package_stream.cpp) the places within reach, with their manifests
     void      pkg_lists_sync();      // (package_stream.cpp) the sidecars' roofs, pads, grass cuts, beds and walks in the chart the engine is in
-    const std::vector<glm::vec3>& pkg_road_triangles() const;      // (package_stream.cpp) the hosted places' roads near here, for the physics: changes with pkg_lists_gen
+    std::vector<RoadSurface> pkg_road_surfaces() const;      // (package_stream.cpp) the hosted places' roads near here, for the physics: changes with pkg_lists_gen
     const std::vector<npc::RoadPiece>& pkg_road_pieces() const;      // (package_stream.cpp) the middle lines of the roads that are in (npc/through.h), in the chart: changes with pkg_lists_gen
     bool      pkg_traffic_by(double x, double z, double m) const;      // (package_stream.cpp) a hosted place with cars on its road, within m of its road's end from there (home coordinates)
     uint64_t  pkg_lists_gen() const;      // ... counts their changes (shelters_, drive_pads_, home_grass_cuts_ / _mown_ are the CHART's lists)

@@ -312,9 +312,20 @@ in `engine/stream_director.h` (no Vulkan; tests `[director]`); a streamer still 
   level that is drawn of it. The arrays come from one compressed file per model, `cache/chunks/<package>_<file>_<sum>.chunks`, made
   by the worker that first reads the model; nothing is kept in RAM. A finer tier is asked for at 0.7 of the distance it is first
   drawn at, given up only when it is not needed at half the distance either. The new one takes over when its ray-tracing
-  structure is built, so there is no frame without the block or its shadow. Left whole: glass, cloth, lit parts, plots' designs,
+  structure is built, so there is no frame without the block or its shadow. Left whole: glass, cloth, lit parts, plots' designs (below),
   parked cars, the shooting range. A far group's card is known by `CastleMeshGpu::chunk_key`, not by the buffer, and stands
   through a change of tier.
+- **Designs on plots come in one design at a time** (2026-12-30; `place_package.h` `Stream::kDesignNear`, `PlotRules::near_read`, tests
+  `[plots]`): until then every tower of a quarter came in whole, with its shops and lobbies, from 5.4 km on, and nothing of the quarter was
+  drawn before the last of them was there. Now `plots` is a quarter's FAR models (plain walls and boxes of all designs, a hundredth of
+  the triangles; only those groups of a file are read: `mesh_pack.h` `read_some`). A design's shell and its props are two streams each, which go
+  by the distance to the nearest of ITS plots: read 35 % (120 m at least) beyond what they are drawn to, given back a little further out.
+  Four of a package are read at a time, whichever is needed soonest. A plot stands as its plain model until its shell is in, and
+  fades over. Measured at Neo City (a jump from home, 1720 x 720, 30 December 2026): the own
+  quarter drawn after 0.6 s, all its walls whole after 0.9 s and everything in after 1.4 s, where all of it came at once after 3.4 s;
+  113 files with 2.21 million triangles instead of 23 with 3.12 million.
+- **Solid boxes needed at once are made side by side** (`physics_world.cpp` `static_stream`): who lands in a city of a few thousand boxes has the
+  cells round his feet before anything asks for them, their shapes made on the frame's workers instead of one after the other.
 - **What keeps its distance whatever the memory:** the files a package's farthest level is drawn from. There is nothing behind
   them; at 45 % the tower and the hospital would drop off the skyline.
 - **A block that cannot be read** has its model given back and read again (which makes the file again), twice at most.

@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <thread>
+#include <vector>
 
 using namespace vibe;
 
@@ -186,4 +187,29 @@ TEST_CASE("remove_static_box takes a cell's box out of its cell, never the cell'
     // and the moved box itself goes as before
     CHECK(w.remove_static_box(b.center, b.half_extents));
     CHECK(w.body_count() == 0);
+}
+
+TEST_CASE("triangles sorted into cells on another thread are the same ground", "[static_cells][physics]") {
+    // (a chart's road paving: sorted while the frames go on, handed over in one step)
+    std::vector<glm::vec3> tri;
+    for (int x = 0; x < 40; ++x) for (int z = 0; z < 6; ++z) {
+        const glm::vec3 a{ x * 8.f, 0.f, 40.f + z * 8.f };
+        for (const glm::vec3 d : { glm::vec3(0,0,0), glm::vec3(0,0,8), glm::vec3(8,0,0), glm::vec3(8,0,0), glm::vec3(0,0,8), glm::vec3(8,0,8) }) tri.push_back(a + d);
+    }
+    PhysicsWorld::StaticTriangles cells;
+    const size_t half = tri.size() / 2;
+    std::thread([&] {      // (in two lumps: they add up)
+        PhysicsWorld::static_sort_triangles(tri.data(), half, cells);
+        PhysicsWorld::static_sort_triangles(tri.data() + half, tri.size() - half, cells);
+    }).join();
+    size_t corners = 0;
+    for (const auto& c : cells) { CHECK(c.second.size() % 3 == 0); corners += c.second.size(); }
+    CHECK(corners == tri.size());
+    PhysicsWorld world;
+    const PhysicsWorld::StreamPlace place{ {160.f,10.f,64.f}, 220.f, 200.f };
+    world.static_stream(&place, 1);
+    world.static_set_triangles(PhysicsWorld::kStaticWorld, std::move(cells));
+    world.static_stream(&place, 1);
+    world.step(1.f / 60.f);
+    for (float x = 4.f; x < 320.f; x += 12.f) CHECK(floor_at(world, x));
 }

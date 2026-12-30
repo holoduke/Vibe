@@ -56,6 +56,17 @@ int                     g_bg_slots = 4;
 int                     g_bg_running = 0;
 int                     g_bg_peak = 0;
 
+// VIBE_LOG_JOBS=1: how much of the machine the frame uses - what the workers, the long jobs and the streaming bodies ran for, and how long the
+// threads that wait for frame jobs stood idle (report(), once every 300 frames). Off, a job costs nothing more.
+const bool            g_count_on = std::getenv("VIBE_LOG_JOBS") != nullptr;      // VIBE_LOG_JOBS=1: every 300 frames how long the frame's workers, long jobs and streaming ran per frame, and how long the frame waited for them
+std::atomic<uint64_t> g_ran_ns[3]{}, g_idle_ns{0}, g_jobs_run{0};
+struct Count {
+    std::atomic<uint64_t>* to;
+    std::chrono::steady_clock::time_point t0;
+    explicit Count(std::atomic<uint64_t>& t) : to(g_count_on ? &t : nullptr) { if (to) t0 = std::chrono::steady_clock::now(); }
+    ~Count() { if (to) to->fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()), std::memory_order_relaxed); }
+};
+
 // A job that throws is logged and counted as done: on a worker the exception used to end the
 // process (std::terminate, nothing in the log); on the main thread (helping in wait) `pending`
 // was never counted down and the next wait on that group spun for ever.
@@ -105,6 +116,8 @@ void worker_loop(Lane* lane, bool low) {
             j = std::move(lane->queue.front());
             lane->queue.pop_front();
         }
+        if (g_count_on && !low) g_jobs_run.fetch_add(1, std::memory_order_relaxed);
+        Count ran(g_ran_ns[low ? 1 : 0]);
         execute(j);
     }
 }
@@ -164,10 +177,10 @@ void init() {
     const int nl = hc >= 8 ? 2 : 1;
     g_long.workers.reserve(nl);
     for (int i = 0; i < nl; ++i) g_long.workers.emplace_back(worker_loop, &g_long, true);
-    // Streaming bodies at once: a quarter of the machine, 2 .. 4 (each may use several threads of its own).
+    // Streaming bodies at once: three eighths of the machine, 2 .. 6 (each may use several threads of its own).
     {
         std::lock_guard<std::mutex> bl(g_bg_mutex);
-        g_bg_slots = std::clamp(hc / 4, 2, 4);
+        g_bg_slots = std::clamp(3 * hc / 8, 2, 6);      // (six of sixteen: a quarter brought in 113 files in 1.4 s instead of 2.2 s, no frame longer for it - 2026-12-30)
     }
 }
 
@@ -208,6 +221,7 @@ void wait(Group& g) {
     // sleep after it lasts to the next timer tick - the people's animation (a batch of 8 on the workers, 1 ms of
     // work a frame in all) took 10 - 50 ms a frame in a crowd, every recording section the same way.
     // A long job (shutdown waits for one) is slept on, as before. VIBE_JOBS_OLD_WAIT=1: the old wait (to compare).
+    Count idle_time(g_idle_ns);      // (less what it ran itself, below)
     static const bool old_wait = std::getenv("VIBE_JOBS_OLD_WAIT") != nullptr;      // VIBE_JOBS_OLD_WAIT=1: a thread that waits for its frame jobs yields after 64 turns, as before 2026-12-10 (to compare)
     if (!g.busy()) return;
     uint64_t missed = UINT64_MAX;
@@ -215,7 +229,13 @@ void wait(Group& g) {
     auto idle_since = std::chrono::steady_clock::now();
     while (g.busy()) {
         Job j;
-        if (try_pop_own(g, j, missed)) { execute(j); spins = 0; idle_since = std::chrono::steady_clock::now(); continue; }
+        if (try_pop_own(g, j, missed)) {
+            execute(j); spins = 0;
+            const auto now = std::chrono::steady_clock::now();
+            if (g_count_on) g_idle_ns.fetch_sub(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now - idle_since).count()), std::memory_order_relaxed);
+            idle_since = now;
+            continue;
+        }
         if (old_wait) {
             if (++spins < 64) { /* spin */ }
             else if (spins < 4096) std::this_thread::yield();
@@ -285,6 +305,27 @@ bool thread_is_low() {
 #endif
 }
 
+void end_frame() {
+    if (!g_count_on) return;
+    static int frames = 0;
+    static auto t0 = std::chrono::steady_clock::now();
+    static double cpu0 = 0.0, own0 = 0.0;
+    if (++frames < 300) return;
+    const double wall = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    double cpu = 0.0, own = 0.0;
+#ifdef _WIN32
+    const auto ms = [](const FILETIME& a, const FILETIME& b) { return 1e-4 * (double(uint64_t(a.dwHighDateTime) << 32 | a.dwLowDateTime) + double(uint64_t(b.dwHighDateTime) << 32 | b.dwLowDateTime)); };
+    FILETIME c, e, k, u;
+    if (GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) cpu = ms(k, u);
+    if (GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u)) own = ms(k, u);
+#endif
+    const auto take = [&](std::atomic<uint64_t>& v) { return double(v.exchange(0, std::memory_order_relaxed)) * 1e-6 / frames; };
+    const double fr = take(g_ran_ns[0]), lo = take(g_ran_ns[1]), bg = take(g_ran_ns[2]), idle = take(g_idle_ns);
+    vibe::log::infof("[jobs] ms a frame of %.2f: the frame's thread %.2f, frame jobs %.2f on %d workers (%.0f jobs; the frame stood waiting for them %.2f), long jobs %.2f, streaming %.2f; the whole game %.2f cores of %d",
+                     wall / frames, (own - own0) / frames, fr, worker_count(), double(g_jobs_run.exchange(0)) / frames, idle, lo, bg, (cpu - cpu0) / wall, int(std::thread::hardware_concurrency()));
+    t0 = std::chrono::steady_clock::now(); cpu0 = cpu; own0 = own; frames = 0;
+}
+
 int background_waiting(Background::Priority priority) {
     std::lock_guard<std::mutex> lk(g_bg_mutex);
     return g_bg_waiting[priority];
@@ -299,9 +340,11 @@ Background::Background(Priority priority) {
     --g_bg_waiting[priority];
     ++g_bg_running;
     g_bg_peak = std::max(g_bg_peak, g_bg_running);
+    if (g_count_on) t0_ = std::chrono::steady_clock::now();
 }
 
 Background::~Background() {
+    if (g_count_on) g_ran_ns[2].fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0_).count()), std::memory_order_relaxed);
     std::lock_guard<std::mutex> lk(g_bg_mutex);
     --g_bg_running;
     g_bg_cv[g_bg_waiting[Nearby] ? Nearby : Normal].notify_one();

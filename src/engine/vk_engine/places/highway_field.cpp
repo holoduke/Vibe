@@ -6,6 +6,7 @@
 // few milliseconds on the main thread) and copied into the textures with that frame's other
 // uploads, through one staging buffer per frame in flight. The scene block tells the shader
 // where the window is (scene.hw_info) and where in it there is road (scene.hw_bbox).
+#include "engine/cpu_prof.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/road_furniture.h"
@@ -118,7 +119,8 @@ void RoadFurnitureSys::hw_poll() {
         return;
     }
     glm::vec4 bbox(0.0f);
-    const bool any = highway::bake(c, F.px[0], F.px[1], bbox, rg, g_hw_jn);
+    CPU_SCOPE("+hw-field");
+    const bool any = highway::bake(c, F.px[0], F.px[1], bbox, rg, g_hw_jn, true);
     // (no window before this one, or one of another chart, or the eye was too high for one: all of its road; after a
     //  jump: what the window before it did not hold)
     hw_window_changed(had, had_c, any, bbox, e2, [this](float x0, float z0, float x1, float z1, bool) { eng.sys<TerrainDataSys>().terrain_bake_redraw(x0, z0, x1, z1); });

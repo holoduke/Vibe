@@ -112,6 +112,7 @@ using CliffEnvFor = std::function<Env(glm::vec2 lo, glm::vec2 hi)>;
 bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye);     // true when the slots changed
 void cliff_ground_changed(float x0, float z0, float x1, float z1);   // a height tile came / went there: its cells are made again (chart x, z)
 void cliff_wait();
+void cliff_leave();                         // the engine left the chart: a cell being made is thrown away when it comes; nobody waits
 // WHAT A PLACE'S SIDECAR BRINGS (`rock` lines: docs/systems/hosting-a-sector.md; home coordinates): its rocks stand in slots of the same list,
 // drawn, traced and collided with as the walls are, until the owner is given an empty list. Main thread, once the kits are in.
 struct Guest { std::string piece; glm::vec3 pos{0.0f}; float yaw = 0.0f, tilt = 0.0f, size = 1.0f; };

@@ -25,6 +25,7 @@
 //                slots, so however many loaders start at once, the frame's threads keep their
 //                cores. A thread such a job starts itself uses jobs::LowPriority (no slot).
 #include <atomic>
+#include <chrono>
 #include <functional>
 
 namespace jobs {
@@ -75,7 +76,10 @@ struct Background {
     Background& operator=(const Background&) = delete;
 private:
     LowPriority low_;
+    std::chrono::steady_clock::time_point t0_{};      // (VIBE_LOG_JOBS)
 };
+
+void end_frame();            // the main thread, once a frame: VIBE_LOG_JOBS' line every 300 frames
 
 // Counters for the tests and the log: bodies running now, the most at once so far.
 int background_running();

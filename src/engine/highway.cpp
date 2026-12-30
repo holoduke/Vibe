@@ -18,6 +18,8 @@
 #include "engine/resource.h"
 #include "engine/world_sources.h"
 #include "engine/log.h"
+#include "engine/jobs.h"
+#include <functional>
 
 #include <glm/glm.hpp>
 
@@ -1225,8 +1227,10 @@ float ground_but(float h_nat, float x, float z, int skip) {
 }
 }  // namespace
 
-bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, glm::vec4& bbox, const globe::Ring& ring, glm::vec4* jn) {
+bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, glm::vec4& bbox, const globe::Ring& ring, glm::vec4* jn, bool wide) {
     const int N = kFieldN;
+    // (a row writes its own texels and reads the roads alone: over the frame's workers when the frame waits for it, on this thread otherwise)
+    const auto rows = [&](const std::function<void(int, int)>& fn) { if (wide) jobs::parallel_for(N, 32, fn); else fn(0, N); };
     A.assign(size_t(N) * N * 4, 0);
     B.assign(size_t(N) * N * 4, 255);
     bbox = glm::vec4(0.0f);
@@ -1261,7 +1265,9 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
     std::vector<uint32_t> W(size_t(N) * N, 0);                            // the winning segment (line << 20 | i) + 1
     std::vector<float> D2r(size_t(N) * N, 1e30f);                         // ... among the ramps (Line::ramp)
     std::vector<uint32_t> Wr(size_t(N) * N, 0);
-    bool any_ramp = false;
+    std::atomic<bool> ramp_seen{false};
+    struct Piece { uint32_t li, i; int i0, i1, j0, j1; };
+    std::vector<Piece> pieces;                                            // (the segments that reach the window, in the lines' order)
     glm::vec2 lo(1e30f), hi(-1e30f);
     float s_near = 0.0f, s_best = 1e30f;
     bool any = false;
@@ -1277,11 +1283,23 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
             if (li == 0 && dc < s_best) { s_best = dc; s_near = L.s[i]; }
             const int i0 = std::max(0, int(std::floor((mn.x - org.x) / kFieldCell))), i1 = std::min(N - 1, int(std::floor((mx.x - org.x) / kFieldCell)));
             const int j0 = std::max(0, int(std::floor((mn.y - org.y) / kFieldCell))), j1 = std::min(N - 1, int(std::floor((mx.y - org.y) / kFieldCell)));
+            if (!L.fly.empty() && L.fly[i]) continue;             // (a flyover: not written - the road under it is)
+            pieces.push_back({ li, i, i0, i1, j0, j1 });
+        }
+    }
+    if (!any) return false;
+    rows([&](int r0, int r1) {
+        bool any_ramp = false;
+        for (const Piece& piece : pieces) {
+            const auto [li, i, i0, i1, p0_, p1_] = piece;
+            const int j0 = std::max(p0_, r0), j1 = std::min(p1_, r1 - 1);
+            if (j0 > j1) continue;
+            const Line& L = lines[li];
+            const glm::vec2 a(L.p[i].x, L.p[i].z), b(L.p[i + 1].x, L.p[i + 1].z);
             const glm::vec2 ab = b - a;
             const float inv = 1.0f / std::max(glm::dot(ab, ab), 1e-6f);
             // (round the junction the field holds the highway alone: the side road is not written there)
             const bool side_road = g_jn.on && int(li) == g_jn.line && L.s[i] < g_jn.s0 + 160.0f;
-            if (!L.fly.empty() && L.fly[i]) continue;             // (a flyover: not written - the road under it is)
             for (int j = j0; j <= j1; ++j)
                 for (int ii = i0; ii <= i1; ++ii) {
                     const glm::vec2 q = org + (glm::vec2(float(ii), float(j)) + 0.5f) * kFieldCell;
@@ -1301,8 +1319,9 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
                     else if (d2 < D2[k]) { D2[k] = d2; W[k] = ((li << 20) | i) + 1u; }
                 }
         }
-    }
-    if (!any) return false;
+        if (any_ramp) ramp_seen = true;
+    });
+    const bool any_ramp = ramp_seen;
     const float s_ref = std::round(s_near / 12.0f) * 12.0f;               // (a whole number of dash periods: the pattern keeps its place)
     // EACH LINE'S METRES FROM ITS OWN MIDDLE (2026-12-25): the texel holds 24 bits of millimetres, +-8.4 km. Counted from
     // the course's metres at the window, a road whose count starts at 40000 (the south highway) or more was cut off at the
@@ -1375,7 +1394,8 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
             o[3] = glm::vec4(J.km, J.flare, J.kind == Junction::kSideMouth && J.stop_side > 1.5f ? 1.0f : 0.0f, crossing);
         }
     }
-    for (int j = 0; j < N; ++j)
+    rows([&](int r0, int r1) {
+    for (int j = r0; j < r1; ++j)
         for (int i = 0; i < N; ++i) {
             const size_t k = size_t(j) * N + size_t(i);
             float d = kFieldMaxD, h = 0.0f, s = 0.0f, sr = 0.0f, wk = 1.0f;
@@ -1481,6 +1501,7 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
             pa[0] = uint8_t(dv >> 8); pa[1] = uint8_t(dv); pa[2] = uint8_t(hv >> 8); pa[3] = uint8_t(hv);
             pb[0] = uint8_t(sv >> 16); pb[1] = uint8_t(sv >> 8); pb[2] = uint8_t(sv); pb[3] = uint8_t(std::clamp(wk, 0.0f, 1.0f) * 255.0f + 0.5f);
         }
+    });
     // Where the shader reads the field: round the lines, inside the window (a margin keeps the
     // bilinear read off the window's edge).
     const float m = 3.0f * kFieldCell;

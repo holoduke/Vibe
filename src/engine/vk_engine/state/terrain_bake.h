@@ -98,6 +98,8 @@ struct VulkanEngine::TerrainBakeState {
     float    speed = 0.0f;      // the camera's, smoothed (m/s)
     clipmap::Updates updates;
     uint32_t texels_frame = 0;  // drawn this frame (for the log)
+    bake_tiles::Pace pace;      // what a tile costs here, by the card's clock (prof_read_slot)
+    uint32_t slot_texels[2]{};  // drawn in the frame whose times are in each of the two query slots
     // THE HEIGHT'S OCTAVES (2026-12-07, engine/bake_octaves.h): each level's octave counts as the camera's height sets them
     // now, and as its pictures were made. A level whose count changed is drawn again IN PLACE, a sixteenth a frame, and
     // stays in use meanwhile (it was: every level thrown away - the ground worked out per pixel - and all ten made again).

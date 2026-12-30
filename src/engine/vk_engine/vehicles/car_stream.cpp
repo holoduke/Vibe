@@ -3,6 +3,7 @@
 #include "engine/vk_engine/vehicles/car_shared.h"
 #include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/systems/packages.h"
+#include "engine/jobs.h"
 
 namespace vibe {
 
@@ -389,7 +390,21 @@ void CarStreamSys::show_vehicle_parts(std::vector<const CastleMeshGpu*>& out) {
     show_car_miniatures(S.instead);
     out.insert(out.end(), S.far_out.begin(), S.far_out.end());
     const size_t first = out.size();
-    for (auto& g : eng.jeep_draw_) if (g.bmax.y > -5000.0f && !S.instead[size_t(&g - eng.jeep_draw_.data())]) {
+    // (most of the 20 000 parts belong to cars waiting under the ground: a look at each, over all cores, a stretch of 1024 at a time)
+    constexpr size_t kStretch = 1024;
+    static std::vector<std::vector<uint32_t>> here;
+    const size_t stretches = (eng.jeep_draw_.size() + kStretch - 1) / kStretch;
+    if (here.size() < stretches) here.resize(stretches);
+    jobs::parallel_for(int(stretches), 1, [&](int s0, int s1) {
+        for (int s = s0; s < s1; ++s) {
+            auto& list = here[size_t(s)];
+            list.clear();
+            for (size_t i = size_t(s) * kStretch, e = std::min(i + kStretch, eng.jeep_draw_.size()); i < e; ++i)
+                if (eng.jeep_draw_[i].bmax.y > -5000.0f && !S.instead[i]) list.push_back(uint32_t(i));
+        }
+    });
+    for (size_t s = 0; s < stretches; ++s) for (const uint32_t at : here[s]) {
+        auto& g = eng.jeep_draw_[at];
         const glm::vec3 c = 0.5f * (g.bmin + g.bmax);
         const float d2 = std::min(glm::dot(c - a, c - a), glm::dot(c - b, c - b));
         if (g.vehicle_slot) {

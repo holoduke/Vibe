@@ -26,6 +26,7 @@ int  sand_base();                               // -1: no sandstone kit
 constexpr size_t kSandSlots = 1500;
 bool sand_stream(const CliffEnvFor& env_for, glm::vec3 eye);     // true when the slots changed
 void sand_wait();
+void sand_leave();
 const std::vector<Inst>& sand_slots();         // kSandSlots long once the kit is loaded, else empty
 const std::vector<uint32_t>& sand_slot_gen();
 
