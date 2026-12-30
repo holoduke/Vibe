@@ -94,7 +94,8 @@ void CarSeatsSys::jeep_seat(const JeepState& J, glm::mat4& hip, glm::vec3& hand_
     //  round with the rim the whole 86 degrees - at full lock one hand was at the top of the
     //  wheel, its arm across the eye's line. They now go with it 34 degrees, then the rim slides
     //  through them: the high hand stays well under the wheel's top.)
-    const float hphi = glm::clamp(phi, -0.60f, 0.60f);
+    // (a yoke has no rim to slide: the hands stay on its grips, all the way)
+    const float hphi = J.yoke ? phi : glm::clamp(phi, -0.60f, 0.60f);
     auto at = [&](float deg) {
         const float th = glm::radians(deg) + hphi;
         return glm::vec3(W * glm::vec4(J.rim_r * std::cos(th), J.rim_r * std::sin(th), 0.07f, 1.0f));
@@ -107,8 +108,8 @@ void CarSeatsSys::jeep_seat(const JeepState& J, glm::mat4& hip, glm::vec3& hand_
             const float th = glm::radians(deg) + hphi;
             return glm::vec3(W * glm::vec4(J.rim_r * std::cos(th), J.rim_r * std::sin(th), 0.0f, 1.0f));
         };
-        hand_l = rim(172.0f);
-        hand_r = rim(8.0f);
+        hand_l = rim(J.yoke ? 177.0f : 172.0f);
+        hand_r = rim(J.yoke ? 3.0f : 8.0f);
         more->wheel = true;
         more->hub = glm::vec3(W[3]);
         more->axis = glm::vec3(W[2]);

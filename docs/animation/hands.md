@@ -46,3 +46,9 @@ The hands are not played from a capture: they are placed every frame on the weap
     (`hold_posed`: the fingers are given, not a closed hand), some 4 - 16 % of the time, within 28 m, only for calm people with free hands who stand or sit about.
   `VIBE_OLD_HANDS=1`: without both; `VIBE_TEST_HABIT=<kind>` (0: each in turn): everybody does that one. Tests: `tests/test_hand_life.cpp`.
     The hands are told in a frame along the TRUNK (`chest_frame`): level before the chest they were inside the belly of who leans back. Fingers that point up are held at the lower chest, not in the lap: there the wrists bent 90 degrees (the anim test allows 62). `VIBE_TEST_HABIT` shows them.
+
+## A hand on a steering wheel
+
+Every driver of a car, a truck, a bus or a speedboat (`CharacterAnimationInput::seat_wheel`; 2026-12-30). The rim lies across the roots of the fingers against the palm, each finger closes on it until it touches (`finger_wrap.h`), and the thumb lies up along the near side (`hand_wear.h` `rim_grip`). All the cars' rims are 32 - 36 mm thick, so this is worked out once per person and kept.
+
+The hand is placed by its **knuckles**, not its wrist, with the palm, fingers, shoulder and arm of the body that is drawn (`own_hand`, `body_rest`): the hero's palm is 3 cm shorter than the canonical skeleton's, and placed by the wrist his fist closed beside every wheel. A trunk whose arms are too short leans in as far as it takes. `VIBE_LOG_GRIP=1` reports each wrist and middle finger from the point of the rim it holds. Test: `[animator]` "at the wheel the body is fitted to the car's seat".

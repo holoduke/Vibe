@@ -93,7 +93,7 @@ void CarStreamSys::npc_car_add(const JeepState& T) {
         c->loaded = true; c->dir = T.dir; c->tune = T.tune;
         c->head[0] = T.head[0]; c->head[1] = T.head[1]; c->tail[0] = T.tail[0]; c->tail[1] = T.tail[1];
         c->kind = T.kind; c->wheel_hub = T.wheel_hub; c->painted = T.painted; c->local = T.local; c->spots = T.spots; c->lamp_has_brake = T.lamp_has_brake;
-        c->hip = T.hip; c->legs = T.legs; c->rim_r = T.rim_r;
+        c->hip = T.hip; c->legs = T.legs; c->rim_r = T.rim_r; c->yoke = T.yoke;
         c->door_open_rad = T.door_open_rad; c->door_top[0] = T.door_top[0]; c->door_top[1] = T.door_top[1]; c->entry_variant = T.entry_variant; c->entry_handle_up = T.entry_handle_up; c->entry_t_in = T.entry_t_in; c->lean_rad = T.lean_rad; c->lean_out = T.lean_out;
         c->pedal = T.pedal; c->foot_rest = T.foot_rest; c->floor_y = T.floor_y; c->back_deg = T.back_deg; c->has_feet = T.has_feet;
         c->n_body = T.n_body; c->n_wheel = T.n_wheel; c->n_steer = T.n_steer;

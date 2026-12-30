@@ -952,12 +952,20 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
     // WHERE THE HANDS GO. On a wheel (seat_wheel): the palm on the outside of the rim, the
     // knuckles along it, the fingers forward round it - the wrist is worked back from there, as
     // for a weapon's grip (arms()). Otherwise the caller's points are the wrists (on the knees).
-    glm::vec3 wrist[2] = { in.seat_hand_l, in.seat_hand_r }, a1[2]{}, n1[2]{};
+    glm::vec3 wrist[2] = { in.seat_hand_l, in.seat_hand_r }, a1[2]{}, n1[2]{}, rim_up[2]{};
     bool grip[2] = { false, false };
+    // (the hands and arms of the body this is drawn on: hand_wear.h own_hand)
+    AnimationSet::Hand mine[2] = { set_.hand[0], set_.hand[1] };
+    thread_local std::vector<Transform> mine_rest;
+    const std::span<const glm::vec3> own = in.seat_wheel && in.body_rest.size() >= pose_.size() ? in.body_rest : std::span<const glm::vec3>();
+    if (in.seat_wheel) {
+        mine_rest.resize(pose_.size()); rt.rest_pose(mine_rest);
+        for (int s = 0; s < 2; ++s) mine[s] = own_hand(set_.hand[s], rig[arm[s][2]], own, sk.parents, mine_rest);
+    }
     if (in.seat_wheel && glm::dot(in.seat_axis, in.seat_axis) > 1e-6f) {
         const glm::vec3 ax = glm::normalize(in.seat_axis);
         for (int s = 0; s < 2; ++s) {
-            const AnimationSet::Hand& H = set_.hand[s];
+            const AnimationSet::Hand& H = mine[s];
             if (!H.ok) continue;
             const glm::vec3 P = s == 0 ? in.seat_hand_l : in.seat_hand_r;
             glm::vec3 er = (P - in.seat_hub) - ax * glm::dot(P - in.seat_hub, ax);
@@ -965,9 +973,10 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
             er = glm::normalize(er);
             glm::vec3 up = glm::cross(ax, er);                  // (along the rim, the way that goes up)
             if (up.y < 0.0f) up = -up;
-            a1[s] = glm::normalize(-ax + up * 0.30f);
+            a1[s] = glm::normalize(-ax + up * rim::kUp);
             n1[s] = glm::normalize(-er - a1[s] * glm::dot(-er, a1[s]));
-            wrist[s] = P + er * 0.016f - a1[s] * (H.palm * 0.80f) - n1[s] * 0.028f;
+            rim_up[s] = up;
+            wrist[s] = P - a1[s] * (H.palm * rim::kAlong) - n1[s] * (rim::kSkin + rim::kRim);
             grip[s] = true;
         }
     }
@@ -986,8 +995,12 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
         for (int s = 0; s < 2; ++s) {
             const int a = rig[arm[s][0]], b = rig[arm[s][1]], c = rig[arm[s][2]], sp = rig[Role::Spine];
             if (!grip[s] || a < 0 || b < 0 || c < 0) continue;
-            const glm::vec3 pa(model_[size_t(a)][3]);
-            const float reach = (glm::length(glm::vec3(model_[size_t(b)][3]) - pa) + glm::length(glm::vec3(model_[size_t(c)][3]) - glm::vec3(model_[size_t(b)][3]))) * 0.95f;
+            glm::vec3 pa(model_[size_t(a)][3]);
+            float reach = (glm::length(glm::vec3(model_[size_t(b)][3]) - pa) + glm::length(glm::vec3(model_[size_t(c)][3]) - glm::vec3(model_[size_t(b)][3]))) * 0.95f;
+            if (const int h = rig[Role::Hips], ch = rig[Role::Spine2]; !own.empty() && h >= 0 && ch >= 0) {      // (this body's own shoulder and arm)
+                pa += model_rotation(ch) * ((own[size_t(a)] - own[size_t(h)]) - (sk.rest_pos[size_t(a)] - sk.rest_pos[size_t(h)]));
+                reach = std::min(reach, (glm::distance(own[size_t(a)], own[size_t(b)]) + glm::distance(own[size_t(b)], own[size_t(c)])) * 0.95f);
+            }
             short_by = std::max(short_by, glm::length(wrist[s] - pa) - reach);
             if (sp >= 0) lever = std::max(pa.y - model_[size_t(sp)][3].y, 0.2f);
         }
@@ -1086,10 +1099,10 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
         if (grip[s]) grip_pin_[s] = 1.0f;          // (a hand on the wheel: every build's own arm reaches this wrist - engine/build_fit.h)
         if (grip[s]) {
             // The hand round the rim (its rest frame on to the grip's, as arms() does), the fingers closed.
-            const AnimationSet::Hand& H = set_.hand[s];
+            const AnimationSet::Hand& H = mine[s];
             const glm::mat3 F0(H.a0, H.n0, H.b0), F1(a1[s], n1[s], glm::cross(a1[s], n1[s]));
             pose_[size_t(c)].r = glm::normalize(glm::inverse(glm::quat_cast(glm::mat3(model_[size_t(b)]))) * glm::quat_cast(F1 * glm::transpose(F0)));
-            if (in.lod < 2) wear_hand(s, closed_hand(0.98f), 1.0f);
+            if (in.lod < 2) hold_rim(s, H, mine_rest, F0 * glm::transpose(F1) * rim_up[s]);
         } else {
             // A hand that lies somewhere (a knee): its fingers forward, down a little and inward.
             // (a hand whose lie is given - lying on a sunbed: the fingers along seat_fingers_*, the palm on seat_palm_*)
@@ -1163,6 +1176,17 @@ void CharacterAnimator::wear_hand(int side, const HandPose& p, float w) {
     for (int j = 0; j < 3; ++j) if (H.thumb[j] >= 0) pose_[size_t(H.thumb[j])].r = thumb_turn(H, p, side, j);
     if (whole_hand(H)) oppose_thumb(pose_, H, p.touch, 0.008f);
     if (w < 0.999f) for (int f = 0; f < 5; ++f) for (int j = 0; j < 3; ++j) if (const int b = f < 4 ? H.finger[f][j] : H.thumb[j]; b >= 0) pose_[size_t(b)].r = glm::slerp(was[f][j], pose_[size_t(b)].r, w);
+}
+
+void CharacterAnimator::hold_rim(int side, const AnimationSet::Hand& H, const std::vector<Transform>& rest, glm::vec3 up) {
+    if (!H.ok) return;
+    if (!rim_[side] || std::abs(rim_[side]->palm - H.palm) > 1e-5f) {      // (once for this body: where the rim lies in the hand is always the same)
+        rim_[side] = std::make_shared<const RimGrip>(rim_grip(H, rest, glm::normalize(up)));
+    }
+    const RimGrip& g = *rim_[side];
+    if (!g.ok) { rim_[side].reset(); wear_hand(side, closed_hand(0.98f), 1.0f); return; }
+    for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) pose_[size_t(H.finger[f][j])].r = g.finger[f][j];
+    for (int j = 0; j < 3; ++j) pose_[size_t(H.thumb[j])].r = g.thumb[j];
 }
 
 // A HAND THAT HOLDS NOTHING: what the caller says it does (free_hands: a dancer), else a living hand's own (anim/live_hands.h); the fingers and the

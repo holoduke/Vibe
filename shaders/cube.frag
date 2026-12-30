@@ -1751,11 +1751,13 @@ void main() {
                 float detail = 1.0 - smoothstep(7.0, 24.0, length(vWorldPos - scene.camera_pos.xyz));
                 float blotch = ap_noise(op * 8.0 + 3.7);
                 float rake = op.y + 0.047*op.x - 0.016*op.z + 0.014*blotch;
-                float streak = ap_noise(vec3(op.x * 4.0, rake * 103.0, op.z * 3.2));
+                // (what is finer than a few pixels goes to its mean: a small panel gone over whole was TV snow from 5 m)
+                float fine = 1.0 - smoothstep(0.0008, 0.0022, imp_px), middling = 1.0 - smoothstep(0.0025, 0.0070, imp_px);
+                float streak = mix(0.5, ap_noise(vec3(op.x * 4.0, rake * 103.0, op.z * 3.2)), middling);
                 float chip = 0.5;
                 if (detail > 0.0) {
-                    chip = mix(0.5, ap_noise(op * 83.0), detail);
-                    streak = mix(streak, ap_noise(vec3(op.x*11.0,rake*283.0,op.z*7.0)), 0.34*detail);
+                    chip = mix(0.5, ap_noise(op * 83.0), detail * middling);
+                    streak = mix(streak, ap_noise(vec3(op.x*11.0,rake*283.0,op.z*7.0)), 0.34*detail*fine);
                 }
                 float wear = 0.62*amount + 0.55*streak + 0.32*blotch + 0.19*chip;
                 car_scr = smoothstep(0.83,1.10,wear)*smoothstep(0.04,0.34,amount);

@@ -57,6 +57,8 @@
 #include "game/tri_collision.h"
 #include "engine/seg_pack.h"
 #include "engine/vk_engine/state/jeep.h"
+#include "engine/northbank_cars.h"
+#include "engine/sway.h"
 #include "engine/vk_engine/people/limb_world.h"
 #include "anim/joint_limits.h"
 #include "anim/limb_guard.h"
@@ -1301,6 +1303,25 @@ void BodySys::update_player_body(float dt) {
     tps_after_pose(eye, yaw + tps_aim_yaw, pitch);        // (third person: the body is drawn whole, as another player's; its view frame turned with the aim - tps.cpp)
     animlab_after_pose();                                // (the animation lab's gait numbers: player/animlab.cpp)
     if (static const bool kLogGrip = std::getenv("VIBE_LOG_GRIP") != nullptr; kLogGrip && eng.frame_number_ % 250 == 0) grip_log();      // VIBE_LOG_GRIP=1: the held hands' fingers (as the animator made them and as drawn) and the held weapon's bore against the crosshair's point, every 250 frames
+    if (static const bool kLogWheel = std::getenv("VIBE_LOG_GRIP") != nullptr; kLogWheel && in.seated && in.seat_wheel && eng.frame_number_ % 50 == 0) {
+        // (at a wheel: each wrist and the middle finger's joints, as the animator has them and as drawn, from the point of the rim it holds:
+        //  out from the hub, along the rim, toward the driver; and how straight the arm is)
+        const glm::vec3 ax = glm::normalize(in.seat_axis);
+        for (int s = 0; s < 2; ++s) {
+            const std::string S = s ? "Right" : "Left";
+            const glm::vec3 P = s ? in.seat_hand_r : in.seat_hand_l; glm::vec3 er = P - in.seat_hub; er = glm::normalize(er - ax * glm::dot(er, ax));
+            const glm::vec3 up = glm::cross(ax, er);
+            auto rel = [&](const std::vector<glm::vec3>& J, const char* b) { const int i = body_bone((S + b).c_str()); const glm::vec3 d = i >= 0 && size_t(i) < J.size() ? J[size_t(i)] - P : glm::vec3(0.0f); return 100.0f * glm::vec3(glm::dot(d, er), glm::dot(d, up), glm::dot(d, ax)); };
+            auto len = [&](const std::vector<glm::vec3>& J, const char* a, const char* b) { return glm::length(J[size_t(body_bone((S + a).c_str()))] - J[size_t(body_bone((S + b).c_str()))]); };
+            for (int k = 0; k < 2; ++k) {
+                const auto& J = k ? eng.body_Pb_ : eng.body_P_; if (J.size() < eng.body_bones_.size()) continue;
+                const glm::vec3 w = rel(J, "Hand"), a = rel(J, "HandMiddle1"), b = rel(J, "HandMiddle2"), c = rel(J, "HandMiddle3");
+                log::infof("[grip] %s hand %s (cm out, along, back): wrist %.1f %.1f %.1f, middle finger %.1f %.1f %.1f / %.1f %.1f %.1f / %.1f %.1f %.1f; arm %.3f of %.3f m", S.c_str(), k ? "drawn" : "posed",
+                           double(w.x), double(w.y), double(w.z), double(a.x), double(a.y), double(a.z), double(b.x), double(b.y), double(b.z), double(c.x), double(c.y), double(c.z),
+                           double(len(J, "Arm", "Hand")), double(len(J, "Arm", "ForeArm") + len(J, "ForeArm", "Hand")));
+            }
+        }
+    }
 
     // Test hooks: VIBE_BODY_FRONT=<m> stands the body that far in front of the camera (turned
     // by VIBE_BODY_TURN degrees) to look at the pose from outside; VIBE_BODY_REST=1 shows the
@@ -1927,6 +1948,21 @@ static void people_check(uint32_t person, uint8_t dress, const PersonLook& L, in
     if ((++calls & 0xFFFu) == 0 && n_drawn != last_said) { last_said = n_drawn; log::infof("[castcheck] %d people drawn so far, %d with a fault", n_drawn, n_fault); }
 }
 
+// (by where its hips are: the driver of a rival is a view beside the car, not one of the NPC world's seats)
+bool BodySys::open_racer(glm::vec3& paint, glm::vec3& band) const {
+    const auto* who = eng.mp_->draw;
+    if (!eng.people_ || (who ? !who->seated || who->corpse : !eng.body_seated_)) return false;
+    static const int kHips = body_bone("Hips");
+    if (kHips < 0) return false;
+    const glm::vec3 hips = glm::vec3((who ? who->model : eng.body_model_) * glm::vec4(eng.body_bones_[size_t(kHips)].head, 1.0f));
+    for (const JeepState* c : eng.jeep_all_)
+        if (c && c->posed && c->cup_bay >= 0 && northbank::entries[c->cup_bay].formula && glm::distance(hips, glm::vec3(c->st.body * glm::vec4(c->hip, 1.0f))) < 0.45f) {
+            paint = northbank::entries[c->cup_bay].paint; band = northbank::entries[c->cup_bay].stripe;
+            return true;
+        }
+    return false;
+}
+
 void BodySys::draw_player_body(
 VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     if (!eng.mp_->draw && !eng.body_drawn_) return;
@@ -1995,6 +2031,27 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
         else if (look.gear == 2) extra[1] = level(eng.people_->cap[look.head]);
     }
     if (!body) return;
+    // A RACE DRIVER (2026-12-30): whoever sits in an open race car has a full-face helmet on, in the car's colours, no hair round it,
+    // and gloves and an overall over his clothes (people.glsl people_race_wear). The helmet hangs on a row of its own, the head's moved
+    // onto this build's head joint; the two colours take the places of the hair's and the eyes' in the look block (nothing of those is seen).
+    static_assert(kHelmetRow == startup::kOwnRow * 3u && startup::kOwnRow < sway::kFirstRow, "the helmet's row is before the cloth's");
+    if (eng.body_palette_map_) eng.body_palette_map_[size_t(palette) + kRaceRow] = glm::vec4(0.0f);
+    if (glm::vec3 paint, band; eng.body_palette_map_ && open_racer(paint, band)) {
+        static const int kHead = body_bone("Head"), kWrist = body_bone("LeftHand"), kElbow = body_bone("LeftForeArm");
+        const auto joints = eng.people_->rest_of(pbuild);
+        auto rest = [&](int b) { return size_t(b) < joints.size() ? joints[size_t(b)] : eng.body_bones_[size_t(b)].head; };
+        glm::vec4* rows = eng.body_palette_map_ + size_t(palette);
+        if (kHead >= 0 && kWrist >= 0 && kElbow >= 0) {
+            rows[kRaceRow] = glm::vec4(rest(kWrist), 1.0f);
+            rows[kRaceRow + 1] = glm::vec4(glm::normalize(rest(kWrist) - rest(kElbow)), rest(kHead).y);
+            look.row[1] = glm::vec4(paint, look.row[1].w); look.row[5] = glm::vec4(band, look.row[5].w);
+        }
+        if (const SkinMesh* on = head ? level(eng.people_->race_helmet) : nullptr; on && kHead >= 0) {
+            const glm::vec3 at = rest(kHead);
+            for (int r = 0; r < 3; ++r) { const glm::vec4 h = rows[kHead * 3 + r]; rows[kHelmetRow + r] = glm::vec4(glm::vec3(h), glm::dot(glm::vec3(h), at) + h.w); }
+            extra[0] = nullptr; extra[1] = on;
+        }
+    }
     const int piece = eng.mp_->draw ? eng.mp_->draw->piece_drawn : 0;      // (a limb that came off, people/gore.cpp: the body's mesh alone)
     if (piece) { head = nullptr; extra[0] = extra[1] = nullptr; }
     const bool cap=!piece && eng.mp_->draw && eng.mp_->draw->corpse && eng.mp_->draw->head_damage.gone();
@@ -2867,7 +2924,7 @@ void BodySys::init_people() {
             load("people_head_" + std::to_string(h) + kLod[l], P.heads[h][l]);
             if (l < 2) load("people_hair_" + std::to_string(h) + kLod[l], P.hair[h][l]);
         }
-    for (int l = 0; l < 2; ++l) load(std::string("people_helmet") + kLod[l], P.helmet[l]);
+    for (int l = 0; l < 2; ++l) { load(std::string("people_helmet") + kLod[l], P.helmet[l]); load(std::string("people_race_helmet") + kLod[l], P.race_helmet[l]); }
     for (int h = 0; h < kPeopleHeads; ++h) load("people_cap_" + std::to_string(h), P.cap[h][0]);
     P.ok = P.heads[0][0].index_count > 0;
     // THE METAHUMANS (2026-12-08; engine/mh_people.h, tools/character/make_mh_people.py): assets/people_mh is git-ignored
@@ -3088,6 +3145,7 @@ void BodySys::destroy_people() {
     for (auto& o : P.heads) for (SkinMesh& m : o) kill(m);
     for (auto& o : P.hair) for (SkinMesh& m : o) kill(m);
     for (SkinMesh& m : P.helmet) kill(m);
+    for (SkinMesh& m : P.race_helmet) kill(m);
     for (auto& o : P.cap) for (SkinMesh& m : o) kill(m);
     for (auto& o : P.mh_head) for (SkinMesh& m : o) kill(m);      // (the MetaHumans' heads and hair were left at shutdown before 2026-12-08)
     for (auto& o : P.mh_hair) for (SkinMesh& m : o) kill(m);

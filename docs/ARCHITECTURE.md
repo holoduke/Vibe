@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-30. [A helmet, gloves and an overall for whoever drives an open race car](systems/racing-and-flight.md) (`tools/character/make_race_helmet.py`, `player_body.cpp` `open_racer`, `people.glsl` `people_race_wear`, `skin_data.h` `kOwnRow`) and [hands that hold a steering wheel](animation/hands.md#a-hand-on-a-steering-wheel) (`anim/hand_wear.h` `rim_grip`, `own_hand`).
 - 2026-12-29. [The game on a Mac](systems/build-and-release.md#macos-2026-12-29): `src/platform/macos/`, `tools/mac/`, `shaders/taau_metal.glsl`; Windows compiles none of it.
 - 2026-12-29. [The circuit's own surfaces](systems/roads.md#northbank-circuit): asphalt with a racing line worked out from the lap, worn kerbs, mown verges (`shaders/circuit_wear.glsl`, `shaders/northbank_line.glsl`, `tools/track/make_racing_line.py`). [Race cars' pipes and flames](systems/racing-and-flight.md#northbank-cup): `exhausts` and `flames` in `car.json`, `car_smoke.h race_flames`.
 - 2026-12-28. [The player's feet on a stair](animation/movement_review.md#the-players-feet-on-a-stair-2026-12-28): any stair in the world is found under his way and his feet go to its treads (`anim/stair_walk.h`, `vk_engine/player/stair_steps.cpp`).

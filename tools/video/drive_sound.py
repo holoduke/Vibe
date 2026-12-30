@@ -20,11 +20,12 @@ def loops(kind, on):
     return out
 
 TOP = np.array([15.0, 23.0, 32.0, 42.0, 53.0, 66.0])      # m/s at the red line, gear by gear
-def revs(v, red):
+TOPS = {'apex8': np.array([30.6, 39.5, 49.0, 58.8, 69.2, 81.1, 94.1])}      # (its seven gears: src/engine/northbank_cars.h race_tune)
+def revs(v, red, TOP=TOP):
     """The engine's speed for the car's, a value a frame: a box that changes up near the red line and down below the middle."""
     g, out = 0, np.zeros(len(v))
     for i, s in enumerate(v):
-        while g < 5 and s / TOP[g] > .965: g += 1
+        while g < len(TOP) - 1 and s / TOP[g] > .965: g += 1
         while g > 0 and s / TOP[g] < .60 and s / TOP[g - 1] < .93: g -= 1
         out[i] = red * max(s / TOP[g], .17 if s > 1 else .14)
     return gaussian_filter1d(out, 2.2)
@@ -32,7 +33,7 @@ def revs(v, red):
 def engine(kind, v, seed):
     """Its sound by itself for speeds a frame: the two loops nearest to its revs, faster or slower played, throttle on or off."""
     n = int(len(v) / FPS * SR); f = np.arange(n) * FPS / SR; on, off = loops(kind, True), loops(kind, False)
-    red = on[-1][0]; rpm = np.interp(f, np.arange(len(v)), revs(v, red)); a = np.gradient(gaussian_filter1d(v, 5)) * FPS
+    red = on[-1][0]; rpm = np.interp(f, np.arange(len(v)), revs(v, red, TOPS.get(kind, TOP))); a = np.gradient(gaussian_filter1d(v, 5)) * FPS
     gas = np.interp(f, np.arange(len(v)), gaussian_filter1d((a > -.6).astype(float), 4)); rng = np.random.default_rng(seed); out = np.zeros(n)
     rpm = rpm * (1 + .004 * (seed % 7 - 3)); R = np.array([r for r, _ in on])
     for k, ((r, x), (_, y)) in enumerate(zip(on, off)):

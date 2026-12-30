@@ -1481,6 +1481,23 @@ TEST_CASE("real asset: at the wheel the body is fitted to the car's seat, wheel 
             INFO("hand " << s << ": wrist " << d << " m from the rim");
             CHECK(d < 0.115f);
             CHECK(d > 0.03f);
+            // (and the fingers go ROUND the rim: every last joint lies against it - it was a fist held beside the wheel -, the tips on
+            //  its far side or its inside, none of them in it)
+            for (int f = 0; f < 4; ++f) {
+                const int j = set.hand[s].finger[f][2];
+                REQUIRE(j >= 0);
+                const glm::vec3 last = glm::vec3(a.model()[size_t(j)][3]) - (rest - c.hip);
+                const glm::vec3 tip = glm::vec3(a.model()[size_t(j)] * glm::vec4(set.hand[s].tip[f], 1.0f)) - (rest - c.hip);
+                auto off = [&](glm::vec3 p) {      // (from the rim's middle line)
+                    const glm::vec3 q = glm::inverse(W) * glm::vec4(p, 1.0f);
+                    return glm::length(glm::vec2(glm::length(glm::vec2(q)) - c.rim, q.z));
+                };
+                INFO("finger " << f << ": its last joint " << off(last) << " m, its tip " << off(tip) << " m from the rim's middle");
+                CHECK(off(last) < 0.040f);
+                CHECK(off(last) > 0.014f);
+                CHECK(off(tip) < 0.040f);
+                CHECK(off(tip) > 0.014f);
+            }
             CHECK(glm::length(wr - sh) < 0.975f * (glm::length(el - sh) + glm::length(wr - el)));
             CHECK(el.y < sh.y);                                    // (the elbows hang)
         }

@@ -959,6 +959,8 @@ private:
     glm::quat shape_f_[2][4][3], shape_t_[2][3]; float shape_w_[2][4]{}; bool shape_on_[2]{ false, false };
     glm::vec3 shape_back_[2]{}, shape_lean_{ 0.0f };      // (from the grip to the wrist; how the trunk is turned to reach: axis * radians)
     void wear_hand(int side, const HandPose& p, float w);
+    void hold_rim(int side, const AnimationSet::Hand& own, const std::vector<Transform>& rest, glm::vec3 up);      // the fingers round a steering wheel's rim (anim/hand_wear.h rim_grip); up: along it, the hand's rest axes
+    std::shared_ptr<const struct RimGrip> rim_[2];
     void free_hand_at(const CharacterAnimationInput& in, int side, float dt);
     void shaped_hand(const CharacterAnimationInput& in, int side, float dt);
     // (free_hands: a hand's way last frame, and how far its fingers trail behind it now)

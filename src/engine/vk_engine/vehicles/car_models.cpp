@@ -1379,9 +1379,12 @@ VulkanEngine::JeepState* CarStreamSys::jeep_load(const std::string& dir, const s
         if (ek->door_deg > 0.0f) J.door_open_rad = glm::radians(ek->door_deg);
     } JTM();
     if (J.n_steer) {
-        float r = 0.0f;
-        for (size_t i = J.n_body + 4 * J.n_wheel; i < J.local.size(); ++i)
+        float r = 0.0f, high = 0.0f;
+        for (size_t i = J.n_body + 4 * J.n_wheel; i < J.local.size(); ++i) {
             r = std::max({ r, std::abs(J.local[i].first.x), std::abs(J.local[i].second.x) });
+            high = std::max({ high, std::abs(J.local[i].first.y), std::abs(J.local[i].second.y) });
+        }
+        J.yoke = high < 0.7f * r;
         if (r > 0.08f) J.rim_r = r - 0.015f;
     } JTM();
     // the doors, then the other pieces (car_damage::Piece order), each with its bounds
