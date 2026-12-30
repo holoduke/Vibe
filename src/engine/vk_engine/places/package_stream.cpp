@@ -616,6 +616,7 @@ struct VulkanEngine::PackageStreamState {
         glm::vec3 lo{0.0f}, hi{0.0f}, rlo{0.0f}, rhi{0.0f};      // its box in the world (its level goes by the distance to it), and its building's under its roofs (its rooms)
         int level = -1; bool props = false, rooms = false; unsigned units = 0;
         int previous = -1;
+        int pole = -1;                                            // (its design is a lamp post: P.poles, drawn while it stands)
         uint64_t transition = 0;
         uint32_t first[kRoles] = {}, count[kRoles] = {};          // per role: its run in insts (kRooms: in room_insts; kShell, kProps: in its design's near stream's)
     };
@@ -967,6 +968,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
         glm::vec3 lo(1e9f), hi(-1e9f), rlo(1e9f), rhi(-1e9f);
         const std::string& t = design_cols[size_t(pp.design)];
         size_t a = 0;
+        const size_t cols0 = D.cols.size(), lamps0 = D.lamps.size();
         while (a < t.size()) {
             size_t e = t.find('\n', a);
             if (e == std::string::npos) e = t.size();
@@ -1024,6 +1026,14 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
                 D.garden.push_back(buf);
             }
         }
+        // (a design that is a lamp post and nothing else: this copy of it can be knocked down)
+        if (static const bool stand = std::getenv("VIBE_NO_BREAK") != nullptr; !stand && D.poles.size() < place_poles::kMost)
+            if (const std::vector<collision::AABB> bx(D.cols.begin() + std::ptrdiff_t(cols0), D.cols.end()); bx.size() == 1)
+                if (const std::vector<glm::vec3> lm(D.lamps.begin() + std::ptrdiff_t(lamps0), D.lamps.end()); place_poles::one_post(bx, lm)) {
+                    place_poles::Pole q = place_poles::find(bx, lm).front();
+                    q.foot -= b; q.box = int(cols0); q.lights = { int(lamps0) }; q.plot = int(pi);
+                    D.poles.push_back(std::move(q));
+                }
         if (lo.x > hi.x) { lo = b + pp.at - glm::vec3(9.0f); hi = b + pp.at + glm::vec3(9.0f); }
         if (rlo.x > rhi.x) { rlo = lo; rhi = hi; }
         Q.lo = lo; Q.hi = hi; Q.rlo = rlo; Q.rhi = rhi;
@@ -1281,7 +1291,8 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     P.pole_down.assign(P.poles.size(), 0); P.lamp_off.assign(P.lamps.size(), 0);
     for (size_t k = 0; k < P.poles.size(); ++k) {
         const auto& q = P.poles[k];
-        roadside::pole_set(place_poles::id(P.id, k), P.base + q.foot, P.lamps[size_t(q.lights.front())], q.half, q.height);
+        if (q.plot >= 0) P.plots[size_t(q.plot)].pole = int(k);
+        roadside::pole_set(place_poles::id(P.id, k), P.base + q.foot, q.light, q.half, q.height);
     }
     if (P.col0 == S.cols.size()) {
         S.cols.insert(S.cols.end(), P.cols.begin(), P.cols.end());
@@ -1786,6 +1797,15 @@ void PackagesSys::pkg_stream_poll() {
                     if (!P.poles.empty()) {      // (each lamp post's mesh, for when it falls: roadside_break.cpp)
                         std::map<int, std::vector<game::LevelMesh>> by;
                         for (const PItem& it : T.items) if (it.pole >= 0) by[it.pole].push_back(it.mesh);
+                        if (M.kind != place_package::Stream::kFile && !M.props)      // (a post that is a design of its own: the design's mesh, carried to its plot)
+                            for (size_t k = 0; k < P.poles.size(); ++k) if (const int pi = P.poles[k].plot; pi >= 0) {
+                                const place_package::Plot& q = pk.plots[size_t(pi)];
+                                const glm::mat4 LX = plots::matrix(P.plots[size_t(pi)].pl, glm::vec3(0.0f));
+                                for (const PItem& it : T.items) if (it.design == q.design && it.mirror == int(q.mirror) && it.role != kBox) {
+                                    auto& v = by[int(k)]; v.push_back(it.mesh);
+                                    for (game::LevelVertex& a : v.back().verts) { a.p = glm::vec3(LX * glm::vec4(a.p, 1.0f)); a.n = glm::vec3(LX * glm::vec4(a.n, 0.0f)); }
+                                }
+                            }
                         for (auto& [k, v] : by) {      // (only a post whose model was found can fall: until then its box is a wall)
                             roadside::pole_mesh(place_poles::id(P.id, size_t(k)), int(si), P.base, std::move(v));
                             if (roadside::pole_col_add(P.col0 + size_t(P.poles[size_t(k)].box))) ++S.cols_gen;
@@ -2346,6 +2366,7 @@ void PackagesSys::pkg_stream_poll() {
                     const bool rooms_in = P.rooms_stream >= 0 && P.streams[size_t(P.rooms_stream)].stage == Stage::In;
                     for (size_t k = 0; k < P.plots.size(); ++k) {
                         const auto& Q = P.plots[k];
+                        if (Q.pole >= 0 && P.pole_down[size_t(Q.pole)]) continue;
                         const std::array<int, 2>& own = P.near_stream[size_t(pk.plots[k].design)];
                         auto run = [&](int role, int direction=0) {
                           if (role <= kProps && own[role] < 0) return;

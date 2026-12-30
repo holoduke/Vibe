@@ -370,7 +370,11 @@ The owner: "make signs destructible. with car or shooting. some for little poles
   the place's model, so each post is a thing of its own. `id(place, k)` is the same on every machine (`prop_break::Source::PlacePole`).
 - `places/package_stream.cpp` hands them to `places/roadside_break.cpp`: a hit post falls, its light goes out, its collision box goes.
 - The castle road's timber lamps (`places/world.cpp`) and the bridges' lamps (`places/bridges.cpp`) use the same rule (`roadside::level_lamp`).
-- A car needs about 33 km/h. Not breakable yet: lamps written as `lamps code` (the beach), posts of designs on plots, masts over 12.5 m.
+- A car needs about 33 km/h. Masts over 12.5 m stand: no car fells one.
+- A design on plots that is a lamp post and nothing else (`one_post`: the power station's ten) falls as a whole: its plot is not drawn
+  any more, its mesh is the piece. (2026-12-30)
+- Lamps that a place lights itself (`lamps code`) stand: the beach's carry the string of lights down the stairs.
+- Neo City's street lamps come from its sidecars and fall as the others do.
 - `VIBE_NO_BREAK=1`: as before. Tests: `tests/test_place_poles.cpp`.
 
 ## The view from the driver's seat (2026-12-26)
