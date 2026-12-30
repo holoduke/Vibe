@@ -105,6 +105,16 @@ On streamed ground outside the home tile, `lawn x0 z0 x1 z1` plants dense turf. 
 
 The terrain, stones and grass read the same cell without filtering. Planted turf keeps its green base beyond blade range and excludes dry mud, outcrops and loose stones. The usual weather and wheel marks still apply. When the mask arrives after the ground texture, `wv_nf_poll` requests a local redraw for newly covered plots. The `[tower]` tests sample the shared plot edge, both kerbs and the step at the plaza.
 
+## The launch site's car park and road lie in the land (2026-12-30)
+
+`launch_car_park` is older than the rule that paving lies IN the ground (its road was laid ON it, 12 - 30 cm high): slab and road showed
+a sheer black side over the lawn. Now, as at the later places, the land comes up to 5 cm under their tops and is sunk beneath them:
+three ground places in `launch_car_park.places` (`launch_road_ground` flat, `launch_road_slope`, `launch_road_paving`), written by
+`vibe_placeauthor launch_car_park` with the rest. On the site the road is level; its last 25 m go with the land beside it, which is the
+coast road's verge there and falls 15 cm away from that road (an even slope stood over it). After a change: the tool until a second
+run writes the same files (the fence stands on the drawn ground), `vibe_placepack .. --far 800`, `vibe_roadbake` (`home.places` is one of
+its inputs), and the heights of the way in in `launch_car_park.traffic` after the pads in `car_park.col`.
+
 ## Launch pad clearance
 
 The launch button starts the ten-second countdown and the apron evacuation together. The red perimeter, tower and tank lamps flash once per second in daylight and at night. Their visible glow and the light on nearby surfaces follow the same pulse. The rate doubles at ignition. Normal lighting and foot traffic resume twelve seconds after liftoff.

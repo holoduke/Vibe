@@ -211,7 +211,7 @@ float drawn(float x, float z) {
     return gh + std::max(0.0f, raymarch_ground_relief(x, z, gh, g_water));
 }
 std::string places_block(const std::string& id, const std::string& note, glm::vec4 rect, glm::vec3 at) {
-    char b[512];
+    char b[1024];
     std::snprintf(b, sizeof(b), "# %s\n# Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.\nplace %s\n  shape rect %.2f %.2f %.2f %.2f\n  at %.3f %.3f %.3f\n",
                   note.c_str(), id.c_str(), rect.x, rect.y, rect.z, rect.w, at.x, at.y, at.z);
     return b;
@@ -336,6 +336,9 @@ void control_house() {
 // (the package launch_gate). rocket.cpp place_parking, as it was.
 void launch_car_park() {
     const float T = kSiteH + 0.35f;                     // (the apron's top)
+    // THE LAND COMES UP TO THE PAVING (2026-12-30): slab and road lay 30 cm over the site's level lawn, their sides a sheer black step.
+    // As at the later places the ground lies 5 cm under their tops, eases off over some metres, and is sunk under them.
+    const float kLaidRoad = 80.0f;                      // (m of the road, from the slab: level; beyond it the road goes with the land)
     const float X0 = kSiteX + 26.0f, X1 = kSiteX + 70.0f, Z0 = kSiteZ - 106.0f, Z1 = kSiteZ - 70.0f;
     Pack P; P.id = "launch_car_park";
     P.at = glm::vec3(0.5f * (X0 + X1), T, 0.5f * (Z0 + Z1));
@@ -358,20 +361,30 @@ void launch_car_park() {
 
     const float az0 = Z0 + 6.4f, az1 = Z0 + 13.6f;               // the north aisle
     const float azc = 0.5f * (az0 + az1);
-    float gate_x = 0.0f, road_x = X1 + 14.0f;
+    float gate_x = 0.0f, road_x = X1 + 14.0f, road_h = kSiteH;
     {
         float d = 0.0f, h = kSiteH, s = 0.0f;
         // (the road's nearer edge at the aisle's latitude: walk east until the centre line is 5.4 m off)
         for (float x = X1; x < X1 + 220.0f; x += 0.5f)
             if (highway::nearest(x, azc, 40.0f, d, h, s) && d < 5.4f) { road_x = x; break; }
         const float rh = highway::ground(world_ground_height(road_x, azc, g_water, 9), road_x, azc) + 0.03f;
+        road_h = rh;
         // (it lies ON the ground all the way: 2 m pieces, each end at least 12 cm over the ground as drawn round it)
         std::vector<glm::vec2> prof;                               // (x, top)
         for (float x = X1; x < road_x - 1.0f; x += 2.0f) {
             const float lin = glm::mix(T, rh, (x - X1) / std::max(road_x - X1, 0.5f));
             float g = -1e9f;
-            for (float dx : { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f }) for (float z = az0; z <= az1 + 0.01f; z += 0.6f) g = std::max(g, drawn(x + dx, z));
-            prof.push_back({ x, x == X1 ? T : std::max(lin, g + 0.12f) });
+            // (on the site the land is laid to the road, level: the blocks launch_road_* below. The last stretch goes with the land beside it,
+            //  over the coast road's verge, which falls 15 cm away from that road: an even slope stood over it with a black side)
+            const bool  out  = x > X1 + kLaidRoad;
+            float laid = T - 0.03f;
+            if (out) {
+                laid = 0.0f;
+                for (float dx : { -2.0f, 0.0f, 2.0f }) laid += (std::max(drawn(x + dx, az0 - 0.5f), drawn(x + dx, az1 + 0.5f)) + 0.05f) / 3.0f;
+                laid = std::min(laid, T - 0.03f);
+            }
+            if (x > X1 + kLaidRoad + 16.0f) for (float dx : { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f }) for (float z = az0 + 1.2f; z <= az1 - 1.2f; z += 0.6f) g = std::max(g, drawn(x + dx, z));
+            prof.push_back({ x, x == X1 ? T : std::max(out ? laid : std::max(lin, laid), g + 0.06f) });
         }
         prof.push_back({ road_x, rh });
         auto top_at = [&](float x) {
@@ -561,8 +574,18 @@ void launch_car_park() {
     put_mesh(P.dir() + "/road.mesh", { &road }, P.at);
     put_lines(P.dir() + "/car_park.col", kColHead, P.col);
     put_lines(P.dir() + "/car_park.paint", "vibe-paint 1\nwear_seed 742\n# The launch site's car park and access road: their markings, in the place's frame. Written by vibe_placeauthor.\n", P.paint);
+    char laid[1280];
+    std::snprintf(laid, sizeof(laid),
+                  "\n# THE LAND COMES UP TO THE PAVING (2026-12-30): 5 cm under the slab's and the road's top beside them, back to the site's level over\n"
+                  "# some metres; under them it is sunk (nothing of it comes up through the slab).\n"
+                  "place launch_road_ground\n  order 21\n  shape rect %.1f %.1f %.1f %.1f\n  shape rect %.1f %.1f %.1f %.1f\n  tag roadside\n  ground flat %.2f blend 6 east 12\n"
+                  "place launch_road_slope\n  order 22\n  shape rect %.1f %.1f %.1f %.1f\n  tag roadside\n  ground slope %.2f at %.1f %.1f to %.2f at %.1f %.1f blend 6\n"
+                  "place launch_road_paving\n  order 281\n  shape rect %.1f %.1f %.1f %.1f\n  shape rect %.1f %.1f %.1f %.1f\n  tag roadside\n  tag paving\n  ground sink 0.40 feather -0.8 -0.3\n",
+                  X0, Z0, X1, Z1, X1 - 1.0f, Z0 + 6.4f, X1 + kLaidRoad - 2.0f, Z0 + 13.6f, T - 0.08f,
+                  X1 + kLaidRoad - 2.0f, Z0 + 6.4f, road_x, Z0 + 13.6f, T - 0.08f, X1 + kLaidRoad, Z0 + 10.0f, road_h - 0.05f, road_x, Z0 + 10.0f,
+                  X0, Z0, X1, Z1, X1 - 1.0f, Z0 + 6.4f, road_x - 3.0f, Z0 + 13.6f);
     put_file(P.dir() + "/launch_car_park.places", places_block(P.id, "THE LAUNCH SITE'S CAR PARK east of the pavilion, its access road to the coast road, the site's fence. `at`: the slab's middle, its top.",
-                                                               glm::vec4(X0, Z0, X1, Z1), P.at));
+                                                               glm::vec4(X0, Z0, X1, Z1), P.at) + laid);
     std::vector<std::string> mats;
     for (const Grp* g : { &asphalt, &road, &kerb, &steel, &lamp, &fence }) mats.push_back(material(g->name, g->m));
     put_lines(P.dir() + "/materials.txt", "# the `material` lines of place.pkg (vibe_placeauthor): paste into the manifest\n", mats);

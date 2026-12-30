@@ -1501,6 +1501,8 @@ void main() {
     bool planted = !home && near_lawn(u_near, xz - g_nf_org);
     float kept = home ? 0.0 : near_kept(u_near, xz - g_nf_org);      // (beside roads, between buildings: engine/kept_ground.h)
     g_grc_kept = kept;
+    // (a flower field is mown there as well, 2026-12-30: the coast's yellow meadow stood against the kerb and the fence of the police station)
+    if (hkind == 0 && P_CAP.w > 1.5 && P_CAP.w < 2.5) { fieldw *= 1.0 - kept; if (fieldw <= 0.02) return; }
     float verge = -1.0;                // 0..1 across a road's verge
     float mown = 0.0;                  // 1 = a mown lawn (a garden, a green: the near-field bake's alpha 222 - veg_stream.cpp home_grass_mown_)
     float nf_edge = 1.0;               // beyond the home tile: the near ground window's edge (dissolved, step 7)
@@ -1775,7 +1777,7 @@ void main() {
     // between the stalks within 6 m is as it was). veg_lod.h turf_field_keep: keep in step. (Applied after the
     // slope test below: only where the meadow may stand too - its steepest is 30 degrees, plant_gpu.cpp kinds.)
     float turf_cut = 0.0;
-    if (P_CAP.w > 0.5 && P_CAP.w < 1.5 && P_FIELD(0).z > 0.0) turf_cut = field_w(PB, xz) * smoothstep(6.0, 14.0, d2);
+    if (P_CAP.w > 0.5 && P_CAP.w < 1.5 && P_FIELD(0).z > 0.0) turf_cut = field_w(PB, xz) * (1.0 - kept) * smoothstep(6.0, 14.0, d2);
     if (P_CAP.w < 2.5 && beach_sand(xz) > 0.25) return;                         // (nor on the bay's sand below Shoreside - beach_place.glsl)
     if (!rim && P_CAP.w < 2.5 && sand_ground(xz) > 0.0) return;                        // (no grass, turf or flowers on the white sandstone's sand, its soft edge too - sandstone_region.glsl)
     float h  = ground_h(xz);

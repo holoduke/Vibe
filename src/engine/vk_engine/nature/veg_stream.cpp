@@ -204,6 +204,17 @@ struct VulkanEngine::WvState {
     glm::vec2 eye_v{0.0f};                    // the eye's way over the ground, m/s, eased (wv_update)
     std::chrono::steady_clock::time_point nf_t0{};
     float     nf_took = 1.0f;                 // s a bake takes, from its asking to its landing (eased)
+    // Trees near the eye came in after the last bake was asked for (after a jump, at the start of a game): it has no bare ring round
+    // their feet, and they stood in the grass until the window moved, 64 m on. Baked once more when no more of them are coming.
+    bool      nf_feet_late = false, nf_job_feet = false;
+    std::chrono::steady_clock::time_point nf_feet_t{};
+    void feet_came(const CellData* was, const CellData& D, glm::vec2 e) {
+        if (!D.trees || glm::distance(glm::vec2(D.items[0].pos_scale.x, D.items[0].pos_scale.z), e) > 300.0f) return;
+        // (a cell made again on ground that was refined has the same trees)
+        const auto same = [](const VegInstance& a, const VegInstance& b) { return a.pos_scale.x == b.pos_scale.x && a.pos_scale.z == b.pos_scale.z; };
+        if (was && was->trees == D.trees && std::equal(D.items.begin(), D.items.begin() + D.trees, was->items.begin(), same)) return;
+        nf_feet_late = true; nf_feet_t = std::chrono::steady_clock::now();
+    }
     uint32_t  nf_cover_serial = 0;            // the footprint registries (engine/ground_cover.h) as the last bake was asked for
     const globe::Chart* nf_chart = nullptr;     // the chart the bake (or the job) was made in
     const globe::Chart* nf_job_chart = nullptr;
@@ -982,7 +993,7 @@ void PlantsSys::wv_nf_poll() {
         }
         // KEPT GROUND (engine/kept_ground.h): the pictures round the eye were drawn as open country's while no bake covered it -
         // at the start of a game, after a jump.
-        if (!S.nf_valid || S.nf_chart != S.nf_job_chart || glm::distance(S.nf_center, S.nf_job_center) > 300.0f) {
+        if (!S.nf_valid || S.nf_job_feet || S.nf_chart != S.nf_job_chart || glm::distance(S.nf_center, S.nf_job_center) > 300.0f) {
             const glm::vec2 lo = glm::max(S.nf_job_center - (kNfHalf - 4.f), glm::vec2(eye.x, eye.z) - 230.f), hi = glm::min(S.nf_job_center + (kNfHalf - 4.f), glm::vec2(eye.x, eye.z) + 230.f);
             if (lo.x < hi.x && lo.y < hi.y) eng.sys<TerrainDataSys>().terrain_bake_redraw(lo.x, lo.y, hi.x, hi.y);
         }
@@ -1022,7 +1033,9 @@ void PlantsSys::wv_nf_poll() {
     { static const bool rb = std::getenv("VIBE_TEST_NF_REBAKE") != nullptr; if (rb && eng.frame_number_ % 200 == 0) S.nf_valid = false; }
     // (a place's footprints came or went - engine/ground_cover.h: baked again; the old bake stays in use until the new one lands)
     const bool cover_changed = S.nf_valid && S.nf_cover_serial != cover::home().serial() + cover::site().serial() + cover::carried().serial();
-    if (S.nf_valid && !cover_changed && glm::distance(e2, S.nf_center) < 72.0f) return;
+    const bool feet_late = S.nf_valid && S.nf_feet_late && std::chrono::steady_clock::now() - S.nf_feet_t > std::chrono::milliseconds(400);
+    if (S.nf_valid && !cover_changed && !feet_late && glm::distance(e2, S.nf_center) < 72.0f) return;
+    S.nf_job_feet = S.nf_feet_late; S.nf_feet_late = false;
     const glm::vec2 c = glm::round(e2 / 64.0f) * 64.0f;
     S.nf_job_center = c;
     S.nf_job_chart = &globe::current();
@@ -1355,6 +1368,7 @@ void PlantsSys::wv_update(glm::vec3 eye) {
             if (cell.stale) { cell.fresh = std::move(d.second); S.dirty = true; continue; }
             // (a lite cell never replaces a whole one; a whole one takes over a lite one's live
             //  slots as they are - the lite trees are the head of its list)
+            S.feet_came(cell.data.get(), *d.second, glm::vec2(eye.x, eye.z));
             cell.data = std::move(d.second);
             S.dirty = true;
         }
@@ -1522,6 +1536,7 @@ void PlantsSys::wv_update(glm::vec3 eye) {
             if (c.fresh) {
                 if (c.data && !c.slots.empty())
                     trim_live(c, veglod::retained_prefix(c.slots.size(), c.data->items, c.fresh->items));
+                S.feet_came(c.data.get(), *c.fresh, glm::vec2(eye.x, eye.z));
                 c.data = std::move(c.fresh);
                 c.fresh.reset();
                 c.stale = false;

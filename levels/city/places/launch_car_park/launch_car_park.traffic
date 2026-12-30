@@ -7,7 +7,7 @@ open 9 19
 stay 150 420
 weight 0.6
 staff 8 technician
-line 1.75 speed 9 : 126 -0.42 -8  124 -0.39 -8  116 -0.17 -8  108 -0.05 -8  100 -0.03 -8  90 -0.03 -8  80 -0.03 -8  70 -0.03 -8  60 -0.03 -8  50 -0.03 -8  40 -0.03 -8  30 -0.02 -8  23 0 -8
+line 1.75 speed 9 : 126 -0.43 -8  124 -0.46 -8  122 -0.50 -8  116 -0.39 -8  110 -0.20 -8  104 -0.03 -8  100 -0.03 -8  90 -0.03 -8  80 -0.03 -8  70 -0.03 -8  60 -0.03 -8  50 -0.03 -8  40 -0.03 -8  30 -0.02 -8  23 0 -8
 from course
 level 0.02
 # one way round: west along the north aisle, down the west end, east along the south aisle, up the east end and out
