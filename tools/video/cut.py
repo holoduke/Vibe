@@ -11,6 +11,17 @@ FX = -6; SOFT = {}                          # dB on all the pieces' sounds, and 
 # the first picture of the dance floor, the cuts fall on its bars, and it stops on the first beat of a bar with an echo (film.py ending).
 BAR = 240 / 132
 CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 44, 2, 8, -5)      # the file, the chapter the drop is on, the drop's bar, bars before it, bars after it, dB
+# THE SCORE'S ORDER (2026-12-30; before, its 24 loudest seconds went round and round): the piece has five parts, in bars of 2 s - a calm one (from bar 0), a groove (8), the
+# theme (16), a break (32), the theme again, brighter (36), its end (48). (first bar, bars), one after the other from bar 4, which is on the take's first picture;
+# a part goes on where its chords allow it (they go round in 16). 'neo': Neo City's own music (neo_music.py) while its lights are on, the theme is back with the sun.
+SCORE = [(4, 44),                 # down from space, the island, the ship, the boat; the break over the cliffs and the balloon; the volcano
+         (8, 8), (16, 8),         # the night road and the bar: the groove; bowling and the jet's stairs: the theme
+         (14, 2), (32, 4), (16, 10), (26, 3),      # into the tunnel; the break as he lifts and brakes; the theme on the picture he puts his foot down; Neo City by day
+         ('neo', 8),              # its night
+         (16, 16), (32, 4),       # home by the coast, the crashes
+         (36, 12),                # two races
+         (16, 8), (40, 8), (48, 4)]                # the jet; the rocket and the parachute; the end under the megalodon
+NEO = ('tools/video/neo.ogg', 2.0, -5.4)            # (its first beat is so many seconds into the file; dB)
 # THE FILM IS ONE TAKE between the opening and the name (tools/video/one_take.py; its scenes: one_take_cut.py): the clip `take`, cut nowhere. What is heard at
 # each place, from .4 s before the camera is there until .4 s before it is at the next; its own sound (cars, the air of the flights) is take.wav.
 AT = {
@@ -28,7 +39,7 @@ AT = {
  'bowling': (0, 0, ['party/crowd -18', 'party/strike -20 @-.6+2.4', 'party/drop -9 @1.72', 'party/roll -5 @1.74+2.6', 'party/strike -4 @4.33']),
  'boarding': ('morning', 'Boarding', ['@city_air -12', *steps('hard', 6, -18, .8, .5)]),
  'tunThrough': ('tunnel', 'Through the mountain', []),
- 'neoCity': ('neo', 'Neo City', ['@city_air -10', 'lift_hum -26 @7+8', 'party/crowd -24 @10+4']),
+ 'neoCity': ('neo', 'Neo City', ['@city_air -10', '@lift_hum -26 @7+10', 'party/crowd -21 @10+6']),
  'coastOne': ('road', 'On the road', []),
  'crash': (0, 0, ['engines/hatchback_04957_on -9 @.25+.5', *crash(.52, ('heavy_2', 0, -2), ('heavy_1', .025, -4), ('mid_7', 0, -6), ('mid_2', 1.13, -7), ('heavy_4', 1.27, -8), ('scrape_2', 1.4, -15), ('mid_5', 1.98, -13), ('mid_4', 2.4, -10), ('light_3', 2.62, -14))]),
  **{n: (0, 0, crash(None, *q)) for n, q in dict(                    # (each from the moment it hits)

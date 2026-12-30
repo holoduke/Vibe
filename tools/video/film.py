@@ -84,13 +84,16 @@ def sound():
                 k = int((n + .3) * SR); y = np.tile(x, (k // len(x) + 1, 1))[:k]; put(out, y, t - .15, g, .3, .3)
     intro = load(INTRO)[:int(FILM0 * SR)]; f = int(.2 * SR); intro = intro.copy(); intro[-f:] *= np.linspace(1, 0, f)[:, None]
     out[:len(intro)] += intro
-    # The score: its drop at 9.23 s falls on the first picture of the island; bars of 2 s are repeated until the black before the club.
-    m = load(MUSIC); a, b = int(42.005 * SR), int(66.005 * SR); x = int(.1 * SR)
+    # The score: its bar 4 (at 9.23 s) falls on the first picture of the take; from there its parts in the order of cut.py SCORE.
+    m = load(MUSIC); x = int(.06 * SR); at = lambda bar: int((1.23 + 2 * bar) * SR)
     song, chapter, drop, lead, after, level = CLUB; bar = BAR * SR; club = start[chapter]; end = club - lead * BAR
-    score = m[:b + x].copy(); need = int((end - FILM0 + 9.23 + 1) * SR)
-    while len(score) < need:
-        tail = m[a:] if len(score) + (len(m) - a) >= need else m[a:b + x]
-        tail = tail.copy(); r = np.linspace(0, 1, x)[:, None]; score[-x:] = score[-x:] * (1 - r) + tail[:x] * r; score = np.concatenate([score, tail[x:]])
+    need = int((end - FILM0 + 9.23 + 1) * SR); score = np.zeros((need, 2)); score[:at(4)] = m[:at(4)]; bar4 = 4; r = np.linspace(0, 1, x)[:, None]; was = 4
+    for first, bars in SCORE:      # (one part goes over into the next in the .06 s before the beat)
+        i, j = at(bar4), min(at(bar4 + bars), need); neo = first == 'neo'
+        if first != was: score[i - x:i] *= 1 - r; score[i - x:i] += 0 if neo else m[at(first) - x:at(first)] * r
+        if neo: put(out, load(NEO[0]), FILM0 - 9.23 + i / SR - NEO[1], NEO[2])
+        else: y = m[at(first):at(first) + j - i]; score[i:i + len(y)] = y
+        bar4 += bars; was = None if neo else first + bars
     env = np.ones(need)      # (cut.py DUCK: it sinks under some pieces and is back with the next)
     for name, t, at, n, _ in pieces():
         if name == 'take' and at in DUCK: i = int((t - FILM0 + 9.23) * SR); env[i:i + int(n * SR)] = DUCK[at]

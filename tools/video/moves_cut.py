@@ -128,6 +128,7 @@ def ship(t):
     return f, np.column_stack([q[:, 0], v[:, 2], q[:, 1]]), np.column_stack([l[:, 0], v[:, 4], l[:, 1]]), v[:, 5], np.zeros(n), np.zeros(n)
 
 NEO = np.array([-22700.0, 49.6, -2257.0])
+NEO_WALK = 2.2      # (seconds more in the passage; the day's clock and the cut in one_take_cut.py go by it)
 def neo_city(t):
     """Round the city of towers as the sun goes down, down to its streets, through the passage, past the dragon, and round it the other way as the sun comes up."""
     f = 900
@@ -141,6 +142,7 @@ def neo_city(t):
           (9.55, 33, 6.4, 250, 0, 8, 215, 80), (10.05, 23.5, 4.9, 236, 6, 5.4, 206, 82), (10.6, 11.2, 4.0, 226, -2, 4.7, 194, 82), (11.1, 3.6, 3.6, 208, -13, 4.7, 176, 82), (11.6, -9.4, 3.5, 188, -15.5, 4.8, 158, 82), (12.05, -17.0, 3.5, 170, -9, 5.0, 143, 82), (12.27, -15.0, 3.5, 161.5, -5, 5.1, 134, 82), (12.44, -11.2, 3.45, 154, 0, 5.2, 128, 82),      # (between the passage's birches)
           (12.6, -8.6, 3.4, 147, 4, 5.2, 122, 82), (13.05, 1.0, 3.2, 128, 2, 7, 92, 80), (13.45, -1.6, 3.2, 116, 1, 10, 50, 78), (13.95, -2.6, 4.9, 98, 8, 17, 0, 76), (14.5, -7.6, 11.0, 70, 18, 26, -34, 74), (15.1, -9.5, 17, 24, 28, 33, -52, 72), (15.9, -6, 28, -22, 30, 42, -54, 72), (16.55, -4, 41, -52, 30, 48, -46, 72), (17.2, -3, 60, -96, 24, 60, -30, 72), (17.9, -4, 94, -172, 14, 76, 10, 72)]
     ring(18.8, 24.0, 2, -166, 305, 455, 128, 190, 138, 92, 9)
-    return film(None, f, 24 * 60 + 1, [(World([(f + FPS * k[0], *(np.array(k[1:4]) + NEO), *(np.array(k[4:7]) + NEO), k[7], 0) for k in K], soft=14), None)], shake=.4, lean=.45)
+    K = [(k[0] + NEO_WALK * min(max((k[0] - 10.3) / 2.9, 0), 1), *k[1:]) for k in K]      # (slower through the passage: there is much to see)
+    return film(None, f, int((24 + NEO_WALK) * 60) + 1, [(World([(f + FPS * k[0], *(np.array(k[1:4]) + NEO), *(np.array(k[4:7]) + NEO), k[7], 0) for k in K], soft=14), None)], shake=.4, lean=.45)
 
 MOVES = {'ship': ship, 'neoCity': neo_city, 'crater': crater, 'barEve': bar, 'apartment': apartment, 'sports': sports, 'harbour': harbour, 'bowling': bowling, 'boarding': boarding, 'coastOne': coast_one, 'rocket': rocket, 'riverRace': river_race, 'cliffsRaven': cliffs_raven, 'tunThrough': tunnel_through, 'nightRoad': night_road, 'jetLake': jet_lake, 'dirtRace': dirt_race}

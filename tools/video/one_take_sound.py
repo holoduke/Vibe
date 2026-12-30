@@ -10,6 +10,7 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.signal import butter, sosfilt
 
 T = os.environ.get('TAKE', 'build/trshot/video/take'); C = 'build/trshot/video/clips/'; SR = 48000; FPS = 60
+sun = lambda a, b, x: x; MOVES = {}      # (the hours and the camera are the pictures' affair)
 exec(open('tools/video/one_take_cut.py', encoding='utf8').read())
 J = json.load(open(f'{T}/take.json')); N = int(J['frames'] / FPS * SR) + SR; out = np.zeros((N, 2))
 band = lambda x, lo, hi: sosfilt(butter(2, (lo, hi), 'band', fs=SR, output='sos'), x)
