@@ -1331,6 +1331,7 @@
     // a baked pixel at home the baked home heights (below). Turned away from the sun at THAT
     // scale the ground is in its own shade (dif_macro: gates the march in part 4).
     vec3 n_macro = nor;
+    bool land_known = true;            // (n_macro is the landscape's, not the fine normal)
     bool by_prints = false;
 #if !defined(VIBE_BAKE) && !defined(VIBE_WATER) && !defined(VIBE_LITE)
     // (ground that prints or tracks keep from the baked picture is lit as that picture is: by its own fine normal a slope that the
@@ -1341,9 +1342,15 @@
 #if !defined(VIBE_BAKE)
     // (a baked pixel at home: the home tile's baked heights, four texture reads 1.5 m apart. Measured:
     //  the patch mesh's own normal, rm_patch_coarse_n - four formula heights - made the close view
-    //  7.0 ms instead of 3.0; the hit point's screen-space slope showed the mesh's facets. Beyond
-    //  home the fine normal is kept: wrap only.)
+    //  7.0 ms instead of 3.0; the hit point's screen-space slope showed the mesh's facets.)
     else if (by_prints || (rm_baked && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0))))) n_macro = meshNormal(pos.xz);
+    // Beyond home from the ground baked round the camera (2026-12-30: it was the fine normal there - under a low sun every ripple of
+    // a snow bank had a black lee, and the ground worked out per pixel beside it had none). Only where the fine normal gives way to it.
+    else if (sunDir.y < 0.45 || t > 40.0) {
+        vec3 land = nf_land_n(pos.xz);
+        if (land.y > 0.0) n_macro = land; else land_known = false;
+    }
+    else land_known = false;
 #endif
     // (the fade, the 0.12 wrap and the 'terrain shading contrast' power: surface_light.glsl sl_ground_cos - one formula
     //  with asphalt on a mesh, deferred_lighting.frag)

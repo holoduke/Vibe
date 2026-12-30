@@ -256,6 +256,16 @@ float nf_height_lin(vec2 wp) {
     return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
 
+// The landscape's slope from that bake: the normal over 3 m, no stone or ripple in it. (0, 0, 0): not there.
+vec3 nf_land_n(vec2 wp) {
+    vec4 h;
+    RM_ONE_COPY for (int i = 0; i < 4; ++i) {
+        float s = (i & 1) == 0 ? -1.5 : 1.5;
+        h[i] = nf_height_lin(wp + (i < 2 ? vec2(s, 0.0) : vec2(0.0, s)));
+    }
+    return min(min(h.x, h.y), min(h.z, h.w)) > -1e8 ? normalize(vec3(h.x - h.y, 3.0, h.z - h.w)) : vec3(0.0);
+}
+
 float terrainM(vec2 p) {
 
     vec2 wp = p;

@@ -238,7 +238,7 @@ bool rm_bake_macro_n(vec3 pos, float t, out vec3 n_out) { return rm_bake_macro_n
 // displaced surface and rising with the sun; `amp` = the pass's amplitude factor at this distance.
 // (Ours: the reference game gets this from its screen-space shadow pass on the displaced depth;
 //  our ground is lit before the displacement runs.)
-float rm_bake_relief_shadow(vec3 pos, float t, vec3 L, float amp) {
+float rm_bake_relief_shadow(vec3 pos, float t, vec3 L, float amp, vec3 n) {
     if (g_bake_t0 <= 0.0 || L.y < 0.03 || (g_bake_fill && t < g_bake_t0 * exp2(g_bake_lmin))) return 1.0;
     float lf = max(log2(max(t / g_bake_t0, 1.0)), g_bake_lmin);
     if (lf > 3.0) return 1.0;                                   // (texels of 6 cm and more: no stones in them)
@@ -248,7 +248,9 @@ float rm_bake_relief_shadow(vec3 pos, float t, vec3 L, float amp) {
     float h0 = textureLod(u_bake_a, vec3(pos.xz / span0, l0), 0.0).a * hmax;
     float lxz = length(L.xz);
     if (lxz < 1e-3) return 1.0;
-    float rise = L.y / lxz;                                     // metres up per metre along
+    // metres up per metre along, over the ground as it slopes (2026-12-30: over a level one, before - under a low sun a bank that
+    // faces it was striped with shadows a metre long)
+    float rise = max(dot(L, n), 0.0) / (lxz * max(n.y, 0.3));
     float smax = min((hmax - h0) / max(rise, 0.05), 0.9);       // until the ray is over the tallest stone
     if (smax < 0.004) return 1.0;
     vec2  dir = L.xz / lxz;

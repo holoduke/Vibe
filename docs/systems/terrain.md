@@ -591,7 +591,7 @@ A float resolves 4 - 8 mm at 64 km and 1 mm at 12 km. Grass blades need the mill
 
 **Rule 4, state (2026-11-22, evening).** Converted since: the close ground relief (`rm_ground_detail`, with its twins `grass_ground_relief` in the grass shader and `raymarch_ground_relief` on the CPU), the stones (`peb_layer`, `peb_vnoise`), the turf's green and brown patches and the rock's grain (noise on a turned lattice: `tile_noise2_rot`, which turns by the angle of a whole-sided triangle - the only angles at which a tile's shift lands on whole cells), the red sand's patches, the snow's and the sand's grain. The scanned ground textures needed nothing: their repeats (0.45, 0.30, 0.55, 1.9 per metre) already fit 6400 m a whole number of times, as does any frequency with two decimals. The measure: the same ground photographed in home's chart and in a near chart (`PrShot11.cmd`) - the same blades, stones and patches; mean difference 7 grey levels against 2 between two runs in one chart, the rest being the finest grain, which is a little softer where coordinates are 14 km (rule 5 would cure that for the ground as it did for the grass). Not converted: the home road's cobble warp and its sand / snow patches (home only, twins on the CPU), the water's noise, craters, ice.
 
-Stray trees: the woods keep a few lone trees in open country whatever the forest rule says; nothing is planted on a highway or on a site's own ground any more (`world_highway_distance`, `world_site_clearing`).
+Stray trees: the woods keep a few lone trees in open country whatever the forest rule says; nothing is planted on a highway or on a site's own ground any more (`world_highway_distance`, `world_site_clearing`). (2026-12-30: they ask a place's `woods` as well; a pine stood in the hospital's paving.)
 
 Cost of all of it: the three benchmark views 25.1 / 20.9 / 27.6 ms (24.6 / 20.8 / 27.4 before the tile work).
 
@@ -1022,6 +1022,30 @@ such a level for two thirds of the distances only: between them every hill had b
 most 1.7 pixels long, down the slope only.
 - *Measured* (RTX 4080, camera 2.8 m up, 3440 x 1400 at half scale, the whole frame, before -> after): open hills 11.13 -> 10.34 ms, a far view 11.98 -> 11.86, a hill by a
   track 13.67 -> 13.58, wood 13.03 -> 12.71. Side by side as sharp; blotches of old snow that only the per-pixel path drew are gone.
+
+**The volcano's snow goes on last (2026-12-30).** On every other mountain the snow is laid over the finished ground. On the cone it was part of the
+rock's colour (`volcanic_ground.glsl brunaGround`), and whatever came after it - clods, stalks, the painted pebbles - lay on top: bright chips with grey rims on the
+slope, a black and white speckle on the rim. `brunaGround` now keeps its snow (`g_bruna_drift`, `_snow_c`, `_snow_n`, `_snow_h`) and `terrain_rm_main_light.glsl` lays it
+again after all of them, where the drift is more than about a third. Where it lies, the pebbles beneath cast no shade either (`peb0_h = -1`).
+The slope that decides whether snow holds comes from central differences of the 3 m survey: read inside one cell it ended in straight steps.
+
+**What shades the ground is asked for at the ground as it is drawn (2026-12-30).** The displacement pass lifts the ground by up to 20 cm and the loose stones stand on
+that height. The sun's rays, the clutter's shadow map and the contact shadow were asked for at the surface beneath, so under a low sun every stone's
+shadow lay a hand to half a metre away from it. `pos_drawn` (`terrain_rm_main_light.glsl`) carries the pass's own amplitude and direction (round the eye the ground comes
+forward along the line of sight, not up: `ssdm_ground.frag`, its `s`); a new shadow term starts there. The ground's own relief shades itself over the slope it lies on, not over a level
+plane (`rm_bake_relief_shadow`, `rise`): a bank facing a low sun was striped with shadows a metre long.
+
+**The landscape's slope beyond the home tile (2026-12-30; `nf_land_n`, `terrain_rm_main_ground.glsl` part 3).** Under a low sun and past 40 m the ground is lit by the
+landscape's normal, not by its fine one (`sl_ground_cos`). At home that is the baked height map; everywhere else it was the fine normal itself: every ripple of a snow bank had a
+black lee at sunset, and where baked ground met ground worked out per pixel the light changed along a straight line. Now it comes from the heights baked round the camera
+(1 m, 512 m each way; four reads 1.5 m apart), only where the fine normal gives way to it.
+
+**How far a shadow ray walks (2026-12-30; `calcShadow`).** The ray stopped at the highest land of the region, and near the volcano that is 1100 m: every lit pixel within
+5 km of it walked 14 steps to 800 m. Now it stops as soon as it hangs higher over the ground than the steepest land could climb in what is left of the way
+(`RM_SH_CLEAR`), and its steps grow with that height. Beyond the baked kilometre it asks the 16 m land map first (`shaders/land_map.glsl`, shared with the water's mirror)
+and the formula only where the ray comes within 12 m of it.
+- *Measured* (RTX 4080, 3440 x 1400 at half scale, the whole frame, before -> after): a far view over the hills 12.57 -> 11.52 ms, on the volcano 11.84 -> 11.42, wood 13.60 -> 13.34,
+  open ground and the headland the same. The pictures side by side: the same shadows (1 % of the pixels differ, leaves in the wind).
 
 ## The ground close up: material layers (2026-12-09, agent "ground2")
 The owner: "work on terrain ground close-up. We need much better quality. How is the reference game doing this ... the
