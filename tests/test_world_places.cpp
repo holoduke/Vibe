@@ -1299,10 +1299,11 @@ TEST_CASE("places: home's file gives the station its ground and every place its 
         if (i % 9 == 0) wp = glm::vec2(rnd() - 0.5f, rnd() - 0.5f) * 12000.0f;
         const float h = 20.0f + rnd() * 60.0f;
         if (in_shoreside(wp.x, wp.y)) continue;    // (a place made after the code's rules: not in them)
-        if (wp.x > 1505.0f && wp.x < 1690.0f && wp.y > 705.0f && wp.y < 780.0f) continue;      // (nor is the ground under the launch site's car park and road, 2026-12-30)
+        // (nor is the land brought up to the paving: the launch site's car park and road, the hotel's terrace with the hospital, 2026-12-30)
+        const bool later = (wp.x > 1505.0f && wp.x < 1690.0f && wp.y > 705.0f && wp.y < 780.0f) || (wp.x > 1510.0f && wp.x < 1925.0f && wp.y > 3885.0f && wp.y < 4210.0f);
         // (the station's ground alone: the launch site's reaches into its box, as it always did - both orders are the same there)
         const float g_was = station(h, wp);
-        const float g_is = R.ground(h, wp.x, wp.y, af, R.tag("roadside"));
+        const float g_is = later ? g_was : R.ground(h, wp.x, wp.y, af, R.tag("roadside"));
         worst_g = std::max(worst_g, std::abs(g_was - g_is));
         levelled += g_was != h ? 1 : 0;
         const float w_was = woods_was(wp), w_is = R.woods(wp.x, wp.y);

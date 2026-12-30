@@ -1232,8 +1232,7 @@ bool  gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site);      //
 float gr_march_step(vec2 q, vec4 site);
 float g_gr_cap = 0.0;      // (gr_march_begin: no higher than this does that relief stand here)
 bool  rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site);       // (... and the rock's and the scree's scanned relief)
-void  rk_march_ray(vec3 p, vec3 q0, vec3 n_pl, vec4 site);
-float rk_march_step(float u, vec4 site);
+float rk_march_step(vec3 q, vec3 n_pl, vec4 site);
 #endif
 // Distant mesh depth skips the open-air part of the march. Refine the
 // candidate against the actual procedural height, with the old far march
@@ -1405,9 +1404,6 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             int kS = gmarch && gsite.y > 0.01 ? 22 : (rmarch ? 14 : 12);
             float ta = t - back, dt = back / float(kS);
             float t0 = ta, t1 = -1.0;
-#if !defined(VIBE_LITE)
-            if (rmarch) rk_march_ray(p, ro + rd * ta, rn_pl, rsite);
-#endif
             // (how thick the stones lie: at the march's two ends and its middle, a parabola between)
             vec4 da = vec4(0.0), db = vec4(0.0), dc = vec4(0.0);
             RM_ONE_COPY for (int i = 0; i < 3; ++i) { da = db; db = dc; dc = peb_march_dens(ro.xz + rd.xz * (ta + 0.5 * back * float(i))); }
@@ -1424,7 +1420,7 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
                 float st  = min(peb_march(q.xz, tt, top / (nk * pw), dn), 0.17) * nk * pw;
 #if !defined(VIBE_LITE)
                 if (gmarch && top < g_gr_cap * nk) st = max(st, gr_march_step(q.xz, gsite) * nk);
-                if (rmarch && top < 0.06 * nk * rsite.y) st = max(st, rk_march_step(u, rsite) * nk);
+                if (rmarch && top < 0.06 * nk * rsite.y) st = max(st, rk_march_step(q, rn_pl, rsite) * nk);
 #endif
                 if (top < st) t1 = tt; else t0 = tt;
                 if (fine > 0 ? ++fine > 4 : (t1 > 0.0 ? t1 >= t - 1e-4 : i == kS)) break;

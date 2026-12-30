@@ -98,6 +98,38 @@ place hospital                # north of the tower's plot, touching it
   shape rect 1720 3900 1878 4020
   at 1799 66 3960
 
+# THE LAWN COMES UP TO THE PAVING THERE (2026-12-30): the hotel's plaza, its car park and gate, West Court, the quayside shops and
+# the hospital are slabs with their tops at 66.06 (asphalt), 66.16 and 66.20 m (paving, kerbs), and stood on the terrace, 65.55,
+# like trays, with 45 - 65 cm of their pattern down the side. The land is a kerb's height under them now, and sunk again below them (its close
+# relief may not come up through the asphalt). `tag roadside`: the highway's way is searched on the land without it. After every other
+# ground there (West Court's is order 149).
+place terrace_lawn
+  order 155
+  shape rect 1526 4024 1773 4168          # West Court, the hotel and its plaza
+  shape rect 1771 4025.7 1872.3 4166.3    # the car park
+  shape rect 1720 3908.5 1878 4018.3      # the hospital
+  shape rect 1823.6 3900 1878 3910
+  shape rect 1784 4165 1860 4193          # the quayside shops
+  shape rect 1871 4074 1908 4118          # the gate
+  tag roadside
+  ground flat 66.04 blend 14
+place terrace_paving
+  order 283
+  shape rect 1526 4024 1773 4168
+  shape rect 1771 4025.7 1872.3 4166.3
+  shape rect 1720 3908.5 1878 4018.3
+  shape rect 1823.6 3900 1878 3910
+  shape rect 1784 4165 1860 4193
+  shape rect 1871 4078.3 1892 4113.7      # the gate, narrower toward the road
+  shape rect 1871 4079 1895 4113
+  shape rect 1871 4080.5 1898 4111.5
+  shape rect 1871 4082.4 1901 4109.6
+  shape rect 1871 4084.4 1904 4107.6
+  shape rect 1871 4085.7 1908 4106.3
+  tag roadside
+  tag paving
+  ground sink 0.50 feather -0.5 -0.05      # (from under the kerb on: behind it a green fringe came through the asphalt)
+
 # ... and the yards at its lines' ends that do not stand on level ground by themselves (home.powerlines `substation`:
 # the yard is 36 m x 32 m with its raft; its height is the terrace's).
 place power_sub_airfield

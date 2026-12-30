@@ -28,22 +28,18 @@ void rm_at_cell(inout RmAt A, vec2 cell, vec2 uv, float w) {
     A.w[A.n] = w;
     A.n++;
 }
-vec2 rm_at_warp(vec2 uv) { return (vec2(noise2(uv * 0.61 + 3.7), noise2(uv * 0.61 + 21.3)) - 0.5) * 0.30; }
-// (p: the place among the cells, uv * 0.5 with the bend of their borders in it)
-RmAt rm_at_cells(vec2 uv, vec2 p, float lod) {
+RmAt rm_at(vec2 uv, float lod) {
     RmAt A;
     A.n = 0;
+    vec2 p = uv * 0.5;
+    if (scanNeedsWarp(p, lod < 7.0))
+        p += (vec2(noise2(uv * 0.61 + 3.7), noise2(uv * 0.61 + 21.3)) - 0.5) * 0.30;
     vec2 c = floor(p), f = p - c;
     vec2 wn = lod < 7.0 ? 0.5 * (1.0 - smoothstep(0.0, 0.09, min(f, 1.0 - f))) : vec2(0.0);
     rm_at_cell(A, c, uv, (1.0 - wn.x) * (1.0 - wn.y) + wn.x * wn.y);
     if (wn.x > 0.004) rm_at_cell(A, c + vec2(f.x < 0.5 ? -1.0 : 1.0, 0.0), uv, wn.x * (1.0 - wn.y));
     if (wn.y > 0.004) rm_at_cell(A, c + vec2(0.0, f.y < 0.5 ? -1.0 : 1.0), uv, wn.y * (1.0 - wn.x));
     return A;
-}
-RmAt rm_at(vec2 uv, float lod) {
-    vec2 p = uv * 0.5;
-    if (scanNeedsWarp(p, lod < 7.0)) p += rm_at_warp(uv);
-    return rm_at_cells(uv, p, lod);
 }
 vec4 rm_at_normal(int idx, RmAt A, float lod) {
     vec4 n = vec4(0.0);

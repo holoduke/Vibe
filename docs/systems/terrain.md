@@ -1460,8 +1460,9 @@ relief shadow (`rm_bake_relief_shadow`) shades it.
   share, mip, plane); each step is one anti-tiled read. Where it is marched, the stones' march uses a window of 9 cm of height
   (not 17) and 14 steps (a stone taller than 9 cm there is cut flat). On faces steeper than ~50 degrees it is not marched.
   The heath's rocky slope is included (round 1's exclusion of the heath was the open ground's features only).
-  Since 2026-12-30 the scan's place along the ray is worked out at the march's two ends (`rk_march_ray`): the plane is one a pixel, so
-  the place is a straight line, and the bend of the anti-tiling cells' borders (two noises, 4 m long) goes with it.
+  Tried on 2026-12-30 and dropped: working the scan's place out at the march's two ends only and going straight between them, the bend of
+  the anti-tiling cells' borders with it. The same picture, but the hit pass was 0.05 - 0.17 ms SLOWER (three places, two pairs of runs): a step
+  works that bend out only near a border (`scanNeedsWarp`) and seldom pays it, while the two ends always did, and kept eight more numbers alive through the loop.
 - **A little more displacement on rock and scree** (`gnd_scan_relief`, one formula for the displacement's height): up to
   11 cm from 0.3 of the scan (was 7 - 9 cm from 0.4) on moderate rocky ground; steep faces (rock share over 0.7) as before.
 - `VIBE_NO_ROCK_RELIEF=1` (scene `rm_perf.x` bit 16384, in the bake's key): round 2's rock.
