@@ -467,6 +467,42 @@ vec3 people_medic_bands(vec3 col, vec2 vuv, int base, vec3 p) {
     return col;
 }
 
+// A RACE DRIVER'S CLOTHES (2026-12-30): whoever sits in an open race car has gloves on, a plain overall and a hood under the helmet, over
+// whatever else he wears and for as long as he sits there (player_body.cpp "A RACE DRIVER"). The mesh stays his own: the colour and
+// the finish change. The row: the left wrist at rest, w 1 = a race driver; the next: the way from elbow to wrist, w the head joint's height.
+const int kPeopleRaceRow = 94 * 3;
+vec3 people_race_wear(vec3 col, vec4 G, vec4 F, int region, vec3 paint, vec3 band, inout vec3 N, vec3 N0, vec3 p, float pixel) {
+    int  part = region - 16;
+    bool skin = region == 1 || part == 0 || part == 1;
+    if (!skin && !(region >= 2 && region <= 4) && part != 2 && part != 3 && part != 10 && part != 12) return col;
+    vec3  r = g_people_rest, l = vec3(-abs(r.x), r.yz) - G.xyz;
+    float px = max(pixel, 0.0004), along = dot(l, F.xyz), fine = 1.0 - smoothstep(0.0006, 0.0025, px);
+    float weave = 1.0 + 0.10 * fine * (2.0 * ap_noise(r * vec3(900.0, 620.0, 900.0)) - 1.0);
+    const vec3 kDark = vec3(0.016, 0.022, 0.040);
+    #define RW_IN(e) smoothstep(-px, px, e)
+    if (skin && along > -0.062 && dot(l, l) < 0.0625) {
+        // the glove: the back of the hand in the car's colour, palm and fingers' insides dark suede, a band at the wrist
+        N = N0; g_people_mat = kPeoplePlain; g_people_rough = 0.80;
+        // (which way this bit of skin faces at rest, where every palm looks down: the smooth normal turned back as the bones turned it)
+        vec3  d1 = dFdx(p), d2 = dFdy(p), e1 = dFdx(r), e2 = dFdy(r), n1 = cross(d1, d2), n2 = cross(e1, e2);
+        vec3  at_rest = e1 * dot(vObjectNormal, cross(d2, n1)) + e2 * dot(vObjectNormal, cross(n1, d1)) + n2 * dot(vObjectNormal, n1);
+        float up = at_rest.y / max(length(at_rest), 1e-20);
+        float back = smoothstep(-0.12, 0.02, up) * RW_IN(0.150 - along);
+        vec3  g = mix(vec3(0.020), paint * 0.75, back);
+        g = mix(g, kDark, RW_IN(0.0016 - abs(along - 0.092)) * back);          // (a seam before the fingers)
+        g = mix(g, band * 0.85, RW_IN(0.011 - abs(along + 0.018)));
+        g = mix(g, vec3(0.012), RW_IN(0.0025 - abs(along + 0.0595)));
+        return g * weave;
+    }
+    g_people_mat = 11; g_people_rough = 0.86;
+    if (skin) N = N0;
+    if (skin && r.y > F.w - 0.16 && abs(r.x) < 0.13) return vec3(0.022) * weave;      // the hood
+    // the overall: dark, the shoulders in the car's colour, a line of its second one between
+    float shoulder = RW_IN(r.y - F.w + 0.33) , line = RW_IN(0.006 - abs(r.y - F.w + 0.336));
+    return mix(mix(kDark, paint * 0.80, shoulder), band * 0.85, line) * weave;
+    #undef RW_IN
+}
+
 vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, float pixel) {
     if (vTexParams.w < -0.47) discard; // Headgear included in an outfit mesh.
     // (drawn from both sides for the garments' insides alone: skin, hair cards, eyes and the older bodies from the front, as before)
@@ -475,8 +511,11 @@ vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, f
         if (side_part != 2 && side_part != 3 && side_part != 10 && side_part != 12) discard;
     }
     // (a burst head, w -0.45: its mesh is pressed flat onto the neck, and the neck's end is a stump like a limb's - people_stump)
-    vec3 col = people_surface_base(atlas, vuv, base, N, p);
-    col = people_wounds(people_medic_bands(col, vuv, base, p), p, base, N, pixel);
+    vec3 N0 = N, col = people_medic_bands(people_surface_base(atlas, vuv, base, N, p), vuv, base, p);
+    vec4 G = people_rows[base + kPeopleRaceRow];
+    if (G.w > 0.5)
+        col = people_race_wear(col, G, people_rows[base + kPeopleRaceRow + 1], int(floor(vuv.x * 0.25)), people_rows[base + kPeopleLookRow + 1].rgb, people_rows[base + kPeopleLookRow + 5].rgb, N, N0, p, pixel);
+    col = people_wounds(col, p, base, N, pixel);
     // Cabin soot spreads across the rest pose so it follows skin, hair and cloth
     // through the fall. Keep the existing alpha cutouts, seams and surface relief.
     float burn = vTexParams.w < -0.42 ? 0.0 : clamp(4.0*(-vTexParams.w-0.125),0.0,1.0);
@@ -1180,6 +1219,38 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
     return a;
 }
 
+// A RACE DRIVER'S HELMET (region 13; tools/character/make_race_helmet.py, player_body.cpp): the shell has no picture - visor, bands and
+// trim are drawn from the place on it (metres from its middle: x aside, y up, the face to -z), sharp at any distance. `paint`, `band`: the car's.
+vec3 people_race_helmet(vec3 N, bool padding, vec3 paint, vec3 band) {
+    g_people_mat = kPeoplePlain;
+    vec3  q = g_people_rest - vec3(0.0, 0.056, -0.022);
+    float px = max(max(length(dFdx(q)), length(dFdy(q))), 0.0004);
+    if (padding) { g_people_rough = 0.9; return vec3(0.012); }
+    float a = abs(atan(q.x, -q.z)), k = a * a / 1.7;
+    float top = 0.042 + 0.006 * k - q.y, d = min(min(q.y + 0.038 + 0.012 * k, top), (1.32 - a) * 0.13);      // (into the visor)
+    float visor = smoothstep(-px, px, d), seal = smoothstep(-px, px, d + 0.005);
+    // the paint: a band over the crown, one that rises from the chin to the back with a dark line under it
+    #define RH_BAND(e) smoothstep(-px, px, e)
+    float crown = RH_BAND(0.021 - abs(q.x)) * RH_BAND(q.y - 0.030), rise = q.y - 0.012 - 0.42 * q.z;
+    float side = RH_BAND(0.014 - abs(rise)) * (1.0 - crown), line = RH_BAND(0.003 - abs(rise + 0.022)) * (1.0 - crown);
+    vec3  col = mix(paint, band, max(crown, side));
+    col = mix(col, vec3(0.012, 0.016, 0.030), line);
+    float dark = max(RH_BAND(min(0.030 - abs(q.x), 0.008 - abs(q.y + 0.094))) * step(q.z, 0.0), RH_BAND(-0.142 - q.y));                // (the vent in the chin bar, the edge at the neck)
+    #undef RH_BAND
+    dark = max(dark, seal);
+    col = mix(col, vec3(0.010), dark);
+    g_people_rough = mix(0.20, 0.55, dark);
+    if (visor > 0.0) {
+        // (mirrored glass: a little of the sky or the road in it, bronze going to blue)
+        vec3 r = reflect(normalize(vWorldPos - scene.camera_pos.xyz), N);
+        vec3 glass = mix(vec3(0.060, 0.028, 0.010), vec3(0.020, 0.045, 0.085), smoothstep(-0.15, 0.55, r.y)) * (0.35 + 0.65 * smoothstep(-0.4, 0.9, r.y));
+        glass = mix(glass, band * 0.8, smoothstep(-px, px, 0.013 - top));       // (the strip against the sun)
+        col = mix(col, glass, visor);
+        g_people_rough = mix(g_people_rough, 0.08, visor);
+    }
+    return col;
+}
+
 vec3 people_surface_base(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p) {
     int   region = int(floor(vuv.x * 0.25));
     vec2  uv = vec2(vuv.x - 4.0 * float(region), vuv.y);
@@ -1333,6 +1404,7 @@ vec3 people_surface_base(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3
         if (scene.people_info.y > 0.5) { lock = 0.556; deep = 0.0; }
         return t.r * 2.0 * L1.rgb * (region == 6 ? 0.75 : mix(0.80, 1.16, lock) * mix(1.0, 0.72, deep) * inside);
     }
+    if (region == 13) return people_race_helmet(N, uv.x > 0.5, L1.rgb, L5.rgb);
     if (region == 7) return people_eye(atlas, uv, N, pgu, pgv, pdu1, pdu2, L5.rgb);   // THE EYE: wet; the iris the person's colour, seen through the cornea
     // PEOPLE2-8: LEATHER (round two): shoes (9) and the boots of the gear (8, below the shins) had one plain gloss.
     // Leather is a fine pebbled grain - a bump at the grain's scale, faded out before it is under two pixels - and a

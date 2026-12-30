@@ -54,6 +54,7 @@ template<> struct VulkanEngine::Sys<BodySysTag> : SysBase {
     const bowler_grip::Grip& own_grip() const;      // the player's own fingers on a bowling ball
     void update_player_body(float dt);
     void draw_player_body(VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam);
+    bool open_racer(glm::vec3& paint, glm::vec3& band) const;      // the body being drawn sits in an open race car: that car's two colours
     bool tps_active() const;      // the setting is on and the player is on foot / swimming
     void tps_keys(InputFrame& in);      // (loop_handle_keys) T, the shoulder; VIBE_TEST_TPS, VIBE_TEST_TPS_WALK (presses keys)
     bool tps_camera(glm::mat4& view);      // (compute_frame_view) the camera behind the body; false: first person

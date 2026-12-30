@@ -92,6 +92,8 @@ constexpr int kPeopleHeads = 13;        // (8 .. 12: the women's - make_people.p
 constexpr int kPeopleFirstWoman = 8;
 constexpr uint32_t kLookRow = 62 * 3;    // the look block's first row in a character's palette region
 constexpr uint32_t kWoundRow = 64 * 3;   // then its wounds: two rows each (shaders/people.glsl people_wounds)
+constexpr uint32_t kHelmetRow = 95 * 3;  // a race driver's helmet: the head's rows moved onto this build's head joint (written when drawn; the last before engine/sway.h's)
+constexpr uint32_t kRaceRow = 94 * 3;    // a race driver's clothes (shaders/people.glsl people_race_wear): the left wrist at rest and w 1 - 0 for everybody else -, the way to it from the elbow and the head joint's height
 
 struct VulkanEngine::PeopleState {
     struct MatchSound {
@@ -123,6 +125,7 @@ struct VulkanEngine::PeopleState {
     SkinMesh heads[kPeopleHeads][kBodyLods];
     SkinMesh hair[kPeopleHeads][kBodyLods];
     SkinMesh helmet[kBodyLods];
+    SkinMesh race_helmet[kBodyLods];                 // a full-face one, round the origin = the head joint (tools/character/make_race_helmet.py)
     SkinMesh cap[kPeopleHeads][kBodyLods];           // a cap for every head: each is fitted to that skull (make_people.py make_cap)
     // THE METAHUMANS (2026-12-08): each identity's body in its own outfit is bodies[kBuildMh + k][kOutfitTee]; its head (with
     // teeth, eyes, lashes, brows) and its hair cards here; the rig's extra joints and who it is (engine/mh_people.h: sex,

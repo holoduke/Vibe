@@ -16,6 +16,9 @@ int resident_level(const Mesh* set,int levels,int desired) {
     return -1;
 }
 
+// A piece that hangs on a palette row of its own, written as it is drawn (state/people.h kHelmetRow): no bone of the file's.
+constexpr uint8_t kOwnRow = 95;
+
 // The rig has already been checked against the player. Keep the stream
 // conversion CPU-only so a worker can prepare it without a device or engine.
 struct SkinData {
@@ -42,7 +45,7 @@ struct SkinData {
             rest[i] = { glm::vec3(v.p[0],v.p[1],v.p[2])*scale,
                         glm::vec3(v.n[0],v.n[1],v.n[2]),glm::vec2(v.uv[0],v.uv[1]) };
             float b[4],w[4];
-            for (int k=0;k<4;++k) { b[k]=float(std::min<uint8_t>(v.b[k],uint8_t(nb-1))); w[k]=v.w[k]/255.f; }
+            for (int k=0;k<4;++k) { b[k]=float(v.b[k]==kOwnRow ? kOwnRow : std::min<uint8_t>(v.b[k],uint8_t(nb-1))); w[k]=v.w[k]/255.f; }
             skin[i] = {glm::vec3(b[0],b[1],b[2]),glm::vec3(b[3],w[0],w[1]),glm::vec2(w[2],w[3])};
         }
         return true;

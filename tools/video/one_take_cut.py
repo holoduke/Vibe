@@ -23,7 +23,7 @@ exec(open('tools/video/crash_cut.py', encoding='utf8').read())      # crash()
 # (the race car's flames: he lifts, the gears go down one after the other, and off he goes)
 TUN = (1070, 1399, 1646, 2996)      # (the pictures `plan` names: he is in, he lifts, he is slowest, he is out)
 TUN_FLAMES = [(TUN[1] + a, b) for a, b in [(6, .95), (14, .5), (25, .8), (37, .4), (51, .9), (70, .6), (88, 1), (101, .45), (123, .85), (145, .5), (167, 1), (190, .7), (208, .95), (226, .5), (244, 1)]] + [(TUN[2] + 61, .6), (TUN[2] + 137, .7), (TUN[3] - 63, .8), (TUN[3] - 49, .5)]
-RACE_FLAMES = [(2655, .95), (2664, .5), (2677, .8), (2695, .6), (2712, 1), (2731, .5), (2752, .85), (2775, .6), (2800, .95), (2826, .7)]      # (and in the race: he brakes for the first corner, the camera behind his pipes)
+RACE_FLAMES = [(2522, .7), (2531, .35), (2546, .55), (2565, .4), (2582, .72), (2601, .35), (2640, .5), (2668, .62)]      # (and in the race: he brakes for the first corner, the camera behind his pipes)
 SCENES = [
  dict(name='space', cut=(600, 1180), hour=14.6, own=1, far=420, at=(1700, 60, 4080, 0, 0),
       more='VIBE_SHOT_CAM=glide,600,11,9000000,125,1700,92,4040,200,14,89.5;VIBE_TEST_WEATHER_SEQ=3:clear;cfg:cloud_res=0.5'),
@@ -55,7 +55,7 @@ SCENES = [
       cam='VIBE_TEST_JEEP_DRONE=w598:2.5,-0.16,11.5,0.9|690:2.8,-0.14,9.5,0.9|890:3.5,-0.2,13,1.1'),
  *CRASHES,
  dict(name='dirtRace', move='dirtRace', drive=1, engine='banger', cut=None, till=2600, hour=16.2, held=0, far_out=30, at=(1355, 78, 2350, 0, 0), more='VIBE_TEST_RACE=run;VIBE_TEST_JEEP_VIEW=0'),
- dict(name='riverRace', under=1, move='riverRace', drive=1, engine='comet27 bang=' + ':'.join(f'{a},{b}' for a, b in RACE_FLAMES), loud=1, cut=None, till=4400, hour=16.4, held=0, far_out=40, at=(634, 61, -3576, -1.42, -0.07), more='VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in RACE_FLAMES) + ';VIBE_TEST_RACE=northbank;VIBE_TEST_RACE_COUNT=20;VIBE_TEST_JEEP_VIEW=0'),
+ dict(name='riverRace', under=1, move='riverRace', drive=1, engine='apex8 bang=' + ':'.join(f'{a},{b}' for a, b in RACE_FLAMES), loud=1, cut=None, till=4400, hour=16.4, held=0, far_out=40, at=(634, 61, -3576, -1.42, -0.07), more='VIBE_NO_CAR_DAMAGE=1;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in RACE_FLAMES) + ';VIBE_TEST_RACE=northbank-apex;VIBE_TEST_RACE_COUNT=20;VIBE_TEST_JEEP_VIEW=0'),
  dict(name='jetLake', move='jetLake', drive=1, till=1300, cut=(840, 1240), hour=17.4, held=0, far_out=30, at=(1400, 44, 940, 0.738, 0.22), more='VIBE_TEST_PILOT=100,3;VIBE_TEST_PILOT_CAM=3;VIBE_TEST_PILOT_PATH=140,0.34|315|-2900,7100,330|-2830,5020,313|-1200,4760,312|1400,4300,340|3000,3000,340'),
  dict(name='rocket', move='rocket', cut=(700, 1100), hour=18.9, far_out=70, at=(1440, 37.7, 905, 0, 0), more='VIBE_TEST_ROCKET=1', cam='VIBE_TEST_ROCKET_CAM=1', eye='rocketRide'),
  dict(name='chute', drive=1, waves=1, cut=(200, 440), hour=14.2, held=0, far=14, at=(1550, 76, 730, 1.14, -0.05), more='VIBE_TEST_ROCKET_UP=9.35;VIBE_TEST_DROP=210;VIBE_TEST_TPS=1;BODY=1;VIBE_TEST_PLAY=218:A|319:-'),
