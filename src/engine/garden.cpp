@@ -28,20 +28,39 @@ Spot make(int kind, float x, float y, float z, float h, bool indoor, uint32_t sa
     s.height = h;
     s.yaw = hash01(x, z, salt + 29u) * 2.0f * kPi;
     s.indoor = indoor;
+    if (kind == Lavender) s.tone = Violet;
     return s;
 }
 
 }  // namespace
 
 const char* kind_name(int k) {
-    static const char* n[kKinds] = { "boxwood", "boxball", "grass", "tree", "ficus", "fiddle", "monstera", "snake", "palm" };
+    static const char* n[kKinds] = { "boxwood", "boxball", "grass", "tree", "ficus", "fiddle", "monstera", "snake", "palm", "lavender" };
     return (k >= 0 && k < kKinds) ? n[k] : "?";
 }
 int kind_from_name(const char* s) {
     for (int k = 0; k < kKinds; ++k) if (std::strcmp(s, kind_name(k)) == 0) return k;
     return -1;
 }
-bool indoor_kind(int k) { return k >= Ficus; }
+bool indoor_kind(int k) { return k >= Ficus && k < kFirstLate; }
+
+const char* tone_name(int t) { static const char* n[kTones] = { "green", "violet", "plum", "lilac" }; return t >= 0 && t < kTones ? n[t] : "?"; }
+int tone_from_name(const char* s) { for (int t = Violet; t < kTones; ++t) if (std::strcmp(s, tone_name(t)) == 0) return t; return Green; }
+float phase_of(bool tree, bool indoor, int tone, float h01) {
+    h01 = std::clamp(h01, 0.0f, 0.999f);
+    if (tree) return 6.0f * h01 + 64.0f * float(tone);
+    if (indoor) return -(3.0f + h01);
+    return tone == Green ? -(1.0f + h01) : -(2.01f + 0.15f * float(tone - 1) + 0.13f * h01);
+}
+int tone_of(float phase) {
+    if (phase >= 64.0f) return std::min(int(phase / 64.0f), int(kTones) - 1);
+    return phase < -2.0f && phase > -2.5f ? std::min(1 + int((-2.0f - phase) / 0.15f), int(kTones) - 1) : 0;
+}
+glm::vec3 tone_colour(int tone, float h01, float lum) {
+    static const glm::vec3 a[kTones] = { {}, { 2.10f, 0.86f, 3.40f }, { 2.30f, 0.56f, 1.20f }, { 2.40f, 1.42f, 3.20f } };
+    static const glm::vec3 b[kTones] = { {}, { 2.80f, 0.94f, 3.10f }, { 1.80f, 0.56f, 1.55f }, { 2.85f, 1.45f, 2.85f } };
+    return tone <= Green || tone >= kTones ? glm::vec3(lum) : lum * glm::mix(a[tone], b[tone], h01);
+}
 
 EzTreeOptions options(int kind, int variant, float& height) {
     EzTreeOptions o;
@@ -136,6 +155,15 @@ EzTreeOptions options(int kind, int variant, float& height) {
             o.leaf_blade = 3; o.blade_aspect = 0.11f; o.blade_droop = 0.08f; o.blade_cup = 0.3f;
             o.leaf_size = 0.75f;
             height = v ? 0.65f : 0.8f;
+            break;
+        case Lavender:
+            // Forty stiff stalks fanned from one foot, the outer third of each a spike of flowers; short leaves between them (eztree.cpp leaf blade 6).
+            o.habit.kind = 5;
+            o.clump.stalks = v ? 44 : 52; o.clump.tilt0 = 0.05f; o.clump.tilt1 = v ? 0.80f : 0.66f;
+            o.clump.foot = v ? 0.13f : 0.15f; o.clump.stalk = 0.0f; o.clump.blade_tilt = 0.0f;
+            o.leaf_blade = 6; o.blade_aspect = v ? 0.050f : 0.045f; o.blade_droop = 0.16f; o.blade_cup = 0.0f;
+            o.leaf_size = v ? 0.62f : 0.70f; o.leaf_size_variance = 0.20f;
+            height = v ? 0.60f : 0.70f;
             break;
         case Palm:
         default:
@@ -302,11 +330,14 @@ bool parse_line(const char* line, glm::vec3 base, std::vector<Spot>& out) {
     }
     if (std::strncmp(line, "plant ", 6) == 0) {
         float h;
-        if (std::sscanf(line + 6, "%31s %f %f %f %f %31s", a, &x0, &y, &z0, &h, b) != 6) return false;
+        char c[32] = {};
+        if (std::sscanf(line + 6, "%31s %f %f %f %f %31s %31s", a, &x0, &y, &z0, &h, b, c) < 6) return false;
         int k = kind_from_name(a);
         for (int w = 0; k < 0 && w < wild::KindCount; ++w) if (std::strcmp(a, wild::name(w)) == 0) k = kWild + w;
         if (k < 0 || !(h > 0.02f && h < 40.0f)) return false;
         out.push_back(make(k, base.x + x0, base.y + y, base.z + z0, h, std::strcmp(b, "in") == 0, 97u));
+        if (const int t = tone_from_name(c); t != Green) out.back().tone = t;
+        if ((out.back().land = std::strcmp(b, "land") == 0)) out.back().pos.y = y;
         return true;
     }
     return false;

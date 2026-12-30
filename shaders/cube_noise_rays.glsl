@@ -16,19 +16,7 @@ float ign(vec2 p) {
 // noise on world XZ it stamps parallel same-direction bands onto the
 // ground (independent of height/geometry). tnoise() is a normal
 // bilinear value-noise with no directional structure → no banding.
-float thash21(vec2 p) {
-    p = fract(p * vec2(123.34, 345.45));
-    p += dot(p, p + 34.345);
-    return fract(p.x * p.y);
-}
-#include "corner_hash.glsl"
-float tnoise(vec2 x) {
-    vec2 i = floor(x), f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    vec2 X = fract(vec2(i.x, i.x + 1.0) * 123.34), Y = fract(vec2(i.y, i.y + 1.0) * 345.45);      // (thash21 of the four corners)
-    vec4 d = (X * (X + 34.345)).xyxy + (Y * (Y + 34.345)).xxyy;
-    return ch_mix(fract((X.xyxy + d) * (Y.xxyy + d)), f);   // [0,1], isotropic
-}
+#include "value_noise.glsl"      // (thash21, tnoise)
 
 // === Hash + value-noise with analytical derivatives ===
 // Identical recipe to terrain_raymarch.frag::noised — the terrain

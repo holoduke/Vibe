@@ -351,6 +351,16 @@ When the land between the two rises more than 150 m, the same command lays a mou
 A hill of your own may stand high: `climate <m> <y>` in `place.pkg` keeps it green. Within <m> metres of your place's middle (1500 at most) the land has the climate of <y> m however high it
 stands - without it the turf dries from some 60 m on and old snow lies from 122 m on, as it does on every mountain round the city.
 
+### Purple heath and coloured leaves
+
+`heath <x0> <z0> <x1> <z1> <half> <soft> <share> <fray>` in `place.pkg` lays a ribbon of purple heath along a line in your place's frame: `half` m to either side (400 at most), its rim
+`soft` m wide (no more than `half`), `share` 0..1 of the land in it, the rim wandering by `fray` m. Twenty at most; lines that share an end make a curve. Only the place nearest to the player
+(within 9 km) has its heath drawn. It keeps off paving by itself only where that is `nograss`: lead it round. `src/engine/heath.h` and `shaders/heath_region.glsl` are the same sums twice.
+
+`plant <kind> <x> <y> <z> <height> <in|out|land> [violet|plum|lilac]` in a `.col` puts up one plant. `land` counts y from the ground as it lies there, wherever that is. The last word colours
+its leaves, for any outdoor kind (`src/engine/garden.h` `Tone`); such a plant keeps its colour in every season. `lavender` is a kind of its own and always violet.
+A planted tree is seen to some 850 m, every other plant to 260 m (`veg_stream.cpp` `ExtraPlant`); beyond that the bed's own colour has to do.
+
 ### A road from the city
 
 The city can be one of the two. Its side of the road is a road of the city itself, in one of its own packages (`levels/city/places/<package>/`, a road that

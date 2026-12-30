@@ -34,6 +34,7 @@
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/heath.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/rocks.h"
@@ -783,6 +784,7 @@ struct VulkanEngine::PackageStreamState {
     std::vector<float> design_d, need;                  // (a frame's: how far the nearest plot of each design is; each stream's distance over its reach)
     std::vector<uint32_t> order;                        // (a frame's: the order a package's streams are served in)
     std::vector<uint32_t> active, was_active;           // slots of pkgs
+    uint32_t heath_slot = UINT32_MAX;                   // (whose `heath` lines are in heath::place_rows: pkg_heath)
     glm::vec3 asked_at{1e9f};
     uint32_t asked_serial = ~0u;
     int fetching = 0;                                   // (remote packages being fetched now: place_fetch.h)
@@ -1023,9 +1025,9 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
                 char buf[200]; std::snprintf(buf, sizeof(buf), "planter %.3f %.3f %.3f %.3f %.3f %s %s", double(s0.x), double(s0.z), double(s1.x), double(s1.z), double(k), where, what);
                 D.garden.push_back(buf);
             }
-            else if (std::sscanf(line, "pot %23s %f %f %f %f %7s", kind, &p.x, &p.y, &p.z, &k, where) == 6 || std::sscanf(line, "plant %23s %f %f %f %f %7s", kind, &p.x, &p.y, &p.z, &k, where) == 6) {
+            else if (std::sscanf(line, "pot %23s %f %f %f %f %7s", kind, &p.x, &p.y, &p.z, &k, where) == 6 || (what[0] = '\0', std::sscanf(line, "plant %23s %f %f %f %f %7s %15s", kind, &p.x, &p.y, &p.z, &k, where, what)) >= 6) {
                 s0 = plots::to_site(L, p);
-                char buf[200]; std::snprintf(buf, sizeof(buf), "%s %s %.3f %.3f %.3f %.3f %s", line[1] == 'o' ? "pot" : "plant", kind, double(s0.x), double(s0.y), double(s0.z), double(k), where);
+                char buf[200]; std::snprintf(buf, sizeof(buf), "%s %s %.3f %.3f %.3f %.3f %s %s", line[1] == 'o' ? "pot" : "plant", kind, double(s0.x), double(s0.y), double(s0.z), double(k), where, line[1] == 'o' ? "" : what);
                 D.garden.push_back(buf);
             }
         }
@@ -1156,6 +1158,30 @@ void PackagesSys::pkg_air_light(glm::vec4 (&out)[2 * place_package::kAirLights])
             out[2 * i + 1] = is ? glm::vec4(P.p->air[i].colour * k, P.p->air[i].height) : glm::vec4(0.0f);
         }
     }
+}
+
+// THE HEATH A PLACE HAS OF ITS OWN (place.pkg `heath`): the nearest such place's, for the grass (plant_gpu.cpp) and the ground (heath_region.glsl). It goes
+// by the manifest, so it is there long before anybody can make it out; when it changes, the ground's kept picture is drawn again under it, nowhere else.
+void PackagesSys::pkg_heath() {
+    if (!eng.pkgs_) return;
+    PackageStreamState& S = *eng.pkgs_;
+    constexpr double kFrom = 9000.0, kUntil = 10000.0;      // m from its middle
+    const glm::dvec2 eye(eng.current_frame_view_.eye_pos.x, eng.current_frame_view_.eye_pos.z);
+    uint32_t best = UINT32_MAX; double near_d = kFrom;
+    if (globe::current().home && !heath::hook_off()) for (const uint32_t slot : S.active) {
+        const auto& P = S.pkgs[slot];
+        if (!P.p || P.p->heath.empty()) continue;
+        const double d = glm::distance(eye, glm::dvec2(P.base.x, P.base.z)) - (slot == S.heath_slot ? kUntil - kFrom : 0.0);
+        if (d < near_d) { near_d = d; best = slot; }
+    }
+    if (best == S.heath_slot) return;
+    S.heath_slot = best;
+    heath::PlaceRows& R = heath::place_rows();
+    const auto redraw = [&](glm::vec4 d) { if (d.z > 0.0f && eng.rg_) eng.sys<TerrainDataSys>().regions_box_changed(d.x - d.z, d.y - d.z, d.x + d.z, d.y + d.z); };
+    const glm::vec4 was = R[0];
+    heath::place_set(R, best == UINT32_MAX ? std::vector<std::array<glm::vec4, 2>>{} : S.pkgs[best].p->heath, best == UINT32_MAX ? glm::vec2(0.0f) : glm::vec2(S.pkgs[best].base.x, S.pkgs[best].base.z));
+    redraw(was); redraw(R[0]);
+    log::infof("[packages] heath: %d stands of %s", int(R[0].w), best == UINT32_MAX ? "no place" : S.pkgs[best].id.c_str());
 }
 
 // The places that came while the game runs - from a host, by the villages' rule - and have people (the level's own packages' are home's: npc_world.cpp).

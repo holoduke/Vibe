@@ -129,6 +129,9 @@ TEST_CASE("package levels: the manifest's streamed statements, and what is refus
     REQUIRE(p.material("fence")->near_m == 320.0f); REQUIRE(p.material("shell")->blast); REQUIRE(p.material("beacon")->point == 0.6f);
     REQUIRE_FALSE(p.material("wall")->blast); REQUIRE(p.material("wall")->near_m == 0.0f);
     { place_package::Package q; REQUIRE_FALSE(place_package::parse(std::string(kHead) + "material x -1 1 1 1 near 0\n", q, &err)); }
+    // (purple heath of the place's own: a line, its shape; at most twenty, no wider than they may be)
+    { place_package::Package q; std::string h; for (int i = 0; i < 20; ++i) h += "heath 0 0 10 0 12 5 1 4\n"; REQUIRE(place_package::parse(std::string(kHead) + h, q, &err)); REQUIRE(q.heath.size() == 20); REQUIRE(q.heath[0][1] == glm::vec4(12.0f, 5.0f, 1.0f, 4.0f)); REQUIRE_FALSE(place_package::parse(std::string(kHead) + h + "heath 0 0 10 0 12 5 1 4\n", q, &err)); }
+    for (const char* bad : { "heath 0 0 10 0 12 5 1\n", "heath 0 0 10 0 12 15 1 4\n", "heath 0 0 10 0 500 5 1 4\n", "heath 0 0 10 0 12 5 1.5 4\n" }) { place_package::Package q; REQUIRE_FALSE(place_package::parse(std::string(kHead) + bad, q, &err)); }
     // (a tinted pane's shade seen from its own room, and the point that says which side the room is; glass only; not given: -1)
     REQUIRE(p.material("pane")->inside == 0.2f); REQUIRE(p.material("pane")->inside_at == glm::vec3(1.0f, 2.0f, 3.0f)); REQUIRE(p.material("wall")->inside == -1.0f);
     { place_package::Package q; REQUIRE_FALSE(place_package::parse(std::string(kHead) + "material x -1 1 1 1 inside 0.2 1 2 3\n", q, &err)); }

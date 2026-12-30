@@ -441,7 +441,7 @@ float veg_leaf_finish(bool baked, vec2 dx, vec2 dy) {
     vec2 span = abs(dx) + abs(dy);
     float broadening = smoothstep(0.006,0.12,max(span.x,span.y));
     float blade = smoothstep(0.33,0.95,g_card_tex.a);
-    bool needles = mod(floor(vObjectNormal.z),2.0) > 0.5;
+    bool needles = veg_needle_cell(vObjectNormal.z);
     float wax = mix(0.64, needles ? 0.46 : 0.35, blade);
     return mix(wax, max(0.82,original), broadening);
 }
@@ -717,7 +717,6 @@ void main() {
     bool leaf_mesh = DRAW_GRASS.w < -0.5 && GPU_PLANT;
 #endif
     vec4 leaf_cell = vec4(0.0, 0.0, 0.0, -1.0);
-    vec2 crown_noise = vec2(-1.0);
     if (veg_imp) {
         // The baked card of this tree (veg_impostor.cpp; veg_leaf.glsl veg_imp_sample): its
         // silhouette, colour, normal and depth from the baked views round the direction to
@@ -755,7 +754,6 @@ void main() {
         if (vm == 7) {
             g_card_tex = veg_card_sample(u_albedo[15], vObjectNormal, card_dx, card_dy);
             if (g_card_tex.a < 0.33) discard;      // (the same cut as the depth pre-pass, veg_depth.frag: a pixel that one keeps and the other drops has depth but no surface - a bright speck)
-            if (vVegInfo.w > -0.5 && veg_crown_void(vObjectPos, true, crown_noise)) discard;      // (air between the boughs: veg_leaf.glsl; the same in veg_depth.frag. Not in a clipped garden shrub: phase < 0, garden_world.cpp)
         }
     }
     vec3 N = normalize(vNormal);
@@ -1351,7 +1349,8 @@ void main() {
         if (imp_nrm.a > 0.5 && vEmissive.a > 0.01 && vEmissive.a < 0.5) albedo = season_leaf(albedo, (vEmissive.a - 0.05) / 0.40);
     }
     if (is_mesh_draw && DRAW_GRASS.z > 0.5 && !use_albedo && !veg_imp) {
-        float big  = tnoise(vWorldPos.xz * 0.07 + vec2(3.1, 7.7));
+        bool  card = GPU_PLANT && g_card_tex.a >= 0.0;      // (a leaf card: vShellBase carries what is the same all over its spray - veg.vert)
+        float big  = card ? vShellBase.z : tnoise(vWorldPos.xz * 0.07 + vec2(3.1, 7.7));
         vec3 hue = mix(vec3(0.85, 1.05, 0.80), vec3(1.15, 0.95, 1.10), big);
         if (g_card_tex.a >= 0.0) {
             albedo = g_card_tex.rgb * vColor * hue;
@@ -1377,18 +1376,18 @@ void main() {
         vec3  crown_tint = vec3(1.0);
         if (GPU_PLANT && !g_veg_solid && vVegInfo.w > -0.5) {      // (not a garden plant: no crown, its leaves are its shape - garden_world.cpp)
             float cd = distance(vWorldPos, scene.camera_pos.xyz);
-            // The coverage test already evaluated these same two
-            // eight-corner noise fields on photographed leaf cards.
-            float n1 = crown_noise.x >= 0.0 ? crown_noise.x : veg_void_noise(vObjectPos * 0.62 + 11.0);
-            float n2 = crown_noise.y >= 0.0 ? crown_noise.y : veg_void_noise(vObjectPos * 2.0 + 3.0);
-            float n3 = cd < 90.0 ? mix(veg_void_noise(vObjectPos * 5.9), 0.5, smoothstep(75.0, 90.0, cd)) : 0.5;
+            float n1 = card ? vShellBase.x : veg_void_noise(vObjectPos * 0.62 + 11.0);
+            float n2 = card ? vShellBase.y : veg_void_noise(vObjectPos * 2.0 + 3.0);
+            float n3 = !card && cd < 90.0 ? mix(veg_void_noise(vObjectPos * 5.9), 0.5, smoothstep(75.0, 90.0, cd)) : 0.5;
             float gaps = smoothstep(0.30, 0.62, n1 * 0.50 + n2 * 0.35 + n3 * 0.15);
             float under = clamp(N.y * 0.5 + 0.55, 0.0, 1.0);
             float sunny = clamp(dot(N, normalize(scene.sun_direction.xyz)) * 0.5 + 0.6, 0.0, 1.0);
             // Photo, crown depth and ambient occlusion already shade the
             // interior. Keep some scattered skylight between the sprays.
+            // (2026-12-30: 0.36, 0.68 and 0.82 before, and the photo down to 0.55, its rim to 0.58: multiplied, a crown's shaded clumps came to a
+            //  fortieth of its lit ones - flat black patches with a hard edge. In a real crown it is a fifth or so.)
             float scatter = 1.0 - smoothstep(45.0, 130.0, cd);
-            crown = mix(0.36 + 0.15 * scatter, 1.16, gaps) * mix(0.68 + 0.11 * scatter, 1.0, under) * mix(0.82, 1.0, sunny);
+            crown = mix(0.56 + 0.08 * scatter, 1.12, gaps) * mix(0.76 + 0.07 * scatter, 1.0, under) * mix(0.86, 1.0, sunny);
             // Shaded foliage is bluer and less saturated; sunlit tips yellower.
             crown_tint = mix(vec3(0.72, 0.88, 1.05), vec3(1.06, 1.02, 0.86), gaps * sunny);
         }
@@ -1397,7 +1396,7 @@ void main() {
             // push them down so single leaves stand out.
             float cl = dot(g_card_tex.rgb, vec3(0.3, 0.6, 0.1));
             float lit_leaf = smoothstep(0.10, 0.45, cl);
-            albedo *= mix(0.55, 1.15, lit_leaf);
+            albedo *= mix(0.74, 1.12, lit_leaf);
             // Give the photographed sprays relief under moving light. Reuse
             // the filtered photo and card footprint, and fade to the broad
             // crown normal as detail falls below a few pixels.
@@ -1406,7 +1405,7 @@ void main() {
                 float resolved = 1.0 - smoothstep(0.04, 0.20, max(span.x, span.y));
                 if (pc.model[2].w > 0.5)
                     N = veg_card_relief(N, vObjectNormal, card_dx, card_dy, world_dx, world_dy, max(span.x, span.y));
-                float curl = (lit_leaf - 0.5) * 0.32 + (vObjectNormal.y - 0.5) * 0.16;
+                float curl = (lit_leaf - 0.5) * 0.32 + (veg_card_tile(vObjectNormal).y - 0.5) * 0.16;
                 N = normalize(N + vec3(0.0, resolved * curl, 0.0));
                 // Soften the green cast on sunlit growth without bleaching
                 // autumn colours or changing the distant baked silhouette.
@@ -1415,7 +1414,7 @@ void main() {
             }
             // Where the card is thinly covered (needle tips, the fringe of a spray) less of it is
             // leaf: darker there, so the twig's own structure shows inside its outline.
-            albedo *= mix(0.58, 1.10, smoothstep(0.33, 0.95, g_card_tex.a));
+            albedo *= mix(0.82, 1.05, smoothstep(0.33, 0.95, g_card_tex.a));
             albedo *= crown * crown_tint;
         } else if (GPU_PLANT) {
             albedo *= crown * crown_tint;

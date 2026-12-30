@@ -48,7 +48,7 @@ float linear_to_srgb(float c) { c = glm::clamp(c, 0.0f, 1.0f); return c <= 0.003
 float smooth(float a, float b, float x) { const float t = glm::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 float hash3(const glm::vec3& p) { return glm::fract(std::sin(glm::dot(p, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.5453f); }
 
-// The shaders' 3-D value noise (veg_leaf.glsl veg_void_noise = cube.frag br_noise): the air
+// The shaders' 3-D value noise (veg_void.glsl veg_void_noise = cube.frag br_noise): the air
 // between the boughs and the light / dark of the crown's clumps are baked with the same
 // pattern the mesh is drawn with (in the tree's own space here: every tree of an archetype
 // shares it, where the meshes each have their own).
@@ -219,7 +219,7 @@ VegImpostorAtlas bake_veg_impostors
     }
     auto& source=forest_omm::source_tiles;
     source.assign(detailed?size_t(out.rows)*3*kTile*kTile:0,forest_omm::CrownSurfaces::Source{});
-    const startup::Entry atlas(detailed?"trees-v6":"trees-v4",key);
+    const startup::Entry atlas(detailed?"trees-v8":"trees-v6",key);
     if (detailed ? atlas.load({out.color,out.normal,source}) : atlas.load({out.color,out.normal})) return out;
     std::fill(source.begin(),source.end(),forest_omm::CrownSurfaces::Source{});
     // Restore the transparent background if a damaged entry partially filled it.
@@ -311,13 +311,13 @@ VegImpostorAtlas bake_veg_impostors
                 glm::vec3 tex;
                 const float al = leaf(uv, v0.cell, tex);
                 if (al < 0.33f) return false;
-                // Air between the boughs (veg_leaf.glsl veg_crown_void) and the crown's light and
+                // Air between the boughs (veg_void.glsl veg_spray_void: a whole spray, by its root) and the crown's light and
                 // dark clumps (cube.frag "Depth inside the crown") - a card baked in one even
                 // tone made a far wood a mass of smooth green balls.
                 const float vn1 = vnoise(p * 0.62f + 11.0f), vn2 = vnoise(p * 2.0f + 3.0f);
-                if (vn1 * 0.60f + vn2 * 0.40f < 0.385f) return false;
+                if (vnoise(v0.origin * 0.62f + 11.0f) * 0.60f + vnoise(v0.origin * 2.0f + 3.0f) * 0.40f < 0.435f) return false;      // (kVegVoidCut)
                 const float gaps = smooth(0.30f, 0.62f, vn1 * 0.50f + vn2 * 0.35f + 0.075f);
-                const float clump = glm::mix(0.36f, 1.16f, gaps) / 0.84f;
+                const float clump = glm::mix(0.56f, 1.12f, gaps) / 0.84f;
                 const float tone = hash3(v0.origin);
                 float rr;
                 if (v0.cell % 2 == 1) {
@@ -327,14 +327,14 @@ VegImpostorAtlas bake_veg_impostors
                     const float cy = H * 0.66f;
                     rr = glm::length(glm::vec3(p.x, (p.y - cy) * 1.25f, p.z)) / std::max(0.36f * H, 0.3f);
                 }
-                const float inner = glm::mix(0.42f, 1.0f, smooth(0.15f, 0.85f, rr));
+                const float inner = glm::mix(0.56f, 1.0f, smooth(0.15f, 0.85f, rr));
                 const glm::vec3 kind = v0.cell >= 8 ? (v0.cell % 2 == 1 ? glm::vec3(0.56f, 0.64f, 0.56f) : glm::vec3(0.56f, 0.60f, 0.50f))
                                      : v0.cell % 2 == 1 ? (v0.cell >= 4 ? glm::vec3(0.52f, 0.62f, 0.46f) : glm::vec3(0.62f, 0.80f, 0.63f))
                                      : v0.cell == 2 ? glm::vec3(0.46f, 0.52f, 0.40f) : v0.cell >= 4 ? glm::vec3(0.50f, 0.54f, 0.44f) : glm::vec3(0.60f, 0.64f, 0.50f);
                 const float cl = glm::dot(tex, glm::vec3(0.3f, 0.6f, 0.1f));
                 col = tex * kind * (0.80f + 0.40f * tone) * inner *
-                      glm::mix(0.55f, 1.15f, smooth(0.10f, 0.45f, cl)) *
-                      glm::mix(0.58f, 1.10f, smooth(0.33f, 0.95f, al)) * kCrown * clump;
+                      glm::mix(0.74f, 1.12f, smooth(0.10f, 0.45f, cl)) *
+                      glm::mix(0.82f, 1.05f, smooth(0.33f, 0.95f, al)) * kCrown * clump;
                 nrm = glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f), dc, 0.8f));
                 leafy = 1.0f;
                 return true;

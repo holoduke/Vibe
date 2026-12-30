@@ -20,6 +20,8 @@
 //   col <file>                   its sidecar at the same `at`: box / light / shelter / deck / pad lines (pad: paving cars drive and stand on)
 //   heights <file>               a height tile of its own ground, ground/h_<sector>.vht (engine/region_tile.h; `vibe_sectors ground` makes them)
 //   climate <m> <y>              within <m> of its middle the land has the climate of <y> m however high it stands: a hill of its own stays green (engine/green_land.h)
+//   heath <x0> <z0> <x1> <z1> <half> <soft> <share> <fray>    purple heath of its own along a line (from the place's middle, m): half as wide, how soft its rim, how much of
+//                                the land it takes (0 .. 1), how far the rim wanders; 20 at most. Keep it off what is built; woods, water and `nograss` keep it out themselves (engine/heath.h)
 //   material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>]
 //                                how the model's groups of that material are dressed: a texture slot (negative: a
 //                                finish of cube_surface_helpers.glsl, -1 painted; -92 .. -95 a curtain wall, -96 .. -99 a wall of light, -100 .. a film: facade_glass.h), a tint, metres a repeat, a glow
@@ -147,6 +149,8 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
+
 #include <future>
 #include <string>
 #include <string_view>
@@ -261,6 +265,7 @@ struct Package {
     PlotRules plot_rules;
     std::vector<Colour> colours;
     std::vector<AirLight> air;
+    std::vector<std::array<glm::vec4, 2>> heath;              // `heath`: its line, its shape (engine/heath.h place_set)
     std::vector<Sound> sounds;
     int colour_sets = 0;                                      // (the highest set named + 1)
     int design_at(std::string_view name) const;

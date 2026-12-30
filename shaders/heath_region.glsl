@@ -127,6 +127,31 @@ float heath_air_open(vec2 p) { float o = heath_air_region(p); return o > 0.004 ?
 // (2026-12-10: the snow no longer gives way to it by a lift of its own - the summer snow line, snow_line.glsl, is
 // far over the heath's hills now)
 
+// A PLACE'S OWN HEATH (2026-12-30, the owner: "nice purple foliage around the airport" of Neo City): place.pkg `heath` lines, the nearest place that
+// has any (package_stream.cpp pkg_heath). Row 0: its middle, how far it reaches, how many; then two rows a stand - a line from .xy to .zw, and
+// half its width, how soft its rim is, how much of the land it takes, how frayed (all m but the third). Violet: heath_place_hue.
+// engine/heath.h place_open: KEEP IN STEP.
+#ifndef HEATH_PLACE
+#define HEATH_PLACE(i) scene.heath_place[i]
+#endif
+float heath_place_open(vec2 p) {
+    vec4 disc = HEATH_PLACE(0);
+    vec2 d = p - disc.xy;
+    if (dot(d, d) >= disc.z * disc.z) return 0.0;
+    float w = hr_vn(p * (1.0 / 23.0) + vec2(5.2, 1.4)) + 0.5 * hr_vn(p * (1.0 / 7.0) + vec2(1.7, 9.2)) - 0.75, o = 0.0;
+    for (int i = 0; i < int(disc.w); ++i) {
+        vec4  L = HEATH_PLACE(1 + 2 * i), H = HEATH_PLACE(2 + 2 * i);
+        vec2  pa = p - L.xy, ba = L.zw - L.xy;
+        float q = length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0)) + w * H.w;
+        o = max(o, H.z * (1.0 - smoothstep(H.x - H.y, H.x, q)));
+    }
+    return o;
+}
+// ... its flowers: the violet end of the heath's colours (the wild heath runs from wine red)
+float heath_place_hue(float hue, float place_open) { return mix(hue, 0.70 + 0.30 * hue, smoothstep(0.0, 0.25, place_open)); }
+vec3  heath_place_colour(vec3 c, int kind, float place_open) { return kind > 1 ? c : c * mix(vec3(1.0), kind == 0 ? vec3(1.20, 0.72, 2.90) : vec3(1.45, 1.40, 2.25), smoothstep(0.0, 0.25, place_open)); }
+const float kHeathPlaceFull = 0.36;      // so much further it closes than the wild heath does: a ribbon with a frayed rim, few gaps in it
+
 float heath_open(vec2 p) {
     float o = 0.0;
     if (p.x > 840.0 && p.x < 1260.0 && p.y > -10.0 && p.y < 440.0) {
@@ -150,7 +175,7 @@ float heath_open(vec2 p) {
     } else if (heath_in_air(p)) {
         o = heath_air_open(p);           // THE AIRFIELD'S HILLS
     } else {
-        o = wild_heath_open(p);
+        o = max(wild_heath_open(p), heath_place_open(p));
     }
     return o;
 }
@@ -163,7 +188,7 @@ float heath_drift(vec2 p, float open) {
     // (bands: the first noise is stretched 2 : 1 along a line turned 30 degrees off the x axis)
     vec2 qb = vec2(0.866 * q.x + 0.5 * q.y, -0.5 * q.x + 0.866 * q.y) * vec2(1.0 / 44.0, 1.0 / 21.0);
     float n = 0.58 * hr_vn(qb) + 0.28 * hr_vn(q * (1.0 / 13.0) + vec2(5.5, 0.9)) + 0.14 * hr_vn(p * (1.0 / 4.3) + vec2(2.4, 6.6));
-    float th = mix(0.80, 0.42, clamp(open, 0.0, 1.0));
+    float th = mix(0.80, 0.42, clamp(open, 0.0, 1.0 + kHeathPlaceFull));
     // (second pass: the band was 0.17 of the noise wide; now 0.215, the added part on the outside - the outer two thirds
     //  of that are the FRINGE, heath_want / heath_size / heath_turf_drop / heath_ground below)
     return smoothstep(th - 0.13, th + 0.085, n) * smoothstep(0.0, 0.12, open);
@@ -175,7 +200,7 @@ float heath_cover_open(vec2 p, float open, float h, vec3 n, float water) {
     float steep = 1.0 - n.y;
     bool air = heath_in_air(p);
     // (heather takes the slopes and the sunny faces before the level ground)
-    open = clamp(open + 0.26 * smoothstep(0.01, 0.07, steep) * (0.35 + 0.65 * smoothstep(-0.25, 0.25, n.z)) - 0.08, 0.0, 1.0);
+    open = clamp(open + 0.26 * smoothstep(0.01, 0.07, steep) * (0.35 + 0.65 * smoothstep(-0.25, 0.25, n.z)) - 0.08, 0.0, 1.0) + kHeathPlaceFull * heath_place_open(p);
     float k = heath_drift(p, open);
     k *= smoothstep(water + 2.5, water + 6.0, h) * (1.0 - (air ? smoothstep(112.0, 122.0, h) : 1.0 - heath_alt(p, h)));      // (the airfield's hills: on to the snow line)
     k *= 1.0 - smoothstep(0.18, 0.26, steep);      // (heather on banks to ~40 degrees: the airfield's hills; everywhere since 2026-12-24)

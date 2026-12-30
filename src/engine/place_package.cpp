@@ -146,6 +146,12 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             else p.other.push_back({ kw, f });
         } else if (kw == "climate") {
             if (!(ls >> p.green_m >> p.green_y) || !(p.green_m > 0.0f && p.green_m <= 1500.0f) || !(p.green_y >= 0.0f)) return fail("climate <m, 1500 at most> <height>");
+        } else if (kw == "heath") {
+            std::array<glm::vec4, 2> h{};
+            for (glm::vec4& v : h) for (int i = 0; i < 4; ++i) if (!(ls >> v[i])) return fail("heath <x0> <z0> <x1> <z1> <half> <soft> <share> <fray>");
+            if (!(h[1].x > 0.0f && h[1].x <= 400.0f && h[1].y > 0.0f && h[1].y <= h[1].x && h[1].z > 0.0f && h[1].z <= 1.0f && h[1].w >= 0.0f)) return fail("heath: half 400 m at most, soft within it, share 0 .. 1");
+            if (p.heath.size() >= 20) return fail("heath: 20 lines at most");
+            p.heath.push_back(h);
         } else if (kw == "heights") {
             Package::Heights g; sector::Id id;
             if (!(ls >> g.file) || !path_ok(g.file) || !region::tile_of_file(g.file, id)) return fail("heights <folder>/h_<sector>.vht");

@@ -247,13 +247,52 @@ bool passes(uint32_t format, const Quality& q, const char* label, bool srgb) {
     }
 }
 
+Cover cover_for(const char* label) {
+    return label && std::strstr(label, "foliage/leaf_sprays") ? Cover{ 0.33f, 4 } : Cover{};      // (veg_depth.frag, cube.frag: the cut)
+}
+
+// The share of each picture that passes the test, row by row.
+std::vector<float> cover_of(const uint8_t* rgba, int w, int h, const Cover& c) {
+    std::vector<float> r;
+    const int cw = w / c.cells, ch = h / c.cells;
+    for (int k = 0; k < c.cells * c.cells; ++k) {
+        size_t n = 0;
+        for (int y = k / c.cells * ch; y < (k / c.cells + 1) * ch; ++y)
+            for (int x = k % c.cells * cw; x < (k % c.cells + 1) * cw; ++x) n += rgba[(size_t(y) * w + x) * 4 + 3] > c.cut * 255.0f;
+        r.push_back(float(n) / float(std::max(cw * ch, 1)));
+    }
+    return r;
+}
+
+// Each picture's alpha times one number, so that as much of it passes the test as in the largest level.
+void keep_cover(std::vector<uint8_t>& level, int w, int h, const Cover& c, const std::vector<float>& want) {
+    const int cw = w / c.cells, ch = h / c.cells;
+    if (cw < 4 || ch < 4) return;
+    for (int k = 0; k < c.cells * c.cells; ++k) {
+        const int x0 = k % c.cells * cw, y0 = k / c.cells * ch;
+        size_t count[256] = {};
+        for (int y = y0; y < y0 + ch; ++y)
+            for (int x = x0; x < x0 + cw; ++x) ++count[level[(size_t(y) * w + x) * 4 + 3]];
+        const size_t keep = size_t(want[size_t(k)] * float(cw * ch) + 0.5f);
+        int at = 255;      // the value with `keep` texels at or over it
+        for (size_t n = 0; at > 1; --at) if ((n += count[at]) >= keep) break;
+        const float scale = std::clamp(c.cut * 255.0f / float(at), 0.4f, 6.0f);
+        for (int y = y0; y < y0 + ch; ++y)
+            for (int x = x0; x < x0 + cw; ++x) {
+                uint8_t& a = level[(size_t(y) * w + x) * 4 + 3];
+                a = uint8_t(std::min(float(a) * scale + 0.5f, 255.0f));
+            }
+    }
+}
+
 std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool srgb, uint32_t format,
-                                 uint32_t& mips, Quality& q, int threads, int effort) {
+                                 uint32_t& mips, Quality& q, int threads, int effort, const Cover& cover) {
     init_once();
     if (threads <= 0) threads = std::max(1, int(std::thread::hardware_concurrency()));
     mips = texpack::full_mip_count(uint32_t(w), uint32_t(h));
     std::vector<uint8_t> out(texpack::mip_offset(uint32_t(w), uint32_t(h), mips, format));
-    std::vector<uint8_t> lvl(rgba, rgba + size_t(w) * h * 4), nxt, unit;
+    std::vector<uint8_t> lvl(rgba, rgba + size_t(w) * h * 4), nxt, unit, cut_out;
+    const std::vector<float> want = cover.cut > 0.0f ? cover_of(rgba, w, h, cover) : std::vector<float>{};
     int lw = w, lh = h;
     q = Quality{};
     for (uint32_t m = 0; m < mips; ++m) {
@@ -268,7 +307,9 @@ std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool s
             }
             continue;
         }
-        if (format == texpack::kFormatRGBA8) { std::memcpy(dst, lvl.data(), lvl.size()); continue; }
+        const std::vector<uint8_t>* shown = &lvl;      // (the next level is made from the plain average, not from this)
+        if (m > 0 && !want.empty()) { cut_out = lvl; keep_cover(cut_out, lw, lh, cover, want); shown = &cut_out; }
+        if (format == texpack::kFormatRGBA8) { std::memcpy(dst, shown->data(), shown->size()); continue; }
         if (format == texpack::kFormatBC5) {
             // x and y of the UNIT normal are what is kept (the level itself stays as averaged: the next
             // one is made from it): the shader's rebuilt z then gives the direction the stored texel had.
@@ -278,7 +319,7 @@ std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool s
             if (m == 0) q = measure(unit.data(), lw, lh, format, dst);
             continue;
         }
-        encode_level(lvl.data(), lw, lh, format, srgb, effort, dst, threads);
+        encode_level(shown->data(), lw, lh, format, srgb, effort, dst, threads);
         if (m == 0) q = measure(lvl.data(), lw, lh, format, dst);
     }
     return out;
@@ -286,17 +327,18 @@ std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool s
 
 Cooked cook(const char* label, const unsigned char* rgba, int w, int h, bool srgb, int threads, int effort, bool rgba_levels) {
     Cooked c;
+    const Cover cover = cover_for(label);
     const uint32_t first = first_choice(analyse(rgba, w, h), srgb, label_says_normal(label));
     if (first != texpack::kFormatBC7) {
-        c.data = encode_mips(rgba, w, h, srgb, first, c.mips, c.q, threads, effort);
+        c.data = encode_mips(rgba, w, h, srgb, first, c.mips, c.q, threads, effort, cover);
         if (passes(first, c.q, label, srgb)) { c.format = first; return c; }
         c.tried = first; c.tried_q = c.q;
     }
-    c.data = encode_mips(rgba, w, h, srgb, texpack::kFormatBC7, c.mips, c.q, threads, effort);
+    c.data = encode_mips(rgba, w, h, srgb, texpack::kFormatBC7, c.mips, c.q, threads, effort, cover);
     if (passes(texpack::kFormatBC7, c.q, label, srgb)) { c.format = texpack::kFormatBC7; return c; }
     c.format = texpack::kFormatRGBA8;
     c.data.clear();
-    if (rgba_levels) { Quality none; c.data = encode_mips(rgba, w, h, srgb, texpack::kFormatRGBA8, c.mips, none, threads, effort); }
+    if (rgba_levels) { Quality none; c.data = encode_mips(rgba, w, h, srgb, texpack::kFormatRGBA8, c.mips, none, threads, effort, cover); }
     return c;
 }
 

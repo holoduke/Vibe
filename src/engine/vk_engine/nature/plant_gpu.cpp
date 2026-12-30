@@ -114,7 +114,7 @@ constexpr int kSeaRows = 1 + kSeaN * kSeaN / 2;
 // THE BANK ROWS (2026-12-14, engine/river_bank.h; tuft_place.comp via river_bank.glsl rb_at): the stream segments near the eye, after
 // the flora grid - row 0 (n, -, -, -), then 3 rows a segment. Their start in the species table's row 3 (.w).
 constexpr int kBankRows = 1 + 3 * rbank::kSegs;
-using PlantTable = glm::vec4[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows + kBankRows];
+using PlantTable = glm::vec4[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows + kBankRows + heath::kPlaceRows];      // (.. and the heath of the place near by: engine/heath.h, its start in the species table's row 6 .w)
 static_assert(sizeof(PlantTable) <= 65536, "vkCmdUpdateBuffer size limit");
 static_assert(sizeof(VkDrawIndexedIndirectCommand) == 5 * sizeof(uint32_t));
 VkBuffer pg_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, bool host, VmaAllocation& alloc, void** mapped) {
@@ -1073,6 +1073,9 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
         // VIBE_NO_BRUNA_LITTER=1: Mount Bruna without its loose stones and high plants, to compare
         static const bool no_litter = std::getenv("VIBE_NO_BRUNA_LITTER") != nullptr;
         spec[4].w = eng.pg_->bruna_bound && !no_litter && at_home ? 1.0f : 0.0f;
+        static_assert(ScatterSet::kPlantSpecies > 6);
+        spec[6].w = float(sizeof(PlantTable) / sizeof(glm::vec4) - size_t(heath::kPlaceRows));
+        std::copy(heath::place_rows().begin(), heath::place_rows().end(), &spec[sizeof(PlantTable) / sizeof(glm::vec4) - size_t(heath::kPlaceRows)]);
         spec[5].w = at_home ? 1.0f : 0.0f;      // (tuft_place.comp: the walking trails are home's)
         // THE BANK ROWS (2026-12-14; engine/river_bank.h, river_bank.glsl rb_at): the stream's segments within rbank::kReach of
         // the eye, nearest first - the grass gives way and the stone carpet lays river stones along their banks.

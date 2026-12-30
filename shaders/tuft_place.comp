@@ -50,6 +50,7 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "foliage_occlusion.glsl"
 #include "sandstone_region.glsl"   // sand_ground: the sandstone country's debris is sandstone
 #include "snow_line.glsl"          // THE SUMMER SNOW LINE (snow_line_start)
+#define HEATH_PLACE(i) par[uint(par[6].w + 0.5) + uint(i)]      // (plant_gpu.cpp: the last rows)
 #include "heath_region.glsl"       // THE HEATH: where the plume grass, the heather and the rusty tussocks grow (heath_cover), their colours
 #include "ground_relief_cells.glsl" // the open ground's outcrops (terrain_rm_ground_relief.glsl): stones lie round their foot
 #include "stone_carpet.glsl"       // THE STONE CARPET's rule (src/engine/stone_carpet.h is its C++ twin)
@@ -2087,8 +2088,8 @@ void main() {
     // plant's own (a blade otherwise takes the hue of the green ground).
     if (hkind > 0) {
         float zone = hr_vn(xz * (1.0 / 8.0) + vec2(7.3, 1.1)) * 0.6 + hr_vn(xz * (1.0 / 27.0) + vec2(2.9, 5.6)) * 0.4;
-        float hue  = clamp((0.62 * zone + 0.38 * c0 - 0.5) * 2.1 + 0.5, 0.0, 1.0);
-        col = heath_clump_colour(hkind - 1, hue, h_sin(f + 8.0), c1);
+        float hue  = heath_place_hue(clamp((0.62 * zone + 0.38 * c0 - 0.5) * 2.1 + 0.5, 0.0, 1.0), heath_place_open(xz));
+        col = heath_place_colour(heath_clump_colour(hkind - 1, hue, h_sin(f + 8.0), c1), hkind - 1, heath_place_open(xz));
         col.b += 2.0;
     } else if (far_ring && dkind < 0 && heath_k <= 0.35 && par[0].w > 0.5 && (home || fl_grid_inside(xz))) {      // (round 2: only where the forest is known - the home tile's cover picture, or the flora grid; beyond, a wood's far turf got meadow colours)
         // THE WILD FLORA FROM AFAR (2026-12-13): the far turf takes the colour of the flowers its ground's community grows - the

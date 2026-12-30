@@ -9,11 +9,12 @@
 //
 // Their wind phase is NEGATIVE, which tells the shaders what they are (veg.vert, cube.frag,
 // veg_depth.frag): -(1 + h) outdoors - no seasons (evergreen), no air pockets cut into the clipped
-// shapes; -(3 + h) indoors - the same, and no wind.
+// shapes; -(3 + h) indoors - the same, and no wind. A plant with a colour of its own: garden.h phase_of (-2.0 .. -2.5, a tree 64 and more).
 // A tree in a planter keeps a positive phase: it is lit and shaped as the woods' trees are.
 //
 // VIBE_NO_GARDEN=1: none. VIBE_LOG_GARDEN=1: every plant in the log.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/systems/town_life.h"
 #include "engine/vk_engine/state/garden.h"
 #include "engine/world_props.h"
@@ -31,6 +32,7 @@ bool TownLifeSys::garden_line(const char* line, glm::vec3 base) {
     if (!eng.garden_) eng.garden_ = new GardenState();
     const size_t old = eng.garden_->spots.size();
     if (!garden::parse_line(line, base, eng.garden_->spots)) return false;
+    for (size_t i = old; i < eng.garden_->spots.size(); ++i) if (garden::Spot& s = eng.garden_->spots[i]; s.land) { s.pos.y += world_ground_height(s.pos.x, s.pos.z, eng.rt_.water_level, 9); s.land = false; }
     // During startup these spots go into the ordinary placement. After that,
     // a sidecar only dirties its own instances, bounds and shadow candidates.
     if (!eng.garden_->late.ready() || std::getenv("VIBE_NO_GARDEN")) return true;
@@ -56,7 +58,7 @@ bool TownLifeSys::garden_instance(const garden::Spot& s, VegInstance& vi) const 
         for (size_t i = 0; k < wild::KindCount && i < eng.veg_arch_.size(); ++i) if (eng.veg_arch_[i].wild == k) {
             vi = VegInstance{};
             vi.pos_scale = glm::vec4(s.pos, s.height / wild::spec(k).height);
-            vi.rot_arch_phase = glm::vec4(s.yaw, float(i), std::fmod(std::abs(s.pos.x * 0.618f + s.pos.z * 0.414f), 1.0f) * 6.0f, 1.0f);
+            vi.rot_arch_phase = glm::vec4(s.yaw, float(i), garden::phase_of(true, false, s.tone, std::fmod(std::abs(s.pos.x * 0.618f + s.pos.z * 0.414f), 1.0f)), 1.0f);
             return true;
         }
         return false;
@@ -81,8 +83,7 @@ bool TownLifeSys::garden_instance(const garden::Spot& s, VegInstance& vi) const 
     const float h01 = std::fmod(std::abs(s.pos.x * 0.618f + s.pos.z * 0.414f), 1.0f) * 0.999f;
     vi = VegInstance{};
     vi.pos_scale = glm::vec4(s.pos, sc);
-    const float phase = s.kind == garden::Tree ? h01 * 6.0f : (s.indoor ? -(3.0f + h01) : -(1.0f + h01));
-    vi.rot_arch_phase = glm::vec4(s.yaw, float(a), phase, ysq);
+    vi.rot_arch_phase = glm::vec4(s.yaw, float(a), garden::phase_of(s.kind == garden::Tree, s.indoor, s.tone, h01), ysq);
     return true;
 }
 
@@ -114,7 +115,7 @@ void TownLifeSys::garden_instances(std::vector<VegInstance>& out) const {
         vi.pos_scale = glm::vec4(s.pos, sc);
         // (a tree in a planter is lit and shaped like the woods' trees - crown shading, air between its
         //  boughs, the seasons: a positive phase)
-        const float phase = s.kind == garden::Tree ? h01 * 6.0f : (s.indoor ? -(3.0f + h01) : -(1.0f + h01));
+        const float phase = garden::phase_of(s.kind == garden::Tree, s.indoor, s.tone, h01);
         vi.rot_arch_phase = glm::vec4(s.yaw, float(a), phase, ysq);
         out.push_back(vi);
         ++n; ++per_kind[s.kind];
@@ -122,8 +123,8 @@ void TownLifeSys::garden_instances(std::vector<VegInstance>& out) const {
             log::infof("[garden] %s/%d at (%.2f, %.2f, %.2f) h %.2f w %.2f %s", garden::kind_name(s.kind), s.variant,
                        s.pos.x, s.pos.y, s.pos.z, s.height, s.width, s.indoor ? "in" : "out");
     }
-    log::infof("[garden] %d plants: %d boxwood blocks, %d shrubs, %d grasses, %d trees, %d ficus, %d fiddle-leaf, %d monstera, %d snake plants, %d palms",
-               n, per_kind[0], per_kind[1], per_kind[2], per_kind[3], per_kind[4], per_kind[5], per_kind[6], per_kind[7], per_kind[8]);
+    log::infof("[garden] %d plants: %d boxwood blocks, %d shrubs, %d grasses, %d trees, %d ficus, %d fiddle-leaf, %d monstera, %d snake plants, %d palms, %d lavenders",
+               n, per_kind[0], per_kind[1], per_kind[2], per_kind[3], per_kind[4], per_kind[5], per_kind[6], per_kind[7], per_kind[8], per_kind[garden::Lavender]);
 }
 
 void TownLifeSys::garden_destroy() {

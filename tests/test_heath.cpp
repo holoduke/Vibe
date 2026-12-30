@@ -8,10 +8,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -362,4 +364,35 @@ TEST_CASE("heath: the airfield's hills - drawn regions, on to the snow line, cle
     REQUIRE(vibe::wild_heath::heath_alt(glm::vec2(1000.0f, 100.0f), 100.0f) == 1.0f);
     REQUIRE(vibe::wild_heath::heath_alt(glm::vec2(-3000.0f, 3000.0f), 80.0f) == 0.0f);
     REQUIRE(hh::cover(hh::kShowX, hh::kShowZ, 135.0f, 1.0f, 0.0f, 20.0f) == 0.0f);
+}
+
+TEST_CASE("heath: a place's own - along its lines, off what is built, seen by the dispatch, violet", "[heath][place]") {
+    // Neo City's airport (tools/planet/neo_purple.py): its place.pkg, and what is paved there and on the airfield, 270 m west of it on the same level.
+    std::vector<std::array<glm::vec4, 2>> stand;
+    std::ifstream pkg(std::string(VIBE_SOURCE_DIR) + "/assets/sectors/neo-airport/place.pkg");
+    for (std::string l; std::getline(pkg, l);) if (l.rfind("heath ", 0) == 0) { std::istringstream s(l.substr(6)); std::array<glm::vec4, 2> h{}; for (glm::vec4& v : h) for (int i = 0; i < 4; ++i) REQUIRE((s >> v[i])); stand.push_back(h); }
+    REQUIRE(stand.size() > 10); REQUIRE(stand.size() <= size_t(hh::kPlaceStands));
+    const glm::vec2 at(-23670.0f, 400.0f);
+    hh::place_set(hh::place_rows(), stand, at);
+    float body = 0.0f, all = 0.0f;
+    for (const auto& h : stand) {
+        const glm::vec2 m = at + 0.5f * (glm::vec2(h[0]) + glm::vec2(h[0].z, h[0].w));
+        CHECK(hh::place_open(m.x, m.y) > 0.5f * h[1].z); CHECK(hh::open(m.x, m.y) >= hh::place_open(m.x, m.y)); CHECK(hh::dispatch_distance(m.x, m.y) == 0.0f);
+        const glm::vec2 a = at + glm::vec2(h[0]), b = at + glm::vec2(h[0].z, h[0].w);
+        for (int i = 0; i <= 60; ++i) { const glm::vec2 p = glm::mix(a, b, float(i) / 60.0f); all += 1.0f; if (hh::cover(p.x, p.y, 58.0f, 1.0f, 0.0f, 20.0f) > 0.5f) body += 1.0f; }
+    }
+    INFO("covered along the lines: " << body / all); CHECK(body > 0.80f * all);
+    int paved = 0;
+    for (const auto& [file, dx] : { std::pair<std::string, float>{ "neo-airfield", -270.0f }, { "neo-airport", 0.0f } }) {
+        std::ifstream col(std::string(VIBE_SOURCE_DIR) + "/assets/sectors/" + file + "/ground.col");
+        for (std::string l; std::getline(col, l);) if (glm::vec4 r; std::sscanf(l.c_str(), "nograss %f %f %f %f", &r.x, &r.y, &r.z, &r.w) == 4) {
+            ++paved;
+            for (int i = 0; i <= 8; ++i) for (int j = 0; j <= 60; ++j) { const glm::vec2 p = at + glm::vec2(dx + glm::mix(r.x, r.z, float(i) / 8.0f), glm::mix(r.y, r.w, float(j) / 60.0f)); CAPTURE(l, i, j); REQUIRE(hh::place_open(p.x, p.y) == 0.0f); }
+        }
+    }
+    CHECK(paved > 80);
+    CHECK(hh::place_open(at.x + 3000.0f, at.y) == 0.0f); CHECK(hh::place_hue(0.0f, 1.0f) > 0.69f);
+    const glm::vec3 c = hh::place_colour({ 0.125f, 0.058f, 0.160f }, 1, 1.0f); CHECK(c.b > 1.5f * c.r); CHECK(c.g < 0.6f * c.r);
+    hh::place_rows() = hh::PlaceRows{};
+    CHECK(hh::place_open(at.x + 154.0f, at.y + 20.0f) == 0.0f);
 }

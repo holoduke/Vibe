@@ -948,7 +948,9 @@ void PlantsSys::cull_vegetation(VkCommandBuffer cmd) {
 // upscaler does win back some detail finer than a drawn pixel, from the frames before).
 float PlantsSys::veg_lod_res_scale() const {
     const float rs = glm::clamp(float(eng.render_extent_.height) / float(std::max(1u, eng.swapchain_extent_.height)), 0.25f, 1.0f);
-    return glm::mix(1.0f, rs, 0.75f);
+    // (0.8, 2026-12-30: a thinned tree's enlarged sprays now keep their leaves' size - veg.vert, `sprays` - so every level holds up from a fifth
+    //  nearer: 0.12 ms less in a wood at 2560 x 1440, and nothing to be seen of it. In here because the ray scene and the shadows ask the same.)
+    return 0.8f * glm::mix(1.0f, rs, 0.75f);
 }
 
 void PlantsSys::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {

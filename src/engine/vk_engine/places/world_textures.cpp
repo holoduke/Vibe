@@ -1108,7 +1108,7 @@ void WorldTexturesSys::load_foliage_textures() {
     const auto plant_bytes=veglod::release_plant_meshes(eng.veg_arch_);
     if (plant_bytes) log::infof("[veg] released %.2f MiB of source meshes after baking",double(plant_bytes)/1048576.);
     if (!lp.wide.empty()) {
-        put(eng.albedo_textures_[kTexLeaf], lp.wide.data(), lp.w, lp.h, VK_FORMAT_R8G8B8A8_SRGB, "foliage/leaf_atlas");
+        put(eng.albedo_textures_[kTexLeaf], lp.wide.data(), lp.w, lp.h, VK_FORMAT_R8G8B8A8_SRGB, "foliage/leaf_sprays");      // (this name keeps the sprays' gaps in the smaller levels: tex_format.cpp cover_for)
         leaf_w = lp.w; leaf_h = lp.h;
         // The worker is done and the upload owns its copy. Release the
         // full sheet before preparing timber and the other world materials.

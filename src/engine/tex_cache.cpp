@@ -85,9 +85,9 @@ struct Job {
 // takes the same video memory as before, but its levels are on disk - no mip making at load, and it can
 // be streamed by level (engine/tex_stream.h). Only for maps of 1024 or more a side.
 constexpr int kRgbaCopyMinSide = 1024;
-std::vector<uint8_t> rgba_mips(const unsigned char* rgba, int w, int h, bool srgb, uint32_t& mips) {
+std::vector<uint8_t> rgba_mips(const unsigned char* rgba, int w, int h, bool srgb, uint32_t& mips, const char* label) {
     texfmt::Quality none;
-    return texfmt::encode_mips(rgba, w, h, srgb, texpack::kFormatRGBA8, mips, none);
+    return texfmt::encode_mips(rgba, w, h, srgb, texpack::kFormatRGBA8, mips, none, 0, 0, texfmt::cover_for(label));
 }
 std::mutex g_mx;
 std::condition_variable g_cv;
@@ -127,7 +127,7 @@ void run_job(Job& j) {
         if ((std::max)(j.w, j.h) < kRgbaCopyMinSide) return;
         rgba = true;
     }
-    if (rgba) data = rgba_mips(j.px.data(), j.w, j.h, j.srgb, mips);
+    if (rgba) data = rgba_mips(j.px.data(), j.w, j.h, j.srgb, mips, j.label.c_str());
     texpack::Image img;
     img.width = uint32_t(j.w); img.height = uint32_t(j.h); img.mips = mips;
     img.format = rgba ? texpack::kFormatRGBA8 : format; img.flags = j.srgb ? texpack::kFlagSrgbMips : 0;

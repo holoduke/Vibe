@@ -287,7 +287,8 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
     // GARDEN AND HOUSE PLANTS (2026-12-01; garden.h): clipped boxwood, grasses, small trees, house plants -
     // after everything else (nothing before them changes its number). Planted only where the buildings'
     // planters and pots are (VulkanEngine::garden_instances), never by the woods' rules.
-    for (int k = 0; k < garden::kKinds; ++k)
+    const auto garden_plants = [&](int first, int end) {
+      for (int k = first; k < end; ++k)
         for (int v = 0; v < garden::kVariants; ++v) {
             VegArchetype a; a.species = 2; a.garden = k; a.garden_variant = v;
             float H = 1.0f;
@@ -300,6 +301,8 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
             a.garden_w = shrub ? 2.0f * radius : (o.clip != 0 ? o.clip_shape.x * H : 0.0f);
             out.push_back(std::move(a));
         }
+    };
+    garden_plants(0, garden::kFirstLate);
     // Append older, broken snags after the garden plants to keep existing model IDs.
     for (int species : {0, 1}) {
         VegArchetype a;
@@ -352,6 +355,7 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
         for (int l = 0; l < kVegLods; ++l) build_ez_tree(a.lods[l], o, kVegDetail[l], s.height);
         finish(a); out.push_back(std::move(a));
     }
+    garden_plants(garden::kFirstLate, garden::kKinds);      // (the garden plants that came later: behind everything)
     if (std::getenv("VIBE_LOG_VEG")) {      // triangles of every tree / bush type, per detail bucket
         for (size_t i = 0; i < out.size(); ++i) {
             const VegArchetype& a = out[i];

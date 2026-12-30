@@ -77,8 +77,15 @@ bool passes(uint32_t format, const Quality& q, const char* label, bool srgb);
 // Every level of an RGBA8 image in `format` (texpack layout: the largest first), and the largest
 // level's quality. `srgb`: the levels are averaged in linear light. `effort`: 0 the run-time cache's
 // (fast), 2 the packer's. kFormatRGBA8 gives the plain levels.
+// `cover`: a sheet of cut-outs (cells x cells pictures) drawn with an alpha test at `cut`: every smaller level gets each
+// picture's cover back. Averaged, a spray of leaves and gaps becomes one even half-full square that passes the test
+// whole: from 20 m a tree's sprays were solid patches (2026-12-30).
+struct Cover { float cut = 0.0f; int cells = 1; };
+Cover cover_for(const char* label);
+void keep_cover(std::vector<uint8_t>& level, int w, int h, const Cover& c, const std::vector<float>& want);
+std::vector<float> cover_of(const uint8_t* rgba, int w, int h, const Cover& c);
 std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool srgb, uint32_t format,
-                                 uint32_t& mips, Quality& q, int threads = 0, int effort = 0);
+                                 uint32_t& mips, Quality& q, int threads = 0, int effort = 0, const Cover& cover = {});
 
 // The whole rule: the first choice, measured; BC7 when it fails; RGBA8 when BC7 fails too.
 struct Cooked {

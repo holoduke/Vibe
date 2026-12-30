@@ -1,5 +1,6 @@
 // Rebuild or refit the frame's ray-tracing scene. Resource setup, terrain
 // refits and static brush baking live in rt_setup.cpp.
+#include "engine/garden.h"
 #include "engine/hit_geometry.h"
 #include "engine/facade_glass.h"
 #include "engine/vk_engine/systems/live_screens.h"
@@ -480,6 +481,12 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                     c = glm::mix(c, lum * tone, glm::smoothstep(h2 * 0.55f, h2 * 0.55f + 0.45f, auw) * 0.85f);
                     if (sp == 1) c = glm::mix(c, glm::vec3(0.16f, 0.12f, 0.09f), season_w_[3]);      // bare: bark
                     col = glm::vec4(c, col.a);
+                }
+                // (a plant with a colour of its own: garden.h Tone - the same number the leaves have, veg.vert)
+                if (const int tone = sp == 1 || sp == 2 ? garden::tone_of(I.rot_arch_phase.z) : 0; tone > 0) {
+                    const float hj = glm::fract(I.rot_arch_phase.z * 0.6180339f);
+                    season_seed = garden::tone_code(tone, hj);
+                    col = glm::vec4(garden::tone_colour(tone, hj, glm::dot(glm::vec3(col), glm::vec3(0.3f, 0.5f, 0.2f))), col.a);
                 }
                 glm::vec4 tex = (tex_on && sp == 3) ? glm::vec4(7.0f, 7.0f, 0.22f, 0.0f) : kNoTex;
                 VkAccelerationStructureInstanceKHR inst{};

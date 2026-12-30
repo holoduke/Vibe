@@ -7,6 +7,7 @@
 #include "test_tmp.h"
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -359,4 +360,44 @@ TEST_CASE("Only interrupted texture cache writes are eligible for early cleanup"
     CHECK_FALSE(texcache::abandoned_write("rock-0123456789abcdef-v5.vtex"));
     CHECK_FALSE(texcache::abandoned_write("settings.cfg.tmp"));
     CHECK_FALSE(texcache::abandoned_write("rock.vtex.tmp"));
+}
+
+// A spray of leaves is an alpha-tested picture: averaged down, leaves and gaps become one even half-full square that
+// passes the test whole, and a tree from 20 m was solid patches. The cook gives every level its picture's cover back.
+TEST_CASE("texformat: the smaller levels of a sheet of cut-outs keep their gaps", "[texformat]") {
+    const int n = 256;
+    const texfmt::Cover c = texfmt::cover_for("foliage/leaf_sprays");
+    REQUIRE(c.cut == Catch::Approx(0.33f)); REQUIRE(c.cells == 4);
+    CHECK(texfmt::cover_for("foliage/timber").cut == 0.0f);
+    // each of the 16 pictures: small round leaves at random, more of them in every next one
+    std::vector<uint8_t> px(size_t(n) * n * 4, 90);
+    for (size_t i = 3; i < px.size(); i += 4) px[i] = 0;
+    uint32_t r = 7;
+    const auto rnd = [&](int m) { r = r * 1664525u + 1013904223u; return int((r >> 8) % uint32_t(m)); };
+    for (int k = 0; k < 16; ++k)
+        for (int l = 0; l < 20 + 6 * k; ++l) {
+            const int cx = 4 + rnd(56), cy = 4 + rnd(56);
+            for (int y = -3; y <= 3; ++y)
+                for (int x = -3; x <= 3; ++x)
+                    if (x * x + y * y <= 9) px[(size_t(k / 4 * 64 + cy + y) * n + size_t(k % 4 * 64 + cx + x)) * 4 + 3] = 255;
+        }
+    uint32_t mips = 0; texfmt::Quality q;
+    const auto plain = texfmt::encode_mips(px.data(), n, n, true, texpack::kFormatRGBA8, mips, q);
+    const auto kept = texfmt::encode_mips(px.data(), n, n, true, texpack::kFormatRGBA8, mips, q, 0, 0, c);
+    REQUIRE(kept.size() == plain.size());
+    const auto want = texfmt::cover_of(px.data(), n, n, c);
+    float off_plain = 0.0f;
+    for (uint32_t m = 1; m <= 3; ++m) {      // (down to 8 x 8 texels a picture)
+        const size_t at = texpack::mip_offset(n, n, m, texpack::kFormatRGBA8);
+        const auto got = texfmt::cover_of(kept.data() + at, n >> m, n >> m, c), was = texfmt::cover_of(plain.data() + at, n >> m, n >> m, c);
+        for (size_t k = 0; k < want.size(); ++k) {
+            INFO("level " << m << " picture " << k << ": " << want[k] << " wanted, " << got[k]);
+            CHECK(std::abs(got[k] - want[k]) < 0.09f);
+            off_plain = std::max(off_plain, was[k] - want[k]);
+        }
+        // the colours are the plain average's
+        for (size_t i = 0; i < size_t(n >> m) * (n >> m) * 4; ++i) if (i % 4 != 3) REQUIRE(kept[at + i] == plain[at + i]);
+    }
+    CHECK(off_plain > 0.10f);      // (what it is for: plainly averaged, a picture closes up)
+    CHECK(std::equal(kept.begin(), kept.begin() + px.size(), px.begin()));      // the largest level as it was drawn
 }

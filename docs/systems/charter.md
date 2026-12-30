@@ -77,6 +77,18 @@ Its middle is `Regional::neo` = (-23940, 59.54, 400) in home coordinates (x east
 - **The boards** say which flights are really on their way (`CharterSys::boards_tick`): GH 801, 803, 805 to Vibe City, 802, 804, 806 from there. `mark board` in `airhall.col` tells where one hangs.
 - **The road**: `neo-airport:gate` to `neo-fork:stub`, 1.4 km, laid by `vibe_sectors link` (`assets/sectors/neo-airport-road`), to the road between Neo City and Brook Farm.
 
+### The purple round it
+
+`tools/planet/neo_purple.py` holds all of it, in the airport quarter's frame; `make_neo.py neo-airport package ground` writes it into the place's files. Nothing of it is in the game itself.
+
+- **Ribbons of heath** (`RIBBONS` -> `heath` lines of `place.pkg`): round the forecourt, through the south meadow, along the far side of the runway, between runway and taxiway on either side
+  of the city's name, on the banks beside the wing. Violet plumes and heather close by, the colour of the ground beyond ([hosting-a-sector.md](hosting-a-sector.md) "Purple heath and coloured leaves").
+- **Trees with violet, plum and lilac leaves** (`tone`): on the forecourt four in five, by kind and place; every fifth stays green, or the violet is no colour any more. Copses in the meadow
+  (`COPSES`) and an avenue to the gate (`AVENUE`) stand on the land as it lies (`plant … land`).
+- **Lavender in the raised beds** (`shrub`), with violet grass and green box between.
+
+A test (`tests/test_heath.cpp`, `[place]`) holds every ribbon off the paving of the airport and the airfield.
+
 ### The road there
 
 The city's train stops under its forecourt: [highmill.md](highmill.md) "The train".

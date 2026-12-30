@@ -6,8 +6,10 @@
 // scatter.frag, terrain_rm_main_light.glsl); this side is for the tests (tests/test_heath.cpp
 // `[heath]`), for plant_gpu.cpp (is the camera near any of it) and for the kinds' numbers.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
+#include <vector>
 #include "../../shaders/wild_heath.glsl"
 
 namespace vibe::heath {
@@ -40,6 +42,40 @@ inline float blob(float px, float pz, float cx, float cz, float r, float soft) {
     return 1.0f - smoothstep(r - soft, r, std::hypot(px - cx, pz - cz));
 }
 
+// A PLACE'S OWN HEATH (heath_region.glsl heath_place_open; place.pkg `heath x0 z0 x1 z1 half soft share fray`): row 0 its middle, how far it reaches and
+// how many stands, then two rows a stand. Written and read by the frame thread only (package_stream.cpp pkg_heath).
+constexpr int kPlaceStands = 20, kPlaceRows = 1 + 2 * kPlaceStands;
+using PlaceRows = std::array<glm::vec4, kPlaceRows>;
+inline PlaceRows& place_rows() { static PlaceRows r{}; return r; }
+// (`stand`: line and shape as in the file, `at`: the place's middle in home coordinates)
+inline void place_set(PlaceRows& r, const std::vector<std::array<glm::vec4, 2>>& stand, glm::vec2 at) {
+    r = PlaceRows{};
+    glm::vec2 lo(1e30f), hi(-1e30f);
+    const int n = std::min(int(stand.size()), kPlaceStands);
+    for (int i = 0; i < n; ++i) {
+        r[size_t(1 + 2 * i)] = stand[size_t(i)][0] + glm::vec4(at, at); r[size_t(2 + 2 * i)] = stand[size_t(i)][1];
+        const glm::vec4 L = r[size_t(1 + 2 * i)]; const float w = stand[size_t(i)][1].x + stand[size_t(i)][1].w;
+        lo = glm::min(lo, glm::min(glm::vec2(L), glm::vec2(L.z, L.w)) - w); hi = glm::max(hi, glm::max(glm::vec2(L), glm::vec2(L.z, L.w)) + w);
+    }
+    if (n) r[0] = glm::vec4(0.5f * (lo + hi), 0.5f * glm::length(hi - lo), float(n));
+}
+inline float place_open(float x, float z) {
+    const PlaceRows& R = place_rows();
+    const glm::vec4 disc = R[0];
+    if ((x - disc.x) * (x - disc.x) + (z - disc.y) * (z - disc.y) >= disc.z * disc.z) return 0.0f;
+    const float w = vn(x * (1.0f / 23.0f) + 5.2f, z * (1.0f / 23.0f) + 1.4f) + 0.5f * vn(x * (1.0f / 7.0f) + 1.7f, z * (1.0f / 7.0f) + 9.2f) - 0.75f;
+    float o = 0.0f;
+    for (int i = 0; i < int(disc.w); ++i) {
+        const glm::vec4 L = R[size_t(1 + 2 * i)], H = R[size_t(2 + 2 * i)];
+        const float pax = x - L.x, paz = z - L.y, bax = L.z - L.x, baz = L.w - L.y, t = saturate((pax * bax + paz * baz) / std::fmax(bax * bax + baz * baz, 1e-4f));
+        o = std::fmax(o, H.z * (1.0f - smoothstep(H.x - H.y, H.x, std::hypot(pax - bax * t, paz - baz * t) + w * H.w)));
+    }
+    return o;
+}
+inline float place_hue(float hue, float open) { return mix(hue, 0.70f + 0.30f * hue, smoothstep(0.0f, 0.25f, open)); }
+inline glm::vec3 place_colour(glm::vec3 c, int kind, float open) { return kind > 1 ? c : c * glm::mix(glm::vec3(1.0f), kind == 0 ? glm::vec3(1.20f, 0.72f, 2.90f) : glm::vec3(1.45f, 1.40f, 2.25f), smoothstep(0.0f, 0.25f, open)); }
+constexpr float kPlaceFull = 0.36f;      // (heath_region.glsl kHeathPlaceFull)
+
 // The hill track's line (heath_region.glsl kHeathTrack).
 constexpr int kTrackN = 17;
 constexpr float kTrack[kTrackN][2] = {
@@ -67,6 +103,7 @@ inline float dispatch_distance(float x, float z) {
     float nearest = box_distance(x, z);
     if (nearest == 0.0f) return nearest;
     const glm::vec2 p(x, z), cell = glm::floor(p / wild_heath::kWildHeathCell);
+    if (const glm::vec4 disc = place_rows()[0]; disc.z > 0.0f) nearest = std::min(nearest, std::max(0.0f, glm::length(p - glm::vec2(disc)) - disc.z));
     for (int j = -1; j <= 1; ++j)
         for (int i = -1; i <= 1; ++i) {
             const auto s = wild_heath::heath_stand(cell + glm::vec2(i, j));
@@ -161,7 +198,7 @@ inline float open(float x, float z) {
     } else if (in_air(x, z)) {
         o = air_open(x, z);
     } else {
-        o = wild_heath::wild_heath_open(glm::vec2(x, z));
+        o = std::fmax(wild_heath::wild_heath_open(glm::vec2(x, z)), place_open(x, z));
     }
     return o;
 }
@@ -175,7 +212,7 @@ inline float drift(float x, float z, float open_k) {
     const float bx = (0.866f * qx + 0.5f * qz) * (1.0f / 44.0f), bz = (-0.5f * qx + 0.866f * qz) * (1.0f / 21.0f);
     const float n = 0.58f * vn(bx, bz) + 0.28f * vn(qx * (1.0f / 13.0f) + 5.5f, qz * (1.0f / 13.0f) + 0.9f)
                   + 0.14f * vn(x * (1.0f / 4.3f) + 2.4f, z * (1.0f / 4.3f) + 6.6f);
-    const float th = mix(0.80f, 0.42f, saturate(open_k));
+    const float th = mix(0.80f, 0.42f, std::clamp(open_k, 0.0f, 1.0f + kPlaceFull));
     return smoothstep(th - 0.13f, th + 0.085f, n) * smoothstep(0.0f, 0.12f, open_k);
 }
 
@@ -185,7 +222,7 @@ inline float cover(float x, float z, float h, float ny, float nz, float water) {
     if (o <= 0.004f) return 0.0f;
     const float steep = 1.0f - ny;
     const bool air = in_air(x, z);
-    o = saturate(o + 0.26f * smoothstep(0.01f, 0.07f, steep) * (0.35f + 0.65f * smoothstep(-0.25f, 0.25f, nz)) - 0.08f);
+    o = saturate(o + 0.26f * smoothstep(0.01f, 0.07f, steep) * (0.35f + 0.65f * smoothstep(-0.25f, 0.25f, nz)) - 0.08f) + kPlaceFull * place_open(x, z);
     float k = drift(x, z, o);
     k *= smoothstep(water + 2.5f, water + 6.0f, h) * (1.0f - (air ? smoothstep(112.0f, 122.0f, h) : 1.0f - wild_heath::heath_alt(glm::vec2(x, z), h)));
     k *= 1.0f - smoothstep(0.18f, 0.26f, steep);
