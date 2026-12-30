@@ -2423,6 +2423,8 @@ Plain earth and moss at the feet had no relief at all, rock and scree a speckled
   from inside the outline (or outside it), the formula the outline and the facets. No read of the picture more. Only where a texel is over 1.3 pixels
   of the finished picture, measured by DEPTH and not by distance: standing on level ground nothing changes.
 
+  Not under snow: the formula does not know what lies on a stone and drew its outline on the white. Winter's ground is drawn by the full shader
+  (`terrain_raymarch.frag`), not by `terrain_ground_read`, and that one is ready only from the second start with a new shader: take winter pictures twice.
 - **What falls from the trees lies between the stones** (`terrain_rm_main_ground.glsl`, after the scree): the wood's floor was weighed against the earth
   only; rock and scree came over it later, and the leaves ended across them in one line. Now the leaves' height meets theirs, and under the outer
   crown lies a loose fringe (`wf_site` w), in the low places first.

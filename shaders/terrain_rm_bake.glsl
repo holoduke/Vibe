@@ -165,7 +165,10 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
         // (px: a pixel of the finished picture, half of one drawn, by the depth and not the distance - toward the corners of a wide view it is smaller.
         //  Standing on level ground a texel is a pixel or less: nothing to do. A bank half a metre off: four, in the corner nine)
         float w = kBakeTexel0 * exp2(lf), px = dot(vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]), pos - scene.camera_pos.xyz) * scene.viewport.w;
-        if (w > 1.3 * px) pos.xz += bake_edge(pos.xz, 1.3 * w * smoothstep(1.3, 2.0, w / px), face);
+        // (not under snow, winter's or the summits': the formula knows nothing of it, and drew every buried stone's outline on the white.
+        //  The weather's own number: this shader is built without winter - it is in the picture -, so g_snow and scene_snow() are 0 here)
+        float sharp = smoothstep(1.3, 2.0, w / px) * (1.0 - smoothstep(0.02, 0.15, floor(scene.ripple_info.z) / 255.0)) * (1.0 - smoothstep(kSnowLowest - 6.0, kSnowLowest, pos.y));
+        if (sharp > 0.0) pos.xz += bake_edge(pos.xz, 1.3 * w * sharp, face);
     }
     float l0 = floor(lf), f = lf - l0;
     float span0 = float(kBakeSize) * kBakeTexel0 * exp2(l0);
