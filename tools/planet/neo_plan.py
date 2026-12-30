@@ -19,7 +19,7 @@ HALF = {'twist': (24, 24), 'lattice': (26, 19), 'lantern': (26, 26), 'waves': (3
 
 
 # what the valley has no word for; and what a design wears where it stands in another colour (P(.., colours): the numbers of `colour`)
-MATERIALS = ['material lake            -4 0.016 0.036 0.042']
+MATERIALS = ['material lake            -87 0.010 0.022 0.022']
 COLOURS = [l.rstrip('\n') for l in open(os.path.join(plan.OUT, 'place.pkg')) if l.startswith('colour ')]
 
 

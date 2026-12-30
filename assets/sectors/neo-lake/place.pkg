@@ -186,7 +186,7 @@ material shelf_glow      -1 1.0 0.66 0.30 glow 0.30 0.145 0.036 day
 material bloom           -1 0.80 0.16 0.50
 material band_l          24 0.74 0.73 0.71 tile 3.0
 material r_white         -1 0.50 0.50 0.49
-material lake            -4 0.016 0.036 0.042
+material lake            -87 0.010 0.022 0.022
 colour 1 glass  -92 0.52 0.92 0.88
 colour 1 bronze -2 0.62 0.64 0.66
 colour 2 glass  -93 0.96 0.80 0.70
