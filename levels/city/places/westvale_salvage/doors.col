@@ -1,0 +1,2 @@
+# doors (tools/salvage/make_salvage.py): its own frame, the origin on the ground under its middle
+box -1.650 0.000 -0.700 1.650 1.500 0.700

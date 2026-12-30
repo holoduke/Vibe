@@ -63,6 +63,7 @@ high quality objects inside ... no lighting inside. only in the night"):
 | shapes: boards with bow and ragged ends, turned parts, hoses, cloth | `tools/shed/cabin_kit.py` |
 | labels, newspaper, map, book spines, fish chart, blanket, sawn ends | `tools/shed/sheet.py` -> `sheet.png`, `sheet_n.png`; layers 4 and 5 of the equipment binding (21.3 MiB), after the sports centre's |
 | old wood, wood indoors, rusted sheet, forged iron, cloth, enamel | `shaders/cabin_finish.glsl`, texture index -80 .. -86 |
+| old car paint and rusting sheet, oily concrete (uv = wear and dirt) | `shaders/wreck_finish.glsl`, texture index -40 .. -43 |
 
 Each piece carries a number in its uv (`own` in `cabin_kit.py`), so no two boards share a grain; a nailed board has an even
 number and the shader stains the wood round its nails.
@@ -404,9 +405,25 @@ The host supplies the free lanes in `levels/city/code/tow_yard.cpp`. Levels with
 Westvale or its road retain the original tow yard behaviour. The `[salvage]` tests exercise the
 shipped geometry and simulate a pickup on the south highway with a lane occupied while in transit.
 
-Rebuild the models and collision data in `levels/city/places/westvale_salvage` with
-`blender -b --python-exit-code 1 --python tools/salvage/make_salvage.py`. Changes to the terrace
-also require a road bake as described under Westvale Recycling.
+**The yard is made of designs on plots** (rebuilt 2026-12-30; until then every wreck was eight boxes). `tools/salvage`:
+
+| file | what |
+|---|---|
+| `make_salvage.py` | the yard itself (`yard.mesh`: oily concrete, ribbed fence, the press, the open workshop with a car on its lift, litter), every design that is no car (racks, crane, containers, tyres, heaps of parts, doors, wheels, engines, drums, bottles, skip, floodlight mast), and where it all stands: it writes the `plot` lines in `place.pkg` |
+| `wrecks.py` | the wrecks: the game's own car models, cut along the pieces the damage model knows, thinned out in Blender, then bent (a crushed roof, a folded nose, a dented side), run flat, or pressed into a bale. Seven wrecks, three flat ones, two bales |
+| `yard_kit.py` | the shapes: rolled beams, ribbed sheet, tyres, rims, drums, chains, and parts taken off the cars (`Cars.part`) |
+
+`blender -b --factory-startup --python-exit-code 1 --python tools/salvage/make_salvage.py [-- yard | things | cars | plots]` (no word: all of
+it, under a minute; the words may run at the same time, `plots` last). `-- cars` needs `assets/<car>/body.mesh`: a car that is remodelled gives new
+wrecks at the next run. Changes to the terrace also require a road bake as described under Westvale Recycling.
+
+- **Surfaces**: `shaders/wreck_finish.glsl`. Texture index -40 is old car paint and sheet steel, -41 a yard's concrete, -42 dusty
+  rubber and plastic, -43 paint on that concrete. Their uv is no place in a
+  texture: u = how worn (oily), v = how dirty (muddy) it is at that corner. `wrecks.py` works the wear out from how far each corner was bent; the
+  shapes of the kit carry it on their edges. The pattern goes by the place in the world, so two copies of one wreck never look the same.
+- **What must stay**: the two lanes under the press (z -6..6 from the gate to x -13), nothing solid there below 4 m (2.5 m under the press), the drive.
+- A new thing: a function that returns a `Model` (sets `s` shell, `p` small parts, `l1` plain, `l2` box; `simple()` makes the last two from boxes),
+  its name in `things()`, a line in `plots()`.
 
 ## Gull's Eye rifle range
 

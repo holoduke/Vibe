@@ -2156,6 +2156,17 @@ void dl_main(ivec2 frag, float z_buf) {
             float st = stone_sun(u_depth, world_pos + Ng * (0.002 + 0.0004 * cam_dist), L, cam_dist, st_uv) * (1.0 - smoothstep(9.0, 14.0, cam_dist));
             if (st > cs_occ) { cs_occ = st; cs_uv = st_uv; }
         }
+        // MADE THINGS - sheet, beams, walls, paving (2026-12-30). The march above starts by 5 cm blocks of the world: on a ribbed fence or a
+        // container each block cut the shade off elsewhere, a staircase along every edge. What is hard and near throws its shadow in the
+        // traced picture already, so of that march only leaves count here; ledges and relief come from the fine one (ledge_sun).
+        if (material_id != 3 && !foliage && !person && cam_dist < 24.0) {
+            float near_w = 1.0 - smoothstep(16.0, 24.0, cam_dist);
+            if (cs_occ > 0.0 && textureLod(u_gbuffer1, cs_uv, 0.0).a <= 0.83) cs_occ *= 1.0 - near_w;
+            vec2  st_uv;
+            float st = cs_occ < 1.0 ? near_w * ledge_sun(u_depth, world_pos + Ng * (0.002 + 0.0004 * cam_dist), L,
+                                                        min(0.07 / max(dot(Ng, L), 0.05), 0.20), ign(gl_FragCoord.xy + 5.588238 * float(scene.rt_flags.w & 63)), st_uv) : 0.0;
+            if (st > cs_occ) { cs_occ = st; cs_uv = st_uv; }
+        }
         if (cs_occ > 0.0) {
             vec4 cs_g1 = textureLod(u_gbuffer1, cs_uv, 0.0);
             bool cs_leaf = cs_g1.a > 0.83;

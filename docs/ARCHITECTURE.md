@@ -220,7 +220,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-21. [Bruna Fuel](systems/places.md#bruna-fuel) documents the small roadside station at the foot of the pass.
 - 2026-12-21. [Road repair approaches](systems/places.md#road-repair-approaches) covers portable warnings, live map markers and how a crew gets through a queue.
 - 2026-12-21. [Traffic around a roadside recovery](systems/traffic-and-navigation.md#traffic-around-a-roadside-recovery) covers yielding, passing disabled cars and keeping room for a tow truck.
-- 2026-12-21. [Westvale Auto Salvage](systems/places.md#westvale-auto-salvage) covers recovery trucks delivering wrecks beside the dump and the separate impound for player cars.
+- 2026-12-21. [Westvale Auto Salvage](systems/places.md#westvale-auto-salvage) covers recovery trucks delivering wrecks beside the dump and the separate impound for player cars. Rebuilt 2026-12-30 out of the game's own cars (`tools/salvage`, `shaders/wreck_finish.glsl`).
 - 2026-12-21. [Southside Auto Repair](systems/vehicles.md#southside-auto-repair) covers the public garage on the South Highway, the marked bay and how service restores a driven car.
 - 2026-12-21. [Five road cars](systems/vehicles.md#five-road-cars) lists their locations, traffic classes, assets and Blender export command.
 - 2026-12-20. [Driver decisions in traffic and races](systems/traffic-and-navigation.md#driver-decisions-in-traffic-and-races) covers merging, queue spacing, passing a wreck and making room beside a ramp.

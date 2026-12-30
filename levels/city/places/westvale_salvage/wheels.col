@@ -1,0 +1,2 @@
+# wheels (tools/salvage/make_salvage.py): its own frame, the origin on the ground under its middle
+box -1.750 0.000 -0.350 1.750 1.850 0.350

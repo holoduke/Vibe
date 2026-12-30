@@ -337,6 +337,7 @@ layout(push_constant) uniform PC {
 #include "cabin_finish.glsl"       // the old cabin: weathered boards, wood indoors, rusted sheet, forged iron, its printed sheet, cloth, enamel (texture index -80 .. -86)
 #include "timber_finish.glsl"      // weathered timber: the pier, the harbour's jetties (texture index -77)
 #include "forecourt_finish.glsl"   // the service station's painted steel, moulded plastic, cloth, concrete (texture index -73 .. -76)
+#include "wreck_finish.glsl"       // the scrapyard's old paint, rusted sheet and oily concrete (texture index -40 .. -43)
 #include "ship_paint.glsl"
 #include "bridge_finish.glsl"   // the interchange's cast concrete and galvanised steel (texture index -71, -72)
 #include "tunnel_finish.glsl"   // a road tunnel's enamelled panels and its cast vault (texture index -88, -89)
@@ -1680,6 +1681,7 @@ void main() {
 #ifndef VIBE_VEG_ONLY
         g_mf_far = max(abs(vWorldPos.x), abs(vWorldPos.z)) > 8000.0;      // (metal_finish.glsl mf_hash: the noise of a place far from home)
         if (is_mesh_draw && ff_any(albedo_idx_raw) && g_people_mat <= 0) ff_surface(albedo_idx_raw, vTexParams.w < -1.2 && vTexParams.w > -1.5 ? vec3(vUv, 0.37) : vWorldPos, N, albedo);      // (forecourt_finish.glsl; a boat's by its own metres: by the world's the grain crawled over it)
+        if (is_mesh_draw && wr_any(albedo_idx_raw) && g_people_mat <= 0) wr_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (wreck_finish.glsl)
         if (is_mesh_draw && albedo_idx_raw == -78) ship_paint(vUv, N, albedo);
         if (is_mesh_draw && tf_any(albedo_idx_raw) && g_people_mat <= 0) tf_surface(vWorldPos, vUv, N, albedo);      // (timber_finish.glsl)
         if (is_mesh_draw && cb_any(albedo_idx_raw) && g_people_mat <= 0) cb_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (cabin_finish.glsl)
