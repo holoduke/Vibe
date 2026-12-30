@@ -307,6 +307,11 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   air_light[8];  // air_light.glsl: the light in the air over a city at night
     vec4   green_land[2];  // green_height below
     vec4   heath_place[41];  // heath_region.glsl: the purple heath a place has of its own (place.pkg `heath`, engine/heath.h place_rows)
+    vec4   relief_domain;  // water_piers.glsl relief_pier_mask
+    uvec4  relief_cells[128];
+    vec4   stream_near;       // water_course.glsl wc_near_cell
+    uvec4  stream_cells[256];
+    vec4   eye_water;         // the water at the eye: x the still level over the datum (water_level.glsl), y 1 = a stream's (terrain_raymarch.frag THE LENS)
     vec4   layout_end;
 } scene;
 // LAND THAT STAYS GREEN: the height the climate sees at xz, ground height y - round a hill that a place has heaped up for its

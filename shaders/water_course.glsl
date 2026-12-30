@@ -240,7 +240,18 @@ float wc_bend_pt(int k, ivec2 R) {
 #else
 #define WC_ONE_COPY
 #endif
-WcAt wc_stream_at(vec2 wp) {
+// WHERE THE WATER CAN STAND ROUND THE EYE (engine/stream_near.h, the twin - KEEP IN STEP): 0 = none in this cell of 8 m, else how
+// high at most (wc_near_top) and the few segments that matter to a wet place there. Outside the cells: anything, anywhere.
+const float kWcPastBrook = 4.0, kWcPastRiver = 14.0;
+uint wc_near_cell(vec2 p) {
+    vec2 c = (p - scene.stream_near.xy) * scene.stream_near.z;
+    if (scene.stream_near.w < 0.5 || any(lessThan(c, vec2(0.0))) || any(greaterThanEqual(c, vec2(32.0)))) return 0xfffe0000u;
+    int i = int(c.y) * 32 + int(c.x);
+    return scene.stream_cells[i >> 2][i & 3];
+}
+float wc_near_top(uint cell) { return float(cell >> 17) / 32.0; }
+// (wet: only a place the water can reach is asked for - past it the answer is "none")
+WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
     WcAt r;
     r.reach = 40.0; r.bend = 0.0; r.ramp = 0.0; r.sseg = 0.0; r.open = 1.0; r.big = false;
     r.on = false; r.dist = 1e9; r.surf = 0.0; r.hw = 0.0; r.depth = 0.0; r.slope = 0.0; r.f = 0.0; r.dir = vec2(1.0, 0.0);
@@ -265,6 +276,32 @@ WcAt wc_stream_at(vec2 wp) {
     bool reach_pick = (scene.water_wet.flags & 256) != 0;
     // (course by course, its own box first: away from every course a point costs one test a course)
     int nc = int(scene.stream_info.w + 0.5);
+#ifndef WC_NO_REACH
+    // The cell's own few segments first. A place past the water's reach may have nearer ones: then all of them after all.
+    int lk = int((cell >> 3) & 1023u), ln = reach_pick ? int((cell >> 13) & 15u) : 0, lc = int(cell & 7u);
+    if (ln > 0) {
+        float dl0 = scene.stream_cdepth[lc].x, dl1 = scene.stream_cdepth[lc].y;
+        int   cf = int(scene.stream_crange[lc].x + 0.5);
+        float inv_n = 1.0 / float(max(int(scene.stream_crange[lc].y + 0.5) - cf, 1));
+        for (int k = lk; k < lk + ln; ++k) {
+            vec4  a = scene.stream_pts[k], b = scene.stream_pts[k + 1];
+            vec2  ab = b.xy - a.xy;
+            float u = clamp(dot(wp - a.xy, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+            vec2  dv = wp - (a.xy + ab * u);
+            float d2 = dot(dv, dv);
+            near2 = min(near2, d2);
+            float key = sqrt(d2) - (mix(abs(a.w), abs(b.w), u) + 1.18 * mix(dl0, dl1, (float(k - cf) + u) * inv_n) + 0.35);
+            if (key < bkey) { bkey4 = bkey3; bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = bkey; bk2 = bk; bu2 = bu; bkey = key; best = d2; bk = k; bu = u; bc = lc; }
+            else if (key < bkey2) { bkey4 = bkey3; bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = key; bk2 = k; bu2 = u; }
+            else if (key < bkey3) { bkey4 = bkey3; bkey3 = key; bk3 = k; bu3 = u; }
+            else if (key < bkey4) bkey4 = key;
+        }
+        if (bkey > (scene.stream_cdepth[lc].z > 40.5 ? kWcPastRiver : kWcPastBrook)) {
+            if (wet) return r;
+            best = bkey = near2 = bkey2 = bkey3 = bkey4 = 1e18; bk = bk2 = bk3 = -1; ln = 0;
+        } else nc = 0;
+    }
+#endif
     for (int c = 0; c < nc; ++c) {
       vec4 CB = scene.stream_course[c];
       if (wp.x < CB.x || wp.y < CB.y || wp.x > CB.z || wp.y > CB.w) continue;
@@ -429,6 +466,8 @@ WcAt wc_stream_at(vec2 wp) {
     }
     return r;
 }
+
+WcAt wc_stream_at(vec2 wp) { return wc_stream_at(wp, wc_near_cell(wp), false); }
 
 // The last point (a course's mouth) nearest p within r m, -1 if none (the confluence's look: terrain_rm_main_water.glsl).
 int wc_near_mouth(vec2 p, float r) {
@@ -605,7 +644,9 @@ float wc_stream_carve(float h, vec2 wp) {
 // (water_course.cpp stream_surface).
 float wc_stream_surface(vec2 wp) {
     if (scene.stream_info.x < 1.5) return -1e9;
-    WcAt A = wc_stream_at(wp);
+    uint cell = wc_near_cell(wp);
+    if (cell == 0u) return -1e9;
+    WcAt A = wc_stream_at(wp, cell, true);
     // (past the reach the surface sinks 1 m per metre for 1.5 m - water_course.cpp stream_surface:
     //  the water ends where it meets the ground through the 8 cm depth fade, not in a straight cut)
     if (!A.on) return -1e9;

@@ -1211,6 +1211,7 @@ waiting for the CPU: not done.
 1. Waterfall view, w_terrain_water 6.3 + terrain_hit 4.6: with the stream's relief off (`VIBE_NO_STREAM_RELIEF=1`) the
    two are 5.6 + 3.0, so the relief loop (every pier and stone, per search step) is about 2.3 ms there. A relief field
    baked per stream tile instead of the loop: 1.5 to 2 ms in views full of stream, none elsewhere.
+   (2026-12-30: done another way, performance.md "the river's surface" - lists per cell round the eye, the same surface to the last bit.)
 2. Flying, terrain_hit 9.0: every pixel walks the noise from the eye. The root search above is 1.0 to 1.8 ms if the
    owner accepts the grain's shift after seeing it in motion; the real answer is the patch mesh's depth as the start
    (the ground view's way), 4 to 5 ms, a larger piece of work.

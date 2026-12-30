@@ -1267,6 +1267,7 @@ void VulkanEngine::prof_read_slot(uint32_t slot) {
                                  double(gpu_timestamp_period_ns_) * 1e-6)
             : 0.0f;
         if (tb_ && std::strcmp(nm, "terrain_bake") == 0) { tb_->pace.measured(ms, tb_->slot_texels[slot], TerrainBakeState::kSize / 8); tb_->slot_texels[slot] = 0; }
+        if (tb_ && std::strcmp(nm, "w_terrain_ground") == 0) tb_->pace.ground(ms);
         uint32_t k = 0;
         for (; k < prof_ema_count_; ++k)
             if (std::strcmp(prof_ema_[k].name, nm) == 0) break;

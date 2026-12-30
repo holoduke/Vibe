@@ -24,6 +24,7 @@
 // water_wet bit 4096 (VIBE_NO_STREAM_RELIEF=1: off). Needs water_course.glsl and water_solver.glsl.
 #ifndef VIBE_WATER_RELIEF_GLSL
 #define VIBE_WATER_RELIEF_GLSL
+#include "water_piers.glsl"
 
 // A smooth minimum (0.3 m wide): the free gaps beside p are the least of the stones' and the bank's, and a hard min
 // left a crease in the surface where two were equal - along a line of constant distance across, i.e. down the
@@ -51,7 +52,15 @@ float wr_relief(vec2 p, WcAt A, bool with_solver) {
         if (A.drop > 0.5 && kf >= A.rng.x && kf + 1 <= A.rng.y && A.surf < scene.stream_pts[kf + 1].z + 0.35 * A.drop) hv_p = min(hv_p, 0.1);
         hv_p = mix(hv_p, min(hv_p, 0.1), smoothstep(0.15, 0.5, A.foot));
     }
+    // (only the stones whose reach can touch this place, in their own order - the sums stay the same to the last bit)
+    uvec2 near_p = relief_pier_mask(p);
+    bool  every = all(equal(near_p, uvec2(0xffffffffu)));
     for (int i = 0; i < n; ++i) {
+        if (!every) {
+            if (near_p.x != 0u)      { i = findLSB(near_p.x); near_p.x &= near_p.x - 1u; }
+            else if (near_p.y != 0u) { i = 32 + findLSB(near_p.y); near_p.y &= near_p.y - 1u; }
+            else break;
+        }
         vec4 P = scene.river_piers[i];
         vec2 d = p - P.xy;
         // (2026-11-28: the stone's OWN current - water_fx.cpp river_piers_fill: its wave train's length and
@@ -146,16 +155,19 @@ float wr_boat_wave(vec2 p, WcAt A, float over) {
     return 0.0;
 }
 
-// The stream's surface with its relief at p, -1e9 where there is no stream (wc_stream_surface).
-float wr_stream_surface(vec2 p) {
+// The stream's surface with its relief at p, -1e9 where there is no stream (wc_stream_surface) - or none that reaches the height y.
+float wr_stream_surface(vec2 p, float y) {
     // The grid marks 41 m around every stream segment. wc_stream_at
     // rejects beyond 40 m. Outside the grid hydro_mask keeps all candidates.
     if (scene.stream_info.x < 1.5 || (hydro_mask(p) & 1u) == 0u) return -1e9;
-    WcAt A = wc_stream_at(p);
+    uint cell = wc_near_cell(p);
+    if (cell == 0u || wc_near_top(cell) < y) return -1e9;
+    WcAt A = wc_stream_at(p, cell, true);
     if (!A.on) return -1e9;
     float over = A.dist - wc_wet_reach(A);
     if (over >= 1.5) return -1e9;
     return A.surf - max(over, 0.0) + (over < 0.0 ? wr_relief(p, A, true) : 0.0) + wr_boat_wave(p, A, over);
 }
+float wr_stream_surface(vec2 p) { return wr_stream_surface(p, -1e9); }
 
 #endif

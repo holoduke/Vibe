@@ -1147,3 +1147,52 @@ Left as they are: `cull_plants` (0.35: its share is the placement itself), `uplo
 `patch_heights` (0.12: only the patches that changed are worked out already).
 
 On pure sandstone the grey rock's own colour is no longer worked out (`terrain_rm_main_ground.glsl`; four noises and the strip by height).
+
+## 2026-12-30, late: the seconds after an arrival
+
+The settled picture is what the tables above measure; a player also stops by a bank after a run, gets out of a car, or is set down somewhere. `w_terrain_ground`
+there (3440 x 1400, the owner's settings, first person, `gpu-passes` over time):
+
+| place | on arrival | settled | the dear part lasted (at that frame rate) |
+|---|---|---|---|
+| flowering bank (-220, 500) | 6.5 - 7.5 ms | 0.55 | 7 s -> 4 |
+| steep hillside (-187, -601) | 12.6 - 14.2 | 6.9 | 6 -> 4 |
+| slope by the yard road (-930, 1530) | 3.2 - 11.5 | 0.35 | 4 -> 3 |
+
+The ground's ten pictures are filled in 100 frames, then the two before the feet took 128 more at a tile a frame, whatever the ground cost in the meantime.
+They get as many tiles now as make up a good half of what the ground costs, four at most (`bake_tiles.h Pace::near_tiles`). Same pictures. What stays:
+faces steeper than 60 degrees right before the eye are per pixel for good (6.7 to 8.7 ms where one fills the view): read from a picture made from above they are a smear.
+**So a survey must let a view settle for 250 frames, or it finds the fill and not the place.**
+
+## 2026-12-30, late: the river's surface
+
+By the falls of the station river (814, 410) a frame took 28 ms, the dearest place found so far. `terrain_hit` was 6 to 7 ms of it and 0.6 with the water off.
+Where it went, and what it is now (3440 x 1400, the owner's settings, 1.7 m up; frame / `terrain_hit`):
+
+| view | before | after |
+|---|---|---|
+| G814,1.7,410 yaw 0.5 | 28.2 / 7.0 | 24.9 / 4.5 |
+| ... yaw 2.0 | 22.3 / 4.8 | 19.6 / 3.1 |
+| G814,6,410 yaw 0.5 | 25.2 / 5.1 | 23.6 / 3.9 |
+| G780,3,430 (a dry bank) | 16.3 / 2.5 | 15.4 / 1.8 |
+| G800,1.7,380 yaw 3.0 | 16.5 / 2.1 | 15.2 / 1.4 |
+
+- *Every pixel within 41 m of a stream looked the course up*, dry banks too: 24 segments and more, a root each, then the surface of the best three.
+  `engine/stream_near.h` works out per cell of 8 m round the eye (32 x 32) how high the water can stand there and which few segments matter; dry ground is
+  told at once, wet ground looks at three to six segments. `wc_near_cell` in `water_course.glsl`; exact, `tests/test_stream_near.cpp`. `VIBE_NO_STREAM_CELLS=1`: as before.
+- *The relief asked all 64 stones round the eye* at every look: `water_work.h build_relief`, cells of 8 m by each stone's own reach (0.4 to 0.6 ms).
+- *The eye's own place was looked up by every pixel*: the stream's surface there (THE LENS, only with the eye within 1.5 m of the water: 1.1 ms) and
+  the river's level there (the start of `wl_plane`). Both are `scene.eye_water` now, asked once a frame on the processor.
+
+And the river's near detail in the water pass (`w_terrain_water` 10.7 -> 9.2, 6.7 -> 5.9, 9.1 -> 7.5 in the first three views):
+
+- *Stones in the current* (`wt_obstacles`): inside the solver's window its own flow draws their wakes and eddies, and theirs were worked out and then multiplied by
+  nothing. There only the collar and the bent frame are asked for, of the stones that reach (1.4 ms -> 0). Outside it the two foam lines only within their width.
+- *The ripples' slope* (`lakeWaterNormal`, every lake and river): the noise's own slope, one look an octave in place of four.
+- The strands of white and the foam's patches only where there is white to break up.
+- *The big river's level* (`wl_plane`): asked again until it stood still to the last bit, five times all along the river; now until it moves by less than 0.2 mm.
+
+With the waters' clock stopped old and new are as like as two runs of the old. *Tried, no gain, taken out again*: fewer halvings in the search for the stream's surface, aiming
+by the last two looks and stopping at an eighth of a pixel (most pixels need four to six looks as it is), and marking a block of water once instead of by every pixel.
+
+The scene block is 60 KB of the 64 a card gives: the next large table needs a buffer of its own.

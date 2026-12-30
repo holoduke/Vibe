@@ -230,31 +230,16 @@ vec3 lakeWaterNormal(vec2 worldXZ, float uv_scale, float strength,
     if (bump_w < 1e-3) return vec3(0.0, 1.0, 0.0);
 
     vec2 p = worldXZ * uv_scale;
-    // 3-octave FBM with time as a phase offset across octaves so the
-    // surface evolves smoothly over time without UV advection.
-    // Centred-FD normal extraction — sample 4 neighbours of p.
-    const float dx_step = 0.05;
-    const float inv_2_dx = 1.0 / (2.0 * 0.05);   // 1/(2*dx_step), folded
+    // Two octaves with time as a phase offset, so the surface evolves without UV advection. (2026-12-30: their slopes as the
+    // noise itself gives them, one look an octave; it was the difference of four looks 5 cm apart, the same slope.)
     // Octave-1 + octave-2 time offsets are loop-invariants — compute once
     // (was: 4 + 4 redundant vec2(t*a, t*b) builds in the noise calls).
     vec2 t_off_1 = vec2(t * 0.07,  t * 0.04);
     vec2 t_off_2 = vec2(t * 0.13, -t * 0.09);
     vec2 p_o1 = p + t_off_1;
     vec2 p_o2 = p * 2.7 + t_off_2;
-    float n_xp = noise2(p_o1 + vec2(dx_step, 0.0));
-    float n_xn = noise2(p_o1 - vec2(dx_step, 0.0));
-    float n_zp = noise2(p_o1 + vec2(0.0, dx_step));
-    float n_zn = noise2(p_o1 - vec2(0.0, dx_step));
-    // Add a second octave (higher freq) for ripple texture.
-    n_xp += 0.5 * noise2(p_o2 + vec2(dx_step, 0.0));
-    n_xn += 0.5 * noise2(p_o2 - vec2(dx_step, 0.0));
-    n_zp += 0.5 * noise2(p_o2 + vec2(0.0, dx_step));
-    n_zn += 0.5 * noise2(p_o2 - vec2(0.0, dx_step));
-    float dx = (n_xp - n_xn) * inv_2_dx;
-    float dz = (n_zp - n_zn) * inv_2_dx;
-    return normalize(vec3(-dx * strength * bump_w,
-                           1.0,
-                          -dz * strength * bump_w));
+    vec2 g = noised(p_o1).yz + 0.5 * noised(p_o2).yz;
+    return normalize(vec3(-g.x * strength * bump_w, 1.0, -g.y * strength * bump_w));
 }
 
 vec3 waterNormal(vec2 worldXZ, float t, float strength, float scale) {
@@ -601,7 +586,9 @@ float wt_stream_share(vec2 p, vec2 rdir, bool in_stream, vec2 mouth) {
 #include "water_piers.glsl"
 #include "sea_optics.glsl"
 struct WtObs { vec2 dflow; vec2 slope; float foam; float hole; vec2 dframe; float collar; };
-WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy) {      // (wy: the water surface here)
+// (wy: the water surface here; ko: how much of the current's own part counts - 0 inside the solver's window, which draws it: there only
+//  the patterns' frame and the collar are asked for, and no stone further off than those reach)
+WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy, float ko) {
     WtObs o;
     o.dflow = vec2(0.0); o.slope = vec2(0.0); o.foam = 0.0; o.hole = 0.0; o.dframe = vec2(0.0); o.collar = 0.0;
     int n = int(scene.water_swell.w + 0.5);
@@ -625,6 +612,8 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy) {      // 
         vec2 d = p - P.xy;
         float a = max(P.z, 0.2);
         float reach = max(a * (5.0 + 4.0 * U) + 5.0, 2.0 * (a * (6.0 + 4.0 * U) + 4.0));     // (the foam lines run to twice their length scale)
+        float cw = 0.07 + 0.08 * a + 0.05 * U;                             // (the collar's width out from the stone, below)
+        if (ko <= 0.0) reach = max(5.0 * a, a + 4.61 * cw);
         float r2 = dot(d, d);
         if (r2 > reach * reach) continue;
         float r = sqrt(r2);
@@ -661,7 +650,6 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy) {      // 
         // seldom round: the band reaches its real edge, the stone hides the rest).
         {
             float th = acos(clamp(-down / max(r, 1e-3), -1.0, 1.0));      // 0 at the front, pi in the lee
-            float cw = 0.07 + 0.08 * a + 0.05 * U;                         // the band's width out from the stone
             float band = exp(-max(ring, 0.0) / cw) * smoothstep(-0.45 * a - 0.1, -0.05 * a, ring);
             if (band > 0.01) {
                 float sa = th * a - (1.4 * U + 0.2) * t;                  // (along the stone's side, drifting round it)
@@ -685,6 +673,7 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy) {      // 
                 o.slope += (d / max(r, 1e-3)) * (band * sin(th) * 0.05 * min(U, 2.5));
             }
         }
+        if (ko <= 0.0) continue;
         if (down > 0.0) {
             // The wake's white water dies within a few of the stone's own widths (it was 6 - 30 m
             // whatever the stone: in the stream, with a boulder every few metres, the trails and V
@@ -707,11 +696,10 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy) {      // 
             // frame moving down the current at 0.9 U, so they drift at the surface speed. (Inside
             // the solver's window the caller fades this out: the solver's drift foam does it there.)
             float Ll = a * (6.0 + 4.0 * U) + 4.0;
-            if (down < 2.0 * Ll) {
+            float off = a * (1.0 - 0.35 * smoothstep(0.0, Ll, down)), lw = 0.10 + 0.02 * down + 0.05 * a;
+            if (down < 2.0 * Ll && abs(abs(lat) - off) < 0.5 * (0.3 + 0.05 * down) + 3.2 * lw) {      // (within their wander and their width)
                 float sd = down - 0.9 * U * t;
-                float off = a * (1.0 - 0.35 * smoothstep(0.0, Ll, down));
                 float wv = (noise2(vec2(sd * 0.25, float(i) * 3.1)) - 0.5) * (0.3 + 0.05 * down);
-                float lw = 0.10 + 0.02 * down + 0.05 * a;
                 float e1 = lat - off - wv, e2 = lat + off - wv;
                 // (2026-11-29: each line its own break-up - it was picked by sign(lat), and far down, where the two
                 //  lines close over the middle, the switch drew a straight seam down the pool along the flow)

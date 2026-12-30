@@ -223,8 +223,12 @@ TEST_CASE("a fill of the ground's pictures draws as many tiles as the card has t
     CHECK(pace.tiles() == 1);
     for (int i = 0; i < 30; ++i) pace.measured(4.0f, 16u * t * t, t);      // open land: soon quick again
     CHECK(pace.tiles() == 16);
+    CHECK(pace.near_tiles() == 1);                   // the ground before the feet: no hurry while the ground is cheap ...
+    for (int i = 0; i < 30; ++i) pace.ground(6.0f);
+    CHECK(pace.near_tiles() == 4);                   // ... four a frame while a bank is worked out per pixel ...
     pace.measured(300.0f, t * t, t);                 // never none at all
     CHECK(pace.tiles() == 1);
+    CHECK(pace.near_tiles() == 1);                   // ... but not where a tile costs more than the bank
     // ... and a fill with one tile a frame gets there: every tile once.
     bake_tiles::Level levels[2];
     clipmap::Updates work;

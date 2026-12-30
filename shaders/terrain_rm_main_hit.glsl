@@ -228,7 +228,7 @@
 #ifdef VIBE_HIT
         if (scene.stream_info.x > 1.5 && t_obj_end > 0.0) {
             vec3 Po = ro + rd * t_obj_end;
-            obj_stream_y = wr_stream_surface(Po.xz);
+            obj_stream_y = wr_stream_surface(Po.xz, Po.y);
             obj_stream = obj_stream_y > Po.y + 0.002;
         }
 #endif
@@ -397,7 +397,7 @@
         int   side = 0;
         RM_ONE_COPY for (int i = obj_stream ? -1 : 0; i < 20; ++i) {
             vec3  Pm = ro + rd * tm;
-            float Sm = i < 0 ? obj_stream_y : wr_stream_surface(Pm.xz);
+            float Sm = i < 0 ? obj_stream_y : wr_stream_surface(Pm.xz, i == 0 ? Pm.y : -1e9);      // (the ray's end: only whether the water stands over it)
             if (i <= 0) {
                 Sb = Sc = Sm;
                 if (!(Sb > Pb.y + 0.002)) break;
