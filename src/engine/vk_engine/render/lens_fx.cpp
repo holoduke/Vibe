@@ -466,7 +466,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         // (the far haze is laid over the finished picture: compose.frag must know what the smoke hides of it)
         if (const float far_off = glm::distance(eye, volcano::activity::source()); globe::current().home && far_off < 11000.0f && !volcano::textures().empty()) {
             for (int i = 0; i < volcano::activity::kPuffs; ++i) {
-                const auto q = volcano::activity::puff(i, anim_time_, env_->water_wind);
+                const auto q = volcano::activity::puff(float(i), anim_time_, env_->water_wind);
                 u.plume[2 * i] = glm::vec4(q.p - eye, q.r);
                 u.plume[2 * i + 1] = glm::vec4(q.dens, q.fade * (1.0f - glm::smoothstep(8000.0f, 11000.0f, far_off)), 0.0f, 0.0f);
             }

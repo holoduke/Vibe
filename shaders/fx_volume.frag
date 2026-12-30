@@ -86,6 +86,27 @@ vec3 blackbody(float t) {
 int   g_kind;
 float g_age, g_seed, g_scroll;
 
+// THE ASH COLUMN's density: sharper edges and deeper creases than steam's, and from near by (g_fine) two octaves more and a surface one can see.
+// After each octave it is known how much the rest can still add: most points are empty or solid by the second one, and the others are left out.
+float g_fine = 0.0;
+float ash(vec3 p, int oct, float tm, float base) {
+    float lo = 0.08 + 0.16 * g_fine, hi = 0.94 - 0.30 * g_fine;
+    if (base <= lo) return 0.0;
+    int n = min(oct, g_fine > 0.0 ? 5 : 3);
+    float whole = n < 3 ? 0.75 : 0.875 + (n > 3 ? 0.09375 * g_fine : 0.0), a = 0.5, s = 0.0, left = whole;
+    for (int i = 0; i < n; ++i) {
+        if (i == 3) a *= g_fine;
+        p += vec3(0.13, 0.31, -0.19) * tm * (0.35 + 0.45 * float(i));
+        s += a * (1.0 - abs(vnoise(p) * 2.0 - 1.0));
+        left -= a;
+        if (base - 2.05 * (whole - s - left) / whole <= lo) return 0.0;
+        if (base - 2.05 * (whole - s) / whole >= hi) return 1.0;
+        p = p * 2.07 + vec3(17.1, 3.7, 9.2);
+        a *= 0.5;
+    }
+    return smoothstep(lo, hi, base - 2.05 * (whole - s) / whole);
+}
+
 // Density in unit-sphere space u (|u| = 1 at the volume radius).
 float density(vec3 u, int oct) {
     float r = length(u);
@@ -93,10 +114,9 @@ float density(vec3 u, int oct) {
     // STEAM (kind 3, the power station): no carved ball - the density falls off softly from the middle to the rim
     // and the billows only ruffle it, so a column of overlapping volumes reads as one body with soft edges. Cheap:
     // no domain warp, and the caller asks for three octaves (a tower's fourteen volumes overlap on the screen).
+    if (g_kind == 4) return ash(u * 2.9 + vec3(g_seed, g_seed * 0.7, -g_seed), oct, g_scroll, (1.0 - r) * 2.65 + 0.19);
     if (g_kind >= 3) {
         float ns = fbm(u * 2.9 + vec3(g_seed, g_seed * 0.7, -g_seed), min(oct, 3), g_scroll);
-        // Sharper edges and deeper creases in ash, with the same sample budget.
-        if (g_kind == 4) return smoothstep(.08,.94,(1.-r)*2.65-(1.-ns)*2.05+.19);
         return 0.8 * smoothstep(0.0, 1.0, (1.0 - r) * 2.4 - (1.0 - ns) * 1.5 + 0.25);
     }
     float freq = (g_kind == 0) ? 3.4 : (g_kind == 1 ? 2.8 : 3.6);
@@ -178,7 +198,9 @@ void main() {
 
     // (steam: 14 steps - its density is smooth, and the step's jitter is taken up by the temporal resolve;
     //  measured at the gate looking up at both columns: 3.3 ms of the fx pass with 40 steps and the smoke's density)
+    //  The ash column from near by, within some six of a volume's radii: more steps and the finest billows (the crater's floor and rim))
     int N = (g_kind >= 3) ? 14 : 40;
+    if (g_kind == 4) { g_fine = Rad > 8.0 ? 1.0 - smoothstep(3.5, 7.0, length(ro - C) / Rad) : 0.0; N += int(6.0 * g_fine); }
     float span = t1 - t0;
     float dt = span / float(N);
     // Interleaved-gradient-noise jitter, frame-stable: a per-frame offset
@@ -194,7 +216,7 @@ void main() {
     // at its core but wispy at the edges regardless of its size.
     float sigma = dens_scale * 6.0 / Rad;
     for (int i = 0; i < N; ++i) {
-        if (t > t1 || T < 0.01) break;
+        if (t > t1 || T < (g_kind == 4 ? 0.03 : 0.01)) break;
         vec3 p = ro + rd * t;
         vec3 u = (p - C) / S;
         float rho = density(u, 5);

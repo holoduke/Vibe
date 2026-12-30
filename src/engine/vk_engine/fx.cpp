@@ -918,8 +918,9 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
         const float sun_up = glm::smoothstep(-4.f,3.f,eng.env_->sun_elev>-500.f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg);      // (the pitch is the moon's by night)
         const float vis = 1.f-glm::smoothstep(8000.f,11000.f,range);
         const auto& wind = eng.env_->water_wind;
-        for (int i=0; i<plume::kPuffs; ++i) {
-            const auto q = plume::puff(i,eng.anim_time_,wind);
+        for (int i=0; i<2*plume::kPuffs; ++i) {
+            auto q = plume::puff(.5f*float(i),eng.anim_time_,wind);
+            if (i%2) { if (q.u>.12f || range>2500.f) continue; q.fade*=.8f*(1.f-glm::smoothstep(.06f,.12f,q.u)); }
             const float heat = (1.f-.92f*sun_up*glm::smoothstep(250.f,1200.f,range))*(.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,q.u));
             psteam.push_back({q.p,q.r,1.22f,night,q.seed,q.dens,vis*q.fade,q.u*11.f,heat,4.f});
         }
@@ -951,12 +952,12 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
                 const float close=1.f-glm::smoothstep(165.f,360.f,distance);
                 const float seed=13.7f*float(j+1);
                 const float flow=.75f+.25f*std::sin(.84f*eng.anim_time_+seed);
-                for (int i=0;i<4;++i) {
-                    const float u=glm::fract(eng.anim_time_/6.f+.13f*seed+i*.25f);
-                    const float fade=glm::smoothstep(0.f,.13f,u)*(1.f-glm::smoothstep(.32f,1.f,u));
-                    const float r=(.68f+3.82f*u)*s.scale;
+                for (int i=0;i<8;++i) {      // (eight: each reaches into the next - with four they stood there as loose eggs)
+                    const float u=glm::fract(eng.anim_time_/6.f+.13f*seed+i*.125f);
+                    const float fade=glm::smoothstep(0.f,.05f,u)*(1.f-glm::smoothstep(.25f,1.f,u));
+                    const float r=(.75f+3.75f*u)*s.scale;
                     const auto p=s.base+plume::steam_drift(u,wind)+glm::vec3(0,11.f*u*s.scale,0);
-                    psteam.push_back({p,r,1.87f,night,seed+5.f*i,.32f,flow*fade*close*.45f,u*2.7f});
+                    psteam.push_back({p,r,1.87f,night,seed+5.f*i,.27f,flow*fade*close*.34f,u*2.7f});
                 }
             }
             const float visibility = 1.f-glm::smoothstep(1050.f,1800.f,range);
