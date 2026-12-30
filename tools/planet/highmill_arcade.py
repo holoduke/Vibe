@@ -7,6 +7,7 @@ import kit_lib as K
 from kit_lib import box, tri, quad, poly, cyl, part, move, light, room_light, shelter, nograss, solid, add, sub, mul, norm, cross, dot
 from highmill_lib import *
 from highmill_neon import media, sign, glow_lamp, ribbon, screen
+from highmill_shops import TONE, kind_of
 import highmill_plan as plan
 
 HALF, DEEP = plan.PASS_HALF, plan.PASS_DEEP
@@ -95,10 +96,10 @@ def block_solid(s0, s1, w0, w1, y0, y1, step=1.8):
 
 
 def shop(side, k, kind, seed):
-    """One shop: its room behind glass, open in the middle, what it sells, its sign."""
+    """One shop's front: its glass, open in the middle, its sign. The room behind it: highmill_shops.py."""
     R = random.Random(seed)
     s0, s1 = k * BAY + 0.18, (k + 1) * BAY - 0.18; c = 0.5 * (s0 + s1); W = lambda w: side * (HALF + w)
-    tone = ('c', 'm', 'a', 'v', 'a', 'w', 'g')[kind]
+    tone = TONE[kind]
     # the front: posts, a door's gap 2 m wide, glass either side of it, a low sill
     for s in (s0 + 0.05, c - 1.1, c + 1.1, s1 - 0.05): bar('black', s - 0.05, s + 0.05, W(0.0), W(0.14), 0.0, SHOP)
     for a, b in ((s0, c - 1.1), (c + 1.1, s1)):
@@ -117,91 +118,6 @@ def shop(side, k, kind, seed):
     if R.random() < 0.62:                                 # (one that stands out into the way, under the gallery or by it)
         s = s0 + 0.35 if R.random() < 0.5 else s1 - 0.35; p = at(s, W(0.0), 0); r = frame(s)[2]
         sign((p[0], p[2]), (-r[0] * side, -r[1] * side), 2.75, 5.0, 0.92, 'script_' + ('c', 'm', 'a', 'v', 'g')[int(R.random() * 5)], num % 97 + 200)
-    with part('p'):
-        strip('floor_n', s0, s1, W(0.0), W(BACK), 0.035); strip('black', s0, s1, W(0.0), W(BACK), SHOP - 0.02, False)
-        upright('shop_' + tone, s0, s1, W(BACK), 0.0, SHOP, -side); across('shop_w', s0, W(0), W(BACK), 0, SHOP, 1); across('shop_w', s1, W(0), W(BACK), 0, SHOP, -1)
-        for w in (1.2, 3.4): bar('neon_w' if kind in (1, 2, 5) else 'neon_' + ('a' if tone == 'g' else tone), s0 + 0.5, s1 - 0.5, W(w), W(w + 0.07), SHOP - 0.10, SHOP - 0.05, True)
-        if kind == 0:                                     # noodles: a counter, stools, cloths over it, red lanterns, pots
-            bar('desk', s0 + 0.4, s1 - 0.4, W(2.1), W(2.75), 0.0, 1.05); bar('floor_d', s0 + 0.3, s1 - 0.3, W(1.95), W(2.85), 1.05, 1.11); block_solid(s0 + 0.4, s1 - 0.4, W(2.0), W(2.8), 0, 1.1)
-            for i in range(5):
-                s = s0 + 0.9 + i * (s1 - s0 - 1.8) / 4; p = at(s, W(1.45), 0)
-                cyl('metal_l', p, add(p, (0, 0.66, 0)), 0.04, 6, caps=False); cyl('sofa_r', add(p, (0, 0.66, 0)), add(p, (0, 0.74, 0)), 0.19, 10)
-                p = at(s, W(2.35), 1.11); cyl('white', p, add(p, (0, 0.10, 0)), 0.07, 8, 0.12)
-                upright('sofa_r', s - 0.42, s + 0.42, W(1.9), 2.35, 3.0, -side, 1); upright('sofa_r', s - 0.42, s + 0.42, W(1.92), 2.35, 3.0, side, 1)
-                p = at(s, W(0.95), 3.05); cyl('lantern_r', p, add(p, (0, 0.52, 0)), 0.20, 10, 0.20); cyl('black', add(p, (0, 0.52, 0)), add(p, (0, 0.60, 0)), 0.10, 8)
-            for i in range(3):
-                p = at(s0 + 1.4 + 1.5 * i, W(3.9), 0.95); cyl('metal_l', p, add(p, (0, 0.42, 0)), 0.30, 12)
-            bar('metal_l', s0 + 0.5, s1 - 0.5, W(3.5), W(4.4), 0.0, 0.95)
-        elif kind == 1:                                   # screens: shelves of them, a table with small ones
-            for r in range(3):
-                for i in range(5):
-                    s = s0 + 0.9 + i * (s1 - s0 - 1.8) / 4
-                    bar('black', s - 0.52, s + 0.52, W(BACK - 0.16), W(BACK - 0.02), 0.95 + r * 0.98, 1.72 + r * 0.98, True)
-                    a, b = at(s + 0.48 * side, W(BACK - 0.18), 0), at(s - 0.48 * side, W(BACK - 0.18), 0); y = 0.99 + r * 0.98
-                    q = [(a[0], y, a[2]), (b[0], y, b[2]), (b[0], y + 0.69, b[2]), (a[0], y + 0.69, a[2])]; o = frame(s)[2]
-                    if dot(cross(sub(q[1], q[0]), sub(q[2], q[0])), (-o[0] * side, 0, -o[1] * side)) < 0: q = [q[1], q[0], q[3], q[2]]
-                    media(('screen_flow', 'screen_lines', 'screen_koi')[(i + r + k) % 3], *q, (i * 3 + r) % 5, 26.0, 18.0)
-            bar('white', s0 + 1.2, s1 - 1.2, W(2.0), W(2.9), 0.72, 0.78); block_solid(s0 + 1.2, s1 - 1.2, W(2.0), W(2.9), 0, 0.78)
-            for s in (s0 + 1.5, s1 - 1.5): bar('black', s - 0.05, s + 0.05, W(2.1), W(2.8), 0.0, 0.72)
-            for i in range(7): s = s0 + 1.5 + i * (s1 - s0 - 3.0) / 6; bar('pod_w1', s - 0.07, s + 0.07, W(2.3), W(2.6), 0.78, 0.80, True)
-        elif kind == 2:                                   # clothes: rails of coats
-            for w in (1.3, 3.2):
-                bar('metal_l', s0 + 0.8, c - 0.6, W(w), W(w + 0.04), 1.70, 1.74); bar('metal_l', c + 0.6, s1 - 0.8, W(w), W(w + 0.04), 1.70, 1.74)
-                for i in range(22):
-                    s = s0 + 0.95 + i * 0.105 if i < 11 else c + 0.75 + (i - 11) * 0.105
-                    if s > s1 - 0.9: continue
-                    h = 0.75 + 0.4 * R.random(); bar(('rug', 'sofa', 'black', 'pod_o', 'pod_t', 'sofa_r')[int(R.random() * 6)], s, s + 0.055, W(w - 0.24), W(w + 0.26), 1.62 - h, 1.62, True)
-                block_solid(s0 + 0.8, c - 0.6, W(w - 0.2), W(w + 0.2), 0, 1.7); block_solid(c + 0.6, s1 - 0.8, W(w - 0.2), W(w + 0.2), 0, 1.7)
-        elif kind == 3:                                   # games: a row of cabinets, each with its picture
-            for i in range(5):
-                s = s0 + 0.9 + i * (s1 - s0 - 1.8) / 4
-                bar(('pod_o', 'black', 'pod_t')[i % 3], s - 0.36, s + 0.36, W(3.6), W(4.6), 0.0, 1.95); bar('black', s - 0.34, s + 0.34, W(3.15), W(3.6), 0.0, 0.95)
-                a, b = at(s + 0.30 * side, W(3.58), 0), at(s - 0.30 * side, W(3.58), 0); o = frame(s)[2]
-                q = [(a[0], 1.05, a[2]), (b[0], 1.05, b[2]), (b[0], 1.60, b[2]), (a[0], 1.60, a[2])]
-                if dot(cross(sub(q[1], q[0]), sub(q[2], q[0])), (-o[0] * side, 0, -o[1] * side)) < 0: q = [q[1], q[0], q[3], q[2]]
-                media('screen_lines' if i % 2 else 'screen_flow', *q, i, 14.0, 12.0); bar('neon_m' if i % 2 else 'neon_c', s - 0.34, s + 0.34, W(3.56), W(3.60), 1.70, 1.85, True)
-            block_solid(s0 + 0.5, s1 - 0.5, W(3.2), W(4.6), 0, 1.9)
-        elif kind == 4:                                   # books: three cases full, a lamp over a table
-            for r in range(6):
-                y = 0.35 + r * 0.60
-                bar('desk', s0 + 0.25, s1 - 0.25, W(BACK - 0.36), W(BACK - 0.04), y - 0.05, y, True); s = s0 + 0.3
-                while s < s1 - 0.5:
-                    t = 0.12 + 0.34 * R.random(); h = 0.30 + 0.16 * R.random()
-                    bar(('rug', 'sofa', 'black', 'pod_o', 'pod_t', 'white', 'sofa_r', 'desk')[int(R.random() * 8)], s, s + t, W(BACK - 0.30), W(BACK - 0.05), y, y + h, True); s += t + (0.02 if R.random() < 0.85 else 0.25)
-            bar('desk', c - 1.4, c + 1.4, W(2.0), W(3.0), 0.70, 0.78); bar('desk', c - 0.2, c + 0.2, W(2.3), W(2.7), 0, 0.70); block_solid(c - 1.4, c + 1.4, W(2.0), W(3.0), 0, 0.8)
-            for i in range(9): s = c - 1.2 + 0.28 * i; bar(('rug', 'sofa', 'pod_o', 'white')[i % 4], s, s + 0.2, W(2.2 + 0.3 * (i % 2)), W(2.5 + 0.3 * (i % 2)), 0.78, 0.82 + 0.05 * (i % 3), True)
-        elif kind == 5:                                   # flowers: steps of pots, green and blossom
-            for r in range(4):
-                bar('metal_d', s0 + 0.4, s1 - 0.4, W(2.3 + 0.6 * r), W(2.9 + 0.6 * r), 0.0, 0.25 + 0.45 * r)
-                for i in range(9):
-                    s = s0 + 0.7 + i * (s1 - s0 - 1.4) / 8; p = at(s, W(2.6 + 0.6 * r), 0.25 + 0.45 * r)
-                    cyl('pot', p, add(p, (0, 0.20, 0)), 0.09, 8, 0.13); leaves((p[0], p[2]), p[1] + 0.18, seed * 50 + r * 10 + i)
-                    g = ('pod_o', 'sofa_r', 'white', 'bloom')[(i * 5 + r * 3) % 4]
-                    for _ in range(3):
-                        a = R.random() * TAU; q = (p[0] + 0.16 * math.cos(a), p[1] + 0.50 + 0.22 * R.random(), p[2] + 0.16 * math.sin(a)); cyl(g, q, add(q, (0, 0.05, 0)), 0.03, 6, 0.08)
-            block_solid(s0 + 0.4, s1 - 0.4, W(2.3), W(4.7), 0, 1.6)
-        else:                                             # a gallery: rings of light one through the other
-            p = at(c, W(3.0), 0.0); cyl('black', p, add(p, (0, 0.30, 0)), 1.1, 24); solid((p[0] - 1, 0, p[2] - 1), (p[0] + 1, 2, p[2] + 1))
-            for q in range(3):
-                r = 0.95 - 0.12 * q; M = 28; e = TAU * q / 3; P, O = [], []
-                for i in range(M + 1):
-                    a = TAU * i / M; v = (r * math.cos(a), r * math.sin(a), 0.0); v = (v[0] * math.cos(e), v[1] * 0.92 + 0.3 * v[0], v[0] * math.sin(e))
-                    P.append(add(p, (v[0], v[1] + 1.65, v[2]))); O.append(norm(v))
-                ribbon(('neon_g', 'neon_c', 'neon_v')[q], P, O, 0.06, 0.06)
-    p = at(c, W(1.9), SHOP - 0.15); K.P.col.append('lightin %.2f %.2f %.2f %.2f spot 0 -1 0 46 80' % (*p, 1.5 if kind != 6 else 0.7))
-    with part('p'):
-        for s, q in ((s0, 1), (s1, -1)):                  # its side walls: a line of light up the corner, a lit shelf, a picture
-            t = 'neon_' + ('a' if tone == 'g' else tone)
-            bar(t, s + 0.02 * q, s + 0.06 * q, W(BACK - 0.12), W(BACK - 0.06), 0.1, SHOP - 0.1, True)
-            if kind in (0, 2, 3, 6): bar('black', s, s + 0.08 * q, W(1.5), W(3.3), 1.05, 2.75, True); bar(('pod_o', 'pod_t', 'sofa_r', 'sofa')[(k + q) % 4], s + 0.08 * q, s + 0.10 * q, W(1.6), W(3.2), 1.15, 2.65, True)
-            else:
-                for r in range(4):
-                    y = 0.6 + 0.75 * r; bar('metal_d', s, s + 0.34 * q, W(0.9), W(BACK - 0.6), y - 0.04, y, True)
-                    for i in range(9): w = 1.0 + i * 0.37; bar(('rug', 'sofa', 'pod_o', 'pod_t', 'white', 'sofa_r', 'black')[int(R.random() * 7)], s + 0.04 * q, s + 0.28 * q, W(w), W(w + 0.16 + 0.14 * R.random()), y, y + 0.16 + 0.26 * R.random(), True)
-        if kind == 2:                                     # (three figures in the window, coats on)
-            for i, s in enumerate((s0 + 0.8, s0 + 1.6, s1 - 0.9)):
-                p = at(s, W(0.62), 0.12); cyl('white', at(s, W(0.62), 0.0), p, 0.36, 14); g = ('rug', 'pod_t', 'sofa_r')[(i + k) % 3]
-                cyl('black', p, add(p, (0, 0.78, 0)), 0.10, 8, 0.13); cyl(g, add(p, (0, 0.62, 0)), add(p, (0, 1.12, 0)), 0.27, 12, 0.17); cyl(g, add(p, (0, 1.12, 0)), add(p, (0, 1.48, 0)), 0.17, 12, 0.22); cyl(g, add(p, (0, 1.48, 0)), add(p, (0, 1.56, 0)), 0.22, 12, 0.07); cyl('white', add(p, (0, 1.55, 0)), add(p, (0, 1.80, 0)), 0.075, 10, 0.095)
 
 
 def arcade():
@@ -308,7 +224,7 @@ def arcade():
     # the shops
     if K.LOD == 0:
         for side in (1, -1):
-            for b in range(1, BAYS): shop(side, b, (b * 3 + (0 if side > 0 else 2)) % 7, b * 2 + (side > 0))
+            for b in range(1, BAYS): shop(side, b, kind_of(side, b), b * 2 + (side > 0))
     # two bridges from gallery to gallery
     if K.LOD == 0:
         import highmill_fine; highmill_fine.passage(); highmill_fine.fronts()

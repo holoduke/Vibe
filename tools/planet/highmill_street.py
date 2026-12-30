@@ -45,7 +45,13 @@ def stall():
     # the counter
     box('desk', (-x + 0.08, 0.1, z1 - 0.62), (x - 0.08, 1.02, z1 - 0.06)); box('floor_d', (-x + 0.02, 1.02, z1 - 0.72), (x - 0.02, 1.08, z1 + 0.18)); box('led', (-x + 0.1, 0.96, z1 - 0.05), (x - 0.1, 0.99, z1 - 0.03))
     solid((-x, 0, z0), (x, h, z1 + 0.18)); solid((-x, h, z0), (x, h + 0.16, z1 + 1.35))
+    import highmill_shops as S; R = random.Random(8)
     with part('p'):
+        # its back and its sides are painted: what is behind it sees a picture, not a black box
+        with move(0.0, 0.0, z0, 180): S.framed('art_l', 0.0, 0.32, 4.72, 2.30, 0.0, (lambda r: (r[0], r[1] + 0.004, r[2], r[3] - 0.004))(S.art(9)), 'black', 0.05, 0.03); box('neon_m', (-2.6, 2.70, 0.0), (2.6, 2.73, 0.05))
+        for q in (-1, 1):
+            with move(q * x, 0.0, 0.5 * (z0 + z1), 90 * q): S.framed('art_l', 0.0, 0.36, 1.50, 2.25, 0.0, S.art(6 if q > 0 else 2), 'black', 0.04, 0.03)
+        with move(0.55, 0.0, 0.0, 0): S.robot(0.0, -0.62, 'a', 0.10, 'shell_w', 1)      # (who cooks)
         box('metal_l', (-x + 0.12, 0.1, z0 + 0.1), (x - 0.12, 0.92, z0 + 0.72))
         for i, r in ((-2.1, 0.24), (-1.35, 0.30), (-0.5, 0.24)):
             cyl('metal_l', (i, 0.92, z0 + 0.42), (i, 1.30, z0 + 0.42), r, 14); cyl('metal_d', (i, 1.30, z0 + 0.42), (i, 1.33, z0 + 0.42), r * 1.04, 14); cyl('black', (i, 1.33, z0 + 0.42), (i, 1.39, z0 + 0.42), 0.04, 6)
@@ -54,21 +60,25 @@ def stall():
             y = 1.35 + 0.42 * q; box('desk', (0.5, y - 0.03, z0 + 0.09), (x - 0.15, y, z0 + 0.34))
             for i in range(9):
                 X = 0.65 + 0.24 * i
-                if (i + q) % 3: cyl(('white', 'sofa_r', 'pod_t', 'desk')[(i * 3 + q) % 4], (X, y, z0 + 0.21), (X, y + 0.08, z0 + 0.21), 0.055, 8, 0.095)
-                else: cyl(('leaf', 'pod_o', 'glow_art')[(i + q) % 3], (X, y, z0 + 0.21), (X, y + 0.22, z0 + 0.21), 0.045, 7); cyl('black', (X, y + 0.22, z0 + 0.21), (X, y + 0.30, z0 + 0.21), 0.018, 5)
+                if (i + q) % 3: [S.bowl(('white', 'sofa_r', 'pod_t', 'black')[(i * 3 + q) % 4], X, y + 0.035 * j, z0 + 0.21, 0.095, 10) for j in range(1 + i % 3)]
+                else: S.bottle(X, y, z0 + 0.21, i * 3 + q, 0.95)
         for i in range(3): panel(('screen_koi', 'script_w', 'screen_flow')[i], -x + 0.3 + 1.85 * i, -x + 1.95 + 1.85 * i, 2.28, 2.78, z1 - 0.02, 5 + i, (24.0, 6.0, 24.0)[i], (8.0, 2.0, 8.0)[i])
         box('black', (-x + 0.2, 2.24, z1 - 0.12), (x - 0.2, 2.82, z1 - 0.03))
         for i in range(6):                                # lanterns under the roof's edge, cloths between them
-            X = -2.4 + 0.96 * i; cyl('black', (X, h - 0.16, z1 + 0.98), (X, h, z1 + 0.98), 0.008, 4); revolve_at('lantern_r', (X, h - 0.58, z1 + 0.98), ((0.06, 0.0), (0.17, 0.08), (0.20, 0.21), (0.17, 0.34), (0.06, 0.42)), 10)
+            X = -2.4 + 0.96 * i; cyl('black', (X, h - 0.16, z1 + 0.98), (X, h, z1 + 0.98), 0.008, 4); S.turned('lantern_r' if i % 3 else 'lantern_w', X, h - 0.58, z1 + 0.98, ((0.07, 0.0), (0.145, 0.05), (0.19, 0.12), (0.205, 0.21), (0.19, 0.30), (0.145, 0.37), (0.07, 0.42)), 14); cyl('black', (X, h - 0.61, z1 + 0.98), (X, h - 0.58, z1 + 0.98), 0.075, 10)
         for i in range(5):                                # stools
-            X = -2.2 + 1.1 * i; cyl('metal_d', (X, 0, z1 + 0.62), (X, 0.03, z1 + 0.62), 0.17, 10); cyl('metal_d', (X, 0.03, z1 + 0.62), (X, 0.68, z1 + 0.62), 0.028, 6); cyl('sofa_r', (X, 0.68, z1 + 0.62), (X, 0.75, z1 + 0.62), 0.17, 12); solid((X - 0.15, 0, z1 + 0.47), (X + 0.15, 0.75, z1 + 0.77))
-            if i % 2: cyl('white', (X, 1.08, z1 - 0.12), (X, 1.17, z1 - 0.12), 0.06, 10, 0.11); beam('desk', (X - 0.02, 1.18, z1 - 0.18), (X + 0.16, 1.18, z1 - 0.02), (0, 1, 0), 0.012, 0.012)
+            X = -2.2 + 1.1 * i; S.stool(X, z1 + 0.62, 'sofa_r', 0.68); solid((X - 0.15, 0, z1 + 0.47), (X + 0.15, 0.75, z1 + 0.77))
+            if i % 2 == 0:                                # (a bowl of noodles, a cup, sticks in a tin)
+                S.bowl(('white', 'black', 'sofa_r')[i // 2], X, 1.08, z1 - 0.10, 0.12, 14); cyl('broth', (X, 1.145, z1 - 0.10), (X, 1.150, z1 - 0.10), 0.100, 12); S.cup('pod_t', X + 0.22, 1.08, z1 - 0.18)
+                for j in range(4): t = j * 1.6; S.hoop('noodle', (X + 0.03 * math.cos(t), 1.157, z1 - 0.10 + 0.03 * math.sin(t)), 0.034 + 0.009 * j, 0.009, (1, 0, 0), (0, 0.10, -1), 7)
+                S.ball('petal_w', X + 0.045, 1.155, z1 - 0.06, 0.026, 7); S.ball('leaf', X - 0.05, 1.155, z1 - 0.12, 0.020, 5)
+            else: S.turned('walnut', X, 1.08, z1 - 0.22, ((0.032, 0.0), (0.036, 0.11), (0.030, 0.11)), 9); [S.rod('oak', (X + 0.008 * j, 1.10, z1 - 0.22), (X + 0.03 * j, 1.29, z1 - 0.21 + 0.012 * (j % 2)), 0.004, 4) for j in (-1, 0, 1)]
         for i in range(4): box(('sofa', 'white', 'pod_o', 'metal_l')[i], (1.0 + 0.36 * i, 1.08, z1 - 0.45), (1.24 + 0.36 * i, 1.22 + 0.05 * (i % 2), z1 - 0.2))
         box('black', (x - 0.4, 0.0, z1 + 0.30), (x - 0.36, 1.25, z1 + 0.95)); panel_x('script_w', x - 0.355, z1 + 0.36, z1 + 0.89, 0.15, 1.18, 9, 3.0, 4.0)      # the board on the ground
     for X in (-1.9, 1.7):                                 # two high tables
-        cyl('metal_d', (X, 0, 3.7), (X, 0.03, 3.7), 0.30, 12); cyl('metal_d', (X, 0.03, 3.7), (X, 1.05, 3.7), 0.035, 7); cyl('desk', (X, 1.05, 3.7), (X, 1.09, 3.7), 0.38, 18); solid((X - 0.33, 0, 3.37), (X + 0.33, 1.09, 4.03))
-        with part('p'): cyl('white', (X + 0.1, 1.09, 3.62), (X + 0.1, 1.18, 3.62), 0.05, 8, 0.09); cyl('glow_in', (X - 0.1, 1.09, 3.75), (X - 0.1, 1.17, 3.75), 0.035, 8)
-    light(0.0, h - 0.25, z1 + 0.6); glow_lamp((0, h + 0.4, z1 + 1.6), (0, -1, 0.15), 1.5, 40, 76, 11, 'a')
+        S.turned('metal_d', X, 0.0, 3.7, ((0.30, 0.0), (0.30, 0.015), (0.05, 0.05), (0.032, 0.12), (0.032, 0.95), (0.10, 1.03)), 14); S.turned('walnut', X, 1.05, 3.7, ((0.10, 0.0), (0.37, 0.0), (0.38, 0.02), (0.37, 0.04), (0.0, 0.04)), 24); solid((X - 0.33, 0, 3.37), (X + 0.33, 1.09, 4.03))
+        with part('p'): S.bowl('white', X + 0.12, 1.09, 3.60, 0.11, 12); S.cup('sofa_r', X - 0.05, 1.09, 3.85); S.turned('btl_a', X - 0.12, 1.09, 3.68, ((0.035, 0.0), (0.045, 0.04), (0.036, 0.09)), 10); S.ball('glow_in', X - 0.12, 1.125, 3.68, 0.022, 6)
+    up_light((0.0, h - 0.2, z1 + 0.35), (0.0, -1.0, -0.12), 0.75, 48, 82, 8); glow_lamp((0, h + 0.4, z1 + 1.6), (0, -1, 0.15), 0.8, 40, 76, 11, 'a')      # (under the roof: a street lamp's light here burned the ground white)
 
 
 def revolve_at(g, at, prof, m):

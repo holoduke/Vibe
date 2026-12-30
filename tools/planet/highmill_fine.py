@@ -78,11 +78,7 @@ def passage():
                     for i in range(7): p = at(a + 0.35 + i * 0.52, side * (2.08 + 0.42 * (i % 2)), 0); K.P.col.append('plant %s %.2f 0.52 %.2f %.2f out' % (('grass', 'boxball')[i % 3 == 0], p[0], p[2], 0.55 + 0.07 * (i % 4)))
                     p = at(c, side * 2.3, 0); K.P.col.append('plant mountain_birch %.2f 0.52 %.2f 4.6 out' % (p[0], p[2])); solid((p[0] - 0.1, 0, p[2] - 0.1), (p[0] + 0.1, 3, p[2] + 0.1))
                 elif what == 1:
-                    for q in (-1.35, 1.35):
-                        p = at(c + q, side * 2.3, 0.03); cyl('metal_d', p, add(p, (0, 0.03, 0)), 0.27, 12); cyl('metal_d', p, add(p, (0, 0.70, 0)), 0.03, 7, caps=False); cyl('desk', add(p, (0, 0.70, 0)), add(p, (0, 0.74, 0)), 0.36, 18); cyl('glow_in', add(p, (0.05, 0.74, 0.03)), add(p, (0.05, 0.82, 0.03)), 0.035, 8); cyl('white', add(p, (-0.14, 0.74, -0.08)), add(p, (-0.14, 0.81, -0.08)), 0.05, 8, 0.085)
-                        solid((p[0] - 0.3, 0, p[2] - 0.3), (p[0] + 0.3, 0.75, p[2] + 0.3))
-                        for i in range(3):
-                            t = TAU * i / 3 + q; x, z = p[0] + 0.66 * math.sin(t), p[2] + 0.66 * math.cos(t); cyl(('sofa_r', 'pod_t', 'desk')[i], (x, 0.36, z), (x, 0.44, z), 0.17, 12, 0.18); cyl('metal_d', (x, 0.03, z), (x, 0.36, z), 0.12, 8, 0.05, caps=False)
+                    for q in (-1.35, 1.35): p = at(c + q, side * 2.3, 0.03); solid((p[0] - 0.3, 0, p[2] - 0.3), (p[0] + 0.3, 0.75, p[2] + 0.3))      # (the tables: highmill_shops.py)
                 else:
                     a, e = c - 1.8, c + 1.8; bar('desk', a, e, side * 1.95, side * 2.65, 0.40, 0.46, False, True, 3); bar('black', a + 0.2, e - 0.2, side * 2.1, side * 2.5, 0.03, 0.40, False, True, 3); bar('led', a + 0.2, e - 0.2, side * 2.08, side * 2.52, 0.34, 0.37, True, True, 3); A.block_solid(a, e, side * 1.95, side * 2.65, 0, 0.46)
                     bar('black', c - 0.62, c + 0.62, side * 2.24, side * 2.36, 0.46, 1.95)
@@ -90,14 +86,10 @@ def passage():
                         o = (r[0] * k, 0, r[1] * k); p, q = at(c - 0.55, side * 2.3 + 0.075 * k, 0), at(c + 0.55, side * 2.3 + 0.075 * k, 0); Q = [(p[0], 0.62, p[2]), (q[0], 0.62, q[2]), (q[0], 1.88, q[2]), (p[0], 1.88, p[2])]
                         if dot(cross(sub(Q[1], Q[0]), sub(Q[2], Q[0])), o) < 0: Q = [Q[1], Q[0], Q[3], Q[2]]
                         media(('screen_koi', 'screen_flow', 'screen_lines')[(b // 2) % 3], *Q, 30 + b + (k > 0), 20.0, 24.0)
-        # machines that sell drinks, against the piers between shops; a fire hose, a bin
+        import highmill_shops; highmill_shops.standing()
+        # what one bumps into of the machines that sell drinks, against the piers between shops (highmill_shops.py makes them)
         for b in range(1, BAYS, 3):
-            for side in (1, -1):
-                s = (b + (side > 0)) * BAY; r = frame(s)[2]; o = (-r[0] * side, 0, -r[1] * side); t = 'cmag'[(b + (side > 0)) % 4]
-                bar(('sofa_r', 'pod_t', 'white', 'pod_o')[b % 4], s - 0.48, s + 0.48, side * (HALF - 0.80), side * (HALF - 0.06), 0.06, 1.95, True); A.block_solid(s - 0.48, s + 0.48, side * (HALF - 0.8), side * HALF, 0, 1.95)
-                bar('shop_' + ('c' if t == 'g' else t), s - 0.40, s + 0.22, side * (HALF - 0.812), side * (HALF - 0.80), 0.75, 1.85, True); bar('black', s + 0.27, s + 0.42, side * (HALF - 0.812), side * (HALF - 0.80), 0.95, 1.5, True); bar('neon_' + t, s - 0.48, s + 0.48, side * (HALF - 0.815), side * (HALF - 0.80), 1.90, 1.94, True); bar('black', s - 0.38, s + 0.20, side * (HALF - 0.813), side * (HALF - 0.80), 0.25, 0.50, True)
-                for i in range(3):
-                    for k in range(5): p = at(s - 0.33 + 0.12 * k, side * (HALF - 0.83), 0.86 + 0.33 * i); cyl(('sofa_r', 'pod_o', 'pod_t', 'white', 'leaf')[(i * 2 + k) % 5], p, add(p, (0, 0.17, 0)), 0.035, 6)
+            for side in (1, -1): s = (b + (side > 0)) * BAY; A.block_solid(s - 0.48, s + 0.48, side * (HALF - 0.8), side * HALF, 0, 1.95)
 
 
 # ------------------------------------------------------------------------------------------------ the houses' street side

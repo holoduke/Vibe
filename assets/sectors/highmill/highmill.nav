@@ -2131,6 +2131,276 @@ node w15b 13.37 0.04 223.77
 link w15b p15
 link w15b p16
 spot terrace 13.37 0.04 223.77 1.33  18.81 1.50 222.42
+node q1a -7.66 0.04 132.55
+link q1a w1a
+node q1a_00 -9.23 0.04 134.18
+link q1a q1a_00
+seat bench -9.74 0.78 133.83 -0.97
+node q1a_10 -8.23 0.04 132.70
+link q1a q1a_10
+seat bench -8.74 0.78 132.36 -0.97
+node q1a_20 -7.22 0.04 131.23
+link q1a q1a_20
+seat bench -7.74 0.78 130.88 -0.97
+node q2a -11.68 0.04 138.83
+link q2a w2a
+node q2a_00 -12.95 0.04 138.62
+link q2a q2a_00
+spot terrace -12.95 0.04 138.62 -1.05  -13.66 0.85 138.20
+node q2a_10 -11.77 0.04 137.22
+link q2a q2a_10
+node q2a_11 -12.78 0.04 135.09
+link q2a_10 q2a_11
+spot terrace -12.78 0.04 135.09 0.53  -12.13 1.20 133.97
+node q3a -15.12 0.04 145.58
+link q3a w3a
+node q3a_00 -17.10 0.04 145.43
+link q3a q3a_00
+spot terrace -17.10 0.04 145.43 -1.14  -18.42 0.90 144.82
+node q3a_10 -14.86 0.04 143.05
+link q3a q3a_10
+spot terrace -14.86 0.04 143.05 0.43  -14.44 1.60 142.15
+node q4a -18.09 0.04 152.31
+link q4a w4a
+node q4a_00 -19.28 0.04 151.83
+link q4a q4a_00
+node q4a_01 -20.70 0.04 151.27
+link q4a_00 q4a_01
+spot terrace -20.70 0.04 151.27 -1.19  -21.95 1.70 150.76
+node q5a -20.58 0.04 159.67
+link q5a w5a
+node q5a_00 -22.28 0.04 160.34
+link q5a q5a_00
+node q5a_01 -23.69 0.04 161.34
+link q5a_00 q5a_01
+spot terrace -23.69 0.04 161.34 -1.32  -24.58 1.35 161.11
+node q5a_10 -21.63 0.04 157.84
+link q5a q5a_10
+node q5a_11 -22.24 0.04 155.78
+link q5a_10 q5a_11
+spot terrace -22.24 0.04 155.78 -1.32  -23.13 1.35 155.54
+node q6a -21.72 0.04 168.14
+link q6a w6a
+node q6a_00 -22.16 0.04 166.99
+link q6a q6a_00
+spot terrace -22.16 0.04 166.99 -2.43  -23.15 1.70 168.15
+node q6a_10 -22.59 0.04 169.64
+link q6a q6a_10
+node q6a_11 -24.04 0.04 169.71
+link q6a_10 q6a_11
+spot terrace -24.04 0.04 169.71 -1.58  -25.59 1.50 169.72
+node q7a -20.63 0.04 176.42
+link q7a w7a
+node q7a_00 -20.10 0.04 179.13
+link q7a q7a_00
+seat bench -20.70 0.70 179.28 -1.81
+node q7a_10 -20.47 0.04 177.60
+link q7a q7a_10
+seat bench -21.07 0.70 177.75 -1.81
+node q7a_20 -20.85 0.04 176.07
+link q7a q7a_20
+seat bench -21.45 0.70 176.22 -1.81
+node q7a_30 -21.22 0.04 174.54
+link q7a q7a_30
+seat bench -21.82 0.70 174.69 -1.81
+node q8a -18.18 0.04 183.90
+link q8a w8a
+node q8a_00 -18.66 0.04 183.51
+link q8a q8a_00
+spot terrace -18.66 0.04 183.51 -1.95  -19.29 0.95 183.76
+node q9a -15.05 0.04 190.74
+link q9a w9a
+node q9a_00 -15.59 0.04 192.41
+link q9a q9a_00
+spot terrace -15.59 0.04 192.41 -2.02  -18.20 2.00 193.66
+node q9a_10 -16.42 0.04 189.97
+link q9a q9a_10
+node q9a_11 -17.86 0.04 189.68
+link q9a_10 q9a_11
+spot terrace -17.86 0.04 189.68 -0.47  -18.47 1.80 188.47
+node q10a -10.72 0.04 197.71
+link q10a w10a
+node q10a_00 -11.97 0.04 197.75
+link q10a q10a_00
+spot terrace -11.97 0.04 197.75 -2.24  -12.62 0.80 198.26
+node q10a_10 -10.52 0.04 199.72
+link q10a q10a_10
+node q10a_11 -12.03 0.04 200.98
+link q10a_10 q10a_11
+spot terrace -12.03 0.04 200.98 -2.24  -12.77 1.50 201.57
+node q11a -5.79 0.04 203.33
+link q11a w11a
+node q11a_00 -4.70 0.04 205.07
+link q11a q11a_00
+seat bench -5.16 0.78 205.49 -2.31
+node q11a_10 -5.79 0.04 203.88
+link q11a q11a_10
+seat bench -6.25 0.78 204.30 -2.31
+node q11a_20 -6.89 0.04 202.69
+link q11a q11a_20
+seat bench -7.34 0.78 203.11 -2.31
+node q12a -1.64 0.04 208.17
+link q12a w12a
+node q12a_00 -2.35 0.04 209.23
+link q12a q12a_00
+spot terrace -2.35 0.04 209.23 -2.20  -3.02 0.85 209.72
+node q12a_10 -3.14 0.04 207.59
+link q12a q12a_10
+node q12a_11 -4.64 0.04 208.84
+link q12a_10 q12a_11
+spot terrace -4.64 0.04 208.84 -0.63  -5.40 1.20 207.79
+node q13a 1.03 0.04 213.10
+link q13a w13a
+node q13a_00 -0.47 0.04 214.45
+link q13a q13a_00
+spot terrace -0.47 0.04 214.45 -1.95  -1.82 0.90 214.98
+node q14a 2.88 0.04 219.15
+link q14a w14a
+node q14a_00 2.98 0.04 220.06
+link q14a q14a_00
+seat bench 2.38 0.70 220.22 -1.82
+node q14a_10 2.53 0.04 218.29
+link q14a q14a_10
+seat bench 1.93 0.70 218.45 -1.82
+node q15a 4.52 0.04 225.98
+link q15a w15a
+node q15a_00 3.29 0.04 227.16
+link q15a q15a_00
+node q15a_01 2.31 0.04 228.48
+link q15a_00 q15a_01
+spot terrace 2.31 0.04 228.48 -1.82  1.42 1.35 228.70
+node q15a_10 2.88 0.04 225.52
+link q15a q15a_10
+node q15a_11 1.40 0.04 224.82
+link q15a_10 q15a_11
+spot terrace 1.40 0.04 224.82 -1.82  0.51 1.35 225.04
+node q1b 1.80 0.04 138.98
+link q1b w1b
+node q1b_00 2.21 0.04 140.16
+link q1b q1b_00
+spot terrace 2.21 0.04 140.16 2.17  2.89 0.80 140.63
+node q1b_10 3.65 0.04 138.18
+link q1b q1b_10
+node q1b_11 5.51 0.04 139.38
+link q1b_10 q1b_11
+spot terrace 5.51 0.04 139.38 2.17  6.29 1.50 139.91
+node q2b -1.79 0.04 144.57
+link q2b w2b
+node q2b_00 -1.80 0.04 145.20
+link q2b q2b_00
+spot terrace -1.80 0.04 145.20 2.10  -1.22 0.95 145.54
+node q3b -4.74 0.04 150.40
+link q3b w3b
+node q3b_00 -3.10 0.04 149.78
+link q3b q3b_00
+spot terrace -3.10 0.04 149.78 2.02  -0.39 2.00 151.09
+node q3b_10 -4.49 0.04 151.95
+link q3b q3b_10
+node q3b_11 -3.64 0.04 152.84
+link q3b_10 q3b_11
+spot terrace -3.64 0.04 152.84 -2.71  -4.20 1.80 154.07
+node q4b -7.47 0.04 156.57
+link q4b w4b
+node q4b_00 -7.02 0.04 155.79
+link q4b q4b_00
+seat bench -6.45 0.70 156.02 1.95
+node q4b_10 -7.68 0.04 157.44
+link q4b q4b_10
+seat bench -7.11 0.70 157.67 1.95
+node q5b -9.51 0.04 162.56
+link q5b w5b
+node q5b_00 -7.50 0.04 162.36
+link q5b q5b_00
+spot terrace -7.50 0.04 162.36 1.83  -6.10 0.90 162.72
+node q6b -10.28 0.04 168.04
+link q6b w6b
+node q6b_00 -9.90 0.04 168.03
+link q6b q6b_00
+seat bench -9.28 0.78 168.03 1.56
+node q7b -9.51 0.04 173.70
+link q7b w7b
+node q7b_00 -8.46 0.04 172.98
+link q7b q7b_00
+spot terrace -8.46 0.04 172.98 1.33  -7.65 0.85 172.78
+node q7b_10 -8.34 0.04 174.81
+link q7b q7b_10
+node q7b_11 -6.41 0.04 174.46
+link q7b_10 q7b_11
+spot terrace -6.41 0.04 174.46 2.90  -6.11 1.20 175.73
+node q8b -7.57 0.04 179.62
+link q8b w8b
+node q8b_00 -6.36 0.04 179.94
+link q8b q8b_00
+spot terrace -6.36 0.04 179.94 1.19  -5.59 0.80 179.63
+node q8b_10 -7.20 0.04 177.64
+link q8b q8b_10
+node q8b_11 -5.17 0.04 176.76
+link q8b_10 q8b_11
+spot terrace -5.17 0.04 176.76 1.19  -4.29 1.50 176.41
+node q9b -4.83 0.04 185.61
+link q9b w9b
+node q9b_00 -3.93 0.04 186.44
+link q9b q9b_00
+spot terrace -3.93 0.04 186.44 0.25  -3.55 1.70 184.97
+node q9b_10 -4.72 0.04 183.87
+link q9b q9b_10
+node q9b_11 -3.12 0.04 183.02
+link q9b_10 q9b_11
+spot terrace -3.12 0.04 183.02 1.11  -1.74 1.50 182.32
+node q10b -1.76 0.04 190.61
+link q10b w10b
+node q10b_00 -1.18 0.04 190.86
+link q10b q10b_00
+spot terrace -1.18 0.04 190.86 0.90  -0.65 0.95 190.43
+node q11b 2.63 0.04 195.58
+link q11b w11b
+node q11b_00 3.58 0.04 194.72
+link q11b q11b_00
+node q11b_01 4.74 0.04 193.65
+link q11b_00 q11b_01
+spot terrace 4.74 0.04 193.65 0.83  5.73 1.70 192.73
+node q12b 7.64 0.04 201.47
+link q12b w12b
+node q12b_00 8.14 0.04 199.63
+link q12b q12b_00
+node q12b_01 8.15 0.04 197.83
+link q12b_00 q12b_01
+spot terrace 8.15 0.04 197.83 0.95  8.89 1.35 197.29
+node q12b_10 9.54 0.04 201.57
+link q12b q12b_10
+node q12b_11 11.25 0.04 202.13
+link q12b_10 q12b_11
+spot terrace 11.25 0.04 202.13 0.95  12.00 1.35 201.59
+node q13b 11.67 0.04 208.90
+link q13b w13b
+node q13b_00 12.35 0.04 207.28
+link q13b q13b_00
+spot terrace 12.35 0.04 207.28 1.21  14.96 2.00 206.30
+node q13b_10 12.96 0.04 209.78
+link q13b q13b_10
+node q13b_11 14.50 0.04 210.54
+link q13b_10 q13b_11
+spot terrace 14.50 0.04 210.54 2.76  15.00 1.80 211.79
+node q14b 13.97 0.04 216.33
+link q14b w14b
+node q14b_00 15.02 0.04 215.60
+link q14b q14b_00
+spot terrace 15.02 0.04 215.60 1.32  15.83 0.85 215.39
+node q14b_10 15.16 0.04 217.42
+link q14b q14b_10
+node q14b_11 17.32 0.04 218.01
+link q14b_10 q14b_11
+spot terrace 17.32 0.04 218.01 2.89  17.64 1.20 219.27
+node q15b 15.62 0.04 223.21
+link q15b w15b
+node q15b_00 16.32 0.04 224.22
+link q15b q15b_00
+spot terrace 16.32 0.04 224.22 0.47  17.01 1.70 222.86
+node q15b_10 16.11 0.04 221.54
+link q15b q15b_10
+node q15b_11 17.86 0.04 221.06
+link q15b_10 q15b_11
+spot terrace 17.86 0.04 221.06 1.33  19.36 1.50 220.68
 node t2a0 -7.02 0.04 139.95
 link t2a0 p2
 node t2a1 -8.41 0.04 142.31
