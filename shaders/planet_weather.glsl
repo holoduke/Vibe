@@ -34,7 +34,7 @@ layout(std140, set = 0, binding = 28) uniform PlanetWeather {
     vec4 turn;                      // how far the middle latitudes (x) and the tropics (y) have turned round the axis; zw: the slow change of the patterns
     vec4 pole;                      // xyz: the axis; w: the cloud coverage of a clear day (clouds.comp params.x)
     vec4 site;                      // xyz: the way to the site; w: its cloud coverage
-    vec4 site_sky;                  // x rain, y how closed a sheet, z 1: there is a site
+    vec4 site_sky;                  // x rain, y how closed a sheet, z 1: there is a site, w how much of a low of its own stands over it (storm_b of the last one)
     vec4 eye;                       // quaternion: the eye's ground frame (east, up, south) -> the planet's
     vec4 storm_a[kStorms];          // xyz: the centre; w: the radius (radians)
     vec4 storm_b[kStorms];          // x strength 0..1, y the arm's phase, z the turn (1 north, -1 south), w 1: a tropical storm
@@ -73,7 +73,7 @@ PW_FN vec4 planet_sky(vec3 G PW_ARG) {
     float lat = dot(G, axis), away = abs(lat);
     vec3 P = G;                                 // (the patterns are read here: wound round each low)
     float rough = pw_noise(G * 14.f) - .5f, rough2 = pw_noise(G * 33.f + 5.f) - .5f;
-    float shield = 0.f, storm_rain = 0.f, dry = 0.f, tops = 0.f, deck = 0.f;
+    float shield = 0.f, storm_rain = 0.f, dry = 0.f, tops = 0.f, deck = 0.f, cells = 0.f;
     for (int i = 0; i < kStorms; ++i) {
         vec4 A = pw.storm_a[i], B = pw.storm_b[i];
         if (B.x <= .01f) continue;
@@ -100,10 +100,16 @@ PW_FN vec4 planet_sky(vec3 G PW_ARG) {
             float env = smoothstep(.04f, .22f, r) * (1.f - smoothstep(1.35f, 2.3f, r));
             float arm = pow(.5f + .5f * cos(w), 3.2f + 3.5f * smoothstep(.4f, 1.6f, r)) * env;
             float core = exp(-pow(r / .30f, 2.f)) * mix(1.f, smoothstep(-.35f, .25f, cos(w - B.z * .5f) + r * 1.5f), smoothstep(.04f, .16f, r));
+            // (toward its end the arm comes apart in strands, and it is no broad band out there)
+            float strand = .5f + .5f * cos(3.2f * w + 2.6f * rough + 5.f * rough2), far_ = smoothstep(.45f, 1.25f, r);
+            arm *= 1.f - far_ * (.18f + .42f * strand);
             float s = max(core, arm);
             shield = max(shield, k * min(1.f, 1.15f * s)); storm_rain = max(storm_rain, k * smoothstep(.45f, .95f, s) * .85f);
             dry = max(dry, k * env * pow(.5f + .5f * cos(w - B.z * 1.5f), 2.f) * (1.f - smoothstep(.9f, 1.7f, r)));
-            tops = max(tops, k * smoothstep(.2f, .8f, s)); deck = max(deck, k * smoothstep(.3f, .8f, s));
+            // the ice cloud the winds aloft carry out ahead of the arm, and in the cold air behind it small broken clouds over the open ground
+            float ahead = pow(.5f + .5f * cos(w + B.z * .75f), 2.2f) * env;
+            tops = max(tops, k * max(smoothstep(.2f, .8f, s), .9f * smoothstep(.25f, .85f, ahead))); deck = max(deck, k * smoothstep(.3f, .8f, s));
+            cells = max(cells, k * env * pow(.5f + .5f * cos(w - B.z * 1.9f), 1.5f) * smoothstep(.30f, .62f, r) * (1.f - smoothstep(1.5f, 2.2f, r)));
         }
     }
     vec3 change = vec3(pw.turn.z, pw.turn.w, .7f * pw.turn.z - .4f * pw.turn.w);
@@ -135,19 +141,23 @@ PW_FN vec4 planet_sky(vec3 G PW_ARG) {
     }
     float cover = mix(mid, low, tropics), sheet = mix(mid_deck, low_deck, tropics), rain = mix(mid_rain, low_rain, tropics);
     cover *= 1.f - .85f * dry; rain *= 1.f - dry;
+    cover = max(cover, cells * (.30f + .30f * smoothstep(.40f, .66f, pw_noise(G * 46.f + 21.f) + .4f * rough2)));
     float high = max(max(tops, tropics * anvils), .8f * smoothstep(.52f, .74f, pw_fbm(P * vec3(3.1f) + change + 90.f)));
     rain = max(rain, storm_rain);
     float closed = smoothstep(.03f, .60f, rain);      // (it does not rain from an open sky)
     return clamp(vec4(max(max(cover, shield), .88f * closed), rain, max(max(sheet, deck), .9f * closed), high), 0.f, 1.f);
 }
 
-// How much of the site's own weather holds at G: all of it within some 150 km, none from 700 on, along a ragged line.
+// How much of the site's own weather holds at G: all of it within some 150 km, none from 700 on, along a ragged line. Under a closed
+// sky only near the site, 60 km and none from 220 on: from there the cloud is the site's own low, with its arm, its gaps and its eye
+// (2026-12-30: one even patch of deck, 1000 km across, lay over that spiral - from the air a lid, from space a stain).
 PW_FN float pw_site(vec3 G PW_ARG) {
     if (pw.site_sky.z < .5f) return 0.f;
     float km = kPlanetKm * acos(clamp(dot(G, vec3(pw.site)), -1.f, 1.f));
     if (km > 900.f) return 0.f;
-    km += smoothstep(60.f, 300.f, km) * (460.f * (pw_noise(G * 24.f + 11.f) - .5f) + 160.f * (pw_noise(G * 70.f + 3.f) - .5f));
-    return 1.f - smoothstep(170.f, 640.f, km);
+    float low = pw.site_sky.w;
+    km += smoothstep(60.f, 300.f, km) * (1.f - .6f * low) * (460.f * (pw_noise(G * 24.f + 11.f) - .5f) + 160.f * (pw_noise(G * 70.f + 3.f) - .5f));
+    return 1.f - smoothstep(mix(170.f, 62.f, low), mix(640.f, 220.f, low), km);
 }
 // `sky`: planet_sky at G. -> x cloud COVERAGE as the cloud shader counts it, y rain, z sheet, w high cloud, with the site's in it.
 PW_FN vec4 pw_with_site(vec3 G, vec4 sky PW_ARG) {

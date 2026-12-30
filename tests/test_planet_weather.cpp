@@ -72,7 +72,8 @@ TEST_CASE("The planet map and the window round the eye find their places again",
     }
 }
 
-// VIBE_TEST_PLANET_MAP=<file.ppm>: a picture of the whole planet's clouds (north up) - to look at the weather without the game.
+// VIBE_TEST_PLANET_MAP=<file.ppm>: a picture of the whole planet's clouds (north up) - to look at the weather without the game. VIBE_TEST_PLANET_SITE=<cover>: with that
+// weather at the site; VIBE_TEST_PLANET_ZOOM=<km>: only so far round the site, a ring every 200 km.
 TEST_CASE("A picture of the planet's weather", "[planet_weather]") {
     const char* f = std::getenv("VIBE_TEST_PLANET_MAP");
     if (!f) return;
@@ -80,12 +81,17 @@ TEST_CASE("A picture of the planet's weather", "[planet_weather]") {
     pwx::Site site; if (const char* c = std::getenv("VIBE_TEST_PLANET_SITE")) { site.cover = float(std::atof(c)); site.coverage = glm::mix(0.18f, 0.97f, site.cover); site.rain = site.cover; }
     const auto s = at(t ? std::atof(t) : 4.27e10, site); const int W = 1600, H = 800; std::vector<unsigned char> px(size_t(W) * H * 3);
     const glm::vec3 up(kPole), x = glm::normalize(glm::cross(up, glm::vec3(0, 1, 0))), y = glm::cross(up, x);
+    const char* zoom = std::getenv("VIBE_TEST_PLANET_ZOOM"); const float reach = zoom ? float(std::atof(zoom)) / 6360.0f : 0.0f;
+    const glm::vec3 S(glm::normalize(site.way)), east = glm::normalize(glm::cross(up, S)), north = glm::cross(S, east);
     for (int j = 0; j < H; ++j) for (int i = 0; i < W; ++i) {
         const float la = (0.5f - (float(j) + 0.5f) / H) * 3.14159265f, lo = (float(i) + 0.5f) / W * 6.2831853f;
-        const glm::vec3 G = up * std::sin(la) + (x * std::cos(lo) + y * std::sin(lo)) * std::cos(la);
+        glm::vec3 G = up * std::sin(la) + (x * std::cos(lo) + y * std::sin(lo)) * std::cos(la);
+        const glm::vec2 off = glm::vec2(float(i) - 0.5f * W, 0.5f * H - float(j)) * (2.0f * reach / H); const float r = glm::length(off);
+        if (zoom) G = r < 1e-6f ? S : S * std::cos(r) + (east * off.x + north * off.y) * (std::sin(r) / r);
         const glm::vec4 k = pwx::pw_with_site(G, pwx::planet_sky(G, s), s); const float c = (k.x - 0.18f) / 0.79f;
         const glm::vec3 col = glm::mix(glm::vec3(0.02f, 0.10f, 0.25f), glm::vec3(1.0f), c) + glm::vec3(0.25f, 0, 0) * k.y;
-        for (int q = 0; q < 3; ++q) px[size_t(j * W + i) * 3 + size_t(q)] = (unsigned char)(255.0f * glm::clamp(col[q], 0.0f, 1.0f));
+        const bool ring = zoom && std::fmod(r * 6360.0f + 100.0f, 200.0f) > 98.0f && std::fmod(r * 6360.0f + 100.0f, 200.0f) < 102.0f;
+        for (int q = 0; q < 3; ++q) px[size_t(j * W + i) * 3 + size_t(q)] = (unsigned char)(255.0f * glm::clamp(ring ? 0.6f * col[q] : col[q], 0.0f, 1.0f));
     }
     if (FILE* o = std::fopen(f, "wb")) { std::fprintf(o, "P6\n%d %d\n255\n", W, H); std::fwrite(px.data(), 1, px.size(), o); std::fclose(o); }
 }

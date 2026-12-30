@@ -97,6 +97,19 @@ TEST_CASE("the day's sky, the deck and the night's fill are mixed by the weather
     CHECK(sky_light::eval(night, glm::vec3(0, -1, 0)).b == Approx(0.0f).margin(1e-4f));
 }
 
+TEST_CASE("the shade of a low sun is lifted, not far above noon's, and a high sun's is left alone", "[sky_light]") {
+    const auto up = [](float deg) {
+        const glm::vec3 sun = sun_at(deg);
+        return sky_light::eval(sky_light::project_clear(sun), glm::vec3(0, 1, 0)).g * sky_light::low_sun_fill(sun.y);
+    };
+    CHECK(sky_light::low_sun_fill(0.60f) == 1.0f);
+    CHECK(sky_light::low_sun_fill(0.12f) == Approx(2.2f));
+    CHECK(sky_light::low_sun_fill(-0.05f) == Approx(1.6f));
+    for (float y = -0.2f; y < 0.8f; y += 0.01f) CHECK(std::abs(sky_light::low_sun_fill(y + 0.01f) - sky_light::low_sun_fill(y)) < 0.07f);      // (no jump as the sun moves)
+    const float noon = up(55.0f);
+    for (float d = 34.0f; d > 4.0f; d -= 2.0f) { INFO(d); CHECK(up(d) < noon * 1.45f); CHECK(up(d) > noon * 0.55f); }
+}
+
 TEST_CASE("the land's bounce: the land's colour lit by the sun's height and the sky", "[sky_light]") {
     const glm::vec3 b = sky_light::ground_bounce(sun_at(30.0f), glm::vec3(2.0f), glm::vec3(0.2f), glm::vec3(0.2f));
     CHECK(b.g == Approx(0.2f * (2.0f * 0.5f + 0.2f)).margin(1e-4f));

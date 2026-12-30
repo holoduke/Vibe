@@ -58,7 +58,8 @@ inline State state_at(double seconds, const glm::dvec3& pole, float clear, const
     const glm::vec3 C = glm::normalize(S + 0.085f * pw), e = glm::normalize(glm::cross(axis, C)), n = glm::cross(C, e);
     const float r = std::acos(glm::clamp(glm::dot(S, C), -1.0f, 1.0f)) / 0.17f, th = std::atan2(glm::dot(S, n), glm::dot(S, e));
     s.storm_a[kStorms - 1] = glm::vec4(C, 0.17f);
-    s.storm_b[kStorms - 1] = glm::vec4(site.on ? glm::smoothstep(0.72f, 0.95f, site.cover) : 0.0f, th + hemi * 1.75f * std::log(r), hemi, 0.0f);
+    s.site_sky.w = site.on ? glm::smoothstep(0.72f, 0.95f, site.cover) : 0.0f;
+    s.storm_b[kStorms - 1] = glm::vec4(s.site_sky.w, th + hemi * 1.75f * std::log(r), hemi, 0.0f);
     return s;
 }
 
