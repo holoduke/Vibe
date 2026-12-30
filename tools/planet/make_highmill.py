@@ -20,18 +20,18 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit_lib as K
 import highmill_plan as plan
-import highmill_first as first, highmill_neon as neon, highmill_arcade as arcade_, highmill_shops as shops_, highmill_street as street_, highmill_screens as screens_, highmill_ground as ground_, highmill_air as air_, highmill_sound as sound_
+import neo_more as more, highmill_first as first, highmill_neon as neon, highmill_arcade as arcade_, highmill_shops as shops_, highmill_street as street_, highmill_screens as screens_, highmill_ground as ground_, highmill_air as air_, highmill_sound as sound_
 
 OUT = plan.OUT
 DESIGNS = {}
-for m, names in ((first, 'twist lattice lantern waves'), (neon, 'needle blade stack gate loop capsule'), (arcade_, 'arcade'), (shops_, 'shops'), (street_, 'stall terrace shelter pods bikes corner'), (screens_, 'scr_dragon scr_whale scr_oracle scr_skull scr_racer'), (ground_, 'ground'), (air_, 'air')):
+for m, names in ((first, 'twist lattice lantern waves'), (neon, 'needle blade stack gate loop capsule'), (arcade_, 'arcade'), (shops_, 'shops'), (more, 'weave bamboo fan deco forest'), (street_, 'stall terrace shelter pods bikes corner'), (screens_, 'scr_dragon scr_whale scr_oracle scr_skull scr_racer'), (ground_, 'ground'), (air_, 'air')):
     for n in names.split(): DESIGNS[n] = getattr(m, n)
 
 
 # the towers and what stands about are a kit (assets/kits/neo, `pkg:neo_kit/..`) that all of Neo City's quarters are built from: make_neo.py
 DESIGNS['bays'] = lambda: street_.bays(plan.PLOTS)
 KIT = os.path.join(os.path.dirname(os.path.dirname(OUT)), 'kits', 'neo')
-SHARED = 'twist lattice lantern waves needle blade stack gate loop capsule stall terrace shelter pods bikes corner'.split()
+SHARED = 'twist lattice lantern waves needle blade stack gate loop capsule weave bamboo fan deco forest stall terrace shelter pods bikes corner'.split()
 
 
 def make(name, f, OUT=OUT):

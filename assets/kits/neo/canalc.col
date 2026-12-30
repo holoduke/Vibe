@@ -1,0 +1,41 @@
+# canalc: in its own frame (tools/planet/make_highmill.py)
+plant boxball -9.40 5.08 7.66 0.43 out
+plant boxball -14.63 11.88 7.66 0.37 out
+plant lavender -9.44 11.88 7.66 0.39 out
+plant lavender -12.03 18.68 7.66 0.38 out
+plant boxball -9.20 18.68 7.66 0.34 out
+plant lavender -14.36 11.88 -7.66 0.39 out
+plant grass -9.11 18.68 -7.66 0.34 out
+box -15.800 4.400 -7.400 -8.000 23.529 7.400
+plant lavender -6.79 11.88 7.51 0.43 out
+plant grass -1.11 5.08 -7.51 0.42 out
+plant lavender -1.21 11.88 -7.51 0.43 out
+plant lavender -6.74 11.88 -7.51 0.40 out
+box -8.000 4.400 -7.400 0.000 16.784 7.400
+plant grass 1.39 8.48 7.66 0.36 out
+plant lavender 1.34 11.88 7.66 0.38 out
+plant boxball 6.42 11.88 7.66 0.45 out
+plant lavender 4.04 8.48 -7.66 0.32 out
+plant lavender 3.59 11.88 -7.66 0.37 out
+plant lavender 1.18 11.88 -7.66 0.45 out
+plant lavender 6.11 15.28 -7.66 0.42 out
+box 0.000 4.400 -7.400 7.600 20.075 7.400
+plant grass 11.57 5.08 7.51 0.40 out
+plant lavender 8.86 8.48 7.51 0.34 out
+plant boxball 11.76 15.28 7.51 0.39 out
+plant grass 11.83 5.08 -7.51 0.40 out
+plant grass 9.02 5.08 -7.51 0.38 out
+plant lavender 11.68 8.48 -7.51 0.35 out
+plant grass 8.81 11.88 -7.51 0.33 out
+box 7.600 4.400 -7.400 15.800 20.239 7.400
+lightin -10.53 3.50 8.80 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 0.1 0.75 1.3 glow
+lightin -2.63 3.50 8.80 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 0.1 1.1 0.55 glow
+lightin 10.53 3.50 8.80 1.50 spot 0.000 -0.989 0.148 38 76 night reach 11 colour 0.1 0.75 1.3 glow
+lightin 10.53 3.50 -8.80 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 0.1 1.1 0.55 glow
+lightin 2.63 3.50 -8.80 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 0.1 0.75 1.3 glow
+lightin -10.53 3.50 -8.80 1.50 spot 0.000 -0.989 -0.148 38 76 night reach 11 colour 0.1 0.75 1.3 glow
+lightin -8.45 6.10 -8.90 1.50 spot 0.000 -0.958 -0.287 34 76 night reach 13 colour 1.35 0.1 0.62 glow
+lightin -7.55 6.10 8.90 1.50 spot 0.000 -0.958 0.287 34 76 night reach 13 colour 1.4 0.62 0.12 glow
+lightin 7.15 6.10 -8.90 1.50 spot 0.000 -0.958 -0.287 34 76 night reach 13 colour 0.55 0.22 1.4 glow
+lightin 8.05 6.10 8.90 1.50 spot 0.000 -0.958 0.287 34 76 night reach 13 colour 0.1 1.1 0.55 glow
+box -15.800 0.000 -7.000 15.800 4.400 7.000

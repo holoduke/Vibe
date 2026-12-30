@@ -1,0 +1,663 @@
+# cubes: in its own frame (tools/planet/make_highmill.py)
+plant boxball -20.75 99.99 9.39 0.62 out
+plant boxball -20.75 99.99 10.86 0.82 out
+plant boxball -20.75 99.99 12.01 0.84 out
+plant grass -20.75 99.99 13.02 0.66 out
+plant grass -20.75 99.99 14.58 0.61 out
+plant boxball -20.37 99.99 14.75 0.72 out
+plant boxball -19.35 99.99 14.75 0.77 out
+plant grass -18.10 99.99 14.75 0.78 out
+plant lavender -16.72 99.99 14.75 0.67 out
+plant grass -15.42 99.99 14.75 0.74 out
+plant mountain_birch -18.53 99.96 10.87 3.75 out
+plant young_aspen -19.18 111.96 10.97 3.37 out
+plant mountain_birch -17.57 129.96 11.16 4.58 out
+plant boxball -15.25 135.99 8.29 0.61 out
+plant grass -15.25 135.99 7.40 0.71 out
+plant lavender -15.25 135.99 6.23 0.88 out
+plant grass -15.25 135.99 4.72 0.69 out
+plant grass -15.25 135.99 3.68 0.77 out
+plant lavender -20.75 135.99 3.51 0.85 out
+plant grass -20.75 135.99 4.82 0.78 out
+plant grass -20.75 135.99 5.78 0.79 out
+plant boxball -20.75 135.99 7.44 0.84 out
+plant boxball -20.75 135.99 8.28 0.76 out
+plant boxball -20.61 135.99 8.75 0.64 out
+plant boxball -19.33 135.99 8.75 0.76 out
+plant grass -17.91 135.99 8.75 0.79 out
+plant lavender -16.74 135.99 8.75 0.78 out
+plant grass -15.61 135.99 8.75 0.69 out
+plant aspen -18.33 135.96 4.82 5.38 out
+plant alder -16.80 141.96 -13.08 4.66 out
+plant boxball -15.25 141.99 -3.52 0.63 out
+plant boxball -15.25 141.99 -4.74 0.65 out
+plant grass -15.25 141.99 -6.18 0.69 out
+plant grass -15.25 141.99 -7.36 0.82 out
+plant grass -15.25 141.99 -8.40 0.67 out
+plant boxball -20.75 141.99 -8.26 0.84 out
+plant boxball -20.75 141.99 -7.22 0.73 out
+plant grass -20.75 141.99 -6.10 0.68 out
+plant grass -20.75 141.99 -4.98 0.73 out
+plant grass -20.75 141.99 -3.68 0.74 out
+plant boxball -20.21 141.99 -3.25 0.65 out
+plant grass -19.02 141.99 -3.25 0.72 out
+plant lavender -18.05 141.99 -3.25 0.77 out
+plant grass -16.62 141.99 -3.25 0.77 out
+plant grass -15.75 141.99 -3.25 0.85 out
+plant lavender -15.83 141.99 -8.75 0.81 out
+plant grass -16.75 141.99 -8.75 0.63 out
+plant boxball -18.16 141.99 -8.75 0.83 out
+plant boxball -19.41 141.99 -8.75 0.74 out
+plant boxball -20.46 141.99 -8.75 0.73 out
+plant grass -15.25 141.99 2.35 0.70 out
+plant grass -15.25 141.99 1.36 0.81 out
+plant grass -15.25 141.99 -0.11 0.68 out
+plant boxball -15.25 141.99 -1.05 0.68 out
+plant boxball -15.25 141.99 -2.50 0.82 out
+plant grass -20.75 141.99 -2.35 0.88 out
+plant boxball -20.75 141.99 -1.01 0.66 out
+plant boxball -20.75 141.99 -0.24 0.64 out
+plant boxball -20.75 141.99 1.40 0.79 out
+plant grass -20.75 141.99 2.62 0.82 out
+plant grass -20.35 141.99 2.75 0.72 out
+plant grass -19.02 141.99 2.75 0.68 out
+plant boxball -18.15 141.99 2.75 0.74 out
+plant boxball -16.99 141.99 2.75 0.62 out
+plant grass -15.59 141.99 2.75 0.74 out
+plant boxball -15.74 141.99 -2.75 0.69 out
+plant boxball -16.78 141.99 -2.75 0.81 out
+plant boxball -18.17 141.99 -2.75 0.61 out
+plant grass -19.36 141.99 -2.75 0.76 out
+plant grass -20.56 141.99 -2.75 0.71 out
+plant aspen -17.29 141.96 -0.97 4.69 out
+plant grass -9.25 129.99 -9.56 0.70 out
+plant boxball -9.25 129.99 -10.64 0.66 out
+plant boxball -9.25 129.99 -11.96 0.69 out
+plant grass -9.25 129.99 -13.17 0.69 out
+plant lavender -9.25 129.99 -14.21 0.85 out
+plant boxball -9.80 129.99 -14.75 0.75 out
+plant grass -10.58 129.99 -14.75 0.64 out
+plant grass -11.96 129.99 -14.75 0.68 out
+plant grass -13.40 129.99 -14.75 0.65 out
+plant boxball -14.24 129.99 -14.75 0.70 out
+plant lavender -9.25 135.99 2.28 0.87 out
+plant grass -9.25 135.99 1.36 0.65 out
+plant grass -9.25 135.99 -0.14 0.61 out
+plant boxball -9.25 135.99 -1.19 0.73 out
+plant boxball -9.25 135.99 -2.50 0.69 out
+plant grass -14.20 135.99 2.75 0.84 out
+plant boxball -13.24 135.99 2.75 0.83 out
+plant boxball -12.13 135.99 2.75 0.88 out
+plant grass -10.64 135.99 2.75 0.75 out
+plant lavender -9.64 135.99 2.75 0.69 out
+plant alder -11.44 135.96 0.28 3.69 out
+plant young_aspen -12.24 135.96 7.13 3.20 out
+plant boxball -9.25 141.99 -9.44 0.73 out
+plant boxball -9.25 141.99 -10.97 0.65 out
+plant grass -9.25 141.99 -11.85 0.81 out
+plant grass -9.25 141.99 -13.22 0.66 out
+plant grass -9.25 141.99 -14.18 0.63 out
+plant boxball -14.75 141.99 -14.40 0.61 out
+plant grass -14.75 141.99 -13.19 0.71 out
+plant grass -14.75 141.99 -11.93 0.61 out
+plant grass -14.75 141.99 -10.82 0.67 out
+plant boxball -14.75 141.99 -9.76 0.70 out
+plant boxball -14.47 141.99 -9.25 0.83 out
+plant boxball -13.22 141.99 -9.25 0.63 out
+plant grass -12.05 141.99 -9.25 0.86 out
+plant lavender -10.81 141.99 -9.25 0.70 out
+plant grass -9.66 141.99 -9.25 0.72 out
+plant boxball -9.46 141.99 -14.75 0.83 out
+plant grass -10.67 141.99 -14.75 0.64 out
+plant grass -12.23 141.99 -14.75 0.63 out
+plant grass -13.40 141.99 -14.75 0.82 out
+plant boxball -14.30 141.99 -14.75 0.82 out
+plant alder -12.34 141.96 -4.93 4.96 out violet
+plant boxball -8.24 75.99 14.75 0.75 out
+plant boxball -7.01 75.99 14.75 0.70 out
+plant boxball -6.21 75.99 14.75 0.68 out
+plant lavender -4.94 75.99 14.75 0.68 out
+plant grass -3.76 75.99 14.75 0.78 out
+plant rowan_shoot -5.54 75.96 12.04 2.98 out
+plant boxball -3.25 93.99 14.29 0.69 out
+plant grass -3.25 93.99 13.44 0.85 out
+plant lavender -3.25 93.99 11.81 0.81 out
+plant grass -3.25 93.99 10.94 0.75 out
+plant boxball -3.25 93.99 9.47 0.62 out
+plant boxball -8.44 93.99 14.75 0.73 out
+plant boxball -6.98 93.99 14.75 0.62 out
+plant grass -5.86 93.99 14.75 0.72 out
+plant lavender -4.81 93.99 14.75 0.69 out
+plant grass -3.45 93.99 14.75 0.80 out
+plant mountain_birch -6.23 93.96 11.10 4.17 out
+plant lavender -3.25 105.99 14.26 0.84 out
+plant grass -3.25 105.99 13.42 0.63 out
+plant boxball -3.25 105.99 12.10 0.63 out
+plant boxball -3.25 105.99 10.96 0.75 out
+plant boxball -3.25 105.99 9.55 0.65 out
+plant grass -8.75 105.99 9.40 0.86 out
+plant grass -8.75 105.99 10.62 0.61 out
+plant boxball -8.75 105.99 12.06 0.78 out
+plant boxball -8.75 105.99 13.31 0.68 out
+plant boxball -8.75 105.99 14.17 0.83 out
+plant boxball -8.41 105.99 14.75 0.66 out
+plant grass -7.28 105.99 14.75 0.86 out
+plant grass -6.00 105.99 14.75 0.62 out
+plant grass -4.67 105.99 14.75 0.81 out
+plant boxball -3.81 105.99 14.75 0.64 out
+plant aspen -6.76 105.96 12.05 4.38 out
+plant rowan -7.17 129.96 -13.13 3.43 out
+plant grass -3.25 135.99 2.32 0.71 out
+plant grass -3.25 135.99 1.08 0.82 out
+plant grass -3.25 135.99 -0.06 0.84 out
+plant boxball -3.25 135.99 -1.23 0.64 out
+plant boxball -3.25 135.99 -2.48 0.62 out
+plant grass -8.75 135.99 -2.50 0.80 out
+plant boxball -8.75 135.99 -1.44 0.85 out
+plant boxball -8.75 135.99 -0.23 0.61 out
+plant boxball -8.75 135.99 1.00 0.77 out
+plant grass -8.75 135.99 2.44 0.60 out
+plant grass -8.33 135.99 2.75 0.62 out
+plant grass -7.30 135.99 2.75 0.66 out
+plant grass -5.95 135.99 2.75 0.85 out
+plant grass -4.63 135.99 2.75 0.74 out
+plant boxball -3.75 135.99 2.75 0.77 out
+plant grass -3.45 135.99 -2.75 0.74 out
+plant boxball -5.02 135.99 -2.75 0.81 out
+plant boxball -6.01 135.99 -2.75 0.79 out
+plant boxball -7.39 135.99 -2.75 0.66 out
+plant grass -8.28 135.99 -2.75 0.86 out
+plant young_aspen -5.00 135.96 -0.61 4.21 out violet
+plant boxball -3.25 135.99 8.52 0.73 out
+plant boxball -3.25 135.99 7.14 0.73 out
+plant grass -3.25 135.99 5.81 0.69 out
+plant lavender -3.25 135.99 4.69 0.70 out
+plant grass -3.25 135.99 3.66 0.84 out
+plant boxball -8.75 135.99 3.70 0.65 out
+plant boxball -8.75 135.99 4.81 0.76 out
+plant grass -8.75 135.99 5.77 0.78 out
+plant lavender -8.75 135.99 7.11 0.85 out
+plant grass -8.75 135.99 8.36 0.80 out
+plant grass -8.61 135.99 8.75 0.80 out
+plant grass -7.11 135.99 8.75 0.88 out
+plant grass -5.85 135.99 8.75 0.64 out
+plant grass -4.75 135.99 8.75 0.68 out
+plant boxball -3.45 135.99 8.75 0.87 out
+plant boxball -3.51 135.99 3.25 0.79 out
+plant boxball -4.80 135.99 3.25 0.69 out
+plant boxball -5.80 135.99 3.25 0.68 out
+plant grass -7.23 135.99 3.25 0.71 out
+plant grass -8.39 135.99 3.25 0.81 out
+plant grass -3.25 141.99 -9.45 0.74 out
+plant boxball -3.25 141.99 -11.02 0.81 out
+plant boxball -3.25 141.99 -12.01 0.79 out
+plant boxball -3.25 141.99 -13.39 0.66 out
+plant grass -3.25 141.99 -14.28 0.86 out
+plant boxball -8.75 141.99 -14.22 0.61 out
+plant boxball -8.75 141.99 -13.14 0.67 out
+plant boxball -8.75 141.99 -12.08 0.69 out
+plant grass -8.75 141.99 -10.80 0.60 out
+plant grass -8.75 141.99 -9.53 0.83 out
+plant boxball -8.28 141.99 -9.25 0.62 out
+plant boxball -7.30 141.99 -9.25 0.65 out
+plant grass -5.92 141.99 -9.25 0.63 out
+plant grass -4.74 141.99 -9.25 0.76 out
+plant grass -3.76 141.99 -9.25 0.78 out
+plant grass -3.42 141.99 -14.75 0.65 out
+plant lavender -4.97 141.99 -14.75 0.67 out
+plant grass -5.80 141.99 -14.75 0.77 out
+plant boxball -7.36 141.99 -14.75 0.76 out
+plant boxball -8.61 141.99 -14.75 0.75 out
+plant mountain_birch -0.84 57.96 11.64 4.01 out
+plant boxball 2.75 81.99 14.53 0.70 out
+plant grass 2.75 81.99 13.32 0.82 out
+plant lavender 2.75 81.99 12.14 0.75 out
+plant grass 2.75 81.99 10.68 0.85 out
+plant boxball 2.75 81.99 9.56 0.66 out
+plant boxball -2.54 81.99 14.75 0.75 out
+plant boxball -1.42 81.99 14.75 0.75 out
+plant boxball -0.04 81.99 14.75 0.73 out
+plant grass 1.08 81.99 14.75 0.87 out
+plant grass 2.36 81.99 14.75 0.68 out
+plant grass 2.75 135.99 -3.40 0.68 out
+plant grass 2.75 135.99 -4.99 0.85 out
+plant grass 2.75 135.99 -5.84 0.73 out
+plant boxball 2.75 135.99 -7.09 0.76 out
+plant boxball 2.75 135.99 -8.49 0.78 out
+plant grass -2.75 135.99 -8.59 0.74 out
+plant grass -2.75 135.99 -7.20 0.67 out
+plant boxball -2.75 135.99 -6.00 0.86 out
+plant boxball -2.75 135.99 -4.96 0.78 out
+plant boxball -2.75 135.99 -3.66 0.62 out
+plant boxball -2.58 135.99 -3.25 0.81 out
+plant boxball -1.25 135.99 -3.25 0.85 out
+plant grass 0.04 135.99 -3.25 0.65 out
+plant lavender 1.28 135.99 -3.25 0.70 out
+plant grass 2.33 135.99 -3.25 0.85 out
+plant grass 2.47 135.99 -8.75 0.69 out
+plant boxball 1.03 135.99 -8.75 0.62 out
+plant boxball -0.18 135.99 -8.75 0.86 out
+plant grass -1.27 135.99 -8.75 0.66 out
+plant lavender -2.22 135.99 -8.75 0.71 out
+plant young_aspen -0.15 135.96 -6.89 3.17 out
+plant mountain_birch 0.61 135.96 0.17 4.87 out
+plant boxball 2.75 135.99 8.44 0.78 out
+plant boxball 2.75 135.99 7.13 0.73 out
+plant grass 2.75 135.99 5.89 0.76 out
+plant grass 2.75 135.99 4.74 0.78 out
+plant grass 2.75 135.99 3.80 0.84 out
+plant grass -2.75 135.99 3.80 0.87 out
+plant grass -2.75 135.99 4.94 0.72 out
+plant grass -2.75 135.99 5.99 0.72 out
+plant boxball -2.75 135.99 7.24 0.75 out
+plant boxball -2.75 135.99 8.35 0.86 out
+plant grass -2.55 135.99 8.75 0.67 out
+plant boxball -1.23 135.99 8.75 0.81 out
+plant boxball -0.16 135.99 8.75 0.84 out
+plant boxball 1.28 135.99 8.75 0.69 out
+plant grass 2.32 135.99 8.75 0.69 out
+plant boxball 2.50 135.99 3.25 0.65 out
+plant grass 1.34 135.99 3.25 0.73 out
+plant lavender -0.11 135.99 3.25 0.81 out
+plant grass -0.96 135.99 3.25 0.71 out
+plant boxball -2.39 135.99 3.25 0.84 out
+plant grass 8.75 45.99 14.51 0.70 out
+plant boxball 8.75 45.99 13.29 0.71 out
+plant boxball 8.75 45.99 12.09 0.85 out
+plant boxball 8.75 45.99 10.69 0.77 out
+plant grass 8.75 45.99 9.43 0.79 out
+plant boxball 3.48 45.99 14.75 0.82 out
+plant grass 4.93 45.99 14.75 0.83 out
+plant lavender 6.23 45.99 14.75 0.71 out
+plant grass 7.39 45.99 14.75 0.62 out
+plant boxball 8.58 45.99 14.75 0.82 out
+plant young_aspen 5.69 45.96 11.86 3.78 out
+plant grass 8.75 75.99 8.60 0.86 out
+plant lavender 8.75 75.99 7.16 0.76 out
+plant grass 8.75 75.99 6.20 0.88 out
+plant boxball 8.75 75.99 4.86 0.61 out
+plant boxball 8.75 75.99 3.38 0.85 out
+plant boxball 8.58 75.99 3.25 0.84 out
+plant grass 7.37 75.99 3.25 0.62 out
+plant grass 5.90 75.99 3.25 0.68 out
+plant grass 4.71 75.99 3.25 0.62 out
+plant boxball 3.48 75.99 3.25 0.75 out
+plant mountain_birch 7.14 75.96 5.29 3.32 out plum
+plant grass 8.75 81.99 14.49 0.65 out
+plant boxball 8.75 81.99 13.28 0.64 out
+plant boxball 8.75 81.99 11.81 0.81 out
+plant boxball 8.75 81.99 10.86 0.81 out
+plant lavender 8.75 81.99 9.53 0.61 out
+plant grass 3.25 81.99 9.40 0.68 out
+plant grass 3.25 81.99 10.99 0.85 out
+plant grass 3.25 81.99 11.84 0.73 out
+plant boxball 3.25 81.99 13.09 0.76 out
+plant boxball 3.25 81.99 14.49 0.78 out
+plant grass 3.41 81.99 14.75 0.74 out
+plant grass 4.80 81.99 14.75 0.67 out
+plant boxball 6.00 81.99 14.75 0.86 out
+plant boxball 7.04 81.99 14.75 0.78 out
+plant boxball 8.34 81.99 14.75 0.62 out
+plant boxball 8.58 81.99 9.25 0.81 out
+plant boxball 7.25 81.99 9.25 0.85 out
+plant grass 5.96 81.99 9.25 0.65 out
+plant lavender 4.72 81.99 9.25 0.70 out
+plant grass 3.67 81.99 9.25 0.85 out
+plant boxball 8.75 87.99 2.58 0.81 out
+plant boxball 8.75 87.99 1.25 0.85 out
+plant grass 8.75 87.99 -0.04 0.65 out
+plant lavender 8.75 87.99 -1.28 0.70 out
+plant grass 8.75 87.99 -2.33 0.85 out
+plant boxball 3.63 87.99 2.75 0.81 out
+plant grass 4.77 87.99 2.75 0.86 out
+plant grass 6.04 87.99 2.75 0.84 out
+plant grass 7.07 87.99 2.75 0.75 out
+plant grass 8.52 87.99 2.75 0.64 out
+plant mountain_birch 6.20 87.96 -0.08 4.08 out
+plant grass 8.43 93.99 -14.75 0.69 out
+plant boxball 7.31 93.99 -14.75 0.86 out
+plant boxball 6.08 93.99 -14.75 0.72 out
+plant boxball 4.98 93.99 -14.75 0.66 out
+plant grass 3.66 93.99 -14.75 0.70 out
+plant young_aspen 5.95 93.96 -11.20 3.20 out
+plant grass 8.75 105.99 -9.74 0.80 out
+plant grass 8.75 105.99 -10.89 0.70 out
+plant grass 8.75 105.99 -12.22 0.70 out
+plant grass 8.75 105.99 -13.12 0.80 out
+plant boxball 8.75 105.99 -14.58 0.77 out
+plant boxball 3.25 105.99 -14.53 0.74 out
+plant boxball 3.25 105.99 -13.19 0.75 out
+plant grass 3.25 105.99 -11.96 0.77 out
+plant grass 3.25 105.99 -10.89 0.62 out
+plant grass 3.25 105.99 -9.78 0.86 out
+plant boxball 3.54 105.99 -9.25 0.69 out
+plant grass 4.72 105.99 -9.25 0.64 out
+plant lavender 6.21 105.99 -9.25 0.82 out
+plant grass 7.24 105.99 -9.25 0.69 out
+plant boxball 8.57 105.99 -9.25 0.75 out
+plant boxball 8.61 105.99 -14.75 0.66 out
+plant grass 7.39 105.99 -14.75 0.73 out
+plant grass 5.78 105.99 -14.75 0.65 out
+plant lavender 4.58 105.99 -14.75 0.68 out
+plant boxball 3.66 105.99 -14.75 0.82 out
+plant young_aspen 6.39 105.96 -6.16 4.51 out
+plant grass 14.75 39.99 14.63 0.63 out
+plant grass 14.75 39.99 13.30 0.70 out
+plant grass 14.75 39.99 11.86 0.86 out
+plant boxball 14.75 39.99 10.74 0.65 out
+plant boxball 14.75 39.99 9.69 0.64 out
+plant boxball 9.58 39.99 14.75 0.74 out
+plant boxball 10.68 39.99 14.75 0.62 out
+plant boxball 11.86 39.99 14.75 0.70 out
+plant grass 13.27 39.99 14.75 0.88 out
+plant lavender 14.43 39.99 14.75 0.61 out
+plant rowan 11.57 39.96 12.06 4.88 out
+plant alder 12.58 51.96 0.66 4.29 out
+plant aspen 12.83 57.96 5.67 3.59 out
+plant grass 14.75 63.99 2.41 0.73 out
+plant grass 14.75 63.99 1.05 0.78 out
+plant grass 14.75 63.99 -0.22 0.62 out
+plant boxball 14.75 63.99 -1.16 0.78 out
+plant boxball 14.75 63.99 -2.48 0.62 out
+plant boxball 14.39 63.99 -2.75 0.78 out
+plant boxball 13.30 63.99 -2.75 0.76 out
+plant grass 11.82 63.99 -2.75 0.60 out
+plant grass 10.57 63.99 -2.75 0.61 out
+plant grass 9.62 63.99 -2.75 0.77 out
+plant aspen 11.52 63.96 -1.19 4.70 out
+plant boxball 14.75 69.99 8.47 0.76 out
+plant boxball 14.75 69.99 6.98 0.69 out
+plant boxball 14.75 69.99 5.97 0.69 out
+plant lavender 14.75 69.99 4.64 0.68 out
+plant grass 14.75 69.99 3.72 0.66 out
+plant grass 9.64 69.99 8.75 0.73 out
+plant grass 10.86 69.99 8.75 0.79 out
+plant lavender 12.05 69.99 8.75 0.86 out
+plant grass 13.05 69.99 8.75 0.80 out
+plant boxball 14.19 69.99 8.75 0.67 out
+plant boxball 14.36 69.99 3.25 0.81 out
+plant grass 13.12 69.99 3.25 0.75 out
+plant grass 11.79 69.99 3.25 0.61 out
+plant grass 10.76 69.99 3.25 0.81 out
+plant boxball 9.75 69.99 3.25 0.74 out
+plant alder 11.58 99.96 -6.04 4.72 out
+plant boxball 14.75 105.99 -9.66 0.69 out
+plant boxball 14.75 105.99 -10.86 0.70 out
+plant grass 14.75 105.99 -12.00 0.62 out
+plant lavender 14.75 105.99 -13.06 0.72 out
+plant grass 14.75 105.99 -14.63 0.63 out
+plant boxball 9.25 105.99 -14.18 0.63 out
+plant grass 9.25 105.99 -13.44 0.86 out
+plant grass 9.25 105.99 -12.10 0.76 out
+plant grass 9.25 105.99 -10.61 0.72 out
+plant grass 9.25 105.99 -9.76 0.87 out
+plant grass 9.48 105.99 -9.25 0.76 out
+plant grass 10.98 105.99 -9.25 0.63 out
+plant boxball 12.09 105.99 -9.25 0.74 out
+plant boxball 13.36 105.99 -9.25 0.80 out
+plant grass 14.57 105.99 -9.25 0.78 out
+plant grass 14.25 105.99 -14.75 0.72 out
+plant grass 13.10 105.99 -14.75 0.83 out
+plant grass 12.22 105.99 -14.75 0.74 out
+plant grass 10.79 105.99 -14.75 0.61 out
+plant boxball 9.70 105.99 -14.75 0.72 out
+plant mountain_birch 12.93 105.96 -12.02 4.16 out
+plant mountain_birch 17.18 21.96 11.72 4.78 out
+plant boxball 20.75 33.99 14.42 0.79 out
+plant boxball 20.75 33.99 13.30 0.85 out
+plant boxball 20.75 33.99 11.82 0.62 out
+plant grass 20.75 33.99 10.82 0.80 out
+plant grass 20.75 33.99 9.37 0.68 out
+plant lavender 15.63 33.99 14.75 0.65 out
+plant grass 16.79 33.99 14.75 0.64 out
+plant boxball 18.04 33.99 14.75 0.66 out
+plant boxball 19.38 33.99 14.75 0.67 out
+plant grass 20.53 33.99 14.75 0.77 out
+plant mountain_birch 19.20 33.96 11.49 3.75 out
+plant boxball 20.75 39.99 8.30 0.82 out
+plant boxball 20.75 39.99 7.13 0.72 out
+plant grass 20.75 39.99 6.02 0.67 out
+plant lavender 20.75 39.99 4.59 0.67 out
+plant grass 20.75 39.99 3.64 0.87 out
+plant grass 15.67 39.99 8.75 0.80 out
+plant boxball 16.72 39.99 8.75 0.72 out
+plant boxball 18.01 39.99 8.75 0.65 out
+plant boxball 19.18 39.99 8.75 0.63 out
+plant grass 20.21 39.99 8.75 0.79 out
+plant aspen 18.57 39.96 4.84 4.27 out
+plant grass 20.75 45.99 -3.42 0.61 out
+plant boxball 20.75 45.99 -4.66 0.69 out
+plant boxball 20.75 45.99 -5.77 0.74 out
+plant grass 20.75 45.99 -7.03 0.77 out
+plant grass 20.75 45.99 -8.19 0.75 out
+plant boxball 15.63 45.99 -3.25 0.78 out
+plant grass 16.80 45.99 -3.25 0.79 out
+plant grass 17.96 45.99 -3.25 0.87 out
+plant grass 19.12 45.99 -3.25 0.67 out
+plant boxball 20.37 45.99 -3.25 0.74 out
+plant mountain_birch 17.37 45.96 -0.75 3.67 out
+plant grass 20.75 63.99 -3.60 0.81 out
+plant grass 20.75 63.99 -4.59 0.66 out
+plant boxball 20.75 63.99 -5.87 0.71 out
+plant boxball 20.75 63.99 -7.02 0.70 out
+plant grass 20.75 63.99 -8.51 0.78 out
+plant boxball 15.25 63.99 -8.25 0.86 out
+plant grass 15.25 63.99 -7.32 0.86 out
+plant grass 15.25 63.99 -5.97 0.69 out
+plant grass 15.25 63.99 -4.83 0.76 out
+plant boxball 15.25 63.99 -3.42 0.62 out
+plant boxball 15.55 63.99 -3.25 0.71 out
+plant grass 16.67 63.99 -3.25 0.77 out
+plant lavender 18.20 63.99 -3.25 0.69 out
+plant grass 19.06 63.99 -3.25 0.77 out
+plant grass 20.53 63.99 -3.25 0.84 out
+plant boxball 20.75 93.99 -9.79 0.69 out
+plant boxball 20.75 93.99 -10.72 0.62 out
+plant grass 20.75 93.99 -12.03 0.81 out
+plant grass 20.75 93.99 -13.15 0.77 out
+plant grass 20.75 93.99 -14.24 0.63 out
+plant boxball 15.46 93.99 -9.25 0.83 out
+plant boxball 16.84 93.99 -9.25 0.72 out
+plant grass 18.12 93.99 -9.25 0.70 out
+plant lavender 19.21 93.99 -9.25 0.85 out
+plant grass 20.39 93.99 -9.25 0.69 out
+plant boxball 20.43 93.99 -14.75 0.79 out
+plant boxball 19.08 93.99 -14.75 0.86 out
+plant grass 17.87 93.99 -14.75 0.81 out
+plant grass 16.57 93.99 -14.75 0.82 out
+plant grass 15.59 93.99 -14.75 0.72 out
+plant young_aspen 17.50 93.96 -10.85 4.93 out
+box -21.000 10.000 -15.000 21.000 22.000 -9.000
+box -21.000 10.000 -9.000 21.000 22.000 -3.000
+box -21.000 10.000 -3.000 21.000 22.000 3.000
+box -21.000 10.000 3.000 21.000 22.000 9.000
+box -21.000 10.000 9.000 21.000 22.000 15.000
+box -21.000 22.000 -15.000 21.000 34.000 -9.000
+box -21.000 22.000 -9.000 21.000 34.000 -3.000
+box -21.000 22.000 -3.000 21.000 34.000 3.000
+box -21.000 22.000 3.000 21.000 34.000 9.000
+box -21.000 22.000 9.000 21.000 34.000 15.000
+box -21.000 34.000 -15.000 21.000 46.000 -9.000
+box -21.000 34.000 -9.000 21.000 46.000 -3.000
+box -21.000 34.000 -3.000 21.000 46.000 3.000
+box -21.000 34.000 3.000 21.000 46.000 9.000
+box -21.000 34.000 9.000 15.000 46.000 15.000
+box -21.000 46.000 -15.000 21.000 58.000 -9.000
+box -21.000 46.000 -9.000 21.000 58.000 -3.000
+box -21.000 46.000 -3.000 15.000 58.000 3.000
+box -21.000 46.000 3.000 21.000 58.000 9.000
+box -21.000 46.000 9.000 3.000 58.000 15.000
+box -21.000 58.000 -15.000 21.000 70.000 -9.000
+box -21.000 58.000 -9.000 21.000 70.000 -3.000
+box -21.000 58.000 -3.000 15.000 70.000 3.000
+box -21.000 58.000 3.000 15.000 70.000 9.000
+box -21.000 58.000 9.000 3.000 70.000 15.000
+box -21.000 70.000 -15.000 21.000 82.000 -9.000
+box -21.000 70.000 -9.000 15.000 82.000 -3.000
+box -21.000 70.000 -3.000 9.000 82.000 3.000
+box -21.000 70.000 3.000 9.000 82.000 9.000
+box -21.000 70.000 9.000 9.000 82.000 15.000
+box -21.000 82.000 -15.000 21.000 94.000 -9.000
+box -21.000 82.000 -9.000 15.000 94.000 -3.000
+box -21.000 82.000 -3.000 9.000 94.000 3.000
+box -21.000 82.000 3.000 3.000 94.000 9.000
+box -21.000 82.000 9.000 -3.000 94.000 15.000
+box -21.000 94.000 -15.000 15.000 106.000 -9.000
+box -21.000 94.000 -9.000 15.000 106.000 -3.000
+box -21.000 94.000 -3.000 3.000 106.000 3.000
+box -21.000 94.000 3.000 3.000 106.000 9.000
+box -21.000 94.000 9.000 -3.000 106.000 15.000
+box -21.000 106.000 -15.000 3.000 118.000 -9.000
+box -21.000 106.000 -9.000 3.000 118.000 -3.000
+box -21.000 106.000 -3.000 3.000 118.000 3.000
+box -21.000 106.000 3.000 3.000 118.000 9.000
+box -21.000 106.000 9.000 -15.000 118.000 15.000
+box -21.000 118.000 -15.000 3.000 130.000 -9.000
+box -21.000 118.000 -9.000 3.000 130.000 -3.000
+box -21.000 118.000 -3.000 3.000 130.000 3.000
+box -21.000 118.000 3.000 3.000 130.000 9.000
+box -21.000 118.000 9.000 -15.000 130.000 15.000
+box -21.000 130.000 -15.000 -3.000 142.000 -9.000
+box -21.000 130.000 -9.000 3.000 142.000 -3.000
+box -21.000 130.000 -3.000 3.000 142.000 3.000
+box -21.000 130.000 3.000 3.000 142.000 9.000
+box -19.300 0.000 -13.600 -18.500 4.000 -12.800
+box -19.300 0.000 12.800 -18.500 4.000 13.600
+box -9.850 0.000 -13.600 -9.050 4.000 -12.800
+box -9.850 0.000 12.800 -9.050 4.000 13.600
+box -0.400 0.000 -13.600 0.400 4.000 -12.800
+box -0.400 0.000 12.800 0.400 4.000 13.600
+box 9.050 0.000 -13.600 9.850 4.000 -12.800
+box 9.050 0.000 12.800 9.850 4.000 13.600
+box 18.500 0.000 -13.600 19.300 4.000 -12.800
+box 18.500 0.000 12.800 19.300 4.000 13.600
+box -3.100 0.000 8.650 3.100 1.120 9.750
+box 8.800 0.000 -2.900 12.000 0.800 2.900
+box -3.100 0.000 -9.750 3.100 1.120 -8.650
+box -12.000 0.000 -2.900 -8.800 0.800 2.900
+box 3.500 0.000 9.080 4.300 2.200 9.320
+box -4.300 0.000 -9.320 -3.500 2.200 -9.080
+pot fiddle 7.00 0.66 5.20 0.40 in
+pot fiddle 7.00 0.66 -5.20 0.40 in
+pot fiddle -7.00 0.66 5.20 0.40 in
+pot fiddle -7.00 0.66 -5.20 0.40 in
+box -6.000 0.000 -4.000 6.000 9.700 4.000
+lightin 10.000 4.900 0.000 1.70 spot 0 -1 0 50 84
+lightin 0.000 4.900 8.400 1.70 spot 0 -1 0 50 84
+lightin -10.000 4.900 0.000 1.70 spot 0 -1 0 50 84
+lightin 0.000 4.900 -8.400 1.70 spot 0 -1 0 50 84
+box 17.750 0.000 10.751 17.850 9.700 11.850 see
+box 17.750 0.000 9.751 17.850 9.700 10.851 see
+box 17.750 0.000 8.752 17.850 9.700 9.851 see
+box 17.750 0.000 7.753 17.850 9.700 8.852 see
+box 17.750 0.000 6.753 17.850 9.700 7.853 see
+box 17.750 0.000 5.754 17.850 9.700 6.853 see
+box 17.750 0.000 4.755 17.850 9.700 5.854 see
+box 17.750 0.000 3.755 17.850 9.700 4.855 see
+box 17.750 0.000 2.756 17.850 9.700 3.855 see
+box 17.750 0.000 1.757 17.850 9.700 2.856 see
+box 17.750 0.000 0.757 17.850 9.700 1.857 see
+box 17.750 0.000 -0.242 17.850 9.700 0.857 see
+box 17.750 0.000 -4.239 17.850 9.700 -3.140 see
+box 17.750 0.000 -5.239 17.850 9.700 -4.139 see
+box 17.750 0.000 -6.238 17.850 9.700 -5.139 see
+box 17.750 0.000 -7.237 17.850 9.700 -6.138 see
+box 17.750 0.000 -8.237 17.850 9.700 -7.137 see
+box 17.750 0.000 -9.236 17.850 9.700 -8.137 see
+box 17.355 0.000 -9.919 17.850 9.700 -9.136 see
+box 16.960 0.000 -10.601 17.455 9.700 -9.819 see
+box 16.564 0.000 -11.284 17.060 9.700 -10.501 see
+box 15.586 0.000 -11.473 16.664 9.700 -11.184 see
+box 14.607 0.000 -11.661 15.686 9.700 -11.373 see
+box 13.629 0.000 -11.850 14.707 9.700 -11.561 see
+box 12.630 0.000 -11.850 13.729 9.700 -11.750 see
+box 11.630 0.000 -11.850 12.730 9.700 -11.750 see
+box 10.631 0.000 -11.850 11.730 9.700 -11.750 see
+box 9.632 0.000 -11.850 10.731 9.700 -11.750 see
+box 8.632 0.000 -11.850 9.732 9.700 -11.750 see
+box 7.633 0.000 -11.850 8.732 9.700 -11.750 see
+box 6.634 0.000 -11.850 7.733 9.700 -11.750 see
+box 5.634 0.000 -11.850 6.734 9.700 -11.750 see
+box 4.635 0.000 -11.850 5.734 9.700 -11.750 see
+box 3.636 0.000 -11.850 4.735 9.700 -11.750 see
+box 2.636 0.000 -11.850 3.736 9.700 -11.750 see
+box 1.637 0.000 -11.850 2.736 9.700 -11.750 see
+box 0.638 0.000 -11.850 1.737 9.700 -11.750 see
+box -0.362 0.000 -11.850 0.738 9.700 -11.750 see
+box -1.361 0.000 -11.850 -0.262 9.700 -11.750 see
+box -2.360 0.000 -11.850 -1.261 9.700 -11.750 see
+box -3.360 0.000 -11.850 -2.260 9.700 -11.750 see
+box -4.359 0.000 -11.850 -3.260 9.700 -11.750 see
+box -5.358 0.000 -11.850 -4.259 9.700 -11.750 see
+box -6.358 0.000 -11.850 -5.258 9.700 -11.750 see
+box -7.357 0.000 -11.850 -6.258 9.700 -11.750 see
+box -8.356 0.000 -11.850 -7.257 9.700 -11.750 see
+box -9.356 0.000 -11.850 -8.256 9.700 -11.750 see
+box -10.355 0.000 -11.850 -9.256 9.700 -11.750 see
+box -11.354 0.000 -11.850 -10.255 9.700 -11.750 see
+box -12.354 0.000 -11.850 -11.254 9.700 -11.750 see
+box -13.353 0.000 -11.850 -12.254 9.700 -11.750 see
+box -14.352 0.000 -11.850 -13.253 9.700 -11.750 see
+box -15.352 0.000 -11.850 -14.252 9.700 -11.750 see
+box -16.351 0.000 -11.850 -15.252 9.700 -11.750 see
+box -16.851 0.000 -11.850 -16.251 9.700 -11.250 see
+box -17.350 0.000 -11.350 -16.751 9.700 -10.751 see
+box -17.850 0.000 -10.851 -17.250 9.700 -10.251 see
+box -17.850 0.000 -10.351 -17.750 9.700 -9.252 see
+box -17.850 0.000 -9.352 -17.750 9.700 -8.252 see
+box -17.850 0.000 -8.352 -17.750 9.700 -7.253 see
+box -17.850 0.000 -7.353 -17.750 9.700 -6.254 see
+box -17.850 0.000 -6.354 -17.750 9.700 -5.254 see
+box -17.850 0.000 -5.354 -17.750 9.700 -4.255 see
+box -17.850 0.000 -4.355 -17.750 9.700 -3.256 see
+box -17.850 0.000 -3.356 -17.750 9.700 -2.256 see
+box -17.850 0.000 -2.356 -17.750 9.700 -1.257 see
+box -17.850 0.000 -1.357 -17.750 9.700 -0.258 see
+box -17.850 0.000 -0.358 -17.750 9.700 0.742 see
+box -17.850 0.000 0.642 -17.750 9.700 1.741 see
+box -17.850 0.000 4.639 -17.750 9.700 5.738 see
+box -17.850 0.000 5.638 -17.750 9.700 6.738 see
+box -17.850 0.000 6.638 -17.750 9.700 7.737 see
+box -17.850 0.000 7.637 -17.750 9.700 8.736 see
+box -17.850 0.000 8.636 -17.750 9.700 9.736 see
+box -17.850 0.000 9.636 -17.750 9.700 10.735 see
+box -17.850 0.000 10.635 -16.867 9.700 11.027 see
+box -16.967 0.000 10.927 -15.984 9.700 11.318 see
+box -16.084 0.000 11.218 -15.101 9.700 11.610 see
+box -15.201 0.000 11.510 -14.111 9.700 11.690 see
+box -14.211 0.000 11.590 -13.120 9.700 11.770 see
+box -13.220 0.000 11.670 -12.130 9.700 11.850 see
+box -12.230 0.000 11.750 -11.131 9.700 11.850 see
+box -11.231 0.000 11.750 -10.131 9.700 11.850 see
+box -10.231 0.000 11.750 -9.132 9.700 11.850 see
+box -9.232 0.000 11.750 -8.133 9.700 11.850 see
+box -8.233 0.000 11.750 -7.133 9.700 11.850 see
+box -7.233 0.000 11.750 -6.134 9.700 11.850 see
+box -6.234 0.000 11.750 -5.135 9.700 11.850 see
+box -5.235 0.000 11.750 -4.135 9.700 11.850 see
+box -4.235 0.000 11.750 -3.136 9.700 11.850 see
+box -3.236 0.000 11.750 -2.137 9.700 11.850 see
+box -2.237 0.000 11.750 -1.137 9.700 11.850 see
+box -1.237 0.000 11.750 -0.138 9.700 11.850 see
+box -0.238 0.000 11.750 0.861 9.700 11.850 see
+box 0.761 0.000 11.750 1.861 9.700 11.850 see
+box 1.761 0.000 11.750 2.860 9.700 11.850 see
+box 2.760 0.000 11.750 3.859 9.700 11.850 see
+box 3.759 0.000 11.750 4.859 9.700 11.850 see
+box 4.759 0.000 11.750 5.858 9.700 11.850 see
+box 5.758 0.000 11.750 6.857 9.700 11.850 see
+box 6.757 0.000 11.750 7.857 9.700 11.850 see
+box 7.757 0.000 11.750 8.856 9.700 11.850 see
+box 8.756 0.000 11.750 9.855 9.700 11.850 see
+box 9.755 0.000 11.750 10.855 9.700 11.850 see
+box 10.755 0.000 11.750 11.854 9.700 11.850 see
+box 11.754 0.000 11.750 12.853 9.700 11.850 see
+box 12.753 0.000 11.750 13.853 9.700 11.850 see
+box 13.753 0.000 11.750 14.852 9.700 11.850 see
+box 14.752 0.000 11.750 15.851 9.700 11.850 see
+box 15.751 0.000 11.750 16.851 9.700 11.850 see
+box 16.751 0.000 11.750 17.850 9.700 11.850 see
+lightin -13.00 0.40 20.00 1.80 spot 0.000 1.000 -0.030 18 44 night reach 76 colour 0.55 0.22 1.4 glow
+lightin -13.00 0.40 -20.00 1.80 spot 0.000 1.000 0.030 18 44 night reach 76 colour 0.55 0.22 1.4 glow
+lightin 13.00 0.40 20.00 1.80 spot 0.000 1.000 -0.030 18 44 night reach 76 colour 0.1 0.75 1.3 glow
+lightin 13.00 0.40 -20.00 1.80 spot 0.000 1.000 0.030 18 44 night reach 76 colour 0.1 0.75 1.3 glow

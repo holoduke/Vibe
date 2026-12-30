@@ -95,6 +95,15 @@ streets, ground, walking routes and people. (A fourth place made the same way, `
 
 - `tools/planet/neo_plan.py`: the plan of each (streets, towers, water, trees). `tools/planet/neo_towers.py`: fourteen new designs - bloom, sail, honey, terra,
   arena, spiral, halo, frame, pagoda, cocoon, hive and three rows of narrow houses. `tools/planet/make_neo.py`: writes it all.
+- **No house twice** (2026-12-31; "buildings in Neo City are sometimes too repetitive .. they must be unique"). Every tower and every row of houses in the four quarters
+  is a design of its own: 31 new ones stand where a design stood a second or third time (`tools/planet/neo_more.py`, `neo_more2.py`; plots in `highmill_plan.py` PLOTS and
+  `neo_plan.py`). They differ in outline first (woven, fanned, stepped, folded, pierced, dissolving, wound), then in what they are made of (copper, brick, stone, terracotta,
+  white steel, glass in five colours: `glass_t` `_h` `_k` `_s` `_r`), then in their light. One more plot is one more design. When making one:
+  - Trees and hedges are the game's own plants (`plant()` in `neo_more.py` writes `plant` lines into the `.col`), some 5000 in all: real leaves, and cheaper than leaves of triangles.
+  - What is thin (rails, rings, bars) goes in the set `p` (drawn within 120 m, not in the ray scene); `s` stays under some 35 000 triangles, `l1` under 10 000, `l2` under 5000.
+  - A material with `glow` shows its own base colour when lit: a white one glows white whatever the glow says (the coral's `pore_a` `_m` `_v`).
+  - A low tower costs more than a high one, seen from the hill: the open sky behind it has clouds in it.
+  - Cost against the city as it was (GPU, 2560 x 1440, nine views): seven within -0.16 .. +0.14 ms, one +0.27, one (straight up between two towers, 6 ms) +0.46.
 - **The kit** (`assets/kits/neo/`): every design that more than one quarter uses lies there once; a package names it with `pkg:neo_kit/<file>`.
 - The road from home meets three places: the city's avenue (`highmill_plan.py` AVENUE) and the first point of the street `gate` of the northern two. When that road is
   made anew, move those three points onto it and remake their roads.

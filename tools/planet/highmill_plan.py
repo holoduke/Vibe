@@ -26,11 +26,11 @@ PLOTS = [
     ('gate',    (172.0, -28.0), 0, 0, 0, (17.0, 50.0)),
     ('loop',    (-170.0, -30.0), 0, 0, 0, (14.0, 42.0)),
     ('capsule', (60.0, 222.0), 0, 0, 0, (15.0, 15.0)),
-    ('lattice', (-58.0, 221.0), 0, 1, 1, (26.0, 19.0)),
-    ('stack',   (-172.0, 72.0), 1, 2, 1, (23.0, 23.0)),
-    ('blade',   (170.0, 82.0), 1, 3, 2, (23.0, 20.0)),
-    ('twist',   (182.0, 180.0), 1, 4, 0, (24.0, 24.0)),
-    ('waves',   (-184.0, 172.0), 0, 5, 1, (31.0, 15.0)),
+    ('weave',   (-58.0, 221.0), 0, 0, 1, (26.0, 19.0)),
+    ('bamboo',  (-172.0, 72.0), 0, 0, 1, (23.0, 23.0)),
+    ('fan',     (170.0, 82.0), 0, 0, 2, (23.0, 20.0)),
+    ('deco',    (182.0, 180.0), 0, 0, 0, (24.0, 24.0)),
+    ('forest',  (-184.0, 172.0), 0, 0, 1, (31.0, 15.0)),
     ('arcade',  (0.0, 0.0), 0, 0, 0, None),               # (in the plan's own coordinates: PASSAGE below)
 ]
 # WHAT STANDS ABOUT in the streets and squares (highmill_street.py): name, (x, z), turned by quarters (0: its front to the south, 1: east, 2: north, 3: west)
@@ -48,7 +48,7 @@ PLOTS += [(n, (float(x), float(z)), i % 2 if n in ('terrace', 'bikes', 'pods') e
 HANG = [
     ('scr_dragon', (27.6, 13.0, -52.0), 3),               # on the lantern, over the first square
     ('scr_whale',  (54.0, 22.0, 61.4), 0),                # on the lattice, over the cross street
-    ('scr_oracle', (-58.0, 14.0, 245.4), 0),              # on the other lattice (it stands a quarter turn round), over the ring street's southern bend
+    ('scr_oracle', (-58.0, 14.0, 245.4), 0),              # on the woven tower (it stands a quarter turn round), over the ring street's southern bend
     ('scr_skull',  (-40.6, 14.0, 221.0), 1),              # ... and round its corner, toward the landmark's square
     ('scr_whale',  (-75.4, 24.0, 221.0), 3),              # ... and to the west, over the ring street
     ('scr_racer',  (52.0, 16.0, -27.5), 0),               # on the lantern, over the first square's south side
