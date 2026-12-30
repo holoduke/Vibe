@@ -1230,13 +1230,13 @@
     }
     // (VIBE_RM_SKIP=134217728: red where the material was worked out per pixel, not read from the
     //  baked ground texture - terrain_rm_bake.glsl)
-    //  by reason: red not usable (steep, water, castle), magenta beyond the last level, yellow tracks,
+    //  by reason: red not usable (water, castle), white and orange a steep face, magenta beyond the last level, yellow tracks,
     //  green footprints, blue not tried (a face the patch mesh cannot follow, or no texture this frame)
     g_dbg_mate = mate; g_dbg_nor = nor; g_dbg_mat = vec3(hw_pave, sand_cov, hw_gloss);
     if (RMDBG(134217728) && !rm_baked)
         mate = g_bake_t0 <= 0.0 || g_patch_steep > 0.0 ? vec3(0.0, 0.0, 0.8) : g_bake_why == 1 ? vec3(0.8, 0.0, 0.8)
              : g_bake_why == 2 ? vec3(0.0, 0.8, 0.0) : g_bake_why == 3 ? vec3(0.8, 0.8, 0.0)
-             : vec3(0.8, 0.0, 0.0) + vec3(0.0, 1.6, 1.6) * min(g_bake_ma, 0.5);     // (red to cyan: the flag read, 0 .. 0.5+)
+             : g_bake_ma > 0.83 ? vec3(0.8) : g_bake_ma > 0.65 ? vec3(0.8, 0.3, 0.0) : vec3(0.8, 0.0, 0.0);     // (white: 44 to 60 degrees and no finer level there; orange: steeper)
     // The far ground carries the colour of the objects placed on it (ground_lsd.glsl: a capture
     // from above round the camera; nothing close by, where the meshes themselves are drawn).
     // After the material, baked or not: the capture is redrawn as objects come and go, so it is

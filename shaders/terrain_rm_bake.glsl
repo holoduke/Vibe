@@ -91,7 +91,9 @@ float bake_layer(float l) { return l < -0.5 ? float(textureSize(u_bake_m, 0).z -
 // * A FACE FAR OFF is read from the picture however steep it is (g_bake_face: from 60 to 80 m, set by the caller; not under snow, which
 //   lies by the slope): a level finer where there is one. Close by it stays per pixel - there the stretched rock was a smear.
 // * PRINTS AND TRACKS only where the ground takes them (rm_takes_prints).
-float g_bake_face = 1e9;
+// * A SLOPE of 44 to 60 degrees (2026-12-30) from 10 to 14 m on, at whatever level its window leaves: the level finer it is read at (below) is there
+//   for two thirds of the distances only, so every hill had bands of the dear build across it - for a texel at most 1.7 pixels long.
+float g_bake_face = 1e9, g_bake_slope = 1e9;
 bool rm_takes_prints(vec3 p, float sand) {      // (what the per-pixel path asks: foot_depth's callers - sand on the paving, the beaches, the white sand, snow of any kind)
     return g_snow > 0.0 || rm_far_chart() || sand > 0.004 || p.y < max(scene.water_params.y, 0.0) + 2.5 || p.y > kSnowLowest ||
            brunaLakeZone(p.xz) || max(beach_sand(p.xz), sand_ground(p.xz)) > 0.0;
@@ -147,8 +149,9 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
         float w   = smoothstep(l - 0.25, l, x);                     // (toward the window's edge: over to the next)
         // (only where the finer level makes up for the stretch, log2(0.72 / 0.5) = 0.53: right before the eye there is no finer
         //  one, and a rock face read from the same level was a smear down the fall line - there it stays per pixel)
-        if (lf - (l + w) < 0.5) { if (!face) return false; }
-        else {
+        bool  slope = t > g_bake_slope;
+        if (lf - (l + w) < 0.5 && !face && !slope) return false;
+        if (lf - (l + w) > 0.1) {
             vec2  g  = n * 2.0 - 1.0;
             vec2  sd = vec2(-g.y, g.x) / max(length(g), 0.05) * (t * scene.viewport.w * 0.5);
             m = vec4(0.0); a = vec4(0.0); n = vec2(0.0);
@@ -159,7 +162,7 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
                 a += 0.5 * mix(textureLod(u_bake_a, u, 0.0), textureLod(u_bake_a, v, 0.0), w);
                 n += 0.5 * mix(textureLod(u_bake_n, u, 0.0).rg, textureLod(u_bake_n, v, 0.0).rg, w);
             }
-            if (m.a < (face ? 0.4 : 0.83)) return false;
+            if (m.a < (face ? 0.4 : (slope ? 0.69 : 0.83))) return false;
             g_bake_lf = l + w;
         }
     } else if (t > 4.0 && !RMDBG(2)) {

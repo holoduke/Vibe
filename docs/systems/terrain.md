@@ -1016,6 +1016,13 @@ where the difference is seen (`VIBE_RM_SKIP=134217728` shows what is left; `terr
 - *Measured* (RTX 4080, first person, 3440 x 1400 at half scale, the whole frame, before -> after): a street 12.25 -> 10.48 ms, wood 15.63 -> 14.04, a rocky slope 15.42 -> 15.00 (a cliff
   10 m off: that is what the build is for), scree 12.70 -> 12.43, the coast road 12.59 -> 11.90. The pass itself 1.87 -> 0.08 in the street.
 
+**Bands of the dear build on every hill (2026-12-30).** A slope of 44 to 60 degrees is read a level finer than its distance asks for. The windows leave
+such a level for two thirds of the distances only: between them every hill had bands worked out per pixel (white in the `VIBE_RM_SKIP=134217728` view),
+0.8 ms for a few per cent of the picture. From 10 to 14 m on (a dither over those 4 m, `g_bake_slope`) such a slope is read at the finest level its window leaves: a texel at
+most 1.7 pixels long, down the slope only.
+- *Measured* (RTX 4080, camera 2.8 m up, 3440 x 1400 at half scale, the whole frame, before -> after): open hills 11.13 -> 10.34 ms, a far view 11.98 -> 11.86, a hill by a
+  track 13.67 -> 13.58, wood 13.03 -> 12.71. Side by side as sharp; blotches of old snow that only the per-pixel path drew are gone.
+
 ## The ground close up: material layers (2026-12-09, agent "ground2")
 The owner: "work on terrain ground close-up. We need much better quality. How is the reference game doing this ... the
 rocky terrain, grass terrain. So not the foliage but the terrain itself."

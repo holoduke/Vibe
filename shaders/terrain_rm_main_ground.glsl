@@ -77,6 +77,7 @@
     rm_bake_near();
     if (gnd_near && vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 17.0) < g_bake_near) gnd_near = false;
     g_bake_face = g_snow > 0.0 ? 1e9 : 60.0 + 20.0 * vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 23.0);      // (a face far off: from the picture too - terrain_rm_bake.glsl)
+    g_bake_slope = 10.0 + 4.0 * vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 29.0);
     if (qr_in(pos.xz)) g_bake_face = 1e9;      // (the quarry's cut faces have no rock pieces on them: read from above they stood smeared from top to bottom)
     if (g_bake_t0 > 0.0 && (g_patch_steep <= 0.0 || t > g_bake_face) && !gnd_near) rm_baked = rm_bake_fetch(pos, t, nor, mate, hw_pave, hw_gloss, sand_cov);     // (not on a face the patch mesh cannot follow: the bake is top-down - rm_patch_hit)
     if (rm_baked && g_patch_steep > 0.0) nor = normalize(mix(nor, g_patch_n, g_patch_steep));      // (a far face the patch mesh cannot follow: shaded as the mesh draws it, as per pixel below)
