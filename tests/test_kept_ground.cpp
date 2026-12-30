@@ -85,3 +85,33 @@ TEST_CASE("near ground: a verge's tag - none on the asphalt, more tufts outward,
     CHECK(t.find(std::to_string(near_ground::verge0) + ".0") != std::string::npos);
     CHECK(t.find("near_verge(") != std::string::npos);
 }
+
+// near_ground.glsl near_trees1, in C++: what the shaders read back out of the mask.
+static glm::vec4 trees_of(int v) {
+    if (v > 240 && v < 255) { const bool p = v < 248; const float n = float((p ? 248 : 255) - v) / 7.0f; return { 0.0f, n, p ? n : 0.0f, 1.0f }; }
+    if (v > 0 && v < 63) return { 1.0f - (float(v) - 1.0f) / 62.0f, 1.0f, v % 2 == 0 ? 1.0f : 0.0f, 1.0f };
+    return { 0.0f, 0.0f, 0.0f, float(v) / 255.0f };
+}
+
+TEST_CASE("near ground: a tree's foot and the crowns' cover come back out of the mask, clear of every other mark", "[kept]") {
+    for (const bool conifer : { false, true }) {
+        for (int i = 0; i <= 20; ++i) {
+            const float s = float(i) / 20.0f;
+            const int f = near_ground::foot(s, conifer);
+            CHECK(f >= 1);
+            CHECK(f <= 62);                      // (63: bare ground without a tree)
+            CHECK(std::abs(trees_of(f).x - s) < 0.035f);
+            CHECK((trees_of(f).z > 0.5f) == conifer);
+            const int w = near_ground::wood(s, conifer);
+            CHECK(w > near_ground::mown);
+            CHECK(std::abs(trees_of(w).y - (w == 255 ? 0.0f : s)) < 0.5f / 7.0f + 1e-4f);
+            CHECK((trees_of(w).z > 0.0f) == (conifer && w != 255));
+        }
+        CHECK(near_ground::wood(0.0f, conifer) == 255);
+    }
+    std::ifstream f("shaders/near_ground.glsl", std::ios::binary);
+    REQUIRE(f.good());
+    const std::string t((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    CHECK(t.find("v > 240.5 && v < 254.5") != std::string::npos);
+    CHECK(t.find("v > 0.5 && v < 62.5") != std::string::npos);
+}

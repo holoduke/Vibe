@@ -20,6 +20,18 @@ inline uint8_t verge(float ad, float past) {
     const float t = std::clamp((past + 2.6f) / 2.4f, 0.f, 1.f);
     return uint8_t(float(verge0) + float(verge1 - verge0) * t * t * (3.f - 2.f * t) + .5f);
 }
+// THE TREES, written over the open ground's 255 last of all (veg_stream.cpp; near_ground.glsl near_trees reads them):
+//   1 .. 62    a tree's foot, 1 and 2 at its stem - forest floor, no grass (63 = bare ground without a tree)
+//   241 .. 254 open ground under crowns: 248 - n below conifers, 255 - n below broadleaf trees, n = 1 .. 7 how much of the sky they take
+// Who reads the mask as a share of grass finds whole ground in the second and none in the first.
+constexpr int wood_steps = 7;
+inline uint8_t foot(float s, bool conifer) {
+    return uint8_t(1 + 2 * int((1.f - std::clamp(s,0.f,1.f)) * 30.f + .5f) + (conifer ? 1 : 0));
+}
+inline uint8_t wood(float cover, bool conifer) {
+    const int n = int(std::clamp(cover,0.f,1.f) * float(wood_steps) + .5f);
+    return n == 0 ? uint8_t(255) : uint8_t((conifer ? 248 : 255) - n);
+}
 // 1 m streamed ground grid. RGB holds metres above -64 in unsigned 12.12
 // fixed point. The origin in row zero and the cut mask in A are separate.
 // Keep in step with shaders/near_ground.glsl.

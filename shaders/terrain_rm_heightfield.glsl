@@ -236,6 +236,20 @@ void nf_setup() {
 #endif
     g_nf_org = (vec2(a.r * 65536.0 + a.g * 256.0 + a.b, b.r * 65536.0 + b.g * 256.0 + b.b) - 8388608.0) * 64.0;
 }
+// THE TREES OVER A PLACE: x a tree's foot, 1 at its stem; y how much of the sky the crowns take there; z the conifers' share.
+// The home tile: the cover picture (world_textures.cpp bake_veg_shade_pixels: R, G, B); beyond it the near ground's cut mask
+// (veg_stream.cpp wv_nf_poll; near_ground.glsl near_trees).
+vec3 rm_trees(vec2 xz) {
+    if (!g_far_chart && max(abs(xz.x), abs(xz.y)) < 1020.0) {
+        vec3 c = textureLod(u_albedo[22], xz / 2048.0 + 0.5, 0.0).rgb;
+        return vec3(c.b, c.r, min(1.4 * c.g / max(c.r, 0.05), 1.0));
+    }
+    vec2 l = xz - g_nf_org;
+    if (!g_nf_ok || any(lessThan(l, vec2(4.0))) || any(greaterThan(l, vec2(kNfSide - 5.0)))) return vec3(0.0);
+    return near_trees(u_normal[22], l).xyz;
+}
+// (what the leaves leave of the ground's small stones: g_peb_keep)
+float peb_wood(vec3 trees) { return 1.0 - smoothstep(0.10, 0.34, max(trees.y, trees.x)); }
 // Keep the coarse ray shortcut on low terrain. On the cone the survey can
 // rise several metres in one texel, more than the step's safety margin.
 float nf_height(vec2 wp) {
@@ -1406,6 +1420,8 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             float t0 = ta, t1 = -1.0;
             // (how thick the stones lie: at the march's two ends and its middle, a parabola between)
             vec4 da = vec4(0.0), db = vec4(0.0), dc = vec4(0.0);
+            g_peb_keep = peb_wood(rm_trees(p.xz));
+            if (g_peb_keep <= 0.0 && !gmarch && !rmarch) return t;      // (nothing stands out of the leaves: no march)
             RM_ONE_COPY for (int i = 0; i < 3; ++i) { da = db; db = dc; dc = peb_march_dens(ro.xz + rd.xz * (ta + 0.5 * back * float(i))); }
             // (the parabola stands at most an eighth of its bend over its highest point)
             bool cobble = peb_cobble_near(ro.xz + rd.xz * ta, ro.xz + rd.xz * t, max(da.w, max(db.w, dc.w)) + 0.125 * abs(da.w - 2.0 * db.w + dc.w) + 1e-4);

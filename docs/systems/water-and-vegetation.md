@@ -20,6 +20,24 @@ All five use the existing packed ground normal for the mesh and its shadow. The 
 
 On 21 December 2026 a matched 1280 × 720 view at (139.4, 39.55, −3.2), yaw −1.13, pitch −0.65 and 14:00 used the alternate forest renderer with all four advanced bits. The initial packed plant list grew from 12.1 to 13.0 MB. The median of the four reports after the first frame was 9.49 ms before and 9.565 ms after for the sum of GPU passes. Plant culling stayed at 0.58 ms. These are local samples from one camera.
 
+## The floor of a wood
+
+Since 2026-12-30 the ground under trees is a floor of fallen leaves or needles with moss in it, and the grass grows in the gaps. It was lawn with a bare ring round each trunk.
+
+**One rule**, [wood_floor.glsl](../../shaders/wood_floor.glsl): from the crowns' cover over a place, the tree's foot there and a slow noise. The ground's material, the turf, the tufts and the loose pieces all ask it, so grass never stands on the litter and the litter never lies under a meadow.
+
+**Where the trees are.** On the home tile, the cover picture (`world_textures.cpp bake_veg_shade_pixels`). Beyond it the near ground's cut mask carries them: 1 to 62 a tree's foot, 241 to 254 how much of the sky the crowns take, each for conifers and broadleaf trees apart ([near_ground.h](../../src/engine/near_ground.h) `foot`, `wood`; `near_trees` in the shader; test `[kept]`). `veg_stream.cpp wv_nf_poll` writes them on its worker from the trees of the cells made so far. A `break` where a `continue` belonged ended that list at the first cell still on its way: after most jumps no tree had its ring.
+
+**The ground** (`terrain_rm_main_ground.glsl`, "THE FLOOR OF A WOOD"): the leaf or needle scan (texture slots 96, 97) is read in the place of the soil's, not over it, so it costs no extra reads. A leaf has one size near and far: instead of larger tiles with distance, the two samples are the same scan shifted by the steps of a slow noise, which also hides the repeat. Moss fills the low places first. Fallen leaves cover the formula's pebbles and gravel (`g_peb_keep`, one value a pixel for the march, the light and the stones' shadows).
+
+**The open grass** (`tuft_place.comp`, wild turf only: none of it on mown or planted ground): long and short patches some ten metres across, dead straw-coloured clumps gathered in others, and clover in the short grass - the sorrel mesh of the wood, placed by the debris.
+
+**What lies on it** (`tuft_place.comp`): around trunks nothing but grit lay before, because a foot counted as cleared ground. The debris now takes the trees from the same mask, and a second pass of the same rule (`plant_gpu.cpp` kind 18, THE LITTER CLOSE BY) lays leaves, twigs and cones four times as thick within 17 m.
+
+They lie on the ground **as drawn** (`carpet_fine_ground`), not on the height map: between its 1 m samples a knoll bulges a few centimetres over the line, and the leaves on it were buried. The ground's own small stones fade out under the litter (`peb_wood`), and where none is left their march is skipped.
+
+**Cost**, whole frame, before and after, the owner's settings, 2026-12-30: two woods and the home wood 0.6 ms less each (the turf that no longer grows there: `w_scatter` 0.95 to 0.24 ms on the knoll), a coast slope under trees 0.4 ms more, a lawn 0.3 ms more. One run each after the caches were full.
+
 ## Woodland light and detail
 
 [Vegetation culling](../../shaders/veg_cull.comp) samples the two scales of woodland colour once per visible plant. Its mesh and baked image share the same [32-bit word](../../shaders/veg_draw.glsl). From low to high, it holds 10 bits of mesh detail, 9 bits of blend, 5 bits of thinning and 8 bits of colour variation. A fully hidden plant exits before packing. The [rock cluster path](../../shaders/cluster_cull.comp) writes full detail and leaves the other fields clear.
@@ -1061,7 +1079,7 @@ standing over a dark hollow, the thin roots reading as lines painted on the grou
 - **Slopes**: on the high side the roots near the trunk now go DOWN into the slope by 0.6 of its rise (`ground_offset`
   / `vr_follow_ground`: k = w - 0.6 (1 - w)); the slope buries the buttresses there instead of their tops standing
   out of it as blocks; further out (w -> 1) they rise with the ground and surface.
-- **Streamed woods**: the litter colour and the no-hummock rule read `rm_tree_foot` (`terrain_rm_shading_helpers.glsl`):
+- **Streamed woods**: the litter colour and the no-hummock rule read `rm_trees` (`terrain_rm_heightfield.glsl`; until 2026-12-30 `rm_tree_foot`):
   the home tile's cover picture, beyond it the near-field bake's alpha, where a tree's foot is now 1 .. 63 (1 = its
   middle; 0 stays a road or a building, 64 and over grass) - `veg_stream.cpp wv_nf_poll`.
 - **The drawn ground's difference** (round 2's lift) is now signed and also counts the raymarcher's finer octaves over

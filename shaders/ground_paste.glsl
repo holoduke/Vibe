@@ -115,7 +115,7 @@ vec4 stone_fallback(vec3 wp, GpGround g, float ny, float dist, float land) {
         level += (scene.water_sw2.z - 1.0) * sw_sea_k_cheap(wp.xz);
     float open = land * smoothstep(0.5, 0.65, ny) * gr_above_shore(pos.y, level);
     if (open <= 0.01) return vec4(0.0);
-    // Forest floor under tree roots, as in rm_tree_foot.
+    // Forest floor under tree roots, as in rm_trees.
     if (g.source == 1) open *= 1.0 - textureLod(u_albedo[22], g.uv, 0.0).b;
     if (g.source == 2) {
         float a = texelFetch(u_normal[22], ivec2(g.uv * kGpNfSide), 0).a * 255.0;

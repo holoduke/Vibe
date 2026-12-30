@@ -95,11 +95,11 @@ struct Builder {
     void leaves(int count, float radius) {
         for (int i=0;i<count;++i) {
             const float a=i*2.399963f, r=radius*std::sqrt((i+0.7f)/count);
-            const vec3 c(std::cos(a)*r,0.029f+0.009f*(i%4),std::sin(a)*r);
+            const vec3 c(std::cos(a)*r,0.021f+0.007f*(i%4)+0.024f*(1.f-r/radius),std::sin(a)*r);
             const float b=1.81f*a;
             const vec3 dir(std::cos(b),0,std::sin(b)), side=glm::cross({0,1,0},dir);
-            const float len=0.125f+0.026f*(i%4);
-            const int rows=lod==0 ? 5 : 3;
+            const float len=0.084f+0.019f*((i*3)%5);      // (8 - 16 cm: they were a hand and a half long until 2026-12-30)
+            const int rows=lod==0 ? 4 : 3;
             for (int j=0;j<=rows;++j) {
                 float t=float(j)/rows;
                 float w=len*(0.015f+0.30f*std::sin(t*3.14159265f));
@@ -206,10 +206,10 @@ struct Builder {
             if (lod<2) {
                 branch({{{0.09f,0.17f,0.16f},0.016f},{{0.17f,0.31f,0.24f},0.008f}},twig);
                 branch({{{0.24f,0.053f,0.01f},0.021f},{{0.3f,0.13f,-0.21f},0.01f}},twig);
-                if (!lod) leaves(4,0.23f);
+                if (!lod) leaves(7,0.27f);
             }
         } else if (kind==3) {
-            leaves(lod==0 ? 19 : lod==1 ? 10 : 5,0.38f);
+            leaves(lod==0 ? 34 : lod==1 ? 17 : 8,0.41f);
             if (lod<2) branch({{{-0.28f,0.049f,0.17f},0.013f},{{-0.085f,0.073f,0.063f},0.011f},
                                {{0.24f,0.057f,0.088f},0.006f}},5);
         } else {
@@ -220,7 +220,7 @@ struct Builder {
                 branch({{foot,0.02f},{tip,0.011f}},twig,0,44);
                 dome(tip,{h*0.47f,h*0.32f,h*0.45f},45,n,a);
             }
-            if (!lod) leaves(6,0.26f);
+            if (!lod) leaves(9,0.26f);
         }
     }
 };

@@ -1090,17 +1090,22 @@ void PlantsSys::wv_nf_poll() {
     const bool af_cut = globe::current().home;          // (the airfield: no grass on its paving nor under its floors - engine/airfield.h grass_free)
     // A ring of bare soil round every streamed tree's foot (roots round 2, 2026-12-12 - the home tile's lawn mask
     // has its own: vegetation.cpp veg_cut_grass_rings): the trees of the cells made so far, in this window.
-    std::vector<glm::vec3> rings;
+    // The same trees' crowns say where the ground is a wood's floor (near_ground.h wood; shaders/wood_floor.glsl).
+    struct Tree { float x, z, foot, crown; bool conifer; };
+    std::vector<Tree> rings;
     {
         static const bool off = std::getenv("VIBE_NO_ROOT_RINGS") != nullptr;
         for (const auto& kv : S.cells) {
-            if (off || !kv.second.data) break;
+            if (off) break;
+            if (!kv.second.data) continue;      // (it was `break` until 2026-12-30: one cell on its way, and no tree of any other had its ring - after every jump)
             const CellData& D = *kv.second.data;
             for (size_t i = 0; i < D.trees && i < D.items.size(); ++i) {
                 const VegInstance& v = D.items[i];
-                if (std::abs(v.pos_scale.x - c.x) > kNfHalf + 4.0f || std::abs(v.pos_scale.z - c.y) > kNfHalf + 4.0f) continue;
+                if (std::abs(v.pos_scale.x - c.x) > kNfHalf + 10.0f || std::abs(v.pos_scale.z - c.y) > kNfHalf + 10.0f) continue;
                 const size_t a = size_t(veglod::decode_arch(v.rot_arch_phase.y));
-                if (a < eng.veg_arch_.size() && eng.veg_arch_[a].foot > 0.0f) rings.push_back(glm::vec3(v.pos_scale.x, v.pos_scale.z, eng.veg_arch_[a].foot * v.pos_scale.w));
+                if (a >= eng.veg_arch_.size() || eng.veg_arch_[a].foot <= 0.0f) continue;
+                const VegArchetype& A = eng.veg_arch_[a];
+                rings.push_back({ v.pos_scale.x, v.pos_scale.z, A.foot * v.pos_scale.w, A.dead ? 0.0f : 0.95f * A.radius * v.pos_scale.w, A.species == 0 });
             }
         }
     }
@@ -1264,19 +1269,42 @@ void PlantsSys::wv_nf_poll() {
             for (size_t k = 0; k < whole.size(); k += 4) out.wrong += std::memcmp(&whole[k], &px[k], 4) != 0 ? 1 : 0;
         }
         out.raw = std::make_shared<const NearRaw>(NearRaw{ px, any_dry });
-        // The trees' feet (roots round 3): alpha 1 .. 63 = a tree's foot, 1 at its middle - under 64, so no grass grows
-        // (its readers cut below 64), and the terrain reads the forest floor's strength from it
-        // (terrain_rm_shading_helpers.glsl rm_tree_foot). 0 (a road, a building) stays 0: never raised.
-        for (const glm::vec3& g : rings) {
-            const float outer = g.z + 1.2f, inner = 0.45f * g.z;
+        // THE TREES (near_ground.h foot, wood). First what stands under their crowns, open ground only: the cover adds up as on the home
+        // tile (world_textures.cpp bake_veg_shade_pixels), the conifers' part beside it.
+        {
+            std::vector<glm::vec2> open(size_t(N) * N, glm::vec2(1.0f));      // the sky left by all crowns, by the broadleaf ones
+            for (const Tree& g : rings) {
+                const float r = g.crown, inv = 1.0f / std::max(r * r, 1.0f);
+                if (r <= 1.0f) continue;
+                const int i0 = std::max(0, int(g.x - r - ox)), i1 = std::min(N - 1, int(g.x + r - ox) + 1);
+                const int j0 = std::max(1, int(g.z - r - oz)), j1 = std::min(N - 1, int(g.z + r - oz) + 1);
+                for (int j = j0; j <= j1; ++j) {
+                    const float dz = oz + float(j) - g.z;
+                    for (int i = i0; i <= i1; ++i) {
+                        const float dx = ox + float(i) - g.x, d2 = (dx * dx + dz * dz) * inv;
+                        if (d2 >= 1.0f) continue;
+                        const float left = 1.0f - (1.0f - d2) * (1.0f - d2);
+                        glm::vec2& o = open[size_t(j) * N + size_t(i)];
+                        o.x *= left;
+                        if (!g.conifer) o.y *= left;
+                    }
+                }
+            }
+            for (size_t k = size_t(N); k < open.size(); ++k)
+                if (unsigned char& al = px[k * 4 + 3]; al == 255 && open[k].x < 0.93f)
+                    al = near_ground::wood(1.0f - open[k].x, open[k].y > std::sqrt(open[k].x));
+        }
+        // Then their feet (roots round 3). 0 (a road, a building) stays 0: never raised.
+        for (const Tree& g : rings) {
+            const float outer = g.foot + 1.2f, inner = 0.45f * g.foot;
             const int i0 = std::max(0, int(g.x - outer - ox)), i1 = std::min(N - 1, int(g.x + outer - ox) + 1);
-            const int j0 = std::max(1, int(g.y - outer - oz)), j1 = std::min(N - 1, int(g.y + outer - oz) + 1);
+            const int j0 = std::max(1, int(g.z - outer - oz)), j1 = std::min(N - 1, int(g.z + outer - oz) + 1);
             for (int j = j0; j <= j1; ++j)
                 for (int i = i0; i <= i1; ++i) {
-                    const float t = std::clamp((std::hypot(ox + float(i) - g.x, oz + float(j) - g.y) - inner) / (outer - inner), 0.0f, 1.0f);
+                    const float t = std::clamp((std::hypot(ox + float(i) - g.x, oz + float(j) - g.z) - inner) / (outer - inner), 0.0f, 1.0f);
                     unsigned char& al = px[(size_t(j) * N + size_t(i)) * 4 + 3];
                     const float s = 1.0f - t * t * (3.0f - 2.0f * t);
-                    if (s > 0.02f && al > 0) al = std::min(al, (unsigned char)(1.0f + (1.0f - s) * 62.0f + 0.5f));
+                    if (s > 0.02f && al > 0) al = std::min(al, near_ground::foot(s, g.conifer));
                 }
         }
         cover::cut_alpha(px.data(), N, ox, oz, 1.0f, decks, cover::bake_reach(1.0f), 1);      // (row 0 is the bake's own header)
