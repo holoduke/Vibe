@@ -71,7 +71,7 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
   ring roads' traffic; those that stand are in the bays with a charger (`highmill_street.py pods`: nine rows of four, three of four taken), put there by the package's `parked` line and the
   design's `park` lines: got into, driven off, dented like any other. Until then small pod cars that were part of the model stood there. What is painted on a quarter's bays is `bays.mesh`,
   the stream its parked cars are read with (380 m); `bay_seed` picks which cars. No post and no tree stands where they come out (`highmill_ground.py before_bays`).
-- **The ponds** (2026-12-30) are the finish `-87`, still water in a basin: roughness 0.03, nothing of the metal, nearly black - what is seen is what it mirrors
+- **The ponds** (2026-12-30; the two lakes and the Heights' water, `lake` in `neo_plan.py`, too) are the finish `-87`, still water in a basin: roughness 0.03, nothing of the metal, nearly black - what is seen is what it mirrors
   (`shaders/cube_surface_helpers.glsl surface_rough_metal`). They were a dark plastic. The decks by them are boards (`deck`, set 17), not one grey slab.
 - **The avenue** comes in from the road from home through a row of leaning neon frames. A koi of cloth and wire hangs over the pool; by the
   needle stands a garden of thin rods of light.
