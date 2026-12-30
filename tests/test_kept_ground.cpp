@@ -115,7 +115,7 @@ TEST_CASE("near ground: a tree's foot and the crowns' cover come back out of the
             for (float s = 1.0f; s >= 0.0f; s -= 0.01f) {
                 const float y = trees_of(near_ground::with_foot(near_ground::wood(crown, conifer), s, conifer)).y;
                 CHECK(y >= crown - 0.06f);
-                CHECK(std::abs(y - last) < 0.15f);
+                CHECK(std::abs(y - last) < 1.0f / float(near_ground::wood_steps) + 0.03f);      // (one step of the crowns' cover, where the one byte gives way to the other)
                 last = y;
             }
             CHECK(std::abs(last - crown) < 1e-3f);
