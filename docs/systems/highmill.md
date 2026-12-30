@@ -327,3 +327,11 @@ has its shops read. A new design needs nothing for it but its own files; one fil
 - **A place's levelled ground stops at a neighbour's road** (`sector_roads_make.cpp Neighbours::undo`): the paved entrance filled the small valley the
   road from home runs through, and 60 m of that road lay under grass. Under a road named by `meets` the land stays what that road was made on, with a bank of 6 m.
 
+## The satellite (2026-12-31)
+
+"VIBE-1" hangs 64 km over the open sea before the home tower (2400, 64000, 4700 in home coordinates): 62 m from wing tip to wing tip, a body in crinkled gold foil, white radiators, five panels of cells a
+side, a 9 m dish, booms and thrusters. The film comes down past it; in the game one meets it on the rocket's way up, or falling from space. `tools/planet/satellite.py` writes all of it
+(`assets/sectors/satellite`, 60 000 triangles close by, 1 200 from afar).
+
+It is a place like any other, with two differences. Its line in `root.sectors` says `high 64000`: only who is over 32 km up is told of it, so on the ground it costs nothing at all. Its `box plot` has a
+`foot`, so that it is as far off from below as it is, and it gets no picture on the land. At that height a spot on the planet is known to 4 mm: what lies on something else in this model lies 2 cm over it.

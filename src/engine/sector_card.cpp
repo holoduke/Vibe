@@ -191,6 +191,7 @@ bool of_package(const std::string& folder, Card& out, std::string* error, const 
     const res::Blob m = res::read("file:" + folder + "/place.pkg");
     if (!m.ok) return bad("no place.pkg in " + folder);
     if (!place_package::parse(m.text(), p, &err)) return bad("place.pkg, " + err);
+    if (p.boxes[0].has_foot) { if (error) error->clear(); return false; }      // (it hangs in the air: no picture of it on the land)
     places::Registry R;
     const places::Place* at = nullptr;
     if (!p.places.empty()) {

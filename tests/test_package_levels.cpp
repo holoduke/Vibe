@@ -174,6 +174,7 @@ TEST_CASE("package levels: the manifest's streamed statements, and what is refus
     REQUIRE_FALSE(parses("stream a a.mesh read 100 free 200\nlevel l draw a:*\ndetail d in 150 out 160 with l draw a:*\n"));                            // the same for a detail
     REQUIRE_FALSE(parses("stream a a.mesh read 100 free 200\nlevel l draw a:*\nmodel m.mesh\n"));                    // streamed OR in the level's meshes
     REQUIRE_FALSE(parses("stream a a.mesh read 100 free 200 from yard\nlevel l draw a:*\n"));                        // no such box
+    { place_package::Package q; REQUIRE(place_package::parse("vibe-place 2\nid demo\nbox plot -9 -9 9 9 top 12 foot -6\n", q)); REQUIRE(q.boxes[0].has_foot); REQUIRE(q.boxes[0].foot == -6.0f); REQUIRE(q.boxes[0].top == 12.0f); }      // (it hangs in the air)
     REQUIRE_FALSE(parses("box plot 0 0 1 1\nbox plot 0 0 2 2\n"));                                                   // `plot` once: the manifest's own (a place whose outline is a rule in code)
     { place_package::Package q; REQUIRE(place_package::parse("vibe-place 2\nid demo\nbox plot -180 -40 90 90\n", q)); REQUIRE(q.plot_given); REQUIRE(q.boxes.size() == 1); REQUIRE(q.boxes[0].x0 == -180.0f); REQUIRE(q.boxes[0].z1 == 90.0f); }
     REQUIRE_FALSE(parses("stream a a.mesh read 100 free 200\nlevel l draw a:*\nparked take 0.2 0.5 with b\n"));

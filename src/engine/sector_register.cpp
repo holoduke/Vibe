@@ -106,6 +106,7 @@ bool parse(std::string_view text, const std::string& file, sector::Id within, No
         while (ok && ls >> s) {
             if (s == "name") { e.name = words(ls); ok = !e.name.empty(); }
             else if (s == "reach" && e.package()) { ok = bool(ls >> e.reach) && e.reach > 0.0f; e.reach = std::min(e.reach, kReachMost); }
+            else if (s == "high" && e.package()) ok = bool(ls >> e.high) && e.high > 0.0f;
             else if (s == "kind" && e.what == Entry::Village) { ok = bool(ls >> s) && (e.wish.kind = settlements::kind_of(s)) != settlements::Kind::None; }
             else if (s == "houses" && e.what == Entry::Village) ok = bool(ls >> e.wish.houses) && e.wish.houses > 0 && e.wish.houses <= 24;
             else ok = false;

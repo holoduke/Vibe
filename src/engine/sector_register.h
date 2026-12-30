@@ -9,10 +9,11 @@
 //   vibe-sectors 1
 //   branch  <sector> [<address>]                  the register goes on in another file, for that sector: `<sector>.sectors` beside
 //                                                 this one, or beside nothing at all: a file at the address given - somebody else's
-//   place   <sector> <id> <version> <address> [reach <m>] [name "<words>"]      (name "-": part of another place, not one to travel to)
+//   place   <sector> <id> <version> <address> [reach <m>] [high <m>] [name "<words>"]      (name "-": part of another place, not one to travel to)
 //                                                 a place package (engine/place_package.h) stands in that sector; its folder is at the
 //                                                 address (`mill` / `../x/mill`: from this file's own folder; a path; file://, http://
 //                                                 with its port, https://). `reach`: how far off its stand-in is asked for (6000)
+//                                                 `high`: it hangs that many metres over the sea (a satellite)
 //   road    <sector> <id> <version> <address>    a piece of a road between two places (engine/sector_link.h; `vibe_sectors link` writes
 //                                                 them): a package like a place's, but it settles nothing - what else stands in the sector stays
 //   village <sector> [kind oasis|coast|farm|mountain] [houses <n>] [name "<words>"]
@@ -61,6 +62,7 @@ struct Entry {
     int         version = 0;
     std::string from;                            // its folder: a local path, or a URL
     float       reach = kReach;
+    float       high = 0.0f;                     // it hangs so many metres over the sea (a satellite): asked for by who is up there, not from the ground; 0: it stands on the land
     std::string name;
     settlements::Wish wish;
     bool        package() const { return what == Place || what == Road; }

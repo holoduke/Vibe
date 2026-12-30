@@ -1,0 +1,34 @@
+# THE SATELLITE over Vibe City (tools/planet/satellite.py; docs/systems/highmill.md "The satellite"): 64 km up, seen by whoever comes from space.
+vibe-place 2
+id satellite
+version 1
+places satellite.places
+box plot -34 -14 34 14 top 16 foot -10
+
+stream satellite satellite.mesh read 24000 free 28000
+col body.col
+level near in 420 out 480 draw satellite:s,satellite:p
+level plain in 1800 out 2100 draw satellite:l1
+level far draw satellite:l2
+
+material foil            -4 0.92 0.63 0.24
+material foil_c          -4 0.80 0.44 0.20
+material white           -6 0.86 0.86 0.85
+material line            -1 0.42 0.43 0.45
+material ink             -1 0.055 0.06 0.075
+material mirror          -4 0.80 0.81 0.82
+material black           -2 0.040 0.041 0.046
+material metal_l         -2 0.62 0.63 0.64
+material gold            -2 0.86 0.58 0.21
+material tank            -2 0.72 0.70 0.66
+material panel           -1 0.030 0.034 0.055
+material cell            -4 0.022 0.034 0.105
+material cell_b          -4 0.030 0.030 0.120
+material wire            -2 0.55 0.57 0.60
+material amber           -1 0.62 0.34 0.09
+material dish            -6 0.80 0.80 0.79
+material dish_b          -2 0.34 0.35 0.37
+material lens            -3 0.020 0.025 0.050
+material lamp_r          -1 0.95 0.10 0.05 glow 2.2 0.16 0.06 day
+material lamp_g          -1 0.08 0.90 0.30 glow 0.08 1.9 0.55 day
+material lamp_w          -1 0.95 0.95 0.95 glow 2.4 2.4 2.5 day

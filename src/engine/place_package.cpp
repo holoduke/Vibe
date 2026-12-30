@@ -281,10 +281,10 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             std::string w;
             if (kw == "box") {
                 Box b;
-                if (!(ls >> b.name >> b.x0 >> b.z0 >> b.x1 >> b.z1) || !word_ok(b.name) || !(b.x1 >= b.x0) || !(b.z1 >= b.z0)) return fail("box <name> <x0> <z0> <x1> <z1> [top <y>]");
+                if (!(ls >> b.name >> b.x0 >> b.z0 >> b.x1 >> b.z1) || !word_ok(b.name) || !(b.x1 >= b.x0) || !(b.z1 >= b.z0)) return fail("box <name> <x0> <z0> <x1> <z1> [top <y>] [foot <y>]");
                 const bool plot = b.name == "plot" && !p.plot_given;      // (`box plot`: the manifest's own plot, once)
                 if (!plot && p.box_at(b.name) >= 0) return fail("box " + b.name + " given twice");
-                while (ls >> w) { if (w == "top" && (ls >> b.top)) b.has_top = true; else return fail("box: `" + w + "` is not known"); }
+                while (ls >> w) { if (w == "top" && (ls >> b.top)) b.has_top = true; else if (w == "foot" && (ls >> b.foot)) b.has_foot = true; else return fail("box: `" + w + "` is not known"); }
                 if (plot) { p.boxes[0] = b; p.plot_given = true; } else p.boxes.push_back(b);
             } else if (kw == "stream") {
                 Stream s;

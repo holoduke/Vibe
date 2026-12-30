@@ -40,6 +40,7 @@ constexpr double kNames = 52000.0;           // the names of what stands within 
 constexpr double kAhead = 9.0;               // seconds of flight a place is asked for ahead of its reach
 constexpr double kMostAhead = 9000.0;
 constexpr size_t kFetchAtOnce = 4;
+constexpr double kSpace = 30000.0;           // over this height nothing on the land is a pixel: only what hangs up there is asked for
 double steady() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 struct Ready { std::string id, folder, name; bool hosted = false; };
@@ -62,10 +63,10 @@ struct SectorPlan {
     std::map<std::string, int> came;
     glm::dvec3 at{0.0}; double at_t = -1e9; bool off = false;
 
-    Round make(glm::dvec3 G, glm::dvec3 ahead, double reach, float wl, double now, std::set<std::string> here, std::vector<std::pair<sr::Entry, double>>& hosted);
+    Round make(glm::dvec3 G, glm::dvec3 ahead, double reach, double over, float wl, double now, std::set<std::string> here, std::vector<std::pair<sr::Entry, double>>& hosted);
 };
 
-Round SectorPlan::make(glm::dvec3 G, glm::dvec3 ahead, double reach, float wl, double now, std::set<std::string> here, std::vector<std::pair<sr::Entry, double>>& hosted) {
+Round SectorPlan::make(glm::dvec3 G, glm::dvec3 ahead, double reach, double over, float wl, double now, std::set<std::string> here, std::vector<std::pair<sr::Entry, double>>& hosted) {
     const auto t0 = std::chrono::steady_clock::now();
     Round R;
     if (!reg) {
@@ -86,11 +87,16 @@ Round SectorPlan::make(glm::dvec3 G, glm::dvec3 ahead, double reach, float wl, d
     const auto within = [&](const glm::dvec3& P, double r) { return std::min(globe::ground_distance(P, G), globe::ground_distance(P, ahead)) < r; };
     for (const sr::Entry& e : said) if (e.package()) {
         const glm::dvec3 c = sector::centre(e.sector);
+        if (e.high > 0.0f) {      // (it hangs up there: from any height above it, and from 30 km below it on)
+            if (over > double(e.high) - kSpace && over > 0.5 * double(e.high) && !world_sources::get().leaves_out(e.id) && within(c, 60000.0) && !here.count(e.id)) hosted.push_back({ e, globe::ground_distance(c, G) });
+            continue;
+        }
+        if (over > kSpace) continue;
         if (e.what == sr::Entry::Place && e.name != "-") R.names.push_back({ e.id, e.name.empty() ? e.id : e.name, c, 0.0f, globe::ground_distance(c, G), true });
         if (!world_sources::get().leaves_out(e.id) && within(c, reach - 6000.0 + double(e.reach) + sector::radius_m(e.sector)) && !here.count(e.id)) hosted.push_back({ e, globe::ground_distance(c, G) });
     }
     std::sort(hosted.begin(), hosted.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
-    if (villages && world_sources::get().villages && kit.ok()) {
+    if (over <= kSpace && villages && world_sources::get().villages && kit.ok()) {
         std::vector<sector::Id> cells;
         sector::cover(G, kNames, settlements::kLevel, cells);
         std::vector<std::pair<double, std::shared_ptr<settlements::Village>>> close;
@@ -210,7 +216,7 @@ void SectorsSys::tick(float dt) {
     const double dt_s = now - P.at_t;
     if (dt_s < 0.7 || (globe::ground_distance(G, P.at) < 900.0 && dt_s < (P.want_hosts.empty() ? 60.0 : 5.0))) return;
     const float over = eye.y - eng.rt_.water_level;
-    if (over > 30000.0f) { names_.clear(); P.at_t = now; return; }      // (from space no village is a pixel: nothing is asked for)
+    if (over > float(kSpace)) names_.clear();      // (from space no village is a pixel: only what hangs up there is asked for)
     // where it will be: as far on as it came since the last round
     glm::dvec3 ahead = G; double lead = 0.0;
     if (dt_s < 30.0 && P.at != glm::dvec3(0.0)) {
@@ -224,9 +230,9 @@ void SectorsSys::tick(float dt) {
     for (auto it = P.known.begin(); it != P.known.end();) { if (packs.pkg_slot_of(*it) >= 0) { P.came[*it] = 0; here.insert(*it); ++it; } else if (packs.pkg_arriving() || ++P.came[*it] > 3) { here.insert(*it); ++it; } else it = P.known.erase(it); }      // (one the loader would not place three times over is not brought again)
     const double reach = over > 9000.0f ? 0.0 : 7200.0;
     P.want_hosts.clear();
-    P.round = std::async(std::launch::async, [this, G, ahead, reach, wl = eng.rt_.water_level, now, here = std::move(here)]() mutable {
+    P.round = std::async(std::launch::async, [this, G, ahead, reach, over, wl = eng.rt_.water_level, now, here = std::move(here)]() mutable {
         jobs::Background bg;
-        return plan_->make(G, ahead, reach, wl, now, std::move(here), plan_->want_hosts);
+        return plan_->make(G, ahead, reach, double(over), wl, now, std::move(here), plan_->want_hosts);
     });
 }
 

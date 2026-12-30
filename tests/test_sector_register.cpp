@@ -41,6 +41,14 @@ TEST_CASE("register: a file speaks for its own sector only", "[sector][register]
     CHECK_FALSE(sr::parse("hello\n", "r", {}, n, &err));
 }
 
+TEST_CASE("register: a place may hang in space, but not zero metres high", "[sector][register]") {
+    const std::string s = "\nplace " + sector::name(sector::make(2, 9, 258, 250));
+    sr::Node n; std::string err;
+    REQUIRE(sr::parse("vibe-sectors 1" + s + " sat 1 sat high 64000 name \"-\"" + s + " bad 1 bad high 0" + s + " mill 1 mill\n", "C:/r/root.sectors", {}, n, &err));
+    REQUIRE(n.entries.size() == 2);
+    CHECK(n.entries[0].high == 64000.0f); CHECK(n.entries[1].high == 0.0f); CHECK(n.problems.size() == 1);
+}
+
 TEST_CASE("register: only the branch the player is in is read, and a silent host holds nothing up", "[sector][register]") {
     // a register of the whole planet: every level-3 sector a file, in each every level-6 one another - 24 576 files in all
     std::map<std::string, int> asked;
