@@ -540,6 +540,7 @@ void SoundEnvSys::sound_env_tick(float dt, bool cabin) {
             const sound_occl::Result r = sound_occl::outside_at_ear_in_cabin(E.cabin_open);
             in_gain = r.gain; in_hz = (std::min)(r.cutoff_hz, 14000.0f);
         }
+        E.outside_gain = in_gain; E.outside_hz = in_hz;
         const float on = here && !under ? 1.0f : 0.0f;
 
         // The world mixer handles attenuation, the crater walls and the cabin.

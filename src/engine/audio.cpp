@@ -732,7 +732,7 @@ std::vector<float> AudioEngine::clip_pcm(ClipID id, int rate) const {
     return out;
 }
 
-bool AudioEngine::decode_file(const char* path, int& rate, int& channels, std::vector<int16_t>& pcm) {
+bool AudioEngine::decode_file(const char* path, int& rate, int& channels, std::vector<int16_t>& pcm, uint64_t longest) {
     ma_decoder_config cfg = ma_decoder_config_init(ma_format_s16, 0, 0);      // (0: the file's own channels and rate)
     ma_decoder dec;
     if (ma_decoder_init_file(res::where(path).c_str(), &cfg, &dec) != MA_SUCCESS) return false;
@@ -743,6 +743,7 @@ bool AudioEngine::decode_file(const char* path, int& rate, int& channels, std::v
         ma_uint64 got = 0;
         const ma_result r = ma_decoder_read_pcm_frames(&dec, buf.data(), 16384, &got);
         if (got > 0) pcm.insert(pcm.end(), buf.begin(), buf.begin() + ptrdiff_t(got * ma_uint64(channels)));
+        if (longest && pcm.size() > longest * size_t(channels > 0 ? channels : 1)) { pcm.clear(); break; }
         if (r != MA_SUCCESS || got == 0) break;
     }
     ma_decoder_uninit(&dec);

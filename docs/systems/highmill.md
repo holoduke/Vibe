@@ -27,6 +27,7 @@ Everything comes from `tools/planet/make_highmill.py` (no Blender, under a minut
 | `highmill_fine.py` | the small things on what others made: the passage's lanterns, cables, tables and trees, awnings and units on fronts, a roof's machines, gutters, gratings, strings of lamps |
 | `highmill_screens.py` | the great screens that play a film, and where such a film goes in a wall; `screen_films.sh` makes their files |
 | `highmill_air.py` | the craft that fly between the towers, and their lanes; run by itself it measures how far each lane stays from every wall |
+| `highmill_sound.py` | where the loops of its soundscape sound from (`sounds`); `tools/sound/city_sounds.py` makes the loops |
 | `highmill_ground.py` | paving, trees, beds, street lamps, pool, the works of art, and the people's ways (`nav`) |
 
 After a change of a tower: `make_highmill.py <design>`, then `vibe_sectors overview assets/sectors` for the view from afar. After a change of the plan, in this
@@ -49,7 +50,7 @@ highmill:south:last brook-farm` when the south street moved; the overview.
 | `capsule` | 92 m, a dark mast full of cabins with one round window each, in several colours | 22,000 / 3,500 / 900 |
 | `arcade` | **the passage** (below) | 103,000 / 4,600 / 500 |
 | `shops` | **its thirty shops** (below), all of it part `p` | 334,000 / - / - |
-| `ground` | paving, 216 trees, 99 street lamps, 112 low ones, 35 beds and groves | 91,500 / 4,500 / 1,300 |
+| `ground` | paving, 202 trees, 97 street lamps, 111 low ones, 35 beds and groves | 105,100 / 4,500 / 1,300 |
 
 The towers are **designs on plots** (`plots`, `plot` in `place.pkg`): however many of one design stand in the city, it is in memory once. A plot
 may be mirrored, turned by quarters and have **a colour set** (`colour <set> <material> <slot> r g b`): the second of each looks like another building.
@@ -65,7 +66,7 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
 - **The lobbies** (`highmill_lobby.py`, 2026-12-30): each tower has its own art over the lifts (koi, paintings, a flow of light, a garden on the wall: `seed % 4`), a desk where a
   robot receives, seats under rings of light. Their lamps hang at 4.9 m, over desks and seats: right under a ceiling 12 m up they lit nothing and the halls were black at night.
   A lobby is 12,000 - 34,000 triangles in part `p` (not in the table above), the growing walls the dearest.
-  **The food stalls** have painted backs and sides, a cook, and lamps of their own reach: a street lamp's light (`light`) 2.6 m over the ground burned it white.
+  **The food stalls** have painted backs and sides, a cook, and lamps of their own reach: a street lamp's light (`light`) 2.6 m over the ground burned it white. The same holds for the tram shelters and the charging bays: whatever hangs under a roof is an `up_light` turned down or a `glow_lamp`, never a `light`. A street lamp whose turn falls on a crossing stands beside it (`beside_crossing`), away from the nearest wall.
 - **The avenue** comes in from the road from home through a row of leaning neon frames. A koi of cloth and wire hangs over the pool; by the
   needle stands a garden of thin rods of light.
 - **At eye level** each thing's small parts are in part `p` of its design (`place.pkg`: `props p 120 140 untraced`): there from 120 - 140 m, and none of it costs
@@ -111,6 +112,15 @@ On a plot a material's `night window` and `night lamp` work as they do elsewhere
 
 A lamp's line in a `.col` file may end in `reach <m> colour <r> <g> <b> [glow]`: a coloured one, and with `glow` a sprite of light without a shadow - what the
 signs throw on the paving.
+
+## What it sounds like
+
+Seven loops, every sample of them made by `tools/sound/city_sounds.py` (no recordings), 2 MB together: music under the passage's roof (64 s, 90 beats a minute), a slower tune
+in the towers' halls, the hum of streets and high traffic from all sides, woks and bowls at the six stalls and before the noodle bars, an arcade's machines at the doors of the
+three game shops, the long pool, a sign's transformer at the passage's mouths. The passage's music and a hall's are never within hearing of each other: the landmark's hall
+has a shorter reach for it. Where each stands: `make_highmill.py sounds` writes the `sound` lines of `place.pkg` (hosting-a-sector.md "Its sounds"); played by
+`places/place_sounds.cpp`. Heard at 22 h, in each ear: the passage -29 dBFS, a hall -31, a stall's woks at its counter -35, the pool beside it -37, the hum -37 on the square and 12 dB less under a roof; the wind has -33 and -44 there.
+It costs 0.02 ms a frame.
 
 ## Screens that play a film
 

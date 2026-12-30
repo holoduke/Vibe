@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "test_tmp.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -358,4 +359,25 @@ TEST_CASE("a newer copy of a shipped place answers for all of its files", "[pack
     if (was.empty()) res::unmount("hospital"); else res::mount("hospital", was);
     CHECK(res::where("assets/places/hospital/people.nav").find(d) == std::string::npos);
     std::error_code ec; std::filesystem::remove_all(d, ec);
+}
+
+TEST_CASE("packages: what a place sounds like - points, a line, hours, and lines that are refused", "[package][sound]") {
+    const auto read = [](const std::string& l, place_package::Package& p, std::string& e) { return place_package::parse("vibe-place 2\nid s\n" + l + "\n", p, &e); };
+    place_package::Package p; std::string err;
+    REQUIRE(read("sound a.ogg at 1 2 3 at 10 2 3 level 0.4 full 3 hear 30 tone 900 hours 18 2 round # a bar\nsound a.ogg along 0 0 0  10 0 0  10 0 10 level 0.2", p, err));
+    REQUIRE(p.sounds.size() == 2);
+    const place_package::Sound& a = p.sounds[0]; const place_package::Sound& b = p.sounds[1];
+    CHECK((a.at.size() == 2 && !a.line && a.round && !b.round && a.level == 0.4f && a.full == 3.0f && a.hear == 30.0f && a.tone == 900.0f));
+    CHECK((a.on(23.0f) && a.on(1.0f) && !a.on(12.0f) && b.on(12.0f)));
+    CHECK(a.nearest({ 9.0f, 0.0f, 3.0f }) == glm::vec3(10.0f, 2.0f, 3.0f));
+    CHECK((b.line && b.at.size() == 3 && b.level == 0.2f));
+    CHECK(b.nearest({ 4.0f, 7.0f, -3.0f }) == glm::vec3(4.0f, 0.0f, 0.0f));
+    CHECK(b.nearest({ 30.0f, 0.0f, 5.0f }) == glm::vec3(10.0f, 0.0f, 5.0f));
+    const auto named = p.named_files();
+    CHECK(std::count(named.begin(), named.end(), "a.ogg") == 1);      // (one file, two places)
+    CHECK(p.is_model("a.ogg"));                                       // (fetched when somebody comes near)
+    for (const char* l : { "sound", "sound a.ogg", "sound ../a.ogg at 1 2 3", "sound a.ogg at 1 2", "sound a.ogg at 1 2 x", "sound a.ogg along 1 2 3", "sound a.ogg at 1 2 3 along 1 2 3 4 5 6",
+                           "sound a.ogg at 1 2 3 level 9", "sound a.ogg at 1 2 3 hear nan", "sound a.ogg at 1 2 3 hear 9000", "sound a.ogg at 1 2 3 hours 5", "sound a.ogg at 1 2 3 loud" }) {
+        INFO(l); place_package::Package q; CHECK_FALSE(read(l, q, err));
+    }
 }

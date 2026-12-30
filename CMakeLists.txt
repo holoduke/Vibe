@@ -826,6 +826,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/sectors.cpp
     src/engine/vk_engine/places/far_sectors.cpp
     src/engine/vk_engine/places/sector_events.cpp
+    src/engine/vk_engine/places/place_sounds.cpp
     src/engine/vk_engine/places/sector_people.cpp
     src/engine/vk_engine/places/through_traffic.cpp
     src/engine/vk_engine/places/highway_field.cpp

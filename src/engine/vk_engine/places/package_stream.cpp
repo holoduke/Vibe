@@ -1077,6 +1077,14 @@ void PackagesSys::pkg_logic_list(std::vector<PkgLogic>& out) const {
     }
 }
 
+void PackagesSys::pkg_near_list(std::vector<PkgNear>& out) const {
+    if (!eng.pkgs_) return;
+    for (const uint32_t slot : eng.pkgs_->active) {
+        const auto& P = eng.pkgs_->pkgs[slot];
+        if (P.side == PackageStreamState::kSideIn && P.p && P.serial == globe::chart_serial()) out.push_back({ &P.id, P.p, P.X, P.Xi });
+    }
+}
+
 // The light in the air at night (`air` lines) of the nearest place that has any: scene.air_light - for each its middle and radius, its colour and height.
 void PackagesSys::pkg_air_light(glm::vec4 (&out)[2 * place_package::kAirLights]) const {
     for (glm::vec4& v : out) v = glm::vec4(0.0f);

@@ -136,7 +136,7 @@ def shelter():
         for i in range(3): panel('script_w', -2.4 + 1.55 * i, -1.3 + 1.55 * i, 1.35, 2.15, -0.93, 22 + i, 8.0, 5.0)
         for i in range(9): box('band', (-L + 0.35 + 0.85 * i, 0.0, 1.55), (-L + 0.95 + 0.85 * i, 0.012, 1.95))      # (a row of raised studs before the kerb)
     solid((-L + 0.5, 0, -1.02), (L - 0.5, 2.5, -0.88)); solid((L - 0.42, 0, -0.85), (L - 0.22, 2.6, 0.55)); solid((-L + 0.9, 0, -0.72), (L - 1.4, 0.48, -0.22)); solid((-L, 2.6, -1.15), (L, 2.74, 1.05))
-    light(0.0, 2.45, 0.0)
+    up_light((0.0, 2.5, 0.0), (0.0, -1.0, 0.1), 0.6, 50, 84, 7); glow_lamp((0.0, 2.9, 1.5), (0, -1, 0.2), 0.6, 40, 76, 9, 'w')      # (as at the stall: a street lamp's light under a low roof burned all of it white)
 
 
 # ------------------------------------------------------------------------------------------------ small electric pods on their chargers
@@ -187,7 +187,8 @@ def pods():
                 Q = [(x + 0.1, 0.85 - 0.62 * math.sin(math.pi * t / 6) * (1 - 0.3 * t / 6), -1.55 + 0.30 * t / 6) for t in range(7)]
                 for a, b in zip(Q, Q[1:]): cyl('black', a, b, 0.016, 5, caps=False)
     for x, g, s in ((-3.6, 'pod_o', 1), (-1.2, 'white', 2), (3.6, 'pod_t', 3)): pod_car(x, 0.15, g, s)
-    light(-2.4, 2.4, 0.2); light(2.4, 2.4, 0.2)
+    for x in (-2.4, 2.4): up_light((x, 2.55, 0.4), (0.0, -1.0, 0.0), 0.55, 50, 84, 7)
+    glow_lamp((0.0, 3.0, 2.2), (0, -1, 0.2), 0.7, 42, 78, 10, 'g')
 
 
 def lerp_(a, b, t): return tuple(p + (q - p) * t for p, q in zip(a, b))

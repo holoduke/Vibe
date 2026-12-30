@@ -213,6 +213,22 @@ constexpr size_t kAirLights = 4;
 struct Colour { int set = 0; std::string material; int tex = -1; glm::vec3 tint{1.0f}; };
 struct FileSum { std::string path; uint64_t bytes = 0, sum = 0; };
 
+// WHAT A PLACE SOUNDS LIKE (`sound` lines, 2026-12-30; played by places/place_sounds.cpp while somebody is near):
+//   sound <file> at <x> <y> <z> [at <x> <y> <z> ..] | along <x> <y> <z> <x> <y> <z> ..  [level <0..2>] [full <m>] [hear <m>] [tone <Hz>] [hours <from> <to>] [round]
+// A loop (mono or stereo, ogg or wav) that sounds from the nearest of its points, or from the nearest spot on its line (a street, a passage, a
+// stream): one voice, however many points. full: as loud as it is within that; hear: nothing beyond; tone: its low-pass from beside it (a bar's
+// music through its glass); hours: only then (18 to 2 goes round midnight); round: from all sides
+// at once, nothing in its way (the hum of a city, a wood's wind). It goes on with the clock: who comes back hears it further on.
+struct Sound {
+    std::string file;
+    std::vector<glm::vec3> at;
+    bool  line = false, round = false;
+    float level = 0.5f, full = 5.0f, hear = 60.0f, tone = 12000.0f, from = 0.0f, to = 24.0f;
+    glm::vec3 nearest(const glm::vec3& p) const;            // where it sounds from for an ear at p (the place's own frame)
+    bool on(float hour) const { return from <= to ? hour >= from && hour <= to : hour >= from || hour <= to; }
+};
+constexpr size_t kSounds = 64, kSoundPoints = 64;
+
 struct Package {
     int format = 0;
     std::string id;
@@ -234,6 +250,7 @@ struct Package {
     PlotRules plot_rules;
     std::vector<Colour> colours;
     std::vector<AirLight> air;
+    std::vector<Sound> sounds;
     int colour_sets = 0;                                      // (the highest set named + 1)
     int design_at(std::string_view name) const;
     const Colour* colour(int set, std::string_view material) const;      // a plot's own colour of a material (nullptr: the material's)
@@ -250,6 +267,7 @@ struct Package {
     bool is_model(std::string_view file) const {
         for (const auto& o : other) if (o.first == "film" && o.second == file) return true;      // (a screen's film: fetched when somebody comes near)
         if (!file.empty() && file_of("ways") == file) return false;      // (the roads' line, the same file as their model: wanted at once)
+        for (const Sound& s : sounds) if (s.file == file) return true;      // (heard near it only)
         for (const Heights& g : heights) if (g.fine && g.file == file) return true;
         for (const Stream& s : streams) if (s.file == file) return true;
         for (const Design& d : designs) if (d.model == file || d.rooms == file || d.skyline == file) return true;

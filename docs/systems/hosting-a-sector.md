@@ -132,6 +132,12 @@ car or an aircraft within 100 km.
 **Out of the kit.** The planet's own villages are made of pieces every player already has: `pkg:village_kit/farm_a.mesh` and the
 others in `assets/kits/village/`. A place that uses them has almost nothing to download.
 
+**Its sounds.** `sound <file> at <x> <y> <z>` in `place.pkg` is a loop (ogg or wav, five minutes at most) that sounds from there while somebody is near;
+`at` may be said more than once - it is then heard from the nearest of them - and `along <x> <y> <z> <x> <y> <z> ..` makes it a line (a street, a stream) on which it
+follows the listener. After that, as you need them: `level` (0 to 2), `full <m>` (as loud as it is within that), `hear <m>` (nothing beyond), `tone <Hz>` (a bar's music
+through its glass: 900), `hours <from> <to>`, and `round` for what comes from all sides, like the hum of a city or a wood's wind (softer under a roof). Walls dampen it, distance and direction are the
+game's. The eight loudest sound at once; a file is fetched when somebody comes within 40 m of hearing it. 64 lines at most, 64 points each.
+
 ## What happens there: rules
 
 A `.logic` file is a page of rules. Each waits for something the game announces, and asks for something:

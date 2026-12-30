@@ -41,6 +41,7 @@ struct VulkanEngine::SoundEnvState {
     glm::vec2 room_lo{0.0f}, room_hi{0.0f};   // the room's roof in plan (room or roof: true)
     bool      roof = false;                   // a roof over the ear (a room, or a hall too wide for the room test, or a canopy)
     bool      hall = false;                   // ... a roof with walls on nearly every side within 45 m: a wide floor indoors, not a canopy
+    float     outside_gain = 1.0f, outside_hz = 14000.0f;      // what the ear has of a sound that is all round outside (the wind): under a roof, in a cabin less of it and duller
     float     cabin_open = 0.0f;              // the cabin's openings: 0 shut .. 1 every door and window open (or gone)
     // ... and the listener's own vehicle (the car driven, in any view): its sources are in the cabin with
     // the listener (never enclosure-muffled), its body never between. Its bounds in its own frame (+0.15 m).

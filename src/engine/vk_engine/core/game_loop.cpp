@@ -41,6 +41,7 @@
 #include "engine/vk_engine/systems/doors.h"
 #include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/far_sectors.h"
+#include "engine/vk_engine/systems/place_sounds.h"
 #include "engine/vk_engine/systems/spotting.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/speedboats.h"
@@ -1212,6 +1213,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     { CPU_SCOPE("sectors"); sys<SectorsSys>().tick(state_ == State::Playing ? frame_dt : 0.0f); }      // (which sectors stand round the player, what happens in them: places/sectors.cpp, sector_events.cpp)
     { CPU_SCOPE("far-sectors"); sys<FarSectorsSys>().tick(); }      // (the places seen from far away: places/far_sectors.cpp)
     { CPU_SCOPE("place packages"); sys<PackagesSys>().pkg_stream_poll(); }                  // (the streamed place packages: their files by distance, what is drawn of each - package_stream.cpp)
+    { CPU_SCOPE("place sounds"); sys<PlaceSoundsSys>().tick(frame_dt); }                  // (the loops a place brings with it, near the player: places/place_sounds.cpp)
     { CPU_SCOPE("power"); sys<PowerStationSys>().power_poll(); }                             // (the power station streamed in near it, the lines' nearest wires: power_station.cpp, power_lines.cpp)
     { CPU_SCOPE("doors"); sys<DoorsSys>().wdoor_tick(frame_dt); }                      // (every door of the world: doors.cpp)
     { CPU_SCOPE("metal box"); sys<StrongboxSys>().strongbox_tick(frame_dt); }              // (the old cabin's metal box: levels/city/code/strongbox.cpp)

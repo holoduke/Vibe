@@ -12,6 +12,7 @@
 #   highmill_fine.py    the small things of the passage, the fronts, the roofs and the asphalt
 #   highmill_screens.py the screens that play a film, on the towers (their films: screen_films.sh)
 #   highmill_air.py     the craft that fly between the towers, and their lanes (run by itself: how far each lane stays from the walls)
+#   highmill_sound.py   where its sounds stand (the loops themselves: tools/sound/city_sounds.py)
 #   highmill_ground.py  the paving, the pool, trees, lamps, light art, who walks there
 # A new street: highmill_plan.py, `streets`, `vibe_sectors roads assets/sectors/highmill`, `ground nav` (the paving is cut round the streets as
 # they were laid), and `vibe_sectors overview assets/sectors` for the card seen from far away.
@@ -19,7 +20,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit_lib as K
 import highmill_plan as plan
-import highmill_first as first, highmill_neon as neon, highmill_arcade as arcade_, highmill_shops as shops_, highmill_street as street_, highmill_screens as screens_, highmill_ground as ground_, highmill_air as air_
+import highmill_first as first, highmill_neon as neon, highmill_arcade as arcade_, highmill_shops as shops_, highmill_street as street_, highmill_screens as screens_, highmill_ground as ground_, highmill_air as air_, highmill_sound as sound_
 
 OUT = plan.OUT
 DESIGNS = {}
@@ -42,8 +43,8 @@ def make(name, f):
 
 
 if __name__ == '__main__':
-    steps = {'streets': plan.streets, 'plots': plan.write_plots, 'lanes': air_.write_logic, 'nav': lambda: ground_.nav(DESIGNS)}
-    want = sys.argv[1:] or ['plots', 'lanes'] + list(DESIGNS) + ['nav']
+    steps = {'streets': plan.streets, 'plots': plan.write_plots, 'lanes': air_.write_logic, 'sounds': sound_.write, 'nav': lambda: ground_.nav(DESIGNS)}
+    want = sys.argv[1:] or ['plots', 'lanes', 'sounds'] + list(DESIGNS) + ['nav']
     for w in want:
         if w in steps: steps[w]()
         elif w in DESIGNS: make(w, DESIGNS[w])

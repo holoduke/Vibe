@@ -8,6 +8,9 @@ using PackagesSys = VulkanEngine::Sys<struct PackagesSysTag>;
 namespace sector_logic { class Place; }
 struct PkgLogic { const std::string* id; sector_logic::Place* place; glm::mat4 X, Xi; };      // (X: the place's own frame -> the chart; Xi back)
 
+namespace place_package { struct Package; }
+struct PkgNear { const std::string* id; const place_package::Package* p; glm::mat4 X, Xi; };
+
 namespace sector_roads { struct Line; }
 namespace npc { struct RoadPiece; }
 struct PkgPeople { std::string id, nav; glm::dvec3 base{0.0}; float reach = 0.0f; std::shared_ptr<const std::vector<sector_roads::Line>> roads; };      // (nav: its file; base: home's coordinates; reach: m from there to its furthest corner)
@@ -43,6 +46,7 @@ template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     int       pkg_slot_of(std::string_view id) const;      // -1: no such place in the level now
     void      pkg_air_light(glm::vec4 (&out)[8]) const;      // (package_stream.cpp) the light in the air at night over the nearest place that has any (place_package.h `air`)
     void      pkg_logic_list(std::vector<PkgLogic>& out) const;      // (package_stream.cpp) the places within reach whose rules are read
+    void      pkg_near_list(std::vector<PkgNear>& out) const;      // (package_stream.cpp) the places within reach, with their manifests
     void      pkg_lists_sync();      // (package_stream.cpp) the sidecars' roofs, pads, grass cuts, beds and walks in the chart the engine is in
     const std::vector<glm::vec3>& pkg_road_triangles() const;      // (package_stream.cpp) the hosted places' roads near here, for the physics: changes with pkg_lists_gen
     const std::vector<npc::RoadPiece>& pkg_road_pieces() const;      // (package_stream.cpp) the middle lines of the roads that are in (npc/through.h), in the chart: changes with pkg_lists_gen

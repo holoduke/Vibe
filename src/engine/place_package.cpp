@@ -20,6 +20,19 @@
 
 namespace vibe::place_package {
 
+glm::vec3 Sound::nearest(const glm::vec3& p) const {
+    glm::vec3 best = at.empty() ? glm::vec3(0.0f) : at[0];
+    float most = 1e30f;
+    const auto take = [&](const glm::vec3& q) { const glm::vec3 d = q - p; if (const float l = glm::dot(d, d); l < most) { most = l; best = q; } };
+    if (!line || at.size() < 2) { for (const glm::vec3& q : at) take(q); return best; }
+    for (size_t i = 0; i + 1 < at.size(); ++i) {
+        const glm::vec3 v = at[i + 1] - at[i];
+        const float l = glm::dot(v, v);
+        take(at[i] + v * (l > 1e-6f ? glm::clamp(glm::dot(p - at[i], v) / l, 0.0f, 1.0f) : 0.0f));
+    }
+    return best;
+}
+
 const Material* Package::material(std::string_view name) const {
     for (const Material& m : materials) if (m.name == name) return &m;
     return nullptr;
@@ -53,6 +66,7 @@ std::vector<std::string> Package::named_files() const {
     v.insert(v.end(), cols.begin(), cols.end());
     for (const auto& o : other) v.push_back(o.second);
     for (const Heights& g : heights) v.push_back(g.file);
+    for (const Sound& s : sounds) if (std::find(v.begin(), v.end(), s.file) == v.end()) v.push_back(s.file);      // (one file may sound in several places)
     std::erase_if(v, [](const std::string& f) { return foreign(f); });      // (a kit's files are the kit's to have)
     return v;
 }
@@ -177,6 +191,35 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                 return fail("air <x> <y> <z> <radius, 5 m or more> <height, 5 m or more> <r> <g> <b>");
             if (p.air.size() >= kAirLights) return fail("air: " + std::to_string(kAirLights) + " at most");
             p.air.push_back(a);
+        } else if (kw == "sound") {
+            Sound s;
+            std::vector<std::string> w;
+            for (std::string t; ls >> t;) w.push_back(std::move(t));
+            size_t i = 1;
+            const auto number = [&](float& v) { if (i >= w.size()) return false; char* end = nullptr; v = std::strtof(w[i].c_str(), &end); if (end == w[i].c_str() || *end || !std::isfinite(v)) return false; ++i; return true; };
+            const auto point = [&] { glm::vec3 v; if (!number(v.x) || !number(v.y) || !number(v.z)) return false; s.at.push_back(v); return true; };
+            if (w.empty() || !ref_ok(w[0])) return fail("sound <file inside the package> at <x> <y> <z> ..");
+            s.file = w[0];
+            while (i < w.size()) {
+                const std::string k = w[i++];
+                if (k == "at") { if (s.line || !point()) return fail("sound: at <x> <y> <z> (or one `along`)"); }
+                else if (k == "along") {
+                    if (!s.at.empty() || !point() || !point()) return fail("sound: along <x> <y> <z> <x> <y> <z> .. (two points or more)");
+                    s.line = true;
+                    while (i + 2 < w.size()) { const size_t back = i; if (!point()) { i = back; break; } }
+                }
+                else if (k == "level") { if (!number(s.level) || s.level < 0.0f || s.level > 2.0f) return fail("sound: level <0..2>"); }
+                else if (k == "full") { if (!number(s.full) || s.full < 0.5f) return fail("sound: full <metres, 0.5 or more>"); }
+                else if (k == "hear") { if (!number(s.hear) || s.hear < 2.0f || s.hear > 600.0f) return fail("sound: hear <metres, 2..600>"); }
+                else if (k == "tone") { if (!number(s.tone) || s.tone < 100.0f) return fail("sound: tone <Hz, 100 or more>"); }
+                else if (k == "round") s.round = true;
+                else if (k == "hours") { if (!number(s.from) || !number(s.to) || std::min(s.from, s.to) < 0.0f || std::max(s.from, s.to) > 24.0f) return fail("sound: hours <from> <to>"); }
+                else return fail("sound: `" + k + "` is not known");
+            }
+            if (s.at.empty()) return fail("sound " + s.file + ": where? (at <x> <y> <z>)");
+            if (s.at.size() > kSoundPoints) return fail("sound: " + std::to_string(kSoundPoints) + " points at most");
+            if (p.sounds.size() >= kSounds) return fail("sound: " + std::to_string(kSounds) + " at most");
+            p.sounds.push_back(std::move(s));
         } else if (kw == "lamps") {
             std::string w;
             if (!(ls >> w) || w != "code") return fail("lamps code");

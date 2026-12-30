@@ -212,7 +212,8 @@ void VulkanEngine::film_tick(InputFrame& in, bool held) {
     if (w.to.empty()) return;
     if (int(frame_number_) < w.from) {      // (he waits at the first of them, facing the second)
         const glm::vec2 a = w.to[0], d = (w.to.size() > 1 ? w.to[1] : a + glm::vec2(0.0f, -1.0f)) - a;
-        if (frame_number_ == 40) { player_.position = { a.x, std::max(sys<CarGroundSys>().people_ground(a.x, a.y), sample_terrain_height(a.x, a.y)) + game::Player::kHalfExtents.y + 0.05f, a.y }; player_.velocity = glm::vec3(0.0f); }
+        static bool put = false;      // (once, from frame 40 on: in real time the game may still be starting then)
+        if (!put && frame_number_ >= 40) { put = true; player_.position = { a.x, std::max(sys<CarGroundSys>().people_ground(a.x, a.y), sample_terrain_height(a.x, a.y)) + game::Player::kHalfExtents.y + 0.05f, a.y }; player_.velocity = glm::vec3(0.0f); }
         player_.yaw = std::atan2(d.x, -d.y);
         return;
     }

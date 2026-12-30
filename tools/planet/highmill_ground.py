@@ -212,6 +212,17 @@ def crossings():
 def near_crossing(p, e): return any(math.hypot(p[0] - c[0][0], p[1] - c[0][2]) < c[2] + e for c in crossings())
 
 
+def beside_crossing(p, off=4.6):
+    """A lamp's place at a street's kerb: beside a crossing, never in the way of who comes over it (nor straight over its white stripes, which it burned out)."""
+    for c, d, half in crossings():
+        u, v = (p[0] - c[0]) * d[0] + (p[1] - c[2]) * d[1], (p[1] - c[2]) * d[0] - (p[0] - c[0]) * d[1]
+        if abs(u) < off and abs(v) < half + 3.0:
+            Q = [(p[0] + d[0] * (s * off - u), p[1] + d[1] * (s * off - u)) for s in ((1, -1) if u >= 0 else (-1, 1))]
+            if math.dist(p, plan.PASSAGE[0]) < 12.0: return max(Q)      # (before the passage: east, by the dark house - the white frame of the other burned out)
+            return next((q for q in Q if not footprint(q, 3.0)), Q[0])
+    return p
+
+
 def footprint(p, e=0.0):
     """Whether p is on ground a building covers (or within e metres of it)."""
     for n, (x, z), m, c, q, half in plan.PLOTS:
@@ -469,6 +480,7 @@ def ground():
     for name, step in (('ring', 30.0), ('cross', 28.0), ('avenue', 26.0)):
         for i, (p, o, s) in enumerate(along(name, 1.1, step / 2, 12.0)):
             if (i // 2 + i) % 2 or S.street(p) < 1.0 or S.edge(p) < 1.0 or near_crossing(p, 0.5): continue      # (one side, then the other)
+            p = beside_crossing(p)
             if footprint(p, 0.3): continue
             street_lamp(p, o, m); m += 1
             if name == 'cross': posts.append(p)
