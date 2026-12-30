@@ -201,8 +201,9 @@ def round_a_well(H, s):
 
 # ------------------------------------------------------------------------------------------------ the tunnels
 WIDE, HIGH, BEND = 2.35, 2.95, 0.80                         # half a tube's width; how high its walls go straight up; how far its corner is cut
-def tubes():
-    """The tunnels: concrete rings, a walkway with a line of light along it, every eight metres a frame of light. Where the two still lie side by side there is no wall between them."""
+NEAR_END = -132.0                                           # (as far in from the mouth the tunnels are drawn with the wing: else one looks through it at whatever stands behind)
+def tubes(first):
+    """The tunnels (first: their stretch behind the mouth; else the rest): concrete rings, a walkway with a line of light along it, every eight metres a frame of light. Where the two still lie side by side there is no wall between them."""
     P = points(); n = len(P); (i0, i1), = line.runs('metro'); T = [i for i in range(i0, i1)]
     def way(i): return line.way(i % n)
     def in_hall(i): x, y, z = P[i % n]; return abs(z) < HALL - 0.2 and x > -30 and any(abs(x - t) < 0.3 for t, _ in TRACKS) and (i - i0 < 110 or i1 - i < 110)
@@ -213,6 +214,7 @@ def tubes():
         j = i + 1; dx, dz = way(i); poly(g, [at(i, *a(i)), at(j, *a(j)), at(j, *b(j)), at(i, *b(i))], (dz * f[0], f[1], -dx * f[0]))
     flat = lambda s, h: (lambda i: (s, h))
     for i in T[:-1]:
+        if (P[i % n][2] < NEAR_END) != first: continue
         a, b, c, e = 0.60, 1.12, 0.09, 0.22
         strip('tube_d', i, flat(WIDE, 0.02), lambda q: (-inner(q), 0.02), (0, 1))
         for s in (1, -1): strip('band_m', i, flat(s * a, 0.07), flat(s * b, 0.07), (0, 1)); strip('stone_d', i, flat(s * a, 0.02), flat(s * a, 0.07), (-s, 0))
@@ -233,7 +235,7 @@ def tubes():
                 box('tube_d', (-0.22, 0.92, -WIDE), (0.22, HIGH + 0.05, -WIDE + 0.12)); box('tube_d', (-0.22, top - 0.12, -WIDE + BEND - 0.1), (0.22, top, (WIDE - BEND + 0.1) if whole else r)); lib.beam('tube_d', (0, HIGH, -WIDE + 0.02), (0, top, -WIDE + BEND), (0, -0.6, 0.8), 0.44, 0.12)
                 box(side, (-0.03, 0.95, -WIDE + 0.12), (0.03, HIGH, -WIDE + 0.135)); box(side, (-0.03, top - 0.135, -WIDE + BEND), (0.03, top - 0.12, (WIDE - BEND) if whole else r)); lib.beam(side, (0, HIGH, -WIDE + 0.15), (0, top - 0.1, -WIDE + BEND + 0.02), (0, -0.6, 0.8), 0.06, 0.02)
                 if whole: box('tube_d', (-0.22, 0.0, WIDE - 0.12), (0.22, HIGH + 0.05, WIDE)); lib.beam('tube_d', (0, HIGH, WIDE - 0.02), (0, top, WIDE - BEND), (0, -0.6, -0.8), 0.44, 0.12); box(side, (-0.03, 0.30, WIDE - 0.135), (0.03, HIGH, WIDE - 0.12)); lib.beam(side, (0, HIGH, WIDE - 0.15), (0, top - 0.1, WIDE - BEND - 0.02), (0, -0.6, -0.8), 0.06, 0.02)
-    for i in range(i0, i1 - 1):                             # where the wall between them begins: its cut corner closed
+    for i in range(i0, i1 - 1) if first else ():            # where the wall between them begins: its cut corner closed
         for q, w in ((i, i + 1), (i + 1, i)):
             if inner(q) < WIDE - 1e-6 <= inner(w) and P[q % n][2] < -30:
                 p, r = at(w, -WIDE, HIGH), at(w, -WIDE, HIGH + 1.10); c = at(w, BEND - WIDE, HIGH + 1.10); poly('tube_c', [p, r, c], (0, 0, -1))
@@ -400,8 +402,9 @@ def metro():
     W = wells()
     for H in W: round_a_well(H, 1 if H[0][1] > 0 else -1)
     if K.LOD: return
+    tubes(True)
     with part('u'):                                         # (under the ground: drawn only from near)
-        the_hall(); the_platform(); tubes(); the_stair(1); the_stair(-1)
+        the_hall(); the_platform(); tubes(False); the_stair(1); the_stair(-1)
         for s in (1, -1): the_lift(s)
     # no rain and no snow in it but through the wells
     top = -0.55; zs = sorted(p[1] for H in W for p in H); s0, s1 = min(abs(z) for z in zs), max(abs(z) for z in zs)
@@ -467,7 +470,7 @@ def make():
     want = dict.fromkeys(g.split('@')[0] for g in mn.groups(os.path.join(OUT, 'metro.mesh'))); lost = [g for g in want if g not in have]
     if lost: sys.exit('neo_metro.py: no material for ' + ' '.join(lost))
     t = '# WHERE NEO CITY\'S TRAIN IS UNDER THE GROUND (tools/planet/neo_metro.py; docs/systems/highmill.md "The train"): the station beneath the airport, the tunnels, the mouth in the terrace.\nvibe-place 2\nid %s\nversion %s\nplaces %s.places\nslab\n' % (ID, v.group(1) if v else '1', ID)
-    t += 'box plot -84 -212 40 40 top 6\nbox under -66 -212 4 138 top -0.5\nbox hall -21 -34 0 34 top -0.5\n\nstream metro metro.mesh read 2200 free 2600\ncol metro.col\nlevel near in 330 out 370 draw metro:s\nlevel plain in 1500 out 1650 draw metro:l1\nlevel far draw metro:l2\n'
+    t += 'box plot -84 -212 40 40 top 6\nbox under -66 -330 4 138 top -0.5\nbox hall -21 -34 0 34 top -0.5\n\nstream metro metro.mesh read 2200 free 2600\ncol metro.col\nlevel near in 330 out 370 draw metro:s\nlevel plain in 1500 out 1650 draw metro:l1\nlevel far draw metro:l2\n'
     t += 'detail below in 45 out 60 from under with near draw metro:u\nroomlights 40 60 from under\n\n'
     open(f, 'w', newline='\n').write(t + '\n'.join(have[g] for g in want) + '\n'); print('package    %s: %d materials' % (ID, len(want)))
 
