@@ -627,6 +627,29 @@ void TerrainDataSys::green_land(glm::vec4 (&out)[2]) const {
     for (const region::Guest& q : *eng.rg_->store.guests) if (q.green_m > 0.0f && n < size_t(green_land::kMost)) { const glm::dvec2 c = globe::to_chart(globe::current(), q.G); out[n++] = glm::vec4(glm::vec2(c), q.green_m, q.green_y); }
 }
 
+// The box over home (chart x, z: lo, hi) where a tile has ground that is not nothing; kNoBox: none there.
+static constexpr double kHomeHalf = 1024.0;
+static const glm::dvec4 kNoBox(1.0, 1.0, -1.0, -1.0);
+static glm::dvec4 home_part(const region::Tile& t) {
+    const globe::Chart home;
+    const double st = double(region::kTileN - 1);
+    const glm::dvec2 c0 = sector::to_chart(home, t.id, 0.0, 0.0), ca = sector::to_chart(home, t.id, 1.0, 0.0) - c0, cb = sector::to_chart(home, t.id, 0.0, 1.0) - c0,
+                     cab = sector::to_chart(home, t.id, 1.0, 1.0) - c0 - ca - cb;
+    const double pad = std::max(glm::length(ca), glm::length(cb)) / st + 3.0;      // (a sample reaches the next one; and what the straight map leaves off)
+    const glm::dvec2 mid = c0 + 0.5 * (ca + cb + cab);
+    if (std::max(std::abs(mid.x), std::abs(mid.y)) > kHomeHalf + glm::length(ca) + glm::length(cb)) return kNoBox;
+    glm::dvec2 lo(1e30), hi(-1e30);
+    for (int ib = 0; ib < region::kTileN; ++ib)
+        for (int ia = 0; ia < region::kTileN; ++ia) {
+            if (t.at(ia, ib) == 0) continue;
+            const double a = ia / st, b = ib / st;
+            const glm::dvec2 q = c0 + a * ca + b * cb + a * b * cab;
+            if (std::abs(q.x) > kHomeHalf + pad || std::abs(q.y) > kHomeHalf + pad) continue;
+            lo = glm::min(lo, q - pad); hi = glm::max(hi, q + pad);
+        }
+    return lo.x <= hi.x ? glm::dvec4(lo, hi) : kNoBox;
+}
+
 // The ground under a tile has changed - it joined the loaded set, left it, fades differently
 // or was sculpted. Everything that keeps something worked out from the ground's height is told
 // here; a new such thing adds its line.
@@ -666,6 +689,18 @@ void TerrainDataSys::regions_ground_changed(uint64_t tile, const std::vector<std
         }
         told[tile] = std::move(now);
     } else { changed = std::move(before->second); told.erase(before); }
+    // HOME IS TOLD EXACTLY (2026-12-30): where the tile has ground over home, and had when it was last told - not the box of the whole piece,
+    // and no disc round that. A road's wide copy, 6 km long, whose last metres lie in home's corner, had all of home made again as it came:
+    // 1.2 s of standstill two seconds after the start.
+    static std::unordered_map<uint64_t, glm::dvec4> told_home;
+    const glm::dvec4 now_home = here ? home_part(*here) : kNoBox;
+    const auto was_home = told_home.find(tile);
+    const glm::dvec4 had_home = was_home == told_home.end() ? kNoBox : was_home->second;
+    if (!only) {
+        for (const glm::dvec4& b : { now_home, had_home })
+            if (b.x <= b.z) regions_home_changed({ b.x, b.y }, { b.z, b.w });
+    }
+    if (now_home.x <= now_home.z) told_home[tile] = now_home; else if (was_home != told_home.end()) told_home.erase(was_home);
     const double st = double(region::kTileN - 1);
     for (const std::array<int, 4>& p : changed) {
         glm::dvec2 lo(1e30), hi(-1e30);
@@ -673,10 +708,22 @@ void TerrainDataSys::regions_ground_changed(uint64_t tile, const std::vector<std
             const glm::dvec2 at = sector::to_chart(chart, id, double((q & 1) ? p[1] + 1 : p[0] - 1) / st, double((q & 2) ? p[3] + 1 : p[2] - 1) / st);
             lo = glm::min(lo, at); hi = glm::max(hi, at);
         }
-        regions_disc_changed(0.5 * (lo + hi), float(0.5 * glm::length(hi - lo)) + 2.0f);
+        const glm::dvec2 c = 0.5 * (lo + hi);
+        const double r = 0.5 * glm::length(hi - lo) + 2.0;
+        regions_disc_changed(c, float(r), false);
+        if (only)      // (a stroke that levels the ground again counts where there was some)
+            for (const glm::dvec4& b : { now_home, had_home })
+                if (b.x <= b.z) regions_home_changed(glm::max(lo, glm::dvec2(b.x, b.y)), glm::min(hi, glm::dvec2(b.z, b.w)));
     }
 }
-void TerrainDataSys::regions_disc_changed(glm::dvec2 c, float r) {
+// Home's own systems are built from its heightmap; a tile over the home tile adds to that.
+void TerrainDataSys::regions_home_changed(glm::dvec2 lo, glm::dvec2 hi) {
+    if (!globe::current().home || lo.x >= hi.x || lo.y >= hi.y || lo.x >= 1024.0 || hi.x <= -1024.0 || lo.y >= 1024.0 || hi.y <= -1024.0) return;
+    eng.rg_->home_dirty = true;
+    glm::vec4& b = eng.rg_->home_box;
+    b = glm::vec4(std::min(b.x, float(lo.x)), std::min(b.y, float(lo.y)), std::max(b.z, float(hi.x)), std::max(b.w, float(hi.y)));
+}
+void TerrainDataSys::regions_disc_changed(glm::dvec2 c, float r, bool home) {
     const globe::Chart& chart = globe::current();
     regions_box_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);
     rockf::cliff_ground_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);      // the cliff walls there (rock_cliffs.cpp)
@@ -689,12 +736,7 @@ void TerrainDataSys::regions_disc_changed(glm::dvec2 c, float r) {
         if (r < 60.0f) eng.sys<PlantsSys>().wv_nf_invalidate(); else eng.sys<PlantsSys>().wv_nf_refresh();
     }
     eng.sys<PlantsSys>().wv_ground_changed(glm::vec2(c), r);                     // the streamed woods' cells there
-    // Home's own systems are built from its heightmap; a tile over the home tile adds to that.
-    if (chart.home && c.x - r < 1024.0 && c.x + r > -1024.0 && c.y - r < 1024.0 && c.y + r > -1024.0) {
-        eng.rg_->home_dirty = true;
-        glm::vec4& b = eng.rg_->home_box;
-        b = glm::vec4(std::min(b.x, float(c.x) - r), std::min(b.y, float(c.y) - r), std::max(b.z, float(c.x) + r), std::max(b.w, float(c.y) + r));
-    }
+    if (home) regions_home_changed(c - double(r), c + double(r));
 }
 
 // ... the part that is cheap enough for every frame of a brush stroke: the patch terrain's kept
@@ -864,14 +906,26 @@ void TerrainDataSys::regions_refresh_home() {
         refresh_terrain_blas();
         refresh_terrain_collision();
     }
-    // Home's fixed trees: lifted by what the tiles add where each stands (in the box only, when there is one).
+    const uint32_t moved = regions_lift_trees(local ? box : glm::vec4(-1e30f, -1e30f, 1e30f, 1e30f));
+    if (local)
+        log::infof("[regions] a tile over the home tile: home's ground made again in a %d x %d cell box at (%.0f, %.0f), %u trees moved, in %.2f ms",
+                   x1 - x0 + 1, z1 - z0 + 1, 0.5 * double(box.x + box.z), 0.5 * double(box.y + box.w), moved, ms_since(t0));
+    else
+        log::infof("[regions] a tile over the home tile: home's height texture, physics ground and ray-tracing mesh rebuilt (changed box %.0f, %.0f .. %.0f, %.0f), %u trees moved, in %.0f ms", double(box.x), double(box.y), double(box.z), double(box.w), moved, ms_since(t0));
+}
+
+// Home's fixed trees inside a box (chart x0, z0, x1, z1): lifted by what the tiles add where each stands. -> how many moved.
+// Only those on home's own map: a fixed tree further out belongs to a place and was stood on that place's ground, tiles and all (2026-12-30:
+// eight small trees in their planters at (1620, -1970) were lifted 21 m into the air).
+uint32_t TerrainDataSys::regions_lift_trees(glm::vec4 box) {
+    RegionState& S = *eng.rg_;
     const uint32_t n = uint32_t(std::min<size_t>(eng.veg_world_first_ == UINT32_MAX ? eng.veg_inst_cpu_.size() : size_t(eng.veg_world_first_), eng.veg_inst_cpu_.size()));
     S.veg_lift.resize(n, { -1e30f, 0.0f });
     uint32_t moved = 0;
     for (uint32_t i = 0; i < n; ++i) {
         VegInstance& vi = eng.veg_inst_cpu_[i];
-        if (vi.pos_scale.w <= 0.0f) continue;
-        if (local && (vi.pos_scale.x < box.x - 1.0f || vi.pos_scale.x > box.z + 1.0f || vi.pos_scale.z < box.y - 1.0f || vi.pos_scale.z > box.w + 1.0f)) continue;
+        if (vi.pos_scale.w <= 0.0f || std::max(std::abs(vi.pos_scale.x), std::abs(vi.pos_scale.z)) > float(kHomeHalf)) continue;
+        if (vi.pos_scale.x < box.x - 1.0f || vi.pos_scale.x > box.z + 1.0f || vi.pos_scale.z < box.y - 1.0f || vi.pos_scale.z > box.w + 1.0f) continue;
         const float before = S.veg_lift[i].first == vi.pos_scale.y ? S.veg_lift[i].second : 0.0f;
         const float lift = region::ground_delta(vi.pos_scale.x, vi.pos_scale.z);
         if (lift == before) continue;
@@ -880,14 +934,8 @@ void TerrainDataSys::regions_refresh_home() {
         eng.touch_veg_instance(i);
         ++moved;
     }
-    if (moved) {
-        eng.veg_rt_valid_ = false;
-    }
-    if (local)
-        log::infof("[regions] a tile over the home tile: home's ground made again in a %d x %d cell box at (%.0f, %.0f), %u trees moved, in %.2f ms",
-                   x1 - x0 + 1, z1 - z0 + 1, 0.5 * double(box.x + box.z), 0.5 * double(box.y + box.w), moved, ms_since(t0));
-    else
-        log::infof("[regions] a tile over the home tile: home's height texture, physics ground and ray-tracing mesh rebuilt (changed box %.0f, %.0f .. %.0f, %.0f), %u trees moved, in %.0f ms", double(box.x), double(box.y), double(box.z), double(box.w), moved, ms_since(t0));
+    if (moved) eng.veg_rt_valid_ = false;
+    return moved;
 }
 
 // ---- Editing ----

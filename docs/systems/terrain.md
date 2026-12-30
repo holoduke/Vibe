@@ -413,6 +413,21 @@ the stone carpet's, small stones and blocks (`tuft_place.comp` `cliff_near`; unt
 a black one is marked by a colour factor under 0.30, read in `scatter.frag`.
 
 
+### Grass, flowers, stones and rock walls beyond 16 km (2026-12-30)
+
+All of these stood in home's chart only: from 16 km out (`globe::near_home`; round a place with traffic, such as Neo City, home's chart goes
+with the player, so nothing was missing there) a meadow was the old raymarched straw, a forest floor bare and a mountain smooth.
+
+- **Grass, plants, loose stones, the sea's plants**: `plant_gpu.cpp` `grows_here`: at home, or wherever the ground round the camera is baked
+  (`wv_nf_ok`). What is home's alone stays there: walking trails (`par[5].w`, `trail_here`), Bruna's litter, the heath, the flower fields.
+  The highway's verges come along through the ring (`globe::ring_now`). The caches by coordinates are emptied when `chart_serial()` changes.
+- **Rock walls**: `rock_formations_gpu.cpp` `rockf_here`: near the ground in any chart that is not a place's own. A near chart differs from
+  the last one by whole tiles of 6400 m, so the walls that stand are moved with it (`rockf::cliff_rechart`), not made again. After a flight in a
+  high chart they are dropped. Home's own rocks (their numbers are other places out there), sandstone and falling rocks are home's.
+  In the deserts the walls have the sandstone's colours (`climate::here(..).dry`). Roads are asked in home's coordinates (`clear_of_roads`).
+- `VIBE_NO_FAR_TURF=1`, `VIBE_NO_FAR_CLIFFS=1`: as before. `VIBE_TEST_VIEWS=..:A<x>,<up>,<z>,<yaw>,<pitch>` stands <up> m over the ground at a
+  place in home's coordinates, however far. Steep ground to look at: (-13500, -34400) north, (-14080, 40530) east, (-13100, 24010) east.
+
 ### The cliffs are photographed rock (2026-12-28)
 
 Every cliff wall, sea stack, crag and fallen block is photo-scanned rock: 13 walls (four 24 - 36 m wide, five 15 - 22 m, four 8 m), one free-standing stack, two crags that jut out over an edge and four pieces of broken rock, from five Poly Haven scans (`coastal_cliff_01`, `coastal_cliff_02`, `namaqualand_cliff_02`, `mountainside`, `rock_face_01`; the broken rock from `boulder_01` and `namaqualand_boulder_02` .. `05`; CC0 1.0). They replaced the three computer-made kits (cliffs, headlands, cutting) and serve the sea cliffs, the mountains, the road cuttings and the sandstone country alike.
@@ -734,6 +749,9 @@ A region's ground is stored as **height tiles**: a DELTA over the formula (0 = p
 - **GPU**: `sampleHeightDelta` (`terrain_rm_height_tex.glsl`) returns home's delta plus `region_delta`; every height the terrain shader makes already ends with it (`terrainM*`, `terrainB_slope`, so: the patch vertex shader, the march, the far march, the shadow march, the baked ground texture).
 - **CPU**: `world_ground_height` (`terrain.cpp`) adds `region::ground_delta(x, z)`, and `sample_terrain_height` adds it over home's heightmap. It reads the loaded set, published as one unchanging object (`region::set_active`), from any thread; with nothing loaded it costs one load of a number.
 - **What is told when a tile arrives, leaves or is edited** (`regions_ground_changed` in `regions.cpp` - a new thing that stands on the ground hooks in there): the patch terrain's kept node bounds under the tile (`tp_->bounds`), the baked ground texture (drawn again over the tile's box: `terrain_bake_redraw`), the near-field ground bake the grass stands on (`wv_nf_invalidate`), the streamed woods' cells under the tile (made again, the old trees staying until the new ones are there: `wv_ground_changed`), and - when the tile overlaps the home tile - home's full-height texture (the grass and the castle road read it), physics heightfield, ray-tracing mesh and its fixed trees (`regions_refresh_home`: each tree is lifted by what the tiles add where it stands). That last part is the end-of-stroke work of home's own brush - a wait for the GPU and a rebuild of the whole 2 km: **0.8 - 1.2 s, once, when a tile over home arrives, leaves or a stroke on it ends**; a tile anywhere else costs nothing of the kind. Not moved under a tile over home: home's small plants and loose stones (`scatter`), its rocks, the castle lane and the road (they keep their own heights), the baked sun shadow and the curvature bake. Away from home there is no physics ground at all yet (cars and people take the ground from the CPU function, which has the tiles).
+  *Home is told exactly* (2026-12-30, `home_part`): the box where a tile really has ground over home, not a disc round the whole piece. The coarse copy of a road, 6 km
+  long, reached home's corner with nothing in it, and all of home was made again: 1.2 s of standstill two seconds after every start. Now nothing is. Only trees on home's own map are
+  lifted with it (`regions_lift_trees`): the eight in planters at (1620, -1970) stand on a place's ground and were lifted 21 m into the air.
 - **Home is not a region yet.** Home's sculpt stays as it is: a 2048 m float heightmap at 1 m in home coordinates, baked whole (formula + plateau + river + road cut), from which a dozen systems are built at start-up (the delta and full-height textures, the physics heightfield, the ray-tracing mesh, the CLOD pyramid, the baked sun shadow, the curvature bake, the grass mask, the fixed planting). Turning that into tiles means resampling it onto sector cells (which are not aligned with home's grid: home sits on the corner of four cells) and rebuilding each of those systems from tiles - with the castle's look depending on every centimetre of it. Not safe in one round; a region tile may overlap home (it adds to home's ground).
 
 ### 5. Authoring

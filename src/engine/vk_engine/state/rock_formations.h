@@ -53,6 +53,10 @@ struct VulkanEngine::RockfState {
     // generation as last seen (a change: that formation was given back or replaced).
     rockf::Env env;
     bool env_ok = false;
+    // The chart the lists above lie in (rockf_here): away from home only the cliff walls stand, moved along by whole tiles.
+    uint32_t   chart = 0;
+    glm::ivec2 tile{0};
+    bool       tiled = true, at_home = true;
     // the keep-out (roads, station, castle, airfield, ...) given the boxes to keep clear of
     std::function<bool(float, float, float, const std::vector<collision::AABB>&)> keep_out;
     std::vector<rockf::Inst> all;

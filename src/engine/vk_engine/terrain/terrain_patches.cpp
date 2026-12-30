@@ -412,13 +412,17 @@ void GroundSys::update_terrain_patches() {
     // Keep an aligned hierarchy for the shader from the same asynchronous
     // node samples as the patch picker. Queue missing leaves, never wait.
     if (eng.rt_.terrain_height_cache && eng.rt_.terrain_extended && eye.y > 260.f) {
+        // The nodes of 256 m, the cells' own size. (Till 2026-12-30 these were level 7, 2 km nodes, asked for by the 256 m cells' numbers:
+        // the heights of land eight times as far off.)
+        constexpr int kCell = 4;
+        static_assert(float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << kCell) == 256.f);
         const int x0=int(std::floor(eye.x/256.f))-8, z0=int(std::floor(eye.z/256.f))-8;
         S.height_origin=glm::vec2(x0,z0)*256.f;
         for (int j=0;j<16;++j) for (int i=0;i<16;++i) {
-            const auto key=tpnodes::key(7,x0+i,z0+j);
+            const auto key=tpnodes::key(kCell,x0+i,z0+j);
             auto it=S.bounds.find(key);
             auto& cell=S.heights.range[j*16+i];
-            if (it==S.bounds.end()) { cell={1,-1}; ask(7,x0+i,z0+j,key); }
+            if (it==S.bounds.end()) { cell={1,-1}; ask(kCell,x0+i,z0+j,key); }
             else cell={it->second.lo,it->second.hi};
         }
         S.heights.reduce();

@@ -127,6 +127,14 @@ bool waterline_piers(const rockf::Inst& in, float ss, bool lg) {
 
 void RocksSys::rocks_of(const std::string& owner, std::vector<rockf::Guest> rocks) { rocks_wait[owner] = std::move(rocks); }
 
+// Do rocks stand in the chart the engine is in? At home all of them; near the ground anywhere else on the planet the cliff walls, which
+// are made from the ground alone. (2026-12-30: home only, till then - 16 km out every steep face was bare.)
+static bool rockf_here() {
+    static const bool home_only = std::getenv("VIBE_NO_FAR_CLIFFS") != nullptr;      // VIBE_NO_FAR_CLIFFS=1: rock walls on steep ground within home's 16 km only, as before 2026-12-30 (to compare)
+    const globe::Chart& C = globe::current();
+    return C.home || (!home_only && !C.high && C.site <= 0);
+}
+
 void RocksSys::rockf_poll() {
     static const bool off = std::getenv("VIBE_NO_ROCK_FORMATIONS") != nullptr;
     if (off) return;
@@ -140,7 +148,22 @@ void RocksSys::rockf_poll() {
     if (!highway::ready() || !eng.scene_desc_set_ || !eng.launch_site_placed_ || eng.terrain_data_.heights.empty()) return;
     if (!eng.rockf_) eng.rockf_ = new RockfState();
     RockfState& R = *eng.rockf_;
-    if (!globe::current().home) {
+    const bool at_home = globe::current().home;
+    if (rockf_here() && R.chart != globe::chart_serial()) {
+        // From one chart to the next by whole tiles: the walls stay where they are on the planet. After a flight in a high chart, or a jump
+        // round the planet, nothing of the old ones is here - but home's guests come home by the tiles they lie away from it.
+        const globe::Chart& C = globe::current();
+        const bool chain = R.tiled || (R.at_home && at_home);
+        rockf::cliff_rechart(C.tile - R.tile, false);
+        if (!chain) rockf::cliff_rechart(glm::ivec2(0), true);
+        if (!at_home) rockf::sand_leave();                      // (made from home's ground: thrown away when it comes)
+        R.chart = globe::chart_serial(); R.tile = C.tile; R.tiled = true; R.at_home = at_home;
+        R.all_dirty = R.fixed_dirty = R.force_draw = true;
+        rockf_drop_colliders();
+        ++eng.hw_gen_;                                          // (the ray-tracing structure holds their places)
+    }
+    if (!rockf_here()) {
+        R.tiled = false;
         if (!R.draw.empty()) { R.draw.clear(); R.tris = 0; std::fill(R.lod.begin(), R.lod.end(), rock_lod::State{}); ++eng.hw_gen_; }
         rockf_drop_colliders();
         // (a cliff cell still being made read the home chart's ground: it is dropped when it comes, else
@@ -194,8 +217,8 @@ void RocksSys::rockf_poll() {
     const rockf::Ground ground = [this](float x, float z) {
         return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? eng.sample_terrain_height(x, z) : world_drawn_ground_height(x, z, eng.rt_.water_level, 9);
     };
-    if (!rockf::placed()) {
-        rockf::Env env;
+    if (!R.env_ok) {
+        rockf::Env& env = R.env;
         env.ground = ground;
         env.water = eng.rt_.water_level;
         env.level = [wl = eng.rt_.water_level](float x, float z) { return wl + water_level_off(x, z); };
@@ -211,7 +234,15 @@ void RocksSys::rockf_poll() {
             if (rockf::bluff_covers(x, z, 0.35f * r)) return true;             // (the river's bluff is a wall of its own; the hill's rock closes up to its ends)
             const places::Registry& PL = places::home();
             static const int rocks_layer = PL.layer("rocks");
-            if (PL.blocked(rocks_layer, x, z, r)) return true;
+            glm::vec2 h(x, z);                                      // (the places and their woods lie in home's coordinates)
+            if (!globe::current().home) {
+                const globe::Ring& rg = globe::ring_now();
+                if (world_site_clearing(x, z)) return true;
+                if (rg.on) h = glm::vec2(rg.to_home(glm::dvec2(x, z)));
+                // (a place far out says where nothing wild grows: no rock comes out of a cut slope between its houses either)
+                if (rg.on && PL.woods(h.x, h.y) < 0.05f) return true;
+            }
+            if (PL.blocked(rocks_layer, h.x, h.y, r)) return true;
             if (!road->empty() && (road->distance(x, z) < road->half_width + road->shoulder + 1.0f + r ||
                                    road->touches_paving(x,z,r))) return true;
             if (world_track_works(x, z, r + 1.0f)) return true;                // (nor on a cut track's earthwork: highway.h in_track_works)
@@ -224,10 +255,13 @@ void RocksSys::rockf_poll() {
             return false;
         };
         env.blocked = [this, ko = R.keep_out](float x, float z, float r) { return ko(x, z, r, eng.world_.aabbs); };
+        R.env_ok = true;
+    }
+    if (at_home && !rockf::placed()) {
+        const rockf::Env& env = R.env;
         rockf::place(env);
         if (buried::on()) { buried::water(eng.rt_.water_level); buried::rocks(); }
         sea_rocks_draw(env.level(sea_cliffs::kRockMap[0] + 100.0f, sea_cliffs::kRockMap[1] + 500.0f) - 0.35f);
-        R.env = env; R.env_ok = true;
         R.lod.assign(rockf::instances().size(), rock_lod::State{});
         R.all_dirty = R.fixed_dirty = true;
         // The rocks in the water part the current (water_fx.cpp river_piers: the water shader's
@@ -276,14 +310,14 @@ void RocksSys::rockf_poll() {
             e.blocked = [ko = R.keep_out, boxes](float x, float z, float r) { return ko(x, z, r, *boxes); };
             return e;
         };
-        for (const auto& [owner, rocks] : rocks_wait) {
+        if (at_home) for (const auto& [owner, rocks] : rocks_wait) {
             const size_t n = rockf::guests_set(owner, rocks);
             if (!rocks.empty()) log::infof("[rocks] %s: %zu of its %zu rocks stand", owner.c_str(), n, rocks.size());
             R.all_dirty = true;
         }
-        rocks_wait.clear();
+        if (at_home) rocks_wait.clear();
         { CPU_SCOPE("+rockf-cliff"); if (rockf::cliff_stream(env_for, eng.player_.eye_position())) R.all_dirty = true; }
-        { CPU_SCOPE("+rockf-sand"); if (rockf::sand_stream(env_for, eng.player_.eye_position())) R.all_dirty = true; }      // (the white sandstone: rock_sandstone.cpp)
+        if (at_home) { CPU_SCOPE("+rockf-sand"); if (rockf::sand_stream(env_for, eng.player_.eye_position())) R.all_dirty = true; }      // (the white sandstone: rock_sandstone.cpp)
         // (once, at frame 1800: what the rule of engine/road_clear.h took off the roads - the home tile's boulders and
         //  the formations are all placed by then, the streamed cliff walls and sandstone round the eye so far)
         if (static bool told = false; !told && eng.frame_number_ >= 1800) {
@@ -353,7 +387,9 @@ void RocksSys::rockf_poll() {
         R.all.insert(R.all.end(), SS.begin(), SS.end());
         if (!crater_list_home().empty())
             for (size_t i = F.size(); i < R.all.size(); ++i) if (R.all[i].piece >= 0 && crater_gone(R.all[i])) R.all[i].piece = -1;
+        if (!at_home) for (rockf::Inst& in : R.all) in.piece = -1;      // (home's own rocks: their numbers are another place here)
         R.all.insert(R.all.end(), S.begin(), S.end());
+        if (!at_home) for (size_t i = F.size() + SS.size(); i < R.all.size(); ++i) if (R.all[i].why == 14) R.all[i].piece = -1;      // (a place's own, `rock` lines: home's)
         // VIBE_TEST_ROCK_ROADS=1: every formation as it comes (the fixed list once, each cliff wall
         // when its cell is made) is checked against the road system (rockf::clear_of_roads, no
         // margin) - the log says "[rocks] ON A ROAD" with what and where, and a count per check.
@@ -654,7 +690,7 @@ void RocksSys::rockf_poll() {
 // texel 1 = (metres a texel, the mark 77). VIBE_NO_ROCK_TOP_GRASS=1: the picture stays empty.
 void RocksSys::rockf_tops_poll() {
     static const bool off = std::getenv("VIBE_NO_ROCK_TOP_GRASS") != nullptr || std::getenv("VIBE_NO_ROCK_TOPS") != nullptr;
-    if (off || !eng.rockf_ || !eng.rockf_->ok || !rockf::placed() || !rock_tops_view()) return;
+    if (off || !eng.rockf_ || !eng.rockf_->ok || !eng.rockf_->env_ok || !rock_tops_view()) return;
     RockfState& R = *eng.rockf_;
     const int N = kRockTopsN;
     const float T = kRockTopsTexel, snap = 16.0f;
@@ -678,7 +714,7 @@ void RocksSys::rockf_tops_poll() {
     for (size_t i = 0; i < I.size(); ++i) {
         const rockf::Inst& in = I[i];
         if (in.piece < 0) continue;
-        if (in.hi.x < org.x || in.lo.x > end.x || in.hi.z < org.y || in.lo.z > end.y || !globe::current().home) continue;
+        if (in.hi.x < org.x || in.lo.x > end.x || in.hi.z < org.y || in.lo.z > end.y || !rockf_here()) continue;
         in_win.push_back(i);
         sig = (sig ^ uint64_t(i + 1)) * 1099511628211ull;
     }
@@ -804,7 +840,7 @@ void RocksSys::rockf_drop_colliders() {
 
 // The parts to draw and trace this frame (castle_mesh.cpp mesh_parts_now).
 void RocksSys::rockf_parts(std::vector<const CastleMeshGpu*>& out) const {
-    if (!eng.rockf_ || !globe::current().home) return;
+    if (!eng.rockf_ || !rockf_here()) return;
     for (const CastleMeshGpu& g : eng.rockf_->draw) out.push_back(&g);
 }
 

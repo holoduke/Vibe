@@ -62,6 +62,7 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "lava_stream_flow.glsl"   // (the streams on the flanks)
 #include "bruna_stones.glsl"
 #include "trails.glsl"             // THE WALKING TRAILS: nothing grows on the tread, stones lie beside it
+vec4 trail_here(vec2 xz) { if (par[5].w > 0.5) return trail_at(xz, 0.0, false); g_trail_d = 4.0; g_trail_lie = vec2(0.0); return vec4(0.0); }      // (home's: plant_gpu.cpp)
 #include "river_bank.glsl"         // THE STONY STREAM BANKS (src/engine/river_bank.h is its C++ twin): no grass on them, river stones
 #include "flora_community.glsl"     // THE WILD FLORA: the plant communities (src/engine/flora_community.h is its C++ twin)
 layout(set = 0, binding = 5) uniform sampler2D u_rules;                            // long grass: density (0 = none), dryness, -, -
@@ -858,7 +859,7 @@ void carpet_place(uint PB, uint idx) {
     w = max(w, 0.95 * broken_k);
     // (the quarry's working floor - its pit, quarry.h kPit: trucks run there; a few stones, not a field of them)
     // (a walking trail: feet push the stones aside, water washes them clean in its gullies)
-    vec4 trl = trail_at(xz, 0.0, false);
+    vec4 trl = trail_here(xz);
     w = max(w * (1.0 - smoothstep(0.15, 0.6, trl.x)), 0.55 * trl.z);
     if (trl.x > 0.3 && sz > 0.20) return;                    // (a block in the way was rolled aside long ago)
     w *= 1.0 - 0.7 * (1.0 - smoothstep(0.0, 6.0, length(max(max(vec2(-590.0, 400.0) - xz, xz - vec2(-480.0, 470.0)), vec2(0.0)))));
@@ -1228,7 +1229,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         } else grows *= 1.0 - mown;
     }
     if (grows <= 0.02) return;
-    if (trail_at(xz, 0.0, false).x > 0.12) return;                  // (the walking trails)
+    if (trail_here(xz).x > 0.12) return;                  // (the walking trails)
     if (g_trail_lie.x > 0.3 && g_trail_d < 1.15) return;            // (in a wood their fronds would close over it)
     if (beach_sand(xz) > 0.25 || sand_ground(xz) > 0.0) return;
     float h = ground_h(xz);
@@ -1779,7 +1780,7 @@ void main() {
     if (grows <= 0.02) return;                                                 // nothing grows here
     // THE WALKING TRAILS: no blade on the tread nor in a gully, fewer and fewer toward it. (The debris keeps to its own share: leaves lie on a path too.)
     if (P_CAP.w < 2.5 || P_CAP.w > 9.5) {
-        float tb = trail_at(xz, 0.0, false).x;
+        float tb = trail_here(xz).x;
         if (tb > 0.08 && cl_hash01(cell_id, 0x6A000000u + candidate, kind_k) < smoothstep(0.08, 0.45, tb)) return;
         // (in a wood, where it is dark and the path narrow, walkers' legs keep a little more open: fewer blades within a metre)
         if (g_trail_lie.x > 0.3 && g_trail_d < 1.1 && cl_hash01(cell_id, 0x6B000000u + candidate, kind_k) < 0.85 * g_trail_lie.x * (1.0 - smoothstep(0.55, 1.1, g_trail_d))) return;

@@ -37,6 +37,8 @@
 #include "engine/vk_engine/rock_formations.h"
 #include "engine/water_course.h"
 #include "engine/jobs.h"
+#include "engine/climate.h"
+#include "engine/globe.h"
 #include "engine/highway.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/sea_cliffs.h"
@@ -268,7 +270,7 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
     const glm::vec3 mid = glm::vec3(M * glm::vec4(0.0f, 0.5f * S.H, -0.5f * S.H * kLeanTan, 1.0f));
     if (env.ground(mid.x, mid.z) < water_at(env, mid.x, mid.z) + 0.3f) { ++t_why[5]; return false; }
     // (nor in a river's falls: its sheer face is water - slabs stuck out through the curtain. 2026-12-24)
-    if (const wc::Course& st = wc::stream(env.water); !st.pts.empty()) {
+    if (const wc::Course& st = wc::stream(env.water); globe::current().home && !st.pts.empty()) {
         const wc::At A = wc::at(st, glm::vec2(mid.x, mid.z));
         if (A.on && A.big && A.dist < wc::wet_reach(A) + 0.35f * S.W * scale) { ++t_why[5]; return false; }
     }
@@ -290,7 +292,7 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
     // A cliff anchored high on the crater wall can still overhang the
     // molten surface. Check its projected bounds after fitting the mesh.
     const auto centre=.5f*(in.lo+in.hi), half=.5f*(in.hi-in.lo);
-    if (volcano::touches_lava(centre.x,centre.z,1.f+std::hypot(half.x,half.z))) {
+    if (globe::current().home && volcano::touches_lava(centre.x,centre.z,1.f+std::hypot(half.x,half.z))) {
         ++t_why[6];
         return false;
     }
@@ -403,7 +405,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     out.steep = smp.size();
     // Only the two banks of the approach road get the shallow strata.
     // Keep this out of the expensive retry loop for the face and gaps.
-    const int access = smp.empty() ? -1 : highway::road_line("northbank/access");
+    const int access = smp.empty() || !globe::current().home ? -1 : highway::road_line("northbank/access");
     // Include anchors just above the crest. Reject distant cells before
     // querying individual samples. The road is sampled every four metres.
     constexpr float reach = highway::kBlend + 10.f;
@@ -615,7 +617,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     // In the white sandstone country the walls and their scree are that sandstone: its colours from
     // level strata (look 3 -> normal index -12: rock_form.glsl / sandstone_region.glsl sand_strata_key).
     for (Inst& w : out.walls)
-        if (in_sandstone(0.5f * (w.lo + w.hi))) w.look = 3;
+        if (in_sandstone(0.5f * (w.lo + w.hi)) || climate::here(0.5f * (w.lo.x + w.hi.x), 0.5f * (w.lo.z + w.hi.z)).dry > 0.5f) w.look = 3;      // (the deserts' cliffs too)
         else if (in_sea_cliffs(0.5f * (w.lo + w.hi))) w.look = 1;
     for (const Smp& s : smp) if (!s.covered) ++out.bare;
     out.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -882,6 +884,30 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
 // THE CHART WAS LEFT (a jump, a drive into the next one): what is being made reads the ground of a chart the engine is no longer in, so it is
 // thrown away when it comes. Nobody waits for it - four cells are up to half a second (2026-12-30: that stood in the first frame of a jump).
 void cliff_leave() { if (g_job.live) g_job.stale = true; }
+
+void cliff_rechart(glm::ivec2 tiles, bool drop) {
+    cliff_leave();
+    g_deferred.clear();
+    for (const Leaving& l : g_leaving) free_slot(l.slot);
+    g_leaving.clear();
+    g_settled = glm::vec2(1e9f);
+    if (drop) {
+        for (const auto& c : g_cells) for (uint32_t s : c.second) free_slot(s);
+        g_cells.clear(); g_old.clear();
+        return;
+    }
+    static_assert(int(globe::kTile) % int(kCell) == 0);      // (a cell of one chart is a cell of the next)
+    const glm::ivec2 step = tiles * (int(globe::kTile) / int(kCell));
+    const auto moved = [&](uint64_t key) { return cell_key(int(int32_t(uint32_t(key >> 32))) - step.x, int(int32_t(uint32_t(key & 0xFFFFFFFFu))) - step.y); };
+    std::unordered_map<uint64_t, std::vector<uint32_t>> cells;
+    for (auto& c : g_cells) cells.emplace(moved(c.first), std::move(c.second));
+    g_cells = std::move(cells);
+    std::unordered_set<uint64_t> old;
+    for (uint64_t k : g_old) old.insert(moved(k));
+    g_old = std::move(old);
+    const glm::vec3 d(float(double(tiles.x) * globe::kTile), 0.0f, float(double(tiles.y) * globe::kTile));
+    for (Inst& in : g_slots) if (in.piece >= 0) { in.pos -= d; in.lo -= d; in.hi -= d; }
+}
 
 void cliff_wait() {
     if (g_job.live) { g_job.fut.wait(); g_job.live = false; g_job.fut = {}; }

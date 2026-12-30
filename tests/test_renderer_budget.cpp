@@ -675,6 +675,17 @@ TEST_CASE("Height pyramid propagates extrema and missing samples", "[renderer]")
     REQUIRE(h.range[256]==glm::vec2(0,18));
 }
 
+TEST_CASE("The highest land round the eye is known, or said not to be", "[renderer]") {
+    terrain_accel::Heights h;
+    for (int i=0;i<256;++i) h.range[size_t(i)]={0.f,float(i%16)*10.f};      // (rises to +x)
+    const glm::vec2 org(-2048.f,-2048.f);
+    CHECK(h.top(org,{0.f,0.f},10.f)==80.f);            // (cells 7 and 8)
+    CHECK(h.top(org,{100.f,0.f},300.f)==90.f);
+    CHECK(h.top(org,{1900.f,0.f},300.f)==1e9f);        // (out of the window)
+    h.range[size_t(8*16+8)]={1.f,-1.f};
+    CHECK(h.top(org,{100.f,100.f},10.f)==1e9f);        // (a cell not sampled yet)
+}
+
 TEST_CASE("Cloud Lab detail survives upscaling without oversampling the sky", "[renderer]") {
     using render::cloud_side;
     CHECK(cloud_side(640,1280,.5)==640);
