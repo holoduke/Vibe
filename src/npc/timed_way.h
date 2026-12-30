@@ -42,16 +42,16 @@ struct TimedWay {
     }
     Step step(float t) const {
         const float a = t - kBlend, b = t + kBlend;
-        // (measured from where it begins: 24 km out a float's rounding in the seconds would be centimetres in the mean, and the
-        //  difference of two places there is steps of 2 mm - the first of a walk faced every way there is)
-        const glm::vec3 o = at[0];
-        glm::vec3 sum = (at[n-1] - o) * std::max(0.f, b - std::max(a, when[n-1]));
+        // (measured from where it begins: 24 km out the difference of two places is steps of 2 mm - the first of a walk faced every
+        //  way there is. And the mean from where he is now: the seconds' own rounding times a kilometre walked shook him by 10 cm)
+        const glm::vec3 o = at[0], now = line(t, o);
+        glm::vec3 sum = (at[n-1] - o - now) * std::max(0.f, b - std::max(a, when[n-1])) - now * std::max(0.f, std::min(b, when[0]) - a);
         for (int k = 1; k < n; ++k) {
             const float lo = std::max(a, when[k-1]), hi = std::min(b, when[k]);
-            if (hi > lo) sum += (hi - lo) * glm::mix(at[k-1] - o, at[k] - o, (.5f * (lo + hi) - when[k-1]) / (when[k] - when[k-1]));
+            if (hi > lo) sum += (hi - lo) * (glm::mix(at[k-1] - o, at[k] - o, (.5f * (lo + hi) - when[k-1]) / (when[k] - when[k-1])) - now);
         }
         const glm::vec3 d = (line(b, o) - line(a, o)) / (2.f * kBlend);
-        return {o + sum / (2.f * kBlend), {d.x, d.z}};
+        return {o + now + sum / (2.f * kBlend), {d.x, d.z}};
     }
     // The way somebody faces who walks it forward (0 looks toward -z, as npc::View::yaw).
     float facing(float t) const {

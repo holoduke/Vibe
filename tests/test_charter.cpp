@@ -154,6 +154,17 @@ TEST_CASE("the charter's clock runs as fast as everybody's, whoever moves it on 
     }
 }
 
+TEST_CASE("a walk by the clock is as even after a kilometre as at its beginning, and far from home", "[charter][airfield]") {
+    // (the rounding of the seconds past 1024 s, times the way walked, shook the walker by 10 cm every other frame)
+    for (const glm::vec3 o : { glm::vec3(0.f), glm::vec3(-23900.f, 59.f, 400.f) }) {
+        npc::TimedWay w; w.begin(o); w.to(o + glm::vec3(1500.f, 0, 40.f), 1.2f); w.to(o + glm::vec3(1500.f, 0, 90.f), 1.2f);
+        float most = 0.f, least = 9.f;
+        for (float t = 1000.f; t < 1200.f; t += 1.f / 60.f) { const float v = glm::distance(w.step(t + 1.f / 60.f).pos, w.step(t).pos) * 60.f; most = std::max(most, v); least = std::min(least, v); }
+        INFO(o.x); CHECK(most < 1.2f + (o.x < 0 ? .35f : .05f)); CHECK(least > 1.2f - (o.x < 0 ? .35f : .05f));      // (24 km out a place itself is known to 2 mm: 0.12 m/s a frame)
+        CHECK(glm::distance(w.step(0.f).pos, o) < .003f); CHECK(glm::distance(w.step(w.total()).pos, o + glm::vec3(1500.f, 0, 90.f)) < .003f);
+    }
+}
+
 TEST_CASE("who flies with the charter leans as the cabin leans, and jumps out with its speed", "[charter][airfield]") {
     CharterLine L;
     auto& r = L.jet[0];
