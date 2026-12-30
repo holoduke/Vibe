@@ -86,13 +86,20 @@ float grc_hummock(vec2 p, float fpx, float ny) {
 }
 // worn earth's share at p (its ragged edge in), from the patch's share `worn`
 float grc_worn_at(vec2 p, float worn) { return worn > 0.01 ? worn * smoothstep(0.25, 0.65, grc_worn_fray(p) * 0.7 + 0.3 * worn) : 0.0; }
-// RUTS: in about half the worn patches the two wheel tracks of a cart or a tractor, 1.5 m apart, along a slow direction
-// (a track every 3.4 m) - 0..1 down a rut. The grass gives way in them (grc_bare), the terrain presses them in.
+// RUTS: in about half the worn patches the two wheel tracks of a cart or a tractor, 1.5 m apart, gently bent
+// (one here and there, 3.4 m apart at least) - 0..1 down a rut. The grass gives way in them (grc_bare), the terrain presses them in.
+// Each piece of 36 m has a direction of its own and measures from ITS middle (2026-12-30): the direction turned slowly over the land and the
+// place was measured from the map's - 4 km out a hair's turn is a dozen lanes, and all worn earth was scored with a groove every 7 cm.
 float grc_rut(vec2 p) {
-    float on = smoothstep(0.45, 0.62, grc_noise(p, 0.05, vec2(19.0)));
+    float n = grc_cells(36.0), kC = grc_cell_size(36.0);
+    vec2  c = floor(p / kC), f = p / kC - c - 0.5, e = abs(f) * 2.0;
+    float on = (1.0 - smoothstep(0.74, 0.96, max(e.x, e.y))) * step(grc_cell(c, n, 51.0), 0.75);
     if (on <= 0.0) return 0.0;
-    float ra = 6.2832 * grc_noise(p, 0.012, vec2(61.0));
-    float lane = abs(fract(dot(p, vec2(-sin(ra), cos(ra))) / 3.4) - 0.5) * 3.4;
+    float ra = 6.2832 * grc_cell(c, n, 52.0);
+    float s = dot(f * kC, vec2(-sin(ra), cos(ra))) + 2.4 * grc_noise(p, 0.06, vec2(61.0));
+    float k = floor(s / 3.4);
+    if (grc_cell(c, n, 53.0 + k) > 0.42) return 0.0;      // (no cart came by here)
+    float lane = abs(s / 3.4 - k - 0.5) * 3.4;
     return (1.0 - smoothstep(0.10, 0.30, abs(lane - 0.75))) * on;
 }
 // WHAT THE PLANTS STAND ON (2026-12-12, round 2): the coarse part of the terrain's relief at p - the hummocks, worn

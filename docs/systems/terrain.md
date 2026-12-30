@@ -978,8 +978,9 @@ than the pixel (the frames' jitter resolves it, as the scans' bias does per pixe
 - Levels -1 and -2 in the shader (`terrain_rm_bake.glsl` `bake_layer`), the LAST two layers of the arrays: level l stays layer l for
   every other reader. 12 MB each.
 - They follow the eye like the others, but only while they earn it (`engine/foot_ground.h`, tested in `test_bake_levels.cpp`): any
-  of the picture's height (an eighth of it until 2026-12-29) shows ground nearer than 3.2 m (six heights ahead of the eye, every eighth frame), and the eye goes no faster
-  than on foot - at a run the coarser of the two alone, faster none. In third person the camera is too far off: they stay empty.
+  of the picture's height (an eighth of it until 2026-12-29) shows ground nearer than 3.7 m (eight heights in each of five directions across the picture, a direction every
+  other frame), and the eye goes no faster than on foot - at a run the coarser of the two alone, faster none. (Until 2026-12-30 it was 3.2 m straight ahead: the ground
+  between that and the hand-over's end, and a bank to one side, went per pixel all the time. Upright on uneven ground: the pass 0.88 -> 0.07, 0.69 -> 0.19, 0.59 -> 0.36 ms.) In third person the camera is too far off: they stay empty.
 - Filled a tile a frame (128 frames for both, 0.6 to 1 ms each), the ground per pixel meanwhile; then faded in over 0.4 s by a share of the
   pixels. Prints, tracks, faces steeper than 60 degrees: per pixel as before.
 - The window moves a step late (20 texels, not 8): a breathing head drew the same three centimetres over and over.
@@ -1028,6 +1029,16 @@ rock's colour (`volcanic_ground.glsl brunaGround`), and whatever came after it -
 slope, a black and white speckle on the rim. `brunaGround` now keeps its snow (`g_bruna_drift`, `_snow_c`, `_snow_n`, `_snow_h`) and `terrain_rm_main_light.glsl` lays it
 again after all of them, where the drift is more than about a third. Where it lies, the pebbles beneath cast no shade either (`peb0_h = -1`).
 The slope that decides whether snow holds comes from central differences of the 3 m survey: read inside one cell it ended in straight steps.
+**Shadows with nothing at their start** had two causes. A stone under the snow still cast its own: where the old snow lies a stone is there only if it stands out of the ground by more
+than the snow is thick, 11 cm at most (`bruna_stones.glsl` `brunaShows`: the loose stones in `tuft_place.comp`, the boulders in `objects.cpp`). And the evening sun runs along these slopes for an hour,
+so steps of a hand's height in the ground threw patches with a cut edge on snow that shows no step: above 380 m the ground's own shadow has the wide edge a dune's has
+(`calcShadow`, `dune_sh`), for what stands within 8 m; the crater's wall keeps its line.
+**What the ground adds to its normal last** (the open ground's relief, a trail's slope) gives way to the old snow as it does to winter's (`bare_k`, `terrain_rm_main_light.glsl`).
+
+**A pattern with a direction measures from a place of its own, never from the map's middle (2026-12-30; `grc_rut`, `ground_relief_cells.glsl`).** The cart tracks in worn earth
+took their direction from an angle that turns slowly over the land and their place from `dot(p, direction)`: 2 to 4 km out the smallest turn of the angle moves that by a dozen
+lanes, and all worn earth was scored with a groove every 7 cm (and its grass thinned to match). Now a piece of 36 m has one direction, measured from its own middle, and the tracks
+end before its edge.
 
 **What shades the ground is asked for at the ground as it is drawn (2026-12-30).** The displacement pass lifts the ground by up to 20 cm and the loose stones stand on
 that height. The sun's rays, the clutter's shadow map and the contact shadow were asked for at the surface beneath, so under a low sun every stone's

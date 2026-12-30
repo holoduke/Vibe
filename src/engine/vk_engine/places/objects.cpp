@@ -53,6 +53,7 @@
 #include "engine/kept_ground.h"
 #include "engine/road_surface.h"
 #include "engine/bruna_rocks.h"
+#include "engine/bruna_stones.h"
 #include "engine/rock_lod.h"
 #include "engine/bruna_columns.h"
 #include <array>
@@ -700,7 +701,9 @@ void PropsSys::objects_poll() {
                         if (high-low>2.25f*b.radius) return;
                         const float top=kind.top*scale;
                         const float y=rockrule::belly_seat(volcano::lava::base(h,low,top,kind.lo*scale,b.burial),low,h,kind.belly*scale,top);
-                        if (y+top<h+.08f*b.radius) return;
+                        // (above 400 m the old snow can lie on it: bruna_stones.glsl brunaShows)
+                        const float shows=cone ? 1.1f*volcano::litter::brunaShows(3.f*volcano::brunaSummit(h)) : 0.f;
+                        if (y+top<h+std::max(.08f*b.radius,shows)) return;
                         out.push_back({glm::vec3(b.x,y,b.z),b.yaw,scale,uint32_t(kind.kind)});
                     };
                     const float kR = gcell::cell_size(5.0f);

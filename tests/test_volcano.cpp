@@ -250,6 +250,10 @@ TEST_CASE("Bruna retains summer snow only in sheltered pockets above the island 
     CHECK(brunaCover(0.f,850.f,.9f,0.f,400.f,5.f,1.f,.5f)==0.f);
     CHECK(brunaCover(0.f,850.f,.4f,0.f,400.f,30.f,1.f,.5f)==0.f);
     CHECK(brunaRetention(1.f,.4f,0.f,220.f,30.f,1.f,.5f)==0.f);
+    // A stone under the snow is not there: on bare rock all of them, in full snow what stands well over its 11 cm.
+    CHECK(litter::brunaShows(0.f)==0.f);
+    CHECK(litter::brunaShows(1.f)>.11f);
+    CHECK(litter::brunaShows(1.f)<.13f);      // (0.16 took blocks away that stood a hand's breadth out of the snow)
     CHECK(brunaRetention(1.f,1.f,0.f,118.f,30.f,1.f,.5f)==0.f);
     CHECK(brunaRetention(1.f,1.f,0.f,220.f,7.f,1.f,.5f)==0.f);
     CHECK(brunaRetention(1.f,1.f,0.f,220.f,30.f,0.f,.5f)==0.f);

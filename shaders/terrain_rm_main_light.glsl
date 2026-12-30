@@ -1212,9 +1212,10 @@
     }
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
     // (the open ground's relief turns the normal last: getMaterial's slope rules above saw the landscape; under snow
-    //  the snow's own surface shows, not the bumps under it)
-    if (dot(tr_g, tr_g) > 1e-6) nor = normalize(nor - vec3(tr_g.x, 0.0, tr_g.y) * (nor.y * (1.0 - snow_cov)));
-    if (gr_w > 0.01) nor = normalize(nor - vec3(gr_g.x, 0.0, gr_g.y) * (nor.y * gr_w * (1.0 - snow_cov)));
+    //  the snow's own surface shows, not the bumps under it - winter's, and the high ground's old snow (2026-12-30))
+    float bare_k = (1.0 - snow_cov) * (1.0 - smoothstep(0.30, 0.62, max(old_snow, g_bruna_drift)));
+    if (dot(tr_g, tr_g) > 1e-6) nor = normalize(nor - vec3(tr_g.x, 0.0, tr_g.y) * (nor.y * bare_k));
+    if (gr_w * bare_k > 0.01) nor = normalize(nor - vec3(gr_g.x, 0.0, gr_g.y) * (nor.y * gr_w * bare_k));
 #endif
 
     trk_rock = max(max(gnd_rockw, rm_cliff), peb_cover);

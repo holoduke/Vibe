@@ -53,6 +53,10 @@ LITTER_FN float brunaLitter(BrunaGround g) {
     w*=1.f-.65f*smoothstep(-.6f,.2f,g.lake)*(1.f-smoothstep(1.2f,3.5f,g.lake))*smoothstep(.72f,.92f,g.up);
     return clamp(w,0.f,1.f);
 }
+// How far a stone has to stand out of the ground to be there at all (m). The old snow is drawn 2 to 11 cm thick over the ground
+// (volcanic_ground.glsl g_bruna_snow_h): what stood out by less lay under it unseen, and in the evening sun its shadow still
+// fell a metre long over clean snow (2026-12-30).
+LITTER_FN float brunaShows(float drift) { return .115f*smoothstep(.12f,.42f,drift); }
 // Cushion plants and a few grasses hold on above the trees, in the shelter
 // of the levees and gullies. The bare core of a flow and the hot rim of the
 // crater stay empty.

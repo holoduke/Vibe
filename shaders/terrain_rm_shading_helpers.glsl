@@ -219,11 +219,15 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // A DUNE'S SHADOW (2026-12-27): sand slides at 30 degrees, so for hours the sun runs along a slip face, and there centimetres
     // of height decide between lit and dark. The bake's packed heights blended by the sampler and its metre grid came out as a saw's
     // teeth. The decoded heights then, and an edge 8 degrees wide.
-    float dune_sh = 0.0;
+    float dune_sh = 0.0, dune_to = 1e6;
 #ifndef VIBE_WATER
     if (!waterReceiver && recv_dist < 1200.0 && rm_dry_on()) dune_sh = 0.14 * smoothstep(0.15, 0.60, dry_sand_here(pos.xz));
+    // THE HIGH SNOW TOO (2026-12-30): on the volcano's upper slopes the evening sun runs along the snow for an hour. Its light came in rows of
+    // stitches a finger apart, and each step in the ground threw a patch as if cut out with scissors on snow that shows no step. The same
+    // wide edge, for what stands within 8 m: the crater's wall keeps its line.
+    if (!waterReceiver && recv_dist < 1200.0 && pos.y > 380.0) { float s = 0.14 * smoothstep(380.0, 520.0, pos.y); if (s > dune_sh) { dune_sh = s; dune_to = 8.0; } }
 #endif
-#define RM_SH_EDGE(hh, tt) { float e_ = max(min(wide, 0.3 * (tt)), dune_sh * (tt)), w_ = max((tt) / k, e_), o_ = 0.5 * e_; \
+#define RM_SH_EDGE(hh, tt) { float e_ = max(min(wide, 0.3 * (tt)), dune_sh * min((tt), dune_to)), w_ = max((tt) / k, e_), o_ = 0.5 * e_; \
         if ((hh) < 0.001 - o_) { res = 0.0; break; } res = min(res, ((hh) + o_) / w_); }
     // Open air: while the baked heightmap proves the ray is far enough
     // above the ground that this step cannot lower `res` (k * h / t >= 1
@@ -304,7 +308,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         // can darken it. The shadow's edge is the formula's as before.
         if (far_soft > 0.0 && !RMDBG(16384)) {
             float lh = p.y - wm_land(p.xz) - kLandMapClear;
-            if (lh < 1e8 && lh > max(t / k, max(min(wide, 0.3 * t), dune_sh * t))) {
+            if (lh < 1e8 && lh > max(t / k, max(min(wide, 0.3 * t), dune_sh * min(t, dune_to)))) {
                 if (RM_SH_CLEAR(lh)) break;
                 t += clamp(lh, min_step, 400.0);
                 if (t > 800.0) break;
