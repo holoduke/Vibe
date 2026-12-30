@@ -142,7 +142,7 @@ void main() {
             kept = floor(lq / 200.0) / 3.0;      // (kept ground: engine/kept_ground.h)
             lq   = mod(lq, 200.0);
             tint.g = fract(tint.g) / 0.99;
-            if (lq > 0.5) vDry = grass_alt_dry(base.xz, base.y, lq + 40.0);
+            if (lq > 0.5) vDry = grass_alt_dry(base.xz, green_height(base.y, base.xz), lq + 40.0);
         }
         // THE GROUND'S COLOUR UNDER THE CLUMP (2026-12-11; grass_ground.glsl): a blade (8, 10, 13) whose colour is not
         // its own takes this hue and turns straw where the ground is brown (scatter.frag) - so the grass near by has

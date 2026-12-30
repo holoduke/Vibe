@@ -1,6 +1,7 @@
 # THE LOOKOUT OVER NEO CITY (docs/systems/highmill.md "The lookout"; the owner, 2026-12-30: "when you approach Neo City the road goes uphill, then on the top you have a
-# great view on the city itself"): a hill across the road from home, 1.6 km north of the city, that hides it until one is on the crest, and a terrace up there.
-#   python tools/planet/neo_lookout.py hill      its ground -> assets/sectors/neo-lookout (then: the road again, over `via neo-lookout`; the command is in place.pkg)
+# great view on the city itself"; and: "must be higher, so you really have a good view; the road must remain straight"): a hill across the road from home, two kilometres north-east
+# of the city, that hides it until one is on the crest, the road dead straight up it, over it and down toward the city, and a terrace up there.
+#   python tools/planet/neo_lookout.py hill      its ground -> assets/sectors/neo-lookout (then: the road again, over it; the command is in place.pkg)
 #   python tools/planet/neo_lookout.py [terrace] what stands on it, and its package
 # Its frame: metres from the terrace's middle, x east, z south; heights over the terrace. The city's middle is at (-CX, -CZ).
 import math, os, random, subprocess, sys
@@ -11,23 +12,42 @@ import neo_plan as neo
 
 ID = 'neo-lookout'
 OUT = os.path.join(neo.ROOT, 'assets', 'sectors', ID)
-CX, CZ, TOP = 503.0, -1446.0, 73.0                          # where the terrace stands in the city's frame; its height over the city's streets
+# THE WAY OVER IT, in the city's frame: one straight line from its foot by the city (FOOT) up to the crest and down again behind it, on the way DEG from there (0 north, 90 east: where the
+# road from home comes from by itself). Its height by the metre along it: as steep as STEEP on the city's side, BACK on the other, rounded where it turns.
+FOOT, DEG, CREST = (136.0, -769.0, 24.0), 40.4, 1140.0       # x, z, height over the streets; the crest: metres from there
+STEEP, BACK, END = 0.115, 0.108, 2290.0                      # END: where it is down again on the other side
+UP = (math.sin(math.radians(DEG)), -math.cos(math.radians(DEG)))
+def rise(step=10.0):
+    """(metres along it, x, z, height) every so many metres, from the foot to behind the hill."""
+    def g(s):      # (how steep it is there)
+        r = lambda a, b: (lambda t: t * t * (3 - 2 * t))(min(1.0, max(0.0, (s - a) / (b - a))))
+        return STEEP * r(10, 190) - (STEEP + BACK) * r(CREST - 125, CREST + 115) + BACK * r(END - 190, END)
+    out = []; h = FOOT[2]; s = 0.0
+    while s <= END + 60: out.append((s, FOOT[0] + UP[0] * s, FOOT[1] + UP[1] * s, h)); h += sum(g(s + (k + .5) * step / 10) for k in range(10)) * step / 10; s += step
+    return out
+LINE = rise(); TIP = min(LINE, key=lambda p: abs(p[0] - CREST))
+LEFT = (-UP[1], UP[0])                                       # to the left of who drives to the city: the terrace's side, and the city's
+CX, CZ = round(TIP[1] + 46.0 * LEFT[0]), round(TIP[2] + 46.0 * LEFT[1]); TOP = round(TIP[3] - 0.5, 1)      # where the terrace stands in the city's frame; its height over the streets
 AT = (neo.CITY[0] + CX, neo.CITY[1] + TOP, neo.CITY[2] + CZ)
-# THE WAY OVER IT, in the city's frame (x, z, height over its streets): the hill is laid round this line, as a long back. The road climbs behind a wooded ridge (RIDGE) that hides
-# the city, turns left on the crest, and there it all is; it comes down toward it, quicker (8 in 100) than the eye's line to the streets. CREST: which point is the top.
-WAY = [(1234, -2037, 35), (1120, -1905, 39), (985, -1790, 47), (840, -1700, 56.5), (690, -1625, 66), (560, -1555, 71.5), (470, -1470, 72.5), (420, -1365, 70.5), (385, -1250, 65.5), (350, -1130, 59.5), (310, -1010, 53), (236, -896, 45.5), (148, -782, 38), (62, -665, 32)]
-CREST, THROUGH = 6, (1, 6, 9)                               # (THROUGH: the points the road from home is led through)
-LAST = (49.0, -650.0, 205.0)                                # and one more at the hill's foot, between the quarters: x, z, the way it runs there
-RIDGE = [(1010, -1650, 62), (900, -1597, 76), (780, -1545, 83), (670, -1495, 84), (600, -1452, 80)]      # (under the summer's snow, shaders/snow_line.glsl: green to its top)
-OPEN = [(503, -1432, 69.5), (418, -1362, 68.5)]               # from here nothing of the hill stands before the city: x, z, how high it may be there; from there down with the eye
-KNOLL = (395, -1590, 14, 80)                                # x, z, how much higher, how wide: the other side of the gap
-ACROSS, SHIFT = 1500.0, (197.0, 76.0)                       # m of land it reshapes, round a point so far east and south of the terrace
+WAY = [p[1:] for p in LINE[::4]]
+KEEP = (2010.0, -2772.0)                                     # the road over the mountains stays as it is up to here: x, z
+LAST = (49.0, -650.0, 205.0)                                 # and one more point at the hill's foot, between the quarters: x, z, the way it runs there
+OPEN = [(CX, CZ + 14, TOP - 3.5), (TIP[1] - 30 * UP[0], TIP[2] - 30 * UP[1], TIP[3] - 1.5)]      # from here nothing of the hill stands before the city: x, z, how high it may be there; from there down with the eye
+# (shoulders: metres behind the crest, to the left of the road, how much higher than it would be, how wide: a hill, not a wall with a road on it)
+SHOULDERS = [(480, -330, 26, 150), (420, 230, 20, 130), (700, -240, 14, 150)]
+# THE VIEW DOWN: whoever drives down keeps the city before him. No trees within 60 m of these lines beside the road (metres along it, to its left), and few on the whole of that side
+VIEW = [((1210, 0), (260, 0)), ((1180, 75), (420, 75)), ((1130, 150), (560, 150)), ((1080, 225), (700, 225))]
+THIN = 170, 1150, 1000                                       # so far from the terrace the woods are whole again: behind it, to the south, to the west
+GREEN = 1450, 58                                             # so far round it is as green as land of that height (engine/green_land.h: old snow lies from 122 m on)
+ACROSS, SHIFT = 1980.0, (29.0, -81.0)                       # m of land it reshapes, round a point so far east and south of the terrace
 HALF = (17.0, 19.0)                                         # half the terrace
 ease = lambda t: (lambda v: v * v * (3.0 - 2.0 * v))(min(1.0, max(0.0, t)))
 
 
 def places(flat, y=AT[1]):
     x, _, z = AT; a, b = HALF
+    at = lambda p: '%.0f %.0f' % (neo.CITY[0] + FOOT[0] + UP[0] * p[0] + LEFT[0] * p[1], neo.CITY[2] + FOOT[1] + UP[1] * p[0] + LEFT[1] * p[1])
+    line = lambda p, q: '  road 0.5 ' + ' '.join(at((p[0] + (q[0] - p[0]) * k / 8, p[1] + (q[1] - p[1]) * k / 8)) for k in range(9)) + '\n'
     s = '''# The lookout over Neo City (tools/planet/neo_lookout.py): the terrace's ground, level; the hill under it is `ground/`.
 place %s
   shape rect %.0f %.0f %.0f %.0f
@@ -36,8 +56,8 @@ place %s
   clear props 12
   clear trees 60
   ground flat %.3f blend 26
-  woods 60 170 south 330 east 200
-''' % (ID, x - a, z - b, x + a, z + b, x, y, z, flat)
+  woods 60 %d south %d west %d
+%s''' % (ID, x - a, z - b, x + a, z + b, x, y, z, flat, *THIN, ''.join(line(*v) for v in VIEW))
     open(os.path.join(OUT, ID + '.places'), 'w', newline='\n').write(s)
 
 
@@ -55,12 +75,9 @@ def way(step=4.0, W=None):
 
 
 def over():
-    """Where the road has to go through, for the planner: home coordinates and the way it runs there."""
-    W = way(); out = []
-    for k in THROUGH:
-        i = min(range(len(W)), key=lambda i: math.dist(W[i][:2], WAY[k][:2])); a, b = W[i - 2], W[i + 2]
-        out.append('via %s %.1f %.1f %.1f' % (ID, neo.CITY[0] + W[i][0], neo.CITY[2] + W[i][1], math.degrees(math.atan2(b[0] - a[0], -(b[1] - a[1]))) % 360.0))
-    x, z, h = LAST; return ' '.join(out + ['via - %.1f %.1f %.1f' % (neo.CITY[0] + x, neo.CITY[2] + z, h)])
+    """Where the road has to go through, for the planner: home coordinates and the way it runs there. As it was to KEEP, into the line behind the hill, straight to the crest, straight to the foot."""
+    at = lambda p: '%.1f %.1f' % (neo.CITY[0] + p[0], neo.CITY[2] + p[1]); end = (FOOT[0] + UP[0] * END, FOOT[1] + UP[1] * END)
+    return 'keep %s via %s %s %.2f straight %s %s straight %s %s via - %s %.1f' % (at(KEEP), ID, at(end), (DEG + 180.0) % 360.0, ID, at(TIP[1:]), ID, at(FOOT), at(LAST), LAST[2])
 
 
 def hill():
@@ -69,11 +86,11 @@ def hill():
     from PIL import Image
     from scipy.spatial import cKDTree
     os.makedirs(OUT, exist_ok=True)
-    open(os.path.join(OUT, 'place.pkg'), 'w', newline='\n').write('vibe-place 2\nid %s\nversion 1\nplaces %s.places\nlevel near\n' % (ID, ID)); places(neo.CITY[1], neo.CITY[1])
+    open(os.path.join(OUT, 'place.pkg'), 'w', newline='\n').write('vibe-place 2\nid %s\nversion 1\nplaces %s.places\nclimate %d %d\nlevel near\n' % (ID, ID, *GREEN)); places(neo.CITY[1], neo.CITY[1])
     s = tool('land', 'assets/sectors/' + ID, '%d' % (ACROSS + 2 * max(SHIFT) + 40), '20'); rows = [l.split() for l in s.stdout.splitlines() if l.strip() and 'INFO' not in l]
     X = np.array(list(map(float, rows[0][3:]))); N = np.array([[0.0 if v == '~' else float(v) for v in r[1:]] for r in rows[1:]])      # (over the city's streets)
     g = np.hypot(*np.meshgrid(X, X)); ring = (g > 60) & (g < 110); here = float(N[ring].mean()); N[g < 60] = here      # (the terrace is in it, level: those squares from round it)
-    n = 751; c = np.linspace(-ACROSS / 2, ACROSS / 2, n); U, V = np.meshgrid(c + SHIFT[0], c + SHIFT[1])      # (from the terrace's middle)
+    n = 991; c = np.linspace(-ACROSS / 2, ACROSS / 2, n); U, V = np.meshgrid(c + SHIFT[0], c + SHIFT[1])      # (from the terrace's middle)
     def on(w):
         i = np.clip((w - X[0]) / (X[1] - X[0]), 0, len(X) - 1.001); a = i.astype(int); return a, i - a
     (a, f), (b, h) = on(c + SHIFT[0]), on(c + SHIFT[1])
@@ -91,18 +108,20 @@ def hill():
     def back(P, flat, round_, slope):
         """A long back under a line: level for `flat` metres to either side, then rounding off to `slope` over `round_`."""
         d, Y = beside(P); w = d + 26 * noise(170, 6) * E((d - 30) / 120); t = np.maximum(w - flat, 0); return d, Y - slope * np.where(t < round_, t * t / (2 * round_), t - round_ / 2)
-    d, T = back(way(6.0), 14.0, 81.0, 0.36); _, R = back(way(6.0, RIDGE), 2.0, 30.0, 0.52)
-    x, z, up, w = KNOLL; T = T + up * np.exp(-(np.hypot(U + CX - x, V + CZ - z) / w) ** 2) * E((d - 12) / 45)
-    T = 5.0 * np.logaddexp(T / 5.0, np.where(d < 12, -99.0, R - 60.0 * (1 - E((d - 12) / 40))) / 5.0)
-    T = T + (20 * noise(210, 1) + 9 * noise(95, 2) + 4 * noise(43, 3)) * E((d - 22) / 90)
+    d, T = back(way(6.0), 16.0, 120.0, 0.34)
+    for m, o, up, w in SHOULDERS:
+        x, z = TIP[1] + UP[0] * m + LEFT[0] * o, TIP[2] + UP[1] * m + LEFT[1] * o; T = T + up * np.exp(-(np.hypot(U + CX - x, V + CZ - z) / w) ** 2) * E((d - 16) / 70)
+    S = (U + CX - FOOT[0]) * UP[0] + (V + CZ - FOOT[1]) * UP[1]; ahead = E((CREST + 330 - S) / 170) * E((420 - d) / 260)      # (beside the road on the city's side: gentle, nothing that stands up before the view)
+    T = T + (26 * noise(260, 1) + 11 * noise(110, 2) + 4 * noise(43, 3)) * E((d - 18) / 110) * (1 - 0.72 * ahead) - 7 * ahead * E((d - 14) / 60)
     for x, z, y in OPEN:      # (what faces the city falls away before whoever looks at it: a soft lid, 7 in 100 down, over the third of the round that looks its way)
         a, b = U + CX - x, V + CZ - z; q = np.hypot(a, b); c0 = math.hypot(x, z); along = (a * -x + b * -z) / (np.maximum(q, 1.0) * c0); lid = y - 0.07 * q + 60.0 * E((0.80 - along) / 0.28) + 9.0 * E((26.0 - q) / 26.0)
-        T = -3.0 * np.logaddexp(-T / 3.0, -lid / 3.0)
-    s = 7.0; H = s * np.logaddexp(0.0, (T - L) / s); H = H * E(np.minimum(H, 6.0) / 6.0)      # (over the land, and into it without an edge)
+        T = T + (-3.0 * np.logaddexp(-T / 3.0, -lid / 3.0) - T) * E((d - 9) / 22)      # (the road's own bed stays: it goes down before the eye by itself)
+    s = 4.0; H = s * np.logaddexp(0.0, (T - L) / s); H = H * E(np.minimum(H, 6.0) / 6.0)      # (over the land, and into it without an edge)
     for q in neo.QUARTERS.values():      # (it keeps off the quarters: their ground is levelled, and this would come on top of it)
         P = np.array([(q.at[0] + p[0], q.at[2] + p[1]) for p in neo.plan.spline(q.edge, True, 4.0)]); H = H * E((cKDTree(P).query(np.stack([U + CX, V + CZ], -1).reshape(-1, 2))[0].reshape(U.shape) - 48) / 50)
     m = E(np.hypot(np.maximum(np.abs(U) - HALF[0], 0), np.maximum(np.abs(V) - HALF[1], 0)) / 26); H = (TOP - here) * (1 - m) + H * m
     lo, hi = float(H.min()), float(H.max()) + 1
+    if '-v' in sys.argv: look(c, L, L + H)
     png = os.path.join(neo.ROOT, 'build', 'neo_lookout.png'); os.makedirs(os.path.dirname(png), exist_ok=True)
     Image.fromarray(np.round((H - lo) / (hi - lo) * 65535).astype(np.uint16)).save(png)
     places(neo.CITY[1] + here)
@@ -111,6 +130,18 @@ def hill():
     r = tool('ground', 'assets/sectors/' + ID, png, '%.0f' % ACROSS, '%.3f' % lo, '%.3f' % hi, '%.1f' % SHIFT[0], '%.1f' % SHIFT[1])
     print('hill       %.0f .. %.0f m laid on the land (which is %.0f m under the terrace)\n%s%s' % (lo, hi, here, '\n'.join(l for l in r.stdout.splitlines() if 'INFO' not in l)[:600], r.stderr[-300:]))
     print('the road   build/vibe_sectors link assets/sectors home:mountain_road/west old-mill city-old-mill ' + over())
+
+
+def look(c, L, G):
+    """What it became: a map of it from above, and the way over it (build/neo_hill.png)."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    d = c[1] - c[0]; gx, gz = np.gradient(G, d)[1], np.gradient(G, d)[0]; k = 1 / np.sqrt(1 + gx * gx + gz * gz); lit = np.clip((0.55 * -gx * -1 + 0.45 * gz + 0.7) * k, 0, 1.3)
+    f = np.clip(G / 150, 0, 1)[..., None]; rgb = (np.array([70, 110, 50]) * (1 - f) + np.array([190, 170, 120]) * f) * lit[..., None]; rgb[(G % 20) < 1.2] *= 0.6
+    im = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8)); D = ImageDraw.Draw(im); px = lambda x, z: ((x - CX - SHIFT[0] - c[0]) / d, (z - CZ - SHIFT[1] - c[0]) / d)
+    D.line([px(*p[1:3]) for p in LINE], fill=(255, 60, 40), width=3); D.ellipse([*[v - 6 for v in px(CX, CZ)], *[v + 6 for v in px(CX, CZ)]], outline=(255, 255, 0))
+    im.save(os.path.join(neo.ROOT, 'build', 'neo_hill.png')); on = lambda A, p: A[int(np.clip(round(px(*p)[1]), 0, len(c) - 1)), int(np.clip(round(px(*p)[0]), 0, len(c) - 1))]
+    for p in LINE[::8]: print('  %5.0f m  %6.0f %6.0f   the line %5.1f   land before %5.1f   ground now %5.1f' % (*p[:1], *p[1:3], p[3], on(L, p[1:3]), on(G, p[1:3])))
 
 
 # ------------------------------------------------------------------------------------------------ the terrace
@@ -206,7 +237,7 @@ road bay
     tiles = re.findall(r'^heights .*\n', old, re.M); i = old.find('# --- the roads'); roads = old[i:old.index('\n', old.index('# --- to here', i)) + 1] if i >= 0 else ''; v = re.search(r'^version (\d+)', old, re.M)
     r = ' roads:s' if roads else ''
     t = '# THE LOOKOUT OVER NEO CITY (tools/planet/neo_lookout.py; docs/systems/highmill.md "The lookout"). The road over it is made by\n#   vibe_sectors link assets/sectors home:mountain_road/west old-mill city-old-mill %s\n' % over()
-    t += 'vibe-place 2\nid %s\nversion %s\nplaces %s.places\n%sbox plot -18 -20 18 20 top 14\nroads %s.roads\nnav %s.nav\n\n' % (ID, v.group(1) if v else '1', ID, ''.join(tiles), ID, ID)
+    t += 'vibe-place 2\nid %s\nversion %s\nplaces %s.places\nclimate %d %d\n%sbox plot -18 -20 18 20 top 14\nroads %s.roads\nnav %s.nav\n\n' % (ID, v.group(1) if v else '1', ID, *GREEN, ''.join(tiles), ID, ID)
     t += ''.join('design %-7s model pkg:neo_kit/%s.mesh col pkg:neo_kit/%s.col\n' % (d[0], d[0], d[0]) for d in kit) + ''.join('plot %-7s 0 0 %d  %g 0 %g %d\n' % (d[0], d[3], d[1], d[2], j + 1) for j, d in enumerate(kit))
     t += 'plots read 1500 free 1800 shell s 430 480 props p 120 140 untraced plain l1 1100 1250 box l2\n\nstream ground ground.mesh read 2600 free 3000\ncol ground.col\n' + roads
     t += 'level near in 300 out 340 plots draw ground:s%s\nlevel plain in 1100 out 1250 plots draw ground:l1%s\nlevel far plots draw ground:l2%s\n\n' % (r, r, r.replace(':s', ':l2'))
@@ -248,4 +279,4 @@ def neo_groups(path): return {l.split()[1].split('.', 1)[1] for l in open(path) 
 
 
 if __name__ == '__main__':
-    for s in sys.argv[1:] or ['terrace']: {'hill': hill, 'terrace': make}[s]()
+    for s in [a for a in sys.argv[1:] if a != '-v'] or ['terrace']: {'hill': hill, 'terrace': make}[s]()

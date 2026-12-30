@@ -111,35 +111,48 @@ build/vibe_sectors overview assets/sectors
 ## The train (2026-12-30)
 
 A line on piers, 2.9 km once round through all four quarters: past the towers of the valley, over the lakes, along the lantern streets, over the road from home where it comes
-into the city, through the park on the Heights and down again. Five stations with a stair and a lift, four trains of three cars, each back after some five minutes.
+into the city, through the park on the Heights and down again. Five stations with a stair and a lift, four trains of three cars, one every hundred seconds. People take it, and so can you: walk in
+while its doors are open, walk through all of it, get off anywhere.
 
-- `tools/planet/neo_line.py`: its line (`LINE`: x, z, height, stations), the viaduct, the stations, the cars. `python tools/planet/neo_line.py check` tells how steep and how tight it is and
+- `tools/planet/neo_line.py`: its line (`LINE`: x, z, height, stations), the viaduct, the stations. `python tools/planet/neo_line.py check` tells how steep and how tight it is and
   names everything that stands in its way: it reads every box of every sidecar of the city, the streets under it and the land. Run it after a tower or a street is moved.
 - It is a place of its own (`neo-line`), its register line named `"-"`: not a place to travel to.
 - The trains are parts of a model on a `track` (hosting-a-sector.md "A train, a cable car, a merry-go-round"): they follow the clock, no rule runs for them, and every machine of a
   game sees them in the same place. A train costs a matrix a car each frame.
-- Who waits there (`write_people`): a `nav` for each platform, for nobody walks from one to the next. They come out of the lift (its cabin stands level with the platform, half its front is
-  the door; who goes home stands behind the other half), wait by the doors in the glass, sit, talk. No one gets on or off: the trains' panes are dark.
+- **A car** (`tools/planet/neo_train.py`): a shell with real windows, benches for 24 along the walls (20 with a cab), poles, loops, lines of light, screens over the doors and an open way
+  from car to car. All of that within 150 m only (`@150`); from there dark panes stand in its windows (`@-150`). Its lamps burn all day: the panels in its ceiling light themselves
+  (`glow .. day`), and two real lamps a car go with it (`lightin .. prop`) and light the walls, the benches and who sits there, without shadows; by day only for an eye within 20 m
+  of them (the first lamp of a day's picture costs the lighting 0.9 ms).
+- **Doors.** A car has four leaves' worth of parts (left and right, to the front and to the back), the platforms have doors of glass in their wall. Both are read off the track's clock
+  (`door`, `by .. stop .. slide`): they open 0.8 s after it stands and are shut 1.6 s before it goes; no rule runs for them either. The platforms' doors are solid while they are shut.
+- **Who rides** (`src/npc/npc_train_ride.cpp`, the ways in and out `src/npc/train_ride.h`): a `nav` for each platform (`write_people`) with `station <stop>` and `riders 18`. One comes out
+  of the lift (its cabin stands level with the platform, half its front is the door; who goes home stands behind the other half), waits beside a doorway, on a bench or at the edge, lets
+  everybody out first, goes in, sits down, rides to another station, gets off and goes home; later somebody else comes out of that lift. Two are never in a doorway at once. Aboard, his
+  place follows from the line's clock and nothing else (`rider_place`), in a step of the world and in the picture between two of them: he does not lag behind his seat at 13 m/s. Where
+  nobody is near a platform its people get on and off without being drawn doing so.
+- **You aboard** (`vk_engine/places/train_walk.cpp`): while you are in a car your step is made in the car's own metres, against its floor, walls, benches and shut doors
+  (`src/engine/train_cabin.h`), and you are then where the car is; you are drawn at the very moment of the clock the train is drawn at.
+- The measures of a car - seats, doorways, floor - stand in three files that must agree: `neo_train.py`, `train_ride.h`, `train_cabin.h`.
+- Another `WAIT` or `SPEED` moves the whole timetable: the film's camera meets a train at one moment of it (`PHASE`).
 - The quarters' lamps keep 5.5 m from it (`train_by`): one right beside a pier burned it white. Its piers are grey (`pier`), its beam pale (`beam`), not the towers' white.
 - The quarters' trees keep off it (`highmill_ground.py under_the_train`), and so does the wood between them (`clear trees` in `neo-line.places`).
 
 ## The lookout: the hill before the city (2026-12-30)
 
-The owner: "when you approach Neo City the road goes uphill, then on the top you have a great view on the city itself." The road from home came round the
-foot of the hills, and the city showed bit by bit. Now a long hill lies across its way, 75 m over the city's streets, a kilometre north of the Heights (`neo-lookout`):
+The owner: "when you approach Neo City the road goes uphill, then on the top you have a great view on the city itself", and once it stood there: "the hill must be higher, so you really
+have a good view. The road must remain straight." So a long hill lies across its way (`neo-lookout`), 139 m over the city's streets, 1.8 km from its middle:
 
-- It climbs from the north-east behind a wooded ridge (`RIDGE`) that hides the city for the last 650 m, at up to 7 in 100. On the crest the road turns left, and within 70 m the whole city is
-  there; from the top it comes down along the hill's back with the city ahead all the way.
-- **The hill is made round the road, not the road over a hill**: `neo_lookout.py` has the line (`WAY`), lays a long back under it that falls away to both sides, and
-  writes the difference with the natural land as the place's own ground. The link is then led over it with `via` (hosting-a-sector.md). A round hill as the first try made the
-  road go round it in hairpins.
+- **One straight line of 2.3 km** (`FOOT`, `DEG`, `CREST`, `END`): up behind the hill at 10 in 100, over the crest, down toward the city at 11.5 in 100. The hill itself hides the city until
+  the last metres; then all of it lies there, dead ahead and below. The line is the one the road from home came along by itself, so it enters it without a bend.
+- **The hill is made round the road, not the road over a hill**: `neo_lookout.py` has the line's heights (`rise`), lays a broad back under it that falls away to both sides with shoulders of
+  its own (`SHOULDERS`), and writes the difference with the natural land as the place's own ground. The link is then led over it with `via` and `straight` (hosting-a-sector.md).
 - On the crest, left of the road: a lay-by, and a terrace with a glass rail, telescopes, a plan of the city, food and tables, and a great frame of light with the city in it.
   Its trees stand well back (`clear trees`), so nothing grows before the view, and what faces the city falls away from there (`OPEN`: a lid on the hill, 7 in 100 down).
-- It stays under the summer's snow and the bare stones above it (`shaders/snow_line.glsl`: from 122 m): the first one was 25 m higher, and white and grey on top.
+- **It is green to its top** though old snow lies from 122 m on everywhere else (`GREEN`; `climate` in its `place.pkg`, `engine/green_land.h`).
 - A place on a hill of its own making stands at its levelled square and its tile together; `vibe_sectors check` knows that when its `at` has that height.
 
 ```
-python tools/planet/neo_lookout.py hill      # the hill; prints the link command to run next
+python tools/planet/neo_lookout.py hill      # the hill; prints the link command to run next (-v: its line and a map, build/neo_hill.png)
 python tools/planet/neo_lookout.py           # the terrace; then `vibe_sectors roads assets/sectors/neo-lookout`, and this once more
 ```
 

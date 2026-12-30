@@ -56,7 +56,7 @@ struct SeatTrip {
         r.aim=seat.pos+glm::vec3(0,seat.seat_lift,0);
         r.pos=glm::mix(feet,seat.pos,ease(u));
         r.rising=first!=back;
-        r.progress=r.rising ? 1-u : u;
+        r.progress=r.rising ? std::min(1-u,.9999f) : u;      // (1 is on his seat: up on his feet he is off it - one picture showed him sitting in the air before it)
         return r;
     }
 };

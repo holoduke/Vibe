@@ -305,8 +305,19 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   tunnel_mouth[4];  // tunnel_mouth.glsl
     vec4   water_mirror;  // water_mirror.glsl: x 1 = the last frame's picture may be read, y which of the two
     vec4   air_light[8];  // air_light.glsl: the light in the air over a city at night
+    vec4   green_land[2];  // green_height below
     vec4   layout_end;
 } scene;
+// LAND THAT STAYS GREEN: the height the climate sees at xz, ground height y - round a hill that a place has heaped up for its
+// view it is that place's `climate` at most (a bare white top stood beside green hills). Twin: src/engine/green_land.h - KEEP IN STEP.
+float green_height(float y, vec2 xz) {
+    for (int i = 0; i < 2; ++i) {
+        vec4 g = scene.green_land[i];
+        if (g.z <= 0.0) break;
+        if (y > g.w) y -= 0.88 * (1.0 - smoothstep(0.75, 1.0, distance(xz, g.xy) / g.z)) * (y - g.w);
+    }
+    return y;
+}
 
 // Keep the stream-edge debug bit independent of every higher water flag.
 #define SW_ON(bit) ((scene.water_wet.flags & (bit)) != 0)

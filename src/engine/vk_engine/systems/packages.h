@@ -5,7 +5,7 @@
 namespace vibe {
 
 using PackagesSys = VulkanEngine::Sys<struct PackagesSysTag>;
-namespace sector_logic { class Place; }
+namespace sector_logic { class Place; struct Program; }
 struct PkgLogic { const std::string* id; sector_logic::Place* place; glm::mat4 X, Xi; };      // (X: the place's own frame -> the chart; Xi back)
 
 namespace place_package { struct Package; }
@@ -14,7 +14,8 @@ struct PkgNear { const std::string* id; const place_package::Package* p; glm::ma
 namespace sector_roads { struct Line; }
 namespace npc { struct RoadPiece; }
 struct RoadSurface { std::shared_ptr<const std::vector<glm::vec3>> tri; glm::mat4 X; };      // (a hosted place's roads: three points a triangle in its own frame, and that frame -> the chart)
-struct PkgPeople { std::string id, city, nav; glm::dvec3 base{0.0}; float reach = 0.0f; std::shared_ptr<const std::vector<sector_roads::Line>> roads; };      // (city: the one it is a quarter of, or nothing; nav: its file; base: home's coordinates; reach: m from there to its furthest corner)
+struct PkgPeople { std::string id, city, nav; glm::dvec3 base{0.0}; float reach = 0.0f; std::shared_ptr<const std::vector<sector_roads::Line>> roads;
+                   std::shared_ptr<const sector_logic::Program> logic; };      // (city: the one it is a quarter of, or nothing; nav: its file; base: home's coordinates; reach: m from there to its furthest corner)
 
 template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     using SysBase::SysBase;

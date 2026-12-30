@@ -527,6 +527,7 @@ add_library(vibe_core STATIC
     src/npc/npc_town.cpp
     src/npc/npc_people.cpp
     src/npc/npc_bus_ride.cpp
+    src/npc/npc_train_ride.cpp
     src/npc/npc_through.cpp
     src/npc/npc_bus_station.cpp
     src/npc/npc_shop.cpp
@@ -828,6 +829,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/sector_events.cpp
     src/engine/vk_engine/places/place_sounds.cpp
     src/engine/vk_engine/places/sector_people.cpp
+    src/engine/vk_engine/places/train_walk.cpp
     src/engine/vk_engine/places/through_traffic.cpp
     src/engine/vk_engine/places/highway_field.cpp
     src/engine/vk_engine/render/light_port.cpp

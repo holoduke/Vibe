@@ -155,6 +155,7 @@ struct Guest {
     glm::dvec3  G{0.0, 1.0, 0.0};       // its middle (planet)
     double      reach = 1e12;           // m; the tiles fade out over the last tenth of it
     std::vector<std::pair<sector::Id, std::string>> tiles;      // a tile and its file in the folder
+    float       green_m = 0.0f, green_y = 0.0f;                 // so far round G the land stays as green as at that height (engine/green_land.h)
 };
 // The tile a file is named for ("ground/h_2-14-8191-8192.vht"); false: not a height tile's name.
 bool tile_of_file(std::string_view file, sector::Id& id);

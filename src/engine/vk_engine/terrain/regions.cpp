@@ -16,6 +16,7 @@
 // VIBE_REGION_NEW=1.
 
 #include "engine/range.h"
+#include "engine/green_land.h"
 #include "engine/resource.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/terrain_data.h"
@@ -609,12 +610,21 @@ void TerrainDataSys::ground_guest(region::Guest g) {
     std::set_symmetric_difference(was.begin(), was.end(), now.begin(), now.end(), std::back_inserter(other));
     if (!other.empty()) log::infof("[regions] %s: %zu tiles of its own ground (%zu before)", g.id.c_str(), now.size(), was.size());
     if (!g.tiles.empty()) list->push_back(std::move(g));
+    std::array<green_land::Spot, green_land::kMost> green{}; size_t greens = 0;
+    for (const region::Guest& q : *list) if (q.green_m > 0.0f && greens < green.size()) { const glm::dvec2 h = globe::home_az(q.G); green[greens++] = { float(h.x), float(h.y), q.green_m, q.green_y }; }
+    green_land::set(green);
     S.store.guests = list->empty() ? nullptr : std::shared_ptr<const std::vector<region::Guest>>(std::move(list));
     for (const uint64_t v : other) {
         S.reread.insert(v);
         S.missing.erase(v);
         S.index[sector::ancestor(sector::Id{ v }, region::kIndexLevel).v].next_look = 0.0;
     }
+}
+
+void TerrainDataSys::green_land(glm::vec4 (&out)[2]) const {
+    out[0] = out[1] = glm::vec4(0.0f); size_t n = 0;
+    if (!eng.rg_ || !eng.rg_->store.guests) return;
+    for (const region::Guest& q : *eng.rg_->store.guests) if (q.green_m > 0.0f && n < size_t(green_land::kMost)) { const glm::dvec2 c = globe::to_chart(globe::current(), q.G); out[n++] = glm::vec4(glm::vec2(c), q.green_m, q.green_y); }
 }
 
 // The ground under a tile has changed - it joined the loaded set, left it, fades differently

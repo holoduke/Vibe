@@ -610,6 +610,7 @@ void World::Impl::show_car(View& v, size_t i, bool stepped, int every, bool tick
 }
 
 void World::Impl::show(View& v, size_t i, bool stepped, int every, bool tick) {
+    if (i<agents.size() && agents[i].rider && agents[i].tr>=2) { if (i<shown.size()) shown[i].have=false; return; }      // (in the train: rider_views)
     if (v.kind==Kind::Person && football::playing(v.style)) return;
     if (shown.size() <= i) shown.resize(i + 1);
     Shown& s = shown[i];
@@ -846,6 +847,7 @@ void World::Impl::step() {
     }
     grid_ready=true;
     { cost::Scope measure(cost::Town); town_tick(); }
+    train_tick();
     crowd_pick(); ++crowd_steps;                              // (CROWD AVOIDANCE: who is in the crowd - npc_people.cpp)
     cars_now.clear();                                         // (the cars a walker on his planned way keeps an eye on: follow_plan)
     open_buses.clear();
@@ -856,7 +858,7 @@ void World::Impl::step() {
     for (size_t j=0;j<count;++j) {
         const size_t i=due[j];
         Agent& a=agents[i];
-        if (a.regional || let_by(a,brain.dt(aslot[i]))) continue;
+        if (a.regional || (a.rider && a.tr>=2) || let_by(a,brain.dt(aslot[i]))) continue;
         a.own_floor=false;      // (who is getting into a bus or out of it says so again: passenger_put)
         step_person_at(a,brain.dt(aslot[i]));
         people_grid.move(int(i),a.pos);
@@ -888,7 +890,7 @@ void World::Impl::step() {
         if (!no_walk.empty() && !a.hidden && a.gone<=0.f && !a.fallen && !aboard(a))
             respect_no_walk(a);
         if (space) vs_publish_person(a);
-        if (!a.regional && !rides(a) && (brain.due(aslot[i]) || (a.asleep && i<ahead_set.size() && ahead_set[i]))) publish_ahead(i);      // (a passenger of the jet or a bus: passenger_ahead has)
+        if (!a.regional && !rides(a) && !(a.rider && a.tr>=2) && (brain.due(aslot[i]) || (a.asleep && i<ahead_set.size() && ahead_set[i]))) publish_ahead(i);      // (a passenger of the jet or a bus: passenger_ahead has)
     }
     ++steps;
 }

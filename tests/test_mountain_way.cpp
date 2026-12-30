@@ -196,6 +196,26 @@ TEST_CASE("bridge: a line with one is written and read, stood on, and nobody's c
     CHECK(mesh.find("nan") == std::string::npos); CHECK(mesh.find("inf") == std::string::npos);
 }
 
+// (2026-12-30, the owner: "the road must remain straight" over that hill: `straight`)
+TEST_CASE("mountain way: dead straight up a hill to its top, and level there", "[link][mountain]") {
+    mw::Ask q; q.a = { 100.0, 50.0 }; q.b = { 940.0, 680.0 }; const glm::dvec2 d = glm::normalize(q.b - q.a);
+    q.height = [&](double x, double z) { const double t = glm::clamp(glm::dot(glm::dvec2(x, z) - q.a, d) / 1050.0, 0.0, 1.0); return 30.0 + 85.0 * t * t * (3.0 - 2.0 * t) + 0.6 * std::sin(0.11 * x) * std::cos(0.07 * z); };
+    q.ya = q.height(q.a.x, q.a.y); q.yb = q.height(q.b.x, q.b.y);
+    mw::Way w; std::string err; REQUIRE(mw::straight(q, w, &err));
+    CHECK(std::abs(w.metres - 1050.0) < 0.01); CHECK(w.y.front() == q.ya); CHECK(w.y.back() == q.yb); CHECK(steepest(w) < mw::kSteepStraight + 0.002); CHECK(w.cut < 4.0); CHECK(w.fill < 4.0); CHECK(w.crest > 400.0);
+    double aside = 0.0; for (const glm::dvec2& p : w.p) aside = std::max(aside, std::abs((p.x - q.a.x) * d.y - (p.y - q.a.y) * d.x));
+    CHECK(aside < 1e-6);
+    // ... and on down behind it: over the crest no step, no edge
+    mw::Ask n = q; n.a = q.b; n.b = q.b + d * 900.0; n.ya = q.yb; n.height = [&](double x, double z) { const double t = glm::clamp(glm::dot(glm::dvec2(x, z) - q.b, d) / 900.0, 0.0, 1.0); return 115.0 - 80.0 * t * t * (3.0 - 2.0 * t); }; n.yb = 35.0;
+    mw::Way on; REQUIRE(mw::straight(n, on, &err)); mw::append(w, on); w.y[size_t(std::lround(1050.0 / mw::kStep))] += 0.5;
+    mw::ease(w, 1050.0); CHECK(steepest(w) < mw::kSteepStraight + 0.002);
+    for (size_t i = 1; i + 1 < w.y.size(); ++i) REQUIRE(std::abs(w.y[i + 1] - 2.0 * w.y[i] + w.y[i - 1]) < 0.05);
+    REQUIRE(mw::straight(q, w, &err));
+    // not through a river, nor over somebody's land
+    q.shut = [](double x, double) { return x > 400.0 && x < 500.0; }; CHECK_FALSE(mw::straight(q, w, &err)); q.shut = {};
+    q.river = [](double x, double) { return x > 400.0 && x < 430.0 ? 20.0 : -1e9; }; CHECK_FALSE(mw::straight(q, w, &err));
+}
+
 // (2026-12-30: the road from home goes over the hill before Neo City, where the view is: `via`)
 TEST_CASE("mountain way: two stretches put together are one way", "[link][mountain]") {
     mw::Ask q;

@@ -547,6 +547,68 @@ bool find(const Ask& q, Way& out, std::string* error) {
     return true;
 }
 
+bool straight(const Ask& q, Way& out, std::string* error) {
+    const auto no = [&](const char* s) { if (error) *error = s; return false; };
+    const double L = glm::distance(q.a, q.b); const int m = std::max(8, int(std::lround(L / kStep))) + 1; const double step = L / (m - 1);
+    const glm::dvec2 d = (q.b - q.a) / L, side(-d.y, d.x);
+    out = Way{}; std::vector<double> land(size_t(m), 0.0);
+    for (int i = 0; i < m; ++i) {
+        const glm::dvec2 p = q.a + d * (step * i); out.p.push_back(p);
+        if (i > 12 && i + 12 < m && q.shut && q.shut(p.x, p.y)) return no("somebody else's place lies on the straight line");
+        if (q.river && q.river(p.x, p.y) > -1e8) return no("a river lies across the straight line");
+        for (const double o : { -q.half, 0.0, q.half }) land[size_t(i)] += q.height(p.x + side.x * o, p.y + side.y * o) / 3.0;
+        if (land[size_t(i)] < q.water) return no("the straight line goes through water");
+    }
+    std::vector<double> y = land;
+    // (its ends stand at their heights and level: what lies beyond them goes on so)
+    const auto even = [&](double sigma) {
+        const int r = int(std::ceil(2.5 * sigma / step)); std::vector<double> o(y.size());
+        for (int i = 0; i < m; ++i) { double a = 0.0, b = 0.0; for (int j = -r; j <= r; ++j) { const double k = std::exp(-0.5 * (j * step / sigma) * (j * step / sigma)); a += k * (i + j < 0 ? q.ya : i + j >= m ? q.yb : y[size_t(i + j)]); b += k; } o[size_t(i)] = a / b; }
+        y = std::move(o);
+    };
+    even(16.0);
+    for (int pass = 0; pass < 24; ++pass) {
+        double worst = 0.0; for (int i = 1; i < m; ++i) worst = std::max(worst, std::abs(y[size_t(i)] - y[size_t(i - 1)]) / step);
+        if (worst <= kSteepStraight) break;      // (no more than it needs: every round takes some off a crest)
+        y.front() = q.ya; y.back() = q.yb;
+        std::vector<double> l = y, h = y; const double most = kSteepStraight * step;
+        for (int i = 1; i < m; ++i) { l[size_t(i)] = std::min(l[size_t(i)], l[size_t(i - 1)] + most); h[size_t(i)] = std::max(h[size_t(i)], h[size_t(i - 1)] - most); }
+        for (int i = m - 1; i-- > 0;) { l[size_t(i)] = std::min(l[size_t(i)], l[size_t(i + 1)] + most); h[size_t(i)] = std::max(h[size_t(i)], h[size_t(i + 1)] - most); }
+        for (int i = 0; i < m; ++i) y[size_t(i)] = 0.5 * (l[size_t(i)] + h[size_t(i)]);
+        even(9.0);
+    }
+    // (what the evening took off its two ends is put back over 90 m, not in one step)
+    const double da = q.ya - y.front(), db = q.yb - y.back();
+    for (int i = 0; i < m; ++i) { const auto k = [&](double s) { const double t = std::clamp(1.0 - s / std::min(90.0, 0.5 * L), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }; y[size_t(i)] += da * k(step * i) + db * k(step * (m - 1 - i)); }
+    out.y = y; out.metres = L; out.highest = *std::max_element(y.begin(), y.end());
+    for (int i = 0; i < m; ++i) {
+        const size_t k = size_t(i); out.off.push_back(land[k] - y[k]); out.cut = std::max(out.cut, land[k] - y[k]); out.fill = std::max(out.fill, y[k] - land[k]);
+        if (i) { out.up += std::max(0.0, y[k] - y[k - 1]); out.steepest = std::max(out.steepest, std::abs(y[k] - y[k - 1]) / step); }
+        if (i >= 4 && i + 4 < m) { const double c = std::abs(y[k + 4] - 2.0 * y[k] + y[k - 4]) / (16.0 * step * step); if (c > 1e-9) out.crest = std::min(out.crest, 1.0 / c); }
+    }
+    return true;
+}
+
+void ease(Way& w, double at) {
+    const size_t n = w.p.size(); if (w.y.size() != n || n < 3) return;
+    std::vector<double> s(n, 0.0); for (size_t i = 1; i < n; ++i) s[i] = s[i - 1] + glm::distance(w.p[i], w.p[i - 1]);
+    for (const auto* T : { &w.tunnels, &w.bridges }) for (const glm::dvec2& t : *T) if (at > t.x - 1.5 * kEase && at < t.y + 1.5 * kEase) return;      // (they stand at their heights)
+    const double sigma = 14.0;
+    for (int pass = 0; pass < 2; ++pass) {
+        std::vector<double> o = w.y;
+        for (size_t i = 0; i < n; ++i) if (std::abs(s[i] - at) < kEase) {
+            double a = 0.0, b = 0.0;      // (its slope is kept: a line through what lies round it, not their mean)
+            double sx = 0.0, sxx = 0.0, sxy = 0.0;
+            for (size_t j = i; j-- > 0 && s[i] - s[j] < 3.0 * sigma;) { const double x = s[j] - s[i], k = std::exp(-0.5 * x * x / (sigma * sigma)); a += k * w.y[j]; b += k; sx += k * x; sxx += k * x * x; sxy += k * x * w.y[j]; }
+            for (size_t j = i; j < n && s[j] - s[i] < 3.0 * sigma; ++j) { const double x = s[j] - s[i], k = std::exp(-0.5 * x * x / (sigma * sigma)); a += k * w.y[j]; b += k; sx += k * x; sxx += k * x * x; sxy += k * x * w.y[j]; }
+            const double det = b * sxx - sx * sx; if (det < 1e-9) continue;
+            const double t = 1.0 - std::abs(s[i] - at) / kEase; o[i] = glm::mix(w.y[i], (a * sxx - sx * sxy) / det, t * t * (3.0 - 2.0 * t));
+        }
+        if (w.off.size() == n) for (size_t i = 0; i < n; ++i) w.off[i] += w.y[i] - o[i];
+        w.y = std::move(o);
+    }
+}
+
 void append(Way& a, const Way& b) {
     if (a.p.empty()) { a = b; return; }
     if (b.p.empty()) return;

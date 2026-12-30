@@ -17,10 +17,15 @@
 //   prop  door  at x y z [axis x|y|z] [hidden]    the parts of the place's models in the set `door`: logic may hide, move, turn them
 //         [spin <degrees a second>]               ... and it goes round by itself, by the clock alone: no rule, no steps, awake or not
 //   track line [speed <m/s>] [wait <s>]           a closed way through the air or over the ground, driven by the clock alone (a train on its viaduct); its
-//     via x y z  x y z stop  ..                   points in a row, as many lines as it takes; `stop`: it stands still there for `wait` seconds
+//     via x y z  x y z stop  ..                   points in a row, as many lines as it takes; `stop [left|right]`: it stands still there for `wait` seconds, and
+//                                                 the platform lies on that side of its way
 //   prop  car at x y z on line [start <0..1>] [behind <m>] [reach <m>]
 //                                                 a part that rides on it: built round `at` with its front to the east; start: how far round it is at
 //                                                 the beginning; behind: metres behind the head of its train; reach: from its middle to its axles (5)
+//         [door left|right <m>]                   ... and is a leaf of a door on that side: it slides so far along the car (+ to the front) while the train stands
+//                                                 at a platform there
+//   prop  gate at x y z by line stop <n> slide <x> <y> <z>
+//                                                 a door of the platform itself: it slides so far while a train stands at the track's n-th stop (0 the first)
 //   keep  best = 0                                a variable that is remembered between sessions
 //
 //   on enter yard by player                       an event, and what follows from it, up to the next `on`
@@ -64,7 +69,7 @@
 namespace vibe::sector_logic {
 
 constexpr int    kFormat = 1;
-constexpr size_t kTextMost = 128u << 10, kStepsMost = 16000, kAreasMost = 64, kTargetsMost = 64, kPropsMost = 64, kRulesMost = 256, kVarsMost = 128, kStringsMost = 512, kTracksMost = 4, kViaMost = 2048;
+constexpr size_t kTextMost = 128u << 10, kStepsMost = 16000, kAreasMost = 64, kTargetsMost = 64, kPropsMost = 160, kRulesMost = 256, kVarsMost = 128, kStringsMost = 512, kTracksMost = 4, kViaMost = 2048;
 constexpr int    kStack = 24, kRunsMost = 32, kQueueMost = 48, kInsideMost = 48;
 constexpr float  kWake = 300.0f, kWakeMost = 1500.0f;
 constexpr uint32_t kRunaway = 60000, kStrikes = 3;      // steps without a wait; how often before the place sleeps
@@ -82,16 +87,40 @@ struct Track {
     std::string name;
     std::vector<glm::vec3> p; std::vector<double> s;         // its points and the metres to each; the first once more at its end
     std::vector<double> stops;                               // the metres of its stations
+    std::vector<int8_t> side;                                // ... and where the platform lies: 1 left, -1 right of the way it drives, 0 not said
+    std::vector<float>  starts;                              // where the trains on it are at the beginning, 0..1 of a round, each once (from the props that ride on it)
     float  speed = 14.0f, wait = 14.0f;
     double length = 0.0, round = 0.0;                        // m; the seconds a round takes
     bool   close();                                          // (when all its points are in)
     double metres(double t) const;                           // how far along it is after t seconds (0 .. length)
     glm::vec3 point(double metres) const;                    // round and round
+    // Where a train is in its timetable: the stop it stands at or drives to (-1: there are none); how long it has stood there (under 0: so long until it does),
+    // and how long until it leaves.
+    struct Stand { int stop = -1; double since = 0.0, left = 0.0; };
+    Stand  stand(double t) const;
+    // How far its doors are open, 0..1: shut a moment after it came to stand, and again before it leaves.
+    static float doors(const Stand& s);
+    float  gate(int stop, double t) const;                   // ... of any of its trains, at that stop
 };
 constexpr double kTrackPull = 1.1;                           // m/s2: away from a station and up to it
-struct Prop   { std::string name; glm::vec3 at{0.0f}; int axis = 1; bool hidden = false; float spin = 0.0f; std::shared_ptr<const Track> on; float start = 0.0f, behind = 0.0f, reach = 5.0f; };
+constexpr double kDoorsAfter = 0.8, kDoorsTake = 1.5, kDoorsBefore = 1.6;      // s: from standing to the doors' first move, a door's way, and shut so long before it leaves
+struct Prop   { std::string name; glm::vec3 at{0.0f}; int axis = 1; bool hidden = false; float spin = 0.0f; std::shared_ptr<const Track> on; float start = 0.0f, behind = 0.0f, reach = 5.0f;
+                std::shared_ptr<const Track> by; int stop = -1; glm::vec3 slide{0.0f}; int8_t side = 0;      // (`door`: slide.x and side; `by .. stop .. slide`)
+                glm::vec3 slid(double t) const;              // how far a door has slid
+                bool goes(double t) const; };                // it is on its way by the clock (whatever rides on a track always is)
+
 struct Rule   { On on = On::Start; Who who = Who::Player; int about = -1; float param = 0.0f; int words = -1; uint32_t pc = 0; };
 struct Step   { uint8_t op = 0, a = 0; uint16_t b = 0; float f = 0.0f; };
+
+struct Program;
+// The trains of a program: its cars (props that ride on its first such track; a door leaf is none), train by train, each from its head to its tail.
+struct Trains {
+    const Track* track = nullptr; std::vector<int> cars; std::vector<float> starts; int each = 0;      // (each: cars to a train)
+    explicit operator bool() const { return track && each > 0; }
+    Track::Stand stand(int train, double t) const { return track->stand(t + double(starts[size_t(train)]) * track->round); }
+    glm::mat4 car(const Program& P, int train, int car, double t) const;      // in the place's frame: x the way it drives, y up from the rails, z to its right
+};
+Trains trains_of(const Program& P);
 
 struct Program {
     float wake = kWake;
@@ -140,6 +169,7 @@ class Place {
 public:
     explicit Place(std::shared_ptr<const Program> p);
     const Program& program() const { return *p_; }
+    const std::shared_ptr<const Program>& shared() const { return p_; }
 
     // What happens. Each is cheap, and nothing at all when no rule waits for it.
     void post(const Event& e);

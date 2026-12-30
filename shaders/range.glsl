@@ -50,6 +50,7 @@ float rangeHeight(vec2 wp) {
 // The height the climate sees at ground height y: woods to about 450 m, then turf and rock, snow on the summits alone
 // (the lowland's rules, written for hills of 200 m, moved up the mountain). Twin: engine/range.h climate.
 float rangeClimateY(float y, vec2 wp) {
+    y = green_height(y, wp);      // (a place's own hill: scene_ubo.glsl)
     float R = rangeHeight(wp);
     if (R <= 0.0) return y;
     float low = min(y, 48.0);

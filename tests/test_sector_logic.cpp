@@ -4,6 +4,7 @@
 #include "engine/resource.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include <chrono>
 #include <string>
@@ -244,4 +245,32 @@ TEST_CASE("logic: a train on its track", "[sector][logic]") {
     CHECK_FALSE(sector_logic::parse("vibe-logic 1\ntrack t\n via 0 0 0 5 0 0\n", bad, &err));
     CHECK_FALSE(sector_logic::parse("vibe-logic 1\nvia 0 0 0\n", bad, &err));
     CHECK_FALSE(sector_logic::parse("vibe-logic 1\ntrack t speed 900\n", bad, &err));
+}
+
+// Its doors open on the platform's side while it stands there, the platform's own with them, and none is open while it moves.
+TEST_CASE("logic: the doors of a train and of its platforms", "[sector][logic]") {
+    auto P = std::make_shared<sector_logic::Program>();
+    std::string err;
+    REQUIRE(sector_logic::parse("vibe-logic 1\ntrack line speed 12 wait 20\n via 0 5 0 stop left  120 5 0  200 5 80  120 5 160 stop right  0 5 160  -80 5 80\n"
+        "prop car at 0 0 0 on line reach 4\nprop leaf_l at 0 0 0 on line reach 4 door left 0.6\nprop leaf_r at 0 0 0 on line reach 4 door right -0.6\n"
+        "prop next at 0 0 0 on line start 0.5 reach 4\nprop gate0 at 0 0 0 by line stop 0 slide 0 0 0.9\nprop gate1 at 0 0 0 by line stop 1 slide 0 0 0.9\n", *P, &err));
+    const sector_logic::Track& T = *P->tracks[0];
+    REQUIRE(T.side == std::vector<int8_t>{ 1, -1 }); REQUIRE(T.starts == std::vector<float>{ 0.0f, 0.5f });
+    int left = 0, right = 0, open0 = 0; double shown = 0.0;
+    for (int k = 0; k < int(T.round * 20.0); ++k) {
+        const double t = k / 20.0; const auto s = T.stand(t);
+        INFO("at " << t << " s: stop " << s.stop << ", since " << s.since << ", left " << s.left);
+        const double speed = double(glm::distance(T.point(T.metres(t)), T.point(T.metres(t + 0.05)))) * 20.0;
+        CHECK((s.since >= 0.0) == (std::abs(T.metres(t) - T.stops[size_t(s.stop)]) < 1e-6)); CHECK(s.since + s.left == Catch::Approx(20.0));
+        const float l = P->props[1].slid(t).x, r = P->props[2].slid(t).x;
+        CHECK((l >= 0.0f && l <= 0.6f && r <= 0.0f && r >= -0.6f)); CHECK((l == 0.0f || r == 0.0f));
+        if (l != 0.0f || r != 0.0f) CHECK(speed < 1e-3);
+        left += l > 0.59f; right += r < -0.59f;
+        const float g = P->props[4].slid(t).z; open0 += g > 0.89f; CHECK(P->props[4].goes(t) == (g > 0.0f && g < 0.9f)); CHECK(g >= l * 1.49f);
+        if (k) CHECK(std::abs(double(l) - shown) < 0.05); shown = double(l);
+    }
+    CHECK(left > 250); CHECK(right > 250); CHECK(open0 >= left);
+    sector_logic::Program bad;
+    CHECK_FALSE(sector_logic::parse("vibe-logic 1\ntrack t\n via 0 0 0 stop 90 0 0 90 0 90\nprop g at 0 0 0 by t stop 1 slide 1 0 0\n", bad, &err));
+    CHECK_FALSE(sector_logic::parse("vibe-logic 1\ntrack t\n via 0 0 0 stop 90 0 0 90 0 90\nprop g at 0 0 0 on t door up 1\n", bad, &err));
 }

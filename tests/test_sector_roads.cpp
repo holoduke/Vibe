@@ -235,12 +235,14 @@ TEST_CASE("Neo City: its quarters read, and their streets begin on the road they
     // the train's line is closed, goes round in minutes and stands at five stations
     sector_logic::Program T;
     REQUIRE(sector_logic::parse(text(dir / "neo-line/neo-line.logic"), T, &err)); REQUIRE(T.tracks.size() == 1);
-    CHECK(T.tracks[0]->stops.size() == 5); CHECK(T.tracks[0]->length > 2500.0); CHECK(T.tracks[0]->round < 600.0); CHECK(T.props.size() == 12);
+    CHECK(T.tracks[0]->stops.size() == 5); CHECK(T.tracks[0]->length > 2500.0); CHECK(T.tracks[0]->round < 600.0);
+    { const sector_logic::Trains t = sector_logic::trains_of(T); CHECK(t.cars.size() == 12); CHECK(t.starts.size() == 4); CHECK(t.each == 3); CHECK(T.props.size() > 12); }      // (four of three cars, and their doors)
     // one city to its people (the valley was not named so until 2026-12-30: its people and the other quarters' were never about at once), and people on every platform
     for (const char* id : { "highmill", "neo-lake", "neo-north", "neo-heights", "neo-line" }) {
         place_package::Package p; INFO(id); REQUIRE(place_package::parse(text(dir / id / "place.pkg"), p, &err));
         CHECK(p.city == "neo"); CHECK(p.files_of("nav").size() == (std::string(id) == "neo-line" ? 5u : 1u));
-        for (const std::string& f : p.files_of("nav")) { INFO(f); const std::string n = text(dir / id / f); CHECK(n.find("villagers ") != std::string::npos); CHECK(n.find("spot porch0 ") != std::string::npos); }
+        for (const std::string& f : p.files_of("nav")) { INFO(f); const std::string n = text(dir / id / f); const bool platform = std::string(id) == "neo-line";
+            CHECK(n.find(platform ? "riders " : "villagers ") != std::string::npos); CHECK(n.find(platform ? "station " : "spot porch0 ") != std::string::npos); }      // (who stands on a platform takes the train: npc_train_ride.cpp)
         if (std::string(id) == "neo-line") continue;
         // its bays have the game's own cars: whoever stands in one can be driven (the owner, 2026-12-30: no fake cars that do not work)
         REQUIRE(p.parked.on); CHECK(p.streams[size_t(p.parked.stream)].name == "bays"); CHECK(p.levels.front().cars); CHECK(p.parked.seed > 0);

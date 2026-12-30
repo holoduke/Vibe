@@ -442,6 +442,8 @@ int main(int n, char** v) {
         std::vector<glm::dvec3> free; std::vector<sector_link::Via> via; std::string id;
         for (int k = 5; k < n; ++k) if (!std::strcmp(v[k], "free") && k + 3 < n) { free.push_back({ std::atof(v[k + 1]), std::atof(v[k + 2]), std::atof(v[k + 3]) }); k += 3; }
         else if (!std::strcmp(v[k], "via") && k + 4 < n) { via.push_back({ std::atof(v[k + 2]), std::atof(v[k + 3]), std::atof(v[k + 4]), std::strcmp(v[k + 1], "-") ? v[k + 1] : "" }); k += 4; }
+        else if (!std::strcmp(v[k], "keep") && k + 2 < n) { via.push_back({ std::atof(v[k + 1]), std::atof(v[k + 2]), 0.0, "", false, true }); k += 2; }
+        else if (!std::strcmp(v[k], "straight") && k + 3 < n) { via.push_back({ std::atof(v[k + 2]), std::atof(v[k + 3]), 0.0, std::strcmp(v[k + 1], "-") ? v[k + 1] : "", true }); k += 3; }
         else id = v[k];
         return link_two(v[2], v[3], v[4], id, free, via);
     }
@@ -453,6 +455,6 @@ int main(int n, char** v) {
 #ifdef _WIN32
     if (cmd == "serve" && n >= 3) return serve(v[2], n > 3 ? std::atoi(v[3]) : 8123);
 #endif
-    std::printf("vibe_sectors where <x> <z> | villages <x> <z> [<km>] | flat <x> <z> [<km>] | new <folder> <sector> [<id>] | new <folder> <x> <z> <id> [farm|mountain|oasis [<houses> [<quarter turns> [<name>]]]] | ground <place> <picture> <across> <low> <high> [<east> <south>] | ground <place> from <folder> | land <place> [<across> [<step>]] | roads <place> | check <folder> | link <register's folder> <place>[:<road>[:first|last]] <place>[..] [<id>] [free <x> <z> <r>].. [via <place or -> <x> <z> <deg>].. | overview <folder> | card <place> <picture.ppm> | serve <folder> [<port>]\n");
+    std::printf("vibe_sectors where <x> <z> | villages <x> <z> [<km>] | flat <x> <z> [<km>] | new <folder> <sector> [<id>] | new <folder> <x> <z> <id> [farm|mountain|oasis [<houses> [<quarter turns> [<name>]]]] | ground <place> <picture> <across> <low> <high> [<east> <south>] | ground <place> from <folder> | land <place> [<across> [<step>]] | roads <place> | check <folder> | link <register's folder> <place>[:<road>[:first|last]] <place>[..] [<id>] [free <x> <z> <r>].. [keep <x> <z>] [via <place or -> <x> <z> <deg>].. [straight <place or -> <x> <z>].. | overview <folder> | card <place> <picture.ppm> | serve <folder> [<port>]\n");
     return 2;
 }

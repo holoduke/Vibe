@@ -10,9 +10,9 @@ place 2-14-8154-8188 neo-lake 1 neo-lake name "Neo City, the lakes"
 place 2-14-8154-8187 neo-north 1 neo-north name "Neo City, the lantern quarter"
 place 2-14-8155-8187 neo-heights 1 neo-heights name "Neo City, the Heights"
 # (the train that goes round through all four: tools/planet/neo_line.py)
-place 2-14-8154-8188 neo-line 1 neo-line name "-"
+place 2-14-8154-8188 neo-line 2 neo-line name "-"
 # (the hill the road from home comes over, and the terrace on it: tools/planet/neo_lookout.py)
-place 2-14-8155-8185 neo-lookout 1 neo-lookout name "The lookout over Neo City"
+place 2-14-8156-8185 neo-lookout 2 neo-lookout name "The lookout over Neo City"
 overview root.cards
 place 2-12-2038-2049 brook-farm 1 brook-farm name "Brook Farm"
 
@@ -26,37 +26,38 @@ place 2-12-2038-2049 brook-farm 1 brook-farm name "Brook Farm"
 
 
 
-# --- city-old-mill: the road from home to old-mill (made by `vibe_sectors link`: change it by making it again)
-road 2-9-255-255 city-old-mill-1 17 city-old-mill/1
-road 2-9-255-255 city-old-mill-2 18 city-old-mill/2
-road 2-9-255-255 city-old-mill-3 18 city-old-mill/3
-road 2-9-255-255 city-old-mill-4 18 city-old-mill/4
-road 2-9-255-255 city-old-mill-5 18 city-old-mill/5
-road 2-9-255-255 city-old-mill-6 18 city-old-mill/6
-road 2-9-255-255 city-old-mill-7 18 city-old-mill/7
-road 2-9-255-255 city-old-mill-8 18 city-old-mill/8
-road 2-9-255-255 city-old-mill-9 18 city-old-mill/9
-road 2-9-255-255 city-old-mill-10 18 city-old-mill/10
-road 2-9-255-255 city-old-mill-11 18 city-old-mill/11
-road 2-9-255-255 city-old-mill-12 18 city-old-mill/12
-road 2-9-255-255 city-old-mill-13 18 city-old-mill/13
-road 2-9-255-255 city-old-mill-14 19 city-old-mill/14
-road 2-9-255-255 city-old-mill-15 19 city-old-mill/15
-road 2-9-255-255 city-old-mill-16 18 city-old-mill/16
-road 2-9-255-255 city-old-mill-17 18 city-old-mill/17
-road 2-9-255-255 city-old-mill-18 18 city-old-mill/18
-road 2-9-255-255 city-old-mill-19 18 city-old-mill/19
-road 2-9-255-255 city-old-mill-20 18 city-old-mill/20
-road 2-9-255-255 city-old-mill-21 18 city-old-mill/21
-road 2-9-255-255 city-old-mill-22 18 city-old-mill/22
-road 2-9-254-255 city-old-mill-23 18 city-old-mill/23
-road 2-9-254-255 city-old-mill-24 18 city-old-mill/24
-road 2-9-254-255 city-old-mill-25 18 city-old-mill/25
-road 2-9-254-255 city-old-mill-26 18 city-old-mill/26
-# --- to here (city-old-mill)
 
 # --- highmill-brook-farm: the road from neo-lake to brook-farm (made by `vibe_sectors link`: change it by making it again)
 road 2-9-254-255 highmill-brook-farm-1 4 highmill-brook-farm/1
 road 2-9-254-256 highmill-brook-farm-2 4 highmill-brook-farm/2
 road 2-9-254-256 highmill-brook-farm-3 4 highmill-brook-farm/3
 # --- to here (highmill-brook-farm)
+
+# --- city-old-mill: the road from home to old-mill (made by `vibe_sectors link`: change it by making it again)
+road 2-9-255-255 city-old-mill-1 20 city-old-mill/1
+road 2-9-255-255 city-old-mill-2 21 city-old-mill/2
+road 2-9-255-255 city-old-mill-3 21 city-old-mill/3
+road 2-9-255-255 city-old-mill-4 23 city-old-mill/4
+road 2-9-255-255 city-old-mill-5 21 city-old-mill/5
+road 2-9-255-255 city-old-mill-6 21 city-old-mill/6
+road 2-9-255-255 city-old-mill-7 21 city-old-mill/7
+road 2-9-255-255 city-old-mill-8 21 city-old-mill/8
+road 2-9-255-255 city-old-mill-9 21 city-old-mill/9
+road 2-9-255-255 city-old-mill-10 21 city-old-mill/10
+road 2-9-255-255 city-old-mill-11 21 city-old-mill/11
+road 2-9-255-255 city-old-mill-12 21 city-old-mill/12
+road 2-9-255-255 city-old-mill-13 22 city-old-mill/13
+road 2-9-255-255 city-old-mill-14 24 city-old-mill/14
+road 2-9-255-255 city-old-mill-15 22 city-old-mill/15
+road 2-9-255-255 city-old-mill-16 23 city-old-mill/16
+road 2-9-255-255 city-old-mill-17 23 city-old-mill/17
+road 2-9-255-255 city-old-mill-18 21 city-old-mill/18
+road 2-9-255-255 city-old-mill-19 23 city-old-mill/19
+road 2-9-255-255 city-old-mill-20 21 city-old-mill/20
+road 2-9-255-255 city-old-mill-21 21 city-old-mill/21
+road 2-9-255-255 city-old-mill-22 21 city-old-mill/22
+road 2-9-254-255 city-old-mill-23 21 city-old-mill/23
+road 2-9-254-255 city-old-mill-24 24 city-old-mill/24
+road 2-9-254-255 city-old-mill-25 23 city-old-mill/25
+road 2-9-254-255 city-old-mill-26 24 city-old-mill/26
+# --- to here (city-old-mill)

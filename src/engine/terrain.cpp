@@ -12,6 +12,7 @@
 #include "engine/region_tile.h"
 #include "engine/sea_cliffs.h"
 #include "engine/range.h"
+#include "engine/green_land.h"
 #include "engine/volcano.h"
 #include "engine/bruna_trees.h"
 #include "engine/water_course.h"
@@ -504,7 +505,7 @@ float world_forest(float x, float z, float h, float ny, float water_level) {
     const bool at_home = home_coords(x, z, hpd);
     const auto mountain = at_home ? volcano::sample(float(hpd.x),float(hpd.y)) : volcano::Sample{};
     if (mountain.road < 9.f) return 0;
-    if (at_home) h = range::climate(h, hpd.x, hpd.y);
+    if (at_home) h = range::climate(green_land::height(h, hpd.x, hpd.y), hpd.x, hpd.y);
     if (at_home && highway::ready() && highway::distance(float(hpd.x), float(hpd.y)) < highway::kVerge + 12.0f) return 0.0f;      // (no woods on a highway)
     if (at_home && highway::ready() && highway::in_track_works(float(hpd.x), float(hpd.y), 2.0f)) return 0.0f;      // (nor on a cut track's banks)
     if (at_home && glm::dot(hpd, hpd) < globe::kBlend0 * globe::kBlend0) {

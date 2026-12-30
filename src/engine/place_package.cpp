@@ -144,6 +144,8 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             else if (kw == "model") p.models.push_back(f);
             else if (kw == "col") p.cols.push_back(f);
             else p.other.push_back({ kw, f });
+        } else if (kw == "climate") {
+            if (!(ls >> p.green_m >> p.green_y) || !(p.green_m > 0.0f && p.green_m <= 1500.0f) || !(p.green_y >= 0.0f)) return fail("climate <m, 1500 at most> <height>");
         } else if (kw == "heights") {
             Package::Heights g; sector::Id id;
             if (!(ls >> g.file) || !path_ok(g.file) || !region::tile_of_file(g.file, id)) return fail("heights <folder>/h_<sector>.vht");

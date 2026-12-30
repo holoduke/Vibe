@@ -42,6 +42,7 @@
 #include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/far_sectors.h"
 #include "engine/vk_engine/systems/place_sounds.h"
+#include "engine/vk_engine/systems/train_walk.h"
 #include "engine/vk_engine/systems/spotting.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/speedboats.h"
@@ -799,6 +800,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 if (pc.got_on)  { player_.velocity.x -= pc.vel.x; player_.velocity.z -= pc.vel.z; }
                 if (pc.got_off) { player_.velocity += pc.vel; pc.got_off = false; }
             }
+            sys<TrainWalkSys>().carry(kFixedDt);      // (in a train he goes where it goes: places/train_walk.cpp)
             // The broadphase diagnostic advances ref_player too.
             auto& chute = tps_->chute;
             if (chute.active && (player_swimming_ || pin.wade > 0.f)) {
@@ -826,7 +828,8 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             const bool started_walking = was_on_ground && !player_swimming_ && !player_.vault.active;
             game::Player ref_player = player_;
             { CPU_SCOPE("+player");
-            if (!sys<CargoShipSys>().cargo_ship_walk(player_, pin, tick_aabbs_, kFixedDt))      // (on the cargo ship while she turns: cargo_ship.cpp)
+            if (!sys<TrainWalkSys>().walk(player_, pin, kFixedDt) &&
+                !sys<CargoShipSys>().cargo_ship_walk(player_, pin, tick_aabbs_, kFixedDt))      // (on the cargo ship while she turns: cargo_ship.cpp)
                 game::update_player(player_, pin, tick_aabbs_, kFixedDt, tick_static_count_); }
             if (ref_player.swim_out.active && !player_.swim_out.active) player_swimming_ = false;      // (up and out: he stands from this tick on)
             const float box_y = player_.position.y;
@@ -1211,6 +1214,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     sys<SpottingSys>().spot_tick();                                                    // (the spotters' caravan: VIBE_TEST_SPOT_BUY - spotting.cpp)
     { CPU_SCOPE("airfield"); sys<AirfieldSys>().airfield_poll(); }                         // (the airfield's model streamed in near it: airfield.cpp)
     { CPU_SCOPE("sectors"); sys<SectorsSys>().tick(state_ == State::Playing ? frame_dt : 0.0f); }      // (which sectors stand round the player, what happens in them: places/sectors.cpp, sector_events.cpp)
+    sys<TrainWalkSys>().after(frame_dt);
     { CPU_SCOPE("far-sectors"); sys<FarSectorsSys>().tick(); }      // (the places seen from far away: places/far_sectors.cpp)
     { CPU_SCOPE("place packages"); sys<PackagesSys>().pkg_stream_poll(); }                  // (the streamed place packages: their files by distance, what is drawn of each - package_stream.cpp)
     { CPU_SCOPE("place sounds"); sys<PlaceSoundsSys>().tick(frame_dt); }                  // (the loops a place brings with it, near the player: places/place_sounds.cpp)

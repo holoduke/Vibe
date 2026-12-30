@@ -245,6 +245,35 @@ bool read_home(const std::string& road, float wl, Side& S, std::string& why) {
 std::vector<std::string> words(const std::string& s, char at) { std::vector<std::string> v(1); for (const char c : s) if (c == at) v.emplace_back(); else v.back() += c; return v; }
 }  // namespace
 
+// The link as its pieces in the folder have it: its middle line, its heights, its tunnels and bridges (`keep`).
+static bool laid_now(const std::string& dir, float wl, const std::function<glm::dvec2(const glm::dvec3&)>& local, bool of_level, mountain_way::Way& out, std::string& err) {
+    out = mountain_way::Way{}; double at = 0.0;
+    for (int n = 1; fs::exists(fs::path(dir) / std::to_string(n) / "roads.ways"); ++n) {
+        const std::string d = dir + "/" + std::to_string(n); std::string text; bool gone = false;
+        std::vector<Line> v; if (!sr::read_address(d + "/roads.ways", text, gone, &err) || !sector_roads::parse_ways(text, v, nullptr, &err)) return false;
+        if (v.size() != 1 || v[0].p.size() < 2) { err = d + "/roads.ways is no piece of a link"; return false; }
+        if (!sr::read_address(d + "/road.places", text, gone, &err)) return false;
+        glm::dvec3 o(0.0); { std::istringstream ls(text); std::string row; bool on = false; while (!on && std::getline(ls, row)) { std::istringstream w(row); std::string k; w >> k; if (k == "at" && w >> o.x >> o.y >> o.z) on = true; } if (!on) { err = d + "/road.places has no `at`"; return false; } }
+        const Line& l = v[0]; Land W; W.stand(o, wl);
+        double u = 0.0, up = 0.0; const float len = l.length();
+        std::vector<glm::dvec2> metre;      // (what stands on it is named by its metres up and down the slopes; the planner's are the map's)
+        const auto on_map = [&](float v) { size_t k = 1; while (k + 1 < metre.size() && metre[k].x < double(v)) ++k; const glm::dvec2 a = metre[k - 1], b = metre[k]; return glm::mix(a.y, b.y, b.x > a.x ? std::clamp((double(v) - a.x) / (b.x - a.x), 0.0, 1.0) : 0.0); };
+        for (size_t i = 0; i < l.p.size(); ++i) {
+            if (i) { u += double(glm::distance(flat(l.p[i]), flat(l.p[i - 1]))); up += double(glm::distance(l.p[i], l.p[i - 1])); }
+            if (n == 1 && !of_level && i == 0) continue;      // (the point inside the turning place it leaves: make puts one there itself)
+            const glm::dvec2 p = local(W.point(double(l.p[i].x), double(l.p[i].z)));
+            if (!out.p.empty() && glm::distance(p, out.p.back()) < 0.3) { metre.push_back({ up, at }); continue; }      // (two pieces share the point they are cut at)
+            if (!out.p.empty()) at += glm::distance(p, out.p.back());
+            metre.push_back({ up, at });
+            out.p.push_back(p); out.y.push_back(o.y + double(l.p[i].y) + double(l.crown(float(u), len)) - (n == 1 && of_level ? 0.012 * (1.0 - double(smooth(float(u / 6.0)))) : 0.0));
+        }
+        for (const auto& t : l.bores) if (t.before > 0.1f && !out.tunnels.empty()) out.tunnels.back().y = on_map(t.b); else out.tunnels.push_back({ on_map(t.a), on_map(t.b) });      // (one tunnel may be of several pieces)
+        for (const auto& t : l.bridges) { out.bridges.push_back({ on_map(t.a), on_map(t.b) }); out.waters.push_back(double(t.water) + o.y); }
+    }
+    if (out.p.size() < 9) { err = dir + " holds no road that could be kept"; return false; }
+    return true;
+}
+
 bool make(const std::string& folder, const std::string& from, const std::string& to, std::string id, float wl, Made& out, std::string* error, const std::vector<glm::dvec3>& free, const std::vector<Via>& via) {
     out = Made{};
     const auto no = [&](const std::string& s) { if (error) *error = s; return false; };
@@ -416,15 +445,35 @@ bool make(const std::string& folder, const std::string& from, const std::string&
             edge_y[k] = double(y);
         }
         q.ya = edge_y[0]; q.yb = edge_y[1];
+        std::vector<double> joints;
         for (const Via& p : via) {      // (one stretch after another, each going on as the one before ended)
+            if (p.keep) {
+                if (!over.p.empty()) return no("`keep` comes first");
+                const glm::dvec2 to = M.local(globe::to_planet(globe::Chart{}, p.x, p.z));
+                if (!laid_now(folder + "/" + id, wl, [&](const glm::dvec3& G) { return M.local(G); }, S[0].level, over, err)) return no(err);
+                size_t k = 0; for (size_t i = 0; i < over.p.size(); ++i) if (glm::distance(over.p[i], to) < glm::distance(over.p[k], to)) k = i;
+                if (k < 8 || glm::distance(over.p[k], to) > 200.0) return no("the road that is there now does not come by the point it is kept up to");
+                over.p.resize(k + 1); over.y.resize(k + 1); over.metres = 0.0; for (size_t i = 1; i <= k; ++i) { over.metres += glm::distance(over.p[i], over.p[i - 1]); over.up += std::max(0.0, over.y[i] - over.y[i - 1]); over.highest = std::max(over.highest, over.y[i]); over.steepest = std::max(over.steepest, std::abs(over.y[i] - over.y[i - 1]) / std::max(0.5, glm::distance(over.p[i], over.p[i - 1]))); }
+                const auto past = [&](const glm::dvec2& t) { return t.y > over.metres; };
+                if (std::any_of(over.tunnels.begin(), over.tunnels.end(), [&](const glm::dvec2& t) { return t.x < over.metres && past(t); }) || std::any_of(over.bridges.begin(), over.bridges.end(), [&](const glm::dvec2& t) { return t.x < over.metres && past(t); })) return no("it is kept up to a tunnel or a bridge: name a point before or behind it");
+                while (!over.tunnels.empty() && past(over.tunnels.back())) over.tunnels.pop_back();
+                while (!over.bridges.empty() && past(over.bridges.back())) { over.bridges.pop_back(); over.waters.pop_back(); }
+                for (const double R : mountain_way::radii(over.p, 3)) over.tightest = std::min(over.tightest, R);
+                for (size_t i = 0; i <= k; ++i) over.off.push_back(land(over.p[i].x, over.p[i].y) - over.y[i]);
+                { double u = 0.0; for (size_t i = 0; i <= k; ++i) { if (i) u += glm::distance(over.p[i], over.p[i - 1]); for (const glm::dvec2& t : over.tunnels) if (u > t.x && u < t.y) over.off[i] = 0.0; } }
+                q.a = over.p.back(); q.da = glm::normalize(over.p[k] - over.p[k - 4]); q.ya = over.y.back(); joints.push_back(over.metres);
+                out.said.push_back("the road that was there stays for its first " + std::to_string(int(over.metres)) + " m");
+                continue;
+            }
             const glm::dvec3 g = globe::to_planet(globe::Chart{}, p.x, p.z); const double t = glm::radians(p.deg);
-            const glm::dvec2 at = M.local(g), on = glm::normalize(M.local(globe::to_planet(globe::Chart{}, p.x + 10.0 * std::sin(t), p.z - 10.0 * std::cos(t))) - at);
+            const glm::dvec2 at = M.local(g), on = p.straight ? glm::normalize(at - q.a) : glm::normalize(M.local(globe::to_planet(globe::Chart{}, p.x + 10.0 * std::sin(t), p.z - 10.0 * std::cos(t))) - at);
             mountain_way::Way leg; mountain_way::Ask to = q; to.b = at; to.db = -on; to.yb = land(at.x, at.y) + 0.2;
-            if (!mountain_way::find(to, leg, &err)) return no("to " + (p.place.empty() ? "the point it has to go through" : p.place) + ": " + err);
-            mountain_way::append(over, leg); q.a = at; q.da = on; q.ya = to.yb;
+            if (!(p.straight ? mountain_way::straight(to, leg, &err) : mountain_way::find(to, leg, &err))) return no("to " + (p.place.empty() ? "the point it has to go through" : p.place) + ": " + err);
+            mountain_way::append(over, leg); q.a = at; q.da = on; q.ya = to.yb; joints.push_back(over.metres);
             out.said.push_back("through " + (p.place.empty() ? std::to_string(int(p.x)) + " " + std::to_string(int(p.z)) : p.place) + " at " + std::to_string(int(leg.metres)) + " m of it, " + std::to_string(int(to.yb)) + " m high");
         }
         { mountain_way::Way leg; if (!mountain_way::find(q, leg, &err)) return no(err); mountain_way::append(over, leg); }
+        for (const double at : joints) mountain_way::ease(over, at);
         char b[300]; std::snprintf(b, sizeof(b), "over the mountains: a pass of %.0f m, %.0f m up in all, steepest %.1f %%, %d hairpins, tightest bend %.0f m (%.0f m by its tunnels), cut up to %.1f m, banks up to %.1f m", over.highest, over.up, 100.0 * over.steepest, over.hairpins, over.tightest, std::min(over.mouths, 9999.0), over.cut, over.fill);
         out.said.push_back(b);
         if (over.off.size() == over.p.size()) {      // (where: to look at it, or to lead it elsewhere with `via` and `free`)
@@ -490,8 +539,12 @@ bool make(const std::string& folder, const std::string& from, const std::string&
     // ---- the ground made for it: `whole` is the road in one, so that where two of its legs lie one over the other the ground goes from the
     // one to the other, whichever pieces they are of
     // (not where it goes through the mountain: nothing is dug there, and behind a portal the land begins again at the top of its wall)
-    if (mountain) for (const glm::dvec2& t : over.tunnels) L.bores.push_back({ float(t.x + s[S[0].level ? 0 : 1]), float(t.y + s[S[0].level ? 0 : 1]), true, true, 0.0f, 0.0f, tunnel_name(S[1].level ? S[0].name : S[1].name) });
-    if (mountain) for (size_t i = 0; i < over.bridges.size(); ++i) { const double from = s[S[0].level ? 0 : 1]; L.bridges.push_back({ float(over.bridges[i].x + from), float(over.bridges[i].y + from), float(over.waters[i]) }); }
+    // (the planner's metres are the map's; along the road they are longer, by a score of metres after a mountain)
+    std::vector<double> on_map(over.p.size(), 0.0); for (size_t i = 1; i < on_map.size(); ++i) on_map[i] = on_map[i - 1] + glm::distance(over.p[i], over.p[i - 1]);
+    const auto along = [&](double u) { const size_t k = size_t(std::clamp<ptrdiff_t>(std::lower_bound(on_map.begin(), on_map.end(), u) - on_map.begin(), 1, ptrdiff_t(on_map.size()) - 1)), f = S[0].level ? 0 : 1;
+        return glm::mix(s[f + k - 1], s[f + k], std::clamp((u - on_map[k - 1]) / std::max(1e-9, on_map[k] - on_map[k - 1]), 0.0, 1.0)); };
+    if (mountain) for (const glm::dvec2& t : over.tunnels) L.bores.push_back({ float(along(t.x)), float(along(t.y)), true, true, 0.0f, 0.0f, tunnel_name(S[1].level ? S[0].name : S[1].name) });
+    if (mountain) for (size_t i = 0; i < over.bridges.size(); ++i) L.bridges.push_back({ float(along(over.bridges[i].x)), float(along(over.bridges[i].y)), float(over.waters[i]) });
     Field whole; whole.blend = mountain; for (const Line& o : sector_roads::ground_parts(L, sector_roads::kPortalBack)) whole.add(o, sector_roads::kGroundReach);
     whole.mouths = sector_roads::mouths(L);
     // Earth over the tube: where the slope behind a portal is lower than the tube's back - the road turns along it in there - it is heaped up

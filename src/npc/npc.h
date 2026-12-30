@@ -40,6 +40,7 @@
 #include "npc/response.h"
 #include "npc/road_graph.h"
 #include "npc/walk_ahead.h"
+#include "npc/train_ride.h"
 
 namespace vibe::npc {
 struct Regional;
@@ -376,6 +377,10 @@ public:
     // nobody near, they are hidden and cost nothing. A link in its file may name a node of a
     // site read before it. No cars. False (and nothing added) when it cannot be read.
     bool add_site(const std::string& nav_file, glm::vec3 origin);
+    // A LINE THAT RUNS BY THE CLOCK (npc/train_ride.h): where its trains are at any moment, and the moment the next views() are for - to be said each frame
+    // before update().
+    void set_train(trainride::Line l);
+    void train_clock(double t);
     bool add_site_text(const std::string& text, glm::vec3 origin, float turn = 0.0f);      // (turn: the whole site turned by so much, + from north to east as every yaw here)
     // A PLACE FROM OUTSIDE (npc_village.cpp). shift: the ground under this world gets other coordinates, `d` further (a chart far
     // from home anchored anew) - everything in it that is a place moves along, and it goes on step for step. False, and nothing is
