@@ -573,7 +573,7 @@ def nav(designs):
             while (footprint((x + f[0] * k, z + f[2] * k), 0.5) or not free(x + f[0] * k, z + f[2] * k, 0.3)) and k < 26: k += 0.5
             node('e%d' % p, x + f[0] * k, 0.0, z + f[2] * k); link('d%d' % p, 'e%d' % p); tie('e%d' % p)
             out.append('spot porch%d %.2f 0.03 %.2f %.2f' % (p, x + f[0] * 0.9, z + f[2] * 0.9, math.atan2(f[0], -f[2]))); p += 1
-    out += ['villagers 120', 'nightlife 0.55']
+    out += ['villagers 160', 'nightlife 0.55']
     nearest = lambda q: min(grid, key=lambda n: math.dist(grid[n], q))
     for x, s in ((-12.5, 1), (16.5, -1)):                 # the benches by the pool
         for k in BENCHES:
@@ -603,9 +603,12 @@ def nav(designs):
             else:
                 for q in (-1.25, 1.25): tb = arc.at(c + q, side * 2.1, 0.0); out.append('seat bench %.2f 0.46 %.2f %.2f' % (tb[0], tb[2], math.atan2(-r[0] * side, r[1] * side)))
     out += ['spot sweep %.2f 0 %.2f 0' % N[nearest(q)] for q in ((-28.6, 8.8), (32.6, -78.0), (120.0, 230.0))]
-    for q in ((21.8, 9.0), (-17.8, -45.3), (10.97, 73.8), (-28.6, 84.6), (32.6, 84.6), (150, -60), (-150, 20), (40, 200), (-40, 160), (150, 130), (-160, 140)):      # where they stand and talk
+    for q in ((21.8, 9.0), (-17.8, -45.3), (10.97, 73.8), (-28.6, 84.6), (32.6, 84.6), (150, -60), (-150, 20), (40, 200), (-40, 160), (150, 130), (-160, 140),
+              (-17.8, 30.5), (21.8, 41.3), (-17.8, 52.1), (21.8, -34.5), (-7, 84.6), (11, 95.4), (21.8, 95.4), (-17.8, -2)):      # where they stand and talk (the last eight: about the pool)
         x, z = N[nearest(q)]
         for a in (0.3, 2.4, 4.5): out.append('spot group %.2f 0 %.2f %.2f' % (x + 0.65 * math.sin(a), z - 0.65 * math.cos(a), a + math.pi))
+    for x, z, a in ((-17.8, -12.8, 1.2), (-17.8, 19.6, .9), (-17.8, 41.3, .8), (21.8, 19.6, -1.2), (21.8, 30.5, -.9), (21.8, 63, -.5), (-7, 73.8, .3), (11, 84.6, -.3), (-17.8, 73.8, .5), (21.8, 73.8, -.4)):      # looking at the pool, up at the dragon
+        n = nearest((x, z)); q = N[n]; out.append('spot terrace %.2f 0 %.2f %.2f  %.2f 12 %.2f' % (q[0], q[1], a, q[0] + 30 * math.sin(a), q[1] - 30 * math.cos(a)))
     out += ['spot dogwalk %.2f 0 %.2f 0' % N[nearest(q)] for q in ((-93.0, -10.0), (86.0, 20.0), (-60, 280), (190, 30))]
     open(os.path.join(plan.OUT, 'highmill.nav'), 'w', newline='\n').write('\n'.join(out) + '\n')
     # (what cannot be walked to from the square is said here)

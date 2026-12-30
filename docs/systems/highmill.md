@@ -59,7 +59,7 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
   anything from further. **`untraced`: no ray meets them.** Each material of a design is one piece of the ray-traced scene, and in the passage all of them are as long as the
   passage: every ray went through thirty pieces of cables, slats and cups. Without them the passage costs 22.0 ms instead of 25.1, and looks the same. A thin thing seen from both sides (a parasol, a chair's shell) is `highmill_lib.cloth`: two faces lying on one another the loader's
   coarser levels take for nothing, and the chairs stood there without a seat.
-- 120 people live there and walk the squares and the passage, more than half of them by night (`nightlife 0.55` in `highmill.nav`); the ring street has 12 cars. The south street is where the road to Brook Farm begins.
+- 160 people live there and walk the squares and the passage, more than half of them by night (`nightlife 0.55` in `highmill.nav`); the ring street has 12 cars. The south street is where the road to Brook Farm begins.
 
 ## What flies
 

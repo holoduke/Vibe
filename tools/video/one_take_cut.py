@@ -20,7 +20,7 @@ _u = np.linspace(0, 1, 241); _s = _u * (24 + NEO_WALK); _e = lambda x: np.clip(x
 NEO_HOUR = list(zip(_u, np.where(_s < 12, sun(16.4, 24.0, _e((_s - .6) / 6.4)), sun(24.0, 32.8, _e((_s - 16.8 - NEO_WALK) / 6.4)))))
 exec(open('tools/video/crash_cut.py', encoding='utf8').read())      # crash()
 # (the race car's flames: he lifts, the gears go down one after the other, and off he goes)
-TUN = (1027, 1377, 1625, 2949)      # (the pictures `plan` names: he is in, he lifts, he is slowest, he is out)
+TUN = (1028, 1376, 1625, 2943)      # (the pictures `plan` names: he is in, he lifts, he is slowest, he is out)
 TUN_FLAMES = [(TUN[1] + a, b) for a, b in [(6, .95), (14, .5), (25, .8), (37, .4), (51, .9), (70, .6), (88, 1), (101, .45), (123, .85), (145, .5), (167, 1), (190, .7), (208, .95), (226, .5), (244, 1)]] + [(TUN[2] + 61, .6), (TUN[2] + 137, .7), (TUN[3] - 63, .8), (TUN[3] - 49, .5)]
 RACE_FLAMES = [(2655, .95), (2664, .5), (2677, .8), (2695, .6), (2712, 1), (2731, .5), (2752, .85), (2775, .6), (2800, .95), (2826, .7)]      # (and in the race: he brakes for the first corner, the camera behind his pipes)
 SCENES = [
@@ -74,7 +74,7 @@ FLIGHTS = {
  ('barEve', 'bowling'): dict(s=2.4, more='VIBE_TEST_PARTY_HOUR=22.6', down=-16, w=420, sway=.12, look=[(.35, -3), (.62, -10)]),
  ('bowling', 'boarding'): dict(s=4.0, tail=66, down=-7, w=560, sway=.09, look=[(.35, 2), (.6, -5)], skip=(61.9, 64.2), more='VIBE_TEST_REGIONAL=183;VIBE_TEST_PARTY_HOUR=22.6'),   # (the night went over inside: out through the roof into the morning)
  ('boarding', 'tunThrough'): dict(s=4.8, down=-11, w=4600, lead=64, side=900, side_at=.5, look=[(.24, 12), (.5, -3), (.76, -8)], more='VIBE_TEST_REGIONAL=192'),            # up through the clouds, and down through them again
- ('tunThrough', 'neoCity'): dict(s=4.2, down=-9, w=1900, tail=70, lead=70, sway=.06, look=[(.3, -2), (.65, -6)]),       # up from the mountain road, and there it stands
+ ('tunThrough', 'neoCity'): dict(s=4.7, down=-9, w=1900, tail=70, lead=70, sway=.06, look=[(.3, -2), (.65, -6)]),       # up from the mountain road, and there it stands
  ('neoCity', 'coastOne'): dict(s=5.0, down=-13, w=4200, tail=70, lead=48, sway=-.07, look=[(.35, -3), (.65, -8)]),        # and home again
  ('coastOne', 'crash'): dict(s=2.2, down=-10, w=260, tail=44, sway=.12, look=[(.4, -4), (.65, -6)]),           # low along the road
  **{(a, b): dict(s=.5, whip=d) for (a, b), d in zip(zip(['crash'] + [c['name'] for c in CRASHES], [c['name'] for c in CRASHES]), [125, -125, 125, -125, 125, -125, 125])},      # the head thrown round, from each crash into the next
