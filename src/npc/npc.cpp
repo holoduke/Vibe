@@ -161,6 +161,8 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
             int n = 0; ls >> n; if (zone > 0 && n > 0) zone_shoppers[zone] = n;
         } else if (kw == "villagers") {         // ("villagers <n>": that many people live there, each behind one of its "porch" spots - npc_village.cpp)
             int n = 0; ls >> n; if (zone > 0 && n > 0) zone_villagers[zone] = std::min(n, 200);
+        } else if (kw == "nightlife") {         // ("nightlife <0..1>": that share of its villagers is out by night and sleeps by day)
+            float n = 0.0f; ls >> n; if (zone > 0 && n > 0.0f) zone_nightlife[zone] = std::min(n, 1.0f);
         }
     }
     for (const auto& l : links) {

@@ -92,6 +92,30 @@ TEST_CASE("A place's villagers live behind its doors and come out by day", "[npc
     CHECK(most[1] < most[0]);                                   // (at night most of them are in bed)
 }
 
+TEST_CASE("A place with nightlife has people about at night, and they are out already when somebody comes", "[npc][village]") {
+    // who is seen at an hour, just after the player came near and after a while; with and without `nightlife`
+    const auto count = [](const char* more, float hour, int steps, int& on_steps) {
+        World w; w.configure_town({}, {}, kMaxAgents); w.set_hikers(false);
+        w.set_ground([](float, float) { return 0.0f; }, [](float, float) { return true; });
+        REQUIRE(w.add_site_text(std::string(kSite) + "villagers 24\n" + more, glm::vec3(0.0f)));
+        w.populate(77u, 0);
+        for (int i = 0; i < steps; ++i) { w.set_time_of_day(hour); w.set_eyes({ glm::vec3(0, 1.7f, 45) }); w.update(0.1f); }
+        REQUIRE(w.sane());
+        on_steps = 0;
+        for (const View& v : w.state()) if (v.kind == Kind::Person && !v.hidden)
+            for (const glm::vec3 d : { glm::vec3(0, 0, -27), glm::vec3(27, 0, 0), glm::vec3(0, 0, 27), glm::vec3(-27, 0, 0) }) on_steps += glm::distance(v.pos, d) < 1.5f;
+        return seen(w);
+    };
+    int at_door = 0, dummy = 0;
+    const int day = count("", 13.0f, 3, at_door);
+    CHECK(day >= 10);
+    CHECK(at_door * 2 < day);                                   // (not all of them on their doorsteps)
+    const int still = count("", 23.5f, 900, dummy), lively = count("nightlife 0.6\n", 23.5f, 900, dummy);
+    INFO("at half past eleven at night: " << still << " about, with nightlife " << lively);
+    CHECK(lively >= still + 5);
+    CHECK(count("nightlife 0.6\n", 9.0f, 900, dummy) < count("", 9.0f, 900, dummy));      // (and by day those sleep)
+}
+
 TEST_CASE("A world goes on where it was when its ground gets other coordinates", "[npc][village]") {
     World w; begin(w, true);
     const glm::vec3 eye(0, 1.7f, 45);

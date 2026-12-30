@@ -191,6 +191,7 @@ node step   0  0.12 5.2
 link gate yard                  # ... and between which of them there is a way
 link yard step
 villagers 5                     # so many live here
+nightlife 0.4                   # so many of them (here 4 in 10) are out by night and sleep by day; leave it out for a village
 spot porch0 0 0.24 4.8  0       # their door (porch0, porch1, .. for more houses): here they come out in the morning. The last number: where one looks, 0 = north, 1.57 = east
 spot tech  -6.1 0 4.9 -0.8  -7.3 0.9 3.4      # work at something (where he stands, how he looks, and what his hands are at)
 spot sweep -1.9 0 6.4 0
@@ -211,7 +212,8 @@ way. A link goes **straight**, so it goes round a wall by a node at the corner. 
 floor of a house is higher than its yard. `vibe_sectors check` says it when nobody can live or walk there. A village from
 `vibe_sectors new` has its people already: its `village.nav` is a good one to begin from.
 
-They come when a player is within 420 m of the place's edge and cost nothing before. One place's people are about at a time, the
+They come when a player is within 420 m of the place's edge and cost nothing before; they are in the middle of their day then: half where it has taken
+them, a third on the way, the rest on their doorsteps. One place's people are about at a time, the
 nearest's; round the city itself (9 km) there are the city's and no others.
 
 ## Its roads

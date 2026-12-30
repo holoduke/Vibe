@@ -599,7 +599,7 @@ void World::Impl::town_tick() {
                     a.hidden=a.indoors=false; a.visiting=-1; a.yaw+=3.14159265f;
                 }
             } else {
-                const auto day=pop.plan(a.resident,hours,fair,pop.cold);
+                const auto day=pop.plan(a.resident,hours_of(a),fair,pop.cold);
                 if (day.routine!=town::Routine::Home) zone_start(a);
                 else if (a.hidden && (day.sleeping || pop.on_leave(a.resident,pop.minute))) rest_at_home(a);
             }

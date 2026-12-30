@@ -573,20 +573,35 @@ def nav(designs):
             while (footprint((x + f[0] * k, z + f[2] * k), 0.5) or not free(x + f[0] * k, z + f[2] * k, 0.3)) and k < 26: k += 0.5
             node('e%d' % p, x + f[0] * k, 0.0, z + f[2] * k); link('d%d' % p, 'e%d' % p); tie('e%d' % p)
             out.append('spot porch%d %.2f 0.03 %.2f %.2f' % (p, x + f[0] * 0.9, z + f[2] * 0.9, math.atan2(f[0], -f[2]))); p += 1
-    out.append('villagers 64')
+    out += ['villagers 120', 'nightlife 0.55']
     nearest = lambda q: min(grid, key=lambda n: math.dist(grid[n], q))
     for x, s in ((-12.5, 1), (16.5, -1)):                 # the benches by the pool
         for k in BENCHES:
             z = -2.0 + PITCH * k; n = 's%d_%d' % (s + 1, k + 9)
             node(n, x + 1.1 * s, 0.0, z); link(n, nearest((x + 5.5 * s, z)))
             for d in (-0.85, 0.75): out.append('seat bench %.2f 0.46 %.2f %.2f' % (x + 0.02 * s, z + d, 1.57 if s > 0 else 4.71))
-    for i in range(1, m, 2):                              # in the passage: before the windows, and talking
+    for i in range(1, m):                                 # in the passage: before the windows, and talking
         for s in (1, -1):
             q = arc.at((i + 0.5) * arc.BAY, s * 3.4, 0.0); t = arc.at((i + 0.5) * arc.BAY, s * 9.0, 1.5); o = (t[0] - q[0], t[2] - q[2])
             node('w%d%s' % (i, 'ab'[s < 0]), q[0], 0.04, q[2]); link('w%d%s' % (i, 'ab'[s < 0]), 'p%d' % i); link('w%d%s' % (i, 'ab'[s < 0]), 'p%d' % (i + 1))
-            if (i // 2 + (s > 0)) % 2: out.append('spot terrace %.2f 0.04 %.2f %.2f  %.2f 1.50 %.2f' % (q[0], q[2], math.atan2(o[0], -o[1]), t[0], t[2]))
+            if (i + (s > 0)) % 2: out.append('spot terrace %.2f 0.04 %.2f %.2f  %.2f 1.50 %.2f' % (q[0], q[2], math.atan2(o[0], -o[1]), t[0], t[2]))
             else:
                 for a in (0.3, 3.4): out.append('spot group %.2f 0.04 %.2f %.2f' % (q[0] + 0.5 * math.sin(a), q[2] - 0.5 * math.cos(a), a + math.pi))
+    for b in range(2, m - 1, 2):                          # its stools round the small tables, its long benches (highmill_fine.passage: where they stand)
+        for side in (1, -1):
+            c = (b + 0.5) * arc.BAY; what = (b // 2 + (side > 0)) % 3; d, r = arc.frame(c)[1:]
+            if what == 0: continue
+            for k, u in ((0, -1.35), (1, 1.35)):
+                q = arc.at(c + u, side * 1.15, 0.0); n = 't%d%s%d' % (b, 'ab'[side < 0], k); node(n, q[0], 0.04, q[2]); link(n, 'p%d' % (b + k))
+            link('t%d%s0' % (b, 'ab'[side < 0]), n)
+            if what == 1:
+                for q in (-1.35, 1.35):
+                    tb = arc.at(c + q, side * 2.3, 0.0)
+                    for i in range(3):
+                        t = 2 * math.pi * i / 3 + q; x, z = tb[0] + 0.66 * math.sin(t), tb[2] + 0.66 * math.cos(t)
+                        if (((x - tb[0]) * r[0] + (z - tb[2]) * r[1]) * side) < 0.25: out.append('seat bench %.2f 0.44 %.2f %.2f' % (x, z, math.atan2(tb[0] - x, -(tb[2] - z))))
+            else:
+                for q in (-1.25, 1.25): tb = arc.at(c + q, side * 2.1, 0.0); out.append('seat bench %.2f 0.46 %.2f %.2f' % (tb[0], tb[2], math.atan2(-r[0] * side, r[1] * side)))
     out += ['spot sweep %.2f 0 %.2f 0' % N[nearest(q)] for q in ((-28.6, 8.8), (32.6, -78.0), (120.0, 230.0))]
     for q in ((21.8, 9.0), (-17.8, -45.3), (10.97, 73.8), (-28.6, 84.6), (32.6, 84.6), (150, -60), (-150, 20), (40, 200), (-40, 160), (150, 130), (-160, 140)):      # where they stand and talk
         x, z = N[nearest(q)]

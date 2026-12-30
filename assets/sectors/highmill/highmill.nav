@@ -1938,7 +1938,8 @@ link d41 e41
 link e41 g5_29
 link e41 g6_30
 spot porch41 -174.80 0.03 173.48 1.57
-villagers 64
+villagers 120
+nightlife 0.55
 node s2_4 -11.40 0.00 -56.12
 link s2_4 g18_8
 seat bench -12.48 0.46 -56.98 1.57
@@ -1998,12 +1999,21 @@ seat bench 16.48 0.46 52.88 4.71
 node w1a -5.74 0.04 133.85
 link w1a p1
 link w1a p2
-spot terrace -5.74 0.04 133.85 -0.97  -10.37 1.50 130.71
+spot group -5.59 0.04 133.37 3.44
+spot group -5.87 0.04 134.34 6.54
 node w1b -0.12 0.04 137.67
 link w1b p1
 link w1b p2
-spot group 0.03 0.04 137.20 3.44
-spot group -0.25 0.04 138.16 6.54
+spot terrace -0.12 0.04 137.67 2.17  4.51 1.50 140.82
+node w2a -9.68 0.04 140.00
+link w2a p2
+link w2a p3
+spot terrace -9.68 0.04 140.00 -1.05  -14.52 1.50 137.19
+node w2b -3.79 0.04 143.41
+link w2b p2
+link w2b p3
+spot group -3.65 0.04 142.93 3.44
+spot group -3.92 0.04 143.89 6.54
 node w3a -13.01 0.04 146.56
 link w3a p3
 link w3a p4
@@ -2013,15 +2023,33 @@ node w3b -6.84 0.04 149.42
 link w3b p3
 link w3b p4
 spot terrace -6.84 0.04 149.42 2.01  -1.76 1.50 151.78
+node w4a -15.94 0.04 153.17
+link w4a p4
+link w4a p5
+spot terrace -15.94 0.04 153.17 -1.19  -21.13 1.50 151.09
+node w4b -9.63 0.04 155.71
+link w4b p4
+link w4b p5
+spot group -9.48 0.04 155.23 3.44
+spot group -9.75 0.04 156.19 6.54
 node w5a -18.33 0.04 160.26
 link w5a p5
 link w5a p6
-spot terrace -18.33 0.04 160.26 -1.32  -23.75 1.50 158.85
+spot group -18.18 0.04 159.78 3.44
+spot group -18.46 0.04 160.74 6.54
 node w5b -11.75 0.04 161.97
 link w5b p5
 link w5b p6
-spot group -11.60 0.04 161.50 3.44
-spot group -11.88 0.04 162.46 6.54
+spot terrace -11.75 0.04 161.97 1.83  -6.33 1.50 163.39
+node w6a -19.40 0.04 168.12
+link w6a p6
+link w6a p7
+spot terrace -19.40 0.04 168.12 -1.58  -25.00 1.50 168.17
+node w6b -12.60 0.04 168.06
+link w6b p6
+link w6b p7
+spot group -12.45 0.04 167.58 3.44
+spot group -12.73 0.04 168.54 6.54
 node w7a -18.37 0.04 175.87
 link w7a p7
 link w7a p8
@@ -2031,15 +2059,33 @@ node w7b -11.77 0.04 174.26
 link w7b p7
 link w7b p8
 spot terrace -11.77 0.04 174.26 1.33  -6.33 1.50 172.92
+node w8a -16.02 0.04 183.03
+link w8a p8
+link w8a p9
+spot terrace -16.02 0.04 183.03 -1.95  -21.22 1.50 185.13
+node w8b -9.72 0.04 180.49
+link w8b p8
+link w8b p9
+spot group -9.57 0.04 180.01 3.44
+spot group -9.85 0.04 180.97 6.54
 node w9a -12.98 0.04 189.70
 link w9a p9
 link w9a p10
-spot terrace -12.98 0.04 189.70 -2.04  -17.98 1.50 192.21
+spot group -12.83 0.04 189.22 3.44
+spot group -13.11 0.04 190.18 6.54
 node w9b -6.90 0.04 186.65
 link w9b p9
 link w9b p10
-spot group -6.75 0.04 186.17 3.44
-spot group -7.03 0.04 187.13 6.54
+spot terrace -6.90 0.04 186.65 1.11  -1.90 1.50 184.14
+node w10a -8.91 0.04 196.27
+link w10a p10
+link w10a p11
+spot terrace -8.91 0.04 196.27 -2.24  -13.30 1.50 199.75
+node w10b -3.57 0.04 192.05
+link w10b p10
+link w10b p11
+spot group -3.43 0.04 191.57 3.44
+spot group -3.70 0.04 192.54 6.54
 node w11a -4.08 0.04 201.76
 link w11a p11
 link w11a p12
@@ -2049,15 +2095,33 @@ node w11b 0.93 0.04 197.15
 link w11b p11
 link w11b p12
 spot terrace 0.93 0.04 197.15 0.83  5.05 1.50 193.36
+node w12a 0.24 0.04 206.81
+link w12a p12
+link w12a p13
+spot terrace 0.24 0.04 206.81 -2.20  -4.29 1.50 210.09
+node w12b 5.76 0.04 202.83
+link w12b p12
+link w12b p13
+spot group 5.90 0.04 202.35 3.44
+spot group 5.63 0.04 203.31 6.54
 node w13a 3.19 0.04 212.25
 link w13a p13
 link w13a p14
-spot terrace 3.19 0.04 212.25 -1.95  -2.02 1.50 214.31
+spot group 3.34 0.04 211.77 3.44
+spot group 3.06 0.04 212.73 6.54
 node w13b 9.51 0.04 209.75
 link w13b p13
 link w13b p14
-spot group 9.66 0.04 209.27 3.44
-spot group 9.38 0.04 210.23 6.54
+spot terrace 9.51 0.04 209.75 1.19  14.72 1.50 207.69
+node w14a 5.13 0.04 218.57
+link w14a p14
+link w14a p15
+spot terrace 5.13 0.04 218.57 -1.82  -0.29 1.50 219.95
+node w14b 11.72 0.04 216.90
+link w14b p14
+link w14b p15
+spot group 11.87 0.04 216.42 3.44
+spot group 11.60 0.04 217.38 6.54
 node w15a 6.78 0.04 225.42
 link w15a p15
 link w15a p16
@@ -2067,6 +2131,85 @@ node w15b 13.37 0.04 223.77
 link w15b p15
 link w15b p16
 spot terrace 13.37 0.04 223.77 1.33  18.81 1.50 222.42
+node t2a0 -7.02 0.04 139.95
+link t2a0 p2
+node t2a1 -8.41 0.04 142.31
+link t2a1 p3
+link t2a0 t2a1
+seat bench -7.89 0.46 139.54 2.10
+seat bench -9.19 0.46 141.76 2.10
+node t2b0 -5.06 0.04 141.14
+link t2b0 p2
+node t2b1 -6.40 0.04 143.44
+link t2b1 p3
+link t2b0 t2b1
+seat bench -4.72 0.44 141.88 1.35
+seat bench -3.88 0.44 141.11 -2.84
+seat bench -5.59 0.44 143.37 2.84
+seat bench -5.84 0.44 144.48 0.74
+node t4b0 -11.20 0.04 153.64
+link t4b0 p4
+node t4b1 -12.20 0.04 156.11
+link t4b1 p5
+link t4b0 t4b1
+seat bench -10.37 0.46 154.10 -1.19
+seat bench -11.28 0.46 156.36 -1.19
+node t6a0 -17.11 0.04 166.68
+link t6a0 p6
+node t6a1 -17.11 0.04 169.49
+link t6a1 p7
+link t6a0 t6a1
+seat bench -17.81 0.44 167.10 -0.74
+seat bench -18.06 0.44 165.99 -2.84
+seat bench -17.61 0.44 169.69 -1.35
+seat bench -18.45 0.44 168.92 2.84
+node t8a0 -14.44 0.04 180.91
+link t8a0 p8
+node t8a1 -13.42 0.04 183.46
+link t8a1 p9
+link t8a0 t8a1
+seat bench -15.29 0.46 181.33 1.19
+seat bench -14.33 0.46 183.73 1.19
+node t8b0 -12.28 0.04 180.10
+link t8b0 p8
+node t8b1 -11.30 0.04 182.56
+link t8b1 p9
+link t8b0 t8b1
+seat bench -11.85 0.44 179.84 1.35
+seat bench -10.76 0.44 180.18 -0.74
+seat bench -10.43 0.44 181.48 2.84
+seat bench -10.68 0.44 182.60 0.74
+node t10b0 -6.12 0.04 192.41
+link t10b0 p10
+node t10b1 -4.50 0.04 194.48
+link t10b1 p11
+link t10b0 t10b1
+seat bench -5.30 0.46 191.93 -2.24
+seat bench -3.84 0.46 193.79 -2.24
+node t12a0 1.28 0.04 204.46
+link t12a0 p12
+node t12a1 2.82 0.04 206.56
+link t12a1 p13
+link t12a0 t12a1
+seat bench 0.82 0.44 205.65 -0.74
+seat bench 0.57 0.44 204.54 -2.84
+seat bench 2.51 0.44 207.35 -1.35
+seat bench 1.67 0.44 206.58 2.84
+node t14a0 6.98 0.04 216.73
+link t14a0 p14
+node t14a1 7.63 0.04 219.32
+link t14a1 p15
+link t14a0 t14a1
+seat bench 6.09 0.46 217.07 1.32
+seat bench 6.69 0.46 219.45 1.32
+node t14b0 9.20 0.04 216.13
+link t14b0 p14
+node t14b1 9.87 0.04 218.78
+link t14b1 p15
+link t14b0 t14b1
+seat bench 9.67 0.44 215.98 1.35
+seat bench 10.79 0.44 217.88 2.84
+seat bench 10.54 0.44 218.99 0.74
 spot sweep -28.62 0 8.82 0
 spot sweep 32.62 0 -88.60 0
 spot sweep 130.04 0 236.15 0

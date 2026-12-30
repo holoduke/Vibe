@@ -180,12 +180,13 @@ int World::Impl::partner_here(const Agent& a) const {
 void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
     const float r = zrng.uni();
     const int id=a.resident>=0 ? a.resident : int(&a-agents.data());
-    const auto needs=population.day(id,hours,fair);
+    const float now=hours_of(a);      // (the hour of his own day: npc_village.cpp)
+    const auto needs=population.day(id,now,fair);
     using town::Intent;
     using town::Hobby;
     if (a.porch>=0) {
         const auto& life=population.history[id].life;
-        const bool market=hours>=8 && hours<19;
+        const bool market=now>=8 && now<19;
         auto stay=[&](int i,float seconds) {
             if (i<0 || spots[i].user>=0) return false;
             spots[i].user=int(&a-agents.data()); a.spot=i;
@@ -204,7 +205,7 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         else if (needs.intent==Intent::Hobby && needs.hobby==Hobby::Photography &&
                  fair>.4f && r<.72f && zone_stand(a,plan,"terrace",14,29)) {
             a.item=uint8_t(Item::Camera); plan.back().style=4; return;
-        } else if (fair>.5f && (hours<10 || hours>16) && population.key(id)%4==0 &&
+        } else if (fair>.5f && (now<10 || now>16) && population.key(id)%4==0 &&
                  zone_stand(a,plan,"dogwalk",6,14)) {
             a.item=uint8_t(Item::Leash); return;
         } else if (hours>=18 && hours<22 && (needs.intent==Intent::Social || r<.35f)) {
@@ -535,7 +536,7 @@ void World::Impl::zone_start(Agent& a) {
     if (a.porch>=0) {
         const auto& door=spots[a.porch];
         a.pos=door.p; a.at_node=door.node; a.yaw=door.yaw+3.14159265f;
-        if (population.day(a.resident,hours,fair).routine==town::Routine::Home) rest_at_home(a);
+        if (population.day(a.resident,hours_of(a),fair).routine==town::Routine::Home) rest_at_home(a);
         return;
     }
     if (population.tower && (a.role==Shopper || a.role==Visitor || a.role==Floater || a.role==Spotter) &&
@@ -807,6 +808,7 @@ void World::Impl::wake_zones() {
             if (companion.riding && companion.id==a.resident+1) continue;
             if (near_) {
                 town_bind(a); zone_start(a);
+                if (a.porch>=0 && !a.indoors && zone_villagers.count(a.zone)) already_out(a);      // (only now, that nobody sees it)
                 // A site streamed back in during ignition is already evacuated.
                 if (!a.hidden && pad.contains(a.pos)) {
                     const auto edge=pad.target(pad.local(a.pos),true);
@@ -2380,7 +2382,7 @@ void World::Impl::step_person(Agent& a, float dt) {
             if (a.porch>=0 && a.spot>=0 && glm::distance(a.pos,spots[a.spot].p)<1.1f) {
                 if (a.spot==a.porch) {
                     a.item=0;
-                    if (population.day(a.resident,hours,fair).routine==town::Routine::Home) rest_at_home(a);
+                    if (population.day(a.resident,hours_of(a),fair).routine==town::Routine::Home) rest_at_home(a);
                 } else if (spots[a.spot].kind.starts_with("porch") && hours>=18 && hours<22) {
                     for (auto& host:agents) if (host.porch==a.spot && host.indoors && host.visiting<0) {
                         if (!population.can_visit(a.resident,host.resident,population.minute)) break;

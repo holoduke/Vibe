@@ -416,7 +416,10 @@ struct World::Impl {
     std::vector<uint8_t> worker_zones;       // (added sites whose people all wear Dress::Worker: "dress worker")
     std::vector<uint8_t> medic_zones;        // (added sites whose people all wear Dress::Medic: "dress medic" - the hospital's staff, 2026-12-10)
     std::map<uint8_t, int> zone_villagers;   // (added sites with people who live there: "villagers <n>" - npc_village.cpp)
+    std::map<uint8_t, float> zone_nightlife;  // ("nightlife <share>": so many of them are out by night - hours_of)
     void add_villagers(size_t zi, int limit);
+    float hours_of(const Agent& a) const;    // (the hour by his own day: a night person's is eight hours behind the clock)
+    void already_out(Agent& a);
     bool hikers = true;                      // (World::set_hikers)
     std::shared_ptr<glm::vec3> road_moved;   // (World::shift: how far the road was moved since set_road)
     std::map<uint8_t, int> zone_shoppers;    // (added sites with shoppers: "shoppers <n>" - the shopping centre)

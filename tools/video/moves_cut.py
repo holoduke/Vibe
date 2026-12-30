@@ -35,7 +35,7 @@ def tunnel_through(t):
     r = np.loadtxt('tools/video/tunnel.road'); m = np.r_[0, np.cumsum(np.hypot(*np.diff(r[:, [0, 2]], axis=0).T))]; b = E + 2; g = np.arange(0, 1400); q = t.at(np.array([b]))[0][0]
     out = m[np.argmax(r[:, 0] < -12662)]; x = [m[np.argmin(np.hypot(r[:, 0] - q[0], r[:, 2] - q[2]))] - 6]; v = float(np.interp(b, t.f, t.speed))
     for i in g[1:]: v += np.clip(np.interp(x[-1] + v * .35, m, r[:, 3]) - v, -170 / FPS, (60 + 150 * float(smooth(i / 50))) / FPS); x.append(x[-1] + v / FPS)      # (as fast as the bends let it, and gently to that)
-    x = np.array(x); n = int(np.argmax(x > out + 2050)); up = 1.35 + 1.6 * smooth((g - 2) / 34) + np.interp(x - out, [30, 140, 1750, 2050], [0, 6, 10, 60]); keys = [(b + i, x[i], 0, up[i], np.interp(x[i] - out, [0, 120, 400], [40, 80, 100]), np.interp(x[i] - out, [0, 120, 400, 1750, 2050], [up[i] - .5, up[i] - 1, up[i] - 9, up[i] - 11, up[i] - 26]), np.interp(i, [0, 60, 200], [80, 88, 84])) for i in range(0, n + 60, 4)]
+    x = np.array(x); n = int(np.argmax(x > out + 2050)); up = 1.35 + 1.6 * smooth((g - 2) / 34) + np.interp(x - out, [30, 140, 1750, 2050], [0, 6, 10, 60]) + 8.5 * np.exp(-((x - out - 688) / 62) ** 2); keys = [(b + i, x[i], 0, up[i], np.interp(x[i] - out, [0, 120, 400], [40, 80, 100]), np.interp(x[i] - out, [0, 120, 400, 1750, 2050], [up[i] - .5, up[i] - 1, up[i] - 9, up[i] - 11, up[i] - 26]), np.interp(i, [0, 60, 200], [80, 88, 84])) for i in range(0, n + 60, 4)]
     return film(t, P - 70, b + n - (P - 70), [(Orbit(t, k, turn=10, wall=2.0), None), (River(r[:, :3], keys, cut=6.0, soft=4), (b + 4, b + 40))], shake=.5)
 
 cut = lambda f: (f - .9, f - .1)      # (no going over: the next frame is the next rig's)

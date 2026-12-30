@@ -44,7 +44,7 @@ SCENES = [
  dict(name='tunThrough', under=1, move='tunThrough', drive=1, engine=f'comet27 tunnel={TUN[0]},{TUN[3]} bang=' + ':'.join(f'{a},{b}' for a, b in TUN_FLAMES), cut=None, till=3400, hour=[(0, 10.9), (.3, 10.9), (.7, 15.2), (1, 15.2)], held=0, far_out=260, ramp=[(TUN[2] + 91, 1), (TUN[2] + 211, 9), (TUN[3] - 175, 9), (TUN[3] - 65, 1)],
       at=(float(ROUTE[0]), float(ROUTE[1]) + 1.6, float(ROUTE[2]), 0, 0),
       more=f'VIBE_TEST_CAR=46;VIBE_TEST_JEEP_AT={ROUTE[0]},{ROUTE[2]};VIBE_TEST_DRIVE_GO=600;VIBE_TEST_DRIVE=file:20:tools/video/tunnel.route;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in TUN_FLAMES) + ';cfg:exposure_speed_up=3;' + DRIVE),
- dict(name='neoCity', under=1, move='neoCity', cut=(900, 2341), hour=NEO_HOUR, held=0, far_in=430, far_out=430, at=(-22666, 51.4, -1900, 0, 0)),      # the city of towers through a day and a night
+ dict(name='neoCity', under=1, move='neoCity', cut=(900, 2341), hour=NEO_HOUR, far_in=430, far_out=430, at=(-22666, 51.4, -1900, 0, 0)),      # the city of towers through a day and a night (held: what is small there - the shops' goods, stools, lamps, people - comes with him)
  dict(name='coastOne', move='coastOne', drive=1, engine='sportscar', loud=-1, cut=(760, 1150), hour=15.2, held=0, at=(1556, 70, -330, 0, 0), more='VIBE_TEST_CAR=1;VIBE_TEST_JEEP_AT=road,11000;' + DRIVE),
  dict(name='crash', cut=(600, 800), hour=16.0, held=0, nudge=(630, 21, 2.2), far=11, at=(1490, 60, 2024, 0, 0),
       more='VIBE_TEST_CAR=8;VIBE_TEST_CAR_PAINT=8:.62,.66,.68;VIBE_TEST_JEEP=0,0;VIBE_TEST_JEEP_AT=1492,2025,1.5708;VIBE_NPC_FAST=5;VIBE_NPC_FAST_UNTIL=245;VIBE_TEST_CAR_ROW=1466,2027,0.5,4.5;VIBE_TEST_CAR_PICK=3,2;VIBE_TEST_CRASH=600,2,160;VIBE_TEST_JEEP_VIEW=0;cfg:fov_deg=62',

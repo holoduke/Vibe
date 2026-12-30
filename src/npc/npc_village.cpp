@@ -5,6 +5,7 @@
 //                 its people stand before the player - everything that is a place moves by the same whole number of tiles
 //   villagers     `villagers <n>` in a site's .nav: people who LIVE there. Each has a door ("porch.." spots, in turn), and the
 //                 day of a resident (npc_people.cpp think_zone: at home, on the bench, a word with a neighbour, the garden).
+//   nightlife     `nightlife <share>`: so many of them have that day eight hours later (hours_of).
 // Tests: [village] in tests/test_npc_village.cpp.
 #include "npc/npc_impl.h"
 
@@ -31,6 +32,39 @@ void World::Impl::add_villagers(size_t zi, int limit) {
         a.hidden = a.asleep = true;
         a.pos = zones[zi].centre;
         agents.push_back(a);
+    }
+}
+
+// `nightlife <share>` in a site's .nav: that share of who lives there keeps everybody's day, eight hours later.
+float World::Impl::hours_of(const Agent& a) const {
+    if (a.porch < 0 || zone_nightlife.empty()) return hours;
+    const auto n = zone_nightlife.find(a.zone);
+    if (n == zone_nightlife.end() || float((uint32_t(&a - agents.data()) * 2654435761u) >> 24) >= 256.0f * n->second) return hours;
+    return hours < 8.0f ? hours + 16.0f : hours - 8.0f;
+}
+
+// Who is out when a player comes near does not begin his day on his doorstep: half of them are where it has taken them, a third are
+// on the way somewhere, the others just come out.
+void World::Impl::already_out(Agent& a) {
+    const uint32_t h = (uint32_t(&a - agents.data()) * 2246822519u) >> 24;
+    if (h < 136u) {
+        std::vector<Task> plan; think_zone(a, plan);
+        for (Task& t : plan) {
+            if (t.type != Sit && t.type != Stand) continue;
+            const bool sit = t.type == Sit;
+            if (t.a < 0 || size_t(t.a) >= (sit ? seats.size() : spots.size())) break;
+            const Place& s = sit ? seats[size_t(t.a)] : spots[size_t(t.a)];
+            if (s.kind.starts_with("porch")) break;
+            a.pos = s.p; a.yaw = s.yaw; a.pose = sit ? Pose::Sit : Pose::Stand; a.at_node = s.node;
+            t.time *= zrng.range(0.25f, 1.0f);
+            a.tasks.push_back(t);
+            return;
+        }
+        release(a);
+    } else if (h < 222u) {
+        std::vector<int> c;
+        for (size_t i = 0; i < nodes.size(); ++i) if (nodes[i].zone == a.zone) c.push_back(int(i));
+        if (!c.empty()) { a.at_node = c[size_t(zrng.pick(int(c.size())))]; a.pos = nodes[size_t(a.at_node)].p; }
     }
 }
 
