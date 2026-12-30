@@ -1,0 +1,57 @@
+# The viaduct of Neo City's train through the city, and its stations (tools/planet/neo_line.py): its land.
+place neo-viaduct
+  shape rect -22879 -1793 -22851 -1789
+  shape rect -22787 -1942 -22772 -1917
+  shape rect -22801 -1962 -22783 -1938
+  shape rect -22817 -1980 -22797 -1958
+  shape rect -22831 -1999 -22813 -1976
+  shape rect -22843 -2020 -22827 -1995
+  shape rect -22825 -2396 -22812 -2370
+  shape rect -22816 -2419 -22804 -2392
+  shape rect -22808 -2442 -22799 -2415
+  shape rect -22803 -2466 -22795 -2438
+  shape rect -22799 -2489 -22790 -2462
+  shape rect -22794 -2511 -22780 -2485
+  shape rect -22784 -2533 -22769 -2507
+  shape rect -22773 -2555 -22761 -2529
+  shape rect -22765 -2579 -22758 -2551
+  shape rect -22767 -2602 -22758 -2575
+  shape rect -22773 -2626 -22763 -2598
+  shape rect -22781 -2648 -22769 -2622
+  shape rect -22786 -2672 -22777 -2644
+  shape rect -22790 -2695 -22782 -2668
+  shape rect -22794 -2719 -22786 -2691
+  shape rect -22798 -2743 -22790 -2715
+  shape rect -22806 -2766 -22794 -2739
+  shape rect -22817 -2787 -22802 -2762
+  shape rect -22829 -2808 -22813 -2783
+  shape rect -22779 -2996 -22754 -2981
+  shape rect -22758 -2985 -22739 -2963
+  shape rect -22743 -2967 -22729 -2941
+  shape rect -22733 -2945 -22722 -2918
+  shape rect -22726 -2922 -22718 -2895
+  shape rect -22722 -2899 -22714 -2871
+  shape rect -22718 -2875 -22711 -2847
+  shape rect -22715 -2851 -22707 -2823
+  shape rect -22711 -2827 -22700 -2800
+  shape rect -22704 -2804 -22688 -2780
+  shape rect -22692 -2784 -22669 -2766
+  shape rect -22673 -2770 -22646 -2759
+  shape rect -22650 -2763 -22622 -2757
+  shape rect -22626 -2761 -22598 -2757
+  shape rect -22469 -2568 -22464 -2540
+  shape rect -22473 -2544 -22465 -2517
+  shape rect -22478 -2521 -22469 -2493
+  shape rect -22486 -2497 -22474 -2471
+  shape rect -22496 -2475 -22482 -2449
+  shape rect -22508 -2453 -22492 -2428
+  shape rect -22521 -2432 -22504 -2408
+  shape rect -22533 -2412 -22517 -2387
+  shape rect -22544 -2391 -22529 -2366
+  shape rect -22637 -1965 -22619 -1942
+  shape rect -22644 -1946 -22633 -1919
+  shape rect -22886 -1789 -22858 -1785
+  at -22640 49.600 -2387
+  clear rocks 1
+  clear props 2
+  clear trees 5

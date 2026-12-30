@@ -1,0 +1,7 @@
+# The bed of the station and the tunnels under Neo City's airport (tools/planet/neo_metro.py): the land under the paving lies lower there.
+place neo-metro
+  shape rect -23697.0 198.5 -23667.4 460.0
+  shape rect -23737.0 426.0 -23667.4 539.0
+  at -23670 59.540 400
+  ground sink 9.80 feather -4.2 -0.4
+  order 2

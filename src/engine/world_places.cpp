@@ -19,6 +19,7 @@
 #include <fstream>
 #include <mutex>
 #include <sstream>
+#include <string_view>
 #include <thread>
 #include <unordered_set>
 
@@ -758,8 +759,13 @@ bool home_prepare(const std::string& text, Prepared& out, const std::vector<std:
         std::lock_guard<std::mutex> lk(g_home_m);
         out.base = g_home_gen;
         all = g_home_text;
-        for (const Late& l : g_late) if (std::find(gone.begin(), gone.end(), l.id) == gone.end() && l.id != out.id) all += "\n# ---- arrived\n" + l.text;
-        all += "\n# ---- arrives now\n" + text;
+        // (by their names, not as they came in: which of two arrives first differs from start to start and from machine to machine, and shapes of the same `order` are laid as written - so
+        //  the paving's bed of Neo City's airport lay now under and now over the airfield's, and its street was grass every other time: 2026-12-30)
+        std::vector<std::pair<std::string_view, std::string_view>> late;
+        for (const Late& l : g_late) if (std::find(gone.begin(), gone.end(), l.id) == gone.end() && l.id != out.id) late.emplace_back(l.id, l.text);
+        if (!text.empty()) late.emplace_back(out.id, text);
+        std::sort(late.begin(), late.end());
+        for (const auto& [id, t] : late) (all += "\n# ---- arrived\n") += t;
     }
     delete out.reg;
     out.reg = new Registry;

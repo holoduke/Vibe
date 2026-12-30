@@ -1,16 +1,16 @@
 # Who waits at the station "lanterns" (made by tools/planet/neo_line.py). Metres from the place's middle; the platform lies at 6.42.
-node n0 -209.25 6.42 -486.43
-node n1 -209.24 6.42 -490.03
-node n2 -209.23 6.42 -493.63
-node n3 -209.22 6.42 -497.63
-node n4 -209.21 6.42 -500.63
-node n5 -209.20 6.42 -503.63
-node n6 -209.19 6.42 -507.23
-node n7 -209.18 6.42 -510.63
-node n8 -209.17 6.42 -513.63
-node n9 -209.15 6.42 -518.23
-node lift -210.45 6.42 -519.63
-node in -212.25 6.42 -519.64
+node n0 210.75 6.42 -1756.43
+node n1 210.76 6.42 -1760.03
+node n2 210.77 6.42 -1763.63
+node n3 210.78 6.42 -1767.63
+node n4 210.79 6.42 -1770.63
+node n5 210.80 6.42 -1773.63
+node n6 210.81 6.42 -1777.23
+node n7 210.82 6.42 -1780.63
+node n8 210.83 6.42 -1783.63
+node n9 210.85 6.42 -1788.23
+node lift 209.55 6.42 -1789.63
+node in 207.75 6.42 -1789.64
 link n0 n1
 link n1 n2
 link n2 n3
@@ -22,34 +22,34 @@ link n7 n8
 link n8 n9
 link n9 lift
 link lift in
-station 3
+station 1
 riders 18
 nightlife 0.4
-spot porch0 -212.64 6.42 -520.62 2.85
-spot terrace -208.51 6.42 -485.02 2.25  -205.1 7.0 -459.0
-spot terrace -208.49 6.42 -491.02 2.25  -205.1 7.0 -465.0
-spot terrace -208.45 6.42 -502.62 2.25  -205.1 7.0 -476.6
-spot terrace -208.43 6.42 -508.62 2.25  -205.1 7.0 -482.6
-spot terrace -208.41 6.42 -514.22 2.25  -205.0 7.0 -488.2
-spot group -209.92 6.42 -497.43 0.00
-spot group -209.91 6.42 -498.43 -3.14
-spot group -209.98 6.42 -508.83 0.00
-spot group -209.98 6.42 -509.83 -3.14
-spot trainside -208.80 6.42 -486.97 1.57
-spot trainside -208.79 6.42 -488.87 1.57
-spot trainside -208.78 6.42 -493.17 1.57
-spot trainside -208.77 6.42 -495.07 1.57
-spot trainside -208.76 6.42 -498.57 1.57
-spot trainside -208.76 6.42 -500.47 1.57
-spot trainside -208.74 6.42 -504.77 1.57
-spot trainside -208.74 6.42 -506.67 1.57
-spot trainside -208.73 6.42 -510.17 1.57
-spot trainside -208.72 6.42 -512.07 1.57
-spot trainside -208.71 6.42 -516.37 1.57
-spot trainside -208.70 6.42 -518.27 1.57
-seat bench -210.83 6.92 -492.88 1.57
-seat bench -210.83 6.92 -494.38 1.57
-seat bench -210.80 6.92 -502.88 1.57
-seat bench -210.79 6.92 -504.38 1.57
-seat bench -210.77 6.92 -512.88 1.57
-seat bench -210.76 6.92 -514.38 1.57
+spot porch0 207.36 6.42 -1790.62 2.85
+spot terrace 211.49 6.42 -1755.02 2.25  214.9 7.0 -1729.0
+spot terrace 211.51 6.42 -1761.02 2.25  214.9 7.0 -1735.0
+spot terrace 211.55 6.42 -1772.62 2.25  214.9 7.0 -1746.6
+spot terrace 211.57 6.42 -1778.62 2.25  214.9 7.0 -1752.6
+spot terrace 211.59 6.42 -1784.22 2.25  215.0 7.0 -1758.2
+spot group 210.08 6.42 -1767.43 0.00
+spot group 210.09 6.42 -1768.43 -3.14
+spot group 210.02 6.42 -1778.83 0.00
+spot group 210.02 6.42 -1779.83 -3.14
+spot trainside 211.20 6.42 -1756.97 1.57
+spot trainside 211.21 6.42 -1758.87 1.57
+spot trainside 211.22 6.42 -1763.17 1.57
+spot trainside 211.23 6.42 -1765.07 1.57
+spot trainside 211.24 6.42 -1768.57 1.57
+spot trainside 211.24 6.42 -1770.47 1.57
+spot trainside 211.26 6.42 -1774.77 1.57
+spot trainside 211.26 6.42 -1776.67 1.57
+spot trainside 211.27 6.42 -1780.17 1.57
+spot trainside 211.28 6.42 -1782.07 1.57
+spot trainside 211.29 6.42 -1786.37 1.57
+spot trainside 211.30 6.42 -1788.27 1.57
+seat bench 209.17 6.92 -1762.88 1.57
+seat bench 209.17 6.92 -1764.38 1.57
+seat bench 209.20 6.92 -1772.88 1.57
+seat bench 209.21 6.92 -1774.38 1.57
+seat bench 209.23 6.92 -1782.88 1.57
+seat bench 209.24 6.92 -1784.38 1.57

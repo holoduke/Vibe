@@ -10,7 +10,12 @@ place 2-14-8154-8188 neo-lake 1 neo-lake name "Neo City, the lakes"
 place 2-14-8154-8187 neo-north 1 neo-north name "Neo City, the lantern quarter"
 place 2-14-8155-8187 neo-heights 1 neo-heights name "Neo City, the Heights"
 # (the train that goes round through all four: tools/planet/neo_line.py)
-place 2-14-8154-8188 neo-line 2 neo-line name "-"
+# (and out over the country to the airport, where it goes under the ground: tools/planet/neo_metro.py)
+place 2-14-8154-8190 neo-line 3 neo-line name "-"
+place 2-14-8154-8188 neo-viaduct 1 neo-viaduct name "-"
+place 2-14-8153-8190 neo-rail 1 neo-rail name "-"
+place 2-14-8153-8192 neo-metro 1 neo-metro name "-"
+place 2-14-8153-8192 neo-mouth 1 neo-mouth name "-"
 # (the hill the road from home comes over, and the terrace on it: tools/planet/neo_lookout.py)
 place 2-14-8156-8185 neo-lookout 2 neo-lookout name "The lookout over Neo City"
 # (its airport: the airfield, the hall with the streets before it, and where its road leaves the one to Brook Farm: tools/planet/neo_airport.py, make_neo.py neo-airport)

@@ -170,7 +170,6 @@ node g29_15 157.55 0.00 10.82
 link g1_7 g2_8
 link g1_7 g3_7
 link g1_7 g1_9
-link g1_9 g2_10
 link g1_9 g2_8
 link g1_9 g3_9
 link g1_9 g1_11
@@ -330,10 +329,8 @@ link g15_9 g16_10
 link g15_9 g17_9
 link g15_17 g16_16
 link g15_21 g16_20
-link g15_21 g17_21
 link g16_8 g17_9
 link g16_8 g18_8
-link g16_8 g16_10
 link g16_10 g17_9
 link g16_10 g18_10
 link g16_16 g18_16
@@ -360,7 +357,6 @@ link g19_9 g20_8
 link g19_9 g21_9
 link g19_11 g20_12
 link g19_11 g20_10
-link g19_11 g21_11
 link g19_15 g20_16
 link g19_15 g21_15
 link g19_15 g19_17
@@ -379,7 +375,6 @@ link g20_14 g21_15
 link g20_14 g21_13
 link g20_14 g20_16
 link g20_16 g21_17
-link g20_16 g21_15
 link g20_22 g21_21
 link g20_22 g20_24
 link g21_7 g22_8
@@ -459,7 +454,6 @@ link c1a c1b
 link c1a g15_21
 link c1a g16_20
 link c1b g14_24
-link c1b g13_23
 node c2a -81.02 0.00 -13.12
 node c2b -93.20 0.00 -12.60
 link c2a c2b
@@ -690,7 +684,7 @@ link e6 j0
 link j0 c0b
 link e4 e6
 link g7_21 c4b
-node j1 3.00 0.00 150.00
+node j1 -4.50 0.00 148.50
 link g16_28 j1
 link j1 g13_27
 link g21_1 g24_2

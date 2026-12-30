@@ -156,7 +156,7 @@ def nav(q):
     """The ways are the paving's bands (every second crossing of them) and the crossings of its streets; the towers' doors are where they live."""
     furnish(q); ground_.use(q); S = ground_.site(); R = random.Random(q.id); f = ground_.fine
     out = ['# Who lives and walks here (made by tools/planet/make_neo.py; docs/systems/hosting-a-sector.md "Its people").']; N = {}; J = {}
-    def free(x, z, e=0.6): p = (x, z); return S.street(p) >= 0.9 and S.edge(p) >= 1.2 and not ground_.footprint(p, e) and not ground_.taken(p, e)
+    def free(x, z, e=0.6): p = (x, z); return S.street(p) >= 0.9 and S.edge(p) >= 1.2 and not ground_.footprint(p, e) and not ground_.taken(p, e) and not ground_.a_pier(p, e)
     def node(n, x, y, z): out.append('node %s %.2f %.2f %.2f' % (n, x, y, z)); N[n] = (x, z)
     def link(a, b): out.append('link %s %s' % (a, b)); J.setdefault(a, set()).add(b); J.setdefault(b, set()).add(a)
     clear = lambda a, b, e=0.5: all(free(*lib.lerp2(a, b, t / 24), e) for t in range(25))

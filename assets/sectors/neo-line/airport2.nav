@@ -1,0 +1,71 @@
+# Who waits at the station "airport2" (made by tools/planet/neo_line.py). Metres from the place's middle; the platform lies at 3.44.
+node n0 -624.50 3.44 1533.40
+node n1 -624.50 3.44 1529.00
+node n2 -624.50 3.44 1524.40
+node n3 -624.50 3.44 1520.40
+node n4 -624.50 3.44 1517.50
+node n5 -624.50 3.44 1513.60
+node n6 -624.50 3.44 1509.60
+node n7 -624.50 3.44 1505.00
+node n8 -624.50 3.44 1500.60
+node lift -624.00 3.44 1517.55
+node in -622.30 3.44 1517.55
+node b0 -622.60 3.44 1531.60
+node b1 -622.60 3.44 1526.60
+node b2 -622.60 3.44 1522.00
+node b3 -622.60 3.44 1512.00
+node b4 -622.60 3.44 1507.40
+node b5 -622.60 3.44 1502.40
+link n0 n1
+link n1 n2
+link n2 n3
+link n3 n4
+link n4 n5
+link n5 n6
+link n6 n7
+link n7 n8
+link b0 n0
+link b1 n2
+link b2 n3
+link b3 n5
+link b4 n6
+link b5 n8
+link n4 lift
+link lift in
+station 6
+riders 18
+nightlife 0.7
+spot porch0 -621.85 3.44 1517.40 -1.67
+spot terrace -625.10 3.44 1534.69 -2.53  -630.0 4.6 1548.7
+spot terrace -625.10 3.44 1528.29 -2.53  -630.0 4.6 1542.3
+spot terrace -625.10 3.44 1519.19 -2.53  -630.0 4.6 1533.2
+spot terrace -625.10 3.44 1511.89 -2.53  -630.0 4.6 1525.9
+spot terrace -625.10 3.44 1506.29 -2.53  -630.0 4.6 1520.3
+spot group -623.40 3.44 1529.49 0.00
+spot group -623.40 3.44 1528.49 3.14
+spot group -623.50 3.44 1510.39 0.00
+spot group -623.50 3.44 1509.39 3.14
+spot trainside -624.85 3.44 1532.94 -1.57
+spot trainside -624.85 3.44 1531.04 -1.57
+spot trainside -624.85 3.44 1526.74 -1.57
+spot trainside -624.85 3.44 1524.84 -1.57
+spot trainside -624.85 3.44 1521.34 -1.57
+spot trainside -624.85 3.44 1519.44 -1.57
+spot trainside -624.85 3.44 1515.14 -1.57
+spot trainside -624.85 3.44 1513.24 -1.57
+spot trainside -624.85 3.44 1509.74 -1.57
+spot trainside -624.85 3.44 1507.84 -1.57
+spot trainside -624.85 3.44 1503.54 -1.57
+spot trainside -624.85 3.44 1501.64 -1.57
+seat bench -621.45 3.92 1532.40 -1.57
+seat bench -621.45 3.92 1530.80 -1.57
+seat bench -621.45 3.92 1527.40 -1.57
+seat bench -621.45 3.92 1525.80 -1.57
+seat bench -621.45 3.92 1522.80 -1.57
+seat bench -621.45 3.92 1521.20 -1.57
+seat bench -621.45 3.92 1512.80 -1.57
+seat bench -621.45 3.92 1511.20 -1.57
+seat bench -621.45 3.92 1508.20 -1.57
+seat bench -621.45 3.92 1506.60 -1.57
+seat bench -621.45 3.92 1503.20 -1.57
+seat bench -621.45 3.92 1501.60 -1.57

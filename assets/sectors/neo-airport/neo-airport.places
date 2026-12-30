@@ -1,22 +1,18 @@
 # Neo City Airport: its ground (what these lines are: src/engine/world_places.h). Made by tools/planet/make_neo.py but its roads.
 place neo-airport
-  shape rect -23745 192 -23691 198
-  shape rect -23751 198 -23683 204
-  shape rect -23758 204 -23657 234
-  shape rect -23757 234 -23649 241
-  shape rect -23757 241 -23641 247
-  shape rect -23756 247 -23633 253
-  shape rect -23756 253 -23618 259
-  shape rect -23756 259 -23586 265
-  shape rect -23756 265 -23576 271
-  shape rect -23756 271 -23567 277
-  shape rect -23756 277 -23534 469
+  shape rect -23758 194 -23633 248
+  shape rect -23756 248 -23626 254
+  shape rect -23756 254 -23608 260
+  shape rect -23756 260 -23584 266
+  shape rect -23756 266 -23574 272
+  shape rect -23756 272 -23566 278
+  shape rect -23756 278 -23534 469
   shape rect -23756 469 -23541 493
   shape rect -23756 493 -23548 511
   shape rect -23757 511 -23557 523
   shape rect -23757 523 -23568 529
   shape rect -23757 529 -23576 535
-  shape rect -23757 535 -23587 541
+  shape rect -23757 535 -23588 541
   shape rect -23756 541 -23607 547
   shape rect -23754 547 -23686 553
   at -23670 59.540 400

@@ -1,0 +1,46 @@
+# WHERE NEO CITY'S TRAIN IS UNDER THE GROUND (tools/planet/neo_metro.py; docs/systems/highmill.md "The train"): the station beneath the airport, the tunnels, the mouth in the terrace.
+vibe-place 2
+id neo-metro
+version 1
+places neo-metro.places
+slab
+box plot -84 -212 40 40 top 6
+box under -66 -212 4 138 top -0.5
+box hall -21 -34 0 34 top -0.5
+
+stream metro metro.mesh read 2200 free 2600
+col metro.col
+level near in 330 out 370 draw metro:s
+level plain in 1500 out 1650 draw metro:l1
+level far draw metro:l2
+detail below in 45 out 60 from under with near draw metro:u
+roomlights 40 60 from under
+
+material ink_w           -1 0.92 0.93 0.95 glow 0.62 0.65 0.70 day
+material neon_vd         -1 0.32 0.06 0.92 glow 0.85 0.10 2.1 day
+material stone_d         27 0.20 0.20 0.21 tile 2.0
+material neon_cd         -1 0.02 0.52 0.86 glow 0.06 1.05 1.9 day
+material wood_v          26 1.35 1.13 0.86 tile 2.6 own 0.050 0.034 0.018
+material floor_m         67 0.80 0.78 0.75 tile 2.6 own 0.022 0.020 0.018
+material skin            -6 0.86 0.86 0.85
+material black           -2 0.040 0.041 0.046
+material metal_d         -2 0.12 0.12 0.13
+material rail_glass      -3 0.075 0.095 0.095
+material stone_w         27 0.62 0.60 0.57 tile 3.2
+material led_d           -1 0.95 0.94 0.90 glow 1.7 1.58 1.36 day
+material band_m          24 0.60 0.60 0.59 tile 3.0 own 0.010 0.010 0.011
+material tube_c          27 0.42 0.42 0.44 tile 3.0 own 0.018 0.019 0.024
+material vault           -1 0.80 0.80 0.785 own 0.055 0.050 0.042
+material soffit          69 1.10 1.00 0.90 tile 2.2 night room 0.16 0.11 0.06
+material tube_d          -1 0.115 0.118 0.125 own 0.004 0.004 0.006
+material neon_v          -1 0.32 0.06 0.92 glow 0.14 0.018 0.50 night lamp 11 1
+material floor_d         27 0.20 0.20 0.21 tile 2.0
+material wall_m          -6 0.62 0.63 0.64 own 0.030 0.031 0.034
+material neon_w          -1 0.70 0.80 0.96 glow 0.22 0.27 0.36 night lamp 11 1
+material desk            69 1.25 1.15 1.05 tile 1.6
+material band_l          24 0.74 0.73 0.71 tile 3.0
+material neon_c          -1 0.02 0.52 0.86 glow 0.010 0.24 0.46 night lamp 11 1
+material metal_l         -2 0.62 0.63 0.64
+material skin_in         -6 0.80 0.80 0.79 night room 0.10 0.085 0.06
+material sign_y          -1 0.95 0.62 0.03 glow 0.42 0.25 0.012 day
+material sign_w          -1 0.030 0.032 0.036 glow 1.5 1.55 1.65 day

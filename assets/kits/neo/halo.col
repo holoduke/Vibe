@@ -109,7 +109,7 @@ box -6.011 0.000 8.267 -4.921 10.600 8.394 see
 box -5.021 0.000 8.294 -3.930 10.600 8.422 see
 box -4.030 0.000 8.322 -2.940 10.600 8.450 see
 box -11.500 11.000 -11.500 11.500 195.000 11.500
-lightin 16.00 0.40 0.00 2.60 spot -0.064 0.998 0.000 14 34 night reach 110 colour 0.55 0.22 1.4 glow
-lightin -16.00 0.40 0.00 2.60 spot 0.064 0.998 0.000 14 34 night reach 110 colour 0.55 0.22 1.4 glow
-lightin 0.00 0.40 16.00 2.60 spot 0.000 0.998 -0.064 14 34 night reach 110 colour 0.1 0.75 1.3 glow
-lightin 0.00 0.40 -16.00 2.60 spot 0.000 0.998 0.064 14 34 night reach 110 colour 0.1 0.75 1.3 glow
+lightin 16.00 0.40 0.00 2.60 spot -0.064 0.998 0.000 14 34 night reach 96 colour 0.55 0.22 1.4 glow
+lightin -16.00 0.40 0.00 2.60 spot 0.064 0.998 0.000 14 34 night reach 96 colour 0.55 0.22 1.4 glow
+lightin 0.00 0.40 16.00 2.60 spot 0.000 0.998 -0.064 14 34 night reach 96 colour 0.1 0.75 1.3 glow
+lightin 0.00 0.40 -16.00 2.60 spot 0.000 0.998 0.064 14 34 night reach 96 colour 0.1 0.75 1.3 glow

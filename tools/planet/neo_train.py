@@ -201,6 +201,7 @@ MATERIALS = {
 
 
 def lamps(name, kind):
-    """Its ceiling lights who is inside, and a little of the platform through the doors: lamps that go with the car (`lightin .. prop`), without a shadow, a few metres each."""
+    """Its ceiling lights who is inside, and a little of the platform through the doors: lamps that go with the car (`lightin .. prop`), without a shadow, a few metres each.
+    (Written without its `spot` until 2026-12-30 the game could not read them: every car was dark but for its panels, and nothing said so.)"""
     for x in ((-3.4, 0.4) if kind == 'head' else (-0.4, 3.4) if kind == 'tail' else (-2.8, 2.8)):
-        K.P.col.append('lightin %.3f %.3f %.3f 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop %s' % (x, 2.62, 0.0, name))
+        K.P.col.append('lightin %.3f %.3f %.3f 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop %s' % (x, 2.62, 0.0, name))

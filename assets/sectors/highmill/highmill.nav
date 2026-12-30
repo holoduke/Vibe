@@ -506,7 +506,6 @@ node g32_4 140.87 0.00 -99.42
 node g32_8 140.87 0.00 -56.12
 node g32_12 140.87 0.00 -12.82
 node g32_14 140.87 0.00 8.82
-node g32_16 140.87 0.00 30.47
 node g32_20 140.87 0.00 73.77
 node g32_22 140.87 0.00 95.42
 node g32_24 140.87 0.00 117.07
@@ -653,16 +652,12 @@ link g5_3 g5_5
 link g5_15 g6_16
 link g5_15 g6_14
 link g5_17 g6_16
-link g5_17 g7_17
 link g5_27 g6_28
-link g5_27 g6_26
 link g5_27 g5_29
 link g5_29 g6_30
-link g5_29 g6_28
 link g5_29 g5_31
 link g5_31 g6_32
 link g5_31 g6_30
-link g5_31 g7_31
 link g5_33 g6_34
 link g5_33 g7_33
 link g6_4 g7_5
@@ -689,10 +684,8 @@ link g6_18 g6_20
 link g6_20 g7_21
 link g6_20 g6_22
 link g6_22 g7_23
-link g6_22 g8_22
 link g6_22 g6_24
 link g6_24 g7_25
-link g6_24 g7_23
 link g6_24 g6_26
 link g6_26 g7_25
 link g6_26 g6_28
@@ -1367,7 +1360,6 @@ link g30_2 g30_4
 link g30_4 g31_5
 link g30_16 g31_17
 link g30_16 g31_15
-link g30_16 g32_16
 link g30_16 g30_18
 link g30_18 g31_19
 link g30_18 g31_17
@@ -1395,10 +1387,8 @@ link g31_13 g32_14
 link g31_13 g32_12
 link g31_13 g33_13
 link g31_13 g31_15
-link g31_15 g32_16
 link g31_15 g32_14
 link g31_15 g31_17
-link g31_17 g32_16
 link g31_17 g33_17
 link g31_19 g32_20
 link g31_19 g31_21
@@ -1409,27 +1399,20 @@ link g31_23 g32_24
 link g31_23 g32_22
 link g31_23 g33_23
 link g31_27 g31_29
-link g31_35 g32_34
 link g32_2 g33_3
 link g32_2 g32_4
 link g32_4 g33_3
-link g32_4 g34_4
 link g32_8 g33_9
 link g32_8 g33_7
 link g32_12 g33_13
 link g32_12 g33_11
-link g32_12 g32_14
 link g32_14 g33_13
-link g32_14 g32_16
-link g32_16 g33_17
-link g32_20 g32_22
 link g32_22 g32_24
 link g32_24 g33_25
 link g32_24 g33_23
 link g32_24 g34_24
 link g32_24 g32_26
 link g32_26 g33_27
-link g32_26 g33_25
 link g32_32 g33_33
 link g32_32 g33_31
 link g32_32 g32_34
@@ -1609,7 +1592,7 @@ link c9a c9b
 link c9a g31_29
 link c9a g30_30
 link c9b g33_29
-link c9b g33_31
+link c9b g32_32
 node c10a -129.01 0.00 175.89
 node c10b -140.85 0.00 178.81
 link c10a c10b

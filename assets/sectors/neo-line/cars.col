@@ -1,85 +1,127 @@
 # cars: in its own frame (tools/planet/make_highmill.py)
-lightin -3.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t0a
-lightin 0.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t0a
-lightin -2.800 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t0b
-lightin 2.800 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t0b
-lightin -0.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t0c
-lightin 3.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t0c
-lightin -3.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t1a
-lightin 0.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t1a
-lightin -2.800 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t1b
-lightin 2.800 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t1b
-lightin -0.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t1c
-lightin 3.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t1c
-lightin -3.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t2a
-lightin 0.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t2a
-lightin -2.800 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t2b
-lightin 2.800 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t2b
-lightin -0.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t2c
-lightin 3.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t2c
-lightin -3.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t3a
-lightin 0.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t3a
-lightin -2.800 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t3b
-lightin 2.800 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t3b
-lightin -0.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t3c
-lightin 3.400 2.620 0.000 0.50 night reach 5.0 colour 1.0 0.90 0.76 prop t3c
-box 82.851 9.920 123.170 82.952 12.020 124.116 see prop g0f
-box 82.855 9.920 129.370 82.956 12.020 130.316 see prop g0f
-box 82.858 9.920 134.770 82.959 12.020 135.716 see prop g0f
-box 82.862 9.920 140.970 82.962 12.020 141.916 see prop g0f
-box 82.865 9.920 146.370 82.965 12.020 147.316 see prop g0f
-box 82.869 9.920 152.570 82.969 12.020 153.516 see prop g0f
-box 82.851 9.920 122.216 82.951 12.020 123.162 see prop g0b
-box 82.854 9.920 128.416 82.955 12.020 129.362 see prop g0b
-box 82.858 9.920 133.816 82.958 12.020 134.762 see prop g0b
-box 82.861 9.920 140.016 82.962 12.020 140.962 see prop g0b
-box 82.864 9.920 145.416 82.965 12.020 146.362 see prop g0b
-box 82.868 9.920 151.616 82.969 12.020 152.562 see prop g0b
-box -45.845 9.920 586.044 -44.899 12.020 586.144 see prop g1f
-box -52.045 9.920 586.043 -51.099 12.020 586.143 see prop g1f
-box -57.445 9.920 586.041 -56.499 12.020 586.141 see prop g1f
-box -63.645 9.920 586.039 -62.699 12.020 586.140 see prop g1f
-box -69.045 9.920 586.038 -68.099 12.020 586.138 see prop g1f
-box -75.245 9.920 586.036 -74.299 12.020 586.136 see prop g1f
-box -44.891 9.920 586.044 -43.945 12.020 586.145 see prop g1b
-box -51.091 9.920 586.043 -50.145 12.020 586.143 see prop g1b
-box -56.491 9.920 586.041 -55.545 12.020 586.142 see prop g1b
-box -62.691 9.920 586.040 -61.745 12.020 586.140 see prop g1b
-box -68.091 9.920 586.038 -67.145 12.020 586.138 see prop g1b
-box -74.291 9.920 586.036 -73.345 12.020 586.137 see prop g1b
-box -203.937 9.920 182.136 -203.835 12.020 183.082 see prop g2f
-box -203.947 9.920 175.936 -203.846 12.020 176.882 see prop g2f
-box -203.956 9.920 170.536 -203.855 12.020 171.482 see prop g2f
-box -203.967 9.920 164.336 -203.865 12.020 165.282 see prop g2f
-box -203.976 9.920 158.936 -203.874 12.020 159.882 see prop g2f
-box -203.986 9.920 152.736 -203.884 12.020 153.682 see prop g2f
-box -203.935 9.920 183.090 -203.834 12.020 184.036 see prop g2b
-box -203.946 9.920 176.890 -203.844 12.020 177.836 see prop g2b
-box -203.955 9.920 171.490 -203.853 12.020 172.436 see prop g2b
-box -203.965 9.920 165.290 -203.863 12.020 166.236 see prop g2b
-box -203.974 9.920 159.890 -203.872 12.020 160.836 see prop g2b
-box -203.984 9.920 153.690 -203.883 12.020 154.636 see prop g2b
-box -208.006 6.420 -488.872 -207.903 8.520 -487.926 see prop g3f
-box -207.987 6.420 -495.072 -207.884 8.520 -494.125 see prop g3f
-box -207.970 6.420 -500.472 -207.867 8.520 -499.525 see prop g3f
-box -207.951 6.420 -506.672 -207.848 8.520 -505.725 see prop g3f
-box -207.934 6.420 -512.072 -207.831 8.520 -511.125 see prop g3f
-box -207.914 6.420 -518.272 -207.811 8.520 -517.325 see prop g3f
-box -208.009 6.420 -487.918 -207.906 8.520 -486.972 see prop g3b
-box -207.990 6.420 -494.118 -207.887 8.520 -493.171 see prop g3b
-box -207.973 6.420 -499.518 -207.870 8.520 -498.571 see prop g3b
-box -207.954 6.420 -505.718 -207.851 8.520 -504.771 see prop g3b
-box -207.937 6.420 -511.118 -207.834 8.520 -510.171 see prop g3b
-box -207.917 6.420 -517.318 -207.814 8.520 -516.371 see prop g3b
-box 236.008 33.920 -339.078 236.177 36.020 -338.128 see prop g4f
-box 236.460 33.920 -332.895 236.629 36.020 -331.944 see prop g4f
-box 236.854 33.920 -327.509 237.023 36.020 -326.558 see prop g4f
-box 237.306 33.920 -321.326 237.475 36.020 -320.375 see prop g4f
-box 237.700 33.920 -315.940 237.868 36.020 -314.989 see prop g4f
-box 238.152 33.920 -309.757 238.320 36.020 -308.806 see prop g4f
-box 235.939 33.920 -340.030 236.108 36.020 -339.079 see prop g4b
-box 236.391 33.920 -333.846 236.560 36.020 -332.896 see prop g4b
-box 236.785 33.920 -328.461 236.953 36.020 -327.510 see prop g4b
-box 237.237 33.920 -322.277 237.405 36.020 -321.326 see prop g4b
-box 237.630 33.920 -316.892 237.799 36.020 -315.941 see prop g4b
-box 238.082 33.920 -310.708 238.251 36.020 -309.757 see prop g4b
+lightin -3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t0a
+lightin 0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t0a
+lightin -2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t0b
+lightin 2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t0b
+lightin -0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t0c
+lightin 3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t0c
+lightin -3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t1a
+lightin 0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t1a
+lightin -2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t1b
+lightin 2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t1b
+lightin -0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t1c
+lightin 3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t1c
+lightin -3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t2a
+lightin 0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t2a
+lightin -2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t2b
+lightin 2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t2b
+lightin -0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t2c
+lightin 3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t2c
+lightin -3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t3a
+lightin 0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t3a
+lightin -2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t3b
+lightin 2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t3b
+lightin -0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t3c
+lightin 3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t3c
+lightin -3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t4a
+lightin 0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t4a
+lightin -2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t4b
+lightin 2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t4b
+lightin -0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t4c
+lightin 3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t4c
+lightin -3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t5a
+lightin 0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t5a
+lightin -2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t5b
+lightin 2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t5b
+lightin -0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t5c
+lightin 3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t5c
+lightin -3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t6a
+lightin 0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t6a
+lightin -2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t6b
+lightin 2.800 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t6b
+lightin -0.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t6c
+lightin 3.400 2.620 0.000 0.50 spot 0 -1 0 62 89 night reach 5.0 colour 1.0 1.05 1.14 glow prop t6c
+box 216.063 9.920 -1087.864 216.165 12.020 -1086.918 see prop g0f
+box 216.053 9.920 -1094.064 216.154 12.020 -1093.118 see prop g0f
+box 216.044 9.920 -1099.464 216.145 12.020 -1098.518 see prop g0f
+box 216.033 9.920 -1105.664 216.135 12.020 -1104.718 see prop g0f
+box 216.024 9.920 -1111.064 216.126 12.020 -1110.118 see prop g0f
+box 216.014 9.920 -1117.264 216.116 12.020 -1116.318 see prop g0f
+box 216.065 9.920 -1086.910 216.166 12.020 -1085.964 see prop g0b
+box 216.054 9.920 -1093.110 216.156 12.020 -1092.164 see prop g0b
+box 216.045 9.920 -1098.510 216.147 12.020 -1097.564 see prop g0b
+box 216.035 9.920 -1104.710 216.137 12.020 -1103.764 see prop g0b
+box 216.026 9.920 -1110.110 216.128 12.020 -1109.164 see prop g0b
+box 216.016 9.920 -1116.310 216.117 12.020 -1115.364 see prop g0b
+box 211.994 6.420 -1758.872 212.097 8.520 -1757.926 see prop g1f
+box 212.013 6.420 -1765.072 212.116 8.520 -1764.125 see prop g1f
+box 212.030 6.420 -1770.472 212.133 8.520 -1769.525 see prop g1f
+box 212.049 6.420 -1776.672 212.152 8.520 -1775.725 see prop g1f
+box 212.066 6.420 -1782.072 212.169 8.520 -1781.125 see prop g1f
+box 212.086 6.420 -1788.272 212.189 8.520 -1787.325 see prop g1f
+box 211.991 6.420 -1757.918 212.094 8.520 -1756.972 see prop g1b
+box 212.010 6.420 -1764.118 212.113 8.520 -1763.171 see prop g1b
+box 212.027 6.420 -1769.518 212.130 8.520 -1768.571 see prop g1b
+box 212.046 6.420 -1775.718 212.149 8.520 -1774.771 see prop g1b
+box 212.063 6.420 -1781.118 212.166 8.520 -1780.171 see prop g1b
+box 212.083 6.420 -1787.318 212.186 8.520 -1786.371 see prop g1b
+box 656.008 33.920 -1609.078 656.177 36.020 -1608.128 see prop g2f
+box 656.460 33.920 -1602.895 656.629 36.020 -1601.944 see prop g2f
+box 656.854 33.920 -1597.509 657.023 36.020 -1596.558 see prop g2f
+box 657.306 33.920 -1591.326 657.475 36.020 -1590.375 see prop g2f
+box 657.700 33.920 -1585.940 657.868 36.020 -1584.989 see prop g2f
+box 658.152 33.920 -1579.757 658.320 36.020 -1578.806 see prop g2f
+box 655.939 33.920 -1610.030 656.108 36.020 -1609.079 see prop g2b
+box 656.391 33.920 -1603.846 656.560 36.020 -1602.896 see prop g2b
+box 656.785 33.920 -1598.461 656.953 36.020 -1597.510 see prop g2b
+box 657.237 33.920 -1592.277 657.405 36.020 -1591.326 see prop g2b
+box 657.630 33.920 -1586.892 657.799 36.020 -1585.941 see prop g2b
+box 658.082 33.920 -1580.708 658.251 36.020 -1579.757 see prop g2b
+box 502.851 9.920 -1146.830 502.952 12.020 -1145.884 see prop g3f
+box 502.855 9.920 -1140.630 502.956 12.020 -1139.684 see prop g3f
+box 502.858 9.920 -1135.230 502.959 12.020 -1134.284 see prop g3f
+box 502.862 9.920 -1129.030 502.962 12.020 -1128.084 see prop g3f
+box 502.865 9.920 -1123.630 502.965 12.020 -1122.684 see prop g3f
+box 502.869 9.920 -1117.430 502.969 12.020 -1116.484 see prop g3f
+box 502.851 9.920 -1147.784 502.951 12.020 -1146.838 see prop g3b
+box 502.854 9.920 -1141.584 502.955 12.020 -1140.638 see prop g3b
+box 502.858 9.920 -1136.184 502.958 12.020 -1135.238 see prop g3b
+box 502.861 9.920 -1129.984 502.962 12.020 -1129.038 see prop g3b
+box 502.864 9.920 -1124.584 502.965 12.020 -1123.638 see prop g3b
+box 502.868 9.920 -1118.384 502.969 12.020 -1117.438 see prop g3b
+box 384.637 9.920 -683.960 385.583 12.020 -683.860 see prop g4f
+box 378.437 9.920 -683.960 379.383 12.020 -683.860 see prop g4f
+box 373.037 9.920 -683.960 373.983 12.020 -683.860 see prop g4f
+box 366.837 9.920 -683.960 367.783 12.020 -683.860 see prop g4f
+box 361.437 9.920 -683.960 362.383 12.020 -683.860 see prop g4f
+box 355.237 9.920 -683.960 356.183 12.020 -683.860 see prop g4f
+box 385.591 9.920 -683.960 386.537 12.020 -683.860 see prop g4b
+box 379.391 9.920 -683.960 380.337 12.020 -683.860 see prop g4b
+box 373.991 9.920 -683.960 374.937 12.020 -683.860 see prop g4b
+box 367.791 9.920 -683.960 368.737 12.020 -683.860 see prop g4b
+box 362.391 9.920 -683.960 363.337 12.020 -683.860 see prop g4b
+box 356.191 9.920 -683.960 357.137 12.020 -683.860 see prop g4b
+box -616.360 3.440 1502.517 -616.260 5.540 1503.463 see prop g5f
+box -616.360 3.440 1508.717 -616.260 5.540 1509.663 see prop g5f
+box -616.360 3.440 1514.117 -616.260 5.540 1515.063 see prop g5f
+box -616.360 3.440 1520.317 -616.260 5.540 1521.263 see prop g5f
+box -616.360 3.440 1525.717 -616.260 5.540 1526.663 see prop g5f
+box -616.360 3.440 1531.917 -616.260 5.540 1532.863 see prop g5f
+box -616.360 3.440 1501.563 -616.260 5.540 1502.509 see prop g5b
+box -616.360 3.440 1507.763 -616.260 5.540 1508.709 see prop g5b
+box -616.360 3.440 1513.163 -616.260 5.540 1514.109 see prop g5b
+box -616.360 3.440 1519.363 -616.260 5.540 1520.309 see prop g5b
+box -616.360 3.440 1524.763 -616.260 5.540 1525.709 see prop g5b
+box -616.360 3.440 1530.963 -616.260 5.540 1531.909 see prop g5b
+box -625.740 3.440 1531.044 -625.640 5.540 1531.990 see prop g6f
+box -625.740 3.440 1524.844 -625.640 5.540 1525.790 see prop g6f
+box -625.740 3.440 1519.444 -625.640 5.540 1520.390 see prop g6f
+box -625.740 3.440 1513.244 -625.640 5.540 1514.190 see prop g6f
+box -625.740 3.440 1507.844 -625.640 5.540 1508.790 see prop g6f
+box -625.740 3.440 1501.644 -625.640 5.540 1502.590 see prop g6f
+box -625.740 3.440 1531.998 -625.640 5.540 1532.944 see prop g6b
+box -625.740 3.440 1525.798 -625.640 5.540 1526.744 see prop g6b
+box -625.740 3.440 1520.398 -625.640 5.540 1521.344 see prop g6b
+box -625.740 3.440 1514.198 -625.640 5.540 1515.144 see prop g6b
+box -625.740 3.440 1508.798 -625.640 5.540 1509.744 see prop g6b
+box -625.740 3.440 1502.598 -625.640 5.540 1503.544 see prop g6b

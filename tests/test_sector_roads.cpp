@@ -232,15 +232,29 @@ TEST_CASE("Neo City: its quarters read, and their streets begin on the road they
         for (const Ways& h : home) for (const sr::Line& l : h.l) for (const glm::vec3& q : l.p) if (const glm::vec3 g = q + h.at; glm::distance(glm::vec2(g.x, g.z), glm::vec2(p.x, p.z)) < best) { best = glm::distance(glm::vec2(g.x, g.z), glm::vec2(p.x, p.z)); y = g.y; half = l.half; }
         CHECK(best < half + 1.3f); CHECK(std::abs(p.y - y) < 0.25f);      // (points lie 2.5 m apart)
     }
-    // the train's line is closed, goes round in minutes and stands at five stations
+    // the train's line is closed, goes round in minutes and stands at seven platforms: five in the city, both sides of the one under its airport
     sector_logic::Program T;
     REQUIRE(sector_logic::parse(text(dir / "neo-line/neo-line.logic"), T, &err)); REQUIRE(T.tracks.size() == 1);
-    CHECK(T.tracks[0]->stops.size() == 5); CHECK(T.tracks[0]->length > 2500.0); CHECK(T.tracks[0]->round < 600.0);
-    { const sector_logic::Trains t = sector_logic::trains_of(T); CHECK(t.cars.size() == 12); CHECK(t.starts.size() == 4); CHECK(t.each == 3); CHECK(T.props.size() > 12); }      // (four of three cars, and their doors)
+    CHECK(T.tracks[0]->stops.size() == 7); CHECK(T.tracks[0]->length > 8000.0); CHECK(T.tracks[0]->round < 900.0); CHECK(T.wake > 2500.0f);
+    { const sector_logic::Trains t = sector_logic::trains_of(T); CHECK(t.cars.size() == 21); CHECK(t.starts.size() == 7); CHECK(t.each == 3); CHECK(T.props.size() > 21); }      // (seven of three cars, and their doors)
+    {   // under the airport its rails lie seven metres below the paving, and the station's floor there is where the people of its platforms stand
+        float low = 1e9f, high = -1e9f; for (double s = 0.0; s < T.tracks[0]->length; s += 5.0) { const float y = T.tracks[0]->point(s).y; low = std::min(low, y); high = std::max(high, y); }
+        CHECK(std::abs(low - (9.94f - 7.42f)) < 0.02f); CHECK(high < 45.0f);
+        const std::string n = text(dir / "neo-line/airport.nav"); CHECK(n.find(" 3.44 ") != std::string::npos);
+        place_package::Package p; REQUIRE(place_package::parse(text(dir / "neo-metro/place.pkg"), p, &err)); CHECK(p.levels.size() == 3);
+    }
+    // every lamp inside is one the game can read (a line it cannot read is passed over: the lamps in the train's cars burned nowhere until 2026-12-30, and nothing said so)
+    {   int lamps = 0, riding = 0;
+        for (const fs::path& root : { fs::path(dir), fs::path(dir).parent_path() / "kits" }) for (const auto& f : fs::recursive_directory_iterator(root)) if (f.path().extension() == ".col") {
+            std::istringstream in(text(f.path())); std::string l;
+            while (std::getline(in, l)) if (l.rfind("lightin ", 0) == 0) { place_package::RoomLamp r; INFO(f.path().string() + ": " + l); CHECK(place_package::parse_lightin(l.substr(0, l.find(" prop ")), r)); ++lamps; riding += l.find(" prop ") != std::string::npos; }
+        }
+        CHECK(lamps > 100); CHECK(riding == 42); }
     // one city to its people (the valley was not named so until 2026-12-30: its people and the other quarters' were never about at once), and people on every platform
     for (const char* id : { "highmill", "neo-lake", "neo-north", "neo-heights", "neo-line" }) {
         place_package::Package p; INFO(id); REQUIRE(place_package::parse(text(dir / id / "place.pkg"), p, &err));
-        CHECK(p.city == "neo"); CHECK(p.files_of("nav").size() == (std::string(id) == "neo-line" ? 5u : 1u));
+        if (std::string(id) == "neo-line") CHECK(p.roomlights);      // (without it the lamps in its cars burn nowhere: in the tunnel one stood in the dark)
+        CHECK(p.city == "neo"); CHECK(p.files_of("nav").size() == (std::string(id) == "neo-line" ? 7u : 1u));
         for (const std::string& f : p.files_of("nav")) { INFO(f); const std::string n = text(dir / id / f); const bool platform = std::string(id) == "neo-line";
             CHECK(n.find(platform ? "riders " : "villagers ") != std::string::npos); CHECK(n.find(platform ? "station " : "spot porch0 ") != std::string::npos); }      // (who stands on a platform takes the train: npc_train_ride.cpp)
         if (std::string(id) == "neo-line") continue;
