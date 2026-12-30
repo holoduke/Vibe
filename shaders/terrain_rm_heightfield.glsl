@@ -116,6 +116,10 @@ float rm_height_blend(float ha, float hb, float w) {
     a = max(a - d, 0.0); b = max(b - d, 0.0);
     return b / max(a + b, 1e-5);
 }
+// A SCAN'S HEIGHT BY ITS OWN LOWS AND HIGHS (its 5th and 95th hundredth), for weighing it against another. The scree's runs from 0.40 to 0.62
+// only, the leaves' from 0.17 to 0.76: compared as they are, all stones won or lost at the same place, and every border with them was a line.
+float rm_h01(float h, vec2 span) { return clamp((h - span.x) / (span.y - span.x), 0.0, 1.0); }
+const vec2 kSpanSoil = vec2(0.22, 0.60), kSpanRock = vec2(0.24, 0.89), kSpanScree = vec2(0.40, 0.62), kSpanFloor = vec2(0.17, 0.76);
 float rm_ground_detail_raw(vec2 wp, float t, float h);
 // The circuit's prepared shoulders run out to the guard posts. Width
 // class .98 in northbank.track is 250 in the road field's alpha channel.

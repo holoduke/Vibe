@@ -98,6 +98,46 @@ bool rm_takes_prints(vec3 p, float sand) {      // (what the per-pixel path asks
     return g_snow > 0.0 || rm_far_chart() || sand > 0.004 || p.y < max(scene.water_params.y, 0.0) + 2.5 || p.y > kSnowLowest ||
            brunaLakeZone(p.xz) || max(beach_sand(p.xz), sand_ground(p.xz)) > 0.0;
 }
+// A SMALL STONE'S EDGE FROM ITS FORMULA (2026-12-30). On a steep bank the eye is half a metre from the ground, and a texel of the finest
+// level covers up to ten pixels: the grit lay there as blurred squares. The picture knows a stone's colour well enough, only not where
+// it ends - and that the formula tells to the pixel (peb_layer_g's stones: gravel, grit and pebbles). So what lies within a texel
+// of an outline is read further from it, on its own side: the earth beside a stone from a texel off, and a stone's whole face from its picture
+// without the outer texel (a grain two or three texels wide: from its middle). Returns by how far (m). As many reads of the picture
+// as before; where no stone was drawn (grass, paving) nearly nothing shows.
+// face: how much steeper the stone's own facet stands here than its top (the picture's normal is the top's now), and the shade at its foot.
+// w: a texel (m).
+vec2 bake_edge(vec2 wp, float w, out vec3 face) {
+    face = vec3(0.0);
+    g_peb_keep = peb_wood(rm_trees(wp));
+    if (g_peb_keep < 0.02) return vec2(0.0);
+    vec3  dens = peb_density(wp, beach_sand(wp));
+    vec2  push = vec2(0.0);
+    float top = 0.0, near = w;
+    RM_ONE_COPY for (int c = 0; c < 12; ++c) {      // (three sizes, the four cells round the point: one copy of the shape in the code)
+        int   l = c >> 2;
+        float cell = l == 0 ? 0.110 : (l == 1 ? 0.034 : 0.010);
+        float pn = max(round(kTile / cell), 1.0), cs = kTile / pn;
+        vec2  q  = (wp + (l == 0 ? 0.0 : (l == 1 ? 3.7 : 9.1))) / cs, ip = floor(q), fq = q - ip;
+        vec2  g  = step(vec2(0.5), fq) - 1.0 + vec2(float(c & 1), float((c >> 1) & 1));
+        vec3  r3 = peb_h3(tile_wrap(ip + g, pn) + float(l + 1) * 71.3);
+        if (r3.z > dens[l]) continue;
+        vec2  o  = g + 0.5 + (r3.xy - 0.5) * 0.55 - fq;
+        float rr = mix(0.27, 0.50, fract(r3.z * 17.3));
+        if (dot(o, o) > 1.55 * rr * rr) continue;
+        float a  = r3.x * 6.2832, ca = cos(a), sa = sin(a), sy = mix(1.0, 1.75, r3.y), k;
+        vec2  sg;
+        float sh = peb_shape(vec2(ca * o.x + sa * o.y, (-sa * o.x + ca * o.y) * sy) / rr, r3, k, sg) - kPebBury;
+        vec2  in_ = -vec2(ca * sg.x - sa * sy * sg.y, sa * sg.x + ca * sy * sg.y) / rr;      // (the shape's slope on the map, up the stone ...)
+        sg = (vec2(r3.z, fract(r3.x * 9.1)) - 0.5) * 0.55;
+        vec2  tp = -vec2(ca * sg.x - sa * sy * sg.y, sa * sg.x + ca * sy * sg.y) / rr;        // (... and its top's: peb_shape)
+        float sl = max(length(in_), 1e-3), d = sh / sl * cs;                                   // (metres inside the outline; < 0: outside)
+        if (sh > 0.0) {
+            float am = cell * rr * mix(0.55, 1.05, fract(r3.x * 7.7)), sk = min(w * sqrt(sy) / (0.70 * rr * cs), 0.85);
+            if (am * sh > top) { top = am * sh; push = o * cs * sk; face = vec3((in_ - tp) * (am / cs * 0.5 * min(1.2 * sk, 1.0)), 0.0); }      // (half: the picture has some of it)
+        } else if (top <= 0.0 && -d < near) { near = -d; push = in_ / sl * -(w + d); face = vec3(0.0, 0.0, (1.0 + d / w) * (1.0 + d / w)); }
+    }
+    return push;
+}
 bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate, out float hw_pave, out float hw_gloss, out float sand_cov) {
     nor = vec3(0.0, 1.0, 0.0); mate = vec3(0.0); hw_pave = 0.0; hw_gloss = 0.0; sand_cov = 0.0;
     float lf = log2(max(t / g_bake_t0, 1.0));
@@ -119,7 +159,17 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
         lf = g_bake_top;
     }
     if (g_bake_fill && lf < g_bake_lmin) { g_bake_why = 1; return false; }
+    vec3 face = vec3(0.0);
     if (!fine) lf = max(lf, g_bake_lmin);
+    else {
+        // (px: a pixel of the finished picture, half of one drawn, by the depth and not the distance - toward the corners of a wide view it is smaller.
+        //  Standing on level ground a texel is a pixel or less: nothing to do. A bank half a metre off: four, in the corner nine)
+        float w = kBakeTexel0 * exp2(lf), px = dot(vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]), pos - scene.camera_pos.xyz) * scene.viewport.w;
+        // (not under snow, winter's or the summits': the formula knows nothing of it, and drew every buried stone's outline on the white.
+        //  The weather's own number: this shader is built without winter - it is in the picture -, so g_snow and scene_snow() are 0 here)
+        float sharp = smoothstep(1.3, 2.0, w / px) * (1.0 - smoothstep(0.02, 0.15, floor(scene.ripple_info.z) / 255.0)) * (1.0 - smoothstep(kSnowLowest - 6.0, kSnowLowest, pos.y));
+        if (sharp > 0.0) pos.xz += bake_edge(pos.xz, 1.3 * w * sharp, face);
+    }
     float l0 = floor(lf), f = lf - l0;
     float span0 = float(kBakeSize) * kBakeTexel0 * exp2(l0);
     vec3 u0 = vec3(pos.xz / span0, bake_layer(l0));
@@ -204,8 +254,8 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
     g_bake_why = 0;
     n = n * 2.0 - 1.0;
     nor = vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.04)), n.y);
-    nor = normalize(nor);
-    mate = a.rgb * a.rgb;
+    nor = normalize(nor - vec3(face.x, 0.0, face.y));
+    mate = a.rgb * a.rgb * (1.0 - 0.30 * face.z);
     g_gnd_ssdm_h = a.a * kGndSsdmMax;
     hw_pave = m.r; sand_cov = m.g; hw_gloss = m.b;
     return true;
@@ -281,14 +331,17 @@ float rm_bake_relief_shadow(vec3 pos, float t, vec3 L, float amp, vec3 n) {
     float smax = min((hmax - h0) / max(rise, 0.05), 0.9);       // until the ray is over the tallest stone
     if (smax < 0.004) return 1.0;
     vec2  dir = L.xz / lxz;
-    float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float occ = 0.0;
-    const int kN = 8;
-    for (int i = 0; i < kN; ++i) {
-        float s = smax * (float(i) + 0.35 + 0.65 * j) / float(kN);
-        float hs = textureLod(u_bake_a, vec3((pos.xz + dir * s) / span0, l0), 0.0).a * hmax;
+    // (Steps that grow, each read from the level whose texels are as wide as the way to the next: nothing is stepped over, and no noise. Until
+    //  2026-12-30 eight equal ones, 11 cm each under a low sun, over a picture of 7.5 mm: a pixel's own shift hid the gaps, always the
+    //  same one - black chessboards beside every clod.)
+    // The first step is over two texels: a clod's shadow. A pit of a finger's width has its light from its own walls - it was an ink spot.
+    float occ = 0.0, s = 2.4 * kBakeTexel0 * exp2(l0);
+    for (int i = 0; i < 9 && s < smax; ++i) {
+        float l  = min(l0 + floor(0.73 * float(i) + 1.0), g_bake_top);
+        float hs = textureLod(u_bake_a, vec3((pos.xz + dir * s) / (float(kBakeSize) * kBakeTexel0 * exp2(l)), l), 0.0).a * hmax;
         occ = max(occ, hs - (h0 + s * rise));
+        s *= 1.66;
     }
-    return 1.0 - smoothstep(0.0, 0.025 * amp, occ);
+    return 1.0 - smoothstep(0.0, 0.035 * amp, occ);
 }
 #endif

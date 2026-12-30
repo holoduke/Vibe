@@ -89,7 +89,7 @@ TEST_CASE("near ground: a verge's tag - none on the asphalt, more tufts outward,
 // near_ground.glsl near_trees1, in C++: what the shaders read back out of the mask.
 static glm::vec4 trees_of(int v) {
     if (v > 240 && v < 255) { const bool p = v < 248; const float n = float((p ? 248 : 255) - v) / 7.0f; return { 0.0f, n, p ? n : 0.0f, 1.0f }; }
-    if (v > 0 && v < 63) return { 1.0f - (float(v) - 1.0f) / 62.0f, 1.0f, v % 2 == 0 ? 1.0f : 0.0f, 1.0f };
+    if (v > 0 && v < 63) { const float s = 1.0f - (float(v) - 1.0f) / 62.0f, c = near_ground::under(s); return { s, c, v % 2 == 0 ? c : 0.0f, 1.0f }; }
     return { 0.0f, 0.0f, 0.0f, float(v) / 255.0f };
 }
 
@@ -101,17 +101,33 @@ TEST_CASE("near ground: a tree's foot and the crowns' cover come back out of the
             CHECK(f >= 1);
             CHECK(f <= 62);                      // (63: bare ground without a tree)
             CHECK(std::abs(trees_of(f).x - s) < 0.035f);
-            CHECK((trees_of(f).z > 0.5f) == conifer);
+            if (s > 0.05f) CHECK((trees_of(f).z > 0.0f) == conifer);
             const int w = near_ground::wood(s, conifer);
             CHECK(w > near_ground::mown);
             CHECK(std::abs(trees_of(w).y - (w == 255 ? 0.0f : s)) < 0.5f / 7.0f + 1e-4f);
             CHECK((trees_of(w).z > 0.0f) == (conifer && w != 255));
         }
         CHECK(near_ground::wood(0.0f, conifer) == 255);
+        // From the stem out the crown's share never jumps: by itself on open ground, and under crowns of any thickness.
+        for (int n = 0; n <= near_ground::wood_steps; ++n) {
+            const float crown = float(n) / float(near_ground::wood_steps);
+            float last = 1.0f;
+            for (float s = 1.0f; s >= 0.0f; s -= 0.01f) {
+                const float y = trees_of(near_ground::with_foot(near_ground::wood(crown, conifer), s, conifer)).y;
+                CHECK(y >= crown - 0.06f);
+                CHECK(std::abs(y - last) < 1.0f / float(near_ground::wood_steps) + 0.03f);      // (one step of the crowns' cover, where the one byte gives way to the other)
+                last = y;
+            }
+            CHECK(std::abs(last - crown) < 1e-3f);
+            CHECK(trees_of(near_ground::with_foot(near_ground::wood(crown, conifer), 0.9f, conifer)).x > 0.85f);      // (the stem itself is always told)
+        }
+        CHECK(near_ground::with_foot(0, 1.0f, conifer) == 0);                                  // paving stays paving
+        CHECK(near_ground::with_foot(near_ground::mown, 0.8f, conifer) < 63);                  // a lawn has none at the stem
     }
     std::ifstream f("shaders/near_ground.glsl", std::ios::binary);
     REQUIRE(f.good());
     const std::string t((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     CHECK(t.find("v > 240.5 && v < 254.5") != std::string::npos);
     CHECK(t.find("v > 0.5 && v < 62.5") != std::string::npos);
+    CHECK(t.find("c = min(0.8 * s + 0.56 * smoothstep(0.55, 0.75, s), 1.0)") != std::string::npos);      // near_ground.h under
 }

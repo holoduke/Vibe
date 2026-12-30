@@ -21,7 +21,10 @@ inline uint8_t verge(float ad, float past) {
     return uint8_t(float(verge0) + float(verge1 - verge0) * t * t * (3.f - 2.f * t) + .5f);
 }
 // THE TREES, written over the open ground's 255 last of all (veg_stream.cpp; near_ground.glsl near_trees reads them):
-//   1 .. 62    a tree's foot, 1 and 2 at its stem - forest floor, no grass (63 = bare ground without a tree)
+//   1 .. 62    a tree's foot, 1 and 2 at its stem - forest floor, no grass (63 = bare ground without a tree). A byte says one of
+//              the two, so a foot also stands for a share of crown (`under`), and where the crowns take more than that theirs is kept.
+//              (Until 2026-12-30 every foot stood for a whole crown, to its last metre: a tree by itself had a round mat of leaves,
+//              cut off like a carpet.)
 //   241 .. 254 open ground under crowns: 248 - n below conifers, 255 - n below broadleaf trees, n = 1 .. 7 how much of the sky they take
 // Who reads the mask as a share of grass finds whole ground in the second and none in the first.
 constexpr int wood_steps = 7;
@@ -31,6 +34,18 @@ inline uint8_t foot(float s, bool conifer) {
 inline uint8_t wood(float cover, bool conifer) {
     const int n = int(std::clamp(cover,0.f,1.f) * float(wood_steps) + .5f);
     return n == 0 ? uint8_t(255) : uint8_t((conifer ? 248 : 255) - n);
+}
+// The share of sky a foot's byte stands for: none at its edge, slowly more inward - less than the foot itself asks for in leaves
+// (wood_floor.glsl), so the foot draws its own border -, and near the stem all of it. near_ground.glsl near_trees1.
+inline float under(float s) {
+    const float t = std::clamp((s - .55f) / .2f, 0.f, 1.f);
+    return std::min(.8f * s + .56f * t * t * (3.f - 2.f * t), 1.f);
+}
+// What the mask holds where `al` was and a tree's foot of strength s comes. 0 (a road, a building) stays 0.
+inline uint8_t with_foot(uint8_t al, float s, bool conifer) {
+    if (s <= .02f || al == 0) return al;
+    if (al > 240 && al < 255 && float((al < 248 ? 248 : 255) - al) / float(wood_steps) > under(s)) return al;
+    return std::min(al, foot(s, conifer));
 }
 // 1 m streamed ground grid. RGB holds metres above -64 in unsigned 12.12
 // fixed point. The origin in row zero and the cut mask in A are separate.
