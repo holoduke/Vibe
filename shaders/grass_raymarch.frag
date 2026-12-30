@@ -218,8 +218,7 @@ bool nf_inside(vec2 wp) {
     return g_nf_ok && all(greaterThan(l, vec2(3.0))) && all(lessThan(l, vec2(kNfSide - 4.0)));
 }
 float nf_height(vec2 wp) {
-    vec3 c = textureLod(u_normal[22], (wp - g_nf_org + 0.5) / kNfSide, 0.0).rgb;
-    return near_ground_height(c);
+    return near_ground_linear(u_normal[22], wp - g_nf_org);
 }
 float terrainH_mesh(vec2 wp) {
     if (max(abs(wp.x), abs(wp.y)) > kHeightmapSide * 0.5) return nf_inside(wp) ? nf_height(wp) : -1e4;      // (no ground known: no grass)

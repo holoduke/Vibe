@@ -99,7 +99,7 @@ struct Builder {
             const float b=1.81f*a;
             const vec3 dir(std::cos(b),0,std::sin(b)), side=glm::cross({0,1,0},dir);
             const float len=0.084f+0.019f*((i*3)%5);      // (8 - 16 cm: they were a hand and a half long until 2026-12-30)
-            const int rows=lod==0 ? 4 : 3;
+            const int rows=lod==0 ? 7 : 3;      // (four rows gave a leaf eight corners)
             for (int j=0;j<=rows;++j) {
                 float t=float(j)/rows;
                 float w=len*(0.015f+0.30f*std::sin(t*3.14159265f));

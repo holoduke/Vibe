@@ -91,6 +91,19 @@ vec2 _octa_encode(vec3 n) {
     return e * 0.5 + 0.5;
 }
 
+// A LEAF THAT LAY THERE A WINTER (2026-12-30): blotches a centimetre across, dark specks, the edge browned and bitten; an even
+// colour with ribs on it read as cut paper. A factor on its colour; within 9 m, the mean stays what it was. across: 0 the rib, 1 the edge.
+vec3 leaf_worn(float across, float t, float seed) {
+    float k = 1.0 - smoothstep(3.5, 9.0, vDistToCam);
+    if (k <= 0.0) return vec3(0.90);
+    float blot = rk_vnoise(vec3(vObj.xz * 85.0, seed * 37.0)), fine = rk_vnoise(vec3(vObj.xz * 340.0, seed * 11.0));
+    float tooth = fract(t * 19.0 - 0.5 * across);
+    if (across > 1.0 - k * (0.05 + 0.13 * tooth + 0.34 * smoothstep(0.62, 0.86, blot))) discard;
+    vec3  lam = mix(vec3(0.60, 0.54, 0.50), vec3(1.42, 1.36, 1.18), smoothstep(0.22, 0.78, 0.72 * blot + 0.28 * fine));
+    lam *= (1.0 - 0.55 * smoothstep(0.70, 0.80, fine)) * mix(1.06, 0.62, smoothstep(0.55, 1.0, across + 0.35 * (blot - 0.5)));
+    return mix(vec3(0.90), lam, k);
+}
+
 void main() {
 #ifndef VIBE_STONES
     if (vCullKill > 0.5) discard;
@@ -362,7 +375,15 @@ void main() {
             } else if (part == 21) {
                 float across = abs(u-.5)*2.;
                 float veins = smoothstep(.91,1.,cos((t-.23*across)*44.));
-                albedo = vColor*(.74+.28*across+.11*veins+.3*(1.-smoothstep(.01,.055,across)));
+                albedo = vColor * (leaf_worn(across, t, vRotSeed.y) + 0.15 * veins + 0.32 * (1.0 - smoothstep(0.01, 0.055, across)));
+            } else if (part == 20) {
+                // a twig: bark in long fibres, darker knots, a fleck of moss on its upper side
+                float fib = rk_vnoise(vec3(vObj.x * 45.0, vObj.yz * 520.0)), knot = rk_vnoise(vObj * 37.0 + vRotSeed.y * 13.0);
+                albedo = vColor * mix(vec3(0.40, 0.40, 0.42), vec3(1.02, 0.97, 0.90), 0.55 * fib + 0.45 * knot);
+                albedo = mix(albedo, vec3(0.052, 0.078, 0.020), 0.75 * smoothstep(0.60, 0.74, knot) * smoothstep(0.1, 0.8, N.y));
+            } else if (part == 23) {
+                // needles: each its own age, from dark rot to straw (u its number: scatter_debris_meshes.inl)
+                albedo = vColor * mix(vec3(0.30, 0.25, 0.22), vec3(1.08, 1.02, 0.86), u * u) * (0.82 + 0.30 * t);
             } else if (part == 25) {
                 float band = abs(t-.50-.135*sin(u*8.378));
                 albedo = mix(vColor,vec3(.82,.76,.57),1.-smoothstep(.055,.078,band));
@@ -437,7 +458,7 @@ void main() {
                 float mid=1.0-smoothstep(0.0,0.048,abs(u-0.5));
                 float veins=smoothstep(0.91,1.0,cos((t-abs(u-0.5)*0.41)*37.7));
                 albedo=vColor*mix(vec3(0.56,0.47,0.4),vec3(1.62,1.47,0.83),tone)
-                    *(0.87+0.26*mottling+0.25*mid+0.093*veins);
+                    *(leaf_worn(abs(u-0.5)*2.0,mod(t,2.0),seed+floor(t*0.5)*0.37)+0.25*mid+0.13*veins);
             } else if (part==48) {
                 // Furled leaflets, with a pale centre rib and lighter new tips.
                 float rib=1.0-smoothstep(0.0,0.067,abs(u-0.5));

@@ -18,6 +18,25 @@ mat3 strand_frame(vec3 n) {
     return mat3(x, n, cross(x, n));
 }
 const float kStrandLift = 0.002;
+// NO TWO LEAVES ALIKE (2026-12-30): a fallen leaf (part 21) is one mesh, curled along its rib, cupped across it and twisted by where
+// it lies; one in three is loose and rocks on its stalk when it blows. For the picture and the shadow alike.
+// `gust` 0..1 the wind here, `time` the plants' clock. Mesh units: 14 cm long (x), 8 wide (z).
+bool loose_leaf(float part) { return int(part + 0.5) == 21; }
+void leaf_shape(inout vec3 p, inout vec3 n, vec2 at, float gust, float time) {
+    vec3  h = fract(sin(vec3(dot(at, vec2(41.3, 17.9)), dot(at, vec2(23.7, 61.1)), dot(at, vec2(71.9, 11.3)))) * 951.135);
+    float curl = mix(-0.35, 1.0, h.x) * 3.4, cup = mix(0.1, 1.5, h.y) * 6.0, tw = (h.z - 0.5) * 9.0;
+    float loose = step(0.66, fract(h.x * 7.31 + h.z * 3.17)) * gust;
+    float rock = loose * (0.16 + 0.10 * sin(time * (7.0 + 4.0 * h.y) + 40.0 * h.z) + 0.05 * sin(time * 17.0 + 9.0 * h.x));
+    float a = tw * p.x;
+    p.y += curl * p.x * p.x + max(-curl, 0.0) * 0.0053 + cup * p.z * p.z + p.z * sin(a) + abs(tw) * 0.0014 + rock * (p.x + 0.0725);
+    vec2 g = vec2(2.0 * curl * p.x + p.z * tw * cos(a) + rock, 2.0 * cup * p.z + sin(a));
+    n = normalize(n - vec3(g.x, 0.0, g.y) * n.y);
+}
+// How hard it blows on a leaf: the wind's strength, in gusts that run over the ground.
+float leaf_gust(vec2 at, vec3 wind, float time) {
+    float run = dot(at, wind.xy) * 0.55 - time * 1.9;
+    return smoothstep(0.12, 0.65, wind.z) * smoothstep(0.15, 0.95, 0.5 + 0.5 * sin(run) * sin(0.37 * run + dot(at, vec2(-wind.y, wind.x)) * 0.31));
+}
 // NO TWO STONES ALIKE (2026-12-28): a stone of the carpet is one of eight scanned shapes, made narrower, flatter or higher by where
 // it lies (never wider: the ground was looked at under its full width). For the picture and the shadow alike.
 vec3 stone_build(vec2 at) {

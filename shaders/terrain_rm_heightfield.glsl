@@ -261,7 +261,8 @@ float nf_height(vec2 wp) {
 }
 // The same bake's height, bilinear on the DECODED texels (2026-12-05, the water pass off the home map): nf_height
 // lets the sampler blend the packed bytes, which is a metre off wherever a byte carries over between two texels -
-// harmless for a shadow ray's margin, not for the bed under a few centimetres of water. Four fetches.
+// harmless for a shadow ray's margin, not for the bed under a few centimetres of water. Four fetches. (near_ground.glsl
+// near_ground_linear is the same for everybody else; this one also knows ground too high for the bake.)
 float nf_height_lin(vec2 wp) {
     vec2 l = wp - g_nf_org;
     if (!g_nf_ok || any(lessThan(l, vec2(3.0))) || any(greaterThan(l, vec2(kNfSide - 4.0)))) return -1e9;
@@ -1244,6 +1245,10 @@ vec2 roadWeights(vec2 q, out vec2 road_uv, out vec2 r_dir);      // (terrain_rm_
 #if !defined(VIBE_LITE)
 bool  gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site);      // (terrain_rm_ground_relief.glsl: the open ground's relief in the stones' march below)
 float gr_march_step(vec2 q, vec4 site);
+vec4  g_mr_site = vec4(0.0);      // rm_patch_hit: the wood's floor at the hit (wf_site)
+vec4  wf_site(vec2 xz, float ny);      // (terrain_rm_shading_helpers.glsl)
+float wf_mask(vec4 s);
+float rm_tidy(vec3 p, float t, out float lawn);
 float g_gr_cap = 0.0;      // (gr_march_begin: no higher than this does that relief stand here)
 bool  rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site);       // (... and the rock's and the scree's scanned relief)
 float rk_march_step(vec3 q, vec3 n_pl, vec4 site);
@@ -1403,6 +1408,10 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             float back = min(hmax / -slope, min(1.2, t - 0.06));
             vec4 gsite = vec4(0.0);                                  // (the open ground's relief joins the march where it is near: mole hills, clods, ruts)
 #if !defined(VIBE_LITE)
+            // (what the ground is made of here, once for all: the marched shapes keep off where the colour does not show them.
+            //  2026-12-30: the stones were marched on kept lawns as well, 17 cm high and painted with grass - a striped bar)
+            { float lw_; g_rm_tidy = rm_tidy(p, t, lw_); }
+            g_mr_site = t < 12.0 ? wf_site(p.xz, inversesqrt(1.0 + dot(gr, gr))) : vec4(0.0);
             bool gmarch = gr_march_begin(p, ro + rd * (t - back), inversesqrt(1.0 + dot(gr, gr)), t, gsite);
             vec4 rsite = vec4(0.0);
             vec3 rn_pl = normalize(vec3(-gr.x, 1.0, -gr.y));
@@ -1420,7 +1429,7 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             float t0 = ta, t1 = -1.0;
             // (how thick the stones lie: at the march's two ends and its middle, a parabola between)
             vec4 da = vec4(0.0), db = vec4(0.0), dc = vec4(0.0);
-            g_peb_keep = peb_wood(rm_trees(p.xz));
+            g_peb_keep = peb_wood(rm_trees(p.xz)) * (1.0 - g_rm_tidy);
             if (g_peb_keep <= 0.0 && !gmarch && !rmarch) return t;      // (nothing stands out of the leaves: no march)
             RM_ONE_COPY for (int i = 0; i < 3; ++i) { da = db; db = dc; dc = peb_march_dens(ro.xz + rd.xz * (ta + 0.5 * back * float(i))); }
             // (the parabola stands at most an eighth of its bend over its highest point)

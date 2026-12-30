@@ -29,10 +29,11 @@ void debris_box(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 a, 
         glm::vec3 o0 = (s * std::cos(a0) + u * std::sin(a0)) * r, o1 = (s * std::cos(a1) + u * std::sin(a1)) * r;
         glm::vec3 n = glm::normalize(o0 + o1);
         uint32_t base = uint32_t(v.size());
-        v.push_back({ a + o0, n, { part, 0.0f } });
-        v.push_back({ b + o0 * 0.7f, n, { part, 1.0f } });
-        v.push_back({ b + o1 * 0.7f, n, { part, 1.0f } });
-        v.push_back({ a + o1, n, { part, 0.0f } });
+        glm::vec3 n0 = part == 20.0f ? glm::normalize(o0) : n, n1 = part == 20.0f ? glm::normalize(o1) : n;      // (a twig is round: with a face's normal it read as a slat)
+        v.push_back({ a + o0, n0, { part, 0.0f } });
+        v.push_back({ b + o0 * 0.7f, n0, { part, 1.0f } });
+        v.push_back({ b + o1 * 0.7f, n1, { part, 1.0f } });
+        v.push_back({ a + o1, n1, { part, 0.0f } });
         ix.insert(ix.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
         if (part==30.f) {
             for (int end=0;end<2;++end) {
@@ -111,8 +112,8 @@ void build_debris(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int kind) {
         float heap = std::max(0.0f, 1.0f - (rx * rx + rz * rz));
         glm::vec3 c(rx * 0.2f, 0.004f + 0.028f * heap * u01(rng), rz * 0.2f);
         float tilt = (u01(rng) - 0.5f) * 0.4f * l;
-        glm::vec3 ax(std::cos(ang) * l, tilt, std::sin(ang) * l), az(-std::sin(ang) * 0.0014f, 0.0f, std::cos(ang) * 0.0014f);
-        debris_quad(v, ix, c, ax, az, 0.0f, 23.0f);
+        glm::vec3 ax(std::cos(ang) * l, tilt, std::sin(ang) * l), az(-std::sin(ang) * 0.0010f, 0.0f, std::cos(ang) * 0.0010f);
+        debris_quad(v, ix, c, ax, az, 0.0f, 23.0f + 0.4f * u01(rng));      // (uv.x: the needle's own number, its age - scatter.frag)
     }
     // 4 cone: a stack of scales round an axis lying along x
     if (kind == 4) {
