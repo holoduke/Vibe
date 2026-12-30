@@ -196,6 +196,19 @@ prop  tail  at 0 0 0 on line behind 17 reach 6          # 17 m behind the head
 prop  next  at 0 0 0 on line start 0.5 reach 6          # half a round further on
 ```
 
+It can have doors, a platform doors of its own, and lamps that go with it. Say on which side of its way the platform lies, and each leaf is a part that slides while the train stands there:
+
+```
+  via  60 14 -120 stop left  ..                         # the platform is to the left of the way it drives (or `right`)
+prop  leaf  at 0 0 0 on line reach 6 door left 0.6      # a leaf on its left side: 0.6 m to the front when the doors open there (-0.6: to the back)
+prop  gate  at 0 0 0 by line stop 0 slide 0.9 0 0       # a door of the platform: moves so far (x y z) while a train stands at the track's first stop
+```
+
+`box .. prop gate` in the `.col` is solid while that door is shut; `lightin .. prop head` is a lamp that rides along.
+
+People take it when a platform's `nav` says `station <stop>` (0 the track's first) and `riders <n>`: they come from its `porch`, wait at the spots named `trainside` beside the doorways, ride and get
+off somewhere else. Their seats and doorways are those of the one car there is so far, `tools/planet/neo_train.py` (11.6 m from car to car): use it, or keep to its measures. Whoever plays can walk in as well.
+
 ## Its people
 
 A place with a `nav <file>` line in its `place.pkg` has people. You write no routines: you say where the ways are and where there is
@@ -327,6 +340,9 @@ When the land between the two rises more than 150 m, the same command lays a mou
   `rock` and `plant` lines in the piece's `roads.col`, to be changed by hand like any other.
 - Guard rails stand where the land falls away beside it, boards with arrows on the outside of its sharpest bends, white posts every 50 m.
 
+A hill of your own may stand high: `climate <m> <y>` in `place.pkg` keeps it green. Within <m> metres of your place's middle (1500 at most) the land has the climate of <y> m however high it
+stands - without it the turf dries from some 60 m on and old snow lies from 122 m on, as it does on every mountain round the city.
+
 ### A road from the city
 
 The city can be one of the two. Its side of the road is a road of the city itself, in one of its own packages (`levels/city/places/<package>/`, a road that
@@ -341,10 +357,13 @@ vibe_sectors overview assets/sectors
 `home:<package>/<road>` names the road; the last word is the name the link gets. The two meet at the same height, the same width and the same camber: the
 link begins with the city road's own cross-section and goes over into its own within some metres.
 
-Two words at the end of the command lead the road:
+Four words at the end of the command lead the road:
 
 - `via <place> <x> <z> <deg>`: it goes through that point (home coordinates), heading that way (0 north, 90 east), and the land there is the place's: its own ground, its own levelled
   squares. So a place of your own can be a hill with a view that the road goes over. More than one in a row are gone through in that order. `-` for the place: just the point.
+- `straight <place> <x> <z>`: dead straight to there from the point before it, up and down as the land lies, 12 in 100 at most. Both points should lie where the land is level along the road (a dip, a crest).
+- `keep <x> <z>` (the first of them): the link as it lies there now stays, metre for metre, up to where it comes nearest to that point; only what follows is planned. So the end of a long
+  road can be laid another way without its mountain being searched again (a new end moves every bend of it).
 - `free <x> <z> <r>`: it stays out of that circle. Where other places of the register stand it stays out by itself.
 
 `vibe_sectors way <x> <z> <deg> <x> <z> <deg> <picture.ppm>` only plans: from and to (home coordinates), the way each road leaves (0 north, 90 east), and a map

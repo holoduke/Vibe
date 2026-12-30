@@ -177,7 +177,7 @@ struct Reader {
                 if (!number(q.x) || !number(q.y) || !number(q.z)) return fail("via x y z [stop] x y z ..");
                 if (T.p.size() >= kViaMost) return fail("over " + std::to_string(kViaMost) + " points");
                 if (T.p.empty() || glm::distance(T.p.back(), q) > 0.05f) { T.s.push_back(T.p.empty() ? 0.0 : T.s.back() + double(glm::distance(T.p.back(), q))); T.p.push_back(q); }
-                if (take("stop")) T.stops.push_back(T.s.back());
+                if (take("stop")) { T.stops.push_back(T.s.back()); T.side.push_back(take("left") ? int8_t(1) : take("right") ? int8_t(-1) : int8_t(0)); }
             }
             return true;
         }
@@ -239,6 +239,20 @@ struct Reader {
             if (take("start") && (!number(p.start) || !(p.start >= 0.0f && p.start <= 1.0f))) return fail("start <0..1>");
             if (take("behind") && (!number(p.behind) || !(p.behind >= 0.0f && p.behind <= 500.0f))) return fail("behind <metres, 500 at most>");
             if (take("reach") && (!number(p.reach) || !(p.reach >= 0.2f && p.reach <= 50.0f))) return fail("reach <metres, 0.2 .. 50>");
+            if (take("door")) {
+                p.side = take("left") ? int8_t(1) : take("right") ? int8_t(-1) : int8_t(0);
+                if (!p.side || !number(p.slide.x) || !(std::abs(p.slide.x) <= 5.0f)) return fail("door left|right <metres, 5 at most>");
+            }
+            std::vector<float>& S = (*T)->starts;
+            if (std::find(S.begin(), S.end(), p.start) == S.end()) S.push_back(p.start);
+        } else if (take("by")) {
+            if (!word(k)) return fail("by <track>");
+            const auto T = std::find_if(P.tracks.begin(), P.tracks.end(), [&](const auto& q) { return q->name == k; });
+            if (T == P.tracks.end()) return fail("no track `" + k + "` above this line");
+            float s = -1.0f;
+            if (!take("stop") || !number(s) || !(s >= 0.0f && s < float((*T)->stops.size()))) return fail("by <track> stop <one of its stops, 0 the first>");
+            if (!take("slide") || !number(p.slide.x) || !number(p.slide.y) || !number(p.slide.z) || !(glm::length(p.slide) <= 20.0f)) return fail("slide x y z (20 m at most)");
+            p.by = *T; p.stop = int(s);
         }
         P.props.push_back(p);
         return true;
@@ -475,6 +489,40 @@ double Track::metres(double t) const {
     }
     return stops[0];
 }
+Track::Stand Track::stand(double t) const {
+    if (stops.empty()) return {};
+    t = std::fmod(t, round); if (t < 0.0) t += round;
+    const double w = double(wait);
+    for (size_t i = 0; i < stops.size(); ++i) {
+        if (t <= w) return { int(i), t, w - t };
+        t -= w;
+        const double d = i + 1 < stops.size() ? stops[i + 1] - stops[i] : length - stops[i] + stops[0], T = leg_time(d, double(speed));
+        if (t < T) return { int((i + 1) % stops.size()), t - T, T - t + w };
+        t -= T;
+    }
+    return { 0, 0.0, w };
+}
+float Track::doors(const Stand& s) {
+    if (s.stop < 0) return 0.0f;
+    return float(glm::smoothstep(0.0, 1.0, std::min(s.since - kDoorsAfter, s.left - kDoorsBefore) / kDoorsTake));
+}
+float Track::gate(int stop, double t) const {
+    float open = 0.0f;
+    for (const float b : starts) if (const Stand s = stand(t + double(b) * round); s.stop == stop) open = std::max(open, doors(s));
+    return open;
+}
+glm::vec3 Prop::slid(double t) const {
+    if (by) return slide * by->gate(stop, t);
+    if (!on || !side) return glm::vec3(0.0f);
+    const Track::Stand s = on->stand(t + double(start) * on->round);
+    return s.stop >= 0 && on->side[size_t(s.stop)] == side ? slide * Track::doors(s) : glm::vec3(0.0f);
+}
+bool Prop::goes(double t) const {
+    if (on) return true;
+    if (!by) return false;
+    const float a = by->gate(stop, t);
+    return a > 0.0f && a < 1.0f;
+}
 glm::vec3 Track::point(double m) const {
     m = std::fmod(m, length); if (m < 0.0) m += length;
     const size_t i = size_t(std::clamp<ptrdiff_t>(std::upper_bound(s.begin(), s.end(), m) - s.begin() - 1, 0, ptrdiff_t(p.size()) - 2));
@@ -485,12 +533,26 @@ glm::mat4 Motion::pose(const Prop& p, double t) const {
         const double m = p.on->metres(t + double(p.start) * p.on->round) - double(p.behind);
         const glm::vec3 a = p.on->point(m - double(p.reach)), b = p.on->point(m + double(p.reach)), x = glm::normalize(b - a), z = glm::normalize(glm::cross(x, glm::vec3(0.0f, 1.0f, 0.0f))), y = glm::cross(z, x);
         const glm::mat4 F(glm::vec4(x, 0.0f), glm::vec4(y, 0.0f), glm::vec4(z, 0.0f), glm::vec4(0.5f * (a + b) + offset(t), 1.0f));
-        return glm::translate(F, -p.at);
+        return glm::translate(F, (p.side ? p.slid(t) : glm::vec3(0.0f)) - p.at);
     }
-    const glm::mat4 T = glm::translate(glm::mat4(1.0f), p.at + offset(t));
+    const glm::mat4 T = glm::translate(glm::mat4(1.0f), p.at + offset(t) + (p.by ? p.slid(t) : glm::vec3(0.0f)));
     glm::vec3 axis(0.0f); axis[p.axis] = 1.0f;
     const float a = angle(t) + (p.spin != 0.0f ? float(std::fmod(double(p.spin) * t, 360.0)) : 0.0f);
     return glm::translate(a == 0.0f ? T : glm::rotate(T, glm::radians(a), axis), -p.at);
+}
+
+Trains trains_of(const Program& P) {
+    Trains r;
+    for (size_t i = 0; i < P.props.size(); ++i) if (const Prop& p = P.props[i]; p.on && !p.side && !p.on->stops.empty() && (!r.track || p.on.get() == r.track)) { r.track = p.on.get(); r.cars.push_back(int(i)); }
+    std::sort(r.cars.begin(), r.cars.end(), [&](int a, int b) { const Prop &p = P.props[size_t(a)], &q = P.props[size_t(b)]; return p.start != q.start ? p.start < q.start : p.behind < q.behind; });
+    for (const int i : r.cars) if (const float s = P.props[size_t(i)].start; r.starts.empty() || r.starts.back() != s) r.starts.push_back(s);
+    r.each = r.starts.empty() ? 0 : int(r.cars.size() / r.starts.size());
+    if (r.starts.size() * size_t(r.each) != r.cars.size()) r.each = 0;      // (trains of one length only)
+    return r;
+}
+glm::mat4 Trains::car(const Program& P, int train, int c, double t) const {
+    const Prop& p = P.props[size_t(cars[size_t(train * each + c)])];
+    return glm::translate(Motion{}.pose(p, t), p.at);
 }
 
 Place::Place(std::shared_ptr<const Program> p) : p_(std::move(p)) {

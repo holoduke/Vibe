@@ -29,6 +29,7 @@
 #include "engine/bruna_vent.h"
 #include "engine/bruna_giants.h"
 #include "engine/range.h"
+#include "engine/green_land.h"
 #include "engine/veg_lod.h"
 #include "engine/forest_stand.h"
 #include "engine/wild_trees.h"
@@ -460,11 +461,16 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         }
     // (the long range: its woods climb higher - engine/range.h climate)
     const bool on_range = (C.home || globe::ring_now().on) && range::height(double(x0) + 64.0, double(z0) + 64.0) > 1.f;
-    const auto climate = [&](float h, float lx, float lz) { return on_range ? range::climate(h, double(x0 + lx), double(z0 + lz)) : h; };
-    const bool above_woods = hmin > wl+(on_range ? 900.f : 64.f);
+    const bool of_home = C.home || globe::ring_now().on;      // (x0, z0: home coordinates; a place's own hill stays green up to its top - engine/green_land.h)
+    const auto climate = [&](float h, float lx, float lz) {
+        if (of_home) h = green_land::height(h, double(x0 + lx), double(z0 + lz));
+        return on_range ? range::climate(h, double(x0 + lx), double(z0 + lz)) : h;
+    };
+    const float foot = of_home ? green_land::height(hmin, double(x0) + 64.0, double(z0) + 64.0) : hmin;
+    const bool above_woods = foot > wl+(on_range ? 900.f : 64.f);
     const bool on_bruna = hmin < wl+volcano::snags::top_altitude &&
         (C.home || globe::ring_now().on) && volcano::snags::intersects(x0,z0,kCell);
-    if (hmax < wl+1.f || (above_woods && !on_bruna && hmin > wl+(on_range ? 900.f : 140.f))) return out;      // (140: the last bushes of wild_trees.h)
+    if (hmax < wl+1.f || (above_woods && !on_bruna && foot > wl+(on_range ? 900.f : 140.f))) return out;      // (140: the last bushes of wild_trees.h)
     auto h_at = [&](float lx, float lz) {
         const float fx = std::clamp(lx / gs, 0.0f, float(G - 1) - 0.001f), fz = std::clamp(lz / gs, 0.0f, float(G - 1) - 0.001f);
         const int ix = int(fx), iz = int(fz);

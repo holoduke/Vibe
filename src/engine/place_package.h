@@ -19,6 +19,7 @@
 //   model <file>                 a model (.mesh, or its packed copy) placed at the place's `at`, groups `<zone>.<material>`
 //   col <file>                   its sidecar at the same `at`: box / light / shelter / deck / pad lines (pad: paving cars drive and stand on)
 //   heights <file>               a height tile of its own ground, ground/h_<sector>.vht (engine/region_tile.h; `vibe_sectors ground` makes them)
+//   climate <m> <y>              within <m> of its middle the land has the climate of <y> m however high it stands: a hill of its own stays green (engine/green_land.h)
 //   material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>]
 //                                how the model's groups of that material are dressed: a texture slot (negative: a
 //                                finish of cube_surface_helpers.glsl, -1 painted; -92 .. -95 a curtain wall, -96 .. -99 a wall of light, -100 .. a film: facade_glass.h), a tint, metres a repeat, a glow
@@ -274,6 +275,7 @@ struct Package {
     // fetched like models, when somebody comes near; their coarser copies come with the stand-in.
     struct Heights { std::string file; uint64_t tile = 0; bool fine = false; };
     std::vector<Heights> heights;
+    float green_m = 0.0f, green_y = 0.0f;                     // `climate <m> <y>`: so far round its middle the land has the climate of that height at most (engine/green_land.h)
     bool is_model(std::string_view file) const {
         for (const auto& o : other) if (o.first == "film" && o.second == file) return true;      // (a screen's film: fetched when somebody comes near)
         if (!file.empty() && file_of("ways") == file) return false;      // (the roads' line, the same file as their model: wanted at once)
@@ -300,7 +302,8 @@ struct Package {
 
 // A SIDECAR'S LAMP INSIDE (2026-12-10, agent "mallnight"; the owner: the shopping centre's black granite showed no
 // pools of light at night - an all-round lamp lights a floor evenly):
-//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>] [night [reach <m> [warm]] | sky [cast] | wash]
+//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>] [night [reach <m> [warm]] | sky [cast] | wash] [prop <name>]
+// `prop <name>` (2026-12-30): it rides along on that moving part (a train's car), day and night; x y z and its axis are the part's own.
 // `night`: the lamp is off by day (a room whose glass is seen from outside - Ritler's apartment in the tower glowed at noon).
 // `spot`: a SPOT LAMP - its axis (any length, made unit) and the half angles of its cone in degrees: full within
 // <inner>, nothing beyond <outer> (0 < inner <= outer < 90). The lamp list's spot law (light_list.glsl vl_at: a

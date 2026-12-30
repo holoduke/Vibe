@@ -73,6 +73,12 @@ struct Way {
     std::vector<Pass> tried;
 };
 bool find(const Ask& q, Way& out, std::string* error = nullptr);
+// Nothing is searched: dead straight from a to b, its heights the land's, evened out, no steeper than kSteepStraight. False: no land for it there (somebody's place, water).
+constexpr double kSteepStraight = 0.118;
+bool straight(const Ask& q, Way& out, std::string* error = nullptr);
+// Where two stretches meet, `at` metres along it: no edge in its heights there, evened out over kEase metres either side.
+constexpr double kEase = 60.0;
+void ease(Way& w, double at);
 // `b` goes on where `a` ends (the same point, the same way, the same height): one way of the two.
 void append(Way& a, const Way& b);
 // The bend's radius at each point of a line (1e9: straight), over `reach` points to either side.

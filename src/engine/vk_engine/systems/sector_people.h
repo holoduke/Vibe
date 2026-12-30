@@ -29,12 +29,14 @@ private:
     struct Part {                               // one of the places in it
         PkgPeople of;                           // (its base in home's coordinates, the metres from there to its furthest corner)
         glm::vec3 at{0.0f}; float turn = 0.0f;  // its base and how far it is turned in the chart it stands in now
+        std::shared_ptr<glm::mat4> frame = {};  // ... the same as a matrix, for its line's trains (npc::World::set_train: the world keeps a hold of it)
     };
     struct Guest {
         std::string id;                         // (empty: none; a city's: `city <word>`)
         std::vector<Part> parts;                // the place, or the city's quarters
         uint32_t serial = 0;                    // ... that chart
         bool carless = false;                   // its road's cars were left out: cars drive in home's chart only (places/charts.cpp keeps to it near here)
+        bool train = false;                     // (its people take a train: they are told the line's clock each frame)
         std::unique_ptr<npc::World> w;          // (null while it is eng.npc_, or not made yet)
     };
     void frame_of(Guest& g) const;              // (at, turn, serial: the current chart's)

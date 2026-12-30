@@ -27,6 +27,7 @@ add_executable(vibe_tests
     test_sector_link.cpp
     test_sector_scenery.cpp
     test_mountain_way.cpp
+    test_green_land.cpp
     test_road_wear.cpp test_road_ride.cpp
     test_sector_card.cpp
     test_far_window.cpp
@@ -120,6 +121,7 @@ add_executable(vibe_tests
     test_vehicles_all.cpp
     test_taxi.cpp
     test_bus_ride.cpp
+    test_train_ride.cpp
     test_handholds.cpp
     test_through.cpp
     test_footsteps.cpp

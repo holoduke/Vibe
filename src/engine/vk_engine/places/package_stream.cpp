@@ -551,7 +551,7 @@ struct SideData {
     //  streams' files are here)
     bool fetch_failed = false;
     std::shared_ptr<sector_logic::Program> logic;          // (its rules, and which boxes stand where its props do)
-    std::vector<std::pair<uint32_t, int>> prop_boxes;
+    std::vector<std::pair<uint32_t, int>> prop_boxes, prop_lights;
     int  fetch_why = 0, have = 2;
     std::vector<uint8_t> here;
     size_t boxes = 0;
@@ -691,6 +691,7 @@ struct VulkanEngine::PackageStreamState {
         // WHAT HAPPENS IN IT (engine/sector_logic.h; run by places/sector_events.cpp): its rules, the parts and boxes they move.
         std::unique_ptr<sector_logic::Place> logic;
         std::vector<std::pair<uint32_t, int>> prop_boxes;      // (a collider of this package, its prop)
+        std::vector<int> light_prop;                           // (per room lamp the prop it goes with, -1 none; empty: none does)
         std::vector<char> prop_shown, prop_solid;       // (as drawn; whether its boxes stand: not while it moves or is hidden)
         std::vector<glm::mat4> prop_pose;
         int index_at = -1;                              // (its record in the index: pkg_slot_drop)
@@ -902,7 +903,10 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
                 D.cols.push_back({ b + glm::min(p, q), b + glm::max(p, q) });
                 ++D.boxes;
             }
-            else if (place_package::RoomLamp rl; !std::strncmp(line, "lightin ", 8) && place_package::parse_lightin(line, rl)) {
+            else if (place_package::RoomLamp rl; !std::strncmp(line, "lightin ", 8) && place_package::parse_lightin(ln.substr(0, ln.find(" prop ")), rl)) {
+                // (`lightin .. prop <name>`: it goes with that part - a lamp in a train's ceiling)
+                if (char pn[72] = {}; D.logic && ln.find(" prop ") != std::string::npos && std::sscanf(line + ln.find(" prop "), " prop %71s", pn) == 1)
+                    if (const int k = D.logic->prop_at(pn); k >= 0) D.prop_lights.push_back({ uint32_t(D.room_lights.size()), k });
                 D.room_lights.push_back(glm::vec4(b + rl.pos, rl.strength));
                 D.room_light_plot.push_back(-1);
                 D.room_spots.push_back(glm::vec4(rl.dir, rl.cos_outer));
@@ -1152,9 +1156,9 @@ void PackagesSys::pkg_people_list(std::vector<PkgPeople>& out) const {
         float r = 0.0f;
         if (cars) for (const sector_roads::Line& l : *P.roads) if (l.cars > 0) for (const glm::vec3& p : l.p) r = std::max(r, glm::length(glm::vec2(p.x, p.z)));
         for (const float x : { P.plot_box.x, P.plot_box.z }) for (const float z : { P.plot_box.y, P.plot_box.w }) r = std::max(r, glm::length(glm::vec2(x - P.base.x, z - P.base.z)));
-        out.push_back({ P.id, town, navs.empty() ? std::string() : P.p->uri(navs[0]), glm::dvec3(P.base), r, cars ? P.roads : nullptr });
+        out.push_back({ P.id, town, navs.empty() ? std::string() : P.p->uri(navs[0]), glm::dvec3(P.base), r, cars ? P.roads : nullptr, P.logic ? P.logic->shared() : nullptr });
         // (several `nav` files: parts of it nobody walks between - a line's platforms. Each has people of its own)
-        for (size_t i = 1; i < navs.size(); ++i) out.push_back({ P.id + "#" + std::to_string(i), town, P.p->uri(navs[i]), glm::dvec3(P.base), r, nullptr });
+        for (size_t i = 1; i < navs.size(); ++i) out.push_back({ P.id + "#" + std::to_string(i), town, P.p->uri(navs[i]), glm::dvec3(P.base), r, nullptr, nullptr });
     }
 }
 
@@ -1166,6 +1170,7 @@ void PackagesSys::pkg_ground(uint32_t slot, bool here) {
     g.id = P.id; g.dir = P.root;
     g.G = globe::to_planet(globe::Chart{}, double(P.base.x), double(P.base.z));
     if (P.arrived) g.reach = double(sector_check::kGroundMost);      // (a sector's place speaks for the land round it, the level's own for all of it)
+    g.green_m = P.p->green_m; g.green_y = P.p->green_y;
     if (here) for (const Package::Heights& h : P.p->heights) if (!h.fine || !P.remote || P.have == 2) g.tiles.push_back({ sector::Id{ h.tile }, h.file });
     eng.sys<TerrainDataSys>().ground_guest(std::move(g));
 }
@@ -1209,6 +1214,8 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     if (D.logic) {
         P.logic = std::make_unique<sector_logic::Place>(D.logic);
         P.prop_boxes = std::move(D.prop_boxes);
+        P.light_prop.clear();
+        if (!D.prop_lights.empty()) { P.light_prop.assign(P.room_lights.size(), -1); for (const auto& [li, k] : D.prop_lights) P.light_prop[li] = k; }
         const auto& pr = P.logic->program().props;
         P.prop_shown.clear(); for (const auto& q : pr) P.prop_shown.push_back(!q.hidden);
         P.prop_solid.assign(pr.size(), 1); P.prop_pose.assign(pr.size(), glm::mat4(1.0f));
@@ -1683,7 +1690,7 @@ void PackagesSys::pkg_stream_poll() {
                 P.prop_pose[k] = m.pose(P.logic->program().props[k], t);
                 if (bool(P.prop_shown[k]) != m.shown) { P.prop_shown[k] = m.shown; props_changed = true; }
                 // (its boxes: gone while it moves, and put where it came to rest - the solid world is made again twice a move, not every frame)
-                const char solid = m.shown && !m.moving(t);
+                const char solid = m.shown && !m.moving(t) && !P.logic->program().props[k].goes(t);
                 if (solid == P.prop_solid[k]) continue;
                 P.prop_solid[k] = solid;
                 for (const auto& [ci, prop] : P.prop_boxes) if (prop == int(k)) {
@@ -2630,7 +2637,10 @@ bool PackagesSys::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>
         const float fade1 = pk.room_night ? pk.room_near : pk.room_fade1, fade0 = pk.room_night ? 0.65f * pk.room_near : pk.room_fade0;      // (`night near <m>`: by day, only that near)
         if (site_distance > fade1) continue;
         for (size_t li = 0; li < P.room_lights.size(); ++li) {
-            const glm::vec4& l = P.room_lights[li];
+            const int with = P.light_prop.empty() || P.prop_pose.empty() ? -1 : P.light_prop[li];      // (it goes with a moving part: where that is now)
+            glm::vec4 l = P.room_lights[li];
+            if (with >= 0) l = glm::vec4(P.base + glm::vec3(P.prop_pose[size_t(with)] * glm::vec4(glm::vec3(l) - P.base, 1.0f)), l.w);
+            const glm::mat3 turn = with < 0 ? glm::mat3(P.X) : glm::mat3(P.X) * glm::mat3(P.prop_pose[size_t(with)]);
             const auto& cone = P.room_cones[li];
             const bool flood = cone.reach > kRoomSpotReach;
             // Fade a field's floodlights together so the far goal stays lit from the opposite stand.
@@ -2645,9 +2655,12 @@ bool PackagesSys::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>
             if (dd >= fade1) continue;
             // (`lightin .. night`: off by day - a room whose glass is seen from outside; the tower's apartment glowed by day)
             const uint8_t kind = cone.kind;
-            if (kind == 1 && P.night < 0.5f) continue;
+            // (one that rides along - a train's, a cable car's - burns all day, but by day only for who is in it or beside it: nobody sees it from further off,
+            //  and the first lamp of a day's picture costs the lighting 0.9 ms)
+            const float aboard = kind == 1 && P.night < 0.5f ? with < 0 ? 0.0f : 1.0f - glm::smoothstep(12.0f, 20.0f, dd) : 1.0f;
+            if (aboard <= 0.0f) continue;
             if (!P.room_light_shown(li)) continue;      // (in a `zone`: only while it is drawn)
-            float w = l.w * sky_near * (1.0f - glm::smoothstep(fade0, fade1, dd));
+            float w = l.w * sky_near * aboard * (1.0f - glm::smoothstep(fade0, fade1, dd));
             if (!npc::shop::open(eng.rt_.time_of_day) && npc::shop::inside(glm::vec3(l))) w*=.12f;
             // (`lightin .. sky`, "towerlight" 2026-12-14: A WINDOW'S SKY LIGHT - a soft spot just inside the glass, aimed into
             //  the room, of the sky's colour, as strong as the day is: the sky seen through a big window lights a room far more
@@ -2660,7 +2673,7 @@ bool PackagesSys::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>
                     for (const auto& z : P.zones) if (in(z, eye) && in(z, glm::vec3(l))) { if (eng.pfx_) eng.pfx_->day_room_now = 1.0f - P.night; break; }
                 }
                 if (w <= 0.01f || !spots || li >= P.room_spots.size() || P.room_spots[li].w < -1.0f) continue;
-                const glm::vec3 ax = glm::normalize(glm::mat3(P.X) * glm::vec3(P.room_spots[li]));
+                const glm::vec3 ax = glm::normalize(turn * glm::vec3(P.room_spots[li]));
                 // ("aptfix" 2026-12-14, the owner on the RR path: "the light on the wall flickers a bit, mainly opposite the window")
                 // A sky portal is a LIGHT SPRITE, as `wash`: unshadowed, never in the list's random pick, summed exactly. Five
                 // shadowed 0.5 m sources a few metres from a pale wall gave it a soft shadow from a few rays a pixel and a pick
@@ -2674,7 +2687,7 @@ bool PackagesSys::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>
             }
             if (kind == 3) {      // (`lightin .. wash`: a cove's glow on the ceiling - a light sprite, state/lights.h)
                 if (!spots || li >= P.room_spots.size() || P.room_spots[li].w < -1.0f) continue;
-                const glm::vec3 ax = glm::normalize(glm::mat3(P.X) * glm::vec3(P.room_spots[li]));
+                const glm::vec3 ax = glm::normalize(turn * glm::vec3(P.room_spots[li]));
                 light_list_add_room_spot(P.to_chart(glm::vec3(l)), w * kRoomLampPower, ax, cone.inner, P.room_spots[li].w,
                                          glm::vec3(1.0f), -1.0f, true);
                 continue;
@@ -2683,7 +2696,7 @@ bool PackagesSys::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4>
             //  state/lights.h light_list_add_room_spot; without the list's pick - VIBE_OLD_LIGHTS, lp_lamp_pick off - it
             //  goes with the others as an all-round lamp, as before 2026-12-10)
             if (li < P.room_spots.size() && P.room_spots[li].w >= -1.0f && spots) {
-                const glm::vec3 ax = glm::normalize(glm::mat3(P.X) * glm::vec3(P.room_spots[li]));
+                const glm::vec3 ax = glm::normalize(turn * glm::vec3(P.room_spots[li]));
                 light_list_add_room_spot(P.to_chart(glm::vec3(l)), w * kRoomLampPower, ax, cone.inner, P.room_spots[li].w,
                                          flood && !cone.warm ? glm::vec3(.92f,1.04f,1.22f) : cone.film >= 0 ? cone.colour * eng.sys<LiveScreensSys>().light(cone.film) : cone.colour,
                                          flood ? .29f : -.1f, cone.glow, cone.reach);

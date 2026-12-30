@@ -22,19 +22,31 @@ link n7 n8
 link n8 n9
 link n9 lift
 link lift in
-villagers 5
-nightlife 0.5
+station 1
+riders 18
+nightlife 0.4
 spot porch0 -77.57 9.92 581.30 1.86
-spot terrace -46.20 9.92 585.25 2.47  -20.2 10.5 589.0
-spot terrace -52.40 9.92 585.25 2.47  -26.4 10.5 589.0
-spot terrace -57.80 9.92 585.25 2.47  -31.8 10.5 589.0
-spot terrace -64.20 9.92 585.25 2.47  -38.2 10.5 589.0
-spot terrace -69.40 9.92 585.25 2.47  -43.4 10.5 589.0
-spot terrace -73.00 9.92 585.25 2.47  -47.0 10.5 589.0
+spot terrace -42.00 9.92 585.56 2.47  -16.0 10.5 589.0
+spot terrace -48.00 9.92 585.55 2.47  -22.0 10.5 589.0
+spot terrace -59.60 9.92 585.55 2.47  -33.6 10.5 589.0
+spot terrace -65.60 9.92 585.55 2.47  -39.6 10.5 589.0
+spot terrace -71.20 9.92 585.55 2.47  -45.2 10.5 589.0
 spot group -54.39 9.92 584.10 -1.57
 spot group -55.39 9.92 584.10 1.57
 spot group -65.79 9.92 584.00 -1.57
 spot group -66.79 9.92 584.00 1.57
+spot trainside -43.95 9.92 585.25 -3.14
+spot trainside -45.85 9.92 585.25 -3.14
+spot trainside -50.15 9.92 585.25 -3.14
+spot trainside -52.05 9.92 585.25 -3.14
+spot trainside -55.55 9.92 585.25 -3.14
+spot trainside -57.45 9.92 585.25 -3.14
+spot trainside -61.75 9.92 585.25 -3.14
+spot trainside -63.65 9.92 585.25 -3.14
+spot trainside -67.15 9.92 585.25 -3.14
+spot trainside -69.05 9.92 585.25 -3.14
+spot trainside -73.35 9.92 585.25 -3.14
+spot trainside -75.25 9.92 585.25 -3.14
 seat bench -49.84 10.42 583.20 -3.14
 seat bench -51.34 10.42 583.20 -3.14
 seat bench -59.84 10.42 583.20 -3.14

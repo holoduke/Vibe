@@ -9,12 +9,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit_lib as K
 from kit_lib import box, poly, move, solid, cyl, part
 import highmill_plan as plan, highmill_neon as neon, highmill_street as street, highmill_air as air
-import neo_plan as neo
+import neo_plan as neo, neo_train as train
 
 ID = 'neo-line'
 OUT = os.path.join(neo.ROOT, 'assets', 'sectors', ID)
 MID = (60.0, -130.0)                                        # where its place stands
-SPEED, WAIT, CAR, TRAINS = 13.0, 16, 11.6, 4                # m/s; s at a station; m from car to car; how many go round
+SPEED, WAIT, CAR, TRAINS = 13.0, 20, 11.6, 4                # m/s; s at a station; m from car to car; how many go round
 PHASE = 0.10                                              # their clock's offset, of the time between two of them: the film's camera meets one (tools/video/moves_cut.py neo_city)
 # x, z, how high the rails lie; a station's name where one is (its middle)
 LINE = [
@@ -197,6 +197,7 @@ def station(R, name, i, number):
     with move(x, y, z, math.degrees(math.atan2(-dz, dx))):
         B = lambda gr, x0, y0, z0, x1, y1, z1, **k: box(gr, (x0, y0, min(-m * z0, -m * z1)), (x1, y1, max(-m * z0, -m * z1)), **k)
         face = lambda gr, x0, x1, y0, y1, z0, out: poly(gr, [(x0, y0, -m * z0), (x1, y0, -m * z0), (x1, y1, -m * z0), (x0, y1, -m * z0)], (0, 0, -m * out))
+        if full: B('metal_d', -LONG, F - 0.10, 1.36, LONG, F - 0.004, 1.61, col=True)      # (its edge, a hand's breadth from the train)
         B('floor_d', -LONG, F - 0.40, 1.60, LONG, F, 5.5, col=full); B('white', -LONG - 0.1, F - 0.62, 1.75, LONG + 0.1, F - 0.36, 5.6)
         B('black', -LONG - 0.8, 4.42, -1.9, LONG + 0.8, 4.62, 6.0); B('neon_c', -LONG - 0.8, 4.48, 6.0, LONG + 0.8, 4.55, 6.03); B('neon_v', -LONG - 0.8, 4.48, -1.93, LONG + 0.8, 4.55, -1.9)
         for q in range(6):
@@ -215,7 +216,7 @@ def station(R, name, i, number):
             B('black', X0, 3.5, 5.27, X1, 3.62, 5.37)
         solid((-LONG, F, min(-m * 5.24, -m * 5.4)), (LONG - 2.65, 4.4, max(-m * 5.24, -m * 5.4)), see=True)
         # doors in a wall of glass along the edge: open where the train's are
-        gaps = sorted(c * CAR + e for c in (-1, 0, 1) for e in (-3.1, 3.1)); a = -LONG
+        gaps = doorways(); a = -LONG
         for q in gaps + [LONG + 0.95]:
             b = q - 0.95
             if b - a > 0.3:
@@ -270,49 +271,45 @@ def poly_rail(m, x0, y0, x1, y1, z):
         solid((min(a, b), min(u, v), -m * z - 0.04), (max(a, b), max(u, v) + 0.95, -m * z + 0.04), see=True)
 
 
-# ------------------------------------------------------------------------------------------------ the trains
-def car(kind, paint, line_):
-    """One car, 11.2 m, its middle over the rails at (0, 0, 0), its front to the east. kind: head, middle, tail (a head turned round)."""
-    end = kind != 'middle'; y0 = 1.92
-    with move(0, 0, 0, 180.0 if kind == 'tail' else 0.0):
-        body = [(-5.6, y0, 1.28, 1.42, 9.0), (4.4 if end else 5.6, y0, 1.28, 1.42, 9.0)]
-        if end: body += [(5.2, y0 - 0.02, 1.26, 1.38, 7.0), (5.9, y0 - 0.12, 1.20, 1.24, 5.0), (6.35, y0 - 0.34, 1.06, 0.92, 4.0), (6.5, y0 - 0.48, 0.90, 0.60, 3.4)]
-        air.loft(paint, body, 28)
-        for s in (1, -1):
-            z = s * 1.292; Q = lambda g, a, b, c, d, e=0.0: poly(g, [(a, c, z + s * e), (b, c, z + s * e), (b, d, z + s * e), (a, d, z + s * e)], (0, 0, s))
-            Q('train_win', -5.2, 4.3 if end else 5.2, 1.78, 2.72); Q(line_, -5.5, 5.2 if end else 5.5, 0.98, 1.06); Q('fly_k', -5.5, 5.0 if end else 5.5, 0.62, 0.94)
-            for d in (-3.1, 3.1): Q('fly_k', d - 0.72, d + 0.72, 1.10, 2.96, 0.004); Q('train_win', d - 0.62, d - 0.04, 1.35, 2.84, 0.008); Q('train_win', d + 0.04, d + 0.62, 1.35, 2.84, 0.008)
-            for d in (-4.6, -1.5, 0.0, 1.5): Q(paint, d - 0.05, d + 0.05, 1.76, 2.74, 0.006)
-        for d in (-3.6, 2.6): box('fly_k', (d - 0.9, 0.12, -0.95), (d + 0.9, 0.55, 0.95))      # the wheels' boxes, astride the guide rail
-        for d in (-2.6, 0.4): box('fly_w', (d - 0.9, 3.30, -0.75), (d + 0.9, 3.52, 0.75))
-        if not end: box('fly_k', (5.55, 0.75, -1.08), (6.05, 3.12, 1.08))
-        box('fly_k', (-6.05, 0.75, -1.08), (-5.55, 3.12, 1.08))
-        if end:
-            poly('fly_glass', [(5.40, 3.02, -0.98), (5.40, 3.02, 0.98), (6.44, 1.86, 0.86), (6.44, 1.86, -0.86)], (1, 0.8, 0))
-            for s in (1, -1): box('fly_head' if kind == 'head' else 'fly_tail', (6.30, 1.18, s * 0.62 - 0.22), (6.56, 1.30, s * 0.62 + 0.22))
-            box(line_, (6.42, 1.52, -0.75), (6.57, 1.56, 0.75))
-
-
+# ------------------------------------------------------------------------------------------------ the trains (one car: neo_train.py), and the platforms' own doors
 PAINT = [('fly_w', 'fly_c'), ('fly_k', 'fly_m'), ('fly_w', 'fly_m'), ('fly_k', 'fly_c')]
+GAP, EDGE = 0.95, 1.84                                      # half a doorway in the platform's wall of glass; where that wall stands
 def cars():
     if K.LOD: return
     for t in range(TRAINS):
-        for c, kind in enumerate(('head', 'middle', 'tail')):
-            with part('t%d%s' % (t, 'abc'[c])): car(kind, *PAINT[t])
+        for c, kind in enumerate(('head', 'middle', 'tail')): train.parts('t%d%s' % (t, 'abc'[c]), kind, *PAINT[t])
+    P, at, step = line()
+    with move(-MID[0], 0, -MID[1]):
+        for j, (name, i) in enumerate(at.items()):
+            x, y, z = P[i]; dx, dz = way(i); m = SIDE[name]; F = 0.92
+            with move(x, y, z, math.degrees(math.atan2(-dz, dx))):
+                for to, k in (('f', 1), ('b', -1)):
+                    with part('g%d%s' % (j, to)):
+                        for q in doorways():
+                            a, b = (q + 0.004, q + GAP) if k > 0 else (q - GAP, q - 0.004); w = -m * (EDGE + 0.07)
+                            for o in (1, -1): poly('rail_glass@260', [(a, F + 0.05, w), (b, F + 0.05, w), (b, F + 2.02, w), (a, F + 2.02, w)], (0, 0, o))
+                            for y0, y1 in ((F + 0.02, F + 0.08), (F + 2.0, F + 2.06)): box('metal_d@260', (a, y0, w - 0.02), (b, y1, w + 0.02))
+                            for u in (a, b - 0.05): box('metal_d@260', (u, F + 0.08, w - 0.02), (u + 0.05, F + 2.0, w + 0.02))
+                            solid((a, F, w - 0.05), (b, F + 2.1, w + 0.05), see=True); K.P.col[-1] += ' prop g%d%s' % (j, to)
+
+
+def doorways(): return sorted(c * CAR + e for c in (-1, 0, 1) for e in train.DOORS)
 
 
 def write_logic():
-    P, at, step = line(); n = len(P); stops = {(i + round(CAR / step)) % n for i in at.values()}; k = 3; T = []      # (its middle car stands at the platform's middle: the first one a car further)
-    I = sorted(set(range(0, n, k)) | stops)
-    for i in I: T.append('%.2f %.2f %.2f%s' % (P[i][0] - MID[0], P[i][1], P[i][2] - MID[1], ' stop' if i in stops else ''))
+    P, at, step = line(); n = len(P); stops = {(i + round(CAR / step)) % n: 'left' if SIDE[name] > 0 else 'right' for name, i in at.items()}; k = 3; T = []      # (its middle car stands at the platform's middle: the first one a car further)
+    I = sorted(set(range(0, n, k)) | set(stops)); global STOP; STOP = {name: sorted(stops).index((i + round(CAR / step)) % n) for name, i in at.items()}      # (which of the track's stops each is)
+    for i in I: T.append('%.2f %.2f %.2f%s' % (P[i][0] - MID[0], P[i][1], P[i][2] - MID[1], ' stop ' + stops[i] if i in stops else ''))
     s = 'vibe-logic 1\n# NEO CITY\'S TRAIN (made by tools/planet/neo_line.py; what these lines are: src/engine/sector_logic.h). Metres from its place\'s middle.\nwake 1500\n\ntrack line speed %g wait %d\n' % (SPEED, WAIT)
     s += ''.join('  via  ' + '  '.join(T[i:i + 6]) + '\n' for i in range(0, len(T), 6)) + '\n'
-    for t in range(TRAINS): s += ''.join('prop t%d%s at 0 0 0 on line start %.4f behind %.1f reach 3.6\n' % (t, c, (t + PHASE) / TRAINS, CAR * j) for j, c in enumerate('abc'))
+    for t in range(TRAINS): s += ''.join(train.props('t%d%s' % (t, c), 'on line start %.4f behind %.1f reach 3.6' % ((t + PHASE) / TRAINS, CAR * j)) for j, c in enumerate('abc'))
+    for j, (name, i) in enumerate(at.items()): s += ''.join('prop g%d%s at 0 0 0 by line stop %d slide %.3f 0 %.3f\n' % (j, to, STOP[name], q * way(i)[0], q * way(i)[1]) for to, q in (('f', GAP - 0.03), ('b', 0.03 - GAP)))
     open(os.path.join(OUT, ID + '.logic'), 'w', newline='\n').write(s); print('trains     %d points, %d stops, %d trains' % (len(T), len(stops), TRAINS))
 
 
 def write_people():
-    """Who waits for the train: each platform is a part of its own (a `nav` for each: nobody walks from one to the next). They come out of the lift, stand by the doors, sit, talk."""
+    """Who waits for the train: each platform is a part of its own (a `nav` for each: nobody walks from one to the next). They come out of the lift, wait - by a doorway, on
+    a bench, looking over the city -, take the train and get off at another (npc/npc_train_ride.cpp)."""
     P, at, step = line(); F = 0.92; files = []
     for k, (name, i) in enumerate(at.items()):
         x, y, z = P[i]; dx, dz = way(i); m = SIDE[name]; y += F
@@ -322,9 +319,11 @@ def write_people():
         N = {'n%d' % j: (u, 3.2) for j, u in enumerate((-16.2, -12.6, -9.0, -5.0, -2.0, 1.0, 4.6, 8.0, 11.0, 15.6))}; N.update({'lift': (17.0, 4.5), 'in': (17.0, 6.3)})
         for n, p in N.items(): L.append('node %s %.2f %.2f %.2f' % (n, A(*p)[0], y, A(*p)[1]))
         for j in range(9): L.append('link n%d n%d' % (j, j + 1))
-        L += ['link n9 lift', 'link lift in', 'villagers 5', 'nightlife 0.5', 'spot porch0 %.2f %.2f %.2f %.2f' % (A(17.98, 6.7)[0], y, A(17.98, 6.7)[1], look(-1, -0.3))]
-        for u in (-13.4, -7.2, -1.8, 4.6, 9.8, 13.4): p, q = A(u, 2.75), A(u - 26, -1.0); L.append('spot terrace %.2f %.2f %.2f %.2f  %.1f %.1f %.1f' % (p[0], y, p[1], look(-0.8, -1), q[0], y + 0.6, q[1]))
+        L += ['link n9 lift', 'link lift in', 'station %d' % STOP[name], 'riders 18', 'nightlife 0.4', 'spot porch0 %.2f %.2f %.2f %.2f' % (A(17.98, 6.7)[0], y, A(17.98, 6.7)[1], look(-1, -0.3))]
+        for u in (-17.6, -11.6, 0.0, 6.0, 11.6): p, q = A(u, 2.45), A(u - 26, -1.0); L.append('spot terrace %.2f %.2f %.2f %.2f  %.1f %.1f %.1f' % (p[0], y, p[1], look(-0.8, -1), q[0], y + 0.6, q[1]))
         for u, v, a, b in ((-5.2, 3.9, 1, 0), (-4.2, 3.9, -1, 0), (6.2, 4.0, 1, 0), (7.2, 4.0, -1, 0)): p = A(u, v); L.append('spot group %.2f %.2f %.2f %.2f' % (p[0], y, p[1], look(a, b)))
+        for q in doorways():      # (either side of a doorway: who gets off goes between them)
+            for e in (-0.95, 0.95): p = A(q + e, 2.75); L.append('spot trainside %.2f %.2f %.2f %.2f' % (p[0], y, p[1], look(0, -1)))
         for q in (-9.0, 1.0, 11.0):
             for e in (-0.75, 0.75): p = A(q + e, 4.80); L.append('seat bench %.2f %.2f %.2f %.2f' % (p[0], y + 0.50, p[1], look(0, -1)))
         open(os.path.join(OUT, name + '.nav'), 'w', newline='\n').write('\n'.join(L) + '\n'); files.append(name + '.nav')
@@ -377,12 +376,13 @@ def make():
     f = os.path.join(OUT, 'place.pkg'); old = open(f).read() if os.path.exists(f) else ''; v = re.search(r'^version (\d+)', old, re.M)
     have = {l.split()[1]: l.rstrip('\n') for l in open(os.path.join(plan.OUT, 'place.pkg')) if l.startswith('material ')}
     have['train_win'] = 'material train_win       -2 0.022 0.028 0.036 glow 1.7 1.35 0.90 night lamp 0 1 untraced'
+    have.update({m: 'material %-15s %s' % (m, v) for m, v in train.MATERIALS.items()})
     have['pier'] = 'material pier            -1 0.44 0.44 0.43'; have['beam'] = 'material beam            -1 0.60 0.60 0.585'      # (concrete, not paint: under a street lamp white burns)
-    want = dict.fromkeys(g for n in ('line', 'cars') for g in mn.groups(os.path.join(OUT, n + '.mesh'))); lost = [g for g in want if g not in have]
+    want = dict.fromkeys(g.split('@')[0] for n in ('line', 'cars') for g in mn.groups(os.path.join(OUT, n + '.mesh'))); lost = [g for g in want if g not in have]
     if lost: sys.exit('neo_line.py: no material for ' + ' '.join(lost))
     x0, x1, z0, z1 = min(p[0] for p in P) - MID[0] - 6, max(p[0] for p in P) - MID[0] + 6, min(p[2] for p in P) - MID[1] - 6, max(p[2] for p in P) - MID[1] + 6
     t = '# NEO CITY\'S TRAIN (tools/planet/neo_line.py; docs/systems/highmill.md "The train").\nvibe-place 2\nid %s\nversion %s\ncity neo\nplaces %s.places\nbox plot %.0f %.0f %.0f %.0f top 46\nlogic %s.logic\n%s\n' % (ID, v.group(1) if v else '1', ID, x0, z0, x1, z1, ID, ''.join('nav %s\n' % q for q in navs))
-    t += 'stream line line.mesh read 5400 free 6200\ncol line.col\nstream cars cars.mesh read 3000 free 3400\nlevel near in 700 out 760 draw line:s cars:*\nlevel plain in 1600 out 1750 draw line:l1 cars:*\nlevel far draw line:l2\nroomlights 230 330\n\n' + '\n'.join(have[g] for g in want) + '\n'
+    t += 'stream line line.mesh read 5400 free 6200\ncol line.col\ncol cars.col\nstream cars cars.mesh read 3000 free 3400\nlevel near in 700 out 760 draw line:s cars:*\nlevel plain in 1600 out 1750 draw line:l1 cars:*\nlevel far draw line:l2\nroomlights 230 330\n\n' + '\n'.join(have[g] for g in want) + '\n'
     open(f, 'w', newline='\n').write(t); print('package    %s: %d squares of land kept clear' % (ID, len(rows)))
 
 

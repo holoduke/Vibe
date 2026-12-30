@@ -1,20 +1,26 @@
 # THE LOOKOUT OVER NEO CITY (tools/planet/neo_lookout.py; docs/systems/highmill.md "The lookout"). The road over it is made by
-#   vibe_sectors link assets/sectors home:mountain_road/west old-mill city-old-mill via neo-lookout -21580.0 -4162.0 225.1 via neo-lookout -22230.0 -3727.0 216.1 via neo-lookout -22350.0 -3387.0 197.1 via - -22651.0 -2907.0 205.0
+#   vibe_sectors link assets/sectors home:mountain_road/west old-mill city-old-mill keep -20690.0 -5029.0 via neo-lookout -21079.8 -4769.9 220.40 straight neo-lookout -21825.1 -3894.2 straight neo-lookout -22564.0 -3026.0 via - -22651.0 -2907.0 205.0
 vibe-place 2
 id neo-lookout
-version 1
+version 2
 places neo-lookout.places
+climate 1450 58
 heights ground/h_2-10-509-511.vht
 heights ground/h_2-12-2038-2046.vht
+heights ground/h_2-12-2039-2045.vht
 heights ground/h_2-12-2039-2046.vht
 heights ground/h_2-14-8154-8186.vht
 heights ground/h_2-14-8154-8187.vht
+heights ground/h_2-14-8155-8184.vht
 heights ground/h_2-14-8155-8185.vht
 heights ground/h_2-14-8155-8186.vht
 heights ground/h_2-14-8155-8187.vht
 heights ground/h_2-14-8156-8184.vht
 heights ground/h_2-14-8156-8185.vht
 heights ground/h_2-14-8156-8186.vht
+heights ground/h_2-14-8157-8183.vht
+heights ground/h_2-14-8157-8184.vht
+heights ground/h_2-14-8157-8185.vht
 box plot -18 -20 18 20 top 14
 roads neo-lookout.roads
 nav neo-lookout.nav

@@ -8,6 +8,7 @@
 #include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/systems/npcs.h"
 #include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/through_traffic.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/npc_dying.h"
@@ -20,6 +21,7 @@
 #include "engine/physics_world.h"
 #include "engine/place_frame.h"
 #include "engine/resource.h"
+#include "engine/sector_logic.h"
 #include "engine/sector_roads.h"
 #include "server/server.h"
 
@@ -33,6 +35,20 @@ namespace {
 constexpr float kCome = 420.0f, kGo = 560.0f;      // m from a place's edge: its people come, and go
 constexpr double kHomes = 9000.0;                  // m round home: the city's own people, and nobody else's
 
+// THE TRAINS OF A PLACE as its people are told of them (npc/train_ride.h). `frame`: the place's own metres -> the chart it stands in now.
+npc::trainride::Line line_of(std::shared_ptr<const sector_logic::Program> L, std::shared_ptr<glm::mat4> frame) {
+    npc::trainride::Line line;
+    const sector_logic::Trains T = sector_logic::trains_of(*L);
+    if (!T || int(T.starts.size()) > npc::trainride::kTrainsMost || T.each > npc::trainride::kCarsMost) return line;
+    line.trains = int(T.starts.size()); line.cars = T.each;
+    line.stand = [L, T](int k, double t) {
+        const auto s = T.stand(k, t);
+        return npc::trainride::Standing{ s.stop, s.since, s.left, s.stop < 0 ? 0 : -int(T.track->side[size_t(s.stop)]), sector_logic::Track::doors(s) };
+    };
+    line.car = [L, T, frame](int k, int c, double t) { return *frame * T.car(*L, k, c, t); };
+    return line;
+}
+
 uint32_t seed_of(const std::string& id) { uint32_t h = 2166136261u; for (const char c : id) h = (h ^ uint8_t(c)) * 16777619u; return h | 1u; }
 }  // namespace
 
@@ -41,6 +57,7 @@ void SectorPeopleSys::frame_of(Guest& g) const {
         const glm::dmat4 X = place_frame::to_chart(globe::current(), p.of.base);
         p.at = glm::vec3(X[3]);
         p.turn = float(std::atan2(X[0].z, X[0].x));
+        if (p.frame) *p.frame = glm::mat4(X);
     }
     g.serial = globe::chart_serial();
 }
@@ -63,6 +80,11 @@ void SectorPeopleSys::begin(std::vector<PkgPeople> all) {
             const res::Blob file = res::read(p.of.nav);
             if (!file.ok) { log::warnf("[people] %s: %s", p.of.id.c_str(), file.error.c_str()); return std::move(g); }
             if (!w->add_site_text(std::string(file.text()), p.at, p.turn)) { log::warnf("[people] %s: no `node` in %s", p.of.id.c_str(), p.of.nav.c_str()); return std::move(g); }
+        }
+        for (Part& p : g.parts) if (p.of.logic && !g.train) {
+            p.frame = std::make_shared<glm::mat4>(1.0f);      // (of the chart it was made for: at and turn say the same)
+            *p.frame = glm::rotate(glm::translate(glm::mat4(1.0f), p.at), -p.turn, glm::vec3(0.0f, 1.0f, 0.0f));
+            if (auto line = line_of(p.of.logic, p.frame)) { w->set_train(std::move(line)); g.train = true; }
         }
         // (the roads, and who drives there: engine/sector_roads.h. A place has one with cars. Rings go together, each a circuit of its own; a road with two ends
         //  is another kind of course - there and back - and is driven where it is the only one, or the first)
@@ -149,6 +171,7 @@ void SectorPeopleSys::tick(float dt) {
     static const bool off = std::getenv("VIBE_NO_SECTOR_PEOPLE") != nullptr;      // VIBE_NO_SECTOR_PEOPLE=1: hosted places and villages without their people (what they cost, by difference)
     if (off || !eng.pkgs_) return;
     if (!g_.id.empty() && g_.serial != globe::chart_serial()) carry();
+    if (on_ && g_.train) eng.npc_->train_clock(eng.sys<SectorsSys>().logic_time());      // (what this frame draws its trains by)
     if (job_.valid() && job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         Guest n = job_.get();
         if (!n.w) failed_ = n.id;

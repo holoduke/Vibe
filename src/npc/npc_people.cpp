@@ -184,6 +184,7 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
     const auto needs=population.day(id,now,fair);
     using town::Intent;
     using town::Hobby;
+    if (a.rider) { think_rider(a,plan); return; }
     if (a.porch>=0) {
         const auto& life=population.history[id].life;
         const bool market=now>=8 && now<19;
@@ -533,6 +534,7 @@ void World::Impl::zone_start(Agent& a) {
         population.hobby(a.resident)==town::Hobby::Photography) a.item=uint8_t(Item::Camera);
     a.b_away = a.b_leave = false;
     a.indoors=false; a.visiting=-1;
+    if (a.rider) { rider_start(a); return; }
     if (a.porch>=0) {
         const auto& door=spots[a.porch];
         a.pos=door.p; a.at_node=door.node; a.yaw=door.yaw+3.14159265f;
@@ -806,6 +808,7 @@ void World::Impl::wake_zones() {
         for (Agent& a : agents) {
             if (a.kind != Kind::Person || int(a.zone) != int(z) + 1) continue;
             if (companion.riding && companion.id==a.resident+1) continue;
+            if (a.rider && a.tr>=2) continue;      // (in the train, wherever that is)
             if (near_) {
                 town_bind(a); zone_start(a);
                 if (a.porch>=0 && !a.indoors && zone_villagers.count(a.zone)) already_out(a);      // (only now, that nobody sees it)
@@ -1992,6 +1995,7 @@ void World::injury_pace(int id, float speed) {
 
 void World::Impl::step_person(Agent& a, float dt) {
     if (a.fallen) return;
+    if (a.rider && a.tr==1 && a.gone<=0) return;      // (behind the lift: npc_train_ride.cpp)
     if ((pad.active || a.clearing_pad) && pad_step(a,dt)) return;
     if (a.indoors && a.gone<=0 && !a.fight && !a.taken && a.mood==Mood::Calm) return;
     if (a.asleep) return;                  // (of an added site nobody is near: not there)

@@ -159,6 +159,9 @@ struct Agent {
     Role role = Local;
     bool indoors=false;
     int porch=-1, mattress=-1, visiting=-1, visitEnd=-1;
+    // somebody whose day is a train's line (npc_train_ride.cpp): 0 on the platform, 1 behind the lift, 2 getting on, 3 in his seat, 4 getting off
+    bool rider = false, tr_home = false; uint8_t tr = 0; int8_t tr_train = -1, tr_car = -1, tr_seat = -1, tr_door = 0, tr_side = 0, tr_to = -1;
+    float tr_t = 0.0f, tr_yaw = 0.0f; double tr_at = 0.0; glm::vec3 tr_from{0.0f};
     std::vector<Task> tasks;             // the next is at the back
     std::vector<int> route;              // nodes still to pass, the next at the back
     int at_node = -1;
@@ -418,6 +421,18 @@ struct World::Impl {
     std::map<uint8_t, int> zone_villagers;   // (added sites with people who live there: "villagers <n>" - npc_village.cpp)
     std::map<uint8_t, float> zone_nightlife;  // ("nightlife <share>": so many of them are out by night - hours_of)
     void add_villagers(size_t zi, int limit);
+    // WHO TAKES THE TRAIN (npc_train_ride.cpp): the line as it is told (World::set_train), its clock, a bit a seat of every car, which site is which stop
+    trainride::Line train; double train_t = 0.0; std::vector<uint32_t> train_taken; bool train_begun = false;
+    std::map<uint8_t, int> zone_riders, zone_station;      // ("riders <n>", "station <stop>")
+    struct Placed { glm::vec3 pos{0.0f}, aim{0.0f}; float yaw = 0.0f, speed = 0.0f, act_t = 0.0f; Pose pose = Pose::Stand; Act act = Act::None; uint8_t style = 0; };
+    void add_riders(size_t zi, int limit);
+    int  station_of(const Agent& a) const, spot_in(uint8_t zone, const char* kind) const, ride_to(int from);
+    void rider_home(Agent& a, float least, float most), rider_out(Agent& a), rider_start(Agent& a), think_rider(Agent& a, std::vector<Task>& plan);
+    float next_train(int stop) const;
+    double line_now() const;
+    uint32_t& car_taken(const Agent& a);
+    Placed rider_place(const Agent& a, double t) const;
+    void rider_put(Agent& a, double t), rider_seat(Agent& a, int k, int c, uint32_t salt), rider_views(std::vector<View>& out) const, train_tick();
     float hours_of(const Agent& a) const;    // (the hour by his own day: a night person's is eight hours behind the clock)
     void already_out(Agent& a);
     bool hikers = true;                      // (World::set_hikers)

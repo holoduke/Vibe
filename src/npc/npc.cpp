@@ -161,6 +161,10 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
             int n = 0; ls >> n; if (zone > 0 && n > 0) zone_shoppers[zone] = n;
         } else if (kw == "villagers") {         // ("villagers <n>": that many people live there, each behind one of its "porch" spots - npc_village.cpp)
             int n = 0; ls >> n; if (zone > 0 && n > 0) zone_villagers[zone] = std::min(n, 200);
+        } else if (kw == "riders") {            // ("riders <n>" and "station <stop>": a platform, and who takes the train there - npc_train_ride.cpp)
+            int n = 0; ls >> n; if (zone > 0 && n > 0) zone_riders[zone] = std::min(n, 60);
+        } else if (kw == "station") {
+            int n = -1; ls >> n; if (zone > 0 && n >= 0) zone_station[zone] = n;
         } else if (kw == "nightlife") {         // ("nightlife <0..1>": that share of its villagers is out by night and sleeps by day)
             float n = 0.0f; ls >> n; if (zone > 0 && n > 0.0f) zone_nightlife[zone] = std::min(n, 1.0f);
         }
@@ -540,7 +544,7 @@ void World::populate(uint32_t seed, int traffic) {
         if (!desks.empty()) for (int i = 0; i < 2; ++i) add(Floater, -1, -1);
         // outside: every group but one, most of those who look up, half of the apron's edge, half of the things to see to
         // (a site where people LIVE - `villagers` - has nobody else about: its groups, its views and its work are theirs - npc_village.cpp)
-        const bool lived_in = w.zone_villagers.count(zone) != 0;
+        const bool lived_in = w.zone_villagers.count(zone) != 0 || w.zone_riders.count(zone) != 0;
         const std::vector<int> group = of_kind(w.spots, "group"), watch = shuffled(of_kind(w.spots, "watch")),
                                edge = shuffled(of_kind(w.spots, "edge")), tech = shuffled(of_kind(w.spots, "tech"));
         // (an airbase - a site with guards - has no visitors: its groups are ground crew who talk)
@@ -652,6 +656,7 @@ void World::populate(uint32_t seed, int traffic) {
             }
         }
         w.add_villagers(zi, limit);
+        w.add_riders(zi, limit);
     };
     for (size_t zi=0; zi<w.zones.size(); ++zi)
         if (w.zones[zi].cafe_guests<0 && !w.zones[zi].late) populate_zone(zi,crowdLimit);
@@ -1677,6 +1682,7 @@ void World::views(std::vector<View>& out) const {
             b.pos=sports::position(b.aim,b.yaw,b.style,b.act_t);
         }
     }
+    w.rider_views(out);      // (who is in the train is where the train is now: npc_train_ride.cpp)
     // A STORY SCENE'S CLEAR BOXES (set_scene_clear): who stands or drives in one is not shown - hidden as somebody who is
     // not in the world (a person: in no car). Only here: the world itself goes on as it is.
     if (!w.scene_clear.empty())

@@ -403,6 +403,7 @@ struct SceneUBO {
     glm::vec4  tunnel_mouth[4]; // the portals of the two nearest tunnels (places/tunnels.cpp, shaders/tunnel_mouth.glsl)
     glm::vec4  water_mirror;    // x 1 = the water may mirror the last frame's picture, y which of the two (shaders/water_mirror.glsl; water/water_mirror.cpp)
     glm::vec4  air_light[8];    // the light in the air over a city at night: four times its middle and radius, its colour and height (shaders/air_light.glsl; package_stream.cpp)
+    glm::vec4  green_land[2];   // hills of places' own that stay green: x, z, how far round, up to which height (engine/green_land.h; scene_ubo.glsl green_height)
     glm::vec4  layout_end;      // ALWAYS LAST (new members go before it): x = sizeof(SceneUBO); the start-up check of exe against shaders folder (engine/spirv_layout.h, layout_probe.comp)
 };
 
