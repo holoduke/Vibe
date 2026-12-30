@@ -209,7 +209,7 @@ bool  deck(float x, float z, float& h);
 // field is laid out in that chart's coordinates: the lines are carried into it first.
 // `jn`: the junctions' records for the shaders (4 x kJnMax vec4: record r at jn[4 r]), in the
 // field's coordinates (below).
-bool bake(glm::vec2 center, std::vector<uint8_t>& a, std::vector<uint8_t>& b, glm::vec4& bbox, const globe::Ring& ring, glm::vec4* jn = nullptr);
+bool bake(glm::vec2 center, std::vector<uint8_t>& a, std::vector<uint8_t>& b, glm::vec4& bbox, const globe::Ring& ring, glm::vec4* jn = nullptr, bool wide = false);      // (`wide`: over the frame's workers - the frame waits for it, after a jump)
 
 // THE JUNCTION: where the castle lane leaves the coast road.
 // The field holds ONE road per texel (the nearest), read bilinearly - so where two roads meet,

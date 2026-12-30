@@ -88,12 +88,15 @@ struct Turns {
     bool off = false;                             // (everybody takes what he asks for: to compare)
 
     // The frame's budget for all streamers together, by how the last frame went.
-    static double budget_ms(double last_frame_ms, bool opening) {
-        if (opening) return 6.0;
+    // `hurry`: at start-up, and when the place the camera is in is not there yet (a jump).
+    static double budget_ms(double last_frame_ms, bool hurry) {
+        if (hurry) return 6.0;
         return last_frame_ms > 23.0 ? 1.5 : last_frame_ms > 16.7 ? 2.5 : 3.5;
     }
-    void begin(double last_frame_ms, bool opening) {
-        total = left = budget_ms(last_frame_ms, opening);
+    bool hurry = false;
+    void begin(double last_frame_ms, bool in_a_hurry) {
+        hurry = in_a_hurry;
+        total = left = budget_ms(last_frame_ms, hurry);
         for (Of& o : of) { if (o.urgent < 1e8f && !o.served) ++o.waited; else o.waited = 0; o.served = false; }
     }
     // Work is waiting; its most urgent piece is this many metres (or seconds: all use the same) from being needed.
@@ -160,6 +163,7 @@ struct Second {
 
 struct Director {
     Second second;
+    bool nothing_here = false; // the camera is in a place of which nothing can be drawn yet (its streamer sets it, for the next frame)
     bool cinema = false;       // a scene or the film camera had the picture in the last frame (who does sets it, every frame)
     Motion motion;
     Turns  turns;

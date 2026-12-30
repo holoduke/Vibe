@@ -352,6 +352,47 @@ For frame work that borrows local data, declare `jobs::FrameJobs` from `engine/f
 - `render/mesh_part_cull.cpp` prepares sun visibility during camera culling on shadow frames with at least 1,024 parts. The worker owns the shadow slots and the second half of the mapped input. The frame thread joins before flushing either range.
 - `render/rt.cpp` filters glass and unavailable structures, keeps the ordered refit hash and writes lamps on the frame thread. Workers fill disjoint instance, material and previous-transform slots in batches of at least 768. No worker grows a vector or issues Vulkan commands.
 
+- `places/castle_mesh.cpp` `mesh_parts_now` groups the frame's parts in stretches of 512, a stretch per range: it is the frame's first look at most of them, and they lie far apart in memory. `vehicles/car_stream.cpp` looks through the 20,000 car parts in the same way.
+- `render/mesh_part_cull.cpp` picks the camera's parts in three steps: workers decide what is in view and at which level, the frame thread takes the shared buffers' entries and the cross-fades' state in the list's order, workers write the records. Records are written whole: the memory is the card's.
+- `vehicles/traffic_cars.cpp` decides where every car is on the frame thread and puts the parts of all of them there (`jeep_place`, a car's own parts only) on the workers afterwards.
+
+### Who does what, and how to see it
+
+| Threads | Work | Rule |
+| --- | --- | --- |
+| Frame thread | game rules, commands for the card, all Vulkan uploads | never waits for a file or for work that nobody needs this frame |
+| 6 frame workers (two fewer than the cores' threads, 6 at most) | pieces of this frame: poses, culling, ray-tracing records, clothes, fluids, traffic | microseconds to a millisecond; joined before the frame ends |
+| 2 long workers, low priority | the map, the ground's patches, craters, the sun behind far hills, sounds | may take many frames |
+| 2 to 6 loading bodies, low priority (`jobs::Background`, three eighths of the threads) | files, roads, cliffs, solid boxes | nearest first |
+
+`VIBE_LOG_JOBS=1` writes a line every 300 frames: what the frame thread itself ran for, what each kind of worker ran for, how long the frame stood waiting for its workers, and how many cores the whole game used.
+
+**Work that made one frame long, and what became of it** (30 December 2026; a jump from home into Neo City and back, 1720 x 720):
+
+| Was done by the frame thread in one go | Now |
+| --- | --- |
+| Paving of the roads of a chart sorted into cells, 11 ms | sorted on a loading body; the frame thread waits for it only if somebody stands on such a road |
+| Cliffs and sandstone of the place that was left waited for | the job is marked stale and dropped when it ends |
+| Lines of far planting read from text | read by the body that reads the file |
+| The road map after a jump, 67 ms | rows shared by all workers, 20 ms (`highway::bake` `wide`: byte for byte the same) |
+| Thousands of parts of the left place freed in one frame, 21 ms | 1 ms a frame |
+| Shapes of the solid boxes round the feet, one after the other | side by side |
+
+Frames of more than 25 ms in the seconds after a jump: 14 to 18 before, 2 to 3 now. After coming home: 11 before, 2 to 3 now; there it was the card (next paragraph).
+Left: the ground under the player's car (10 ms once a jump, on all cores already), the exchange of the height map (11 ms, it waits for the card), and now and then a single model whose hand-over to the card takes 25 to 35 ms (`+pf-mesh`; not every time, cause not found).
+
+**The ground's pictures are filled by the card's clock** (`bake_tiles.h` `Pace`): a tile beside a paved place costs 6 ms, in open land a tenth of that. Four tiles a frame made 24 frames of 25 to 38 ms after coming home. Now as many tiles are drawn as fit in 6 ms by the times of the last frames, one at least; until a level is whole the ground is worked out per pixel as ever, so the picture is the same.
+
+**In busy places** (rush hour, 1280 x 536 so that the frame waits for the processor, old and new build in turn; median ms):
+
+| View | Before | Now | Before, other programs busy | Now |
+| --- | ---: | ---: | ---: | ---: |
+| Shoreside | 5.71 | 5.37 | 10.68 | 9.87 |
+| Hotel forecourt | 6.13 | 5.64 | 11.23 | 10.14 |
+| Highway at (1302, 1534) | 5.29 | 5.15 | 9.74 | 8.87 |
+
+At full resolution the card needs longer than the frame thread in all of these: there the gain is in the longest frames, not in the average.
+
 ### Shoreside measurement on 18 December 2026
 
 Fixed view at (1903.5, 50.3, 2690.2) facing yaw -0.25, pitch -0.028 at 13:00. Eight cores, 16 logical processors and six frame workers. The 1280×720 test used 640×360 internal rendering to expose CPU work. Both runs used `VIBE_LOG_FRAME_TIMES=600 VIBE_LOG_PART_CULL=1 VIBE_LOG_TLAS=1`. Frame statistics cover frames 601–2351. Section times average the last five profiler reports and can overlap.

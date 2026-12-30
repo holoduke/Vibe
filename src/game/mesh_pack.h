@@ -11,6 +11,7 @@
 // A release ships only the .pmesh (tools/texpack/meshpack_main.cpp, vibe_meshpack); the game reads the text when it
 // is there (a developer's tree, the Blender scripts write it) and the packed file when it is not.
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -91,6 +92,9 @@ bool source_key(const char* text_path, Key& out);
 std::string cooked_path(const char* text_path);
 // False: not there, another version, another key, or damaged (then: cook again).
 bool read(const std::string& file, const Key& key, std::vector<Group>& out, uint32_t version = kVersion);
+// Only the groups whose names `keep` says yes to: the table of contents is read, then those groups and nothing else (a tower's
+// far models are a hundredth of its file).
+bool read_some(const std::string& file, const Key& key, const std::function<bool(const char*)>& keep, std::vector<Group>& out, uint32_t version = kVersion);
 // Written whole under another name, then renamed.
 bool write(const std::string& file, const Key& key, const std::vector<Group>& groups, uint32_t version = kVersion);
 

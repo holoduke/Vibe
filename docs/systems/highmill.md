@@ -266,6 +266,10 @@ tower: `vibe_sectors overview assets/sectors`.** At night the lit rooms are draw
 `fg_clusters` in the real glass, `fs_rooms` in the blocks. So a building with a curtain wall gets no baked far card (`part_imp_rules.h imp_keeps_group`): that has one
 light for all its panes, and the towers stood as grey blocks from 1.5 km on.
 
+**Coming in (2026-12-30):** a quarter's plain towers and boxes come first, then each design's walls and its shops by the distance to its nearest tower
+([loading-and-streaming.md](loading-and-streaming.md), "Designs on plots come in one design at a time"). A design that is only seen from afar never
+has its shops read. A new design needs nothing for it but its own files; one file for several designs would undo it.
+
 ## What it changed elsewhere
 
 - **Blotches on walls beyond 24 m** (`dl_vis.glsl`, the far occlusion rays): their turn stood still on the surface, and Ray Reconstruction could

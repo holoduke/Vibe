@@ -8,6 +8,7 @@
 
 #include "engine/castle_island.h"
 #include "engine/first_run.h"
+#include "engine/cpu_prof.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/airfield.h"
@@ -21,6 +22,9 @@
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/roadside_props.h"
+#include "engine/vk_engine/state/jeep.h"
+#include "engine/road_walk.h"          // (sector_road_floor)
+#include "engine/sector_roads.h"
 #include "engine/physics_world.h"
 #include "engine/place_package.h"      // (the chapel: a place package)
 #include "engine/world_places.h"
@@ -47,6 +51,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <future>
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -1143,28 +1148,54 @@ void SitesSys::phys_stream_tick() {
     // THE SLOPING PAVED PADS (2026-12-01; a level pad is collider boxes: rocket.cpp paved_colliders): a ramp to a road, a
     // drive's end, the airfield road - their tops as triangles in the static cells (group kStaticPaving), in pieces of at
     // most 8 m (a triangle goes to the cell of its middle). Sent again whenever the pads change (the airfield's come later).
-    if (static uint64_t sent = ~0ull; eng.sys<PackagesSys>().pkg_lists_gen() * 65536u + eng.drive_pads_.size() != sent) {      // (the pads are the chart's: a change of chart writes them again - pkg_lists_gen)
-        sent = eng.sys<PackagesSys>().pkg_lists_gen() * 65536u + eng.drive_pads_.size();
-        std::vector<glm::vec3> tri;
-        for (const DrivePad& p : eng.drive_pads_) {
-            if (std::abs(p.h1 - p.h0) <= 1e-3f) continue;
-            const int nx = std::max(1, int(std::ceil((p.x1 - p.x0) / 8.0f))), nz = std::max(1, int(std::ceil((p.z1 - p.z0) / 8.0f)));
-            auto at = [&](int i, int j) {
-                const float t = float(i) / float(nx);
-                return glm::vec3(p.x0 + (p.x1 - p.x0) * t, p.h0 + (p.h1 - p.h0) * t, p.z0 + (p.z1 - p.z0) * float(j) / float(nz));
-            };
-            auto push = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {      // (wound so the face looks up)
-                if (glm::cross(b - a, c - a).y < 0.0f) std::swap(b, c);
-                tri.push_back(a); tri.push_back(b); tri.push_back(c);
-            };
-            for (int j = 0; j < nz; ++j)
-                for (int i = 0; i < nx; ++i) { push(at(i, j), at(i + 1, j), at(i + 1, j + 1)); push(at(i, j), at(i + 1, j + 1), at(i, j + 1)); }
-        }
-        const std::vector<glm::vec3>& roads = eng.sys<PackagesSys>().pkg_road_triangles();      // (and the hosted places' roads)
-        tri.insert(tri.end(), roads.begin(), roads.end());
-        eng.physics_->static_set_triangles(PhysicsWorld::kStaticPaving, tri.data(), tri.size());
+    // The sorting into cells is a worker's (2026-12-30: a city's roads are 60,000 triangles, and each of its files coming in was 10 - 20 ms
+    // of a frame here). When the chart has changed what lies there is in the numbers of another one: it goes at once, and the new is waited for
+    // where somebody stands or drives on such a road.
+    struct Paving { PhysicsWorld::StaticTriangles cells; size_t triangles = 0; };
+    static std::future<Paving> paving;
+    static uint64_t sent = ~0ull;
+    static uint32_t sent_chart = ~0u;
+    const auto put = [&] {
+        CPU_SCOPE("+ph-paving");
+        Paving p = paving.get();
         static const bool lp = std::getenv("VIBE_LOG_FEET") != nullptr;
-        if (lp) log::infof("[feet] the sloping pads: %zu triangles in the static cells (of %zu pads)", tri.size() / 3, eng.drive_pads_.size());
+        if (lp) log::infof("[feet] the sloping pads: %zu triangles in the static cells (of %zu pads)", p.triangles, eng.drive_pads_.size());
+        eng.physics_->static_set_triangles(PhysicsWorld::kStaticPaving, std::move(p.cells));
+    };
+    if (paving.valid() && paving.wait_for(std::chrono::seconds(0)) == std::future_status::ready) put();
+    const uint64_t have = eng.sys<PackagesSys>().pkg_lists_gen() * 65536u + eng.drive_pads_.size();      // (the pads are the chart's: a change of chart writes them again - pkg_lists_gen)
+    const bool other_chart = globe::chart_serial() != sent_chart;
+    if (have != sent && (other_chart || !paving.valid())) {
+        const bool first = sent == ~0ull;
+        sent = have; sent_chart = globe::chart_serial();
+        paving = std::async(std::launch::async, [pads = eng.drive_pads_, roads = eng.sys<PackagesSys>().pkg_road_surfaces()] {
+            Paving out;
+            std::vector<glm::vec3> tri;
+            for (const DrivePad& p : pads) {
+                if (std::abs(p.h1 - p.h0) <= 1e-3f) continue;
+                const int nx = std::max(1, int(std::ceil((p.x1 - p.x0) / 8.0f))), nz = std::max(1, int(std::ceil((p.z1 - p.z0) / 8.0f)));
+                auto at = [&](int i, int j) {
+                    const float t = float(i) / float(nx);
+                    return glm::vec3(p.x0 + (p.x1 - p.x0) * t, p.h0 + (p.h1 - p.h0) * t, p.z0 + (p.z1 - p.z0) * float(j) / float(nz));
+                };
+                auto push = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {      // (wound so the face looks up)
+                    if (glm::cross(b - a, c - a).y < 0.0f) std::swap(b, c);
+                    tri.push_back(a); tri.push_back(b); tri.push_back(c);
+                };
+                for (int j = 0; j < nz; ++j)
+                    for (int i = 0; i < nx; ++i) { push(at(i, j), at(i + 1, j), at(i + 1, j + 1)); push(at(i, j), at(i + 1, j + 1), at(i, j + 1)); }
+            }
+            for (const RoadSurface& r : roads)      // (and the hosted places' roads)
+                for (const glm::vec3& p : *r.tri) tri.push_back(glm::vec3(r.X * glm::vec4(p, 1.0f)));
+            out.triangles = tri.size() / 3;
+            PhysicsWorld::static_sort_triangles(tri.data(), tri.size(), out.cells);
+            return out;
+        });
+        if (other_chart) {
+            const auto on_road = [](glm::vec3 p) { float d = 0.0f, y = 0.0f; return sector_road_floor().near_edge(p.x, p.z, d, y); };      // (within 8 m of one)
+            if (first || on_road(eng.player_.position) || (eng.jeep_ && on_road(glm::vec3(eng.jeep_->st.body[3])))) put();
+            else eng.physics_->static_set_triangles(PhysicsWorld::kStaticPaving, PhysicsWorld::StaticTriangles{});
+        }
     }
     eng.physics_->static_stream(&pl, 1);
     // VIBE_LOG_PHYS: the simulated car twice a second - where, its wheels' contact, its origin (the ground line under

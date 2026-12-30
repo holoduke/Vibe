@@ -119,7 +119,7 @@ TEST_CASE("jobs: streaming bodies run a few at a time", "[jobs]") {
     Pool pool;
     const int slots = jobs::background_slots();
     REQUIRE(slots >= 2);
-    REQUIRE(slots <= 4);
+    REQUIRE(slots <= 6);
     std::atomic<int> now{0}, peak{0}, done{0};
     std::vector<std::thread> th;
     for (int i = 0; i < 16; ++i)

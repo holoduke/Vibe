@@ -4036,6 +4036,8 @@ file <path> <bytes> <fnv1a64>     with these the package is SEALED: every file m
   plot lights two or three of the four window groups (`night windows`), which ones and in which tone by its number;
   one plot in six is "away": one lit group, a tenth of the rooms' light through its glass, its room lamps off until
   somebody walks in. What is not drawn is not in the ray-tracing structure.
+  `read` / `free` are for the plain models and the boxes; a design's shell and props come and go by the distance to its own plots
+  (loading-and-streaming.md "Designs on plots come in one design at a time"), so a design with many far plots costs little.
   Hook: `VIBE_PLACE_PLOT_LOD=<id>:<n>` (every plot at 0 shell + props / 1 plain / 2 box).
 - A sidecar also takes `mown x0 z0 x1 z1` (short grass) and `bed x y z  x y z  width` (where a player lies down).
 

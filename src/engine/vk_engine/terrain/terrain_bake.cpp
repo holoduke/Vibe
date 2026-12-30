@@ -552,7 +552,7 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
             lv.c = c;
         }
     }
-    int spare = bake_tiles::schedule(updates, std::span(S.level, size_t(S.levels)), S.want_min, T, flying);
+    int spare = bake_tiles::schedule(updates, std::span(S.level, size_t(S.levels)), S.want_min, T, flying, S.pace.tiles());
     // THE GROUND BEFORE THE FEET (engine/foot_ground.h): its two levels follow the eye like the others, but only while they are looked
     // at and the eye goes no faster than on foot. Filled a tile a frame, the coarser first: what is not there yet is worked out per
     // pixel as ever. (VIBE_NO_NEAR_GROUND=1: always so.)
@@ -677,7 +677,7 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
     S.lmin = le;
     ++S.unread_frames;
     for (int l = S.want_min; l < le; ++l) ++S.unread[l];
-    S.texels_frame = updates.texels();
+    S.texels_frame = S.slot_texels[eng.prof_slot_] = updates.texels();
     if (rects.empty()) return;
 
     const auto barrier = [&](VkImageLayout from, VkImageLayout to) {

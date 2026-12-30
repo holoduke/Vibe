@@ -70,6 +70,7 @@
 #include "engine/frame_jobs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -534,47 +535,91 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         else prepare_sun();
     }
 
+    // IN THREE STEPS (2026-12-30): what is in view and at which level (all cores: thousands of boxes far apart in memory), the shared
+    // buffers' entries and the cross-fades' state (this thread, in the list's order), and the records (all cores again).
+    cpuprof::Lap lap;
+    struct Pick { const CastleMeshGpu* g; int32_t lod; float fade; uint32_t ifirst; bool batched; VkDeviceAddress verts; };
+    static std::vector<int8_t> level;      // (per part: 0 not drawn, else its level + 2)
+    static std::vector<uint8_t> group_in;
+    static std::vector<Pick> picks;
+    level.resize(parts.size());
+    group_in.assign(groups.size(), 0);
+    picks.clear();
+    const auto is_car = [&](const CastleMeshGpu* gp) { return !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size(); };
     // (group by group - castle_mesh.cpp mesh_part_groups: a group out of view, or all of it too small to draw, is
     //  not walked. A part lies inside its group's box, so it is no bigger and no nearer than the box.)
-    for (const MeshPartGroup& G : groups) {
-      if (n >= PartCullState::kCap) break;
-      if (!aabb_visible(fv.frustum, G.bmin, G.bmax)) continue;
-      if (!mesh_lod_off && !G.keep) {
-          const float gd = std::max(glm::distance(fv.eye_pos, glm::clamp(fv.eye_pos, G.bmin, G.bmax)), 0.5f);
-          if (0.5f * glm::length(G.bmax - G.bmin) * (lod_scale / gd) < 1.5f * lod_px) continue;
-      }
-      for (uint32_t gi = G.first; gi < G.first + G.count; ++gi) {
-        if (n >= PartCullState::kCap) break;
-        const CastleMeshGpu* gp = parts[gi];
-        const CastleMeshGpu& g = *gp;
-        if (g.tex_albedo == -3) continue;                                                     // (glass: the glass pass)
-        if (g.imp_frame == frame_number_) continue;                                           // (its group's far card: part_impostor.cpp)
-        if (scl_->ready && g.cl_part >= 0 && size_t(g.cl_part) < scl_->parts.size()) continue;   // (its clusters: cull_static_clusters)
-        if (!aabb_visible(fv.frustum, g.bmin, g.bmax)) continue;
-        // (too small to draw: draw_castle_meshes skips it before it would ask for the slot - castle_mesh.cpp
-        //  "WHICH LEVEL"; most of the parts in view are such, so they are not sent at all)
-        if (!mesh_lod_off && g.emissive.a <= 0.0f) {
-            const float d = std::max(glm::distance(fv.eye_pos, glm::clamp(fv.eye_pos, g.bmin, g.bmax)), 0.5f);
-            if (0.5f * glm::length(g.bmax - g.bmin) * (lod_scale / d) < 1.5f * lod_px) continue;
-            if (part_far_cut(g, fv.eye_pos)) continue;          // (part_lod.h; the GPU tests it again)
+    jobs::parallel_for(int(groups.size()), 24, [&](int g0, int g1) {
+      for (int k = g0; k < g1; ++k) {
+        const MeshPartGroup& G = groups[size_t(k)];
+        if (!aabb_visible(fv.frustum, G.bmin, G.bmax)) continue;
+        if (!mesh_lod_off && !G.keep) {
+            const float gd = std::max(glm::distance(fv.eye_pos, glm::clamp(fv.eye_pos, G.bmin, G.bmax)), 0.5f);
+            if (0.5f * glm::length(G.bmax - G.bmin) * (lod_scale / gd) < 1.5f * lod_px) continue;
         }
-        // The level: picked here (part_lod.h - the one rule; there are more levels than the GPU record holds)
-        const int lod = part_lod_pick(g, fv.eye_pos, lod_scale, half_h);
+        bool any = false;
+        for (uint32_t gi = G.first; gi < G.first + G.count; ++gi) {
+            const CastleMeshGpu& g = *parts[gi];
+            level[gi] = 0;
+            if (g.tex_albedo == -3) continue;                                                     // (glass: the glass pass)
+            if (g.imp_frame == frame_number_) continue;                                           // (its group's far card: part_impostor.cpp)
+            if (scl_->ready && g.cl_part >= 0 && size_t(g.cl_part) < scl_->parts.size()) continue;   // (its clusters: cull_static_clusters)
+            if (!aabb_visible(fv.frustum, g.bmin, g.bmax)) continue;
+            // (too small to draw: draw_castle_meshes skips it before it would ask for the slot - castle_mesh.cpp
+            //  "WHICH LEVEL"; most of the parts in view are such, so they are not sent at all)
+            if (!mesh_lod_off && g.emissive.a <= 0.0f) {
+                const float d = std::max(glm::distance(fv.eye_pos, glm::clamp(fv.eye_pos, g.bmin, g.bmax)), 0.5f);
+                if (0.5f * glm::length(g.bmax - g.bmin) * (lod_scale / d) < 1.5f * lod_px) continue;
+                if (part_far_cut(g, fv.eye_pos)) continue;          // (part_lod.h; the GPU tests it again)
+            }
+            // The level: picked here (part_lod.h - the one rule; there are more levels than the GPU record holds)
+            level[gi] = int8_t(part_lod_pick(g, fv.eye_pos, lod_scale, half_h) + 2);
+            any = true;
+        }
+        group_in[size_t(k)] = any;
+      }
+    });
+    CPU_LAP(lap, "+pc-see");
+    for (size_t k = 0; k < groups.size(); ++k) {
+      if (!group_in[k]) continue;
+      for (uint32_t gi = groups[k].first; gi < groups[k].first + groups[k].count; ++gi) {
+        if (!level[gi]) continue;
+        if (n >= PartCullState::kCap) break;
+        const CastleMeshGpu& g = *parts[gi];
+        const int lod = int(level[gi]) - 2;
+        // (the cross-fade's state: a part not seen in the last frames starts at its level)
+        if (g.lod_shown == -2 || g.lod_seen + 2 < frame_number_) { g.lod_shown = lod; g.lod_from = -2; }
+        else if (lod != g.lod_shown) { g.lod_from = g.lod_shown; g.lod_shown = lod; g.lod_since = frame_number_; }
+        g.lod_seen = frame_number_;
+        Pick p{ &g, lod, 0.0f, 0u, false, 0 };
+        if (g.lod_from != -2 && frame_number_ - g.lod_since < PartCullState::kLodFadeFrames)
+            p.fade = float(frame_number_ - g.lod_since + 1) / float(PartCullState::kLodFadeFrames + 1);
+        else g.lod_from = -2;
+        // Batched: its geometry in the arena (copied now if it is not there yet).
+        // (cars too: the live flex reads tex_params.w from the record; a dented car's meshes are
+        //  let go when car_damage.cpp writes them again - part_geometry_changed)
+        if (batch_on)
+            if (const auto* entry = S.cache_mesh(allocator_, g.mesh)) { p.batched = true; p.ifirst = entry->ifirst; p.verts = entry->vaddr; ++nb; }
+        if (lg) { ++lod_hist[lod + 1]; top_note(&g, (lod >= 0 ? g.lod_count[lod] : g.mesh.index_count) / 3, lod); }
+        g.cull_slot = n | (p.batched ? PartCullState::kBatchedBit : 0u);
+        g.cull_frame = frame_number_;
+        picks.push_back(p);
+        ++n;
+      }
+    }
+    CPU_LAP(lap, "+pc-list");
+    std::atomic<uint32_t> fading{0};
+    const uint32_t most = n + nb;
+    jobs::parallel_for(int(picks.size()), 48, [&](int p0, int p1) {
+      for (int at = p0; at < p1; ++at) {
+        const Pick& p = picks[size_t(at)];
+        const CastleMeshGpu& g = *p.g;
+        const int lod = p.lod;
         uint32_t lod_first = lod >= 0 ? g.lod_first[lod] : 0u, lod_count = lod >= 0 ? g.lod_count[lod] : g.mesh.index_count;
         {   // (never a range past the end of the part's index buffer: the indirect draws read it as given)
             const uint32_t cap = mesh_index_capacity(g.mesh);
             if (lod_first >= cap || lod_count > cap - lod_first) { lod_first = 0u; lod_count = std::min(g.mesh.index_count, cap); }
         }
-        // (the cross-fade's state: a part not seen in the last frames starts at its level)
-        if (g.lod_shown == -2 || g.lod_seen + 2 < frame_number_) { g.lod_shown = lod; g.lod_from = -2; }
-        else if (lod != g.lod_shown) { g.lod_from = g.lod_shown; g.lod_shown = lod; g.lod_since = frame_number_; }
-        g.lod_seen = frame_number_;
-        float lod_fade = 0.0f;
-        if (g.lod_from != -2 && frame_number_ - g.lod_since < PartCullState::kLodFadeFrames)
-            lod_fade = float(frame_number_ - g.lod_since + 1) / float(PartCullState::kLodFadeFrames + 1);
-        else g.lod_from = -2;
-        if (lg) { ++lod_hist[lod + 1]; top_note(gp, lod_count / 3, lod); }
-        const bool car = !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size();
+        const bool car = is_car(p.g);
         // Occlusion only for what stands still: a moving part's old surface is in last frame's depth
         // (and a car's live flex moves its vertices beyond its box).
         // MOVING PARTS AND CARS (chr_occl.cpp, 2026-11-30): tested all the same, against the box of
@@ -588,8 +633,8 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         if (kMovingOccl && (car || g.xf != g.xf_prev) && std::abs(glm::determinant(glm::mat3(g.xf))) > 1e-9f) {
             const glm::mat4 back = g.xf_prev * glm::inverse(g.xf);
             for (int k = 0; k < 8; ++k) {
-                const glm::vec3 p((k & 1) ? g.bmax.x : g.bmin.x, (k & 2) ? g.bmax.y : g.bmin.y, (k & 4) ? g.bmax.z : g.bmin.z);
-                const glm::vec3 w = glm::vec3(back * glm::vec4(p, 1.0f));
+                const glm::vec3 c((k & 1) ? g.bmax.x : g.bmin.x, (k & 2) ? g.bmax.y : g.bmin.y, (k & 4) ? g.bmax.z : g.bmin.z);
+                const glm::vec3 w = glm::vec3(back * glm::vec4(c, 1.0f));
                 blo = glm::min(blo, w); bhi = glm::max(bhi, w);
             }
             if (car) { blo -= glm::vec3(0.3f); bhi += glm::vec3(0.3f); }
@@ -597,57 +642,47 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         }
         const bool still = (!car && g.xf == g.xf_prev) || moving_ok;
         uint32_t flags = (still ? 1u : 0u) | ((g.ssdm <= 0.0f && part_lod_levels(g) > 0) ? 2u : 0u) | (g.emissive.a > 0.0f ? 4u : 0u);
-        PartCullState::PartIn& P = in[n];
+        if (p.batched) flags |= 8u | (part_relief_depth(g, relief_out_of_prepass) ? 16u : 0u);
+        // (written whole and in order: this memory is the card's to read, and slow to read back)
+        PartCullState::PartIn P;
         P.lo = glm::vec4(blo, 0.0f);
         P.hi = glm::vec4(bhi, 0.0f);
         P.a = glm::uvec4(g.mesh.index_count, lod_first, lod_count, 0u);
         P.b = glm::uvec4(0u, 0u, 0u, flags);
         P.err = glm::vec4(float(lod), 0.0f, 0.0f, 0.0f);
-        P.c = glm::uvec4(0u);
-        uint32_t slot = n;
-        // Batched: its geometry in the arena (copied now if it is not there yet).
-        // (cars too: the live flex reads tex_params.w from the record; a dented car's meshes are
-        //  let go when car_damage.cpp writes them again - part_geometry_changed)
-        if (batch_on) {
-            if (const auto* entry = S.cache_mesh(allocator_, g.mesh)) {
-                P.c = glm::uvec4(entry->ifirst, 0u, 0u, 0u);
-                flags |= 8u;
-                if (part_relief_depth(g, relief_out_of_prepass)) flags |= 16u;
-                P.b.w = flags;
-                PartCullState::PartInst& I = inst[n];
-                I.model = g.xf;
-                I.prev_model = g.xf_prev;
-                glm::vec4 k[4];
-                sys<PackagesSys>().mesh_part_consts(gp, k);
-                I.color = k[0]; I.emissive = k[1]; I.tex_params = k[2]; I.grass_params = k[3];
-                I.lod_fade = glm::vec4(0.0f);
-                if (fade_on && g.rock_piece >= 0 && g.show_m > 0.f) {
-                    const float distance = glm::distance(fv.eye_pos, glm::clamp(fv.eye_pos, g.bmin, g.bmax));
-                    I.lod_fade.y = rock_lod::wall_hide(distance, g.show_m);
-                }
-                I.verts = glm::uvec4(uint32_t(entry->vaddr & 0xFFFFFFFFull), uint32_t(entry->vaddr >> 32), 0u, 0u);
-                if (fade_on && g.plot_direction && frame_number_-g.plot_start<CastleMeshGpu::kPlotFrames) {
-                    // Authored levels have different buffers. They share the
-                    // same dither in the prepass and colour pass.
-                    I.lod_fade.x=float((std::min)(g.plot_direction,1))*float(frame_number_-g.plot_start+1)/
-                        float(CastleMeshGpu::kPlotFrames+1);
-                } else if (fade_on && lod_fade > 0.0f && n + nb + nfade + 2 < PartCullState::kCap) {
-                    const int old = g.lod_from < part_lod_levels(g) ? g.lod_from : -1;     // (the mesh may have been swapped since)
-                    P.b.x = old >= 0 ? g.lod_first[old] : 0u;
-                    P.b.y = old >= 0 ? g.lod_count[old] : g.mesh.index_count;
-                    P.b.w |= 32u;
-                    I.lod_fade.x = lod_fade;
-                    ++nfade;
-                }
-                slot |= PartCullState::kBatchedBit;
-                ++nb;
+        P.c = glm::uvec4(p.ifirst, 0u, 0u, 0u);
+        if (p.batched) {
+            PartCullState::PartInst I;
+            I.model = g.xf;
+            I.prev_model = g.xf_prev;
+            glm::vec4 k[4];
+            sys<PackagesSys>().mesh_part_consts(p.g, k);
+            I.color = k[0]; I.emissive = k[1]; I.tex_params = k[2]; I.grass_params = k[3];
+            I.lod_fade = glm::vec4(0.0f);
+            if (fade_on && g.rock_piece >= 0 && g.show_m > 0.f) {
+                const float distance = glm::distance(fv.eye_pos, glm::clamp(fv.eye_pos, g.bmin, g.bmax));
+                I.lod_fade.y = rock_lod::wall_hide(distance, g.show_m);
             }
+            I.verts = glm::uvec4(uint32_t(p.verts & 0xFFFFFFFFull), uint32_t(p.verts >> 32), 0u, 0u);
+            if (fade_on && g.plot_direction && frame_number_-g.plot_start<CastleMeshGpu::kPlotFrames) {
+                // Authored levels have different buffers. They share the
+                // same dither in the prepass and colour pass.
+                I.lod_fade.x=float((std::min)(g.plot_direction,1))*float(frame_number_-g.plot_start+1)/
+                    float(CastleMeshGpu::kPlotFrames+1);
+            } else if (fade_on && p.fade > 0.0f && most + fading.fetch_add(1, std::memory_order_relaxed) + 2 < PartCullState::kCap) {
+                const int old = g.lod_from < part_lod_levels(g) ? g.lod_from : -1;     // (the mesh may have been swapped since)
+                P.b.x = old >= 0 ? g.lod_first[old] : 0u;
+                P.b.y = old >= 0 ? g.lod_count[old] : g.mesh.index_count;
+                P.b.w |= 32u;
+                I.lod_fade.x = p.fade;
+            }
+            inst[at] = I;
         }
-        g.cull_slot = slot;
-        g.cull_frame = frame_number_;
-        ++n;
-    }
-    }
+        in[at] = P;
+      }
+    });
+    nfade += fading.load();
+    CPU_LAP(lap, "+pc-fill");
 
     // ---- Object fields (objects.cpp): thousands of objects of a few kinds. Batched only: each is a record and a
     // command over its kind's ONE copy in the shared buffers (no slot of its own to draw from, no cross-fade state).

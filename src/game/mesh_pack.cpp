@@ -357,7 +357,48 @@ namespace {
 constexpr uint32_t kCookMagic = 0x324B4D56u;       // "VMK2"
 struct Header { uint32_t magic, version; uint64_t key_size; int64_t key_time; uint32_t key_parts, groups; uint64_t file_bytes; };
 struct Entry { char name[64]; uint32_t nv, ni; float bmin[3], bmax[3]; uint64_t at; };
+bool head(FILE* fp, const Key& key, uint32_t version, Header& hd) {
+    return std::fread(&hd, sizeof(hd), 1, fp) == 1 && hd.magic == kCookMagic && hd.version == version &&
+           hd.key_size == key.size && hd.key_time == key.time && hd.key_parts == key.parts &&
+           hd.groups < 100000u && hd.file_bytes >= sizeof(Header) + uint64_t(hd.groups) * sizeof(Entry) && hd.file_bytes < (1ull << 33);
+}
+bool seek(FILE* fp, uint64_t at) {
+#ifdef _WIN32
+    return _fseeki64(fp, int64_t(at), SEEK_SET) == 0;
+#else
+    return fseeko(fp, off_t(at), SEEK_SET) == 0;
+#endif
+}
 }  // namespace
+
+bool read_some(const std::string& file, const Key& key, const std::function<bool(const char*)>& keep, std::vector<Group>& out, uint32_t version) {
+    out.clear();
+    FILE* fp = std::fopen(file.c_str(), "rb");
+    if (!fp) return false;
+    Header hd{};
+    bool ok = head(fp, key, version, hd);
+    std::vector<Entry> table(ok ? hd.groups : 0u);
+    ok = ok && (table.empty() || std::fread(table.data(), sizeof(Entry), table.size(), fp) == table.size());
+    const uint64_t first = sizeof(Header) + uint64_t(table.size()) * sizeof(Entry);
+    for (size_t k = 0; k < table.size() && ok; ++k) {
+        Entry& e = table[k];
+        e.name[sizeof(e.name) - 1] = 0;
+        if (!keep(e.name)) continue;
+        const uint64_t vb = uint64_t(e.nv) * 8 * sizeof(float), ib = uint64_t(e.ni) * sizeof(uint32_t);
+        ok = e.at >= first && e.at + vb + ib <= hd.file_bytes && seek(fp, e.at);
+        if (!ok) break;
+        Group G;
+        G.name = e.name;
+        G.verts.resize(size_t(e.nv) * 8); G.idx.resize(e.ni);
+        ok = (!vb || std::fread(G.verts.data(), 1, size_t(vb), fp) == size_t(vb)) && (!ib || std::fread(G.idx.data(), 1, size_t(ib), fp) == size_t(ib));
+        for (int c = 0; c < 3; ++c) { G.bmin[c] = e.bmin[c]; G.bmax[c] = e.bmax[c]; }
+        for (uint32_t i : G.idx) if (i >= e.nv) { ok = false; break; }
+        out.push_back(std::move(G));
+    }
+    std::fclose(fp);
+    if (!ok) out.clear();
+    return ok;
+}
 
 bool read(const std::string& file, const Key& key, std::vector<Group>& out, uint32_t version) {
     out.clear();
@@ -365,9 +406,7 @@ bool read(const std::string& file, const Key& key, std::vector<Group>& out, uint
     if (!fp) return false;
     // (the header first: a stale copy is refused after 40 bytes, not after 60 MB)
     Header hd{};
-    bool ok = std::fread(&hd, sizeof(hd), 1, fp) == 1 && hd.magic == kCookMagic && hd.version == version &&
-              hd.key_size == key.size && hd.key_time == key.time && hd.key_parts == key.parts &&
-              hd.groups < 100000u && hd.file_bytes >= sizeof(Header) + uint64_t(hd.groups) * sizeof(Entry) && hd.file_bytes < (1ull << 33);
+    bool ok = head(fp, key, version, hd);
     std::vector<uint8_t> blob;
     if (ok) {
         blob.resize(size_t(hd.file_bytes - sizeof(Header)));

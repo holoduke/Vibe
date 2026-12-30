@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1510 hooks.
+1511 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -340,6 +340,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_JEEP_NET` | `engine/vk_engine/vehicles/car_net.cpp` |  | Cars: drawn between physics steps, and on the network (2026-11-23, night) |
 | `VIBE_LOG_JETS_EVERY` | `engine/vk_engine/vehicles/spacejets.cpp` | VIBE_LOG_JETS_EVERY=<s>: the [jets] trace of every aircraft in the air this often (default 10 s) | Air traffic: a plane once in a while (2026-12-08) |
 | `VIBE_LOG_JET_MIX` | `engine/vk_engine/vehicles/pilot.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_LOG_JOBS` | `engine/jobs.cpp` | VIBE_LOG_JOBS=1: every 300 frames how long the frame's workers, long jobs and streaming ran per frame, and how long the frame waited for them | Who does what, and how to see it |
 | `VIBE_LOG_LAMPS` | `engine/vk_engine/car_lamps.cpp`, `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/fx.cpp` +1 | VIBE_LOG_LAMPS=1: where they stand and which way the road runs there - for test views | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_LANDING` | `engine/vk_engine/car_damage.cpp` | every landing of the driven car: how fast it met the ground, what the body met and what was dealt (car_landing.h) | Landings: what a jump costs (2026-12-05) |
 | `VIBE_LOG_LANDMARKS` | `engine/vk_engine/places/landmarks.cpp` |  | World sound and live engines (2026-11-30) |

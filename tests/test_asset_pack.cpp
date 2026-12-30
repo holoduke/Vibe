@@ -258,6 +258,29 @@ TEST_CASE("vmk: a cooked model reads back as it was written", "[asset_pack][mesh
     std::filesystem::remove(file);
 }
 
+TEST_CASE("vmk: some groups of a cooked model, by name - the same as out of the whole", "[asset_pack][mesh_cook]") {
+    const std::string file = tmp_file("vibe_test_cook3.vmk");
+    const meshcook::Key key{ 12345, 987654321, 2 };
+    const std::vector<meshcook::Group> src = cook_sample();
+    REQUIRE(meshcook::write(file, key, src));
+    std::vector<meshcook::Group> got;
+    const auto only = [](std::string set) { return [set](const char* n) { return std::string(n).rfind(set, 0) == 0; }; };
+    REQUIRE(meshcook::read_some(file, key, only("d16_"), got));
+    REQUIRE(got.size() == 1);
+    CHECK(got[0].name == src[1].name); CHECK(got[0].verts == src[1].verts); CHECK(got[0].idx == src[1].idx);
+    REQUIRE(meshcook::read_some(file, key, only("wall"), got));
+    REQUIRE(got.size() == 1);
+    CHECK(got[0].verts == src[0].verts); CHECK(got[0].idx == src[0].idx); CHECK(got[0].bmax[2] == src[0].bmax[2]);
+    REQUIRE(meshcook::read_some(file, key, only("nothing"), got));      // (none by that name: read, and empty)
+    CHECK(got.empty());
+    CHECK_FALSE(meshcook::read_some(file, meshcook::Key{ 1, 2, 1 }, only("wall"), got));
+    // cut short: what lies before the cut is still whole, what lies behind it is refused
+    std::filesystem::resize_file(file, std::filesystem::file_size(file) - 9);
+    CHECK_FALSE(meshcook::read_some(file, key, only("d16_"), got));
+    CHECK(got.empty());
+    std::filesystem::remove(file);
+}
+
 TEST_CASE("vmk: another version, another source or a cut file is refused - the model is cooked again", "[asset_pack][mesh_cook]") {
     const std::string file = tmp_file("vibe_test_cook2.vmk");
     const meshcook::Key key{ 500, 77, 1 };

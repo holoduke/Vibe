@@ -9,6 +9,7 @@
 #include "engine/volcano.h"
 #include "engine/globe.h"
 #include "engine/static_cells.h"
+#include "engine/jobs.h"
 #include "engine/cpu_prof.h"
 #include "engine/thread_prio.h"
 #include <Jolt/Jolt.h>
@@ -393,7 +394,7 @@ struct PhysicsWorld::Impl {
             changed(c);
         }
     }
-    float scell = 128.0f;
+    static constexpr float scell = 128.0f;
     std::atomic<uint32_t> pieces_ready{0};          // (the mesh thread counts each piece it finishes)
     std::unordered_map<int64_t, static_cells::CellNeed> sneed;      // (last static_stream's)
     std::vector<PhysicsWorld::StreamPlace> places;                  // (the last places given: step() looks again with them before each step)
@@ -1077,14 +1078,22 @@ size_t PhysicsWorld::static_remove_at(int group, const glm::vec2* xz, size_t n, 
 }
 
 void PhysicsWorld::static_set_triangles(int group, const glm::vec3* corners, size_t count) {
-    if (group < 0 || group >= kStaticGroups) return;
-    Impl& I = *impl_;
-    std::unordered_map<int64_t, std::vector<glm::vec3>> fresh;
+    StaticTriangles sorted;
+    static_sort_triangles(corners, count, sorted);
+    static_set_triangles(group, std::move(sorted));
+}
+
+void PhysicsWorld::static_sort_triangles(const glm::vec3* corners, size_t count, StaticTriangles& out) {
     for (size_t i = 0; i + 2 < count; i += 3) {
         const glm::vec3 c = (corners[i] + corners[i + 1] + corners[i + 2]) / 3.0f;
-        auto& cell = fresh[static_cells::key_of(static_cells::cell_of(c.x, I.scell), static_cells::cell_of(c.z, I.scell))];
+        auto& cell = out[static_cells::key_of(static_cells::cell_of(c.x, Impl::scell), static_cells::cell_of(c.z, Impl::scell))];
         cell.insert(cell.end(), corners + i, corners + i + 3);
     }
+}
+
+void PhysicsWorld::static_set_triangles(int group, StaticTriangles&& fresh) {
+    if (group < 0 || group >= kStaticGroups) return;
+    Impl& I = *impl_;
     I.replace_group(0, I.triangle_keys[group], fresh, [group](Impl::SCell& c) -> auto& { return c.t[group]; },
                     [](const auto& a, const auto& b) { return a == b; });
 }
@@ -1186,6 +1195,8 @@ void PhysicsWorld::static_stream(const StreamPlace* places, size_t n) {
     // Probe the local footprint in each catalogue. Distant, unloaded
     // scenery costs no work here, even on a change of map chart.
     std::vector<std::pair<float, std::pair<int, int64_t>>> ask;
+    struct Now { int set; int64_t key; std::vector<StaticBox> boxes; std::vector<glm::vec3> tris; JPH::RefConst<JPH::Shape> shape; JPH::RVec3 org; bool missing = false; };
+    std::vector<Now> at_once;
     for (const auto& [key, nd] : I.sneed) {
         if (nd.need < static_cells::kWant) continue;
         for (int set = 0; set < Impl::kSets; ++set) {
@@ -1201,10 +1212,29 @@ void PhysicsWorld::static_stream(const StreamPlace* places, size_t n) {
                 if (lg) log::infof("[phys] %s cell (%d, %d) made at once (%zu items), nearest need %.1f m%s", set ? "rock" : "static",
                                    static_cells::key_x(key), static_cells::key_z(key), c.boxes(), double(nd.dist),
                                    c.queued == c.gen ? ", the worker had it queued" : "");
-                I.scell_build_now(set, key, c);
+                Now& u = at_once.emplace_back(Now{ set, key });
+                Impl::scell_gather(c, u.boxes);
+                Impl::scell_gather_tris(c, u.tris);
             } else if (c.queued != c.gen) {
                 ask.push_back({ nd.dist, { set, key } });
             }
+        }
+    }
+    // What is needed at once: the shapes side by side on the frame's workers, put in one after the other (2026-12-30: whoever
+    // landed in a city of a few thousand boxes waited 11 - 17 ms for them on this thread).
+    if (!at_once.empty()) {
+        CPU_SCOPE("+ph-at-once");
+        jobs::parallel_for(int(at_once.size()), 1, [&](int a, int b) {
+            for (int k = a; k < b; ++k) {
+                Now& u = at_once[size_t(k)];
+                u.shape = I.scell_shape(u.boxes, I.scells_[u.set].at(u.key).m, u.org, u.missing, &u.tris);
+            }
+        });
+        for (Now& u : at_once) {
+            Impl::SCell& c = I.scells_[u.set].at(u.key);
+            if (I.waiting_for_space && c.body.IsInvalid()) continue;
+            I.scell_install(u.set, u.key, c, c.gen, u.shape, u.org, u.missing, pieces_now);
+            ++I.sc_now;
         }
     }
     I.checked_revision = I.revision;

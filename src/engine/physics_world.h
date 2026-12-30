@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -84,6 +85,10 @@ public:
     // Triangles of group `group` (three corners each, world), each in the cell of its middle; a cell's triangles are one mesh
     // in that cell's body. For a surface boxes cannot make smooth (the stone bridge's deck). Replaces what the group had.
     void static_set_triangles(int group, const glm::vec3* corners, size_t count);
+    // ... in two steps, for a long list: sorted into its cells on any thread, then put in (main thread: only the cells that changed).
+    using StaticTriangles = std::unordered_map<int64_t, std::vector<glm::vec3>>;
+    static void static_sort_triangles(const glm::vec3* corners, size_t count, StaticTriangles& out);      // (adds to `out`)
+    void static_set_triangles(int group, StaticTriangles&& sorted);
     struct StaticMesh { int piece = -1; glm::vec3 pos{0.0f}; float yaw = 0.0f, scale = 1.0f, tilt = 0.0f, roll = 0.0f; };      // (roll: about the way out of a cliff wall, rock_formations.h kWallOut)
     void static_set_meshes(const StaticMesh* meshes, size_t count);
     // A place that needs the static world: the cells within `want` m (built on the worker), within `urgent` m (there before

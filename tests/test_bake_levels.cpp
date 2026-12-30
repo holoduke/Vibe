@@ -212,3 +212,27 @@ TEST_CASE("a long strip of far ground is drawn in slices that join", "[bake]") {
         CHECK(frames <= 2 + 5 * ((b.z - b.x) * (b.w - b.y) / left));
     }
 }
+
+TEST_CASE("a fill of the ground's pictures draws as many tiles as the card has time for", "[bakelevels]") {
+    constexpr int t = 256;
+    bake_tiles::Pace pace;
+    CHECK(pace.tiles() == 16);                       // (nothing measured yet: as many as ever)
+    pace.measured(24.0f, 4u * t * t, t);             // beside a paved place: 6 ms a tile
+    CHECK(pace.tiles() == 1);
+    pace.measured(0.1f, 4u * t, t);                  // (a thin strip says nothing about a tile)
+    CHECK(pace.tiles() == 1);
+    for (int i = 0; i < 30; ++i) pace.measured(4.0f, 16u * t * t, t);      // open land: soon quick again
+    CHECK(pace.tiles() == 16);
+    pace.measured(300.0f, t * t, t);                 // never none at all
+    CHECK(pace.tiles() == 1);
+    // ... and a fill with one tile a frame gets there: every tile once.
+    bake_tiles::Level levels[2];
+    clipmap::Updates work;
+    int frames = 0;
+    while (!levels[0].ready() && ++frames < 500) {
+        work.clear();
+        bake_tiles::schedule(work, levels, 0, t, false, 1);
+        CHECK(work.texels() == uint32_t(t * t));
+    }
+    CHECK(frames == 128);
+}

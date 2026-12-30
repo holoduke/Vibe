@@ -407,6 +407,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& PackagesSys::mesh_parts_n
     eng.mesh_parts_frame_ = eng.frame_number_;
     eng.mesh_parts_now_.clear();
     CPU_SCOPE("+parts-list");      // (the first call of a frame - in the TLAS build - makes the list: places stream in here)
+    cpuprof::Lap list_lap;
     PlaceStreamState::tick(eng);           // (places come in and are given back here, once a frame, before the list is made)
     { std::vector<CastleMeshGpu> none; destroy_mesh_parts(none); }      // (frees the given-back parts whose frames are over: destroy_mesh_parts)
     {   // (the parts' compacted ray-tracing structures: answers read, copies started and switched to, old buffers freed - state/part_blas.h)
@@ -451,6 +452,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& PackagesSys::mesh_parts_n
     src("works depot");
     const size_t n_af = eng.mesh_parts_now_.size() - n_before_af;
     const size_t n_before_cars = eng.mesh_parts_now_.size();
+    CPU_LAP(list_lap, "+pl-places");
     // (not the cars waiting in the pool: npc_car_add parks them 20 km under the ground - they were 9 in 10 of all parts,
     //  walked by every pass and taking the ray-tracing structure's room from what is really there)
     if (globe::current().home) eng.sys<CarStreamSys>().show_vehicle_parts(eng.mesh_parts_now_);                                           // (their kinds' geometry streams: jeep.cpp)
@@ -460,6 +462,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& PackagesSys::mesh_parts_n
     eng.sys<OutdoorSys>().outdoor_parts(eng.mesh_parts_now_);                                                                          // (the yachts and all that flies: places/outdoor.cpp)
     src("cars and cockpit");
     const size_t n_after_cars = eng.mesh_parts_now_.size();
+    CPU_LAP(list_lap, "+pl-cars");
     eng.sys<SitesSys>().landmark_parts(eng.mesh_parts_now_);                                                               // (far landmarks: landmarks.cpp)
     src("landmarks");
     const size_t n_before_bus = eng.mesh_parts_now_.size();
@@ -483,24 +486,39 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& PackagesSys::mesh_parts_n
     // GROUPS: runs of neighbours in the list that stand together (a car's parts, a stretch of rail, a building's
     // pieces), each with the box round all of them. A pass tests the group's box first and walks its parts only
     // when the group is in view (mesh_part_groups): the work follows what is seen, not what exists.
+    CPU_LAP(list_lap, "+pl-moving");
     eng.mesh_part_groups_.clear();
     {
         const size_t np = eng.mesh_parts_now_.size();
         const size_t bounds[4] = { n_jets, n_before_cars, n_after_cars, n_before_bus };      // (a group is of one kind: moving or not)
-        glm::vec3 c0(0.0f);
-        for (size_t i = 0; i < np; ++i) {
-            const CastleMeshGpu& g = *eng.mesh_parts_now_[i];
-            const glm::vec3 c = 0.5f * (g.bmin + g.bmax);
-            bool fresh = eng.mesh_part_groups_.empty() || eng.mesh_part_groups_.back().count >= 64u;
-            for (size_t b : bounds) fresh = fresh || i == b;
-            if (!fresh) { const glm::vec3 d = c - c0; fresh = glm::dot(d, d) > 16.0f * 16.0f; }
-            if (fresh) { eng.mesh_part_groups_.push_back({ uint32_t(i), 0u, g.bmin, g.bmax, false }); c0 = c; }
-            MeshPartGroup& G = eng.mesh_part_groups_.back();
-            ++G.count;
-            G.bmin = glm::min(G.bmin, g.bmin); G.bmax = glm::max(G.bmax, g.bmax);
-            G.keep = G.keep || g.emissive.a > 0.0f;
-        }
+        // (2026-12-30: a stretch of 512 parts at a time, over all cores - the parts lie far apart in memory, and this is
+        //  the frame's first look at most of them. A group never runs on into the next stretch.)
+        constexpr size_t kStretch = 512;
+        static std::vector<std::vector<MeshPartGroup>> made;
+        const size_t stretches = (np + kStretch - 1) / kStretch;
+        if (made.size() < stretches) made.resize(stretches);
+        jobs::parallel_for(int(stretches), 1, [&](int s0, int s1) {
+            for (int s = s0; s < s1; ++s) {
+                auto& out = made[size_t(s)];
+                out.clear();
+                glm::vec3 c0(0.0f);
+                for (size_t i = size_t(s) * kStretch, e = std::min(i + kStretch, np); i < e; ++i) {
+                    const CastleMeshGpu& g = *eng.mesh_parts_now_[i];
+                    const glm::vec3 c = 0.5f * (g.bmin + g.bmax);
+                    bool fresh = out.empty() || out.back().count >= 64u;
+                    for (size_t b : bounds) fresh = fresh || i == b;
+                    if (!fresh) { const glm::vec3 d = c - c0; fresh = glm::dot(d, d) > 16.0f * 16.0f; }
+                    if (fresh) { out.push_back({ uint32_t(i), 0u, g.bmin, g.bmax, false }); c0 = c; }
+                    MeshPartGroup& G = out.back();
+                    ++G.count;
+                    G.bmin = glm::min(G.bmin, g.bmin); G.bmax = glm::max(G.bmax, g.bmax);
+                    G.keep = G.keep || g.emissive.a > 0.0f;
+                }
+            }
+        });
+        for (size_t s = 0; s < stretches; ++s) eng.mesh_part_groups_.insert(eng.mesh_part_groups_.end(), made[s].begin(), made[s].end());
     }
+    CPU_LAP(list_lap, "+pl-groups");
     // THE GEOMETRY'S ACCOUNT: of each source, the bytes held (corners, index lists, ray-tracing structures) and the bytes
     // its parts would take if each held only the level it is drawn at and the coarser ones; and how much sits in big
     // parts (over 40 m and 5000 triangles) that are drawn whole for their nearest corner only.
@@ -628,10 +646,18 @@ void PackagesSys::destroy_mesh_parts(std::vector<CastleMeshGpu>& parts) {
     static std::vector<PartGrave> g_part_grave;
     if (!parts.empty()) { g_part_grave.push_back({ eng.frame_number_, std::move(parts) }); }
     parts.clear();
+    // (a city left behind is four thousand of them: 21 ms of one frame, 2026-12-30. So many a frame as fit in a millisecond; nothing asks for them any more)
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto spent = [&] { return !g_part_grave_flush && std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(1); };
     for (size_t i = 0; i < g_part_grave.size();) {
         if (!g_part_grave_flush && eng.frame_number_ < g_part_grave[i].frame + kFrameOverlap + 2) { ++i; continue; }
-        std::vector<CastleMeshGpu> dead = std::move(g_part_grave[i].parts);
-        g_part_grave.erase(g_part_grave.begin() + ptrdiff_t(i));
+        if (spent()) break;
+        auto& lie = g_part_grave[i].parts;
+        std::vector<CastleMeshGpu> dead;
+        const size_t n = g_part_grave_flush ? lie.size() : std::min<size_t>(lie.size(), 64);
+        dead.assign(std::make_move_iterator(lie.end() - ptrdiff_t(n)), std::make_move_iterator(lie.end()));
+        lie.resize(lie.size() - n);
+        if (lie.empty()) g_part_grave.erase(g_part_grave.begin() + ptrdiff_t(i));
         // (an upload or BLAS build still running may write into what is freed here: finish those
         //  first - nothing to wait for unless something was submitted in the last frame or so)
         bool busy = false;

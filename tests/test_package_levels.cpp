@@ -598,8 +598,15 @@ TEST_CASE("plots: the manifest's designs, plots, colour sets, and what is refuse
     REQUIRE(p.plots.size() == 2);
     CHECK(p.plots[0].design == 0); CHECK(p.plots[0].turns == 1); CHECK(p.plots[0].number == 3); CHECK_FALSE(p.plots[0].mirror);
     CHECK(p.plots[1].design == 1); CHECK(p.plots[1].mirror); CHECK(p.plots[1].turns == 2); CHECK(p.plots[1].number == 0);      // (6 quarter turns are 2; no number given)
-    // the designs are two streams of the loader: the models, and the rooms that wait for them
-    REQUIRE(p.streams.size() == 3);
+    // the designs are two streams of the loader: the far models, and the rooms that wait for them - then each design's shell and props,
+    // which go by its own plots, wait for the far models and are read well before they are drawn
+    REQUIRE(p.streams.size() == 3 + 2 * 2);
+    for (size_t k = 3; k < p.streams.size(); ++k) {
+        const place_package::Stream& n = p.streams[k];
+        INFO(n.name);
+        CHECK(n.kind == place_package::Stream::kDesignNear); CHECK(n.design == int(k - 3) / 2); CHECK(n.props == ((k - 3) % 2 == 1)); CHECK(n.after == 1); CHECK(n.file.empty());
+        CHECK(n.read >= (n.props ? p.plot_rules.props_out : p.plot_rules.shell_out) + 100.0f); CHECK(n.free_m > n.read + 50.0f); CHECK(n.free_m < p.streams[1].read);
+    }
     CHECK(p.streams[0].joins);
     CHECK(p.streams[1].kind == place_package::Stream::kDesigns); CHECK(p.streams[1].read == 3200.0f);
     CHECK(p.streams[2].kind == place_package::Stream::kDesignRooms); CHECK(p.streams[2].after == 1); CHECK(p.streams[2].free_m == 260.0f);

@@ -191,8 +191,9 @@ struct Box { std::string name; float x0 = 0, z0 = 0, x1 = 0, z1 = 0; bool has_to
 struct Stream {
     std::string name, file; float read = 0, free_m = 0; int box = 0, after = -1;
     float below = 0;                        // `below <m>`: read only while the eye is no more than this over the box's top (0: from any height)
-    enum Kind : int { kFile = 0, kDesigns = 1, kDesignRooms = 2 };
-    int  kind = kFile;                      // kDesigns / kDesignRooms: every design's model / rooms file (made by `plots`: no file of its own)
+    enum Kind : int { kFile = 0, kDesigns = 1, kDesignRooms = 2, kDesignNear = 3 };
+    int  kind = kFile;                      // kDesigns / kDesignRooms: every design's far models / rooms file; kDesignNear: ONE design's shell or props (made by `plots`: no file of its own)
+    int  design = -1; bool props = false;   // (kDesignNear: whose, and which of the two)
     bool joins = false;                     // `joins`: its paving is fitted at the road joins it reaches (engine/road_joins.h)
 };
 struct DrawRef { int stream = -1; std::string set; };      // set "*": every group of the file
@@ -210,6 +211,10 @@ struct PlotRules {
     float shell_in = 0, shell_out = 0, props_in = 0, props_out = 0, plain_in = 0, plain_out = 0;      // by the distance to the plot's own box
     bool props_traced = true;                         // (`untraced`: the props have no part in the ray-traced scene)
     float rooms_in = 0, rooms_out = 0, rooms_read = 0, rooms_free = 0;                                  // the rooms: shown by the distance to the plot's roofs; their files by the package's plot
+    // WHAT IS SEEN FROM CLOSE BY COMES ONE DESIGN AT A TIME (2026-12-30): a design's shell and its props are read when the nearest of ITS
+    // plots is within this (out: what they are drawn to), and given back a little beyond; `read` / `free` are the plain model's and the box's.
+    static float near_read(float out) { return out + std::max(120.0f, 0.35f * out); }
+    static float near_free(float out) { return near_read(out) + std::max(60.0f, 0.2f * out); }
 };
 // THE LIGHT IN THE AIR over a place full of lamps, at night (shaders/air_light.glsl).
 struct AirLight { glm::vec3 at{0.0f}; float radius = 0.0f, height = 0.0f; glm::vec3 colour{0.0f}; };

@@ -2052,6 +2052,7 @@ void NpcsSys::npc_pose(float dt) {
     //      has nobody at its wheel (the traffic the other way carries no people of its own),
     //      one is shown all the same.
     struct Who { float d; int view; int car; int seat; uint32_t id; };
+    cpuprof::Lap lap;
     static std::vector<Who> near_;                  // (kept between frames: no allocation per frame)
     static std::vector<uint8_t> has_driver;
     near_.clear();
@@ -2263,6 +2264,7 @@ void NpcsSys::npc_pose(float dt) {
     }
     // Each slot has a single owner. Resolve appearance from immutable
     // views and rigs before the serial interactions and animator updates.
+    CPU_LAP(lap, "+np-who");
     struct Identity { uint32_t person; uint8_t dress, build; };
     static std::vector<Identity> identities;
     identities.resize(near_.size());
@@ -4467,6 +4469,7 @@ void NpcsSys::npc_pose(float dt) {
             }
         }
     }
+    CPU_LAP(lap, "+np-inputs");
     // ---- posed on the job threads, eight at a time (pose_update_all's probes are that many)
     for (size_t i0 = 0; i0 < posed.size(); i0 += 8) {
         PoseJob jobs[8];

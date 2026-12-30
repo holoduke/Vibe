@@ -179,6 +179,8 @@ void p_items_free(std::vector<PItem>& items) {
     jobs::run_long(freeing, [old = std::make_shared<std::vector<PItem>>(std::move(items))] { std::vector<PItem>().swap(*old); });
     items = {};
 }
+// Whose triangles are whose in the bombs' solids (engine/blast_solids.h): a place's stream.
+int p_blast_key(int slot, size_t stream) { return ((slot + 1) << 10) + int(stream); }
 enum PlotRole : int { kShell = 0, kProps = 1, kPlain = 2, kBox = 3, kRooms = 4, kRoles = 5 };
 
 // The place's n-th film (`film <file>`): its number in the game, -1 none.
@@ -367,18 +369,28 @@ void p_car_boxes(const std::vector<CarBox>& cars, std::vector<PItem>& out) {
 // (made here: x turned over, and the triangles' winding with it) - as parts in the design's own frame; with the
 // models (not the rooms) the ONE FAR MODEL of all plots: each design's box where each of its plots stands, in the
 // plot's colours, merged by material, colour and lit window tone.
-std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base, bool skyline=false) {
+// `kind` (place_package.h Stream): the far models of all of them, their rooms, or `only`'s shell or props.
+std::vector<PItem> p_read_designs(const Package* pk, int kind, glm::vec3 base, bool skyline=false, int only=-1, bool props=false) {
+    using Of = place_package::Stream;
+    const bool rooms = kind == Of::kDesignRooms;
     std::vector<PItem> out;
     const place_package::PlotRules& R = pk->plot_rules;
+    const auto role_of = [&](std::string_view set) { return rooms ? kRooms : set == R.props ? kProps : set == R.plain ? kPlain : set == R.box ? kBox : kShell; };
+    const auto keep = [&](const char* name) {
+        const std::string_view n(name);
+        const int role = role_of(n.substr(0, n.find('.') == std::string_view::npos ? 0 : n.find('.')));
+        return rooms || skyline || (kind == Of::kDesigns ? role == kPlain || role == kBox : role == (props ? kProps : kShell));
+    };
     std::map<std::string, PItem> far_model;
     for (size_t di = 0; di < pk->designs.size(); ++di) {
+        if (only >= 0 && int(di) != only) continue;
         const place_package::Design& D = pk->designs[di];
         const std::string& file = skyline ? D.skyline : rooms ? D.rooms : D.model;
         bool use[2] = { false, false };
         for (const auto& q : pk->plots) if (q.design == int(di)) use[q.mirror ? 1 : 0] = true;
         if ((!use[0] && !use[1]) || file.empty()) continue;
         if (std::string err; pk->sealed() && !place_package::verify_file(*pk, file, &err)) { log::warnf("[packages] %s: refused - %s", pk->id.c_str(), err.c_str()); continue; }
-        const std::vector<game::MeshGroup> groups = game::load_mesh_groups(res::resolve(pk->uri(file)).c_str());
+        const std::vector<game::MeshGroup> groups = game::load_mesh_groups(res::resolve(pk->uri(file)).c_str(), keep);
         for (int mi = 0; mi < 2; ++mi) {
             if (!use[mi]) continue;
             for (const auto& g : groups) {
@@ -390,7 +402,7 @@ std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base,
                 }
                 p_dress(*pk, it, g.name, glm::vec3(0.0f));
                 it.design = int(di); it.mirror = mi;
-                it.role = rooms ? kRooms : it.set == R.props ? kProps : it.set == R.plain ? kPlain : it.set == R.box ? kBox : kShell;
+                it.role = role_of(it.set);
                 it.mesh.untraced |= it.role == kProps && !R.props_traced;
                 if (it.role == kBox && (skyline || D.skyline.empty()))
                     for (size_t pi = 0; pi < pk->plots.size(); ++pi) {
@@ -494,7 +506,7 @@ std::vector<PItem> p_read(const Package* pk, std::string file, std::string path,
     if (!pk->designs.empty() && !pk->designs.front().skyline.empty())
         for (const auto& level:pk->levels) {
             if (!level.merged || level.draw.empty() || pk->streams[level.draw.front().stream].file!=file) continue;
-            for (auto& group:p_read_designs(pk,false,glm::vec3(0),true)) out.push_back(std::move(group));
+            for (auto& group:p_read_designs(pk,place_package::Stream::kDesigns,glm::vec3(0),true)) out.push_back(std::move(group));
             break;
         }
     for (int k = 0; k < resi_car_kinds(); ++k) {
@@ -572,6 +584,9 @@ struct SideData {
     struct Bed { glm::vec3 a, b; float w; };
     std::vector<Bed> beds;
     std::vector<std::string> garden;        // planter / pot / plant lines, in the package's frame
+    bool far_garden = false;                // (further out than home's own planting reaches: read here into spots - a city has 7000 lines, 18 ms)
+    std::vector<garden::Spot> spots;
+    int plants = 0;
     std::vector<rockf::Guest> rocks;        // `rock` lines
     std::vector<cover::Strip> decks;
     std::shared_ptr<const std::vector<sector_roads::Line>> roads;      // (`ways`: a hosted place's roads as they lie - engine/sector_roads.h)
@@ -602,7 +617,7 @@ struct VulkanEngine::PackageStreamState {
         int level = -1; bool props = false, rooms = false; unsigned units = 0;
         int previous = -1;
         uint64_t transition = 0;
-        uint32_t first[kRoles] = {}, count[kRoles] = {};          // per role: its run in insts (kRooms: in room_insts)
+        uint32_t first[kRoles] = {}, count[kRoles] = {};          // per role: its run in insts (kRooms: in room_insts; kShell, kProps: in its design's near stream's)
     };
     // THE BLOCKS' TIERS UNDER WAY: asked of the worker, read, and on the card but not shown yet (its ray-tracing structure is being built)
     struct TierAsk { uint32_t slot, stream, part, epoch; int tier; float d; std::shared_ptr<chunks::Store> store; int chunk; chunks::Arrays a; bool ok = false; };
@@ -633,6 +648,7 @@ struct VulkanEngine::PackageStreamState {
         // Only directly drawn parts have a mask. Plot and vehicle templates
         // are drawn through their instances and can outnumber these by thousands.
         std::vector<uint32_t> direct;
+        std::vector<Inst> insts;                    // (a design's shell or props: its plots' copies of them - Stream::kDesignNear)
         size_t tris = 0;
         bool warned = false, blast = false;         // (blast: it put triangles into the bombs' solids - taken out with it)
         bool here = true;                           // (its file is on this machine; a remote package's near files come when they are wanted: place_fetch.h step 2)
@@ -695,6 +711,8 @@ struct VulkanEngine::PackageStreamState {
         std::vector<PlotSt> plots;
         std::vector<Inst> insts, room_insts;
         int plots_stream = -1, rooms_stream = -1, plot_force = -1;
+        std::vector<std::array<int, 2>> near_stream;    // (per design: the stream of its shell, of its props; -1 none)
+        bool near_in(int design, bool props) const { const int s = near_stream[size_t(design)][props]; return s >= 0 && streams[size_t(s)].stage == In; }
         std::vector<Car> cars;
         std::vector<CastleMeshGpu> car_insts;           // the parked cars' copies of their kind's parts (own nothing)
         bool cars_in_space = false; uint32_t clear_gen = 0;
@@ -740,7 +758,7 @@ struct VulkanEngine::PackageStreamState {
     // each of the engine's lists (roofs, pads, grass cuts, lawns), home's own entries set aside while the engine is in
     // another chart, and a count of every change (pkg_lists_gen: who keeps something made from the lists asks it).
     std::vector<uint32_t> side_in;
-    std::vector<glm::vec3> road_tri;      // (the hosted places' roads, triangles in the chart)
+    std::vector<RoadSurface> road_surface;      // (the hosted places' roads, triangles in each place's frame, and that frame)
     std::vector<npc::RoadPiece> road_pieces;      // (the middle lines of the roads that are in, in the chart: pkg_road_pieces)
     std::vector<glm::dvec3> road_cars;    // (those with traffic: where, home coordinates, and how far their road goes)
     size_t blk_at[4] = {}, blk_n[4] = {};
@@ -757,6 +775,8 @@ struct VulkanEngine::PackageStreamState {
     // eye - asked again when the eye has moved kStride. Everything a frame costs goes over `active`, never `pkgs`.
     place_index::Index index;
     size_t upload_start=0;
+    std::vector<float> design_d, need;                  // (a frame's: how far the nearest plot of each design is; each stream's distance over its reach)
+    std::vector<uint32_t> order;                        // (a frame's: the order a package's streams are served in)
     std::vector<uint32_t> active, was_active;           // slots of pkgs
     glm::vec3 asked_at{1e9f};
     uint32_t asked_serial = ~0u;
@@ -794,7 +814,9 @@ struct VulkanEngine::PackageStreamState {
         P.Xi = glm::inverse(P.X);
         for (auto& T : P.streams)
             for (auto* v : { &T.parts, &T.building }) for (auto& p : *v) if (p.design < 0 && p.car < 0) place_part(p.g, P.X, P.X, p.lmin, p.lmax);
-        for (auto* v : { &P.insts, &P.room_insts }) for (auto& I : *v) place_part(I.g, P.X * I.lx, P.X, I.lmin, I.lmax);
+        const auto again = [&](std::vector<Inst>& v) { for (auto& I : v) place_part(I.g, P.X * I.lx, P.X, I.lmin, I.lmax); };
+        again(P.insts); again(P.room_insts);
+        for (auto& T : P.streams) again(T.insts);
         for (const auto& c2 : P.cars) for (uint32_t i = 0; i < c2.count && c2.first + i < P.car_insts.size(); ++i) place_car(P.car_insts[c2.first + i], P, c2);
     }
     static float box_distance(const Pkg& P, int box, glm::vec3 eye) {
@@ -810,6 +832,11 @@ struct VulkanEngine::PackageStreamState {
 // each plot - as numbers in the world. Nothing of the engine is touched here; pkg_side_apply hands it over.
 namespace {
 constexpr size_t kRocksMost = 600;      // `rock` lines of one place
+void p_far_garden(SideData& D, glm::vec3 b) {
+    D.far_garden = glm::length(glm::dvec2(b.x, b.z)) > 12000.0;
+    if (D.far_garden) for (const std::string& g : D.garden) if (g[0] == 'p' && garden::parse_line(g.c_str(), b, D.spots)) ++D.plants;
+}
+
 SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
     SideData D;
     const Package* pkp = place_package::open(id);
@@ -823,6 +850,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
         for (const place_package::Stream& s : pk.streams) {
             bool h = true;
             if (s.kind == place_package::Stream::kFile) h = there(s.file);
+            else if (s.kind == place_package::Stream::kDesignNear) h = there(pk.designs[size_t(s.design)].model);
             else for (const place_package::Design& d : pk.designs) h = h && there(s.kind == place_package::Stream::kDesigns ? d.model : d.rooms);
             D.here.push_back(h ? 1 : 0);
         }
@@ -997,6 +1025,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
         Q.lo = lo; Q.hi = hi; Q.rlo = rlo; Q.rhi = rhi;
         D.plots.push_back(Q);
     }
+    p_far_garden(D, b);
     return D;
 }
 }  // namespace
@@ -1163,11 +1192,13 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     P.boxes[0] = P.plot_box;
     P.streams.clear();
     P.streams.resize(pk.streams.size());
+    P.near_stream.assign(pk.designs.size(), { -1, -1 });
     for (size_t i = 0; i < pk.streams.size(); ++i) {
         const int kind = pk.streams[i].kind;
         P.streams[i].path = kind == place_package::Stream::kFile ? res::resolve(pk.uri(pk.streams[i].file)) : std::string("(the designs)");
         if (kind == place_package::Stream::kDesigns) P.plots_stream = int(i);
         if (kind == place_package::Stream::kDesignRooms) P.rooms_stream = int(i);
+        if (kind == place_package::Stream::kDesignNear) P.near_stream[size_t(pk.streams[i].design)][pk.streams[i].props] = int(i);
     }
     P.have = D.have;
     for (size_t i = 0; i < P.streams.size() && i < D.here.size(); ++i) P.streams[i].here = D.here[i] != 0;      // (a remote's package: its stand-in is here, the rest comes when wanted)
@@ -1202,11 +1233,10 @@ void PackagesSys::pkg_side_apply(uint32_t slot, void* side) {
     // it (garden_world.cpp). FURTHER OUT it stands in the streamed woods' cells, which are pieces of the planet and are
     // drawn from every chart (veg_stream.cpp wv_plants_set) - home's planting is drawn in home's chart only.
     int plants = 0;
-    P.far_garden = glm::length(glm::dvec2(b.x, b.z)) > 12000.0;
+    P.far_garden = D.far_garden;
     if (P.far_garden) {
-        std::vector<garden::Spot> spots;
-        for (const std::string& g : D.garden) if (g[0] == 'p' && garden::parse_line(g.c_str(), b, spots)) ++plants;
-        if (!spots.empty()) eng.sys<PlantsSys>().wv_plants_set(pk.id, spots);
+        plants = D.plants;
+        if (!D.spots.empty()) eng.sys<PlantsSys>().wv_plants_set(pk.id, D.spots);
     } else {
         for (const std::string& g : D.garden) if (eng.sys<TownLifeSys>().garden_line(g.c_str(), b)) ++plants;     // (trees in islands, planters: garden_world.cpp)
     }
@@ -1310,6 +1340,7 @@ void PackagesSys::scene_clear_set(const std::vector<game::story::Clear>& clears)
 void PackagesSys::pkg_lists_sync() {
 
     if (!eng.pkgs_) return;
+    CPU_SCOPE("+pkg-lists");
     PackageStreamState& S = *eng.pkgs_;
     constexpr double kCarry = 24000.0;      // (beyond a near chart's reach: globe::kFarReach)
     const globe::Chart& C = globe::current();
@@ -1329,7 +1360,7 @@ void PackagesSys::pkg_lists_sync() {
     const bool beds_free = eng.sys<RestSys>().sleep_beds_clear();      // (false: somebody lies in one - they stay as they are)
     if (S.far_decks) { cover::carried().clear(); S.far_decks = false; }
     sector_roads::Field& road_floor = sector_road_floor();
-    road_floor.clear(); S.road_tri.clear(); S.road_cars.clear(); S.road_pieces.clear();
+    road_floor.clear(); S.road_surface.clear(); S.road_cars.clear(); S.road_pieces.clear();
     auto tubes = std::make_shared<sector_roads::Tubes>();
     for (const uint32_t slot : S.side_in) {
         PackageStreamState::Pkg& P = S.pkgs[slot];
@@ -1360,6 +1391,7 @@ void PackagesSys::pkg_lists_sync() {
         }
         // (a hosted place's roads: the floor of feet and wheels, and the physics')
         if (P.roads) {
+            CPU_SCOPE("+pl-roads");
             if (P.serial != serial) PackageStreamState::frame(P);
             const auto to = [&](glm::vec3 p) { return glm::vec3(P.X * glm::vec4(p, 1.0f)); };
             bool cars = false; float reach_m = 0.0f;
@@ -1378,7 +1410,7 @@ void PackagesSys::pkg_lists_sync() {
                 cars = cars || l.cars > 0 || link;
                 if (l.cars > 0 || link) for (const glm::vec3& p : l.p) reach_m = std::max(reach_m, glm::length(glm::vec2(p.x, p.z)));
             }
-            if (P.road_floor) for (const glm::vec3& p : *P.road_floor) S.road_tri.push_back(to(p));
+            if (P.road_floor) S.road_surface.push_back({ P.road_floor, P.X });
             if (cars && P.arrived) S.road_cars.push_back(glm::dvec3(P.base.x, P.base.z, reach_m));
         }
     }
@@ -1398,7 +1430,7 @@ void PackagesSys::pkg_lists_sync() {
     if (S.started && near_sum != S.lists_near) eng.sys<PlantsSys>().wv_nf_refresh();
     S.lists_near = near_sum;
 }
-const std::vector<glm::vec3>& PackagesSys::pkg_road_triangles() const { static const std::vector<glm::vec3> none; return eng.pkgs_ ? eng.pkgs_->road_tri : none; }
+std::vector<RoadSurface> PackagesSys::pkg_road_surfaces() const { return eng.pkgs_ ? eng.pkgs_->road_surface : std::vector<RoadSurface>{}; }
 bool PackagesSys::pkg_traffic_by(double x, double z, double m) const {
     if (eng.pkgs_) for (const glm::dvec3& r : eng.pkgs_->road_cars) if (std::hypot(x - r.x, z - r.y) < r.z + m) return true;
     return false;
@@ -1586,7 +1618,7 @@ void PackagesSys::pkg_stream_poll() {
     // deferred last frame. Do not rotate the sorted visibility list itself.
     const size_t first = n_active ? S.upload_start % n_active : 0;
     director::Director& dir = director::the();
-    const double turn_ms = dir.turns.turn(director::kPackages, 2.0);
+    const double turn_ms = dir.turns.turn(director::kPackages, dir.turns.hurry ? 4.0 : 2.0);
     double upload_ms=turn_ms;
     float nearest_work=1e9f;                                 // (the nearest file that waits for its uploads)
     std::vector<std::pair<float, uint32_t>> want_fetch;      // (remote packages within reach whose folder is not here: by distance)
@@ -1710,11 +1742,14 @@ void PackagesSys::pkg_stream_poll() {
             return false; };
         // One file's life: asked for within `read`, made into GPU parts a few a frame, given back beyond `free`.
         // Returns true on the frame it came in or went.
+        constexpr int kNearAtOnce = 4;
+        int near_busy = 0;                    // (designs' near models being read)
         auto step = [&](size_t si, float dist) {
             PackageStreamState::Stream& T = P.streams[si];
             const place_package::Stream& M = pk.streams[si];
             switch (T.stage) {
             case Stage::Out:
+                if (M.kind == place_package::Stream::kDesignNear && near_busy >= kNearAtOnce) return false;      // (the nearest designs first: S.order)
                 if (dist < M.read && !T.warned && !T.here) { P.want_rest = true; return false; }      // (a remote's file that is not here yet: fetched now - step 2, below - and read when it is)
                 if (dist < M.read && !T.warned) {
                     unsigned kinds = 0;
@@ -1728,12 +1763,13 @@ void PackagesSys::pkg_stream_poll() {
                     PView view{ glm::vec3(glm::inverse(P.X) * glm::vec4(eye, 1.0f)), px_m, half_h };
                     for (const auto& c : P.cars) { float& kd = view.kind_d[size_t(c.kind) % view.kind_d.size()]; kd = std::min(kd, plots::box_distance(pe, c.lo, c.hi)); }
                     T.t_asked = now_s();
-                    const auto priority = dist < 60.0f ? jobs::Background::Nearby : jobs::Background::Normal;
+                    const auto priority = dist < (M.kind == place_package::Stream::kDesignNear ? 150.0f : 60.0f) ? jobs::Background::Nearby : jobs::Background::Normal;
                     if (M.kind != place_package::Stream::kFile)
-                        T.job = std::async(std::launch::async, [priority, p = &pk, rooms = M.kind == place_package::Stream::kDesignRooms, base = P.base]() { jobs::Background bg(priority); return p_read_designs(p, rooms, glm::vec3(0.0f)); });      // (the plots' far model: from the package's base, as everything it draws)
+                        T.job = std::async(std::launch::async, [priority, p = &pk, kind = M.kind, only = M.design, props = M.props]() { jobs::Background bg(priority); return p_read_designs(p, kind, glm::vec3(0.0f), false, only, props); });      // (the plots' far model: from the package's base, as everything it draws)
                     else
                     T.job = std::async(std::launch::async, [priority, p = &pk, file = M.file, path = T.path, base = P.base, kinds, boxes = std::move(boxes), poles = P.poles, joins = M.joins, wl = eng.rt_.water_level, oct = std::clamp(eng.rt_.terrain_raymarch_octaves, 4, 24), glass = near_file(si), view]() { jobs::Background bg(priority); return p_read(p, file, path, base, kinds, boxes, joins, wl, oct, glass, view, poles); });
                     T.stage = Stage::Reading;
+                    near_busy += M.kind == place_package::Stream::kDesignNear;
                     if (P.log) log::infof("[place %s] reading %s (%.0f m)", pk.id.c_str(), M.name.c_str(), double(dist));
                 }
                 return false;
@@ -1748,6 +1784,11 @@ void PackagesSys::pkg_stream_poll() {
                             if (roadside::pole_col_add(P.col0 + size_t(P.poles[size_t(k)].box))) ++S.cols_gen;
                         }
                     }
+                    if (T.items.empty() && M.kind == place_package::Stream::kDesignNear) {      // (a design without props, or that is props only)
+                        T.parts.clear(); T.direct.clear(); T.tris = 0;
+                        T.stage = Stage::In; T.t_in = now_s(); ++T.epoch;
+                        return true;
+                    }
                     if (T.items.empty()) { log::warnf("[packages] %s: %s holds no model", pk.id.c_str(), M.file.c_str()); T.warned = true; T.stage = Stage::Out; return false; }
                     T.next = 0; T.building.clear(); T.tris = 0;
                     T.building.reserve(T.items.size());
@@ -1761,7 +1802,7 @@ void PackagesSys::pkg_stream_poll() {
                     g.reserve(T.building.size());
                     for (auto& part : T.building) g.push_back(std::move(part.g));
                     destroy_mesh_parts(g); T.building.clear(); p_items_free(T.items); T.glass_wait.clear(); T.targets.clear(); T.stage = Stage::Out;
-                    if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
+                    if (T.blast) { blast_solids::remove(p_blast_key(P.slot, si)); T.blast = false; }
                     return false;
                 }
                 if (upload_ms<=0.) {
@@ -1775,18 +1816,22 @@ void PackagesSys::pkg_stream_poll() {
                 if (!no_batch) upload_batch.emplace(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_);
                 // Collect a bounded group so the BLAS builder can share a
                 // scratch allocation and record the builds in one call.
-                constexpr int batch_limit=6;
+                // (by weight, not only by number: most parts are a few hundred triangles - at six a frame a city took ten seconds)
+                constexpr int batch_limit=24;
+                constexpr size_t batch_indices=3*30000;
+                size_t indices=0;
                 const size_t first_part=T.building.size();
                 std::vector<CastleMeshGpu> batch;
                 std::vector<char> batch_compact;      // (which of them may have their ray-tracing structure compacted: not a car kind's template - cars take a template's structure field by field, state/part_blas.h)
                 batch.reserve(batch_limit);
-                for (int k = 0; k < batch_limit && T.next < T.items.size() && (k == 0 || !fb.spent()); ++k, ++T.next) {
+                for (int k = 0; k < batch_limit && T.next < T.items.size() && (k == 0 || (!fb.spent() && indices < batch_indices)); ++k, ++T.next) {
                     PItem& it = T.items[T.next];
                     if (it.mesh.idx.empty()) continue;
-                    if (it.mt && it.mt->blast) {              // (a building's shell: what stops a falling bomb - engine/blast_solids.h)
+                    indices += it.mesh.idx.size();
+                    if (it.mt && it.mt->blast && it.design < 0) {              // (a building's shell: what stops a falling bomb - engine/blast_solids.h)
                         std::vector<glm::vec3> c; c.reserve(it.mesh.idx.size());
                         for (uint32_t i : it.mesh.idx) c.push_back(it.mesh.verts[i].p + P.base);      // (home coordinates: the bombs fall in home's chart)
-                        blast_solids::add(0x100 + P.slot * 16 + int(si), c.data(), c.size()); T.blast = true;
+                        blast_solids::add(p_blast_key(P.slot, si), c.data(), c.size()); T.blast = true;
                     }
                     const bool part_tier = it.up != nullptr;      // (a block that comes in at a coarser tier: chunk_store.h)
                     game::LevelMesh tm;
@@ -1803,6 +1848,7 @@ void PackagesSys::pkg_stream_poll() {
                         it.up.reset();
                     }
                     if (it.has_lods && !part_tier) stash_mesh_lods(reinterpret_cast<const Vertex*>(it.mesh.verts.data()), it.mesh.verts.size(), it.mesh.idx.data(), it.mesh.idx.size(), std::move(it.lods));
+                    CPU_SCOPE("+pf-mesh");
                     auto& gpu=batch.emplace_back(make_mesh_part(part_tier ? tm : it.mesh));
                     if (it.chunk >= 0) {
                         gpu.chunk_key = (uint64_t(P.slot + 1) << 40) ^ (uint64_t(si + 1) << 24) ^ uint64_t(it.chunk + 1);
@@ -1918,7 +1964,7 @@ void PackagesSys::pkg_stream_poll() {
                     T.parts.clear(); T.direct.clear(); T.moorings.clear(); T.targets.clear();
                     if (!g.empty()) S.retired.emplace_back(12, std::move(g));
                     T.stage = Stage::Out; T.store.reset(); T.reread = false;
-                    if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
+                    if (T.blast) { blast_solids::remove(p_blast_key(P.slot, si)); T.blast = false; }
                     log::infof("[place %s] %s given back (%.0f m)", pk.id.c_str(), M.name.c_str(), double(dist));
                     return true;
                 }
@@ -1933,12 +1979,35 @@ void PackagesSys::pkg_stream_poll() {
             if (pk.levels.empty()) return true;
             for (const auto& r : pk.levels.back().draw) if (r.stream == int(si)) return true;
             return false; };
-        for (size_t si = 0; si < pk.streams.size(); ++si) {
+        // THE ORDER: the files as the manifest has them, then the designs' near models - whichever is wanted soonest for its reach
+        // (a room's furniture at 20 m before a wall at 300), a few at a time.
+        S.order.clear();
+        for (size_t si = 0; si < pk.streams.size(); ++si) if (pk.streams[si].kind != place_package::Stream::kDesignNear) S.order.push_back(uint32_t(si));
+        if (const size_t n_first = S.order.size(); n_first < pk.streams.size()) {
+            S.design_d.assign(pk.designs.size(), 1e9f);
+            S.need.assign(pk.streams.size(), 1e9f);
+            if (home && P.streams[size_t(P.plots_stream)].stage == Stage::In)
+                for (size_t k = 0; k < P.plots.size(); ++k) {
+                    const auto& Q = P.plots[k];
+                    float& m = S.design_d[size_t(pk.plots[k].design)];
+                    m = P.plot_force == 0 ? 0.0f : std::min(m, director::swept_box(pe, p_lead, Q.lo, Q.hi));
+                    if (second.on) m = std::min(m, plots::box_distance(P.to_home(second.at), Q.lo, Q.hi));
+                }
+            for (size_t si = 0; si < pk.streams.size(); ++si) {
+                const place_package::Stream& M = pk.streams[si];
+                if (M.kind != place_package::Stream::kDesignNear) continue;
+                S.order.push_back(uint32_t(si));
+                S.need[si] = std::max(S.design_d[size_t(M.design)], 1.0f) / M.read;
+                near_busy += P.streams[si].stage == Stage::Reading;
+            }
+            std::stable_sort(S.order.begin() + ptrdiff_t(n_first), S.order.end(), [&](uint32_t a, uint32_t b) { return S.need[a] < S.need[b]; });
+        }
+        for (const size_t si : S.order) {
             const place_package::Stream& M = pk.streams[si];
-            float dist = M.box == 0 ? d : (home ? PackageStreamState::box_distance(P, M.box, pe) : 1e9f);
-            if (home && dist > 0.0f)      // (its files: by the way of the next seconds, and nearer by when memory is short; what is DRAWN goes by where the eye is)
+            float dist = M.kind == place_package::Stream::kDesignNear ? S.design_d[size_t(M.design)] / dir.room.scale : M.box == 0 ? d : (home ? PackageStreamState::box_distance(P, M.box, pe) : 1e9f);
+            if (home && dist > 0.0f && M.kind != place_package::Stream::kDesignNear)      // (its files: by the way of the next seconds, and nearer by when memory is short; what is DRAWN goes by where the eye is)
                 dist = director::swept(p_lead, [&](float t) { return PackageStreamState::box_distance(P, M.box, pe + p_lead * t); }) / (skyline(si) ? 1.0f : dir.room.scale);
-            if (home && second.on) dist = std::min(dist, PackageStreamState::box_distance(P, M.box, P.to_home(second.at)));
+            if (home && second.on && M.kind != place_package::Stream::kDesignNear) dist = std::min(dist, PackageStreamState::box_distance(P, M.box, P.to_home(second.at)));
             if (M.below > 0.0f && home) dist = pkg_levels::read_distance(dist, pe.y - (P.base.y + pk.boxes[size_t(M.box)].top), M.below, M.read);      // (not read from the air: `below`)
             if (M.after >= 0 && (P.streams[size_t(M.after)].stage != Stage::In || P.no_detail || P.force > 0)) dist = 1e9f;
             const bool ch = step(si, dist);
@@ -2061,8 +2130,9 @@ void PackagesSys::pkg_stream_poll() {
             if (ch && M.kind != place_package::Stream::kFile) {
                 // THE PLOTS' COPIES of their design's parts, made when the designs (or their rooms) came in or went:
                 // per plot a run per role, each copy with the plot's matrix, its colour set, its lit windows.
-                const bool rooms = M.kind == place_package::Stream::kDesignRooms, in = P.streams[si].stage == Stage::In;
-                std::vector<PackageStreamState::Inst>& to = rooms ? P.room_insts : P.insts;
+                const bool rooms = M.kind == place_package::Stream::kDesignRooms, close_by = M.kind == place_package::Stream::kDesignNear, in = P.streams[si].stage == Stage::In;
+                const int role0 = rooms ? kRooms : close_by ? (M.props ? kProps : kShell) : kPlain, role1 = rooms || close_by ? role0 : kBox;
+                std::vector<PackageStreamState::Inst>& to = rooms ? P.room_insts : close_by ? P.streams[si].insts : P.insts;
                 to.clear();
                 // Bucket templates once by design, orientation and role. A
                 // walk-up has hundreds of material groups per orientation.
@@ -2081,9 +2151,10 @@ void PackagesSys::pkg_stream_poll() {
                 for (size_t pi = 0; pi < P.plots.size(); ++pi) {
                     PackageStreamState::PlotSt& Q = P.plots[pi];
                     const place_package::Plot& q = pk.plots[pi];
+                    if (close_by && q.design != M.design) continue;
                     const glm::mat4 LX = plots::matrix(Q.pl, glm::vec3(0.0f));
-                    if (!rooms) { Q.level = Q.previous = -1; Q.props = false; }
-                    for (int role = rooms ? kRooms : kShell; role <= (rooms ? kRooms : kBox); ++role) {
+                    if (M.kind == place_package::Stream::kDesigns) { Q.level = Q.previous = -1; Q.props = false; }
+                    for (int role = role0; role <= role1; ++role) {
                         Q.first[role] = uint32_t(to.size());
                         if (in) for (const auto* part:by_design[2*q.design+int(q.mirror)][role]) {
                             const auto& pr=*part;
@@ -2152,6 +2223,7 @@ void PackagesSys::pkg_stream_poll() {
         float lin[8], lout[8];
         const int nl = int(pk.levels.size());
         for (int l = 0; l < nl; ++l) { lin[l] = pk.levels[size_t(l)].in; lout[l] = pk.levels[size_t(l)].out; }
+        if (home && P.drawn < 0 && d < 60.0f) dir.nothing_here = true;      // (whoever just came stands before nothing: more time a frame until it is there)
         P.level = P.force >= 0 ? P.force : pkg_levels::pick_level(P.level, d, lin, lout, nl);
         auto level_in = [&](int l) {
             const auto& L = pk.levels[size_t(l)];
@@ -2193,6 +2265,10 @@ void PackagesSys::pkg_stream_poll() {
                     const float pd = home ? std::max(0.f,plots::box_distance(pe,Q.lo,Q.hi)-bias) : 1e9f;
                     lv = P.plot_force >= 0 ? std::min(P.plot_force, 2) : pkg_levels::pick_level(Q.level, pd, pin, pout, 3);
                     pr = P.plot_force >= 0 ? P.plot_force == 0 : R.props_in > 0.0f && pkg_levels::shown(Q.props, pd, R.props_in, R.props_out);
+                    // (what is not in yet: the plain model until its shell is, no props)
+                    const int design = pk.plots[size_t(&Q - P.plots.data())].design;
+                    if (lv == 0 && !P.near_in(design, false)) lv = 1;
+                    pr = pr && P.near_in(design, true);
                     rm = lv == 0 && R.rooms_in > 0.0f && home && pkg_levels::shown(Q.rooms, plots::box_distance(pe, Q.rlo, Q.rhi), R.rooms_in, R.rooms_out);
                 }
                 if (rm) {
@@ -2261,8 +2337,12 @@ void PackagesSys::pkg_stream_poll() {
                     if (c.on) for (uint32_t i = 0; i < c.count && c.first + i < P.car_insts.size(); ++i) P.now.push_back(&P.car_insts[c.first + i]);
                 if (plots_on) {
                     const bool rooms_in = P.rooms_stream >= 0 && P.streams[size_t(P.rooms_stream)].stage == Stage::In;
-                    for (const auto& Q : P.plots) {
-                        auto run = [&](std::vector<PackageStreamState::Inst>& v, int role, int direction=0) {
+                    for (size_t k = 0; k < P.plots.size(); ++k) {
+                        const auto& Q = P.plots[k];
+                        const std::array<int, 2>& own = P.near_stream[size_t(pk.plots[k].design)];
+                        auto run = [&](int role, int direction=0) {
+                          if (role <= kProps && own[role] < 0) return;
+                          std::vector<PackageStreamState::Inst>& v = role == kRooms ? P.room_insts : role <= kProps ? P.streams[size_t(own[role])].insts : P.insts;
                           for (uint32_t i = 0; i < Q.count[role] && Q.first[role] + i < v.size(); ++i) {
                             auto& g=v[Q.first[role]+i].g;
                             if (direction<0 && g.tex_albedo==-3) continue;
@@ -2270,10 +2350,10 @@ void PackagesSys::pkg_stream_poll() {
                             if (!g.apartment_bit || (Q.units & g.apartment_bit)) P.now.push_back(&g);
                         } };
                         auto shell = [](int l){ return l==0 ? kShell : l==1 ? kPlain : kBox; };
-                        run(P.insts,shell(Q.level),Q.previous>=0 ? 1 : 0);
-                        if (Q.previous>=0) run(P.insts,shell(Q.previous),-1);
-                        if (Q.props) run(P.insts, kProps);
-                        if (Q.rooms && rooms_in) run(P.room_insts, kRooms);
+                        run(shell(Q.level),Q.previous>=0 ? 1 : 0);
+                        if (Q.previous>=0) run(shell(Q.previous),-1);
+                        if (Q.props) run(kProps);
+                        if (Q.rooms && rooms_in) run(kRooms);
                     }
                 }
             }
@@ -2303,7 +2383,9 @@ void PackagesSys::pkg_stream_poll() {
                     else if (p.glow == Material::kLamp) p.g.emissive = glm::vec4(p.own * glm::mix(p.night_v.x, p.night_v.y, night), 1.25f);      // (a lamp that is off is a pale lens)
                 }
             // (the plots: the lit windows of the plain and box models; the shell's walls and ceilings through its glass)
-            for (auto* v : { &P.insts, &P.room_insts })
+            std::vector<std::vector<PackageStreamState::Inst>*> all{ &P.insts, &P.room_insts };
+            for (auto& T : P.streams) if (!T.insts.empty()) all.push_back(&T.insts);
+            for (auto* v : all)
                 for (auto& i : *v) {
                     if (i.night == Material::kWindow) i.g.emissive = night > 0.01f ? glm::vec4(i.night_v * night, 2.0f) : glm::vec4(0.0f);
                     else if (i.night == Material::kRoom) i.g.emissive = glm::vec4(i.own + i.night_v * night, 0.0f);
@@ -2724,7 +2806,7 @@ void PackagesSys::pkg_stream_destroy() {
     for (auto& P : S.pkgs)
         for (size_t si = 0; si < P.streams.size(); ++si) {
             auto& T = P.streams[si];
-            if (T.blast) blast_solids::remove(0x100 + P.slot * 16 + int(si));
+            if (T.blast) blast_solids::remove(p_blast_key(P.slot, si));
             if (T.job.valid()) T.job.wait();
             for (auto* v : { &T.parts, &T.building }) {
                 std::vector<CastleMeshGpu> g;

@@ -62,7 +62,7 @@ std::unordered_map<uint64_t, std::vector<uint32_t>> g_cells;
 size_t g_live = 0;
 
 struct CellOut { std::vector<Inst> rocks; int cand = 0, why[6] = {}; double ms = 0.0; };
-struct Job { bool live = false; int cx = 0, cz = 0; std::future<CellOut> fut; };
+struct Job { bool live = false, stale = false; int cx = 0, cz = 0; std::future<CellOut> fut; };
 Job g_job;
 
 uint32_t hash_u(uint32_t a, uint32_t b, uint32_t c) {
@@ -272,7 +272,7 @@ bool sand_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
         if (g_job.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return changed;
         g_job.live = false;
         CellOut res = g_job.fut.get();
-        if (cell_dist(g_job.cx, g_job.cz, eye) <= kFree && !g_cells.count(cell_key(g_job.cx, g_job.cz))) {
+        if (!std::exchange(g_job.stale, false) && cell_dist(g_job.cx, g_job.cz, eye) <= kFree && !g_cells.count(cell_key(g_job.cx, g_job.cz))) {
             // (slots full: the farthest cells give theirs up first)
             const float d_new = cell_dist(g_job.cx, g_job.cz, eye);
             while (g_free.size() < res.rocks.size()) {
@@ -331,6 +331,8 @@ bool sand_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     }
     return changed;
 }
+
+void sand_leave() { if (g_job.live) g_job.stale = true; }      // (as cliff_leave)
 
 void sand_wait() {
     if (g_job.live) { g_job.fut.wait(); g_job.live = false; g_job.fut = {}; }
