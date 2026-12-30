@@ -16,17 +16,14 @@ struct PierGrid {
 };
 static_assert(sizeof(PierGrid) == 129 * 16);
 
-inline void build(PierGrid& grid, const glm::vec4 (&piers)[64], int count, glm::vec2 eye) {
-    constexpr float cell = 32.f, max_speed = 4.5f;
+template <class Radius>
+inline void fill(PierGrid& grid, const glm::vec4 (&piers)[64], int count, glm::vec2 eye, float cell, float w, Radius&& radius_of) {
     const glm::vec2 origin = (glm::floor(eye / cell) - 8.f) * cell;
-    grid.domain = {origin, 1.f / cell, max_speed};
+    grid.domain = {origin, 1.f / cell, w};
     std::fill_n(grid.cells, 128, glm::uvec4(0));
     for (int i = 0; i < count; ++i) {
         const glm::vec2 p = glm::vec2(piers[i]) - origin;
-        const float a = std::max(piers[i].z, 0.2f);
-        // wt_obstacles: the foam term dominates for every radius and current.
-        // Pad by 25 cm to include FP round-off at cell boundaries.
-        const float radius = 2.f * (a * (6.f + 4.f * max_speed) + 4.f) + 0.25f;
+        const float radius = radius_of(i);
         const glm::ivec2 lo(glm::clamp(glm::floor((p - radius) / cell), 0.f, 16.f));
         const glm::ivec2 hi(glm::clamp(glm::floor((p + radius) / cell), -1.f, 15.f));
         for (int y = lo.y; y <= hi.y; ++y) {
@@ -37,6 +34,22 @@ inline void build(PierGrid& grid, const glm::vec4 (&piers)[64], int count, glm::
             }
         }
     }
+}
+
+inline void build(PierGrid& grid, const glm::vec4 (&piers)[64], int count, glm::vec2 eye) {
+    constexpr float max_speed = 4.5f;
+    // wt_obstacles: the foam term dominates for every radius and current.
+    // Pad by 25 cm to include FP round-off at cell boundaries.
+    fill(grid, piers, count, eye, 32.f, max_speed, [&](int i) { return 2.f * (std::max(piers[i].z, 0.2f) * (6.f + 4.f * max_speed) + 4.f) + 0.25f; });
+}
+
+// The stones that can lift the stream's surface at a place (water_relief.glsl wr_relief): each by its own current and
+// a few metres only, so in small cells. The search for the surface asks this some six times a pixel.
+inline float relief_reach(float radius, float current) {
+    return 2.f * std::max(radius, 0.12f) + 3.f * std::clamp(6.2832f * current * current / 9.81f, 0.6f, 4.f) + 1.f;
+}
+inline void build_relief(PierGrid& grid, const glm::vec4 (&piers)[64], const glm::vec4 (&current)[16], int count, glm::vec2 eye) {
+    fill(grid, piers, count, eye, 8.f, 1.f, [&](int i) { return relief_reach(piers[i].z, current[i >> 2][i & 3]) + 0.1f; });
 }
 
 // For meshHeight only. Each component bounds every bilinear sample in

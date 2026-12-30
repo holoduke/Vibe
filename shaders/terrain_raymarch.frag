@@ -911,7 +911,7 @@ void main() {
 #if !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
     if (water_on) {
         float lv = scene.water_params.y + scene.water_swell.x, up = ro.y - lv;
-        wt_lens_near = abs(up) < 1.5 && !(scene.stream_info.x > 1.5 && wr_stream_surface(ro.xz) > ro.y - 2.0);
+        wt_lens_near = abs(up) < 1.5 && scene.eye_water.y < 0.5;      // (not over a stream: that is found by its own search)
         wt_lens_under = uw_lens_height(up, ro.xz, rd, uw_unpack_slope(scene.water_body.w), scene.water_params.w) < 0.0;
         if (wt_lens_near) {
             if (wt_lens_under) {

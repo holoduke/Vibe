@@ -554,8 +554,8 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
     }
     int spare = bake_tiles::schedule(updates, std::span(S.level, size_t(S.levels)), S.want_min, T, flying, S.pace.tiles());
     // THE GROUND BEFORE THE FEET (engine/foot_ground.h): its two levels follow the eye like the others, but only while they are looked
-    // at and the eye goes no faster than on foot. Filled a tile a frame, the coarser first: what is not there yet is worked out per
-    // pixel as ever. (VIBE_NO_NEAR_GROUND=1: always so.)
+    // at and the eye goes no faster than on foot. Filled a tile a frame (more where the ground is dear: Pace::near_tiles), the coarser
+    // first: what is not there yet is worked out per pixel as ever. (VIBE_NO_NEAR_GROUND=1: always so.)
     {
         static const bool kOff = [] { const char* e = std::getenv("VIBE_NO_NEAR_GROUND"); return e && std::atoi(e) != 0; }();
         const float dt = glm::clamp(eng.last_frame_dt_, 0.0f, 0.1f);
@@ -598,9 +598,11 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
                 lv.c = c;
             }
             if (lv.ready() || spare <= 0 || !S.near_worth || !S.level[0].ready() || (j > 0 && !S.level[l - 1].ready())) continue;
-            const int i = std::countr_zero(lv.pending);
-            updates.add(l, {(i % 8) * T, (i / 8) * T, (i % 8 + 1) * T, (i / 8 + 1) * T});
-            lv.pending &= lv.pending - 1;
+            for (int k = std::min(spare, S.pace.near_tiles()); k > 0 && lv.pending; --k) {
+                const int i = std::countr_zero(lv.pending);
+                updates.add(l, {(i % 8) * T, (i / 8) * T, (i % 8 + 1) * T, (i / 8 + 1) * T});
+                lv.pending &= lv.pending - 1;
+            }
             spare = 0;
         }
         // What the terrain pass reads: all that is allowed, once it is there; faded in, so nobody sees the change.

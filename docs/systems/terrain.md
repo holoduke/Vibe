@@ -1027,7 +1027,8 @@ than the pixel (the frames' jitter resolves it, as the scans' bias does per pixe
   of the picture's height (an eighth of it until 2026-12-29) shows ground nearer than 3.7 m (eight heights in each of five directions across the picture, a direction every
   other frame), and the eye goes no faster than on foot - at a run the coarser of the two alone, faster none. (Until 2026-12-30 it was 3.2 m straight ahead: the ground
   between that and the hand-over's end, and a bank to one side, went per pixel all the time. Upright on uneven ground: the pass 0.88 -> 0.07, 0.69 -> 0.19, 0.59 -> 0.36 ms.) In third person the camera is too far off: they stay empty.
-- Filled a tile a frame (128 frames for both, 0.6 to 1 ms each), the ground per pixel meanwhile; then faded in over 0.4 s by a share of the
+- Filled a tile a frame (128 frames for both, 0.6 to 1 ms each) where the ground is cheap meanwhile (level ground is read from level 0); where it is not - a
+  steep bank is worked out per pixel, 3 to 13 ms of every frame - up to four, by the card's clock (`bake_tiles.h Pace::near_tiles`, 2026-12-30); then faded in over 0.4 s by a share of the
   pixels. Prints, tracks, faces steeper than 60 degrees: per pixel as before.
 - The window moves a step late (20 texels, not 8): a breathing head drew the same three centimetres over and over.
 - What the terrain pass is told travels over the fog's flag (`pc.grass_params.z`, `rm_bake_near`). Not in `pc.model`: that is the

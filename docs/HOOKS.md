@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1519 hooks.
+1520 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -845,6 +845,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_STONE_SKY` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_STONE_SKY=1: stones and mesh feet near the ground keep their own open sky light instead of the ground's baked horizon visibility, and the stones' ble... | Stones blend with the ground: sky light, contact shade, dust and rain (2026-12-14, agent "stoneblend") |
 | `VIBE_NO_STONY_BANKS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/terrain/terrain_textures.cpp` | VIBE_NO_STONY_BANKS=1: no stony band along the streams (grass to the water, as before 2026-12-14) | Stony stream banks (2026-12-14, agent "riverbank") |
 | `VIBE_NO_STREAM_BOULDERS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
+| `VIBE_NO_STREAM_CELLS` | `engine/vk_engine/core/descriptors.cpp` |  | 2026-12-30, late: the river's surface |
 | `VIBE_NO_STREAM_RELIEF` | `engine/vk_engine/water/water_fx.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | Render review, round of 2026-12-06 evening |
 | `VIBE_NO_STREAM_SEAM_FIX` | `engine/vk_engine/water/water_wet.cpp`, `engine/water_course.cpp` | water_course.glsl wc_stream_at: the segment by reach, not by distance | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
 | `VIBE_NO_STREET_MUSIC` | `engine/vk_engine/npc_world.cpp` |  | Occupancy, deliveries and public events |

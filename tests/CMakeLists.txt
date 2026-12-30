@@ -175,6 +175,7 @@ add_executable(vibe_tests
     test_crash5.cpp
     test_crash6.cpp
     test_water_course.cpp
+    test_stream_near.cpp
     test_water_solver.cpp
     test_surf.cpp
     test_flight.cpp

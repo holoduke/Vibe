@@ -108,7 +108,7 @@ float wl_plane(vec3 ro, vec3 rd, out float level) {
         }
     }
     if (SW_ON(8192)) {
-        float lv = scene.water_params.y + wl_offset_at_sea_weight(ro.xz,wt_sea_k(ro.xz));
+        float lv = scene.water_params.y + scene.eye_water.x;      // (the level under the eye, the search's start: every pixel worked it out for itself)
         for (int i = 0; i < 5; ++i) {
             float tw = (lv - ro.y) / rd.y;
             if (tw <= 0.0) break;

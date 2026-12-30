@@ -151,6 +151,30 @@ TEST_CASE("Pier masks include every foam support, preserving both words at tile 
     CHECK(grid.cells[8*8+4].y == 0xffffffffu);
 }
 
+TEST_CASE("The relief's stones: every one that can lift the water at a place is in its cell", "[renderer][water]") {
+    using namespace vibe::water_work;
+    using glm::vec2;
+    glm::vec4 piers[64]{}, current[16]{};
+    PierGrid grid{};
+    std::mt19937 rng(77);
+    std::uniform_real_distribution<float> offset(-75.f, 75.f), width(0.f, 3.f), speed(0.75f, 4.5f), at(-70.f, 70.f);
+    const vec2 eye(814.f, -410.5f);
+    for (int i = 0; i < 64; ++i) { piers[i] = {eye + vec2(offset(rng), offset(rng)), width(rng), 1.f}; current[i >> 2][i & 3] = speed(rng); }
+    build_relief(grid, piers, current, 64, eye);
+    int in_all = 0, places = 0;
+    for (int n = 0; n < 20000; ++n) {
+        const vec2 p = eye + vec2(at(rng), at(rng)), c = (p - vec2(grid.domain)) * grid.domain.z;
+        if (glm::any(glm::lessThan(c, vec2(0))) || glm::any(glm::greaterThanEqual(c, vec2(16)))) continue;
+        const auto& q = grid.cells[8 * int(c.y) + int(c.x) / 2];
+        const int x = int(c.x) & 1;
+        const uint64_t bits = q[2 * x] | (uint64_t(q[2 * x + 1]) << 32);
+        for (int i = 0; i < 64; ++i)
+            if (glm::distance(p, vec2(piers[i])) <= relief_reach(piers[i].z, current[i >> 2][i & 3])) REQUIRE((bits & (uint64_t(1) << i)) != 0u);
+        in_all += std::popcount(bits); ++places;
+    }
+    CHECK(in_all < places * 16);      // (and few others)
+}
+
 TEST_CASE("Reflection bounds cover bilinear neighbours in the full quadrant after reupload", "[renderer][water]") {
     using namespace vibe::water_work;
     std::mt19937 rng(41);

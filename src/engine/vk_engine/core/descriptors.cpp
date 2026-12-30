@@ -1539,9 +1539,11 @@ void VulkanEngine::update_scene_ubo() {
     const int piers = river_piers_fill(data.river_piers, data.river_piers_u, current_frame_view_.eye_pos, rt_.water_level);
     data.water_swell.w = float(piers);
     static const bool pier_grid = !std::getenv("VIBE_NO_PIER_GRID");
-    if (pier_grid && piers > 8)
-        water_work::build(data.pier_grid, data.river_piers, piers, {current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z});
+    const glm::vec2 pier_eye{current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z};
+    if (pier_grid && piers > 8) water_work::build(data.pier_grid, data.river_piers, piers, pier_eye);
     else data.pier_grid.domain = glm::vec4(0.f);
+    if (pier_grid && piers > 4) water_work::build_relief(data.relief_grid, data.river_piers, data.river_piers_u, piers, pier_eye);
+    else data.relief_grid.domain = glm::vec4(0.f);
     fall_mist_fill(data.fall_mist, data.fall_mist_s, current_frame_view_.eye_pos, rt_.water_level);      // (the falls' mist in the fog volume)
     {   // the streams (engine/water_course.h): their points, boxes and courses, home's chart only
         const wc::Course& st = wc::stream(rt_.water_level);
@@ -1557,6 +1559,21 @@ void VulkanEngine::update_scene_ubo() {
             data.stream_crange[c] = cu ? glm::vec4(float(R.first), float(R.last), float(R.box0), float(R.nbox)) : glm::vec4(0.0f);
             data.stream_cdepth[c] = glm::vec4(R.depth0, R.depth1, R.reach, R.seg_m);
         }
+        // Where their water can stand round the eye: worked out again when the eye enters another cell of 8 m or the courses change.
+        static const bool cells_off = std::getenv("VIBE_NO_STREAM_CELLS") != nullptr;
+        if (on && nc > 0 && !cells_off) {
+            struct Kept { stream_near::Cells cells{}; std::vector<glm::vec4> pts; };
+            static thread_local Kept kept;
+            const glm::vec2 corner = stream_near::corner(pier_eye);
+            if (kept.cells.domain.w < 0.5f || glm::vec2(kept.cells.domain) != corner || kept.pts != st.pts) {
+                stream_near::build(kept.cells, st, pier_eye);
+                kept.pts = st.pts;
+            }
+            data.stream_cells = kept.cells;
+        } else data.stream_cells.domain = glm::vec4(0.0f);
+        const bool lake = globe::current().home && volcano::lake::brunaLakeZone(pier_eye);      // (it has a plane of its own: wl_plane)
+        data.eye_water = glm::vec4(lake ? 0.0f : water_level_off(pier_eye.x, pier_eye.y),
+                                   on && wc::stream_surface(pier_eye, rt_.water_level) > current_frame_view_.eye_pos.y - 2.2f ? 1.0f : 0.0f, 0.0f, 0.0f);
     }
     // Keep the masks keyed by all geometry and ranges, including editor reloads.
     struct HydroCache {

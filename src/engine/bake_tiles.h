@@ -38,6 +38,12 @@ struct Pace {
         tile_ms = one > tile_ms ? one : tile_ms + (one - tile_ms) * 0.2f;
     }
     int tiles() const { return tile_ms > 0.0f ? std::clamp(int(kBudgetMs / tile_ms), 1, 16) : 16; }
+    // The two levels before the feet, which come last: a tile a frame where nothing waits for them (level ground is read from the
+    // coarser one meanwhile). But a steep bank right before the eye is worked out per pixel until both are whole, 3 to 13 ms of
+    // every frame for 128 frames: then as many tiles as make up a good half of what the ground costs, four at most.
+    float ground_ms = 0.0f;     // the ground's own pass, the last frames
+    void ground(float ms) { ground_ms += (ms - ground_ms) * 0.3f; }
+    int near_tiles() const { return tile_ms > 0.0f ? std::clamp(int(0.6f * ground_ms / tile_ms), 1, 4) : 1; }
 };
 
 // Keep small edits and motion strips exact. On a jump, defer the biggest
