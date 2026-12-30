@@ -1,0 +1,8 @@
+# The first metres of the road to Neo City's airport (tools/planet/neo_airport.py fork).
+meets ../highmill-brook-farm/2
+
+road stub
+  via  38.6 -1.0  30.0 -0.6  20.0 0.0  8.0 0.6  -8.0 1.6  -24.0 3.4  -34.0 4.8
+  width 8
+  marks both
+  wear none

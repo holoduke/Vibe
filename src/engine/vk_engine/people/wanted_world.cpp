@@ -42,6 +42,7 @@
 #include "engine/impact_audio.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/multiplayer.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/combat.h"
 #include "engine/vk_engine/systems/npcs.h"
@@ -800,7 +801,7 @@ void CustodySys::wanted_tick(float dt) {
     seen_now.clear();
     // Public car parks, the visitor approach, and flights above the strip stay legal.
     if (globe::current().home) for (const Target& t : targets) {
-        if (t.local && (eng.fly_mode_ || eng.sys<PilotSys>().pilot_flying() || (eng.airfield_ && eng.airfield_->regional.passenger))) continue;
+        if (t.local && (eng.fly_mode_ || eng.sys<PilotSys>().pilot_flying() || eng.sys<CharterSys>().aboard())) continue;
         const int level = restricted_areas::stars(t.eye);
         if (!level) continue;
         auto& state = W.players[t.id];

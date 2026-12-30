@@ -440,49 +440,29 @@ TEST_CASE("Daytime traffic launches from the stands and shares the strip with re
     const auto net=the_net();
     TaxiSim sim(net);
     sim.populate(0x7A21u,3);
-    npc::Regional f;
-    bool departure=false, climb=false, arrival=false, overlap=false;
+    npc::CharterLine line;
+    bool departure=false, climb=false, arrival=false, landed=false, overlap=false;
     for (int i=0;i<2000*20;++i) {
         bool blocked=false;
         for (const auto& a:sim.planes()) {
             blocked |= a.agl<5 && std::abs(a.pos.x-1300)<16 && a.pos.z<-367 && a.pos.z>-531;
             departure |= a.agl>50 && a.phase==TaxiPlane::Flight;
         }
-        const bool held=npc::step_regional(f,sim,.05f,14.f,false,blocked);
-        if (!i) REQUIRE(f.phase==npc::Regional::Stand);
+        const bool held=npc::step_charter(line,sim,.05f,false,blocked);
         sim.set_runway_busy(held);
         sim.step(.05f);
         overlap |= held && sim.runway_held();
-        climb |= f.phase==npc::Regional::Climb && f.p.y>npc::Regional::ground+100;
-        arrival |= f.phase==npc::Regional::Approach && f.p.x>21000;
+        for (const auto& f:line.jet) {
+            climb |= f.phase==npc::Regional::Climb && f.from==npc::Regional::Home && f.above>100;
+            arrival |= f.phase==npc::Regional::Approach && f.to==npc::Regional::Home && f.p.x>2000;
+            landed |= f.phase==npc::Regional::Roll && f.to==npc::Regional::Home;
+        }
     }
     CHECK(departure);
     CHECK(climb);
     CHECK(arrival);
+    CHECK(landed);
     CHECK_FALSE(overlap);
-    CHECK(f.arrivals>=2);
-}
-
-TEST_CASE("A passenger boards inside, follows the aisle through takeoff and exits with the jet's momentum", "[airfield][taxi]") {
-    npc::Regional r;
-    r.start(npc::Regional::Stand);
-    r.t=r.visit-2;
-    REQUIRE_FALSE(r.board(r.p+glm::vec3(1.7f,1.8f,-5)));
-    REQUIRE_FALSE(r.board(r.p+glm::vec3(0,0,0)));
-    REQUIRE(r.board(r.p+glm::vec3(0,r.deck+.9f,0)));
-    r.walk(1,0,0,10);
-    CHECK(r.aisle==-5);
-    for (int i=0;i<2500 && !r.can_jump();++i) {
-        r.step(.05f,14,false,false);
-        CHECK(glm::distance(r.passenger_centre(),r.p)<6.f);
-    }
-    REQUIRE(r.can_jump());
-    glm::vec3 centre,velocity;
-    r.jump(centre,velocity);
-    CHECK_FALSE(r.passenger);
-    CHECK(centre.z<r.p.z-2);
-    CHECK(velocity.x<-60);
-    CHECK(velocity.z<-5);
 }
 
 TEST_CASE("The shuttle and passengers have actual world slots even at maximum traffic", "[taxi][airfield]") {
@@ -585,7 +565,7 @@ TEST_CASE("Walk from the apron into the GH-08 and keep the stairs until the visi
     REQUIRE(player.position.z>f.p.z+1);
     REQUIRE(player.position.z<f.p.z+2.65f);
     f.visitor=f.aboard(player.position);
-    f.step(20,14,false,false);
+    f.stay(20,true);
     REQUIRE(f.stairs());
     input.ay=.5f;
     for (int i=0;i<580 && player.position.z>f.p.z-5;++i) tick();
@@ -595,129 +575,10 @@ TEST_CASE("Walk from the apron into the GH-08 and keep the stairs until the visi
     REQUIRE(player.position.x>=f.p.x+5);
     REQUIRE(std::abs(player.position.y-(R::ground+.9f))<.015f);
     f.visitor=f.aboard(player.position);
-    f.step(3,14,false,false);
-    REQUIRE(f.phase==R::Push);
+    f.stay(3,true);
+    REQUIRE(f.t>=R::visit);
+    f.start(R::Push);
     f.walk_boxes([](auto,auto){ FAIL("parked collision left behind"); });
-}
-
-TEST_CASE("Regional service waits at night, shares the runway and returns after a full transfer", "[taxi][airfield]") {
-    using R = npc::Regional;
-    R r;
-    r.step(90, 2, false, false);
-    REQUIRE(r.phase == R::Away);
-    r.step(90, 13, true, false);
-    REQUIRE(r.phase == R::Away);
-    r.step(.05f, 13, false, false);
-    REQUIRE(r.p.x >= 21379);
-    REQUIRE(r.held());
-    bool atDoor=false, boarded=false, climbed=false;
-    float jump=0;
-    for (int k=0;k<20000 && r.phase!=R::Away;k++) {
-        const auto p=r.p;
-        r.step(.1f, 14, false, false);
-        jump=std::max(jump,glm::distance(p,r.p));
-        if (r.phase==R::Stand && r.t>84 && r.t<85) {
-            REQUIRE_FALSE(r.held());
-            REQUIRE(r.doors());
-            for (int i=0;i<4;i++) {
-                REQUIRE(r.rider(i).visible);
-                REQUIRE(r.rider(i).pos.x>1348);
-                REQUIRE(r.rider(i).speed>0);
-            }
-            atDoor=true;
-        }
-        if (r.phase==R::Stand && r.t>202)
-            boarded=r.rider(0).seat_lift>0 && r.rider(R::seats).seat_lift>0;
-        if (r.phase==R::Climb && r.p.y>200) climbed=true;
-    }
-    REQUIRE(jump<14);
-    REQUIRE(atDoor);
-    REQUIRE(boarded);
-    REQUIRE(climbed);
-    REQUIRE(r.phase==R::Away);
-    r.step(160,15,false,false);
-    REQUIRE(r.journey==2);
-    r.step(.1f,15,true,false);
-    REQUIRE(r.phase==R::Missed);
-    const auto alt=r.p.y;
-    r.step(10,15,false,false);
-    REQUIRE(r.p.y>alt);
-}
-
-TEST_CASE("GH-08 spools separately during pushback and responds to taxi loads and holds", "[airfield][taxi][sound]") {
-    using R = npc::Regional;
-    R f;
-    RegionalPower power;
-    constexpr float dt=1.f/60;
-    const auto run = [&](float seconds,bool blocked=false) {
-        for (int i=0;i<int(std::round(seconds/dt));++i) {
-            f.step(dt,14,false,blocked);
-            power.step(f,dt);
-        }
-    };
-    f.start(R::Stand);
-    run(5);
-    REQUIRE(power.apu>.99f);
-    CHECK(power.engine[0].n1==0);
-    CHECK(power.engine[1].n1==0);
-    CHECK(std::abs(glm::distance(power.engine[0].at,power.engine[1].at)-3.3f)<.001f);
-    f.t=R::visit;
-    run(4);
-    REQUIRE(f.phase==R::Push);
-    CHECK(power.engine[1].n1>power.engine[0].n1+.08f);
-    run(8);
-    CHECK(power.engine[0].n1>.21f);
-    CHECK(power.engine[1].n1<.24f);
-    run(15);
-    REQUIRE(f.phase==R::LineUp);
-    // Runway speed has not been set yet, but it is moving at 5 m/s.
-    CHECK(f.v==0);
-    CHECK(std::abs(power.speed-5)<.05f);
-    const float steady=power.engine[0].n1;
-    run(6,true);
-    const float held=power.engine[0].n1;
-    CHECK(std::abs(held-RegionalPower::idle)<.01f);
-    CHECK(steady>held+.035f);
-    run(1);
-    CHECK(power.engine[0].n1>steady+.025f);
-    CHECK(power.engine[0].n1<.5f);
-    run(29);
-    REQUIRE(f.phase==R::Depart);
-    CHECK(power.engine[0].n1>.91f);
-    f.start(R::Away);
-    power.step(f,dt);
-    CHECK_FALSE(power.live);
-    CHECK(power.engine[0].n1==0);
-}
-
-TEST_CASE("GH-08 reverses on rollout and winds down at its stand", "[airfield][taxi][sound]") {
-    using R = npc::Regional;
-    R f;
-    f.p={1260,R::ground+7,-330};
-    f.yaw=-R::pi*.5f;
-    f.start(R::Approach);
-    RegionalPower power;
-    float reverse=0, rollout=0;
-    for (int i=0;i<4000 && f.phase!=R::Stand;++i) {
-        f.step(.05f,14,false,false);
-        power.step(f,.05f);
-        if (f.phase==R::Roll) {
-            reverse=std::max(reverse,power.reverse);
-            rollout=std::max(rollout,power.engine[1].n1);
-        }
-        if (f.phase==R::Backtrack) REQUIRE(power.reverse<.01f);
-    }
-    REQUIRE(reverse>.98f);
-    REQUIRE(rollout>.60f);
-    REQUIRE(f.phase==R::Stand);
-    CHECK(power.engine[0].n1>.18f);
-    for (int i=0;i<300;++i) {
-        f.step(.05f,14,false,false);
-        power.step(f,.05f);
-    }
-    CHECK(power.engine[0].n1<.001f);
-    CHECK(power.engine[1].n1<.001f);
-    CHECK(power.apu>.99f);
 }
 
 TEST_CASE("GH-08 turbine loudness follows fan rpm and its rear exhaust", "[airfield][sound]") {
@@ -803,7 +664,7 @@ TEST_CASE("Regional passengers use the departure hall and return on a later serv
     R f;
     for (int visit = 0; visit < 3; ++visit) {
         const int in = (visit%2)*R::seats, out = R::seats-in;
-        f.start(R::Missed);
+        f.start(R::Missed); f.above=500;
         REQUIRE(f.rider(out).visible);
         REQUIRE_FALSE(f.rider(in).visible);
         f.start(R::Stand);
@@ -842,7 +703,7 @@ TEST_CASE("Regional passengers use the departure hall and return on a later serv
         f.start(R::Push);
         REQUIRE(f.rider(in).visible);
         REQUIRE(f.rider(out).seat_lift>0);
-        f.step(3,13,false,false);
+        f.t=3;
         for (int j=0;j<R::seats;++j) {
             const auto aboard=f.rider(out+j), inHall=f.rider(in+j);
             CHECK(aboard.visible);

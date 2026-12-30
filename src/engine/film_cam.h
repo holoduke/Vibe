@@ -10,6 +10,7 @@
 //          p   round the player: right, up from the feet, ahead - of the way he walks
 //          c   the same round the nearest police car that drives with its siren on (VIBE_TEST_SIREN=1: they all do)
 //          r   the same round the first of the nearest soldiers on the run (VIBE_TEST_SQUAD=1: twelve in one column)
+//          j   the same round one of the charter's aircraft (VIBE_TEST_CHARTER says which)
 //     options  e<0..1> how much the move is eased (0.5)   s<cm> how far a hand-held camera sways (0)
 //   A shot stands at its last key until the next one begins.
 #include <algorithm>
@@ -64,7 +65,7 @@ inline std::vector<Shot> parse(const char* text, int* bad = nullptr) {
                 if (m[i] == 'e') s.ease = std::clamp(std::strtof(m.c_str() + i + 1, nullptr), 0.0f, 1.0f);
                 if (m[i] == 's') s.sway = std::max(std::strtof(m.c_str() + i + 1, nullptr), 0.0f) * 0.01f;
             }
-            ok = s.mode == 'w' || s.mode == 'g' || s.mode == 'p' || s.mode == 'c' || s.mode == 'r';
+            ok = s.mode == 'w' || s.mode == 'g' || s.mode == 'p' || s.mode == 'c' || s.mode == 'r' || s.mode == 'j';
             for (size_t k = c3 + 1; ok && k <= one.size();) {
                 const size_t ke = std::min(one.find('/', k), one.size());
                 float v[7] = {}; int n = 0;

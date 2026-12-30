@@ -8,6 +8,7 @@
 #include "engine/vk_engine/player/gun_fx_api.h"   // casings and magazines (2026-12-14)
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/film.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/ground.h"
@@ -100,6 +101,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     fv.view = player_.view_matrix();
     // The seat view rolls with the car (jeep.cpp jeep_after_sim): a turn about the line of sight.
     if (const float vr = sys<CarSeatsSys>().jeep_view_roll() + sys<PilotSys>().pilot_view_roll(); vr != 0.0f) fv.view = glm::rotate(glm::mat4(1.0f), vr, glm::vec3(0.0f, 0.0f, 1.0f)) * fv.view;
+    sys<CharterSys>().lean(fv.view, player_.eye_position());      // (aboard the charter he leans with the cabin: places/charter_world.cpp)
     // Third person: the camera over the shoulder, behind the body (tps.cpp; on foot and swimming only)
     const bool tps_view = sys<BodySys>().tps_camera(fv.view);
     // A CRASH, a hard landing, a jolt, a blast, a rocket's rumble (2026-12-03; engine/cam_shake.h): the view turns by smooth noise, is pushed the way

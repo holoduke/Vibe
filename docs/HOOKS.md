@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1516 hooks.
+1519 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -154,7 +154,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FFMPEG` | `engine/video_rec.cpp` | VIBE_FFMPEG=<path to ffmpeg.exe>: the movie recorder's encoder program (else next to vibe.exe, tools/ffmpeg/, PATH) | Movie recorder (F6 / F7, 2026-12-14, agent "rec") |
 | `VIBE_FIELD_LIM_VIEW` | `engine/vk_engine/core/descriptors.cpp` | VIBE_FIELD_LIM_VIEW=1: the meadow's limit for the ground by the frame's field of view, as before 2026-12-07 (to compare: the baked ground is then made again ... | Levels of detail, grouping, streaming and the woods' culling: measured, one cause fixed (2026-12-07) |
 | `VIBE_FILM_BALL` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_BALL=1: who is filmed (VIBE_FILM_TRACK, VIBE_FILM_PATH) is the ball of the match on the big pitch, not the player | The trailer |
-| `VIBE_FILM_CAM` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_CAM="<frame>:<seconds>:<w/g/p/c/r>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h) | The trailer |
+| `VIBE_FILM_CAM` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_CAM="<frame>:<seconds>:<w/g/p/c/r/j>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h) | The trailer |
 | `VIBE_FILM_CARS` | `engine/vk_engine/vehicles/film_stunts.cpp` | VIBE_FILM_CARS="<car>:<x>,<z>,<heading>;...": a film's cars, each where the scene wants it (degrees, 0 north, 90 east) | The trailer |
 | `VIBE_FILM_EYE` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_EYE=<file>: where the camera is, whoever's it is, a line a frame: eye, ahead, up, lens (degrees across), hour, clock (tools/video/one_take.py) | The trailer |
 | `VIBE_FILM_FLAMES` | `engine/vk_engine/car_smoke.cpp` | VIBE_FILM_FLAMES="<frame>,<size 0..1>;...": the driven race car's flames at those pictures and no others (over .75: with a yellow tip) | The trailer |
@@ -285,6 +285,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_CAR_TRUTH` | `engine/net/net.cpp`, `engine/vk_engine/net/multiplayer.cpp`, `engine/vk_engine/vehicles/car_net.cpp` | VIBE_LOG_CAR_TRUTH: a shot leaves - on the PC's steady clock; take_events logs when another copy plays it | Remote cars: where they really are, which car it is, whose sky (2026-12-05) |
 | `VIBE_LOG_CAR_WATER` | `engine/vk_engine/jeep.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_LOG_CAST` | `engine/vk_engine/player_body.cpp` | VIBE_LOG_CAST=<0/1>: the self-check of who is drawn, off / on (on by itself in a test run) | Pedestrian faces and fabrics |
+| `VIBE_LOG_CHARTER` | `engine/vk_engine/places/charter_world.cpp` | VIBE_LOG_CHARTER=1: every second how each of them flies | To look at it |
 | `VIBE_LOG_CHR_OCCL` | `engine/vk_engine/render/chr_occl.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_LOG_CLIFFS` | `engine/vk_engine/nature/rock_cliffs.cpp` |  | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_LOG_COMMUTE` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/vehicles/traffic_cars.cpp` | VIBE_LOG_COMMUTE=1: the commuters' routes as they are planned, cars stuck, and every 600 frames a census | The airfield's mouth, second round: a deadlock at the turn, the bus stops, the left-turn pocket measured and left out; cars in the spotters' gravel (2026-12-07, agent "pocket") |
@@ -1180,6 +1181,8 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_CAR_WHEELS` | `levels/city/code/car_replay.inl` |  |  |
 | `VIBE_TEST_CAR_WORK` | `engine/vk_engine/vehicles/car_taking.cpp` |  | Every road vehicle can be driven (2026-12-01) |
 | `VIBE_TEST_CAT` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/cat_draw.h` |  |  |
+| `VIBE_TEST_CHARTER` | `engine/vk_engine/places/charter_world.cpp` |  | To look at it |
+| `VIBE_TEST_CHARTER_USE` | `engine/vk_engine/places/charter_world.cpp` | VIBE_TEST_CHARTER_USE=<frame>,<frame>..: the use key on those frames, for the charter only | To look at it |
 | `VIBE_TEST_CHUTE` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/fx.cpp` | Test hook: VIBE_TEST_CHUTE=1 hangs an opened parachute bomb in front of the camera. |  |
 | `VIBE_TEST_CINEMA` | `engine/vk_engine.cpp` | VIBE_TEST_CINEMA=1: the streamers load as far as in a story scene, whichever camera has the picture (tools/video/capture.sh) | The trailer |
 | `VIBE_TEST_COCKPIT_LOOK` | `engine/vk_engine/vehicles/car_view.cpp` | VIBE_TEST_COCKPIT_LOOK=<yaw>,<pitch>: the head turned that far, radians - a passenger looking out of the side: captures |  |
@@ -1366,7 +1369,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_RAIN_LENS` | `engine/vk_engine/render/lens_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_REALTIME` | `engine/vk_engine.cpp`, `engine/vk_engine/player/mbricks_player.cpp` |  | `src/engine/vk_engine/` by topic |
 | `VIBE_TEST_REC` | `engine/video_rec.cpp` | VIBE_TEST_REC="<frame>:f6,<seconds>s:f7,...": the movie recorder's keys at those frames / seconds after the first frame (F6 record / continue, F7 pause / save) | Movie recorder (F6 / F7, 2026-12-14, agent "rec") |
-| `VIBE_TEST_REGIONAL` | `engine/vk_engine/people/taxi_world.cpp` |  | Airfield departure hall |
+| `VIBE_TEST_REGIONAL` | `engine/vk_engine/places/charter_world.cpp` | VIBE_TEST_REGIONAL=<s>: the aircraft at home's stand, so far into its visit | Airfield departure hall |
 | `VIBE_TEST_REGISTER` | `engine/vk_engine/places/far_sectors.cpp`, `engine/vk_engine/places/sectors.cpp` | VIBE_TEST_REGISTER=<folder / URL>: one more register of sectors, as a `register` line of world_sources.txt |  |
 | `VIBE_TEST_RELOAD_SHOTS` | `engine/vk_engine/player_body.cpp` |  | Gunfire's look and reloading (2026-12-13, agent "gunfx") |
 | `VIBE_TEST_RESIT` | `npc/npc_people.cpp` | VIBE_TEST_RESIT=<s>: people on seats get up after <s> seconds and sit straight down again on the same seat (captures) | The clip audit and the cook's clean-ups (2026-12-08, agent "animpol") |

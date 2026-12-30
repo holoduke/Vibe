@@ -359,8 +359,11 @@ void World::populate(uint32_t seed, int traffic) {
     w.shuttle=-1;
     // Keep the shuttle and both manifests together even on a full island.
     // Allocate them in the usual order to preserve existing agent IDs.
+    // (`gate`: the hall of another airport that the charter flies to. Its people are a world of their own, places/sector_people.cpp: the same
+    // passengers are in both, and whoever sits in the cabin sees them sit there from the one airport to the other)
     const bool airport=std::any_of(w.spots.begin(),w.spots.end(),[](const Place& p){return p.kind=="marshal";});
-    const int crowdLimit=kMaxAgents-(airport ? 1+Regional::passengers : 0);
+    const bool charter=airport || std::any_of(w.spots.begin(),w.spots.end(),[](const Place& p){return p.kind=="gate";});
+    const int crowdLimit=kMaxAgents-(charter ? 1+Regional::passengers : 0);
     w.recoveries.clear();
     w.suspended.clear(); w.handoff.clear();
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
@@ -735,12 +738,12 @@ void World::populate(uint32_t seed, int traffic) {
         }
     }
     // Allocate permanent identities at the field, before the first snapshot.
-    if (airport && w.agents.size()+1+Regional::passengers<=kMaxAgents) {
+    if (charter && w.agents.size()+1+Regional::passengers<=kMaxAgents) {
         w.shuttle=int(w.agents.size());
         for (int i=0;i<=Regional::passengers;++i) {
             Agent a; a.regional=true; a.hidden=true; a.pos={1318,66.04f,-509};
             a.look=dressed(uint8_t(i*31+1), Commuter);
-            if (!i) { a.kind=Kind::Car; a.pose=Pose::Drive; a.bus=true; a.look=car_look(kTruck,0); a.cs=Parked; }
+            if (!i && airport) { a.kind=Kind::Car; a.pose=Pose::Drive; a.bus=true; a.look=car_look(kTruck,0); a.cs=Parked; }
             w.agents.push_back(a);
         }
     }
@@ -922,13 +925,17 @@ bool World::set_commute(const CommuteSetup& setup, int commuters) {
     w.n_commuters = ok ? std::min(commuters, kMaxCommuters) : 0;
     return ok;
 }
-void World::set_regional(const Regional& f) {
+void World::set_regional(const Regional& f, bool there) {
     Impl& w=*d_;
     if (w.is_replica || w.shuttle<0 || size_t(w.shuttle+Regional::passengers)>=w.agents.size()) return;
-    Agent& bus=w.agents[size_t(w.shuttle)];
+    if (!there) {
+        for (int i=1;i<=Regional::passengers;i++) { Agent& a=w.agents[size_t(w.shuttle+i)]; if (a.gone<=0) { a.hidden=true; a.own_floor=false; } }
+        return;
+    }
+    Agent& bus=w.agents[size_t(w.shuttle)];      // (at the other airport nobody: they walk)
     // The flight timetable owns the shuttle only while it is in service.
     // Rejoining it during a slide pulls a struck bus back through the car.
-    if (bus.gone<=0 && bus.shaken<=0) {
+    if (bus.kind==Kind::Car && bus.gone<=0 && bus.shaken<=0) {
         bus.hidden=false; bus.pos=f.shuttle(); bus.yaw=Regional::pi-f.shuttle_angle();
         bus.bus_wait=f.doors() ? 1.f : 0.f;
         bus.speed=f.shuttle_speed();
@@ -962,6 +969,26 @@ void World::set_regional(const Regional& f) {
         };
         w.passenger_put(a,world(r));
         w.passenger_ahead(who,[&](float t) { return world(visiting ? f.rider(way,i,f.t+t) : r); });
+    }
+}
+
+void World::ride_along(const Regional& f, std::vector<View>& shown) const {
+    const Impl& w=*d_;
+    if (w.is_replica || w.shuttle<0) return;
+    // (who they are does not go by their number here: it is another one in the people of the other airport, and the same eight sit there)
+    for (int i=0;i<Regional::passengers;i++)
+        if (const size_t who=size_t(w.shuttle+1+i); who<shown.size() && shown[who].id==who && shown[who].kind==Kind::Person)
+            shown[who].cast=((640u+uint32_t(i))<<8 | shown[who].look)+1u;
+    if (!f.moving()) return;
+    for (int i=0;i<Regional::passengers;i++) {
+        const size_t who=size_t(w.shuttle+1+i);
+        if (who>=shown.size() || who>=w.agents.size() || shown[who].id!=who || shown[who].hidden || w.agents[who].gone>0) continue;
+        const auto r=f.rider(i);
+        if (!r.visible) { shown[who].hidden=true; continue; }
+        View& v=shown[who];
+        v.pos=r.pos+f.turn*glm::vec3(0,r.seat_lift,0);
+        v.yaw=wrap_pi(r.yaw); v.pose=Pose::Sit; v.style=kStyleRider; v.speed=0;
+        v.tilt={f.pitch,f.roll};
     }
 }
 

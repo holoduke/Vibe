@@ -9,6 +9,9 @@
 //     faster than the person walks plus kHipsSlack: what changed in the last 0.3 s is printed with it
 //     (that is the cause: an un-blended change of clip, frame or level);
 //   * a RE-SIT when a person begins to sit down on a seat it began to get up from less than 20 s before;
+//   * HOW FAR THEIR FEET SLIDE (2026-12-30, the owner: "people walking to the plane are sliding too much, moving too fast"): of everybody
+//     who walks, how fast the lower one of the two toes goes over the ground (it stands: 0 is right), and by how much the body goes
+//     faster than what the animation is told; the passengers of the charter apart from the rest;
 // and every 10 s HOW ALIVE THEY ARE (2026-12-24): of everybody who stays where he is, in stretches of 5 s, how far the hips, the
 // head and the busier hand go and how often a foot is put elsewhere, by the clip that plays; a STATUE is a stretch with hips
 // under 1.5 cm, head under 6 degrees, hands under 4 cm;
@@ -47,6 +50,8 @@ struct Track {
     std::string still_clip;
     glm::vec3 lo[4]{}, hi[4]{};          // (hips, head's forward, left hand, right hand)
     glm::vec3 foot[2]{};
+    glm::vec3 toe[2]{};                  // HOW FAR THEIR FEET SLIDE: where they were; how many frames in a row
+    int walked = 0;
     bool stepped = false;
 };
 
@@ -57,6 +62,7 @@ struct Census {
     float worst_spin = 0.0f; std::string worst_what;
 };
 
+struct Slide { double s = 0.0, slip = 0.0, bad = 0.0, went = 0.0, told = 0.0; };      // s; m; s over 0.35 m/s; m the hips went; m by the speed the animation has
 struct Alive { int n = 0, statues = 0, steps = 0; double hips = 0.0, head = 0.0, hand = 0.0; };
 
 inline bool on() { static const bool b = std::getenv("VIBE_LOG_NPC_ANIM") != nullptr; return b; }
@@ -66,6 +72,8 @@ struct Log {
     Census c;
     double next_census = 10.0, next_alive = 20.0;
     std::map<std::string, Alive> alive;
+    std::map<std::string, Slide> slide;
+    double next_slide = 5.0;
 
     // One body after it was posed. `dt`: the time this pose covers (a skipped frame's included).
     void body(uint32_t id, const npc::View& v, const anim::CharacterAnimationInput& in, const glm::mat4& model,
@@ -160,6 +168,25 @@ struct Log {
             const uint32_t sw = an.debug().switches;
             if (!fresh && clip < 0 && !in.seated && in.lod < 3) { c.mm_switches += long(sw - t.mm_switches); c.matched_s += double(dt); }
             t.mm_switches = sw;
+        }
+        {   // how far the feet of a walker slide
+            const auto at = [&](anim::Role r) { const int j = rig[r]; return j >= 0 && size_t(j) < M.size() ? glm::vec3(model * M[size_t(j)][3]) : hips; };
+            const glm::vec3 f[2] = { at(anim::Role::LeftToe), at(anim::Role::RightToe) };
+            const bool walks = !fresh && v.pose == npc::Pose::Walk && v.act == npc::Act::None && in.lod < 2 && dt > 1e-4f && dt < 0.1f && std::abs(v.speed) > 0.3f;
+            t.walked = walks ? t.walked + 1 : 0;
+            if (t.walked > 20) {
+                const auto over = [&](glm::vec3 a, glm::vec3 b) { return double(glm::length(glm::vec2(a.x - b.x, a.z - b.z))); };
+                const int low = f[0].y < f[1].y ? 0 : 1; const double d = over(f[low], t.toe[low]);
+                const uint32_t cast = (v.cast ? v.cast - 1u : 0u) >> 8;
+                Slide& q = slide[std::string(cast >= 640 && cast < 648 ? "charter " : "others  ") + (std::abs(v.speed) < 0.9f ? "under 0.9 m/s" : std::abs(v.speed) < 1.25f ? "0.9 - 1.25" : "over 1.25")];
+                q.s += double(dt); q.slip += d; q.bad += d / double(dt) > 0.35 ? double(dt) : 0.0; q.went += over(hips, t.hips); q.told += double(std::abs(v.speed) * dt);
+            }
+            for (int i = 0; i < 2; ++i) t.toe[i] = f[i];
+            if (now >= next_slide) {
+                next_slide = now + 5.0;
+                for (const auto& [k, q] : slide) if (q.s > 0.5)
+                    log::infof("[npc-slide] at %.0f s: %-22s %6.1f s walked at %.2f m/s (told %.2f), the standing foot slides %.3f m/s, over 0.35 for %.0f%% of the time", now, k.c_str(), q.s, q.went / q.s, q.told / q.s, q.slip / q.s, 100.0 * q.bad / q.s);
+            }
         }
         {   // how alive somebody is who stays where he is
             const auto at = [&](anim::Role r) { const int j = rig[r]; return j >= 0 && size_t(j) < M.size() ? glm::vec3(model * M[size_t(j)][3]) : hips; };

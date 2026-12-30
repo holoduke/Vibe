@@ -1,0 +1,11 @@
+# The airfield of Neo City: its ground (tools/planet/neo_airport.py; what these lines are: src/engine/world_places.h).
+# Level with the paving but a hand, the land round it brought there over a hundred metres; then lower again under the paving, so that nothing of it shows through.
+place neo-airfield
+  shape rect -24015.0 -570.0 -23840.0 1370.0
+  shape rect -23880.0 70.0 -23520.0 730.0
+  at -23940 59.540 400
+  clear rocks 12
+  clear props 10
+  clear trees 30
+  ground flat 59.460 blend 110
+  woods 30 150 south 460 north 440

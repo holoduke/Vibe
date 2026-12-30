@@ -13,6 +13,7 @@
 #include "engine/buried.h"
 #include "engine/facade_glass.h"
 #include "engine/vk_engine/systems/live_screens.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/rest.h"
 #include "engine/vk_engine/systems/town_bus.h"
 #include "engine/vk_engine/systems/rocks.h"
@@ -425,6 +426,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& PackagesSys::mesh_parts_n
     src_ends.clear();
     auto src = [&](const char* name) { if (src_log) src_ends.push_back({ name, eng.mesh_parts_now_.size() }); };
     eng.sys<AirfieldSys>().airfield_jet_parts(eng.mesh_parts_now_);                                                                     // (the aircraft near the eye: first, so that the ray-tracing structure always has room for them - airfield.cpp)
+    eng.sys<CharterSys>().parts(eng.mesh_parts_now_);      // (the charter's three: places/charter_draw.cpp)
     const size_t n_jets = eng.mesh_parts_now_.size();
     src("aircraft");
     // (home's own parts only in home's chart: in any other the same coordinates are another place)
@@ -614,6 +616,7 @@ void PackagesSys::destroy_castle_meshes() {
     eng.sys<PropsSys>().shop_destroy();
     eng.sys<TownLifeSys>().garden_destroy();
     eng.sys<AirfieldSys>().airfield_destroy();
+    eng.sys<CharterSys>().destroy();
     pkg_stream_destroy();
     eng.sys<RestSys>().sleep_destroy();                     // (the beds came with the place packages' sidecars)
     eng.sys<StrongboxSys>().strongbox_destroy();

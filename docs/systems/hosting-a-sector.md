@@ -196,6 +196,13 @@ prop  tail  at 0 0 0 on line behind 17 reach 6          # 17 m behind the head
 prop  next  at 0 0 0 on line start 0.5 reach 6          # half a round further on
 ```
 
+It need not go equally fast everywhere. `pace <m/s>` behind a point is the most it may go from there on, until the next one: slowly through a town, fast over the country. It speeds up and slows
+down in time by itself, as it does for its stops.
+
+```
+  via  .. 400 14 90 pace 26  900 20 300  2100 18 900 pace 13  ..
+```
+
 It can have doors, a platform doors of its own, and lamps that go with it. Say on which side of its way the platform lies, and each leaf is a part that slides while the train stands there:
 
 ```
@@ -279,6 +286,7 @@ vibe_sectors roads my-world/brook-farm
 ```
 
 `vibe_sectors land my-world/brook-farm 800 40` prints how high the land lies round your place, to choose a line that does not climb.
+`vibe_sectors heights <x0> <z0> <x1> <z1> <step>` prints the land's own height over the sea on any grid (home coordinates): to look for a site.
 
 The tool makes the road's model in two versions, levels the land under it and lets its banks run out into the slopes, keeps trees, rocks and
 grass off it, and writes all that into your place as ordinary files. Nothing of it is worked out while somebody plays.

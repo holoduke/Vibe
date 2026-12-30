@@ -13,6 +13,13 @@ place 2-14-8155-8187 neo-heights 1 neo-heights name "Neo City, the Heights"
 place 2-14-8154-8188 neo-line 2 neo-line name "-"
 # (the hill the road from home comes over, and the terrace on it: tools/planet/neo_lookout.py)
 place 2-14-8156-8185 neo-lookout 2 neo-lookout name "The lookout over Neo City"
+# (its airport: the airfield, the hall with the streets before it, and where its road leaves the one to Brook Farm: tools/planet/neo_airport.py, make_neo.py neo-airport)
+place 2-14-8152-8192 neo-airfield 1 neo-airfield name "-"
+place 2-14-8152-8192 neo-airfield-bed 1 neo-airfield-bed name "-"
+place 2-14-8153-8192 neo-airport 1 neo-airport name "Neo City Airport"
+place 2-14-8155-8192 neo-fork 1 neo-fork name "-"
+# (the lamps along the road from the city to it: tools/planet/neo_way.py)
+place 2-14-8154-8190 neo-way 1 neo-way name "-"
 overview root.cards
 place 2-12-2038-2049 brook-farm 1 brook-farm name "Brook Farm"
 
@@ -61,3 +68,7 @@ road 2-9-254-255 city-old-mill-24 24 city-old-mill/24
 road 2-9-254-255 city-old-mill-25 23 city-old-mill/25
 road 2-9-254-255 city-old-mill-26 24 city-old-mill/26
 # --- to here (city-old-mill)
+
+# --- neo-airport-road: the road from neo-airport to neo-fork (made by `vibe_sectors link`: change it by making it again)
+road 2-9-254-256 neo-airport-road-1 1 neo-airport-road/1
+# --- to here (neo-airport-road)

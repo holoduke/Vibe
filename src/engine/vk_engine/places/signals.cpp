@@ -25,6 +25,7 @@
 #include "engine/vk_engine/place_materials.h"
 #include "engine/vk_engine/systems/tower.h"
 #include "engine/vk_engine/systems/bus_boards.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
@@ -748,6 +749,7 @@ void RoadFurnitureSys::signals_parts(std::vector<const CastleMeshGpu*>& out) con
     eng.sys<BeachSys>().beach_party_parts(out);      // (the beach bar's rig: levels/city/code/beach.cpp)
     eng.sys<PartySys>().party_parts(out);            // (the party centre: pins, balls, the show - levels/city/code/party_centre.cpp)
     eng.sys<BusBoardsSys>().parts(out);              // (the bus station's boards: levels/city/code/bus_boards.cpp)
+    eng.sys<CharterSys>().board_parts(out);          // (the flight boards in Neo City's airport: charter_field.cpp)
     eng.sys<TowerSys>().tower_parts(out);            // (the tower lifts' floor indicators: levels/city/code/tower.cpp)
     for (const CastleMeshGpu& g : eng.sig_dress_) if (glm::distance(0.5f * (g.bmin + g.bmax), eye) < 1200.0f) out.push_back(&g);      // (the gate, the stop lines)
     for (size_t k = 0; k < G.sigs.size() && k < eng.sig_pole_.size(); ++k) {

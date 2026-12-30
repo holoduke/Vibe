@@ -177,6 +177,10 @@ struct Reader {
                 if (!number(q.x) || !number(q.y) || !number(q.z)) return fail("via x y z [stop] x y z ..");
                 if (T.p.size() >= kViaMost) return fail("over " + std::to_string(kViaMost) + " points");
                 if (T.p.empty() || glm::distance(T.p.back(), q) > 0.05f) { T.s.push_back(T.p.empty() ? 0.0 : T.s.back() + double(glm::distance(T.p.back(), q))); T.p.push_back(q); }
+                if (float v; take("pace")) {
+                    if (!number(v) || !(v >= 0.5f && v <= 120.0f)) return fail("pace <0.5 .. 120 m/s>");
+                    T.paces.push_back({ T.s.back(), v });
+                }
                 if (take("stop")) { T.stops.push_back(T.s.back()); T.side.push_back(take("left") ? int8_t(1) : take("right") ? int8_t(-1) : int8_t(0)); }
             }
             return true;
@@ -465,24 +469,54 @@ bool Track::close() {
     s.push_back(s.back() + double(glm::distance(p.back(), p.front()))); p.push_back(p.front());
     length = s.back();
     if (length < 40.0) return false;
-    if (stops.empty()) { round = length / double(speed); return true; }
+    if (stops.empty() && paces.empty()) { round = length / double(speed); return true; }
+    for (size_t i = 0; i < stops.size(); ++i) if ((i + 1 < stops.size() ? stops[i + 1] - stops[i] : length - stops[i] + stops[0]) < 10.0) return false;
+    if (!paces.empty()) { work_out(); round = run_.back().t + double(wait) * double(stops.size()); return true; }
     round = 0.0;
     for (size_t i = 0; i < stops.size(); ++i) {
         const double d = i + 1 < stops.size() ? stops[i + 1] - stops[i] : length - stops[i] + stops[0];
-        if (d < 10.0) return false;
-        round += double(wait) + leg_time(d, double(speed));
+        legs_.push_back(leg_time(d, double(speed)));
+        round += double(wait) + legs_.back();
     }
     return true;
+}
+// Every two metres and at every stop: as fast as that stretch lets it, no faster than it can have become by then, nor than it can still slow down from.
+void Track::work_out() {
+    std::vector<double> at = stops;
+    for (double m = 0.0; m < length; m += 2.0) at.push_back(m);
+    std::sort(at.begin(), at.end());
+    at.erase(std::unique(at.begin(), at.end(), [](double a, double b) { return b - a < 1e-6; }), at.end());
+    const size_t n = at.size();
+    const auto limit = [&](double m) { float v = paces.back().second; for (const auto& [from, q] : paces) if (m >= from - 1e-6) v = q; return double(v); };
+    std::vector<double> v(n);
+    for (size_t i = 0; i < n; ++i) v[i] = std::min(limit(at[i]), limit(at[(i + n - 1) % n]));
+    for (const double q : stops) v[size_t(std::lower_bound(at.begin(), at.end(), q - 1e-6) - at.begin())] = 0.0;
+    const auto far = [&](size_t i) { return i + 1 < n ? at[i + 1] - at[i] : length - at[i]; };
+    for (size_t k = 0; k < 2 * n; ++k) { const size_t i = k % n, j = (i + 1) % n; v[j] = std::min(v[j], std::sqrt(v[i] * v[i] + 2.0 * kTrackPull * far(i))); }
+    for (size_t k = 2 * n; k-- > 0;) { const size_t i = k % n, j = (i + 1) % n; v[i] = std::min(v[i], std::sqrt(v[j] * v[j] + 2.0 * kTrackPull * far(i))); }
+    double t = 0.0;
+    for (size_t i = 0; i < n; ++i) { run_.push_back({ at[i], v[i], t }); t += 2.0 * far(i) / std::max(v[i] + v[(i + 1) % n], 1e-3); }
+    run_.push_back({ length, v[0], t });
+    const auto when = [&](double m) { return std::lower_bound(run_.begin(), run_.end(), m - 1e-6, [](const Run& r, double q) { return r.m < q; })->t; };
+    for (size_t i = 0; i < stops.size(); ++i) legs_.push_back(i + 1 < stops.size() ? when(stops[i + 1]) - when(stops[i]) : t - when(stops[i]) + when(stops[0]));
 }
 double Track::metres(double t) const {
     t = std::fmod(t, round); if (t < 0.0) t += round;
     const double v = double(speed);
-    if (stops.empty()) return t * v;
+    const auto along = [&](double q) {      // (the metres after so many seconds of driving, from the track's first point)
+        q = std::fmod(q, run_.back().t);
+        const size_t i = size_t(std::clamp<ptrdiff_t>(std::upper_bound(run_.begin(), run_.end(), q, [](double a, const Run& r) { return a < r.t; }) - run_.begin() - 1, 0, ptrdiff_t(run_.size()) - 2));
+        const Run &a = run_[i], &b = run_[i + 1];
+        const double h = q - a.t;
+        return std::min(b.m, a.m + a.v * h + (b.v * b.v - a.v * a.v) / (4.0 * std::max(b.m - a.m, 1e-6)) * h * h);
+    };
+    if (stops.empty()) return run_.empty() ? t * v : along(t);
     for (size_t i = 0; i < stops.size(); ++i) {
         if (t <= double(wait)) return stops[i];
         t -= double(wait);
-        const double d = i + 1 < stops.size() ? stops[i + 1] - stops[i] : length - stops[i] + stops[0], T = leg_time(d, v);
+        const double d = i + 1 < stops.size() ? stops[i + 1] - stops[i] : length - stops[i] + stops[0], T = legs_[i];
         if (t >= T) { t -= T; continue; }
+        if (!run_.empty()) return std::fmod(along(std::lower_bound(run_.begin(), run_.end(), stops[i] - 1e-6, [](const Run& r, double q) { return r.m < q; })->t + t), length);
         const double up = std::min(v / kTrackPull, 0.5 * T), top = up * kTrackPull;      // (how long it gathers speed, and to what)
         const double u = t < up ? 0.5 * kTrackPull * t * t : t < T - up ? 0.5 * top * up + top * (t - up) : d - 0.5 * kTrackPull * (T - t) * (T - t);
         return std::fmod(stops[i] + u, length);
@@ -496,7 +530,7 @@ Track::Stand Track::stand(double t) const {
     for (size_t i = 0; i < stops.size(); ++i) {
         if (t <= w) return { int(i), t, w - t };
         t -= w;
-        const double d = i + 1 < stops.size() ? stops[i + 1] - stops[i] : length - stops[i] + stops[0], T = leg_time(d, double(speed));
+        const double T = legs_[i];
         if (t < T) return { int((i + 1) % stops.size()), t - T, T - t + w };
         t -= T;
     }

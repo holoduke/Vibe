@@ -7,7 +7,6 @@
 
 #include "engine/vk_engine.h"
 #include "game/level.h"
-#include "npc/regional.h"
 #include "engine/trainer_tail.h"
 #include <array>
 #include "game/collision.h"
@@ -44,9 +43,6 @@ struct VulkanEngine::AirfieldState {
     // THE AIRCRAFT AS PARTS (near the eye: drawn, shadowed and traced like any mesh part): the model's
     // primitives in its own frame, with ray-tracing structures; and this frame's copies of them and of
     // the gear, placed (CastleMeshGpu::xf), for the aircraft within kJetPartsReach (four at most).
-    npc::Regional regional;
-    glm::mat4 regional_prev{1.f};
-    std::vector<CastleMeshGpu> regional_body, regional_gear, regional_steps, regional_door;
     struct Trainer {
         using Parts = std::vector<CastleMeshGpu>;
         struct Skin { Parts plain, paint; } body, far_body, rudder, elevator;

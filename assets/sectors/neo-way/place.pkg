@@ -1,0 +1,17 @@
+# THE LAMPS ALONG THE ROAD FROM NEO CITY TO ITS AIRPORT (tools/planet/neo_way.py; docs/systems/charter.md "The road there").
+vibe-place 2
+id neo-way
+version 1
+places neo-way.places
+box plot -753 -1055 649 1032 top 70
+stream lamps lamps.mesh read 5400 free 6200
+col lamps.col
+level near in 500 out 560 draw lamps:s
+level plain in 1600 out 1750 draw lamps:l1
+level far draw lamps:l2
+
+material lamp            -1 1.0 0.92 0.78 glow 1.0 0.88 0.68 night lamp 0.4 5.0
+material neon_c          -1 0.02 0.52 0.86 glow 0.010 0.24 0.46 night lamp 11 1
+material mast            -6 0.40 0.40 0.395
+material mast_d          -6 0.065 0.067 0.070
+material neon_v          -1 0.32 0.06 0.92 glow 0.14 0.018 0.50 night lamp 11 1

@@ -34,22 +34,24 @@ struct TimedWay {
     }
     float total() const { return n ? when[n-1] + kBlend : 0.f; }
 
-    glm::vec3 line(float t) const {
-        if (t <= when[0]) return at[0];
+    glm::vec3 line(float t, glm::vec3 from = glm::vec3(0)) const {
+        if (t <= when[0]) return at[0] - from;
         for (int k = 1; k < n; ++k)
-            if (t < when[k]) return glm::mix(at[k-1], at[k], (t - when[k-1]) / (when[k] - when[k-1]));
-        return at[n-1];
+            if (t < when[k]) return glm::mix(at[k-1] - from, at[k] - from, (t - when[k-1]) / (when[k] - when[k-1]));
+        return at[n-1] - from;
     }
     Step step(float t) const {
         const float a = t - kBlend, b = t + kBlend;
-        glm::vec3 sum = at[0] * std::max(0.f, std::min(b, when[0]) - a) +
-                        at[n-1] * std::max(0.f, b - std::max(a, when[n-1]));
+        // (measured from where it begins: 24 km out the difference of two places is steps of 2 mm - the first of a walk faced every
+        //  way there is. And the mean from where he is now: the seconds' own rounding times a kilometre walked shook him by 10 cm)
+        const glm::vec3 o = at[0], now = line(t, o);
+        glm::vec3 sum = (at[n-1] - o - now) * std::max(0.f, b - std::max(a, when[n-1])) - now * std::max(0.f, std::min(b, when[0]) - a);
         for (int k = 1; k < n; ++k) {
             const float lo = std::max(a, when[k-1]), hi = std::min(b, when[k]);
-            if (hi > lo) sum += (hi - lo) * glm::mix(at[k-1], at[k], (.5f * (lo + hi) - when[k-1]) / (when[k] - when[k-1]));
+            if (hi > lo) sum += (hi - lo) * (glm::mix(at[k-1] - o, at[k] - o, (.5f * (lo + hi) - when[k-1]) / (when[k] - when[k-1])) - now);
         }
-        const glm::vec3 d = (line(b) - line(a)) / (2.f * kBlend);
-        return {sum / (2.f * kBlend), {d.x, d.z}};
+        const glm::vec3 d = (line(b, o) - line(a, o)) / (2.f * kBlend);
+        return {o + now + sum / (2.f * kBlend), {d.x, d.z}};
     }
     // The way somebody faces who walks it forward (0 looks toward -z, as npc::View::yaw).
     float facing(float t) const {

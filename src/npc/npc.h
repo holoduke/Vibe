@@ -130,6 +130,7 @@ struct View {
     game::RecoveryCue recovery{};
     social::Cue pedestrian{};     // local animation and diagnostics, not on the wire
     bool      still = false;     // a story scene's person lying dead (style 6): no breath, no shift of a hand or a knee (not on the wire)
+    glm::vec2 tilt{0.0f};        // a person sitting in something that leans: its nose up, its right side down (radians; not on the wire)
     uint8_t   mood = 0;          // a person: THE CROWD (npc/crowd.h) - Mood in the low three bits, its manner in the next three (mood_of, manner_of)
 };
 
@@ -502,7 +503,8 @@ public:
     const town::Windows& windows() const;
     void sample_frame(float dt);
     void set_time_of_day(float hours);
-    void set_regional(const Regional& service);
+    void set_regional(const Regional& service, bool there = true);      // (there: its coordinates are this world's)
+    void ride_along(const Regional& service, std::vector<View>& shown) const;      // who sits in its cabin is where it is this frame, not at the last step, and leans as it leans
     // THE BEACH (engine/beach.h): how fine the day is, 1 = fine .. 0 = rain or a storm - on a bad day few come.
     void set_fair_weather(float fair);
     // ... and the cars some of its guests come in (npc/beach_cars.h; before populate): the way in from the highway to the

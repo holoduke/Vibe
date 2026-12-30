@@ -6,6 +6,7 @@
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/film.h"
+#include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/car_ground.h"
 #include "engine/vk_engine/settings_types.h"
@@ -23,7 +24,7 @@ namespace vibe {
 namespace {
 const std::vector<film::Shot>& shots() {
     static const std::vector<film::Shot> s = [] {
-        const char* e = std::getenv("VIBE_FILM_CAM");      // VIBE_FILM_CAM="<frame>:<seconds>:<w|g|p|c|r>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h)
+        const char* e = std::getenv("VIBE_FILM_CAM");      // VIBE_FILM_CAM="<frame>:<seconds>:<w|g|p|c|r|j>[e<ease>][s<cm>]:<ex,ey,ez,lx,ly,lz[,fov]>/...;...": the film camera's shots (engine/film_cam.h)
         int bad = 0;
         auto v = film::parse(e, &bad);
         if (bad) log::warnf("[film] %d shot(s) of VIBE_FILM_CAM cannot be read", bad);
@@ -160,6 +161,22 @@ bool VulkanEngine::film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, fl
             const glm::vec3 f(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
             dir = last == 0 ? f : glm::normalize(dir + (f - dir) * 0.06f);
             at = v.pos; last = frame_number_;
+        }
+        k = film::sample(s, float(frame_number_));
+        const glm::vec3 right(-dir.z, 0.0f, dir.x);
+        auto put = [&](const glm::vec3& p) { return at + right * p.x + glm::vec3(0.0f, p.y, 0.0f) + dir * p.z; };
+        k.eye = put(k.eye); k.look = put(k.look);
+    } else if (s.mode == 'j') {
+        // (its heading eased, and its height a little: how it heaves on its wheels is seen, not followed)
+        static glm::vec3 at{ 0.0f }, dir{ 0.0f, 0.0f, -1.0f };
+        static uint64_t last = 0;
+        if (last != frame_number_) {
+            const npc::CharterJet& a = sys<CharterSys>().line.jet[sys<CharterSys>().filmed];
+            const glm::vec3 f(std::sin(a.yaw), 0.0f, -std::cos(a.yaw));
+            const bool new_one = last == 0 || glm::distance(at, a.p) > 60.0f;
+            dir = new_one ? f : glm::normalize(dir + (f - dir) * 0.05f);
+            at = glm::vec3(a.p.x, new_one ? a.p.y : at.y + a.velocity.y / 60.0f + (a.p.y - at.y) * 0.06f, a.p.z);
+            last = frame_number_;
         }
         k = film::sample(s, float(frame_number_));
         const glm::vec3 right(-dir.z, 0.0f, dir.x);

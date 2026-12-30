@@ -7,9 +7,8 @@
 
 namespace vibe {
 
-// GH-08. The passenger service follows a timed route. Its runway speed v
-// is stale on the connector and during pushback, so read actual displacement
-// and the load needed to change speed. No changes to the traffic simulation.
+// What is heard of a GH-08: where its two engines are and how fast they turn. The fans themselves, their
+// lag and the throttle that asks for it are the flight model's (npc/jet_body.h); nothing is guessed here.
 struct RegionalPower {
     using Flight = npc::Regional;
     static constexpr float idle = .235f;
@@ -17,73 +16,31 @@ struct RegionalPower {
         glm::vec3 at{}, velocity{};
         float n1 = 0;                       // fraction of rated fan speed
     } engine[2];
-    glm::vec3 forward{}, centre{};
-    float speed = 0, acceleration = 0, turn = 0, reverse = 0, apu = 0;
+    glm::vec3 forward{};
+    float speed = 0, reverse = 0, apu = 0;
     bool live = false;
 
     void step(const Flight& f, float dt) {
         if (f.phase == Flight::Away) { *this = {}; return; }
         if (dt <= 0) return;
         dt = std::min(dt,.05f);             // same cap as tick_spacejet
-        const float sy = std::sin(f.yaw), cy = std::cos(f.yaw);
-        const float sp = std::sin(f.pitch), cp = std::cos(f.pitch);
-        const glm::vec3 nose{sy*cp,sp,-cy*cp}, right{cy,0,sy}, up{-sy*sp,cp,cy*sp};
-        const auto delta = f.p-centre;
-        const bool first = !live || glm::length(delta)>20.f;
-        const float movement = first ? 0.f : glm::length(delta)/dt;
-        const float smooth = 1.f-std::exp(-dt/.22f);
-        const float previous = speed;
-        speed += (movement-speed)*smooth;
-        acceleration += (std::clamp((speed-previous)/dt,-6.f,4.f)-acceleration)*smooth;
-        const float turning = first ? 0 : std::min(1.f,glm::length(nose-forward)/(.25f*dt));
-        turn += (turning-turn)*smooth;
-        centre = f.p;
-        forward = nose;
-        live = true;
-        const float thrust = demand(f);
-        const float reverser = f.phase == Flight::Roll ? Flight::ease((f.v-18.f)/12.f) : 0;
-        reverse += (reverser-reverse)*(1.f-std::exp(-dt*2.f));
-        const float aux = f.phase == Flight::Stand || (f.phase == Flight::Push && f.t<11.f) ? 1.f : 0.f;
+        forward = f.turn*glm::vec3(0,0,-1);
+        speed = glm::length(f.velocity);
+        reverse = f.reverse;
+        // The auxiliary unit gives the cabin its power until an engine of its own does.
+        const float aux = f.phase == Flight::Stand || (f.phase == Flight::Push && f.n1[0]<.9f*idle) ? 1.f : 0.f;
         apu += (aux-apu)*(1.f-std::exp(-dt*1.6f));
-
         for (int i=0;i<2;++i) {
             auto& e=engine[i];
             // Nacelle centres in make_regional.py. A turn gives the two
             // sources slightly different velocities, even when reversing.
-            const auto at = centre + right*(i ? 1.65f : -1.65f) + up*2.54f - forward*4.7f;
-            if (first) e.velocity = {};
+            const auto at = f.world({i ? 1.65f : -1.65f,2.54f,4.7f});
+            if (!live || glm::distance(at,e.at)>20.f) e.velocity = f.velocity;
             else e.velocity += ((at-e.at)/dt-e.velocity)*(1.f-std::exp(-dt*10.f));
             e.at = at;
-
-            // Ground crew tow the aircraft backwards. Start the right
-            // engine first, then the left, while both throttles stay at idle.
-            float target = thrust;
-            if (f.phase == Flight::Push)
-                target = idle * Flight::ease((f.t-(i ? 0.f : 3.8f))/5.8f);
-            target *= i ? 1.002f : .998f;
-            const float tau = target==0 ? 2.45f : target>e.n1 ? 1.15f : 1.65f;
-            if (first) e.n1 = target;
-            else e.n1 += (target-e.n1)*(1.f-std::exp(-dt/tau));
+            e.n1 = f.n1[i]*(i ? 1.002f : .998f);      // (two fans never turn quite alike: a slow beat)
         }
-    }
-
-private:
-    float demand(const Flight& f) const {
-        using R = Flight;
-        switch (f.phase) {
-        case R::Away: case R::Stand: case R::Push: return 0;
-        case R::Approach: return .32f + .22f*R::ease((f.p.x-1120.f)/155.f);
-        case R::Missed: return 1.f;
-        case R::Roll: return idle + .43f*R::ease((f.v-18.f)/12.f);
-        case R::Depart: return acceleration<-.7f || (speed<.1f && f.v<.1f) ? idle : .985f;
-        case R::Climb: return .98f-.11f*R::ease((f.p.y-R::ground-90.f)/340.f);
-        default:
-            // Breakaway thrust falls back once rolling. Use less power
-            // while slowing than when accelerating through the same speed.
-            if (speed<.12f || acceleration<-.55f) return idle;
-            return idle + .009f*std::min(speed,14.f) + .043f*turn
-                 + .133f*std::clamp(acceleration,0.f,1.f);
-        }
+        live = true;
     }
 };
 

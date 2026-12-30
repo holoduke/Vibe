@@ -85,7 +85,7 @@ may be mirrored, turned by quarters and have **a colour set** (`colour <set> <ma
 
 "Yes go" to the whole square kilometre, and: "the area doesn't need to be completely flat". So the city grew by three quarters, each a level terrace
 of its own at the land's height there, with green slopes between them. Each is a place of its own (`city neo`: one city to its people), with its own
-streets, ground, walking routes and people:
+streets, ground, walking routes and people. (A fourth place made the same way, `neo-airport`, lies three kilometres south-west: [charter.md](charter.md).)
 
 | place | where (from the city's middle) | what |
 |---|---|---|

@@ -1,0 +1,29 @@
+# Neo City Airport: ITS STREETS, metres from its middle (made by tools/planet/make_neo.py from neo_plan.py; what these lines are: docs/systems/hosting-a-sector.md "Its roads").
+
+
+# past the doors and round the garden
+road ring
+  loop
+  via  10.0 -70.0  9.3 -63.0  9.0 -55.0  9.0 -46.4  9.1 -37.2  9.4 -27.8
+  via  9.7 -18.3  9.9 -9.0  10.0 0.0  9.9 9.0  9.7 18.3  9.4 27.8
+  via  9.1 37.2  9.0 46.4  9.0 55.0  9.3 63.0  10.0 70.0  11.4 79.8
+  via  13.5 88.1  17.0 95.0  25.0 102.5  35.0 107.0  42.5 107.9  50.5 107.1
+  via  58.0 105.0  64.7 101.6  70.9 96.8  76.0 91.0  79.8 83.3  82.3 74.4
+  via  84.0 64.0  84.8 56.3  85.1 47.8  85.0 38.5  84.8 28.9  84.4 19.1
+  via  84.1 9.4  84.0 0.0  84.1 -9.4  84.4 -19.1  84.8 -28.9  85.0 -38.5
+  via  85.1 -47.8  84.8 -56.3  84.0 -64.0  82.3 -74.4  79.8 -83.3  76.0 -91.0
+  via  70.9 -96.8  64.7 -101.6  58.0 -105.0  50.5 -107.1  42.5 -107.9  35.0 -107.0
+  via  25.0 -102.5  17.0 -95.0  13.5 -88.1  11.4 -79.8
+  width 9
+  cars 5 limit 30
+  marks both
+  wear none
+
+# to the road between Neo City and Brook Farm (`vibe_sectors link assets/sectors neo-airport:gate:last neo-fork:stub:last neo-airport-road`)
+road gate
+  via  84.0 -30.0  91.8 -30.5  100.0 -31.0  106.0 -31.3  112.4 -31.6  119.1 -31.8
+  via  126.0 -32.0  132.5 -32.1  139.2 -32.1  146.1 -32.1  153.1 -32.1  160.0 -32.0
+  via  167.1 -31.9  174.3 -31.7  181.6 -31.4  188.8 -31.2  196.0 -31.0
+  width 8
+  marks both
+  wear none
