@@ -110,18 +110,40 @@ build/vibe_sectors overview assets/sectors
 
 ## The train (2026-12-30)
 
-A line on piers, 2.9 km once round through all four quarters: past the towers of the valley, over the lakes, along the lantern streets, over the road from home where it comes
-into the city, through the park on the Heights and down again. Five stations with a stair and a lift, four trains of three cars, one every hundred seconds. People take it, and so can you: walk in
-while its doors are open, walk through all of it, get off anywhere.
+A line on piers through all four quarters: past the towers of the valley, over the lakes, along the lantern streets, over the road from home where it comes into the city, through the
+park on the Heights and down again - and from the lakes out over the country to the airport, where it goes under the ground, round a loop and back (the owner: "We should also have train going to
+it. It should go underground at the airport"). 8.4 km once round, all one closed track. Five stations in the city with a stair and a lift, one under the airport with a platform between its two
+tracks (two stops of the line), seven trains of three cars, one every hundred seconds. People take it, and so can you: walk in while its doors are open, walk through all of it, get off anywhere.
+
+| Part | Where | Made by |
+|---|---|---|
+| The viaduct and the stations in the city | `assets/sectors/neo-viaduct` | `neo_line.py city` |
+| Two tracks side by side over the country, a pier shaped like a cup every 36 m | `neo-rail` | `neo_line.py rail` |
+| The trains, the platforms' doors, who waits there, the timetable | `neo-line` | `neo_line.py line` |
+| The station under the airport, the tunnels, the loop | `neo-metro` | `neo_metro.py` |
+| The wing over the tunnel's mouth, its water, the land before it | `neo-mouth` | `neo_metro.py` (`the_mouth`) |
+
+- **The way there** (`ROUTE`, `RISE`: the middle between the two tracks and how high the rails lie): west out of the lakes, over the hills round the city where they are lowest, then straight
+  over the valleys, up to 29 m above them. At 26 m/s there, 13 in the city, 8 round the loop (`paces()`; a point of the track says `pace`).
+- **The wing over the tunnel's mouth** (2026-12-30, the owner: "make it architectural nice. Almost art", "don't like the gray wall"; `neo_metro.py the_wing`): one thing made forty-two times on either side,
+  a white blade as thin as a leaf. All hangs on `t`, 0 at the terrace and 1 the last blade: `blade` is its middle line (a curve that goes from half an arch to a petal that leans back), `section` its breadth
+  and how far it is turned about its own length. So at the terrace they lie over one another like scales and are a vault, further out they stand edge-on with the sky between them. Beside the vault its folds
+  go on as a shell of flutes (`the_shell`) into two banks of grass: the land falls to the track in a hollow and meets the terrace's edge everywhere else, so there is no retaining wall. They stand in a plate
+  of still water (`the_water`) that lies a hand over the meadow, not in a hole. By night a slow current of light runs through all of it: every line of light is the material `-96` with its coordinates out of one
+  field (`current`), so that it is one current and not eighty; sixteen coloured lamps in the water's edge wash the blades, blue on the east, violet on the west. It costs nothing that shows: 8.0 - 9.3 ms a
+  picture at 2560 x 1440 beside it, by day and by night, as the airport's other views. A place of its own because its lamps must burn to 520 m and the station's only to 40 m.
+- **Under the airport** the rails lie 7.42 m below the paving. The land there is lowered under the paving only (`ground sink`), so nothing of it shows; the forecourt has two oval openings
+  (`Airport.wells` in `neo_plan.py`), a stair in each, and the hall's own columns that stand there go on down to the platform. Two lifts are the way in and out of who waits (`neo_metro.waiting`).
+  It is drawn only within 60 m of it (`detail below`), its lamps likewise; rain and snow fall in through the openings and nowhere else (`shelter`).
 
 - `tools/planet/neo_line.py`: its line (`LINE`: x, z, height, stations), the viaduct, the stations. `python tools/planet/neo_line.py check` tells how steep and how tight it is and
   names everything that stands in its way: it reads every box of every sidecar of the city, the streets under it and the land. Run it after a tower or a street is moved.
-- It is a place of its own (`neo-line`), its register line named `"-"`: not a place to travel to.
+- Its places have `"-"` for a name in the register: not places to travel to.
 - The trains are parts of a model on a `track` (hosting-a-sector.md "A train, a cable car, a merry-go-round"): they follow the clock, no rule runs for them, and every machine of a
   game sees them in the same place. A train costs a matrix a car each frame.
 - **A car** (`tools/planet/neo_train.py`): a shell with real windows, benches for 24 along the walls (20 with a cab), poles, loops, lines of light, screens over the doors and an open way
   from car to car. All of that within 150 m only (`@150`); from there dark panes stand in its windows (`@-150`). Its lamps burn all day: the panels in its ceiling light themselves
-  (`glow .. day`), and two real lamps a car go with it (`lightin .. prop`) and light the walls, the benches and who sits there, without shadows; by day only for an eye within 20 m
+  (`glow .. day`), and two real lamps a car go with it (`lightin .. spot .. prop`; a test reads every such line, since one the game cannot read is passed over in silence) and light the walls, the benches and who sits there, without shadows; by day only for an eye within 20 m
   of them (the first lamp of a day's picture costs the lighting 0.9 ms).
 - **Doors.** A car has four leaves' worth of parts (left and right, to the front and to the back), the platforms have doors of glass in their wall. Both are read off the track's clock
   (`door`, `by .. stop .. slide`): they open 0.8 s after it stands and are shut 1.6 s before it goes; no rule runs for them either. The platforms' doors are solid while they are shut.
@@ -135,7 +157,8 @@ while its doors are open, walk through all of it, get off anywhere.
 - The measures of a car - seats, doorways, floor - stand in three files that must agree: `neo_train.py`, `train_ride.h`, `train_cabin.h`.
 - Another `WAIT` or `SPEED` moves the whole timetable: the film's camera meets a train at one moment of it (`PHASE`).
 - The quarters' lamps keep 5.5 m from it (`train_by`): one right beside a pier burned it white. Its piers are grey (`pier`), its beam pale (`beam`), not the towers' white.
-- The quarters' trees keep off it (`highmill_ground.py under_the_train`), and so does the wood between them (`clear trees` in `neo-line.places`).
+- Who walks in the city goes round its piers (`neo_line.pier_near`, asked by the makers of the `nav` files): after the line has moved, make the quarters' `nav` again.
+- The quarters' trees keep off it (`highmill_ground.py under_the_train`), and so does the wood between them (`clear trees` in `neo-viaduct.places`, `neo-rail.places`).
 
 ## The lookout: the hill before the city (2026-12-30)
 

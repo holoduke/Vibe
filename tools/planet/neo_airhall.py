@@ -530,7 +530,7 @@ def whale():
         for ya, yb in ((F, y0), (y0 + H, y0 + H + 0.3)): poly('black', [p(i, ya, -0.02), p(i + 1, ya, -0.02), p(i + 1, yb, -0.02), p(i, yb, -0.02)], (o[0], 0, -o[2]))
         a, b = p(i, 0, -0.1), p(i + 1, 0, 0.3); solid((min(a[0], b[0]), 0, min(a[2], b[2])), (max(a[0], b[0]), y0 + H + 0.3, max(a[2], b[2])))
     if K.LOD == 0:                                               # (the floor before it in the water's blue)
-        q, r = K.xp((CX, y0 + 3.4, c[1] + R - 1.6)), norm(K.rot((0, -0.55, -1))); K.P.col.append('lightin %.2f %.2f %.2f 3.0 spot %.3f %.3f %.3f 34 84 reach 30 colour 0.34 0.72 1.1' % (*q, *r))
+        q, r = K.xp((CX, y0 + 3.4, c[1] + R - 1.6)), norm(K.rot((0, -0.55, -1))); K.P.col.append('lightin %.2f %.2f %.2f 1.8 spot %.3f %.3f %.3f 34 84 night reach 30 colour 0.34 0.72 1.1' % (*q, *r))
 
 
 # ------------------------------------------------------------------------------------------------ who is in it

@@ -1,57 +1,44 @@
-# NEO CITY'S TRAIN (tools/planet/neo_line.py; docs/systems/highmill.md "The train").
+# Neo City's train: its cars, the platforms' doors and who waits there (tools/planet/neo_line.py; docs/systems/highmill.md "The train").
 vibe-place 2
 id neo-line
-version 2
-city neo
+version 3
 places neo-line.places
-box plot -221 -614 246 594 top 46
+city neo
+box plot -676 -1884 666 1655 top 46
 logic neo-line.logic
-nav east.nav
-nav lakes.nav
 nav west.nav
 nav lanterns.nav
 nav heights.nav
-
-stream line line.mesh read 5400 free 6200
-col line.col
+nav east.nav
+nav lakes.nav
+nav airport.nav
+nav airport2.nav
 col cars.col
 stream cars cars.mesh read 3000 free 3400
-level near in 700 out 760 draw line:s cars:*
-level plain in 1600 out 1750 draw line:l1 cars:*
-level far draw line:l2
+level near in 1600 out 1750 draw cars:*
+level far
 roomlights 230 330
 
-material desk            69 1.25 1.15 1.05 tile 1.6
-material glass_far       -95 0.95 0.98 1.00
-material white           -1 0.82 0.82 0.80
-material metal_d         -2 0.12 0.12 0.13
-material black           -2 0.040 0.041 0.046
-material beam            -1 0.60 0.60 0.585
-material neon_v          -1 0.32 0.06 0.92 glow 0.14 0.018 0.50 night lamp 11 1
-material rail_glass      -3 0.075 0.095 0.095
-material stone           27 0.80 0.72 0.60 tile 3.2
-material neon_c          -1 0.02 0.52 0.86 glow 0.010 0.24 0.46 night lamp 11 1
-material script_c        -97 0.10 0.78 1.00
-material floor_d         27 0.20 0.20 0.21 tile 2.0
-material pier            -1 0.44 0.44 0.43
-material script_a        -97 1.00 0.52 0.08
-material metal_l         -2 0.62 0.63 0.64
-material led             -1 1.0 0.90 0.72 glow 1.0 0.84 0.60 night lamp 1 1
-material script_m        -97 1.00 0.10 0.46
-material band_l          24 0.74 0.73 0.71 tile 3.0
-material soffit          69 1.10 1.00 0.90 tile 2.2 night room 0.16 0.11 0.06
-material car_m           -1 0.42 0.03 0.26 own 1.4 0.06 0.62 untraced
-material fly_w           -6 0.74 0.76 0.78 untraced
-material fly_m           -1 0.42 0.03 0.26 glow 3.6 0.14 1.6 night lamp 1.6 1 untraced
-material car_led         -1 0.95 0.94 0.90 glow 1.7 1.58 1.36 day
-material car_in          -1 0.66 0.67 0.68 untraced
-material fly_glass       -2 0.020 0.024 0.030 untraced
-material car_dark        -1 0.055 0.058 0.066 untraced
-material fly_k           -6 0.045 0.050 0.062 untraced
-material car_c           -1 0.02 0.30 0.42 own 0.08 0.9 1.4 untraced
-material car_seat        -1 0.045 0.25 0.31 untraced
-material fly_head        -1 0.90 0.93 1.00 glow 6.5 6.2 5.6 night lamp 1.6 1 untraced
 material fly_c           -1 0.02 0.30 0.42 glow 0.16 2.2 3.6 night lamp 1.6 1 untraced
-material train_win       -2 0.022 0.028 0.036 glow 1.7 1.35 0.90 night lamp 0 1 untraced
 material fly_tail        -1 0.60 0.02 0.02 glow 5.0 0.12 0.06 night lamp 1.6 1 untraced
+material script_c        -97 0.10 0.78 1.00
+material fly_k           -6 0.045 0.050 0.062 untraced
+material rail_glass      -3 0.075 0.095 0.095
+material car_c           -1 0.02 0.30 0.42 own 0.08 0.9 1.4 untraced
+material car_dark        -1 0.055 0.058 0.066 untraced
+material car_led         -1 0.95 0.94 0.90 glow 1.7 1.58 1.36 day
+material metal_d         -2 0.12 0.12 0.13
+material fly_m           -1 0.42 0.03 0.26 glow 3.6 0.14 1.6 night lamp 1.6 1 untraced
 material car_floor       -1 0.105 0.11 0.12 untraced
+material car_seat        -1 0.045 0.25 0.31 untraced
+material fly_glass       -2 0.020 0.024 0.030 untraced
+material script_a        -97 1.00 0.52 0.08
+material train_win       -2 0.022 0.028 0.036 glow 1.7 1.35 0.90 night lamp 0 1 untraced
+material script_m        -97 1.00 0.10 0.46
+material black           -2 0.040 0.041 0.046
+material band_l          24 0.74 0.73 0.71 tile 3.0
+material car_m           -1 0.42 0.03 0.26 own 1.4 0.06 0.62 untraced
+material metal_l         -2 0.62 0.63 0.64
+material car_in          -1 0.66 0.67 0.68 untraced
+material fly_head        -1 0.90 0.93 1.00 glow 6.5 6.2 5.6 night lamp 1.6 1 untraced
+material fly_w           -6 0.74 0.76 0.78 untraced

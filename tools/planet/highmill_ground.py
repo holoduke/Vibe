@@ -32,7 +32,7 @@ SMALL = 3.0
 class Quarter:
     """What a piece of the city's ground is made after. This one: the valley floor (highmill_plan.py); the others: neo_plan.py. All in the frame of its own place."""
     folder = plan.OUT                                     # whose streets it is cut round (roads.ways)
-    edge, holes = plan.EDGE, ()                           # the paving's outer edge; the edges of what is let into it (the lakes)
+    edge, holes, wells = plan.EDGE, (), ()                # the paving's outer edge; the edges of what is let into it: the lakes, and what is open to a storey below
     plots, passage = plan.PLOTS, plan.PASSAGE
     pool, beds, ovals, islands, garden, sculpture = POOL, BEDS, OVALS, ISLANDS, GARDEN, (2.0, 76.0)
     lines = ((2.0 + 8.97, 2.0 - 8.97), -2.0)              # where the paving's bands lie: x to the right and to the left of the middle (from there every PITCH), z
@@ -64,7 +64,7 @@ class Site:
         L = []
         for n, (P, H) in s.ways.items(): L.append(([(p[0], p[2]) for p in P], H))
         s.street = plan.Near(L, 15.0, 8.0)
-        s.E = plan.spline(HERE.edge, True, 4.0); s.H = [plan.spline(h, True, 4.0) for h in HERE.holes]
+        s.E = plan.spline(HERE.edge, True, 4.0); s.H = [plan.spline(h, True, 4.0) for h in (*HERE.holes, *getattr(HERE, 'wells', ()))]
         s.edge_ = plan.Near([(E + [E[0]], [0.0] * (len(E) + 1)) for E in [s.E] + s.H], 15.0, 8.0); s.known = {}
         s.pass_ = plan.Near([(plan.spline(HERE.passage, False, 2.0), [0.0] * 400)]) if HERE.passage else None
         s.box = (min(p[0] for p in s.E), min(p[1] for p in s.E), max(p[0] for p in s.E), max(p[1] for p in s.E))
@@ -295,6 +295,12 @@ def under_the_train(x, z, top):
     o = getattr(HERE, 'at', (0.0, 0.0, 0.0)); return neo_line.overhead(x + o[0], z + o[2], o[1] + top + 0.5)
 
 
+def a_pier(p, e):
+    """Whether a pier of the train stands there: who walks here goes round it."""
+    import neo_line
+    o = getattr(HERE, 'at', (0.0, 0.0, 0.0)); return neo_line.pier_near(p[0] + o[0], p[1] + o[2], e)
+
+
 def train_by(p, e):
     """Whether the elevated train passes within e metres (seen from above)."""
     import neo_line
@@ -510,7 +516,7 @@ def valley():
 
 def lakes():
     """Still water let into the paving (Quarter.holes): a rim to sit on with a line of light under it, the water a hand's breadth lower; the towers stand in it upside down."""
-    for h in site().H:
+    for h in site().H[:len(HERE.holes)]:
         P = h if plan.area(h) > 0 else h[::-1]            # (as rounded() goes round: outward is the way out of the water)
         if K.LOD: P = P[::2]
         c = (sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P))
@@ -537,7 +543,7 @@ def ground():
             if S.street(p) < 2.7 or S.edge(p) < 2.0 or footprint(p, 3.5) or taken(p, 1.0) or near_crossing(p, 4.5) or before_bays(p, 1.5): continue
             tree(p[0], p[1], ('beech', 'rowan', 'alder')[i // 2 % 3], 7.0 + 2.5 * R.random(), 0.8); n += 1
     # and round the city's edge, two and three together
-    for i, a, b in [(i, E[i], E[(i + 1) % len(E)]) for E in [S.E] + S.H for i in range(0, len(E), 7)]:
+    for i, a, b in [(i, E[i], E[(i + 1) % len(E)]) for E in [S.E] + S.H[:len(HERE.holes)] for i in range(0, len(E), 7)]:
         l = math.dist(a, b); q = ((-(b[1] - a[1]) / l), (b[0] - a[0]) / l)
         p = (a[0] + q[0] * 4.0, a[1] + q[1] * 4.0)
         if S.edge(p) < 2: p = (a[0] - q[0] * 4.0, a[1] - q[1] * 4.0)
@@ -604,7 +610,7 @@ def nav(designs):
     out = ["# Who lives and walks here (made by tools/planet/make_highmill.py nav; docs/systems/hosting-a-sector.md \"Its people\")."]
     def free(x, z, e=0.6):
         p = (x, z)
-        if S.street(p) < 0.9 or S.edge(p) < 1.2 or footprint(p, e) or taken(p, e): return False
+        if S.street(p) < 0.9 or S.edge(p) < 1.2 or footprint(p, e) or taken(p, e) or a_pier(p, e): return False
         return not (-9.2 < x < 13.2 and any(abs(z - zz) < 2.2 + e for zz in (-12.0, 20.0)))
     N = {}
     def node(n, x, y, z): out.append('node %s %.2f %.2f %.2f' % (n, x, y, z)); N[n] = (x, z)

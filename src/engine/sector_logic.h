@@ -71,7 +71,7 @@ namespace vibe::sector_logic {
 constexpr int    kFormat = 1;
 constexpr size_t kTextMost = 128u << 10, kStepsMost = 16000, kAreasMost = 64, kTargetsMost = 64, kPropsMost = 160, kRulesMost = 256, kVarsMost = 128, kStringsMost = 512, kTracksMost = 4, kViaMost = 2048;
 constexpr int    kStack = 24, kRunsMost = 32, kQueueMost = 48, kInsideMost = 48;
-constexpr float  kWake = 300.0f, kWakeMost = 1500.0f;
+constexpr float  kWake = 300.0f, kWakeMost = 3000.0f;
 constexpr uint32_t kRunaway = 60000, kStrikes = 3;      // steps without a wait; how often before the place sleeps
 constexpr float  kAsksPerSecond = 30.0f, kAsksBurst = 90.0f;
 

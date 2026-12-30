@@ -242,7 +242,7 @@ def mast(x, z):
     if K.LOD == 0:
         cyl('band_l', (x - 0.1, -0.3, z), (x - 0.1, 0.35, z), 0.75, 20); solid((x - 0.8, 0, z - 0.7), (x + 0.6, 0.35, z + 0.7)); solid((x - 0.55, 0, z - 0.3), (x + 0.3, 9, z + 0.3))
         for k in range(6): u = P[-1]; box('lamp', (u[0] - 2.4 + 0.44 * k, u[1] - 0.20 - 0.10 * (5 - k) * 0.6, z - 0.14), (u[0] - 2.06 + 0.44 * k, u[1] - 0.14 - 0.10 * (5 - k) * 0.6, z + 0.14))
-        q = P[-1]; K.P.col.append('lightin %.2f %.2f %.2f 13 spot %.3f %.3f %.3f 34 70 night reach 120' % (q[0] + 0.6, q[1] - 0.7, z, *norm((1.0, -0.42, 0.0)))); K.P.col.append('lightin %.2f %.2f %.2f 2.6 spot %.3f %.3f %.3f 50 80 night reach 60' % (q[0] + 0.3, q[1] - 0.8, z, *norm((0.12, -1.0, 0.0))))
+        q = P[-1]; K.P.col.append('lightin %.2f %.2f %.2f 3.2 spot %.3f %.3f %.3f 16 52 night reach 96' % (q[0] + 0.6, q[1] - 0.7, z, *norm((1.0, -0.27, 0.0)))); K.P.col.append('lightin %.2f %.2f %.2f 2.6 spot %.3f %.3f %.3f 50 80 night reach 60' % (q[0] + 0.3, q[1] - 0.8, z, *norm((0.12, -1.0, 0.0))))
         LAMPS.append('flood %.2f %.2f %.2f 90' % (q[0] - 1.2, q[1] - 0.55, z)); LAMPS.append('warn %.2f %.2f %.2f' % (q[0] - 2.6, q[1] + 0.7, z)); cyl('metal_d', (q[0] - 2.6, q[1] - 0.2, z), (q[0] - 2.6, q[1] + 0.6, z), 0.03, 5); box('warn', (q[0] - 2.66, q[1] + 0.6, z - 0.06), (q[0] - 2.54, q[1] + 0.76, z + 0.06))
 
 
@@ -361,7 +361,7 @@ def places():
     X, Y, Z = AT; r = lambda q, m=0.0: '  shape rect %.1f %.1f %.1f %.1f\n' % (X + q[0] - m, Z + q[1] - m, X + q[2] + m, Z + q[3] + m); os.makedirs(OUT, exist_ok=True)
     s = '# The airfield of Neo City: its ground (tools/planet/neo_airport.py; what these lines are: src/engine/world_places.h).\n'
     s += '# Level with the paving but a hand, the land round it brought there over a hundred metres; then lower again under the paving, so that nothing of it shows through.\n'
-    s += 'place %s\n' % ID + r((-75, -970, 100, 970)) + r((60, -330, 420, 330)) + '  at %.0f %.3f %.0f\n  clear rocks 12\n  clear props 10\n  clear trees 30\n  ground flat %.3f blend 110\n  woods 30 150 south 460 north 440\n' % (X, Y, Z, Y + GROUND)
+    s += 'place %s\n' % ID + r((-75, -970, 100, 970)) + r((60, -190, 420, 330)) + '  at %.0f %.3f %.0f\n  clear rocks 12\n  clear props 10\n  clear trees 30\n  ground flat %.3f blend 110\n  order -1\n  woods 30 150 south 460 north 440\n' % (X, Y, Z, Y + GROUND)
     open(os.path.join(OUT, ID + '.places'), 'w', newline='\n').write(s)
     # (a hosted place has one block of ground: what lies lower under the paving is a second place, laid after this one)
     bed = ID + '-bed'; o = os.path.join(neo.ROOT, 'assets', 'sectors', bed); os.makedirs(o, exist_ok=True)

@@ -1,0 +1,24 @@
+# THE WING OVER THE MOUTH OF THE TRAIN'S TUNNEL at Neo City's airport, its water, and the land before it (tools/planet/neo_metro.py; docs/systems/highmill.md "The train").
+vibe-place 2
+id neo-mouth
+version 1
+places neo-mouth.places
+box plot -84 -296 34 -124 top 13
+
+stream mouth mouth.mesh read 2200 free 2600
+col mouth.col
+level near in 330 out 370 draw mouth:s
+level plain in 1500 out 1650 draw mouth:l1
+level far draw mouth:l2
+roomlights 520 640
+
+material skin            -6 0.86 0.86 0.85
+material tube_d          -1 0.115 0.118 0.125 own 0.004 0.004 0.006
+material metal_l         -2 0.62 0.63 0.64
+material mirror          -87 0.010 0.022 0.022
+material rail_glass      -3 0.075 0.095 0.095
+material mouth_l        -96 1.00 1.00 1.00
+material sill            24 0.16 0.16 0.17 tile 2.0
+material skin_in         -6 0.80 0.80 0.79 night room 0.10 0.085 0.06
+material black           -2 0.040 0.041 0.046
+material neon_c          -1 0.02 0.52 0.86 glow 0.010 0.24 0.46 night lamp 11 1

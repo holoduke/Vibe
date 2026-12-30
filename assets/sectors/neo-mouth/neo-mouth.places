@@ -1,0 +1,11 @@
+# The land before the mouth of the train's tunnel at Neo City's airport (tools/planet/neo_metro.py).
+place neo-mouth
+  shape rect -23690.5 183.4 -23671.5 192.4
+  shape rect -23697.5 119.4 -23664.5 184.4
+  shape rect -23689.0 70.0 -23673.0 120.4
+  at -23670 59.540 400
+  clear rocks 4
+  clear props 4
+  clear trees 9
+  ground slope 50.34 at -23681 117 to 50.94 at -23681 70 blend 22
+  order 1

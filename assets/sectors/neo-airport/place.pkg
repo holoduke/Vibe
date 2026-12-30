@@ -7,7 +7,7 @@ places neo-airport.places
 heights ground/h_2-10-509-512.vht
 heights ground/h_2-12-2038-2048.vht
 heights ground/h_2-14-8153-8192.vht
-box plot -90 -212 138 157 top 60
+box plot -90 -210 138 157 top 60
 roads neo-airport.roads
 nav neo-airport.nav
 film pkg:neo_kit/film/whale.mp4
@@ -35,13 +35,13 @@ plot shelter  0 0 3  16.9 0 -18 12
 plot shelter  0 0 3  91 0 12 13
 plot stall    0 0 3  97 0 0 14
 plot terrace  0 0 3  99 0 -11 15
-plot bikes    1 0 0  -55 0 -145 16
-plot bikes    0 0 0  -55 0 145 17
-plot bikes    1 0 0  -57 0 -191 18
-plot corner   0 0 1  77 0 -3 19
-plot corner   0 0 0  37 0 -115 20
-plot corner   0 0 1  75 0 71 21
-plot corner   0 0 1  91 0 -69 22
+plot bikes    1 0 1  -71 0 -164 16
+plot bikes    0 0 0  -55 0 144 17
+plot bikes    1 0 1  19 0 0 18
+plot corner   0 0 1  77 0 -2 19
+plot corner   0 0 1  91 0 68 20
+plot corner   0 0 1  19 0 78 21
+plot corner   0 0 1  91 0 -70 22
 plots read 5400 free 6200 shell s 430 480 props p 120 140 untraced plain l1 1500 1700 box l2
 
 stream ground ground.mesh read 5400 free 6200

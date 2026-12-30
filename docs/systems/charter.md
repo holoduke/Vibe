@@ -79,6 +79,8 @@ Its middle is `Regional::neo` = (-23940, 59.54, 400) in home coordinates (x east
 
 ### The road there
 
+The city's train stops under its forecourt: [highmill.md](highmill.md) "The train".
+
 `tools/planet/neo_way.py` puts a line of slender masts along the 3.4 km from Neo City's last street lamp to the airport's first, one every 27 m, over the hills and past the fork
 (`assets/sectors/neo-way`). A line of neon runs up the back of each, violet on the city's half, cyan on the airport's. They are street lamps like all others: lit at dusk, and a car that hits one
 fells it (`src/engine/place_poles.h`). From afar and from the air their heads are a string of lights. Made again when the road has moved.

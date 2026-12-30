@@ -1,0 +1,20 @@
+# Neo City's train over the country, from the city to the airport (tools/planet/neo_line.py; docs/systems/highmill.md "The train").
+vibe-place 2
+id neo-rail
+version 1
+places neo-rail.places
+box plot -429 -1040 388 959 top 40
+stream rail rail.mesh read 5400 free 6200
+col rail.col
+level near in 900 out 1000 draw rail:s
+level plain in 2600 out 2800 draw rail:l1
+level far draw rail:l2
+
+material metal_l         -2 0.62 0.63 0.64
+material neon_c          -1 0.02 0.52 0.86 glow 0.010 0.24 0.46 night lamp 11 1
+material pier            -1 0.44 0.44 0.43
+material metal_d         -2 0.12 0.12 0.13
+material stone           -1 0.52 0.52 0.51
+material neon_v          -1 0.32 0.06 0.92 glow 0.14 0.018 0.50 night lamp 11 1
+material band_l          24 0.74 0.73 0.71 tile 3.0
+material beam            -1 0.60 0.60 0.585

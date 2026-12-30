@@ -94,6 +94,20 @@ TEST_CASE("an arrival is parsed apart and swapped in; a stale one is refused", "
     CHECK(places::home().all().size() == n0);
 }
 
+// Which of two places arrives first is chance: the land where both have shapes must not depend on it (Neo City's airport, 2026-12-30: the street before its hall was grass at every other start).
+TEST_CASE("the land is the same whichever of two places arrives first", "[placeframe][arrive]") {
+    const auto put = [](const std::string& text, const std::vector<std::string>& gone = {}) { places::Prepared p; REQUIRE(places::home_prepare(text, p, gone)); REQUIRE(places::home_commit(p)); };
+    const std::string a = "place planet_test_low\n  shape rect 180000 150000 180200 150200\n  at 180100 900 150100\n  ground flat 900.0 blend 10\n";
+    const std::string b = "place planet_test_over\n  shape rect 180050 150050 180150 150150\n  at 180100 905 150100\n  ground flat 905.0 blend 10\n";
+    float h[2];
+    for (int k = 0; k < 2; ++k) {
+        put(k ? b : a); put(k ? a : b);
+        h[k] = places::home().ground(0.0f, 180100.0f, 150100.0f);
+        put("", { "planet_test_low", "planet_test_over" });
+    }
+    CHECK(h[0] == h[1]); CHECK(h[0] == 905.0f);
+}
+
 TEST_CASE("a place leaves the index and its number is used again", "[placeframe][arrive]") {
     place_index::Index ix;
     const uint32_t a = ix.add({ "a", { 0, 0, 60, 60 }, 3000.0f, 0 }), b = ix.add({ "b", { 500, 0, 560, 60 }, 3000.0f, 1 });

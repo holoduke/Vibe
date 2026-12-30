@@ -33,7 +33,7 @@ def P(name, x, z, colours=0, turns=0, mirror=0): return (name, (float(x), float(
 class Neo(ground_.Quarter):
     """A quarter: what highmill_ground.py cuts and plants its ground after, and what make_neo.py writes its files from."""
     passage = pool = garden = sculpture = strung = None
-    beds, ovals, islands, holes, air, meets = (), (), (), (), (), ()
+    beds, ovals, islands, holes, wells, air, meets = (), (), (), (), (), (), ()
     lines = ((6.0, -4.825), 0.0)
     paves = ('pave_d', 'band_l', 'line_v', 'neon_c')       # paving, bands, their crossings, the streets' edge
     villagers, night = 70, 0.6
@@ -115,9 +115,11 @@ class Airport(Neo):
     streets = [
         Street('ring', [(10, -70), (10, 0), (10, 70), (17, 95), (35, 107), (58, 105), (76, 91), (84, 64), (84, 0), (84, -64), (76, -91), (58, -105), (35, -107), (17, -95)], 'past the doors and round the garden', True, 9, 'cars 5 limit 30\n  '),
         Street('gate', [(84, -30), (100, -31), (126, -32), (160, -32), (196, -31)], 'to the road between Neo City and Brook Farm (`vibe_sectors link assets/sectors neo-airport:gate:last neo-fork:stub:last neo-airport-road`)', step=7.0)]
-    edge = [(-84, -150), (-84, -186), (-68, -204), (-42, -207), (-16, -196), (10, -166), (44, -142), (82, -134), (112, -112), (128, -72), (133, -34), (133, 4), (128, 62), (110, 112), (76, 136), (32, 142), (-20, 146), (-62, 153), (-79, 151), (-84, 140), (-84, 100), (-84, 50), (-84, 0), (-84, -50), (-84, -100)]
+    edge = [(-84, -150), (-84, -186), (-68, -204), (-46, -206), (-28, -203.4), (-11, -202.5), (5, -200), (18, -186), (29, -160), (46, -143), (82, -134), (112, -112), (128, -72), (133, -34), (133, 4), (128, 62), (110, 112), (76, 136), (32, 142), (-20, 146), (-62, 153), (-79, 151), (-84, 140), (-84, 100), (-84, 50), (-84, 0), (-84, -50), (-84, -100)]
     plots = [P('airhall', -54, 0), P('airtower', -56, -164)]
     ovals = ((46, -66, 19, 10, 82, 'mixed'), (46, 66, 19, 10, 98, 'mixed'), (110, 28, 16, 6.5, 84, 'mixed'), (104, -92, 11, 6, 58, 'grass'), (98, 98, 12, 6.5, 128, 'mixed'), (28, 124, 14, 6, 4, 'grass'), (-18, -176, 13, 7, -42, 'mixed'), (62, -120, 13, 5, -8, 'mixed'), (24, -136, 10, 5, -26, 'grass'), (-40, 146, 9, 3.4, -6, 'grass'))
+    # (where the forecourt is open to the train's platform below: neo_metro.py)
+    wells = tuple([(-11.0 + 6.0 * math.copysign(abs(math.cos(a)) ** 0.625, math.cos(a)), s * 20.9 + 12.4 * math.copysign(abs(math.sin(a)) ** 0.625, math.sin(a))) for a in [math.tau * i / 24 for i in range(24)]] for s in (1, -1))
     paves = ('pave', 'band', 'band', 'led')
     treed, lit = (('ring', 15.0),), (('ring', 26.0), ('gate', 26.0))
     cross = (('ring', (10, 3.1)), ('ring', (10, -3.1 - 8)), ('ring', (10, 62)), ('ring', (10, -62)), ('ring', (84, 10)), ('ring', (47, 107)), ('ring', (47, -107)))
