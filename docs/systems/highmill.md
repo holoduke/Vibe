@@ -112,6 +112,9 @@ into the city, through the park on the Heights and down again. Five stations wit
 - It is a place of its own (`neo-line`), its register line named `"-"`: not a place to travel to.
 - The trains are parts of a model on a `track` (hosting-a-sector.md "A train, a cable car, a merry-go-round"): they follow the clock, no rule runs for them, and every machine of a
   game sees them in the same place. A train costs a matrix a car each frame.
+- Who waits there (`write_people`): a `nav` for each platform, for nobody walks from one to the next. They come out of the lift (its cabin stands level with the platform, half its front is
+  the door; who goes home stands behind the other half), wait by the doors in the glass, sit, talk. No one gets on or off: the trains' panes are dark.
+- The quarters' lamps keep 5.5 m from it (`train_by`): one right beside a pier burned it white. Its piers are grey (`pier`), its beam pale (`beam`), not the towers' white.
 - The quarters' trees keep off it (`highmill_ground.py under_the_train`), and so does the wood between them (`clear trees` in `neo-line.places`).
 
 ## The lookout: the hill before the city (2026-12-30)

@@ -235,4 +235,10 @@ TEST_CASE("Neo City: its quarters read, and their streets begin on the road they
     sector_logic::Program T;
     REQUIRE(sector_logic::parse(text(dir / "neo-line/neo-line.logic"), T, &err)); REQUIRE(T.tracks.size() == 1);
     CHECK(T.tracks[0]->stops.size() == 5); CHECK(T.tracks[0]->length > 2500.0); CHECK(T.tracks[0]->round < 600.0); CHECK(T.props.size() == 12);
+    // one city to its people (the valley was not named so until 2026-12-30: its people and the other quarters' were never about at once), and people on every platform
+    for (const char* id : { "highmill", "neo-lake", "neo-north", "neo-heights", "neo-line" }) {
+        place_package::Package p; INFO(id); REQUIRE(place_package::parse(text(dir / id / "place.pkg"), p, &err));
+        CHECK(p.city == "neo"); CHECK(p.files_of("nav").size() == (std::string(id) == "neo-line" ? 5u : 1u));
+        for (const std::string& f : p.files_of("nav")) { INFO(f); const std::string n = text(dir / id / f); CHECK(n.find("villagers ") != std::string::npos); CHECK(n.find("spot porch0 ") != std::string::npos); }
+    }
 }

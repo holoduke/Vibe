@@ -1,0 +1,43 @@
+# Who waits at the station "lanterns" (made by tools/planet/neo_line.py). Metres from the place's middle; the platform lies at 6.42.
+node n0 -209.25 6.42 -486.43
+node n1 -209.24 6.42 -490.03
+node n2 -209.23 6.42 -493.63
+node n3 -209.22 6.42 -497.63
+node n4 -209.21 6.42 -500.63
+node n5 -209.20 6.42 -503.63
+node n6 -209.19 6.42 -507.23
+node n7 -209.18 6.42 -510.63
+node n8 -209.17 6.42 -513.63
+node n9 -209.15 6.42 -518.23
+node lift -210.45 6.42 -519.63
+node in -212.25 6.42 -519.64
+link n0 n1
+link n1 n2
+link n2 n3
+link n3 n4
+link n4 n5
+link n5 n6
+link n6 n7
+link n7 n8
+link n8 n9
+link n9 lift
+link lift in
+villagers 5
+nightlife 0.5
+spot porch0 -212.64 6.42 -520.62 2.85
+spot terrace -208.79 6.42 -489.22 2.25  -205.1 7.0 -463.2
+spot terrace -208.77 6.42 -495.42 2.25  -205.1 7.0 -469.4
+spot terrace -208.76 6.42 -500.82 2.25  -205.1 7.0 -474.8
+spot terrace -208.74 6.42 -507.22 2.25  -205.1 7.0 -481.2
+spot terrace -208.72 6.42 -512.42 2.25  -205.1 7.0 -486.4
+spot terrace -208.71 6.42 -516.02 2.25  -205.0 7.0 -490.0
+spot group -209.92 6.42 -497.43 0.00
+spot group -209.91 6.42 -498.43 -3.14
+spot group -209.98 6.42 -508.83 0.00
+spot group -209.98 6.42 -509.83 -3.14
+seat bench -210.83 6.92 -492.88 1.57
+seat bench -210.83 6.92 -494.38 1.57
+seat bench -210.80 6.92 -502.88 1.57
+seat bench -210.79 6.92 -504.38 1.57
+seat bench -210.77 6.92 -512.88 1.57
+seat bench -210.76 6.92 -514.38 1.57

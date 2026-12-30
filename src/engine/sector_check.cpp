@@ -86,7 +86,7 @@ bool folder(const std::string& root, const std::string& id, sector::Id sector, s
             problems.push_back(roads + " has changed since the roads were made: vibe_sectors roads " + root);
     }
     // its people: a way to walk, a door for who lives there, a seat within reach of a way
-    if (const std::string f = p.file_of("nav"); !f.empty()) {
+    for (const std::string& f : p.files_of("nav")) {
         const res::Blob b = res::read("file:" + root + "/" + f);
         std::istringstream in{ std::string(b.text()) };
         std::vector<glm::vec3> nodes, seats; int doors = 0, living = 0; std::string line, w;

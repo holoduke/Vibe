@@ -3,6 +3,7 @@
 vibe-place 2
 id highmill
 version 1
+city neo
 places highmill.places
 heights ground/h_2-10-509-511.vht
 heights ground/h_2-12-2038-2046.vht

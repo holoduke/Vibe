@@ -233,6 +233,8 @@ They come when a player is within 420 m of the place's edge and cost nothing bef
 them, a third on the way, the rest on their doorsteps. One place's people are about at a time, the
 nearest's; round the city itself (9 km) there are the city's and no others.
 
+**Parts nobody walks between.** The platforms of a line, two islands: a `nav` line in `place.pkg` for each, with its own nodes, door and `villagers`. Everybody keeps to the part he lives in.
+
 **A town of several places.** A place lies on one level, so a town on terraces is several. The line `city <word>`, the same in each one's `place.pkg`, makes them one
 to its people: all who live in the ones that are there are about together, and each may have its own ring road with cars.
 

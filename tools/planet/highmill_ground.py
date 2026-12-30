@@ -286,6 +286,12 @@ def under_the_train(x, z, top):
     o = getattr(HERE, 'at', (0.0, 0.0, 0.0)); return neo_line.overhead(x + o[0], z + o[2], o[1] + top + 0.5)
 
 
+def train_by(p, e):
+    """Whether the elevated train passes within e metres (seen from above)."""
+    import neo_line
+    o = getattr(HERE, 'at', (0.0, 0.0, 0.0)); return neo_line.aside(p[0] + o[0], p[1] + o[2]) < e
+
+
 def tree(x, z, kind, h, a):
     if under_the_train(x, z, h): return
     for g, e, y in (('metal_d', a, 0.012), ('soil', a - 0.12, 0.020)): poly(g, [(x - e, y, z - e), (x + e, y, z - e), (x + e, y, z + e), (x - e, y, z + e)], (0, 1, 0), True)
@@ -545,7 +551,7 @@ def ground():
         for i, (p, o, s) in enumerate(along(name, 1.1, step / 2, 12.0)):
             if (i // 2 + i) % 2 or S.street(p) < 1.0 or S.edge(p) < 1.0 or near_crossing(p, 0.5): continue      # (one side, then the other)
             p = beside_crossing(p)
-            if footprint(p, 0.3): continue
+            if footprint(p, 0.3) or train_by(p, 3.6): continue
             street_lamp(p, o, m); m += 1
             if name == HERE.strung: posts.append(p)
     fine.strings(posts); fine.in_the_street(S, crossings, near_crossing, [n for n, _ in HERE.treed])
@@ -557,14 +563,14 @@ def ground():
             if (i_ - 1 + 2 * (j - j0)) % 7 or i_ in (0, 1): continue
             x, z = X[i] + 0.9, z + 0.9
             if S.street((x, z)) > 6.0 and S.edge((x, z)) > 2.5 and not footprint((x, z), 1.6) and not taken((x, z), 1.0): low.append((x, z))
-    # (a lamp close to a wall or under an overhang burns a white patch in it: such a post goes to the nearest free spot 4 m from the building, or is left out)
+    # (a lamp close to a wall, a pier of the train or under an overhang burns a white patch in it: such a post goes to the nearest free spot 4 m from the building, or is left out)
     def clear(p):
-        if not footprint(p, 4.0): return p
-        W = [(p[0] + r * 0.5 * math.sin(w * math.pi / 8), p[1] + r * 0.5 * math.cos(w * math.pi / 8)) for r in range(1, 11) for w in range(16)]
-        return next((q for q in W if not footprint(q, 4.0) and S.street(q) > 1.3 and S.edge(q) > 2.5 and not taken(q, 1.0)), None)
+        if not footprint(p, 4.0) and not train_by(p, 5.5): return p
+        W = [(p[0] + r * 0.5 * math.sin(w * math.pi / 8), p[1] + r * 0.5 * math.cos(w * math.pi / 8)) for r in range(1, 13) for w in range(16)]
+        return next((q for q in W if not footprint(q, 4.0) and not train_by(q, 5.5) and S.street(q) > 1.3 and S.edge(q) > 2.5 and not taken(q, 1.0)), None)
     moved = [clear(p) for p in low]; print('low lamps: %d, %d moved away from a wall, %d left out' % (len(low), sum(q is not None and q != p for p, q in zip(low, moved)), moved.count(None)))
     for x, z in filter(None, moved):
-        h = 3.9; cyl('metal_d', (x, 0, z), (x, h - 0.75, z), 0.05, 7, 0.045, caps=False); cyl('metal_d', (x, 0, z), (x, 0.5, z), 0.13, 8, 0.05, caps=False)
+        h = 4.7; cyl('metal_d', (x, 0, z), (x, h - 0.75, z), 0.05, 7, 0.045, caps=False); cyl('metal_d', (x, 0, z), (x, 0.5, z), 0.13, 8, 0.05, caps=False)
         cyl('lamp', (x, h - 0.75, z), (x, h - 0.05, z), 0.085, 9, caps=False); cyl('metal_d', (x, h - 0.05, z), (x, h + 0.02, z), 0.11, 8); light(x, h - 0.35, z)
         solid((x - 0.12, 0, z - 0.12), (x + 0.12, h, z + 0.12))
     # the crossings: broad stripes over the street, posts with a ring of light on either kerb

@@ -1116,13 +1116,16 @@ void PackagesSys::pkg_people_list(std::vector<PkgPeople>& out) const {
     for (const uint32_t slot : eng.pkgs_->active) {
         const auto& P = eng.pkgs_->pkgs[slot];
         if (!P.arrived || P.side != PackageStreamState::kSideIn || !P.p) continue;
-        const std::string f = P.p->file_of("nav");
+        const std::vector<std::string> navs = P.p->files_of("nav");
         const bool cars = P.roads && std::any_of(P.roads->begin(), P.roads->end(), [](const sector_roads::Line& l) { return l.cars > 0; });
-        if (f.empty() && !cars) continue;
+        if (navs.empty() && !cars) continue;
+        const std::string town = P.p->city.empty() && navs.size() > 1 ? P.id : P.p->city;
         float r = 0.0f;
         if (cars) for (const sector_roads::Line& l : *P.roads) if (l.cars > 0) for (const glm::vec3& p : l.p) r = std::max(r, glm::length(glm::vec2(p.x, p.z)));
         for (const float x : { P.plot_box.x, P.plot_box.z }) for (const float z : { P.plot_box.y, P.plot_box.w }) r = std::max(r, glm::length(glm::vec2(x - P.base.x, z - P.base.z)));
-        out.push_back({ P.id, P.p->city, f.empty() ? std::string() : P.p->uri(f), glm::dvec3(P.base), r, cars ? P.roads : nullptr });
+        out.push_back({ P.id, town, navs.empty() ? std::string() : P.p->uri(navs[0]), glm::dvec3(P.base), r, cars ? P.roads : nullptr });
+        // (several `nav` files: parts of it nobody walks between - a line's platforms. Each has people of its own)
+        for (size_t i = 1; i < navs.size(); ++i) out.push_back({ P.id + "#" + std::to_string(i), town, P.p->uri(navs[i]), glm::dvec3(P.base), r, nullptr });
     }
 }
 
