@@ -263,6 +263,15 @@ To check the transition, use `VIBE_LOG_VEGLOD=1 VIBE_LOG_WVEG=1` with a held cam
   `plant_gpu.cpp`. The placement pass and distant ground sample the same three scales
   of noise. Existing grass eligibility and hard-ground cuts still apply. The
   `[veglod]` tests sample five sections for both dense stands and green breaks.
+  Since 2026-12-30 the flowers keep off kept (mown) ground as the tall grass does (`tuft_place.comp`, the field's
+  share times 1 - `kept`; the far ground's yellow in `terrain_rm_main_light.glsl` by `g_rm_tidy`): they stood
+  against the kerb and the fence of the police station.
+- 2026-12-30 — **The bare ring round a tree's foot comes with the tree.** Beyond the home tile the rings are cut into the
+  near ground's bake (`veg_stream.cpp wv_nf_poll`), from the trees made so far. After a jump, and at the start of a game out
+  there, the bake was asked for before the trees were in: they stood in tall grass until the window moved, 64 m on, and then
+  the rings came in view. `feet_came` marks a cell of trees that lands within 300 m of the eye with other trees than before;
+  0.4 s after the last of them the ground is baked once more. Nothing of it is worked out anew (6 - 11 ms on a background
+  thread); `VIBE_LOG_NF=1` shows both (52 000 square metres without grass, then 216 000).
 
 ## Water after the reference game: wind, swell, surf, caustics, the river's current (2026-11-26)
 

@@ -3,3 +3,24 @@
 place launch_car_park
   shape rect 1526.00 724.00 1570.00 760.00
   at 1548.000 36.350 742.000
+
+# THE LAND COMES UP TO THE PAVING (2026-12-30): 5 cm under the slab's and the road's top beside them, back to the site's level over
+# some metres; under them it is sunk (nothing of it comes up through the slab).
+place launch_road_ground
+  order 21
+  shape rect 1526.0 724.0 1570.0 760.0
+  shape rect 1569.0 730.4 1648.0 737.6
+  tag roadside
+  ground flat 36.27 blend 6 east 12
+place launch_road_slope
+  order 22
+  shape rect 1648.0 730.4 1675.0 737.6
+  tag roadside
+  ground slope 36.27 at 1650.0 734.0 to 35.88 at 1675.0 734.0 blend 6
+place launch_road_paving
+  order 281
+  shape rect 1526.0 724.0 1570.0 760.0
+  shape rect 1569.0 730.4 1672.0 737.6
+  tag roadside
+  tag paving
+  ground sink 0.40 feather -0.8 -0.3

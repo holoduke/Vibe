@@ -33,8 +33,11 @@ uint ssdm_sm(int a) { return (uint(abs(a)) & 255u) | ((uint(a) >> 31) << 8); }
 
 void write_texel(ivec2 px, float u, float v, uint i0, uint i1, uint i2) {
     vec2  s = s_src[i0] + u * (s_src[i1] - s_src[i0]) + v * (s_src[i2] - s_src[i0]);
-    int   dx = int(s.x) - px.x;
-    int   dy = int(s.y) - px.y;
+    // (ours: the NEAREST source pixel. The game cuts the fraction off, and a vertex that has not moved comes back as 99.9999 as often as
+    //  100: round the eye, where the ground moves along the line of sight only, pixels at random showed the row above or the
+    //  column to the left - moss, gravel and stones in little squares. 2026-12-30)
+    int   dx = int(floor(s.x + 0.5)) - px.x;
+    int   dy = int(floor(s.y + 0.5)) - px.y;
     vec3  n = s_nrm[i0].xyz + u * (s_nrm[i1].xyz - s_nrm[i0].xyz) + v * (s_nrm[i2].xyz - s_nrm[i0].xyz);
     float z = s_pos[i0].z + u * (s_pos[i1].z - s_pos[i0].z) + v * (s_pos[i2].z - s_pos[i0].z);
     vec2  o = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));

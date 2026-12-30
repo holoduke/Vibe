@@ -662,7 +662,7 @@
     // from 28 m) - so the field does not turn green where its plants stop. Where the plants may
     // stand: tuft_place.comp's rule.
     {
-        float fw = t > 20.0 ? rm_flower_field(pos.xz) : 0.0;
+        float fw = t > 20.0 ? rm_flower_field(pos.xz) * (1.0 - g_rm_tidy) : 0.0;
         if (fw > 0.0) {
             float wl = scene.water_params.y;
             vec2  fq = abs(pos.xz);

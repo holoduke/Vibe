@@ -1057,6 +1057,15 @@ landscape's normal, not by its fine one (`sl_ground_cos`). At home that is the b
 black lee at sunset, and where baked ground met ground worked out per pixel the light changed along a straight line. Now it comes from the heights baked round the camera
 (1 m, 512 m each way; four reads 1.5 m apart), only where the fine normal gives way to it.
 
+**The displaced picture was read a pixel off (2026-12-30; `ssdm_raster.comp write_texel`).** Every pixel the compute rasterizer writes carries
+the way to the pixel whose picture is shown there, and that place's fraction was cut off (the reference game does so as well). A corner that has not
+moved comes back as 99.9999 as often as 100, so round the eye - where the ground comes forward along the line of sight only - pixels at
+random showed the row above or the column to the left: moss, gravel and stones in pairs and little squares, on every ground within the pass's
+reach. The nearest pixel is taken now. (The hardware path reads at pixel centres and was right.) *How it was found*: not by painting the offsets through the
+upscaler, which averaged them away, but by two pictures without any upscaler, with the pass and without it (`VIBE_NO_SSDM=1`), and looking
+up for each pixel of the one where it stands in the other. Ruled out on the way, each with a build: the rock's march, the stones' march, the soil's parallax,
+the direction the ground is moved in, the denoiser.
+
 **How far a shadow ray walks (2026-12-30; `calcShadow`).** The ray stopped at the highest land of the region, and near the volcano that is 1100 m: every lit pixel within
 5 km of it walked 14 steps to 800 m. Now it stops as soon as it hangs higher over the ground than the steepest land could climb in what is left of the way
 (`RM_SH_CLEAR`), and its steps grow with that height. Beyond the baked kilometre it asks the 16 m land map first (`shaders/land_map.glsl`, shared with the water's mirror)
@@ -1451,6 +1460,9 @@ relief shadow (`rm_bake_relief_shadow`) shades it.
   share, mip, plane); each step is one anti-tiled read. Where it is marched, the stones' march uses a window of 9 cm of height
   (not 17) and 14 steps (a stone taller than 9 cm there is cut flat). On faces steeper than ~50 degrees it is not marched.
   The heath's rocky slope is included (round 1's exclusion of the heath was the open ground's features only).
+  Tried on 2026-12-30 and dropped: working the scan's place out at the march's two ends only and going straight between them, the bend of
+  the anti-tiling cells' borders with it. The same picture, but the hit pass was 0.05 - 0.17 ms SLOWER (three places, two pairs of runs): a step
+  works that bend out only near a border (`scanNeedsWarp`) and seldom pays it, while the two ends always did, and kept eight more numbers alive through the loop.
 - **A little more displacement on rock and scree** (`gnd_scan_relief`, one formula for the displacement's height): up to
   11 cm from 0.3 of the scan (was 7 - 9 cm from 0.4) on moderate rocky ground; steep faces (rock share over 0.7) as before.
 - `VIBE_NO_ROCK_RELIEF=1` (scene `rm_perf.x` bit 16384, in the bake's key): round 2's rock.
