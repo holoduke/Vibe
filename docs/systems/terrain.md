@@ -2413,7 +2413,15 @@ Plain earth and moss at the feet had no relief at all, rock and scree a speckled
   its push toward the eye. A push along the line of sight moves nothing on the screen, but it hides: small stones went under, and grass had teeth along its
   edge. Now the height itself is turned down.
 - **Scans on slopes** (`road_at.glsl rm_slope_proj`): four directions, the diagonals too, not two. And the scan's own grain lies over the two finest baked
-  levels on a slope as well: seen from above their texels are too long there. Its light and dark only: with its colour a brown rock got yellow stripes.
+  levels on a slope as well: seen from above their texels are too long there. The brown rock got yellow stripes from it: since 2026-12-28 the bake laid
+  the new rock scan and the frame the grain of the OLD one, a mossy rock. Both take them from one place now (`kGlRock`, `kGlScree`).
+- **The bumps' own shade without noise** (`rm_bake_relief_shadow`): eight equal steps toward the sun, under a low one 11 cm each, over a picture of 7.5 mm,
+  the gaps hidden by a shift per pixel - always the same one, so nothing evened it out: black chessboards beside every clod. Now the steps grow (x 1.66)
+  and each reads the level whose texels are as wide as the way to the next. The first is over two texels: pits a finger wide were ink spots.
+- **A small stone's edge comes from its formula** (`bake_edge`): with a bank half a metre from the eye a texel of the finest level (1.9 mm) covers four
+  pixels, toward the corner of a wide view nine, and grit two or three texels wide lay there as blurred squares. The picture still gives the colour, read
+  from inside the outline (or outside it), the formula the outline and the facets. No read of the picture more. Only where a texel is over 1.3 pixels
+  of the finished picture, measured by DEPTH and not by distance: standing on level ground nothing changes.
 
 - **What falls from the trees lies between the stones** (`terrain_rm_main_ground.glsl`, after the scree): the wood's floor was weighed against the earth
   only; rock and scree came over it later, and the leaves ended across them in one line. Now the leaves' height meets theirs, and under the outer
@@ -2427,7 +2435,8 @@ Plain earth and moss at the feet had no relief at all, rock and scree a speckled
   border wanders (`wood_floor.glsl`), and where the crowns take more than that theirs is kept. Test `[kept]`: from the stem out the cover never jumps.
 
 *Measured* (RTX 4080, 3440 x 1400 at half scale, old and new): a mossy bank with a brown face at the feet `terrain_hit` 3.06 -> 1.92 ms; meadow, castle car park,
-scree by the road +-0.03; `w_ssdm` 0.02 to 0.06 less. The baked height is one picture where the march of the scans read two or three.
+scree by the road +-0.03; `w_ssdm` 0.02 to 0.06 less. The baked height is one picture where the march of the scans read two or three. The shade without
+noise and the stones' edges: `w_terrain_read` +0.09 to +0.17 on banks at the feet, `terrain_hit` 0.06 to 0.29 less, the whole frame the same.
 
 How to look at it: `VIBE_NO_ROCK_RELIEF=1` is the ground without the march. Compare on level stony ground, on a bank of 40 degrees and over a crest: each showed
 a fault the others did not.

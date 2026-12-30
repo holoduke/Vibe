@@ -187,7 +187,7 @@
             RM_ONE_COPY for (int li = 0; li < 3; ++li) {
                 float w  = li == 0 ? w_rk : (li == 1 ? w_sc : w_so);
                 if (w < 0.03) continue;
-                int   ix = li == 0 ? 45 : (li == 1 ? 43 : ix_so);
+                int   ix = li == 0 ? kGlRock : (li == 1 ? kGlScree : ix_so);
                 float sc = li == 0 ? 0.36 : (li == 1 ? 0.62 : (wg_on ? kWoodFloorK : 0.45));
                 vec2  of = li == 0 ? vec2(5.3, 1.7) : (li == 1 ? vec2(2.9, 8.3) : wgo);
                 float ts = float(textureSize(u_albedo[ix], 0).x);
@@ -211,7 +211,6 @@
             if (gw > 0.03) {
                 float k = min(gw, 1.0);
                 vec3 gak = ga / gw;
-                gak = mix(vec3(dot(gak, vec3(0.299, 0.587, 0.114))), gak, nf);      // (before the feet its light and dark only: the layer is a guess, and a moss's green on a brown rock came out yellow)
                 if (rm_dry_on()) gak = mix(gak, vec3(dot(gak, vec3(0.299, 0.587, 0.114))), smoothstep(0.40, 0.62, rm_dry(pos.xz)));      // (as below)
                 mate *= mix(vec3(1.0), gak, k) * (1.0 + (0.9 - 0.6 * w_sc / gw) * gh / gw * k);                    // (and a little of the height: pits darker)
                 vec3 dT = normalize(vec3(1.0, 0.0, 0.0) - gm * gm.x);
@@ -562,7 +561,7 @@
             }
         }
         if (dw > 0.01 && !RMDBG(1)) {
-            const int kRock = 7;
+            const int kRock = kGlRock;
             int kSoil = 9;
             bool floor_here = t < 40.0 ? wf_m > 0.02 : g_wf_w > 0.5;
             // (dry country: the wood's floor, twigs and moss, gives way to plain silt, and what colour a scan has left to its light and dark)
@@ -723,7 +722,7 @@
             // The reference game's ground is a few real material layers - each its own colour, normal and
             // height - laid over each other by height. Ours was one palette colour with the soil / rock scan
             // as a tint. Within ~40 m three layers now carry their own scans (sets that were loaded already):
-            //   rock   slot 45 (grey weathered rock with moss) in place of the lifted basalt, on slopes and faces
+            //   rock   kGlRock (the scanned rock face), on slopes and faces
             //   scree  slot 43 (loose angular stones) in the band where turf gives way to rock, in patches,
             //          the stones standing through the earth by their height
             //   turf   slot 8 (matted grass) for the floor under the blades, in the meadow's own colour
@@ -734,7 +733,7 @@
             float lay_stone = 0.0;                                        // ... of it rock and scree
             float lay_lw = GND_LAYERS ? (1.0 - smoothstep(22.0, 40.0, t)) * dw : 0.0;
             if (lay_lw > 0.01) {
-                const int kGlRock = kRock, kGlScree = 43, kGlTurf = 8;
+                const int kGlTurf = 8;      // (rock and scree: kGlRock, kGlScree)
                 float rb = 0.0;
                 float low01 = floor_here ? 0.45 : rm_h01(nD.a, kSpanSoil), top01 = 0.0;      // (what lies under the stones, and they: each by its own lows and highs)
                 if (rockw > 0.01) {

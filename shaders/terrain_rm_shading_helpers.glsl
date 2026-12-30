@@ -728,6 +728,9 @@ void snow_ground(vec2 p, bool old_snow) {      // (winter's sheet lies everywher
 // stands in for the palette's rock, the scree's colour and share, the turf scan round its mean and its share.
 vec3  g_slope_n = vec3(0.0, 1.0, 0.0);      // the land's slope over a metre: the plane the scans are laid on (rm_slope_proj)
 float g_gl_lw = 0.0, g_gl_scree_w = 0.0, g_gl_turf_w = 0.0;
+// The scans of rock and of scree: ONE name for the bake, which lays them, and for the frame, which puts their grain back. (From 2026-12-28
+// to 30 the bake had the new rock and the frame the grain of the old: yellow moss in stripes on brown banks, and a blur.)
+const int kGlRock = 7, kGlScree = 43;
 vec3  g_gl_rock_c = vec3(0.0), g_gl_scree_c = vec3(0.0), g_gl_turf_k = vec3(1.0);
 #include "sandstone_region.glsl"   // where the white sandstone is (sand_ground): getMaterial's sandy-cream ground
 #include "heath_region.glsl"       // where the heath grows (heath_cover): the ground under it, its colour from afar (terrain_rm_main_light.glsl)
