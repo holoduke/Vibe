@@ -15,6 +15,12 @@ The station and castle car park use their own slab heights and a higher density 
 - *2026-12-29, winter's plants*: the hand-placed flowers and the water lilies die back as winter comes (`scatter.vert`; they bloomed on the ice), the reeds stand as straw (`scatter.frag`).
 - *2026-12-23, snow and lava on Mount Bruna*: snow cover rises with height towards the summit and stays off warm ground near lava (`bruna_snow.glsl`). By day the lava's glow falls off from 50 m and is all but gone by 600 m (`lavaSeen`, `fx.cpp`; `sun_direction.w` says whether the sun is up, since by night the direction is the moon's); close up and at night it is as it was. Lava and its burnt banks are laid on BEFORE the haze of distance (`terrain_rm_main_gi.glsl`), so they go blue with the slope beside them; by night `lavaSeen` gives the glow back what that haze takes.
 
+## The ash column of Mount Bruna
+
+`bruna_activity.h puff()` says where the seventeen volumes of the column are; `fx.cpp` draws them (`fx_volume.frag`, kind 4). Since 2026-12-30 the column begins at the lava
+instead of 45 m over it: thin fumes there, lit from below, with a volume between every two of the lowest. From near by (within some six of a volume's radii) it has two octaves
+more and firm edges. `ash()` stops as soon as the octaves left cannot change the answer; the whole of it costs 0.1 ms more than before on the rim, 0.7 ms on the crater's floor (2560 x 1440).
+
 ## Lake Bruna
 
 The [survey loader](../../src/engine/volcano.cpp) shapes a basin around (−2560, 4860) after the old flows have cooled. The nominal axes are 560 by 440 m. Two spurs divide the shallow shelves into coves. The [shared footprint](../../shaders/bruna_lake.glsl) ends on dry land. Its elevation is 278.1 m above the water datum, or 299 m at the default setting. The actual waterline follows the terrain, including the fine relief. The map uses the same elevation to colour the lake. The Location menu leads to a clearing on the southern shore.
