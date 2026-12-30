@@ -1670,14 +1670,18 @@ int power_road_line() { return ready() ? g_power_road : -1; }
 int quarry_road_line() { return ready() ? g_quarry_road : -1; }
 int hill_track_line() { return ready() ? g_hill_track : -1; }
 bool hill_pullout(glm::vec2& centre, glm::vec2& along, glm::vec2& out) { centre = g_pull_c; along = g_pull_along; out = g_pull_out; return ready() && g_pull_on; }
-bool in_track_works(float x, float z, float margin) {
+bool in_track_works(float x, float z, float margin, bool* regrown) {
+    if (regrown) *regrown = false;
     if (!ready() || g_hill_track < 0) return false;
     float d = 0.0f, h = 0.0f, s = 0.0f; int li = 0;
     if (!nearest_but(x, z, kFieldMaxD, d, h, s, li, -1) || std::abs(g_lines[size_t(li)].k - kCutK) > 0.005f) return false;
     const float ad = bay_ad(std::abs(d), bay_widen(x, z)), xm = ad * kCutK;      // (its pull-out: the bed reaches further - bay_ad)
-    if (xm < kVerge * kCutK + cut_track::kDitchW + margin) return true;           // (the bed, its shoulders, the ditch)
-    if (in_span(uint32_t(li), s)) return false;                                   // (under its bridge the land is as it was)
+    const bool bed = xm < kVerge * kCutK + cut_track::kDitchW + margin;
+    if (bed && !regrown) return true;                                             // (the bed, its shoulders, the ditch)
+    if (in_span(uint32_t(li), s)) return bed;                                     // (under its bridge the land is as it was)
     const float hn = world_ground_height_natural(x, z, g_wl, 9);
+    if (regrown) *regrown = cut_track::regrown(hn, h, ad, kCutK);
+    if (bed) return true;
     // (the earthwork: where the carved ground leaves the land - here, or `margin` nearer the line, the land taken as level)
     if (std::abs(cut_track::carve(hn, h, ad, kCutK) - hn) > 0.12f) return true;
     return margin > 0.0f && std::abs(cut_track::carve(hn, h, std::max(ad - margin / kCutK, 0.0f), kCutK) - hn) > 0.12f;

@@ -32,7 +32,7 @@ def apron(near):
             face('slab',[f,g,(g[0],-2,g[2]),(f[0],-2,f[2])])
     for s in (-1,1):
         for x,z,w,d in [(0,s*29.84,80,.28),(-39.8,s*19.4,.28,20.8)]:
-            box('slate',x,1.35,z,w,2.7,d,True)
+            box('clad',x,1.35,z,w,2.7,d,True)
             box('rust',x,2.7,z,w+.02,.14,d+.02)
             box('wall',x,.26,z,w+.04,.52,d+.04)
         if near:
@@ -53,7 +53,7 @@ def apron(near):
                 z=s*3.5
                 face('white',[(x+1,.02,z),(x-.35,.02,z-1),(x-.35,.02,z+1)])
                 box('white',x-.76,.01,z,.86,.018,.5)
-    box('slate',39.85,1.35,0,.29,2.7,60,True)
+    box('clad',39.85,1.35,0,.29,2.7,60,True)
     box('rust',39.85,2.7,0,.34,.15,60)
 
 
@@ -67,10 +67,10 @@ def stripe(x,y,z,w):
 
 def press(near):
     # No central pillar. Either lane can receive the car from the shared stand.
-    box('slate',-16,6.42,0,17,2.84,16.9,True)
+    box('clad',-16,6.42,0,17,2.84,16.9,True)
     box('yellow',-16,7.88,0,17.42,.24,17.4,True)
     box('ink',-8,2.5,0,.65,5,16.6,True)
-    box('slate',-14,3.8,0,9,2.1,14.8,True)
+    box('clad',-14,3.8,0,9,2.1,14.8,True)
     cols.append('shelter -24 -8 -8 8 5 10')
     for s in (-1,1):
         box('rust',-16,2.5,s*8,16,5,.65,True)
@@ -210,7 +210,7 @@ def crane(near):
 
 def workshop(near):
     box('wall',-14,2.1,22.5,12,4.2,10,True)
-    box('slate',-14,4.5,22.5,12.86,.66,10.96,True)
+    box('clad',-14,4.5,22.5,12.86,.66,10.96,True)
     box('red',-20.46,4.23,22.5,.1,.17,10.92)
     box('slate',-20.07,1.4,19.5,.16,2.8,1.55)
     box('glass',-20.07,2.1,24,.16,1.7,5)

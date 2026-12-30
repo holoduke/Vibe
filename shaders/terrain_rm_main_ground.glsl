@@ -690,10 +690,13 @@
                 float tw = rockw < 0.9 ? max(smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)), g_rm_tidy) * (1.0 - rb) * (1.0 - g_gl_scree_w) * lay_lw : 0.0;
                 if (tw > 0.01) {
                     vec4 nT; vec3 aT;
-                    rm_det_sample(kGlTurf, pos.xz * 0.42 + vec2(7.1, 4.4), log2(max(fp * 0.42 * float(textureSize(u_albedo[kGlTurf], 0).x), 1.0)), nT, aT);
+                    // (on the slope's own plane, as the other layers: from above it was drawn out down a bank)
+                    rm_det_sample_slope(kGlTurf, pos, slope_n, 0.42, vec2(7.1, 4.4), log2(max(fp * 0.42 * float(textureSize(u_albedo[kGlTurf], 0).x), 1.0)), nT, aT);
                     aT /= max(textureLod(u_albedo[kGlTurf], vec2(0.5), 12.0).rgb, vec3(0.02));
+                    // (its light and dark more than its colours: raised to a power each, red, green and blue made flecks of emerald and lemon)
+                    aT = mix(vec3(dot(aT, vec3(0.299, 0.587, 0.114))), aT, 0.35);
                     // (its colour only: the normal and height under a lawn stay the soil's - what stands on the lawn is lit by them)
-                    g_gl_turf_k = clamp(pow(aT, vec3(1.6)), vec3(0.2), vec3(3.0)) * mix(0.82, 1.18, tile_noise2(pos.xz, 0.55, vec2(77.0)));     // (the scan is an even lawn: its light and dark deepened, and patches a couple of metres across)
+                    g_gl_turf_k = clamp(pow(aT, vec3(mix(1.6, 1.0, plantedTurf))), vec3(0.2), vec3(3.0)) * mix(0.82, 1.18, tile_noise2(pos.xz, 0.55, vec2(77.0)));     // (the scan is an even lawn: its light and dark deepened, and patches a couple of metres across)
                     g_gl_turf_w = tw;
                     // (kept ground: its normal and height too - under a short turf the soil's clods and twigs showed through as grey blotches)
                     // (a planted lawn is dense and even: half its relief and contrast)

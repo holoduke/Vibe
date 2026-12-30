@@ -42,6 +42,14 @@ TEST_CASE("a cut track: a level crowned bed, a ditch and a 1:1.5 cut uphill, a 1
     for (float x = verge; x < 15.0f; x += 0.25f) REQUIRE(std::abs(cut_track::carve(-0.15f, 0.0f, x / kK, kK) + 0.15f) < 0.06f);
 }
 
+TEST_CASE("the land's cover comes back beside a cut track, not on its bed or its raw bank", "[cut_track]") {
+    auto grown = [](float x, float side) { return cut_track::regrown(x * side, 0.0f, std::abs(x) / kK, kK); };
+    for (float side : { -0.4f, 0.0f, 0.4f }) for (float x = 0.0f; x < 2.1f; x += 0.1f) REQUIRE_FALSE(grown(x, side));
+    for (float x = 2.4f; x < 12.0f; x += 0.2f) { REQUIRE(grown(x, 0.0f)); REQUIRE(grown(x, -0.4f)); }      // (level land, the fill)
+    REQUIRE(grown(3.2f, 0.4f));               // (the ditch)
+    REQUIRE_FALSE(grown(5.5f, 0.4f));         // (the bank)
+}
+
 TEST_CASE("a cut track's ground has no steps, whatever the land", "[cut_track]") {
     for (float side : { -0.8f, -0.3f, -0.05f, 0.0f, 0.02f, 0.1f, 0.45f, 0.9f }) {
         float prev = across(-25.0f, side);

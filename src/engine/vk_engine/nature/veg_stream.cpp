@@ -1233,8 +1233,11 @@ void PlantsSys::wv_nf_poll() {
                             }
                         }
                         if (af_cut && airfield::grass_free(ox + float(i), oz + float(j))) p[3] = 0;
-                        // (a cut track: no blades on its bed, ditch, raw cut bank or fresh fill - highway.h in_track_works)
-                        if (hw_cut && p[3] > 0 && hwd < 64.0f && world_track_works(ox + float(i), oz + float(j), 0.0f)) p[3] = 0;
+                        // (a cut track: no blades on its bed and raw cut bank - highway.h in_track_works -, a thinner cover where the land's own
+                        //  has come back: cut_track.h regrown)
+                        bool regrown = false;
+                        if (hw_cut && p[3] > 0 && hwd < 64.0f && world_track_works(ox + float(i), oz + float(j), 0.0f, &regrown))
+                            p[3] = regrown ? 150 : 0;
                     }
             });
         for (auto& x : th) x.join();

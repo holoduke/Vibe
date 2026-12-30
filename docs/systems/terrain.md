@@ -2291,3 +2291,15 @@ Six faults at one wall, each with its own cause:
 - **The lip wore the flat ground's picture, drawn out down the wall** (`terrain_rm_heightfield.glsl rm_patch_hit`): in the quarry the patch
   mesh gives way to the formula from 5 cm off instead of 30, within 12 m, back to 30 by 28 m. (Kept at 5 cm further out the coarser mesh and
   the formula's own shade ate the sunlit lips away in patches.)
+
+## Grass between the meadow and the snow (2026-12-30)
+
+A survey of places nobody had looked at closely found the same thing on every hill: the meadow ends at 52 to 75 m, the green of the ground
+at the snow line, and between the two lay a smooth green carpet without a blade.
+- **`tuft_place.comp` `hill_turf`**: a thinner (0.42), shorter (0.58) turf up to 100 to 112 m, where the slopes turn brown. Rocks, heath, bare
+  earth and the long range keep their own rules. *Measured* (RTX 4080, 3440 x 1400 at half scale): +0.6 to 0.7 ms on a green hill, +0.0 to 0.2 elsewhere.
+- **Beside a cut track** (`cut_track.h regrown`): the whole earthwork was kept bald, though the ground shader paints most of it green. Only the
+  bed and the cut bank's raw face are now; the shoulder's edge, the ditch and the fill have a thinner cover (`veg_stream.cpp`, and the home tile's
+  picture in `terrain_textures.cpp`).
+- **Laid turf on a slope** (`terrain_rm_main_ground.glsl`, `kGlTurf`): it was laid from above, so a bank by a yard was a smear, and its contrast was meant for
+  the grey of a wild meadow: on a lawn's own green it made emerald flecks. On the slope's own plane now, its colour mostly the lawn's.

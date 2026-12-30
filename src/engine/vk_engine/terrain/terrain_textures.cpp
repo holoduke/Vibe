@@ -768,7 +768,12 @@ void TerrainDataSys::init_grass_mask_texture() {
                 for (int mx = x0; mx <= x1; ++mx) {
                     const float wx = (float(mx) + 0.5f) * cell - 0.5f * kWorldSide, wz = (float(mz) + 0.5f) * cell - 0.5f * kWorldSide;
                     const float d = highway::distance(wx, wz);
-                    if (cutk && highway::in_track_works(wx, wz, 0.0f)) { eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2] = 0; continue; }
+                    bool regrown = false;      // (cut_track.h regrown: a thinner cover, not none)
+                    if (cutk && highway::in_track_works(wx, wz, 0.0f, &regrown)) {
+                        uint8_t& r = eng.grass_mask_data_[(size_t(mz) * dim + mx) * 2];
+                        r = regrown ? uint8_t(r * 0.55f) : uint8_t(0);
+                        continue;
+                    }
                     if (d > road_surface::kVergeMax + 1.0f) continue;
                     // (the verge's outer edge wanders: road_surface.h verge_edge, as the ground shader draws it)
                     const float ve = road_surface::verge_edge(wx, wz);

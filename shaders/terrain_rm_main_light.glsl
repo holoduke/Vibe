@@ -1119,7 +1119,7 @@
         float patchiness = tile_noise2_rot(pos.xz, vec3(4,3,5), vec2(0.36), vec2(3.0));
         float blade = (tile_noise2(pos.xz, 6.7, vec2(12.0)) - 0.5) * (1.0 - smoothstep(18.0, 65.0, t));
         float pass = sin(pos.z * 2.2 + 0.4 * patchiness);
-        vec3 lawn = mix(vec3(0.043, 0.093, 0.021), vec3(0.099, 0.178, 0.045), patchiness) * mix(vec3(1.0), g_gl_turf_k, g_gl_turf_w);
+        vec3 lawn = mix(vec3(0.050, 0.088, 0.027), vec3(0.106, 0.162, 0.054), patchiness) * mix(vec3(1.0), g_gl_turf_k, g_gl_turf_w);
         mate = mix(mate, lawn * (1.0 + 0.065 * pass + 0.40 * blade), 0.94 * plantedTurf * (1.0 - hw_pave));
     }
     // A close-cut grass apron between the white line, beds and rail.

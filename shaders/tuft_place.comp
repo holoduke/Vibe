@@ -135,6 +135,9 @@ void nf_setup() {
     g_nf_org = (vec2(a.r * 65536.0 + a.g * 256.0 + a.b, b.r * 65536.0 + b.g * 256.0 + b.b) - 8388608.0) * 64.0;
 }
 // The window lies on the long range (engine/range.h): its bake says where grass ends, not the lowland's snow line.
+// SHORT TURF ON THE HILLS (2026-12-30): the meadow ends at 52 .. 75 m, the green of the ground only under the snow line, at 130: every
+// hill between them was a smooth green carpet without a blade. A thinner, shorter turf stands there, up to where the slopes turn brown.
+float hill_turf(float h) { return 0.42 * (1.0 - smoothstep(100.0, 112.0, h)); }
 bool nf_range() { return g_nf_ok && abs(texelFetch(u_near, ivec2(3, 0), 0).r * 255.0 - 1.0) < 0.5; }
 bool nf_inside(vec2 wp) {
     vec2 l = wp - g_nf_org;
@@ -1723,7 +1726,7 @@ void main() {
             brunaTurf=brunaUnderstory(xz,h0,fl_grid(xz).x);
         if (hkind == 0 && P_CAP.w < 1.5) verge = near_verge(nfa, kept);      // (the turf)
         shore_k = shore_turf(xz, h0 - pc.misc.z);
-        grows = shore_k * (planted || hkind > 0 || nf_range() ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0 > 52.0 ? h0 - 40.0 * stonyHeadland(xz.x, xz.y) : h0))) *      // (the long range: its bake says where the turf ends)
+        grows = shore_k * (planted || hkind > 0 || nf_range() ? 1.0 : max(max(.54*brunaTurf, hill_turf(h0)),1.0 - smoothstep(52.0, 70.0, h0 > 52.0 ? h0 - 40.0 * stonyHeadland(xz.x, xz.y) : h0))) *      // (the long range: its bake says where the turf ends)
                 (verge >= 0.0 ? verge_tuft(xz, verge) : smoothstep(0.25, 0.75, nfa)) * fieldw;
     } else {
         if (!home) return;
@@ -1886,7 +1889,7 @@ void main() {
             line=0.; // the lowland dry band doesn't apply here
         }
         if (nf_range() && nf_inside(xz)) { keep = 1.0; line = 0.0; }
-        if (P_CAP.w > 0.5 && P_CAP.w < 2.5 && home && hkind == 0) keep *= 1.0 - smoothstep(55.0, 75.0, h);      // (not the debris: needles lie where no grass grows)
+        if (P_CAP.w > 0.5 && P_CAP.w < 2.5 && home && hkind == 0) keep *= max(1.0 - smoothstep(55.0, 75.0, h), hill_turf(h));      // (not the debris: needles lie where no grass grows)
     }
     // Winter (P_FADE2.z = the snow cover, 0..1): the sheet of snow lies 6 - 44 cm deep
     // (terrain_rm_heightfield.glsl snow_layer_h), so short grass is under it and long grass
@@ -1906,6 +1909,7 @@ void main() {
     // ---- 5. Transform ----
     float size = mix(P_OBJ2.x, P_OBJ2.y, h_sqrt(f)) * fade * mix(0.45, 1.0, keep);      // (shorter toward the snow)
     if (dkind < 0 && hkind == 0) size *= mix(0.50, 1.0, shore_k);
+    if (h > 56.0 && dkind < 0 && hkind == 0 && !home && !planted && P_CAP.w > 0.5 && !nf_range()) size *= mix(1.0, 0.58, smoothstep(56.0, 76.0, h) * (1.0 - min(2.0 * brunaTurf, 1.0)));      // (home: by `keep`)
     if (hkind > 0) size *= heath_size(heath_k);      // (smaller plants where a drift frays out)
     if (planted && dkind < 0) size *= 0.76 + 0.19 * h_sqrt(f + 5.0);
     else size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);
