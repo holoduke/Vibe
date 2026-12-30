@@ -7,6 +7,7 @@
 #   highmill_first.py   twist, lattice, lantern, waves
 #   highmill_neon.py    needle, blade, stack, gate, loop, capsule
 #   highmill_arcade.py  the covered passage and its houses
+#   highmill_shops.py   the thirty shops in it, ten kinds
 #   highmill_street.py  what stands about: food stalls, terraces, shelters, cars on their chargers, bicycles, bins
 #   highmill_fine.py    the small things of the passage, the fronts, the roofs and the asphalt
 #   highmill_screens.py the screens that play a film, on the towers (their films: screen_films.sh)
@@ -18,11 +19,11 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit_lib as K
 import highmill_plan as plan
-import highmill_first as first, highmill_neon as neon, highmill_arcade as arcade_, highmill_street as street_, highmill_screens as screens_, highmill_ground as ground_, highmill_air as air_
+import highmill_first as first, highmill_neon as neon, highmill_arcade as arcade_, highmill_shops as shops_, highmill_street as street_, highmill_screens as screens_, highmill_ground as ground_, highmill_air as air_
 
 OUT = plan.OUT
 DESIGNS = {}
-for m, names in ((first, 'twist lattice lantern waves'), (neon, 'needle blade stack gate loop capsule'), (arcade_, 'arcade'), (street_, 'stall terrace shelter pods bikes corner'), (screens_, 'scr_dragon scr_whale scr_oracle scr_skull scr_racer'), (ground_, 'ground'), (air_, 'air')):
+for m, names in ((first, 'twist lattice lantern waves'), (neon, 'needle blade stack gate loop capsule'), (arcade_, 'arcade'), (shops_, 'shops'), (street_, 'stall terrace shelter pods bikes corner'), (screens_, 'scr_dragon scr_whale scr_oracle scr_skull scr_racer'), (ground_, 'ground'), (air_, 'air')):
     for n in names.split(): DESIGNS[n] = getattr(m, n)
 
 

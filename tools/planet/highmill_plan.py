@@ -52,6 +52,7 @@ HANG = [
     ('scr_skull',  (-40.6, 14.0, 221.0), 1),              # ... and round its corner, toward the landmark's square
     ('scr_whale',  (-75.4, 24.0, 221.0), 3),              # ... and to the west, over the ring street
     ('scr_racer',  (52.0, 16.0, -27.5), 0),               # on the lantern, over the first square's south side
+    ('shops',      (0.0, 0.0, 0.0), 0),                   # (no screen: the passage's thirty shops, highmill_shops.py - at the origin, as the passage)
 ]
 # THE PASSAGE: its middle line, from the cross street to the landmark's square; half its width, and how deep the houses on either side are
 PASSAGE = [(3, 127), (-9, 146), (-16, 168), (-9, 190), (5, 208), (11, 228)]

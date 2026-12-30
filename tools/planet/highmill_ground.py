@@ -587,6 +587,15 @@ def nav(designs):
             if (i + (s > 0)) % 2: out.append('spot terrace %.2f 0.04 %.2f %.2f  %.2f 1.50 %.2f' % (q[0], q[2], math.atan2(o[0], -o[1]), t[0], t[2]))
             else:
                 for a in (0.3, 3.4): out.append('spot group %.2f 0.04 %.2f %.2f' % (q[0] + 0.5 * math.sin(a), q[2] - 0.5 * math.cos(a), a + math.pi))
+    import highmill_shops as shops                        # in the shops: at the bars, before what is for sale
+    for side in (1, -1):
+        for b in range(1, m):
+            a_ = 'ab'[side < 0]; q, L = shops.visitors(side, b); door = 'q%d%s' % (b, a_); node(door, q[0], 0.04, q[1]); link(door, 'w%d%s' % (b, a_))
+            for i, (kind, at_, y, t, via) in enumerate(L):
+                was = door
+                for j, v in enumerate(via + ([] if kind == 'seat' else [at_])): n = '%s_%d%d' % (door, i, j); node(n, v[0], 0.04, v[1]); link(was, n); was = n
+                yaw = math.atan2(t[0] - at_[0], -(t[1] - at_[1]))
+                out.append('seat bench %.2f %.2f %.2f %.2f' % (at_[0], y, at_[1], yaw) if kind == 'seat' else 'spot terrace %.2f 0.04 %.2f %.2f  %.2f %.2f %.2f' % (at_[0], at_[1], yaw, t[0], t[2], t[1]))
     for b in range(2, m - 1, 2):                          # its stools round the small tables, its long benches (highmill_fine.passage: where they stand)
         for side in (1, -1):
             c = (b + 0.5) * arc.BAY; what = (b // 2 + (side > 0)) % 3; d, r = arc.frame(c)[1:]

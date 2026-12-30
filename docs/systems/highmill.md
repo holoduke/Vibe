@@ -20,7 +20,8 @@ Everything comes from `tools/planet/make_highmill.py` (no Blender, under a minut
 | `highmill_lib.py` | what the makers share: levels of detail, walls, belts, ribs, lobbies, plants |
 | `highmill_first.py` | the first four towers |
 | `highmill_neon.py` | the six of the district; screens, ribbons, lines of light, coloured lamps |
-| `highmill_arcade.py` | the passage |
+| `highmill_arcade.py` | the passage: vault, gallery, bridges, shop fronts |
+| `highmill_shops.py` | what stands behind those fronts: thirty rooms of ten kinds |
 | `highmill_street.py` | what stands on the squares: food stall, terrace, shelter, electric pods, bikes and scooters, info pillars and vending machines |
 | `highmill_fine.py` | the small things on what others made: the passage's lanterns, cables, tables and trees, awnings and units on fronts, a roof's machines, gutters, gratings, strings of lamps |
 | `highmill_screens.py` | the great screens that play a film, and where such a film goes in a wall; `screen_films.sh` makes their files |
@@ -46,13 +47,19 @@ highmill:south:last brook-farm` when the south street moved; the overview.
 | `loop` | 112 m, a building with a hole; the hole's inside is a river of light | 5,400 / 1,400 / 400 |
 | `capsule` | 92 m, a dark mast full of cabins with one round window each, in several colours | 22,000 / 3,500 / 900 |
 | `arcade` | **the passage** (below) | 103,000 / 4,600 / 500 |
+| `shops` | **its thirty shops** (below), all of it part `p` | 334,000 / - / - |
 | `ground` | paving, 216 trees, 99 street lamps, 112 low ones, 35 beds and groves | 91,500 / 4,500 / 1,300 |
 
 The towers are **designs on plots** (`plots`, `plot` in `place.pkg`): however many of one design stand in the city, it is in memory once. A plot
 may be mirrored, turned by quarters and have **a colour set** (`colour <set> <material> <slot> r g b`): the second of each looks like another building.
 
-- **The passage** runs in two bends from the cross street to the needle's square: glass vault, 30 shops of seven kinds behind real glass, a gallery
+- **The passage** runs in two bends from the cross street to the needle's square: glass vault, 30 shops of ten kinds behind real glass, a gallery
   above them, two bridges, three lines of light that wind along under the vault, gardens on the roofs of its houses.
+- **The shops** (`highmill_shops.py`, 2026-12-30) are rooms one walks into: noodle bars with cooking arms, bars with a robot behind the counter, bookshops, fashion, florists,
+  galleries, arcades, electronics, aquariums, robot shops. `RIGHT` / `LEFT` say which kind has which bay; a kind is one method of `Room`, whose frame is x along the
+  passage, y up, z toward the viewer (`hw(z)`: the room narrows where the passage bends). People go in: `visitors(side, b)` gives the walking map its stools and the places
+  where one stands and looks. A picture that lights itself is a textured material with `glow 0 0 0 day`; the sheets are those the game had.
+  Everything is in part `p`, so from further than 140 m it is not there. **Walls are dull on purpose**: smoother than 0.38 a surface asks for a mirror's ray at every pixel.
 - **The avenue** comes in from the road from home through a row of leaning neon frames. A koi of cloth and wire hangs over the pool; by the
   needle stands a garden of thin rods of light.
 - **At eye level** each thing's small parts are in part `p` of its design (`place.pkg`: `props p 120 140 untraced`): there from 120 - 140 m, and none of it costs
@@ -155,6 +162,9 @@ GPU, 2560 x 1440, the usual settings (2026-12-29; `VIBE_TEST_VIEWS`, medians), a
 That is what the first block of four towers cost (17.5 - 19.8). The passage is the dearest: light through a glass roof, mirrors in floor and panes.
 
 The craft, the dragon and the light in the air (2026-12-30) are not to be found in it: the air 19.1 ms at 22 h, the passage 22.3.
+
+The shops as rooms (2026-12-30, 22 h, five places, before -> after): along the passage 22.4 -> 22.5 ms and 23.9 -> 24.0; right in front of a noodle bar
+24.2 -> 25.3, a florist's 21.5 -> 23.5, an electronics shop 20.7 -> 21.8. What it costs is light on real walls where glowing panels stood; one lamp a shop.
 
 At home nothing changed: the same six places before and after, day and night, within 0.25 ms either way. Until somebody comes near only its card is there (`root.cards`).
 
