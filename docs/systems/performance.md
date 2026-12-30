@@ -1184,4 +1184,15 @@ Where it went, and what it is now (3440 x 1400, the owner's settings, 1.7 m up; 
 - *The eye's own place was looked up by every pixel*: the stream's surface there (THE LENS, only with the eye within 1.5 m of the water: 1.1 ms) and
   the river's level there (the start of `wl_plane`). Both are `scene.eye_water` now, asked once a frame on the processor.
 
+And the river's near detail in the water pass (`w_terrain_water` 10.7 -> 9.2, 6.7 -> 5.9, 9.1 -> 7.5 in the first three views):
+
+- *Stones in the current* (`wt_obstacles`): inside the solver's window its own flow draws their wakes and eddies, and theirs were worked out and then multiplied by
+  nothing. There only the collar and the bent frame are asked for, of the stones that reach (1.4 ms -> 0). Outside it the two foam lines only within their width.
+- *The ripples' slope* (`lakeWaterNormal`, every lake and river): the noise's own slope, one look an octave in place of four.
+- The strands of white and the foam's patches only where there is white to break up.
+- *The big river's level* (`wl_plane`): asked again until it stood still to the last bit, five times all along the river; now until it moves by less than 0.2 mm.
+
+With the waters' clock stopped old and new are as like as two runs of the old. *Tried, no gain, taken out again*: fewer halvings in the search for the stream's surface, aiming
+by the last two looks and stopping at an eighth of a pixel (most pixels need four to six looks as it is), and marking a block of water once instead of by every pixel.
+
 The scene block is 60 KB of the 64 a card gives: the next large table needs a buffer of its own.

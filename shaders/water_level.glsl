@@ -93,8 +93,7 @@ float wl_off(vec2 p) {
 }
 float wl_at(vec2 p) { return scene.water_params.y + wl_off(p); }
 
-// The exact same level produces the exact same next sample. Keep the
-// full iteration budget wherever the rapid or the tide is still moving it.
+// Keep the full iteration budget wherever the rapid or the tide is still moving it.
 float wl_plane(vec3 ro, vec3 rd, out float level) {
     level = scene.water_params.y;
     if (abs(rd.y) <= 1e-4) return -1.0;
@@ -114,8 +113,9 @@ float wl_plane(vec3 ro, vec3 rd, out float level) {
             if (tw <= 0.0) break;
             vec2 where = ro.xz + rd.xz * min(tw, 3.0e4);
             float nextLevel = scene.water_params.y + wl_offset_at_sea_weight(where,wt_sea_k(where));
-            if (nextLevel == lv) break;
+            bool settled = abs(nextLevel - lv) < 0.0002;      // (it was asked until it stood still to the last bit: five times everywhere along the river, which falls 3 cm a kilometre)
             lv = nextLevel;
+            if (settled) break;
         }
         level = lv;
     }

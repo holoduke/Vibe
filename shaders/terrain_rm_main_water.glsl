@@ -500,7 +500,7 @@
                     vec2 fl = rv.xy * speed + scene.water_wind.xy * (0.012 * wt_W);           // (the wind pushes the surface a little)
                     // The piers and rocks standing in it (terrain_rm_water.glsl wt_obstacles): the current
                     // parts round them, eddies swirl behind them.
-                    WtObs obs = WSKIP(15) ? WtObs(vec2(0.0), vec2(0.0), 0.0, 0.0, vec2(0.0), 0.0) : wt_obstacles(wpos.xz, rv.xy, speed, wave_t, wpos.y);
+                    WtObs obs = WSKIP(15) ? WtObs(vec2(0.0), vec2(0.0), 0.0, 0.0, vec2(0.0), 0.0) : wt_obstacles(wpos.xz, rv.xy, speed, wave_t, wpos.y, 1.0 - wt_sw.k);
                     // (inside the solver's window the solver's flow does this: the analytic pillow, wake,
                     //  hole and eddies fade out as it fades in)
                     wt_obs_collar = riv_k * obs.collar;
@@ -693,8 +693,8 @@
                     // (broken into patches along their length, and softer: unbroken they were thin white
                     //  ruled lines tens of metres long - a 2 m wide streak seen at a grazing angle is a
                     //  pixel tall; VIBE_RM_SKIP=25165824 shows them in blue)
-                    float s_patch = smoothstep(0.35, 0.75, noise2(wpos.xz * 0.11 + o0 * 0.11) * w0 + noise2(wpos.xz * 0.11 + o1 * 0.11) * w1);
-                    float foam_s = smoothstep(0.66, 0.95, T) * smoothstep(0.6, 1.3, speed) * 0.32 * s_patch;
+                    float foam_s = smoothstep(0.66, 0.95, T) * smoothstep(0.6, 1.3, speed) * 0.32;
+                    if (foam_s > 0.0) foam_s *= smoothstep(0.35, 0.75, noise2(wpos.xz * 0.11 + o0 * 0.11) * w0 + noise2(wpos.xz * 0.11 + o1 * 0.11) * w1);
                     foam_s *= 1.0 - wt_calm * (1.0 - smoothstep(1.0, 2.0, speed));      // (no streaks in a slow calm margin)
                     foam_s *= 1.0 - 0.7 * wt_glass;      // (a pool's glassy water carries only a little of the riffle's foam)
                     float foam_B = clamp(T * T * T * 0.5 * wt_riv_B * 8.0, 0.0, 1.0);
@@ -798,13 +798,20 @@
                         float fall = smoothstep(0.25, 0.9, wt_st.slope) * wt_face;      // (a step's face - near its edge only: wt_face)
                         // (strands of white running down the face, carried with the water like the
                         //  streaks, finer; between them the clear water shows)
+                        // (only where there is white to break up: a face, a foot, a steep sheet, a fall's landing. Most of a river is neither)
+                        int  wf_k = int(wt_st.seg);
+                        bool wf_any = fall > 0.0 || wt_st.foot > 0.0 || wt_sl > 0.06 || scene.stream_pts[clamp(wf_k, wt_st.rng.x + 1, wt_st.rng.y)].w < 0.0
+                                   || scene.stream_pts[clamp(wf_k + 1, wt_st.rng.x + 1, wt_st.rng.y)].w < 0.0;
+                        float strands = 0.0, tongue = 0.0;
+                        if (wf_any) {
                         float f0 = noise2(vec2(q0.x * 0.55, q0.y * 3.0) + 11.0) * 0.65 + noise2(vec2(q0.x * 1.3, q0.y * 6.5) + 3.0) * 0.35;
                         float f1 = noise2(vec2(q1.x * 0.55, q1.y * 3.0) + 11.0) * 0.65 + noise2(vec2(q1.x * 1.3, q1.y * 6.5) + 3.0) * 0.35;
-                        float strands = smoothstep(0.30, 0.72, f0 * w0 + f1 * w1);
+                        strands = smoothstep(0.30, 0.72, f0 * w0 + f1 * w1);
                         // The water pours over a step in tongues between the stones of its lip (wc_n1 across
                         // the width, wavering): white where a tongue falls and churns, clear dark water
                         // over the rock between them.
-                        float tongue = smoothstep(0.35, 0.70, wc_n1(wt_st.lat * 1.3 + wt_st.seg * 7.0 + 0.25 * sin(wave_t * 1.7 + wt_st.lat * 2.0)));
+                        tongue = smoothstep(0.35, 0.70, wc_n1(wt_st.lat * 1.3 + wt_st.seg * 7.0 + 0.25 * sin(wave_t * 1.7 + wt_st.lat * 2.0)));
+                        }
                         wt_riv_foam = max(wt_riv_foam, fall * tongue * (0.20 + 0.75 * strands));
                         // ... and boils white in the pool at its foot, the foam drifting out with the current.
                         wt_riv_foam = max(wt_riv_foam, wt_st.foot * smoothstep(0.25, 0.75, T * 0.6 + strands * 0.6) * (0.6 + 0.4 * tongue));
