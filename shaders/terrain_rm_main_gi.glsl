@@ -493,14 +493,12 @@
     }
     vec3 col = mate * lin + gi_indirect;
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_BAKE)
-    // Snow: light goes in and comes out again beside a bump, bluer - its shaded side is never dead - and single
-    // crystals flash. (snow_surface.glsl)
+    // Snow: what the sun does in it, and single crystals that flash. (snow_surface.glsl)
     if (mate.g > 0.42 && hw_pave < 0.5) {
         float sw = snow_of(mate) * (1.0 - hw_pave) * (1.0 - sand_cov);
         if (sw > 0.01) {
             vec3 sunl = scene.sun_color.rgb * (scene.sun_color.a * sha * cl_sh);
-            float back = max(dot(n_macro, sunDir) - dif, 0.0);
-            col += mate * sunl * vec3(0.16, 0.21, 0.29) * (back * sw);
+            col += mate * sunl * snow_light(n_macro, nor, -rd, sunDir, g_snow_press) * sw;
             float spx = t * 1.5 * scene.viewport.w;
             if (t < 30.0 && dif > 0.02)
                 col += sunl * (2.4 * sw * (1.0 - smoothstep(9.0, 30.0, t)) * snow_glint(pos, nor, -rd, sunDir, spx));
@@ -530,6 +528,12 @@
         col += road_sheen(nor, -rd, sunDir, hw_gloss, scene.sun_color.rgb * (scene.sun_color.a * sha), scene.sky_color.rgb * ao_shaped) * max(hw_pave, hw_gloss);
         prb_sheen = road_sheen(nor, -rd, sunDir, hw_gloss, scene.sun_color.rgb * (scene.sun_color.a * sha), scene.sky_color.rgb * ao_shaped) * max(hw_pave, hw_gloss);
     }
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_SUMMER)
+    {   // The snow the wind drives over the ground, the road too (snow_surface.glsl).
+        float blown = snow_blown(pos.xz, t, abs(dot(n_macro, rd)));
+        if (blown > 0.004) col = mix(col, snow_blown_light(-rd, sunDir, scene.sun_color.rgb * (scene.sun_color.a * sha * cl_sh), prb_fill), blown);
+    }
+#endif
     // Rain: a wet sheen on the ground and standing water in the flats.
     // A puddle is a small mirror: flat normal (plus rain rings), darker
     // bed, Fresnel reflection of the sky and a sun glint.

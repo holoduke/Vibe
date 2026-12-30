@@ -13,6 +13,7 @@
 // Home's chart only.
 #include "engine/sea_cliffs.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/buried.h"
 #include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
@@ -224,6 +225,7 @@ void RocksSys::rockf_poll() {
         };
         env.blocked = [this, ko = R.keep_out](float x, float z, float r) { return ko(x, z, r, eng.world_.aabbs); };
         rockf::place(env);
+        if (buried::on()) { buried::water(eng.rt_.water_level); buried::rocks(); }
         sea_rocks_draw(env.level(sea_cliffs::kRockMap[0] + 100.0f, sea_cliffs::kRockMap[1] + 500.0f) - 0.35f);
         R.env = env; R.env_ok = true;
         R.lod.assign(rockf::instances().size(), rock_lod::State{});
@@ -401,6 +403,7 @@ void RocksSys::rockf_poll() {
     const std::vector<rockf::Inst>& I = R.all;
     if (I.empty()) return;
     { CPU_SCOPE("+rockf-tops"); rockf_tops_poll(); }
+    if (buried::on() && eng.frame_number_ % 500 == 499) buried::report();
     const glm::vec3 eye = eng.player_.eye_position();
     const uint32_t now = uint32_t(eng.frame_number_);
     const float wall_pixels = .5f * float(eng.swapchain_extent_.height) * std::abs(eng.current_frame_view_.proj[1][1]);

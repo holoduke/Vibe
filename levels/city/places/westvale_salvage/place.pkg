@@ -12,6 +12,7 @@ material sv_slab 24 0.44 0.41 0.37 tile 3
 material sv_wall 24 0.70 0.62 0.48 tile 1.8
 material sv_steel -2 0.40 0.43 0.42
 material sv_slate -2 0.065 0.105 0.125
+material sv_clad 40 0.21 0.29 0.31 tile 2
 material sv_ink -1 0.022 0.031 0.039
 material sv_rubber -1 0.028 0.025 0.023
 material sv_glass -4 0.08 0.18 0.21

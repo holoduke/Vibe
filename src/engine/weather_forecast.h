@@ -124,4 +124,14 @@ inline float rainbow(float recent_rain, float overcast, float elev) {
     return step(0.05f, 0.35f, recent_rain) * (1.0f - step(0.35f, 0.75f, overcast)) * step(1.0f, 5.0f, elev) * (1.0f - step(34.0f, 41.0f, elev));
 }
 
+// How strong the ice halo round the sun is: crystals in cold, clear air. `winter` 0..1, `overcast` 0..1, `elev` the sun's height in degrees,
+// `ring` 0..1 the day's own chance of it (it is not there every hour), `falling` 0..1 a little snow in the air makes it brighter.
+inline float ice_halo(float winter, float overcast, float elev, float ring, float falling) {
+    const auto step = [](float a, float b, float x) { x = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+    const float some = std::max(step(0.35f, 0.75f, ring), 0.7f * step(0.02f, 0.2f, falling));
+    return step(0.5f, 0.9f, winter) * (1.0f - step(0.45f, 0.85f, overcast)) * step(0.5f, 4.0f, elev) * some;
+}
+// The air's own share of it that comes and goes over the day (`hour` 0..24).
+inline float ice_ring(double hour) { return ring_noise(hour / 24.0, 6, 9u); }
+
 }  // namespace vibe::weather

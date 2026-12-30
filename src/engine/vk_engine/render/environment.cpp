@@ -740,6 +740,9 @@ void VulkanEngine::apply_environment(float dt) {
     env_->recent_rain = std::max(rain, env_->recent_rain * std::exp(-dt / 45.0f));
     env_->rainbow = bow_env ? float(std::atof(bow_env)) : weather::rainbow(env_->recent_rain, overcast, env_->light_is_sun ? env_->sun_elev : -90.0f) *
         (1.0f - glm::smoothstep(rt_.cloud_base_m, rt_.cloud_base_m + 2000.0f, player_.position.y));      // (its drops hang under the clouds: rain changed to clear from orbit stood one before the stars)
+    static const char* ice_env = std::getenv("VIBE_TEST_ICE_HALO");      // VIBE_TEST_ICE_HALO=<0..1>: the ring round the winter sun, held
+    env_->ice_halo = ice_env ? float(std::atof(ice_env)) : weather::ice_halo(season_w_[3], overcast, env_->light_is_sun ? env_->sun_elev : -90.0f,
+        weather::ice_ring(double(rt_.time_of_day)), wx_cur_.snowfall);
     static const bool log_live = std::getenv("VIBE_LOG_WEATHER") != nullptr;
     static float log_live_t = 0.0f;
     if (log_live && (log_live_t += dt) > 1.0f) {

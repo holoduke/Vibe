@@ -145,7 +145,8 @@ int hill_track_line();             // (the dirt track from the castle lane over 
 bool hill_pullout(glm::vec2& centre, glm::vec2& along, glm::vec2& out);
 // Is (x, z) in a CUT TRACK's earthwork - its bed, ditch, cut bank or fill (kCutK; cut_track.h carve)? What grows or lies on
 // the land keeps off it (trees, bushes, grass, rocks); `margin` metres more round it. Home coordinates.
-bool in_track_works(float x, float z, float margin = 0.0f);
+// `regrown`: tufts have come back there (cut_track.h regrown).
+bool in_track_works(float x, float z, float margin = 0.0f, bool* regrown = nullptr);
 // FLYOVERS (a ramp carried over another road). The searches above do not see them - the road beneath is
 // the road there. What drives on one asks by name:
 //   on_line   the line the thing at (x, y, z) is on: a flyover's when it is on its deck (within its width and

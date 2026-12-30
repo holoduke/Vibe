@@ -1054,3 +1054,39 @@ the ray is lower than that relief can stand (`g_gr_cap`). And whether one of the
 
 No gain, left as they were: separate variants of the final pass (without the underwater code 6 % smaller, without the other upscalers' paths 22 %: the same 128 registers), an early depth test for the far turf, a bounding box round the
 stream banks in the plants' placement.
+
+## 2026-12-29: nothing that lies wholly under the ground
+
+The owner: "It's really important that we don't have hidden objects under terrain. That's wasted cpu gpu right." The rule and its test
+are one small header, `src/engine/buried.h`: a triangle is buried when its corners and its middle are all under the ground, a body when
+every point of its surface is (asked from the highest point down: what shows is known after one or two). `VIBE_LOG_BURIED=1` counts it over
+everything that stands still, place by place and rock by rock (`places/buried.cpp`; it slows the loading, so not for timings or pictures).
+
+What was found and done:
+
+| | before | after |
+|---|---|---|
+| Large rocks wholly under the ground (each with a collider, a place in the ray scene and its share of every frame) | 178 of 5205 | taken out where every rock gets its last word, `rock_formations.cpp place` (162; the rest shows by a hand's width of doubt) |
+| Loose stones drawn, quarry | 21 700 | 16 800: over the last tenth of its reach a stone had sunk out of sight and was still placed, culled, drawn and put in the shadow map (`tuft_place.comp`, after `bury`) |
+| Gravestones by the chapel | 249 000 triangles, three corners each | 178 000, corners shared: the foot under the turf is not made (`level.cpp append_graves`) |
+
+The buildings, the roads and their furniture were fine: 0 to 7 % of their triangles, footings mostly. The loading and frame times do not
+change measurably by this on the main PC; the stones' share is in lists of tiny triangles.
+
+**The margin** (`kMargin`, 10 cm) is there because the drawn ground is not the CPU's to the centimetre. A new placer that lays things by a
+rule of its own asks `buried::wholly` before it keeps one.
+
+## 2026-12-30: small steps that ran whole every frame
+
+Steps of 0.05 to 0.2 ms that run in every view, whether anything changed or not:
+
+| step | what it does now | before | after |
+|---|---|---|---|
+| `cloud_shadow` (`clouds.comp shadow_map`) | a quarter of the near map a frame, was a half: the clouds go a metre in four frames, a texel is 16 m | 0.20 | 0.14 |
+| `cloud_window` (`clouds_orbit.glsl window_bake`) | the window round the eye a quarter a frame; whole after a jump, a new chart and over 4 m a frame (an aircraft); its nearest texels are 470 m wide | 0.09 | 0.035 |
+| `trail`, the tracks (`post_fx.cpp post_fx_tracks`) | the 64 m window moves half a metre at a time; between two moves, with no new print, no step of the fade and no new wear, both passes are left out | 0.15 | 0.05 standing or walking, as before beside moving cars |
+
+Left as they are: `cull_plants` (0.35: its share is the placement itself), `uploads_tlas` (0.3: the ray scene has moving things in every frame),
+`patch_heights` (0.12: only the patches that changed are worked out already).
+
+On pure sandstone the grey rock's own colour is no longer worked out (`terrain_rm_main_ground.glsl`; four noises and the strip by height).

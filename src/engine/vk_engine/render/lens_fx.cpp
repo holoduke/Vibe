@@ -68,6 +68,7 @@ struct LensFxUBO {
     glm::vec4 land_hit;    // xy the part of the terrain's hit record that this frame fills (texels): the picture itself may be larger; z the frame's stamp in it (water_overlay.glsl)
     glm::vec4 cloud_shade; // xy the camera's place in the clouds' shadow map (m), z how dark they are (compose_planet.glsl)
     glm::uvec4 far_cards;  // xy the address of the places seen from far away (far_sectors.glsl); 0: none in sight
+    glm::vec4 ice;         // x the ring of ice crystals round a winter sun
     glm::vec4 air[8];      // the light in the air over a city at night (air_light.glsl), as in the scene's block
 };
 static_assert(sizeof(LensFxUBO) % 16 == 0, "std140");
@@ -334,6 +335,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         }
         u.moon_dir = glm::vec4(glm::normalize(moon), moon_k);
         u.sun_true = glm::vec4(glm::normalize(sun_true), light_sun ? 0.0f : 1.0f);
+        u.ice = glm::vec4(env_->ice_halo, 0.0f, 0.0f, 0.0f);
         static const float kMoonSize = std::getenv("VIBE_TEST_MOON_SIZE") ? float(std::atof(std::getenv("VIBE_TEST_MOON_SIZE"))) : 1.0f;   // (tests: a bigger disc to see its phase)
         u.moon_misc = glm::vec4(0.0047f * kMoonSize, 0.012f, sys<StorySys>().story_sun_disc(), env_->fog_veil > 0.0f ? -env_->fog_veil : env_->rainbow);     // (0.27 degrees: the real one; z: a story scene's sun disc through the haze - compose.frag; w: the rainbow)
     }

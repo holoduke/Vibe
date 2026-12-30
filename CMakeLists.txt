@@ -1014,6 +1014,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/residential.cpp
     src/engine/vk_engine/places/tier_pool.cpp
     src/engine/vk_engine/places/package_stream.cpp
+    src/engine/vk_engine/places/buried.cpp
     src/engine/vk_engine/places/tunnels.cpp
     src/engine/vk_engine/people/npc_hits.cpp
     src/engine/vk_engine/ui/ui_gamehud.cpp

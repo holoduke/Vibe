@@ -70,6 +70,7 @@ struct VulkanEngine::EnvState {
     float recent_rain = 0.0f;    // the rain of the last minute (the drops a rainbow stands in)
     float fog_veil = 0.0f;       // fog before the sky, packed for compose.frag (0: none)
     float rainbow = 0.0f;        // 0..1 (compose.frag, through lens_fx.cpp)
+    float ice_halo = 0.0f;       // 0..1 the ring of ice crystals round a winter sun (compose.frag, the same way)
     float far_rain = 0.0f;       // 0..1: curtains of rain under the clouds far off (clouds.comp)
     float haze_k = 1.0f;         // the weather's thickening of the distance haze (1 clear; ground_haze.glsl via scene.atmo_params.z)
     float moon_vis = 1.0f;       // moon not hidden by terrain from the player (eased 0..1)

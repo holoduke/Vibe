@@ -59,6 +59,15 @@ TEST_CASE("within a type: showers pass, a steady rain does not stop, a clear sky
     for (int i = 0; i < 20000; ++i) REQUIRE(std::abs(ring_noise(i / 20000.0, 24, 1u) - ring_noise((i + 1) / 20000.0, 24, 1u)) < 0.01f);
 }
 
+TEST_CASE("an ice halo needs winter, a sun that shines and crystals in the air", "[weather][forecast]") {
+    REQUIRE(ice_halo(1.0f, 0.1f, 20.0f, 1.0f, 0.0f) > 0.9f);
+    REQUIRE(ice_halo(0.0f, 0.1f, 20.0f, 1.0f, 0.0f) == 0.0f);      // (summer)
+    REQUIRE(ice_halo(1.0f, 1.0f, 20.0f, 1.0f, 0.0f) == 0.0f);      // (a grey deck)
+    REQUIRE(ice_halo(1.0f, 0.1f, -3.0f, 1.0f, 0.0f) == 0.0f);      // (night)
+    REQUIRE(ice_halo(1.0f, 0.1f, 20.0f, 0.1f, 0.0f) == 0.0f);      // (not every hour)
+    REQUIRE(ice_halo(1.0f, 0.1f, 20.0f, 0.1f, 0.3f) > 0.5f);       // (light snow falling in the sun)
+}
+
 TEST_CASE("a rainbow needs a low sun that shines and rain", "[weather][forecast]") {
     REQUIRE(rainbow(0.6f, 0.2f, 20.0f) > 0.9f);
     REQUIRE(rainbow(0.0f, 0.2f, 20.0f) == 0.0f);

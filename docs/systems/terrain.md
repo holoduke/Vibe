@@ -53,7 +53,26 @@ The [summer snow line](../../shaders/snow_line.glsl) still sets the start and de
 - **Round footprints and tracks** the ground is worked out per pixel. It must match the baked picture: `rm_bake_fetch_a` asks for steepness first, then for prints (bare rock stays rock), and the sun's gate uses `meshNormal`, as a baked pixel does (its own fine normal gave dark blots). The close-up soil grain stays off summer's old snow.
 - **Colour**: `kSnowOld` also stands as a number in `scatter.frag`, `rock_form.glsl` and `cube_main_surfaces.glsl`, `kSnowFresh` in `deferred_lighting.frag`. Keep them in step.
 
-All but the light runs in the baked ground, once per texel. The water and the light builds of the shader keep the old rule (the water build is at the compiler's limit).
+**The list the owner gave (2026-12-29), and where each of it is:**
+
+| | |
+|---|---|
+| Skylight | the sky's own light on the snow, blue in the shade: `sky_light.h`, `terrain_rm_main_gi.glsl` |
+| Snowdrifts, crystal grains | `snow_relief`; since 2026-12-29 also the snow on roofs, walls and roads that are meshes (`deferred_lighting.frag snow_still`), which showed the tiles under it |
+| Accumulation, snowfall | `engine/weather_surface.h`, `engine/rain_params.h` |
+| Deformation, refill | prints and tracks (`track_stamp.comp`, `track_rim.comp`: falling snow fills them again); what is thrown out beside a track is loose and brighter, its floor packed and glossier (`g_snow_press`) |
+| Subsurface scattering | `snow_light`: the shaded side of a bump, and the cool glow of light coming through the snow toward you from a low sun. One text for the ground, for snow on meshes, and for summer's old snow on rocks |
+| Glints | `snow_glint`, on all of those within 30 m |
+| Powder | wheels: `car_smoke.h ground_dust` (snow is ground kind 3; only a thaw makes it too wet to fly: `dust_wet`); the player's boots: `game_loop.cpp` |
+| Spindrift | `snow_blown`: from about 8 m/s long streaks run over the snow, the roads and the roofs with the wind. `VIBE_TEST_WATER_WIND=14` holds the wind |
+| Ice halo | `compose.frag` "THE ICE HALO", when: `weather_forecast.h ice_halo` (winter, a sun that shines, some hours of the day, or a little snow falling in the sun). `VIBE_TEST_ICE_HALO=1` holds it |
+
+Two faults found while looking at it: along every edge of the snow on bare ground stood a lip of up to 20 cm (the level rose by 12 cm
+more "to bury the clods" whether there were any or not), which the displacement smeared into stripes on a beach - it now rises no
+higher than what lies under it; and leaves held snow only where they lie flat, so bushes stood bright green in deep snow - they now
+hold it at a slant too.
+
+All but the light and the spindrift runs in the baked ground, once per texel. The water and the light builds of the shader keep the old rule (the water build is at the compiler's limit).
 
 ## The border range (2026-12-23)
 
@@ -2251,3 +2270,36 @@ Mallards live on Lake Bruna and the calm reaches of the rivers: pairs, small gro
 - **No white caps by the lava.** `volcanic_ground.glsl` `brunaBurnt`: where the lava has burnt the ground there is no snow in the ground's own colour either, so nothing that is drawn from it (stones, rock tops) wears it.
 - **A stone's foot in winter.** The snow is up to 0.4 m deep. `cube.frag` "WINTER: THE SNOW RUNS UP THE FOOT OF A STONE" turns the surface just over the snow up, so the lighting pass lays its snow there (`ground_paste.glsl` `gp_snow_depth` - keep in step with `snow_layer_h`). The stone carpet (`scatter.vert`) leaves out every stone that would stand less than 0.42 m out of the ground at full snow.
 - **Boulders below the mountains** (`engine/giant_boulders.h`): blocks that came down, whole, split in two with fresh faces, slabs and tall ones, at the foot of the volcano and of the other mountains. `VIBE_LOG_ROCKS=1` lists them.
+
+## The quarry's walls close up (2026-12-29)
+
+Six faults at one wall, each with its own cause:
+
+- **Stones in the air above a rim** (`terrain/fine_ground.cpp`). The stones' fine heights are an offset from the height map, and the offset
+  was taken from the line between samples a metre apart, while the card's home tile has one every half metre: at a bend the difference was
+  counted twice. `make` now lays the line between the same samples the card reads (`tile_per_m`).
+- **Loose stones on a wall** (`tuft_place.comp`): none over 67 degrees, all of them under 53.
+- **Square patches with hard borders** (`rock_fracture.glsl`, `terrain_rm_main_ground.glsl`): the blocks between a rock's joints each tilt a
+  little and have their own tone. Two things went wrong. Where a joint lay in the face itself there was no crack to hide the change: tone and
+  tilt now meet at nothing there. And in the sandstone and the red rock the tilt was kept while the colour, with the cracks' dark in it, was
+  replaced. Those rocks have no blocks now, as their meshes have none (tried: the dark laid over their colour too - in the shade the walls
+  looked like masonry), and the wall is spared the sum.
+- **Dotted dark specks** (`terrain_rm_main_light.glsl`): the raised stones' shadow on each other marches over the baked heights, a picture
+  from above. A wall has no place in it. Not asked for over about 55 degrees now, which also spares those pixels eight reads.
+- **Orange stripes every 75 cm** (`quarry_region.glsl qr_face_key`): drill marks are now one hole in three, each with its own length and
+  height, wandering and weaker.
+- **The lip wore the flat ground's picture, drawn out down the wall** (`terrain_rm_heightfield.glsl rm_patch_hit`): in the quarry the patch
+  mesh gives way to the formula from 5 cm off instead of 30, within 12 m, back to 30 by 28 m. (Kept at 5 cm further out the coarser mesh and
+  the formula's own shade ate the sunlit lips away in patches.)
+
+## Grass between the meadow and the snow (2026-12-30)
+
+A survey of places nobody had looked at closely found the same thing on every hill: the meadow ends at 52 to 75 m, the green of the ground
+at the snow line, and between the two lay a smooth green carpet without a blade.
+- **`tuft_place.comp` `hill_turf`**: a thinner (0.42), shorter (0.58) turf up to 100 to 112 m, where the slopes turn brown. Rocks, heath, bare
+  earth and the long range keep their own rules. *Measured* (RTX 4080, 3440 x 1400 at half scale): +0.6 to 0.7 ms on a green hill, +0.0 to 0.2 elsewhere.
+- **Beside a cut track** (`cut_track.h regrown`): the whole earthwork was kept bald, though the ground shader paints most of it green. Only the
+  bed and the cut bank's raw face are now; the shoulder's edge, the ditch and the fill have a thinner cover (`veg_stream.cpp`, and the home tile's
+  picture in `terrain_textures.cpp`).
+- **Laid turf on a slope** (`terrain_rm_main_ground.glsl`, `kGlTurf`): it was laid from above, so a bank by a yard was a smear, and its contrast was meant for
+  the grey of a wild meadow: on a lawn's own green it made emerald flecks. On the slope's own plane now, its colour mostly the lawn's.

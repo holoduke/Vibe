@@ -10,6 +10,7 @@
 // SPOM, corner softening, shell extrusion).
 
 #include "engine/vk_engine.h"
+#include "engine/buried.h"
 #include "engine/facade_glass.h"
 #include "engine/vk_engine/systems/live_screens.h"
 #include "engine/vk_engine/systems/rest.h"
@@ -191,6 +192,7 @@ void PackagesSys::init_castle_meshes() {
         const auto& lm = eng.world_.meshes[lmi];
         if (lm.verts.empty() || lm.idx.empty()) continue;
         eng.castle_of_level_mesh_[lmi] = int(eng.castle_meshes_.size());
+        if (buried::on()) { buried::water(eng.rt_.water_level); buried::part(eng.pstream_->lm_place[lmi] >= 0 ? "home, a place's part" : "home", lm, glm::mat4(1.0f)); }
         // (a place's part: only its far version now, the part itself when the player comes near)
         if (const int pl = eng.pstream_->lm_place[lmi]; pl >= 0) { CastleMeshGpu g = PlaceStreamState::make_far(eng, lmi, pl); eng.castle_meshes_.push_back(g); }
         else eng.castle_meshes_.push_back(make_mesh_part(lm));

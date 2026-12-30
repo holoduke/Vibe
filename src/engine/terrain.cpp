@@ -532,7 +532,8 @@ float world_highway_distance(float x, float z) {
     const auto p = glm::vec2(hp);
     return std::min(volcano::sample(p.x,p.y).road, highway::ready() ? highway::distance(p.x,p.y) : 1e9f);
 }
-bool world_track_works(float x, float z, float margin) {
+bool world_track_works(float x, float z, float margin, bool* regrown) {
+    if (regrown) *regrown = false;
     glm::dvec2 hp;
     if (!highway::ready() || !home_coords(x, z, hp)) return false;
     // (a walking trail too, for whoever keeps clear by a margin - trees and props stand close to it, a rock no nearer than its
@@ -540,7 +541,7 @@ bool world_track_works(float x, float z, float margin) {
     //  it out: the blades go by the trail's own 12 cm picture, tuft_place.comp.)
     if (margin > 0.0f && trails::home().within(float(hp.x), float(hp.y), trails::kHalf + (margin <= 2.0f ? 0.5f * margin : margin - 1.0f))) return true;
     if (margin > 0.0f && camps::within(camps::home(), float(hp.x), float(hp.y), camps::kClear)) return true;      // (the hikers' tents)
-    return highway::in_track_works(float(hp.x), float(hp.y), margin);
+    return highway::in_track_works(float(hp.x), float(hp.y), margin, regrown);
 }
 
 float world_river_cut(float h, float x, float z, float water_level) {

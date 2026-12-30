@@ -124,6 +124,7 @@ layout(std430, set = 0, binding = 14) readonly buffer LensFx {
     vec4 land_hit;     // xy the part of u_land_hit that is filled (texels), z the frame's stamp in it (water_overlay.glsl)
     vec4 cloud_shade;  // xy the camera's place in the clouds' shadow map (m), z how dark they are
     uvec4 far_cards;   // xy the address of the places seen from far away (far_sectors.glsl); 0: none in sight
+    vec4 ice;          // x the ring of ice crystals round a winter sun (weather_forecast.h ice_halo)
     vec4 air[8];       // the light in the air over a city at night (air_light.glsl)
 } lfx;
 #define AIR_LIGHT lfx.air
@@ -1418,6 +1419,27 @@ void main() {
             float within = 0.10 * smoothstep(41.0, 38.5, ang) * smoothstep(8.0, 38.0, ang);
             vec3 sunl = pc.sun_color.rgb * pc.sun_color.a;
             hdr += sunl * (b1 + b2 + within) * (0.095 * lfx.moon_misc.w * far_k);
+        }
+    }
+    // THE ICE HALO (2026-12-29; the amount: weather_forecast.h ice_halo): plate crystals in cold air bend the sun by 22 degrees and no
+    // less: a ring with a sharp red inner edge that fades outward, the sky within it a shade darker, and a brighter spot on either
+    // side at the sun's own height - the sun dogs -, a little further out the higher the sun stands. Before far land as well as the sky.
+    if (lfx.ice.x > 0.002 && !uw) {
+        vec3 vr = view_ray(uvp), sr = normalize(lfx.sun_true.xyz);
+        float cs = dot(vr, sr);
+        if (cs > 0.82 && cs < 0.945) {      // 19 .. 35 degrees
+            float ang = degrees(acos(clamp(cs, -1.0, 1.0)));
+            float far_k = depth < 0.9999999 ? 0.6 * smoothstep(300.0, 3000.0, eye_dist(sample_uv, depth)) : 1.0;
+            vec3 past = vec3(ang) - vec3(21.7, 22.05, 22.4);
+            vec3 ring = smoothstep(vec3(-0.35), vec3(0.30), past) * exp(-max(past, vec3(0.0)) / 1.9);
+            float hs = asin(clamp(sr.y, -1.0, 1.0)), hv = asin(clamp(vr.y, -1.0, 1.0));
+            float az = degrees(acos(clamp(dot(normalize(vr.xz), normalize(sr.xz)), -1.0, 1.0)));
+            vec3 out_ = vec3(az * cos(hs)) - (vec3(21.9, 22.4, 22.9) + 6.0 * hs * hs);
+            float level = degrees(hv - hs);
+            vec3 dogs = smoothstep(vec3(-0.5), vec3(0.25), out_) * exp(-max(out_, vec3(0.0)) / 2.4) * exp(-level * level / 1.1) * smoothstep(1.05, 0.55, hs);
+            float dim = smoothstep(19.0, 21.0, ang) * (1.0 - smoothstep(21.0, 21.9, ang));
+            hdr *= 1.0 - 0.05 * dim * lfx.ice.x * far_k;
+            hdr += pc.sun_color.rgb * pc.sun_color.a * (ring * 0.10 + dogs * 0.45) * (lfx.ice.x * far_k * smoothstep(-0.01, 0.03, vr.y + 0.02));
         }
     }
     // Rain on the lens: the drops' rims bend light away (darker), their tops catch a highlight.

@@ -123,7 +123,7 @@ void dust_particles(float& acc, const car_smoke::DustOut& du, glm::vec3 pos, glm
         b.vel = vel * glm::vec3(0.5f, 0.22f, 0.5f); b.vel_jit = 0.3f + 0.4f * du.roll;
         b.size = du.size * 0.65f; b.size_jit = 0.45f;
         b.life = 0.34f * du.life; b.life_jit = 0.45f;
-        b.color = col * glm::vec3(1.06f, 0.94f, 0.84f);      // (the sky's light, which the volume's thick dust keeps out, makes a puff greener)
+        b.color = col.b > col.r ? col * 0.72f : col * glm::vec3(1.06f, 0.94f, 0.84f);      // (the sky's light, which the volume's thick dust keeps out, makes a puff greener; snow's powder is white as it is)
         b.opacity = 0.80f * du.opacity;
         b.floor_y = floor_y;
         gpup::emit(b);
@@ -229,7 +229,7 @@ float CarCrashSys::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 ax
     if (!hard) {
         const int sk = J.surf_kind[w] != 0 ? J.surf_kind[w] : 4;      // (not hard but not told: a remote player's car - its ground is not simulated here)
         const car_smoke::GroundDust gd = car_smoke::ground_dust(sk, on_dirt_road(g.x, g.z), J.water_depth);
-        auto du = car_smoke::dust_step(in, in.wet, gd.loose);
+        auto du = car_smoke::dust_step(in, car_smoke::dust_wet(sk, in.wet, eng.env_->ws.melt), gd.loose);
         // Keep the following driver's view readable when all four cars
         // throw dust together. Sliding wheels still throw the heavier plume.
         if (&J!=eng.jeep_ && du.mass>0 && banger::is_banger_dir(J.dir)) {

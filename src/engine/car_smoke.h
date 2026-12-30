@@ -157,10 +157,13 @@ inline GroundDust ground_dust(int surf, bool dirt_road, float water = 0.0f) {
     case 1: g.loose = 0.35f; g.color = glm::vec3(0.46f, 0.38f, 0.28f); break;          // (a field: earth between the grass, darker - torn turf and mud)
     case 2: g.loose = 0.80f; g.color = glm::vec3(0.74f, 0.66f, 0.52f); break;          // (sand: pale)
     case 4: g.loose = 0.55f; g.color = glm::vec3(0.58f, 0.54f, 0.47f); break;          // (rock and scree: grey grit)
-    default: break;                                                                     // (the road, paving; snow - no dust)
+    case 3: g.loose = 0.60f; g.color = glm::vec3(1.30f, 1.36f, 1.45f); break;          // (snow: powder; over 1 - the white field under it lights a cloud's shade side, which the volume does not know: at 0.8 it was grey smoke. Its own wetness: dust_wet)
+    default: break;                                                                     // (the road, paving)
     }
     return g;
 }
+// How damp that ground is for its dust: falling snow does not wet snow, only a thaw does (`melt`: snow lost an hour, weather_surface.h).
+inline float dust_wet(int surf, float wet, float melt) { return surf == 3 ? glm::clamp(3.0f * melt, 0.0f, 1.0f) : wet; }
 // Only a tread outrunning the ground digs a powered rooster tail.
 inline float dust_spin(float wheel_speed, float ground_speed) {
     return glm::smoothstep(0.9f, 6.0f, std::abs(wheel_speed)-std::abs(ground_speed));

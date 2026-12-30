@@ -59,6 +59,12 @@ inline float fall(float x, float k) {
     const float bed = 5.5f * k, verge = 8.0f * k;
     return kCamber * (std::min)(x, bed) + kShoulder * std::clamp(x - bed, 0.0f, verge - bed);
 }
+inline float carve(float h_nat, float h_road, float ad, float k);
+// Where the land's cover has come back over the earthwork (2026-12-30): the strip past the shoulder's gravel, the ditch, the fill and the
+// foot of the cut bank. Not the bed, nor the bank's raw face over 30 cm. Tufts stand there, not a whole lawn.
+inline bool regrown(float h_nat, float h_road, float ad, float k) {
+    return ad > 6.6f && carve(h_nat, h_road, ad, k) - (h_road - fall(8.0f * k, k)) < 0.3f;
+}
 // The ground `ad` from the centre line (THE ROAD'S MEASURE: metres / k, as the highway field and nearest() give it),
 // where the road's surface on its centre line is h_road and the land stands at h_nat.
 inline float carve(float h_nat, float h_road, float ad, float k) {

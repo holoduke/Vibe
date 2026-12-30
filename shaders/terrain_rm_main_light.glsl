@@ -195,12 +195,13 @@
 #endif
 
     // The raised stones shade each other (rm_bake_relief_shadow, terrain_rm_bake.glsl): the
-    // traced shadow knows only the flat ground.
+    // traced shadow knows only the flat ground. (Not on a steep face: the heights are a picture from above, a wall has no place in
+    // it - it made dotted dark specks there, 2026-12-29)
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
-    if (GND_SSDM && t < kSsdmReach && shadow < 0.98 && g_gnd_ssdm_h > 0.0) {
+    if (GND_SSDM && t < kSsdmReach && shadow < 0.98 && g_gnd_ssdm_h > 0.0 && n_macro.y > 0.55) {
         float rs_fade = 1.0 - clamp(max(0.0, t - kSsdmReach * 0.75) / (kSsdmReach * 0.25), 0.0, 1.0);
         float rs_amp  = rs_fade * (1.0 + 4.0 * clamp(t * 0.01, 0.0, 1.0));       // (the displacement's own amplitude over distance: ssdm_displace.glsl)
-        rm_road_vis = min(rm_road_vis, mix(1.0, rm_bake_relief_shadow(pos, t, sunDir, rs_amp), 0.85));
+        rm_road_vis = min(rm_road_vis, mix(1.0, rm_bake_relief_shadow(pos, t, sunDir, rs_amp), 0.85 * smoothstep(0.55, 0.78, n_macro.y)));
     }
 #endif
     if (rm_road_vis < 1.0 && g_snow >= 0.01) rm_road_vis = mix(rm_road_vis, 1.0, snow_road_patch(pos.xz) * smoothstep(0.15, 0.6, g_snow));
@@ -1118,7 +1119,7 @@
         float patchiness = tile_noise2_rot(pos.xz, vec3(4,3,5), vec2(0.36), vec2(3.0));
         float blade = (tile_noise2(pos.xz, 6.7, vec2(12.0)) - 0.5) * (1.0 - smoothstep(18.0, 65.0, t));
         float pass = sin(pos.z * 2.2 + 0.4 * patchiness);
-        vec3 lawn = mix(vec3(0.043, 0.093, 0.021), vec3(0.099, 0.178, 0.045), patchiness) * mix(vec3(1.0), g_gl_turf_k, g_gl_turf_w);
+        vec3 lawn = mix(vec3(0.050, 0.088, 0.027), vec3(0.106, 0.162, 0.054), patchiness) * mix(vec3(1.0), g_gl_turf_k, g_gl_turf_w);
         mate = mix(mate, lawn * (1.0 + 0.065 * pass + 0.40 * blade), 0.94 * plantedTurf * (1.0 - hw_pave));
     }
     // A close-cut grass apron between the white line, beds and rail.
@@ -1178,6 +1179,7 @@
                     }
                     float inside = smoothstep(0.0, 0.05, dC) * cover;
                     mate = mix(mate, mate * vec3(0.66, 0.76, 0.93), inside);
+                    g_snow_press = inside;
                     mate *= mix(1.0, 0.5, shade * cover);
                 }
             }
@@ -1250,6 +1252,10 @@
         vec2 trd = track_dr(pos.xz);
         float pk = clamp(trd.x * 14.0, 0.0, 1.0) * smoothstep(0.05, 0.4, g_snow);
         mate *= mix(vec3(1.0), vec3(0.62, 0.68, 0.80), pk);
+        g_snow_press = max(g_snow_press, pk);
+        // (what the wheel or the foot threw out beside it is loose: brighter, in lumps)
+        float loose = clamp(trd.y * 12.0, 0.0, 1.0) * (1.0 - pk) * smoothstep(0.05, 0.4, g_snow);
+        if (loose > 0.01) mate *= 1.0 + loose * mix(vec3(0.05, 0.04, 0.02), vec3(-0.07), tile_noise2(pos.xz, 34.0, vec2(5.0)));
     }
     // [roads 2026-12-05] TYRE TRACKS IN THE SOIL (the owner: "also show tracks of cars", "also new tracks with displacement";
     // engine/soil_tracks.h, terrain_rm_pebbles.glsl track_soil). Here, after the material - baked or worked out, the

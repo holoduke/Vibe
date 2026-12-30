@@ -100,8 +100,9 @@ float qr_fresh(vec2 wp) {
     return 1.0 - qr_sstep(60.0, 72.0, qr_out(wp, QR_PIT));
 }
 // A fresh cut face's key (sand_strata_key's): no varnish (it is weeks old, not centuries), and the
-// half-barrels of the drill holes - vertical grooves every 0.75 m along the face, a 6 m bench high,
-// a little darker (the drill's dust and the shadow in them) - and the blast's broken lip at the top.
+// half-barrels of the drill holes: vertical grooves along the face, left where the rock broke along the hole - one hole in
+// three, over a part of the bench's height, each its own; a little darker. (Until 2026-12-29 every 75 cm from top to bottom in
+// strong ochre: a striped wall.)
 float qr_face_key(vec3 p, vec3 n, float key, float px) {
     float w = qr_fresh(p.xz);
     if (w <= 0.0) return key;
@@ -109,8 +110,12 @@ float qr_face_key(vec3 p, vec3 n, float key, float px) {
     if (steep <= 0.0) return key;
     float k = mix(key, min(key, 0.45), steep * w);                       // (fresh: the varnish taken off)
     float u = abs(n.x) > abs(n.z) ? p.z : p.x;
-    float hole = abs(fract(u / 0.75) - 0.5) * 2.0;                        // 0 in a groove .. 1 between
-    float groove = (1.0 - smoothstep(0.08, 0.22, hole)) * (1.0 - smoothstep(0.05, 0.25, px));
-    return mix(k, 0.62, groove * steep * w * 0.85);
+    u = u / 0.95 + 0.05 * sin(p.y * 0.6);
+    float bench = floor((p.y - QR_F) / 6.0), y = (p.y - QR_F) / 6.0 - bench;
+    float at = qr_h21(vec2(floor(u), bench + 3.0)), top = qr_h21(vec2(floor(u) + 57.0, bench)), len = 0.25 + 0.45 * at * 3.0;
+    float hole = abs(fract(u) - 0.5) * 2.0;                               // 0 in a groove .. 1 between
+    float groove = (1.0 - smoothstep(0.03, 0.11, hole)) * (1.0 - smoothstep(0.04, 0.16, px)) * step(at, 0.33);
+    groove *= smoothstep(0.0, 0.10, y - top * (1.0 - len)) * (1.0 - smoothstep(-0.10, 0.0, y - top * (1.0 - len) - len));
+    return mix(k, 0.56, groove * steep * w * 0.45);
 }
 #endif

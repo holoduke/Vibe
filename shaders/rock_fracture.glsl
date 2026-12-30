@@ -27,12 +27,16 @@ vec3 rk_blocks(vec3 q, vec3 size, vec3 n, float fp, out vec3 tilt) {
     float open = 0.35 + 0.65 * r.y;                              // (some joints gape, some are only a line)
     float crack = (1.0 - smoothstep(0.25 * w, 1.6 * w, e)) * open * clamp(0.030 * size.y / max(fp, 1e-4), 0.0, 1.0);
     float rim = smoothstep(1.2 * w, 2.4 * w, e) * (1.0 - smoothstep(0.05 * size.y, 0.17 * size.y, e));
-    tilt = (r - 0.5) * vec3(0.62, 0.46, 0.62);
+    // Where a parting lies in the face itself no crack hides the change from one block to the next: their tones and tilts meet at
+    // nothing there, not in a hard edge (2026-12-29: square patches with sharp borders over the quarry's walls).
+    vec3  meet = mix(smoothstep(vec3(0.0), 0.38 * size, min(lo, hi)), vec3(1.0), smoothstep(0.08, 0.30, face));
+    float own = meet.x * meet.y * meet.z;
+    tilt = (r - 0.5) * vec3(0.62, 0.46, 0.62) * own;
     // (rounded over at its edges, toward the crack)
     float bev = 1.0 - smoothstep(0.0, 0.11 * size.y, e);
     vec3 way = vec3(d.x <= e ? (lo.x < hi.x ? 1.0 : -1.0) : 0.0, d.y <= e ? (lo.y < hi.y ? 1.0 : -1.0) : 0.0, d.z <= e ? (lo.z < hi.z ? 1.0 : -1.0) : 0.0);
     tilt += way * (0.55 * bev * open);
-    return vec3(2.0 * r.x - 1.0, crack, rim);
+    return vec3((2.0 * r.x - 1.0) * own, crack, rim);
 }
 // wp, Ng: the place and the face; the beds are the rock's (rs_unfold); fp: metres a pixel. grad: subtract from the shading normal.
 // Returns what the colour is multiplied by.

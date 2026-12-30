@@ -1310,10 +1310,12 @@ TEST_CASE("smoke kinds: carried as a share of the corrected density - not lost s
 
 // ---- 2026-12-05: THE DUST OF EVERY CAR ON LOOSE GROUND, carried by the particle layer as well as the grids (engine/car_smoke.h
 //      ground_dust, dust_step, dust_throw; engine/smoke_tracers.h DustTune, dust_grain_step)
-TEST_CASE("dust by the ground: a dirt road most, sand and scree less, a field little, none on the road, in snow or in water", "[smoke][dust]") {
+TEST_CASE("dust by the ground: a dirt road most, sand and scree less, a field little, powder off snow, none on the road or in water", "[smoke][dust]") {
     const auto road = car_smoke::ground_dust(0, false), grass = car_smoke::ground_dust(1, false), sand = car_smoke::ground_dust(2, false);
     const auto snow = car_smoke::ground_dust(3, false), rock = car_smoke::ground_dust(4, false), dirt = car_smoke::ground_dust(4, true);
-    CHECK(road.loose == 0.0f); CHECK(snow.loose == 0.0f);
+    CHECK(road.loose == 0.0f); CHECK(snow.loose > grass.loose); CHECK(snow.loose < dirt.loose);
+    CHECK(snow.color.b > snow.color.r);      // (white with a little blue, not earth)
+    CHECK(car_smoke::dust_wet(3, 1.0f, 0.0f) == 0.0f); CHECK(car_smoke::dust_wet(3, 0.0f, 0.5f) == 1.0f); CHECK(car_smoke::dust_wet(1, 0.4f, 0.5f) == 0.4f);
     CHECK(dirt.loose == 1.0f);
     CHECK(sand.loose > rock.loose); CHECK(rock.loose > grass.loose); CHECK(grass.loose > 0.0f);
     CHECK(car_smoke::ground_dust(4, true, 0.3f).loose == 0.0f);      // (a wheel in a ford)
