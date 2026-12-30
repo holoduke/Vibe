@@ -246,6 +246,10 @@ The shops as rooms (2026-12-30, 22 h, five places, before -> after): along the p
 24.2 -> 25.3, a florist's 21.5 -> 23.5, an electronics shop 20.7 -> 21.8. What it costs is light on real walls where glowing panels stood; one lamp a shop.
 The lobbies and the stalls (six places on the squares and before the glass, 22 h): 22.4 -> 22.3 ms, 22.7 -> 22.4, 22.3 -> 22.2, 22.0 -> 22.1, from the air 21.3 -> 21.4.
 
+Four times as large (2026-12-30: the three quarters, the train, the hill; 15 h / 22 h, the last frames of each view): over the first square 19.8 / 19.3 ms, the square's corner 18.8 / 21.0, the south
+square 17.6 / 17.8, the gate street 20.8 / 21.4, the needle's square 20.6 / 23.4, the avenue 18.4 / 21.0, the street of lanterns 18.3 / 19.8, the Heights 18.7 / 20.4, the Lake 19.0 / 22.1, the
+terrace on the hill 18.1 / 18.9, the road down from it 20.5 / 19.6, the whole city from the air 20.4 / 19.0. Video memory 6.2 GB in all.
+
 At home nothing changed: the same six places before and after, day and night, within 0.25 ms either way. Until somebody comes near only its card is there (`root.cards`).
 
 ## From far away
