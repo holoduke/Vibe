@@ -66,10 +66,10 @@ The [summer snow line](../../shaders/snow_line.glsl) still sets the start and de
 | Skylight | the sky's own light on the snow, blue in the shade: `sky_light.h`, `terrain_rm_main_gi.glsl` |
 | Snowdrifts, crystal grains | `snow_relief`; since 2026-12-29 also the snow on roofs, walls and roads that are meshes (`deferred_lighting.frag snow_still`), which showed the tiles under it |
 | Accumulation, snowfall | `engine/weather_surface.h`, `engine/rain_params.h` |
-| Deformation, refill | prints and tracks (`track_stamp.comp`, `track_rim.comp`: falling snow fills them again); what is thrown out beside a track is loose and brighter, its floor packed and glossier (`g_snow_press`) |
+| Deformation, refill | prints and tracks (`track_stamp.comp`, `track_rim.comp`: falling snow fills them again); what is thrown out beside a track is loose and brighter, its floor packed and glossier (`g_snow_press`). Deep snow one wades through: the next section |
 | Subsurface scattering | `snow_light`: the shaded side of a bump, and the cool glow of light coming through the snow toward you from a low sun. One text for the ground, for snow on meshes, and for summer's old snow on rocks |
 | Glints | `snow_glint`, on all of those within 30 m |
-| Powder | wheels: `car_smoke.h ground_dust` (snow is ground kind 3; only a thaw makes it too wet to fly: `dust_wet`); the player's boots: `game_loop.cpp` |
+| Powder | wheels: `car_smoke.h ground_dust` (snow is ground kind 3; only a thaw makes it too wet to fly: `dust_wet`); boots in thin snow: `game_loop.cpp`, legs in deep snow: `snow_feet.cpp spill` |
 | Spindrift | `snow_blown`: from about 8 m/s long streaks run over the snow, the roads and the roofs with the wind. `VIBE_TEST_WATER_WIND=14` holds the wind |
 | Ice halo | `compose.frag` "THE ICE HALO", when: `weather_forecast.h ice_halo` (winter, a sun that shines, some hours of the day, or a little snow falling in the sun). `VIBE_TEST_ICE_HALO=1` holds it |
 
@@ -79,6 +79,20 @@ higher than what lies under it; and leaves held snow only where they lie flat, s
 hold it at a slant too.
 
 All but the light and the spindrift runs in the baked ground, once per texel. The water and the light builds of the shader keep the old rule (the water build is at the compiler's limit).
+
+## Deep snow, waded through (2026-12-30)
+
+The owner: "absolutely make snow super nice". Until now winter's snow was a few centimetres everywhere and only within 26 m of the eye, and feet left flat prints in it. Now it lies 10 to 60 cm deep, and whoever walks through it makes a furrow.
+
+- **How deep** (`shaders/snow_depth.glsl`, one text for shaders and C++; `engine/snow_depth.h`): drifts several metres across, thinner on road verges and towards water, none on paving. The marched ground, the patch mesh, stones (`ground_paste.glsl`), feet, wheels and bodies all ask this file. The drawn depth reaches 45 m and thins out to 130 m.
+- **Legs** (`engine/snow_feet.h`, `vk_engine/terrain/snow_feet.cpp`): knee, ankle and ball of both feet of the 24 nearest people, from the drawn pose (`people_caps.cpp`). Each frame the stretch a leg moved through is pressed out, down to the sole. A foot that stands still or swings over the snow leaves nothing. Walking gets slower with the depth (`snow_depth::pace`, at most half).
+- **The picture of the tracks** has two squares, one under the other: 64 m at 6 cm a texel, and in snow 25.6 m at 2.5 cm (`track_near.glsl`; read both through `track_dr`). Edges break off in clods and slump, crumbs lie a hand further out (`track_rim.comp`). A group of 8 x 8 texels first lists the marks that can reach it.
+- **The mesh** gets two finer levels in snow (12.5 cm within 18 m, 6 cm within 9 m), so the furrow has a real outline.
+- **On people** (`people_caps.glsl people_snow`): crumbs and a dusting on boots and shins, as high as they waded and a hand over it; off again in half a minute. Hair and shoulders turn white only while snow falls and a little after: before, everybody out of doors in winter had white hair. The amounts travel in the unused `.w` of the capsules.
+- **Clods and powder**: by how much snow a leg pushes aside, so a slow step spills little and a run throws it up.
+- **Cost**: within 0.1 ms on open ground, 0.2 to 0.8 ms on a white hillside, nothing in summer. Beyond 26 m the slope of the snow comes from the noise's own derivative (`snow_layer_hg`), once a pixel. Worked out from three heights it cost 2.8 ms on a hillside.
+
+To look at it: winter, `VIBE_TEST_WALK=walk VIBE_TEST_TPS_ORBIT=150,2.6,1.25,0.9`. The winter shaders are not in `warm.sh`: until they are compiled a flat stand-in ground is drawn, so take the first picture with `VIBE_SHOT_WAIT_FULL=1`. Tests: `[snow_depth]`.
 
 ## The border range (2026-12-23)
 

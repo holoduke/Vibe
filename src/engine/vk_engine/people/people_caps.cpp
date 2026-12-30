@@ -4,8 +4,10 @@
 // into the scene block: people_caps (two rows a capsule: a.xyz r, b.xyz), people_cbound (a sphere round
 // each person's capsules), people_info.z = how many people.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/faces.h"
+#include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
@@ -24,6 +26,7 @@ static_assert(sizeof(SceneUBO::people_caps) == sizeof(glm::vec4) * 2 * pk::kCaps
 static_assert(sizeof(SceneUBO::people_cbound) == sizeof(glm::vec4) * pk::kPeople, "a sphere a person");
 
 void FacesSys::people_caps_fill(SceneUBO& d) {
+    eng.sys<GroundSys>().legs.clear();
     for (glm::vec4& v : d.people_caps) v = glm::vec4(0.0f);
     for (glm::vec4& v : d.people_cbound) v = glm::vec4(0.0f, -1e6f, 0.0f, 0.0f);
     d.people_info.z = 0.0f;
@@ -75,8 +78,8 @@ void FacesSys::people_caps_fill(SceneUBO& d) {
     // VIBE_PEOPLE_CAPS_MAX=<n>: at most n people (default and most pk::kPeople) - to weigh the cost
     static const int cap_max = std::getenv("VIBE_PEOPLE_CAPS_MAX") ? std::clamp(std::atoi(std::getenv("VIBE_PEOPLE_CAPS_MAX")), 0, pk::kPeople) : pk::kPeople;
     const int n = std::min(nc, cap_max);
-    for (int k = 0; k < n; ++k) {
-        const MpAvatar* a = cand[k].a;
+    // somebody's joints as they are drawn (nullptr: the player's own body), `from` .. `to`; returns how much wider than his build he is
+    const auto joints = [&](const MpAvatar* a, int from, int to, std::array<glm::vec3, pk::kJoints>& J, glm::mat4* model = nullptr) {
         const int build = a ? a->build : eng.player_build_;
         const glm::vec4* rows = a ? a->pose_rows.data() : eng.body_palette_map_ + eng.body_palette_;
         glm::mat4 bm = a ? a->model : eng.body_model_;
@@ -88,8 +91,7 @@ void FacesSys::people_caps_fill(SceneUBO& d) {
         }
         const std::vector<glm::vec3>* g = build > 0 && build < kPeopleBuilds && eng.people_ && eng.people_->build_joints[build].size() >= eng.body_bones_.size()
                                         ? &eng.people_->build_joints[build] : nullptr;
-        std::array<glm::vec3, pk::kJoints> J{};
-        for (int j = 0; j < pk::kJoints; ++j) {
+        for (int j = from; j < to; ++j) {
             const size_t i = size_t(bone[size_t(j)]);
             const glm::vec4* r = rows + i * 3;
             // (the head's tail: the soldier's head - every build wears his neck and head)
@@ -97,12 +99,46 @@ void FacesSys::people_caps_fill(SceneUBO& d) {
             const glm::vec3 posed(glm::dot(glm::vec3(r[0]), rest) + r[0].w, glm::dot(glm::vec3(r[1]), rest) + r[1].w, glm::dot(glm::vec3(r[2]), rest) + r[2].w);
             J[size_t(j)] = glm::vec3(bm * glm::vec4(posed, 1.0f));
         }
-        const std::array<pk::Capsule, pk::kCaps> caps = pk::capsules(J, pk::girth(build) * wide);
+        if (model) *model = bm;
+        return wide * pk::girth(build);
+    };
+    // (an npc's: his view + 1; the player's own: all ones)
+    const auto who_of = [&](const MpAvatar* a) {
+        if (!a) return ~0u;
+        const bool npc = !eng.npc_bodies_.empty() && a >= eng.npc_bodies_.data() && a < eng.npc_bodies_.data() + eng.npc_bodies_.size();
+        return npc ? a->id : a->id | 0x40000000u;
+    };
+    // THE LEGS, for the snow (terrain/snow_feet.cpp) and the prints: the player's in first person too, then everybody's near by.
+    {
+        auto& legs = eng.sys<GroundSys>().legs;
+        const bool snow = eng.env_ && eng.env_->snow > 0.05f;
+        const auto add_legs = [&](const MpAvatar* a, uint32_t who) {
+            std::array<glm::vec3, pk::kJoints> J{};
+            joints(a, pk::LUpLeg, pk::kJoints, J);
+            snow_feet::Legs l{ who, {} };
+            for (int s = 0; s < 2; ++s) {
+                const size_t o = size_t(s == 0 ? pk::LUpLeg : pk::RUpLeg);
+                for (size_t q = 0; q < 3; ++q) l.j[s][q] = J[o + 1 + q];
+            }
+            legs.push_back(l);
+        };
+        if (eng.body_drawn_ && !eng.body_seated_ && !eng.fly_mode_ && eng.body_palette_map_ && eng.body_palette_ >= 0 && eng.body_bones_.size() <= kSkinBones) add_legs(nullptr, ~0u);
+        for (int k = 0; snow && k < nc && legs.size() < 24; ++k)
+            if (const MpAvatar* a = cand[k].a; a && !a->corpse && !a->seated && a->ride == 0) add_legs(a, who_of(a));
+    }
+    for (int k = 0; k < n; ++k) {
+        std::array<glm::vec3, pk::kJoints> J{};
+        glm::mat4 bm{1.0f};
+        const float wide = joints(cand[k].a, 0, pk::kJoints, J, &bm);
+        const std::array<pk::Capsule, pk::kCaps> caps = pk::capsules(J, wide);
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (int i = 0; i < pk::kCaps; ++i) {
             const pk::Capsule& c = caps[size_t(i)];
             d.people_caps[size_t(k * pk::kCaps + i) * 2 + 0] = glm::vec4(c.a, c.r);
             d.people_caps[size_t(k * pk::kCaps + i) * 2 + 1] = glm::vec4(c.b, 0.0f);
+            // (.w of the first: the snow that fell on him; of the shins and feet: how high it clings to them - people_caps.glsl people_snow)
+            if (i == 0) d.people_caps[size_t(k * pk::kCaps + i) * 2 + 1].w = eng.sys<GroundSys>().snow_settled;
+            else if (i >= 14) d.people_caps[size_t(k * pk::kCaps + i) * 2 + 1].w = eng.sys<GroundSys>().snow_on_legs(who_of(cand[k].a));
             lo = glm::min(lo, glm::min(c.a, c.b) - c.r); hi = glm::max(hi, glm::max(c.a, c.b) + c.r);
         }
         // (round two: w < 0 marks one of the bodies in the ray-traced scene - its lamp shadows are traced, so the

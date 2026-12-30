@@ -1915,8 +1915,8 @@ void main() {
         if (nf_range() && nf_inside(xz)) { keep = 1.0; line = 0.0; }
         if (P_CAP.w > 0.5 && P_CAP.w < 2.5 && home && hkind == 0) keep *= max(1.0 - smoothstep(55.0, 75.0, h), hill_turf(h));      // (not the debris: needles lie where no grass grows)
     }
-    // Winter (P_FADE2.z = the snow cover, 0..1): the sheet of snow lies 6 - 44 cm deep
-    // (terrain_rm_heightfield.glsl snow_layer_h), so short grass is under it and long grass
+    // Winter (P_FADE2.z = the snow cover, 0..1): the sheet of snow lies 9 - 64 cm deep
+    // (snow_depth.glsl), so short grass is under it and long grass
     // stands out of it: the shorter a clump, the more of them are left out.
     float snow_keep = 1.0 - smoothstep(0.0, 0.45, P_FADE2.z) * (1.0 - smoothstep(0.30, 0.60, P_SHAPE.x * mix(P_OBJ2.x, P_OBJ2.y, h_sqrt(f))));
     keep *= mix(1.0, snow_keep, smoothstep(0.1, 0.5, P_FADE2.z));

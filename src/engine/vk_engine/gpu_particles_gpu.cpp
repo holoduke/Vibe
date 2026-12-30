@@ -445,7 +445,7 @@ void SmokeSys::gpu_particles_update(VkCommandBuffer cmd) {
     }
     barrier(cmd, kComp, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
     G.drawing = true;
-    // the big puffs into their half-resolution picture (cleared to nothing: premultiplied, coverage 0)
+    // the big puffs into their half-resolution picture (cleared to nothing: premultiplied, everything let through: a = 1)
     G.half_drawn = false;
     if (want_half && G.half_img) {
         vkinit::transition_image(cmd, G.half_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -459,7 +459,7 @@ void SmokeSys::gpu_particles_update(VkCommandBuffer cmd) {
         ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         ca.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
         ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        ca.clearValue.color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
+        ca.clearValue.color = { { 0.0f, 0.0f, 0.0f, 1.0f } };
         VkRenderingInfo ri{};
         ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
         ri.renderArea = { { 0, 0 }, G.half_ext };

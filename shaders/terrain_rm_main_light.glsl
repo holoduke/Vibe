@@ -1187,13 +1187,16 @@
                     if (sd3.y > 0.02) {
                         vec2 sdir = normalize(sd3.xz + vec2(1e-5));
                         float rise = sd3.y / max(length(sd3.xz), 1e-3);
-                        for (int k = 1; k <= 4; ++k) {
-                            float x = 0.025 * float(k);
-                            shade = max(shade, smoothstep(0.0, 0.012, (dC - foot_depth(pos.xz + sdir * x)) - x * rise));
+                        // (a boot's print by its own few centimetres; a hole trodden in deep snow as far as its edge throws a shadow)
+                        float reach = clamp(dC / rise, 0.10, 1.3);
+                        int   kn = reach > 0.14 ? 9 : 4;
+                        for (int k = 1; k <= kn; ++k) {
+                            float x = float(k) / float(kn); x *= mix(1.0, x, float(kn > 4)) * reach;
+                            shade = max(shade, smoothstep(0.0, 0.012 + 0.10 * x, (dC - foot_depth(pos.xz + sdir * x)) - x * rise));
                         }
                     }
-                    float inside = smoothstep(0.0, 0.05, dC) * cover;
-                    mate = mix(mate, mate * vec3(0.66, 0.76, 0.93), inside);
+                    float inside = smoothstep(0.0, 0.05, dC) * cover * (1.0 - 0.85 * g_snow_wall);
+                    mate = mix(mate, mate * vec3(0.76, 0.84, 0.95), inside);
                     g_snow_press = inside;
                     mate *= mix(1.0, 0.5, shade * cover);
                 }
@@ -1266,8 +1269,8 @@
     // did not read.
     if (pfx_trk.d.trk_on > 0.5 && g_snow > 0.05 && t < 60.0) {
         vec2 trd = track_dr(pos.xz);
-        float pk = clamp(trd.x * 14.0, 0.0, 1.0) * smoothstep(0.05, 0.4, g_snow);
-        mate *= mix(vec3(1.0), vec3(0.62, 0.68, 0.80), pk);
+        float pk = clamp(trd.x * 14.0, 0.0, 1.0) * smoothstep(0.05, 0.4, g_snow) * (1.0 - 0.85 * g_snow_wall);
+        mate *= mix(vec3(1.0), vec3(0.74, 0.80, 0.89), pk);
         g_snow_press = max(g_snow_press, pk);
         // (what the wheel or the foot threw out beside it is loose: brighter, in lumps)
         float loose = clamp(trd.y * 12.0, 0.0, 1.0) * (1.0 - pk) * smoothstep(0.05, 0.4, g_snow);

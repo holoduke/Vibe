@@ -751,6 +751,8 @@ void dl_main(ivec2 frag, float z_buf) {
         // (not on the player's own arms and gun: they are within a metre of the eye - they came out white)
         // (leaves and needles hold snow at a slant too, one on the other: lying flat only, a bush stood bright green in deep snow - 2026-12-30)
         float sc = wx_d < 1.3 || ploughed ? 0.0 : snow_cover(leafy ? normalize(N + vec3(0.0, 0.40, 0.0)) : N, world_pos);
+        float waded = 0.0;
+        if (person && scene.people_info.w > 0.5 && scene_snow() > 0.052) sc = people_snow(world_pos, sc, waded);
         // (2026-11-28, the owner: "in winter many inside places are white". Snow kept off only the listed
         //  shelters (scene_sheltered: the station, the airfield); every other roof - the office, the castle's
         //  halls, bridges, the mart's canopy - had snow on the floor under it. One ray straight up: if
@@ -792,7 +794,7 @@ void dl_main(ivec2 frag, float z_buf) {
             }
         }
         if (material_id == 16) { wx_rt = 1.2 * mix(1.0, 0.45, canopy); road_open = wet_here ? 1.0 - canopy : 0.0; }      // (the ground's own rate for a road: terrain_rm_main_gi.glsl wx_rain)
-        wx_sc = sc;
+        wx_sc = max(sc, waded);
     }
     // (the look of the weather on the surface, from its dry albedo / roughness: wet k, then snow)
     float dry_coat = cc_r;

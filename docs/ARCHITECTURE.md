@@ -123,6 +123,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-22. [Loose stone and high plants on Bruna](systems/terrain.md#loose-stone-and-high-plants-on-bruna) covers the small clinker, its placement rule, lichen and the plants above the treeline, the exact blend of the survey and the measured GPU times.
 - **Lying snow** (2026-12-22): `shaders/snow_surface.glsl` (relief, edge, colour, glints), `snow_ground` in `terrain_rm_shading_helpers.glsl`. See `docs/systems/terrain.md` "Lying snow".
+- **Deep snow** (2026-12-30): how deep: `shaders/snow_depth.glsl` + `src/engine/snow_depth.h`; legs in it: `src/engine/snow_feet.h`, `vk_engine/terrain/snow_feet.cpp`; the tracks' fine square: `shaders/track_near.glsl`; snow on people: `shaders/people_caps.glsl`. See `docs/systems/terrain.md` "Deep snow, waded through".
 - **Car doors** (2026-12-22): `src/engine/car_door.h/.cpp` (what is door and what is car, the closed edges, the opening); `src/engine/mesh_split.h` (a mesh cut along a plane). See `docs/systems/vehicles.md` "Doors as solid things".
 
 - 2026-12-22. [Snow pockets and rock rendering](systems/terrain.md#snow-pockets-and-rock-rendering) covers ash-stained drifts on Bruna, the nearby rock list and texture work on steep terrain.

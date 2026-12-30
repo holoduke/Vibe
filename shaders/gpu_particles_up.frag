@@ -1,5 +1,5 @@
 #version 460
-// The big puffs drawn at half resolution (gpu_particles_gpu.cpp: premultiplied colour, coverage in a),
+// The big puffs drawn at half resolution (gpu_particles_gpu.cpp: premultiplied colour; in a what they LET THROUGH, as the blend leaves it),
 // brought up to full resolution over the lit picture in the FX pass (blend ONE, ONE_MINUS_SRC_ALPHA).
 // A joint bilateral upsample: the four half-resolution texels round the pixel, each weighted by the
 // bilinear weight and by how close its depth (the nearest of the four full-resolution depths it was
@@ -42,6 +42,9 @@ void main() {
         wsum += w;
     }
     vec4 c = sum / max(wsum, 1e-6);
+    // (taken for the coverage until 2026-12-30: it was 0 throughout, so every big puff near by was ADDED to the picture - smoke and dust that
+    //  shone instead of hiding what is behind them)
+    c.a = 1.0 - clamp(c.a, 0.0, 1.0);
     if (c.a <= 1e-4 && dot(c.rgb, vec3(1.0)) <= 1e-5) discard;
     outColor = c;
 }

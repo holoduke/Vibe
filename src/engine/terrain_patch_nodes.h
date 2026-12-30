@@ -68,7 +68,7 @@ inline float skirt_depth(float x, float z, float side, float camera_height) {
     const float dx = std::max(std::abs(x), std::abs(x + side));
     const float dz = std::max(std::abs(z), std::abs(z + side));
     const float t = std::sqrt(dx * dx + dz * dz + camera_height * camera_height);
-    return 30.f * std::min(t / 2048.f, 1.f) + 0.05f;
+    return 30.f * std::min(t / 2048.f, 1.f) + 0.40f;      // (5 cm; 40 in snow, where a trench may cross from one patch into a coarser one)
 }
 
 inline uint64_t key(int level, int ix, int iz) {

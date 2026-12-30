@@ -109,4 +109,37 @@ float people_caps_light(vec3 p, vec3 ld, float dist, float cone) {
     return v;
 }
 
+// SNOW ON PEOPLE (2026-12-30): what fell on them - only while it falls and a little after, in patches; until then everybody out of doors
+// in winter had white hair - and what clings to their legs from wading through it: thick at the boots, in crumbs up to a hand over the
+// height it stood. lying: how much would lie there (snow_cover). The amounts: .w of the capsules' second rows (people/people_caps.cpp).
+// (legs apart: his own body is over them, and the ray that asks whether it could snow there says no)
+float people_snow(vec3 p, float lying, out float legs) {
+    float fell = 0.0;
+    legs = 0.0;
+    for (int q = 0; q < int(scene.people_info.z); ++q) {
+        vec4 bs = scene.people_cbound[q];
+        vec3 d = p - bs.xyz;
+        if (dot(d, d) > (abs(bs.w) + 0.15) * (abs(bs.w) + 0.15)) continue;
+        fell = max(fell, scene.people_caps[(q * kPcCaps) * 2 + 1].w);
+        for (int i = 14; i < 16; ++i) {
+            vec4 B = scene.people_caps[(q * kPcCaps + i) * 2 + 1];
+            if (B.w < 0.03) continue;
+            vec3 a = scene.people_caps[(q * kPcCaps + i) * 2].xyz, ab = B.xyz - a;
+            float l = length(ab), h = dot(p - a, ab) / max(l, 1e-3);
+            vec3 off = p - a - ab / max(l, 1e-3) * h;
+            float r2 = dot(off, off);
+            if (h < -0.12 || r2 > (h > l - 0.06 ? 0.058 : 0.018)) continue;
+            float up = l - h + 0.09;                                  // (m over the sole, along the leg)
+            // (its own coordinates round the leg: the crumbs move with it)
+            vec3 sx = normalize(cross(ab, vec3(0.31, 0.02, 0.95))), sz = normalize(cross(ab, sx));
+            vec2 s = vec2(atan(dot(off, sx), dot(off, sz)) * 0.07 + float(i), up);
+            float crumbs = 0.55 * tile_noise2(s, 26.0, vec2(3.0)) + 0.45 * tile_noise2(s, 70.0, vec2(9.0));
+            float k = (1.25 * B.w + 0.12 - up) / 0.26;              // (1 at the boots of somebody in knee-deep snow .. 0 a hand over its top: it is thrown up)
+            legs = max(legs, smoothstep(0.66, 0.90, crumbs + 0.40 * clamp(k, -1.0, 1.0)) * 0.95);
+            legs = max(legs, 0.30 * smoothstep(-0.6, 0.8, k) * (0.5 + crumbs));      // (and a dusting between the crumbs)
+        }
+    }
+    if (lying > 0.001) lying *= fell * smoothstep(0.35, 0.65, 0.35 * fell + 0.65 * tile_noise2(p.xz + p.y * 0.7, 38.0, vec2(5.0)));
+    return lying;
+}
 #endif

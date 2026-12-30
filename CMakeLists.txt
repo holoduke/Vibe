@@ -954,6 +954,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/nature/veg_stream.cpp
     src/engine/vk_engine/core/wm_cache.cpp
     src/engine/vk_engine/terrain/grass_trail.cpp
+    src/engine/vk_engine/terrain/snow_feet.cpp
     src/engine/vk_engine/terrain/wind_fluid.cpp
     src/engine/vk_engine/water/water_sim.cpp
     src/engine/vk_engine/water/water_solver.cpp

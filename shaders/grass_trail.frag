@@ -32,7 +32,7 @@ float soil_wear(vec2 w, float tex, inout vec2 dir) {
     vec4 wear;
     for (int k = 0; k < 4; ++k) {      // (the four quarters of this 25 cm texel: a 30 cm tyre's line is caught wherever it lies)
         vec2 offset = (vec2(k & 1, k >> 1) - 0.5) * (tex / 128.0);
-        wear[k] = textureLod(u_tracks, uv + offset, 0.0).z;
+        wear[k] = textureLod(u_tracks, (uv + offset) * vec2(1.0, 0.5), 0.0).z;
     }
     float wr = max(max(wear.x, wear.y), max(wear.z, wear.w));
     if (wr > 1.60 && dot(dir, dir) < 1e-6) {

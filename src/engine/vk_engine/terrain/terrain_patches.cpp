@@ -36,6 +36,7 @@
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/terrain_patches.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 
@@ -405,6 +406,8 @@ void GroundSys::update_terrain_patches() {
     const float split = eye.y > 260.f ? kSplit * std::clamp(float(eng.render_extent_.height)/1080.f, .65f, 1.35f) : kSplit;
     const float range = S.range;
     const float focal_px = std::abs(fv.proj[1][1]) * float(eng.render_extent_.height) * .5f;
+    // (levels under 0: in snow only, by distance alone)
+    const int finest = eng.env_ && eng.env_->snow > 0.05f ? -TerrainPatchState::kSnowLevels : 0;
     const auto refine = [&](const TerrainPatchState::Bounds& b, float dist, float size) {
         return adaptive ? tpnodes::refine(dist, size, split, b.residual, focal_px, TerrainPatchState::kN, b.split)
                         : dist < split * size;
@@ -432,7 +435,7 @@ void GroundSys::update_terrain_patches() {
     int sp = 0;
     {
         const int top = TerrainPatchState::kLevels - 1;
-        const float size = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << top);
+        const float size = TerrainPatchState::side(top);
         const int x0 = int(std::floor((eye.x - range) / size)), x1 = int(std::floor((eye.x + range) / size));
         const int z0 = int(std::floor((eye.z - range) / size)), z1 = int(std::floor((eye.z + range) / size));
         for (int iz = z0; iz <= z1; ++iz)
@@ -441,8 +444,8 @@ void GroundSys::update_terrain_patches() {
     }
     while (sp > 0) {
         const Node n = stack[--sp];
-        const float size = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << n.level);
-        const TerrainPatchState::Bounds b = node_bounds(n.level, n.ix, n.iz, size, n.pb, n.has_parent);
+        const float size = TerrainPatchState::side(n.level);
+        const TerrainPatchState::Bounds b = n.level < 0 ? n.pb : node_bounds(n.level, n.ix, n.iz, size, n.pb, n.has_parent);
         const glm::vec3 mn(float(n.ix) * size, b.lo, float(n.iz) * size), mx(mn.x + size, b.hi, mn.z + size);
         const glm::vec3 near_p = glm::clamp(eye, mn, mx);
         const float dist = glm::length(near_p - eye);
@@ -465,7 +468,7 @@ void GroundSys::update_terrain_patches() {
         // Reserve a slot for every pending node. When the budget runs
         // out, keep the parent instead of dropping a later visible patch.
         const bool subdivide = S.list.size() + sp + 4 <= TerrainPatchState::kMaxPatches &&
-            n.level > 0 && refine(b, dist, size) && sp + 4 <= 256;
+            (n.level > 0 ? refine(b, dist, size) : n.level > finest && dist < TerrainPatchState::kSnowReach[-n.level]) && sp + 4 <= 256;
         if (adaptive && b.residual >= 0.f && n.level > 0 && b.split != subdivide)
             S.bounds.at(tpnodes::key(n.level, n.ix, n.iz)).split = subdivide;
         if (subdivide) {
@@ -473,13 +476,13 @@ void GroundSys::update_terrain_patches() {
             continue;
         }
         TerrainPatchState::Instance in{};
-        in.patch = glm::vec4(mn.x, mn.z, TerrainPatchState::kSpacing0 * float(1 << n.level), range);
+        in.patch = glm::vec4(mn.x, mn.z, TerrainPatchState::side(n.level) / float(TerrainPatchState::kN), range);
         // (.yz: the box terrain_patch_cull.comp tests - down to the skirt's foot at the patch's far side)
         in.view = glm::vec4(S.cam_h, b.lo - skirt, b.hi, 0.0f);
         S.list.push_back(in);
         S.list_d.push_back(dist);
         S.list_n.push_back({ tpnodes::key(n.level, n.ix, n.iz), n.level });
-        ++S.per_level[n.level];
+        ++S.per_level[std::max(n.level, 0)];
     }
     // AHEAD: the same tree from where the camera will be in tpnodes::kLeadS seconds, every side (no view
     // test - the camera may turn), only asking for the boxes it lacks. Every other frame while moving.
@@ -493,7 +496,7 @@ void GroundSys::update_terrain_patches() {
         const glm::vec3 ahead = tpnodes::lead_point(eye, vel, tpnodes::kLeadS, tpnodes::kLeadMax);
         if (!kSyncBounds && ahead != eye && (eng.frame_number_ & 1u) == 0u) {
             const int top = TerrainPatchState::kLevels - 1;
-            const float tsize = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << top);
+            const float tsize = TerrainPatchState::side(top);
             sp = 0;
             const int x0 = int(std::floor((ahead.x - range) / tsize)), x1 = int(std::floor((ahead.x + range) / tsize));
             const int z0 = int(std::floor((ahead.z - range) / tsize)), z1 = int(std::floor((ahead.z + range) / tsize));
@@ -502,7 +505,7 @@ void GroundSys::update_terrain_patches() {
                     if (sp < 200) stack[sp++] = { top, ix, iz, {0.0f, 0.0f}, false };
             while (sp > 0) {
                 const Node n = stack[--sp];
-                const float size = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << n.level);
+                const float size = TerrainPatchState::side(n.level);
                 const uint64_t key = tpnodes::key(n.level, n.ix, n.iz);
                 TerrainPatchState::Bounds b = n.pb;
                 if (auto it = S.bounds.find(key); it != S.bounds.end()) b = it->second;
@@ -520,7 +523,7 @@ void GroundSys::update_terrain_patches() {
     if (S.job_in.empty() && !S.want.empty()) {
         const size_t n = std::min<size_t>(S.want.size(), size_t(tpnodes::kJobMax));
         const auto node_d2 = [&](const TerrainPatchState::Ask& a) {
-            const float size = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << a.level);
+            const float size = TerrainPatchState::side(a.level);
             const float dx = (float(a.ix) + 0.5f) * size - eye.x, dz = (float(a.iz) + 0.5f) * size - eye.z;
             return dx * dx + dz * dz;
         };
@@ -538,7 +541,7 @@ void GroundSys::update_terrain_patches() {
             const auto g = [&](float x, float z) { return home ? eng.sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9); };
             for (size_t i = 0; i < st->job_in.size(); ++i) {
                 const auto& a = st->job_in[i];
-                const float size = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << a.level);
+                const float size = TerrainPatchState::side(a.level);
                 const tpnodes::Bounds b = tpnodes::sample(g, a.ix, a.iz, size, adaptive);
                 st->job_out[i] = { b.lo, b.hi, b.residual };
             }

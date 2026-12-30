@@ -80,7 +80,7 @@ void main() {
     foot_bounds_init();                 // (the snow amount and the footprints: both are in the height)
     float h = rm_patch_height(wxz, t, true);
 #endif
-    if (skirt) h -= 30.0 * clamp(t / 2048.0, 0.0, 1.0) + 0.05;
+    if (skirt) h -= 30.0 * clamp(t / 2048.0, 0.0, 1.0) + (scene_snow() > 0.01 && inPatch.z < 0.6 ? 0.40 : 0.05);      // (KEEP IN STEP: terrain_patch_nodes.h skirt_depth)
 #ifdef VIBE_PATCH_MESH
     gl_MeshVerticesEXT[lane].gl_Position = pc.model * vec4(dxz.x, h - cam.y, dxz.y, 1.0);
 #else
