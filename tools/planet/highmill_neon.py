@@ -274,8 +274,8 @@ def glow_lamp(p, d, k, inner, outer, reach, c):
 
 
 def wash(p, d, k, inner, outer, reach, c):
-    """A facade in coloured light from its foot."""
-    glow_lamp(p, d, k, inner, outer, reach, c)
+    """A facade in coloured light from its foot (96 m at most)."""
+    glow_lamp(p, d, k, inner, outer, min(reach, 96), c)      # (the game reads no lamp that reaches farther: `parse_lightin`)
 
 
 def sign(at, out, y0, y1, w, g, number, two=True):

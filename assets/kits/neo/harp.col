@@ -71,4 +71,4 @@ lightin 13.20 0.30 6.00 1.00 spot -0.158 0.987 0.000 24 56 night reach 50 colour
 lightin -13.20 0.30 6.00 1.00 spot 0.158 0.987 0.000 24 56 night reach 50 colour 1.4 0.62 0.12 glow
 lightin 13.20 0.30 22.00 1.00 spot -0.158 0.987 0.000 24 56 night reach 50 colour 1.4 0.62 0.12 glow
 lightin -13.20 0.30 22.00 1.00 spot 0.158 0.987 0.000 24 56 night reach 50 colour 1.4 0.62 0.12 glow
-lightin 0.00 0.40 41.00 2.40 spot 0.000 0.999 -0.050 14 36 night reach 110 colour 0.95 1 1.15 glow
+lightin 0.00 0.40 41.00 2.40 spot 0.000 0.999 -0.050 14 36 night reach 96 colour 0.95 1 1.15 glow
