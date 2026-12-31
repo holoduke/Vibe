@@ -3322,8 +3322,8 @@ TEST_CASE("real asset: from one dance into the next no arm is thrown behind the 
     for (int fade = 1; fade >= 0; --fade) for (size_t k = 0; k < d.size(); ++k) {
         const size_t j = (k + 7) % d.size(); const float pace = 0.8f + 0.36f * float(k % 5) / 4.0f;
         CharacterAnimator a(set); glm::vec3 was[2]{};
-        for (int i = 0; i < 840; ++i) {                    // (two of its loops and more, then the next dance)
-            const ClipId c = i < 540 ? d[k] : d[j]; const float t = std::fmod(float(i) / 60.0f * pace, rt.clip(c).duration);
+        for (int i = 0; i < 960; ++i) {                    // (two of its loops and more, then the next dance; in the end the music jumps, twice within a change)
+            const ClipId c = i < 540 ? d[k] : d[j]; const float t = std::fmod(float(i) / 60.0f * pace + (i >= 860 ? 1.7f : 0.0f) + (i >= 880 ? 1.3f : 0.0f), rt.clip(c).duration);
             CharacterAnimationInput in = somebody(0, c, t); in.individuality = 0.0f; in.life_on_clip = false; in.action_fade = fade ? party::kDanceFade : 0.0f;
             if (!fade) in.life_on_clip = true;
             a.update(in); REQUIRE(pose_is_valid(a.model())); const Arms n = arms(a.model());

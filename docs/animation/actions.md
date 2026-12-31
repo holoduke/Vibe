@@ -616,7 +616,7 @@ break music of a known tempo; annotations CC BY 4.0, `docs/credits.md`). `tools/
   the drawn pose: (1) the small habits of whoever stands somewhere - a hand to the back of the neck, to the head, a look at the watch, every 15 to 40 s - went on in the
   middle of a dance: off for dancers, at the bar and in the club. (2) Every start of the loop and every change of dance was inertialised with the arms' own speed, at the slow
   half-life of somebody who stands: up to 44 degrees and 22 cm past either dance. `CharacterAnimationInput::action_fade` (`party::kDanceFade`, 0.7 s): a loop that starts over
-  is not blended at all, and the dance that leaves goes on under the one that comes in; 0.7 degrees, 0 cm. (3) A glass was held before the way he stood, however the dance
+  is not blended at all, and the dance that leaves goes on under the one that comes in; 0.7 degrees, 0 cm. The same when the music jumps to another place in the dance; into a dance from anything else he fades out of the pose he had (`Inertializer::shown_from`). (3) A glass was held before the way he stood, however the dance
   turned him: the elbow had nowhere to go but straight back. It turns with the shoulders now, and a sip goes to the mouth where the dance has it. Test: `[dancearms]`.
 - **In the club too** (`engine/party_floor.h kMoves`): of the dances made from text only those stay whose hands keep off the dancer's own face. Measured over the whole
   loop (finger line to the middle of the head under 17 cm): `tech_low_b` 97 %, `tech_trance_a` 89 %, `tech_low_a` 74 %, `club_shuffle` 39 %, `club_snap` 37 %, `tech_pound_a` 34 %;

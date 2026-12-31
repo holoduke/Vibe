@@ -3429,7 +3429,7 @@ void NpcsSys::npc_pose(float dt) {
                 };
                 // WHO DANCES WITH A GLASS has it before his own chest, however he turns (2026-12-31, the owner: "the arms are sometimes too far behind"): it stayed
                 // before the way he stood, and with a shoulder turned forward the elbow had nowhere to go but straight back.
-                if (item == uint8_t(npc::Item::Cup) && !act_item && bc_dance[k].clip >= 0) {
+                if (item == uint8_t(npc::Item::Cup) && !act_item && (bc_dance[k].clip >= 0 || (v.pose == npc::Pose::Stand && (v.style == partyplay::kDance || v.style == partyplay::kSway)))) {
                     const glm::mat3 own = glm::mat3(glm::rotate(glm::mat4(1.0f), sh.turn, glm::vec3(0.0f, 1.0f, 0.0f)));
                     move(h, glm::translate(glm::mat4(1.0f), C) * glm::mat4(own) * glm::translate(glm::mat4(1.0f), -C));
                     // (a sip: to the mouth where the dance has it now, in a bow before him, the elbow out and forward)

@@ -41,6 +41,13 @@ public:
     void add_offset(size_t joint, glm::vec3 t) { if (joint < tx_.size()) tx_[joint] += t; }
     // out = the source pose plus what is left of the offsets, which decay by dt.
     void apply(std::span<const Transform> src, float dt, float halflife, std::span<Transform> out);
+    // What apply() produced last, as seen from a new root: a pose to come out of (a dance begun: character_animator.cpp action()). False: nothing was shown yet.
+    bool  shown_from(const Transform& root, std::vector<Transform>& out) const {
+        if (!have_) return false;
+        out.resize(last_.size()); if (!out.empty()) out[0] = root;
+        for (size_t j = 1; j < out.size(); ++j) out[j] = shown(last_, j, root);
+        return true;
+    }
     bool  active() const { return energy_ > 1e-5f; }
     float energy() const { return energy_; }           // sum of offset magnitudes (rad + m), for debug views
 

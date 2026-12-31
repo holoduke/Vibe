@@ -623,7 +623,7 @@ struct CharacterAnimationInput {
     // clip, not carried there over it (somebody who sits, eating: every loop on the seat).
     bool      action_in_place = false, action_warp_full = false;
     // DANCES (2026-12-31, the owner: "in the beach people dance the arms are sometimes too far behind"). action_fade > 0: this clip is a closed loop
-    // danced on without end. When it starts over nothing is blended (it was, with the arms' speed carried on: they overshot by up to half a metre every
+    // danced on without end. Into it from anything else: out of the pose he had. When it starts over nothing is blended (it was, with the arms' speed carried on: they overshot by up to half a metre every
     // four seconds), and from one dance into another the old one goes on while the new one comes in over that many seconds - never an arm thrown on
     // with the speed of the dance before.
     float     action_fade = 0.0f;
@@ -1072,6 +1072,7 @@ private:
     // (action_fade: the dance that is leaving - its clip, where in it, at what pace - and the seconds left of it)
     ClipId    fade_clip_ = kNoClip;
     bool      fade_mirror_ = false, dances_ = false;
+    std::vector<Transform> fade_held_;         // (fade_clip_ none: out of this pose)
     float     fade_t_ = 0.0f, fade_rate_ = 1.0f, fade_left_ = 0.0f, fade_len_ = 1.0f, action_rate_ = 1.0f;
     bool      was_calm_ = false, rises_ = false;   // the clip before was one of somebody who stays; he gets up from it now (action())
     float     calm_blend_ = 0.0f;              // seconds left of a slow blend: somebody who stays changed what they do (an idle clip, its loop, back to the stand)
