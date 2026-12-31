@@ -323,8 +323,7 @@ inline Swing swing(float t) {
 // Each a loop of `beats` beats; a floor's dancer keeps one for eight bars and starts them at a bar of his own.
 struct Dance { const char* clip; int beats; bool hard; };
 constexpr Dance kDances[] = {
-    { "kimodo_party_club_groove", 20, false }, { "kimodo_party_club_bounce", 19, true }, { "kimodo_party_club_shuffle", 7, true },
-    { "kimodo_party_club_snap", 13, false }, { "kimodo_party_club_stomp", 21, true }, { "kimodo_party_club_sway", 8, false },
+    { "kimodo_party_club_sway", 8, false }, { "dancer_house_easy", 8, false }, { "dancer_cross", 8, false }, { "dancer_bounce", 8, false },
     { "dancer_house_side", 8, false }, { "dancer_side", 8, false }, { "dancer_sway", 8, false }, { "dancer_swing", 8, true }, { "dancer_knee", 8, true }, { "dancer_lunge", 8, true } };
 constexpr int kDanceN = int(sizeof(kDances) / sizeof(kDances[0]));
 struct DanceNow { int clip = 0; float share = 0.0f; };                          // which, and how far through its loop (0..1)
