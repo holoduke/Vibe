@@ -321,7 +321,9 @@ VkPipeline build_graphics_pipeline(VkDevice device, const GraphicsPipelineConfig
 
     VkGraphicsPipelineCreateInfo pci{
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = &rendering, .flags = 0,
+        .pNext = &rendering,
+        // (the world pass may be drawn with the ground's shading-rate picture bound: every pipeline used in it has to say it can be)
+        .flags = shading_rate_picture() ? VkPipelineCreateFlags(VK_PIPELINE_CREATE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR) : 0u,
         .stageCount = stage_count, .pStages = stages,
         .pVertexInputState = cfg.mesh_stage ? nullptr : &vi,
         .pInputAssemblyState = cfg.mesh_stage ? nullptr : &ia,
@@ -376,6 +378,7 @@ void set_pipeline_cache(VkPipelineCache cache) {
     g_pipeline_cache = cache;
 }
 VkPipelineCache pipeline_cache() { return g_pipeline_cache; }
+bool& shading_rate_picture() { static bool on = false; return on; }
 
 static std::atomic<bool> g_batch_done_flag{false};
 bool take_batch_done() { return g_batch_done_flag.exchange(false); }

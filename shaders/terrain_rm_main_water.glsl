@@ -63,6 +63,7 @@
         WcAt wt_st;
         float wt_sl = 0.0;      // the stream's slope for its shading: a step's own, else smoothed across the points
         float wt_face = 0.0;    // proximity to the local crest across the stream
+        float wt_chute = 0.0;   // a river's white chute here, 0..1
         if (wt_in_stream) {
             water_y = wt_stream_y; wt_st = wc_stream_at(wpos.xz);
             wt_sl = wt_st.sslope;
@@ -79,7 +80,15 @@
                 wc_fall_lip(k, wt_st.lat, abs(scene.stream_pts[k + 1].w), wt_st.drop, L, lip, run);
                 float x = wc_fall_x(k, wpos.xz, fract(wt_st.seg), L, wt_st.rng);
                 wt_face = smoothstep(lip - min(1.7, 0.45 * L), lip + .02, x);
+                // (a fall's look ends where the water has come down to its pool: by the height, not on the segment's straight end)
+                if (wt_st.drop > 1.2) wt_face *= smoothstep(0.03, 0.30, wt_st.surf - scene.stream_pts[k + 1].z);
                 wt_sl = mix(wt_st.sslope, wt_st.slope, wt_face);
+                // (a river's chute is white from its lip to its pool: by how far down it is, not by the slope alone - on the flat tread of each
+                //  of its ledges the white stopped, a pale line right across the fall, 2026-12-31)
+                if (wt_st.big) {
+                    float dn = (scene.stream_pts[k].z - wt_st.surf) / wt_st.drop;
+                    wt_chute = max(smoothstep(0.08, 0.34, wt_st.slope), smoothstep(0.04, 0.12, dn) * (1.0 - smoothstep(0.88, 0.97, dn))) * wt_face * smoothstep(0.35, 0.8, wt_st.drop);
+                }
             }
         }
         bool highLake = !rm_far_chart() && brunaLakeZone(wpos.xz);
@@ -484,7 +493,7 @@
                     wt_fall_k = riv_k * smoothstep(0.9, 2.2, wt_sl) * (wt_in_stream ? 1.0 : 0.0);
                     // (a river's fall as white and as shaded as its ropes are close by, on the whole: plain white here, it was twice as
                     //  bright, and where the two are dithered into one another the fall was a chessboard)
-                    float wrope = wt_in_stream && wt_st.big ? smoothstep(0.08, 0.34, wt_st.slope) * wt_face * smoothstep(0.35, 0.8, wt_st.drop) : 0.0;
+                    float wrope = wt_chute;
                     if (wrope > 0.0) {
                         float dfall = max(scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z - wpos.y, 0.0);
                         float c = wave_t - sqrt(2.0 * (dfall + 0.15) / 9.81);
@@ -858,7 +867,7 @@
                         // is ropes on ropes: four sizes of them (60, 19, 7 and 3 cm), swaying, drawn out down the slope by the
                         // parcel's own fall, every one lit on its crest and dark in the furrow beside it.
                         // (from a slope of 1 in 12 up: a long chute is never as steep as the brook's fall this block began with)
-                        float wrope = wt_st.big ? smoothstep(0.08, 0.34, wt_st.slope) * wt_face * smoothstep(0.35, 0.8, wt_st.drop) : 0.0;
+                        float wrope = wt_chute;
                         if (wrope > 0.0) {
                             float dfall = max(scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z - wpos.y, 0.0);
                             // (the strands stand side by side ALONG the lip. Where it runs slantwise the face is long down the river and

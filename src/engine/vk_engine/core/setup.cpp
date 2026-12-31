@@ -355,6 +355,7 @@ void VulkanEngine::init_vulkan() {
                 VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
             vrs_supported_ = vrs_props.fragmentShadingRateWithShaderDepthStencilWrites &&
                              (format.optimalTilingFeatures & needed) == needed;
+            vkpipe::shading_rate_picture() = vrs_supported_;
             if (vrs_supported_) {
                 vkb_phys.enable_extension_if_present(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
                 log::infof("VRS supported with depth writes, tile %ux%u",

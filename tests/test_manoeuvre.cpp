@@ -751,3 +751,34 @@ TEST_CASE("a car turns into a bay clear of the cars parked beside it", "[npc][co
         CHECK(glm::distance(line.back(), bay) < 1e-3f);
     }
 }
+
+// The two distance fields of a square against the plain way: every cell asks every other one.
+TEST_CASE("plan: the distances of a square are those of the nearest cell", "[plan][land]") {
+    using namespace vibe::npc;
+    PlanGrid G;
+    G.reset(glm::vec2(5.0f, 3.0f), 9.0f, 0.4f, kSurfGrass);
+    G.block_disc(glm::vec2(1.0f, -1.0f), 2.1f);
+    G.block_box(glm::vec2(9.0f, 6.0f), 0.6f, 3.0f, 0.8f);
+    std::vector<uint8_t> stood(G.cells());                       // (what stood before a pocket was made)
+    G.free_box(glm::vec2(1.8f, -0.6f), 0.4f, 1.6f, 0.7f);
+    G.finish();
+    const int n = G.n();
+    REQUIRE(G.cells() != stood);
+    double worst = 0.0, worst_depth = 0.0;
+    for (int z = 0; z < n; ++z) for (int x = 0; x < n; ++x) {
+        double shut = 1e12, was = 1e12, open = 1e12;
+        for (int b = 0; b < n; ++b) for (int a = 0; a < n; ++a) {
+            const double d = double((a - x) * (a - x) + (b - z) * (b - z)); const size_t i = size_t(b) * size_t(n) + size_t(a);
+            if (G.cells()[i] == kSurfNoGo) shut = std::min(shut, d);
+            if (stood[i] == kSurfNoGo) was = std::min(was, d); else open = std::min(open, d);
+        }
+        const double edge = (double(std::min({ x, z, n - 1 - x, n - 1 - z })) + 0.5) * double(G.cell());
+        worst = std::max(worst, std::abs(double(G.field()[size_t(z) * size_t(n) + size_t(x)]) - std::min(std::sqrt(shut) * double(G.cell()), edge)));
+        if (x > 0 && z > 0 && x < n - 1 && z < n - 1) {
+            const double want = stood[size_t(z) * size_t(n) + size_t(x)] == kSurfNoGo ? -std::sqrt(open) : std::sqrt(was);
+            worst_depth = std::max(worst_depth, std::abs(double(G.depth(G.cell_at(x, z))) - want * double(G.cell())));
+        }
+    }
+    CHECK(worst < 1e-4);
+    CHECK(worst_depth < 1e-3);
+}

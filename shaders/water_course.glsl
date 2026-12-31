@@ -112,11 +112,12 @@ float wc_seg_foot(int k, float u, ivec2 R) {
 // inside the segment: a + fl <= L, or the surface would jump at its end. water_course.cpp fall_lip.)
 // A RIVER's (hw over 7 m): slantwise across, wandering by metres, part plunge and part chute - water_course.cpp fall_lip, where
 // the reasons are; its noises go by the segment's place in its own course (kj).
-void wc_fall_lip(int k, float lat, float hw, float drop, float L, out float a, out float fl) {
+// sag: how far the water has sunk where it goes over - the notches in its edge (water_course.cpp lip_dip).
+void wc_fall_lip(int k, float lat, float hw, float drop, float L, out float a, out float fl, out float sag) {
     bool big = hw > 7.0;
     float kj = big ? float(k - wc_range(k).x) : float(k);
     vec4 n = wc_n4(big ? vec4(lat * 0.13 + kj * 9.1, lat * 0.9 + kj * 5.3, lat * 0.15 + kj * 3.17, lat * 0.55 + kj * 7.1)
-                       : vec4(0.0, lat * 1.4 + kj * 5.3, lat * 0.6 + kj * 3.17, lat * 1.9 + kj * 7.1));
+                       : vec4(lat * 0.85 + kj * 2.3, lat * 1.4 + kj * 5.3, lat * 0.6 + kj * 3.17, lat * 1.9 + kj * 7.1));
     if (big) {
         float x = clamp(lat / hw, -1.0, 1.0);
         float chute = smoothstep(0.46, 0.70, n.x);
@@ -124,8 +125,10 @@ void wc_fall_lip(int k, float lat, float hw, float drop, float L, out float a, o
         float diag = 2.0 * wc_n1(kj * 3.77 + 0.5) - 1.0;
         a = L * (0.46 + 0.20 * diag * x - 0.10 * (1.0 - x * x) + 0.26 * (n.z - 0.5)) + 2.2 * (n.w - 0.5);
         a = clamp(a, 0.5, max(L - fl - 1.0, 0.5));
+        sag = drop > 1.2 ? min(0.16 * drop, 0.6) * smoothstep(0.25, 0.75, wc_n1(lat * 0.36 + kj * 2.3)) : 0.0;
         return;
     }
+    sag = drop > 1.2 ? min(0.16 * drop, 0.45) * smoothstep(0.25, 0.75, n.x) : 0.0;
     fl = min(drop > 1.2 ? clamp(0.35 * drop, 0.6, 1.3) : clamp(drop * 0.5, 0.4, 2.0), 0.6 * L);
     fl *= mix(0.75, 1.3, n.y);
     fl = min(fl, 0.6 * L);
@@ -134,6 +137,7 @@ void wc_fall_lip(int k, float lat, float hw, float drop, float L, out float a, o
     float hs = min(0.25 * L, 0.5 + 0.3 * drop) * (1.0 - x * x);
     a = clamp(L - fl - 0.9 + shift - hs, 0.5, max(L - fl - 0.02, 0.5));
 }
+void wc_fall_lip(int k, float lat, float hw, float drop, float L, out float a, out float fl) { float sag; wc_fall_lip(k, lat, hw, drop, L, a, fl, sag); }
 // The face's shape, 0..1 down it at t (and its slope per unit t): a real fall (over 1.2 m) leaves its
 // lip level and plunges, easing a little into the pool (1.6 t^2 - 0.6 t^3: it no longer meets the pool
 // at its steepest, a hard crease); a small step is the S of a cascade.
@@ -192,11 +196,13 @@ float wc_seg_surf(int k, float u, vec2 wp, out float relief, out float slope, ou
     float lat = dot(wp - P0.xy, vec2(-dir.y, dir.x));
     float drop = P0.z - P1.z;
     if (P1.w < 0.0 && drop > 0.05) {
-        float a, fl, ds;
-        wc_fall_lip(k, lat, abs(P1.w), drop, L, a, fl);
+        float a, fl, sag, ds;
+        wc_fall_lip(k, lat, abs(P1.w), drop, L, a, fl, sag);
         float x = wc_fall_x(k, wp, u, L, R), t = clamp((x - a) / fl, 0.0, 1.0);
-        float y = P0.z - drop * wc_face_shape(k, abs(P1.w), drop, fl, t, lat, ds);
-        if (abs(P1.w) > 7.0) ds *= 1.0 - smoothstep(0.0, 0.8, x - a - fl);      // (water_course.cpp seg_surface: a river's pool below its face is level)
+        float fs = wc_face_shape(k, abs(P1.w), drop, fl, t, lat, ds);
+        float y = P0.z - drop * fs;
+        if (sag > 0.0) y -= sag * (1.0 - fs) * smoothstep(a - min(abs(P1.w) > 7.0 ? 2.5 : 1.5, a), a, x);
+        if (drop > 1.2) ds *= 1.0 - smoothstep(0.0, abs(P1.w) > 7.0 ? 0.8 : 0.45, x - a - fl);      // (water_course.cpp seg_surface: the pool below a fall's face is level)
         slope = drop * ds / fl; fall = drop;
         relief = (1.0 - smoothstep(0.3, 0.8, slope)) * wc_lip_calm(x, a, fl);
         return y;
@@ -418,7 +424,7 @@ WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
     r.on = true;
     r.dist = sqrt(best);
     r.hw = mix(abs(P0.w), abs(P1.w), bu);
-    r.seg = float(bk) + bu;
+    r.seg = float(bk) + min(bu, 0.9999);      // (never the next segment's number: outside a bend a point hangs on the joint itself, u = 1)
     r.f = (r.seg - float(R.x)) / float(max(R.y - R.x, 1));
     bank /= wsum;
     r.bank = r.dist - bank.x;

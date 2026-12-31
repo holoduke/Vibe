@@ -344,8 +344,8 @@ in `engine/stream_director.h` (no Vulkan; tests `[director]`); a streamer still 
 - **Not in tiers:** the driven car kinds (two versions, whole within 140-190 m: `vehicle_stream_rule.h`), the largest rest.
 - **The home tile's two height maps** (`state/height_maps.h`, 64 MB each when whole): the delta is a SPARSE image with memory only for the
   64 m blocks where something was dug or sculpted (17 of 1089: 1.1 MB); a block gets its memory with its first crater. The full
-  heights are held at a quarter of the resolution (4 MB) while the camera is over 700 m from the tile, whole again from 450 m. The shaders know nothing
-  of it. Half floats were measured before and are not good enough (errors of 8 mm show as dark patches).
+  heights are held at a quarter of the resolution (4 MB) while the camera is over 700 m from the tile, whole again from 450 m, exchanged without a wait
+  (performance.md "What stuttered in a drive", 8). The shaders know nothing of it. Half floats were measured before and are not good enough (errors of 8 mm show as dark patches).
   `VIBE_HEIGHT_MAPS_WHOLE=1`: both whole.
 - **The last stutters, looked into (2026-12-25, flights at 120 m/s):** (1) a change of the render resolution by "hold frame rate" costs about
   125 ms in two frames: frame generation off and the swapchain made again (20 ms), the targets (13), then about 60 ms in the light pass's record,

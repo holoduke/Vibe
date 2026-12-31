@@ -417,7 +417,8 @@ void TerrainDataSys::update_terrain_clod_instances() {
     }
 }
 
-// Whoever reads the full height map: the scene's set and the deferred pass's. No frame may be running.
+// Whoever reads the full height map: the scene's set and the deferred pass's. (Both bindings may be written while a frame runs, as long as
+// the map they named stays alive for it.)
 void TerrainDataSys::write_height_full_bindings() {
     // Write binding 17.
     VkDescriptorImageInfo dii{};

@@ -525,7 +525,20 @@ void WaterSys::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
                     if (plunge && !in) { in = true; from = q; }
                     if (!plunge && in) { in = false; if (q - from > 1.6f) parts.push_back({ 0.5f * (from + q - 0.5f), 0.5f * (q - 0.5f - from) }); }
                 }
-            } else parts.push_back({ 0.0f, std::abs(B.w) * 1.15f + 0.8f });
+            } else {
+                // (as far as the water goes on either hand, 2026-12-31: a wide pool's edge ran past the sheet's sides, and the bare steep face stood beside it)
+                const float R = std::abs(B.w) * 1.15f + 0.8f;
+                float side_r[2] = { R, R };
+                for (int s = 0; s < 2; ++s)
+                    for (float q = R; q < 2.0f * R; q += 0.25f) {
+                        float al = 0.0f, fl = 0.0f; const float lat = s ? q : -q; wc::lip_at(st, int(k) - 1, lat, al, fl);
+                        const glm::vec2 p = a + dir * (al - 0.1f) + side * lat;
+                        const float y = wc::stream_surface(p, eng.rt_.water_level);
+                        if (y < B.z + 0.5f * drop || world_ground_height(p.x, p.y, eng.rt_.water_level, 9) > y + 0.35f) break;      // (into the bank a little: the ground hides it)
+                        side_r[s] = q + 0.25f;
+                    }
+                parts.push_back({ 0.5f * (side_r[1] - side_r[0]), 0.5f * (side_r[0] + side_r[1]) });
+            }
             for (const glm::vec2& part : parts) {
             const int NC = river ? std::clamp(int(part.y * 2.0f / 0.7f) + 2, 6, 40) : 40;      // (columns across)
             const float mid = part.x, hw = part.y;      // (a brook's: out to the banks: beside it the steep surface stood bare; where there is no water there is no column)
@@ -540,19 +553,26 @@ void WaterSys::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
             auto lat_of = [&](int ci) { return mid + (float(ci) / float(NC - 1) * 2.0f - 1.0f) * hw; };
             // (the surface with its relief - the humps by the stones - as it is drawn: the sheet must lie over it)
             auto at_l = [&](float s, float lat) { const glm::vec2 p = a + dir * s + side * lat; float y = wc::stream_surface(p, eng.rt_.water_level); if (y > -1e8f) y = std::max(y, water_surface_y(p.x, p.y)); return glm::vec3(p.x, y, p.y); };
+            // (the water's level where it goes over, its notches with it: water_course.cpp lip_dip)
+            auto top_of = [&](int ci) { return A.z - wc::lip_sag(st, int(k) - 1, lat_of(ci)); };
             // 1. each column's lip: the last point at the pool's level above before the surface drops (gaps in the
             //    water - a stone in it - are stepped over, not taken for its end)
             for (int ci = 0; ci < NC; ++ci) {
                 Col& c = col[size_t(ci)];
                 bool any = false; glm::vec3 prev(0.0f);
+                const float top = top_of(ci);
                 float s0 = 0.2f * L, s1 = L + 2.5f;
                 if (river) { float al = 0.0f, fl = 0.0f; wc::lip_at(st, int(k) - 1, lat_of(ci), al, fl); s0 = al - 1.5f; s1 = al + fl + 1.0f; }
                 for (float s = s0; s < s1; s += 0.05f) {
                     const glm::vec3 q = at_l(s, lat_of(ci));
                     if (q.y < -1e8f) continue;
-                    if (any && q.y < A.z - (river ? 0.12f : 0.05f)) { slip[size_t(ci)] = s - 0.05f; c.lip = prev; c.ok = true; break; }
-                    if (q.y >= A.z - (river ? 0.12f : 0.05f)) { any = true; prev = q; }
+                    if (any && q.y < top - (river ? 0.12f : 0.05f)) { slip[size_t(ci)] = s - 0.05f; c.lip = prev; c.ok = true; break; }
+                    if (q.y >= top - (river ? 0.12f : 0.05f)) { any = true; prev = q; }
                 }
+            }
+            if (std::getenv("VIBE_LOG_SPRAY")) {
+                int n0 = 0; for (const Col& c : col) n0 += c.ok;
+                log::infof("[spray] sheet of step %zu: %.1f .. %.1f m across (the channel's half width %.1f), %d of %d columns on the water", k - 1, double(mid - hw), double(mid + hw), double(std::abs(B.w)), n0, NC);
             }
             // 2. a column without one between two with one (a stone on the lip): its lip between theirs - a hole in the
             //    sheet showed the water's glassy face through it
@@ -574,7 +594,7 @@ void WaterSys::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
             for (int i = 0; i < NC; ++i) {
                 if (!col[i].ok) continue;
                 const float lat = lat_of(i);
-                slip[i] = wc::sheet::launch(slip[i], L + 1.25f, A.z + .08f, B.z, [&](float x) {
+                slip[i] = wc::sheet::launch(slip[i], L + 1.25f, top_of(i) + .08f, B.z, [&](float x) {
                     return wc::stream_surface(a + dir*x + side*lat, eng.rt_.water_level);
                 }, v0);
             }
@@ -588,7 +608,7 @@ void WaterSys::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
                 slip[i] = .5f * slip[i] + .5f * std::max({slip[i], launch[std::max(i-1,0)], launch[std::min(i+1,NC-1)]});
                 if (river) slip[i] += 0.30f;      // (clear of the water's own face behind it: the two crossed in rings)
                 const auto p = a + dir*slip[i] + side*lat_of(i);
-                col[i].lip = {p.x, A.z, p.y};
+                col[i].lip = {p.x, top_of(i), p.y};
             }
             // 3. the points: the roll-over on the water, then the throw
             for (int ci = 0; ci < NC; ++ci) {
@@ -606,7 +626,7 @@ void WaterSys::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
                     glm::vec3 q = c.interp ? glm::vec3(-1e9f) : at_l(s_lip - back, lat_of(ci));
                     const bool off_water = !c.interp && q.y < -1e8f;      // (the stream narrower up there: over the bank, faded out)
                     if (q.y < -1e8f) { q = lip - glm::vec3(dir.x, 0.0f, dir.y) * back; }
-                    q.y = glm::clamp(q.y, lip.y, lip.y + 0.1f + 0.05f * back) + 0.08f;      // (8 cm over the water: at 2.5 cm the stream's relief rose over it in patches and the clear water - seen steeply from above - showed the rock under the lip, 2026-11-29)
+                    q.y = glm::clamp(q.y, lip.y, std::min(lip.y + 0.1f + 0.35f * back, A.z + 0.1f + 0.05f * back)) + 0.08f;      // (8 cm over the water: at 2.5 cm the stream's relief rose over it in patches and the clear water - seen steeply from above - showed the rock under the lip, 2026-11-29)
                     // (v = -0.1 per metre back: the shader fades it in from 3 m to 0.6 m before the lip)
                     c.p.push_back(q); c.t.push_back(-back / 1.5f); c.v.push_back(off_water ? -0.3f : -0.1f * backs[r]);      // (t < 0: before the lip, running at 1.5 m/s - the strands stream over the bend)
                 }
@@ -624,7 +644,23 @@ void WaterSys::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
             int first = 0, last = NC - 1;      // (the sheet's own sides: where it has water)
             while (first < NC - 1 && !col[size_t(first)].ok) ++first;
             while (last > first && !col[size_t(last)].ok) --last;
-            auto u_of = [&](int ci) { return dx * float(std::min(ci - first, last - ci)); };      // (metres to the sheet's nearer side)
+            // (a stone in the edge parts the sheet: below it a gap as wide as the stone, closing on the way down. rock_formations.cpp)
+            std::vector<glm::vec2> split;      // (m across, half the gap)
+            if (!low_step) {
+                std::vector<glm::vec4> obs;
+                water_bed_obstacles(C.mid, hw + 4.0f, obs);
+                for (const glm::vec4& o : obs) {
+                    const glm::vec2 q = glm::vec2(o) - a;
+                    const float lat = glm::dot(q, side), on = glm::dot(q, dir), i = (lat - mid + hw) / dx;
+                    if (i < 0.0f || i > float(NC - 1) || !col[size_t(i)].ok || o.w < col[size_t(i)].lip.y + 0.05f) continue;
+                    if (const float s = slip[size_t(i)]; on > s - 1.3f && on < s + 0.6f) split.push_back({ lat, 0.22f * o.z });      // (the sheet thins out over a metre beside it as well: fall_edge)
+                }
+            }
+            auto u_of = [&](int ci, float f) {      // (metres to the sheet's nearer side; f: 0 at the edge, 1 at the foot)
+                float u = dx * float(std::min(ci - first, last - ci));
+                for (const glm::vec2& s : split) u = std::min(u, std::abs(lat_of(ci) - s.x) - s.y * (1.0f - 0.85f * f));
+                return u;
+            };
             // (row by row, from the bend down: drawn back to front - see below - as nothing here writes depth)
             const int nr = NO + NR;
             for (int r = 0; r + 1 < nr; ++r) {
@@ -633,11 +669,10 @@ void WaterSys::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
                     const Col &c0 = col[size_t(ci)], &c1 = col[size_t(ci) + 1];
                     if (!c0.ok || !c1.ok) continue;
                     const float l0 = lat_of(ci), l1 = lat_of(ci + 1);
-                    const float u0 = u_of(ci), u1 = u_of(ci + 1);
-                    auto V = [&](const Col& c, int rr, float lat, float u) {
-                        return Vertex{ c.p[size_t(rr)], glm::vec3(c.t[size_t(rr)], lat, tz), { u, c.v[size_t(rr)] } };
+                    auto V = [&](int i, const Col& c, int rr, float lat) {
+                        return Vertex{ c.p[size_t(rr)], glm::vec3(c.t[size_t(rr)], lat, tz), { u_of(i, std::max(c.v[size_t(rr)], 0.0f)), c.v[size_t(rr)] } };
                     };
-                    const Vertex q0 = V(c0, r, l0, u0), q1 = V(c1, r, l1, u1), q2 = V(c1, r + 1, l1, u1), q3 = V(c0, r + 1, l0, u0);
+                    const Vertex q0 = V(ci, c0, r, l0), q1 = V(ci + 1, c1, r, l1), q2 = V(ci + 1, c1, r + 1, l1), q3 = V(ci, c0, r + 1, l0);
                     C.v.insert(C.v.end(), { q0, q1, q2, q0, q2, q3 });
                 }
             }

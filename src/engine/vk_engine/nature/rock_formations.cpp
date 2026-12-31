@@ -1275,7 +1275,65 @@ void place_stream_boulders(const Env& env) {
         }
         s_along += L;
     }
-    log::infof("[rocks] stream boulders: %d placed of %d tried (%d under the surface), %zu small / %zu medium pieces", placed, tried, under, S.size(), M.size());
+    // STONES IN THE EDGE OF A FALL (2026-12-31): the ledge a brook goes over was bare from bank to bank. Two to four blocks stand in
+    // it, their tops clear of the water, and the sheet parts below them (water_spray.cpp water_fall_curtains).
+    int edge = 0;
+    std::vector<int> T;
+    for (const char* nm : { "boulder_l1", "boulder_l2", "boulder_l3", "boulder_l4" }) if (const int i = find(nm); i >= 0) T.push_back(i);
+    for (size_t k = 0; k + 1 < n; ++k) {
+        const glm::vec4 A = st.pts[k], B = st.pts[k + 1];
+        const float drop = A.z - B.z, L = glm::distance(glm::vec2(A), glm::vec2(B)), hw = std::abs(B.w);
+        if (!wc::joined(st, int(k)) || B.w >= 0.0f || drop <= 1.2f || hw > 7.0f || hw < 1.2f || L < 2.0f) continue;
+        const glm::vec2 d = (glm::vec2(B) - glm::vec2(A)) / L, side(-d.y, d.x);
+        Rng r(hash_u(uint32_t(int(B.x * 4.0f) + 65536), uint32_t(int(B.y * 4.0f) + 65536), 0x11F5u));
+        const bool r0 = r() < 0.5f;
+        // ONE IN A BROOK'S FALL, in a wide one two: a boulder bedded in the ledge, its head over the water and its brow through the
+        // sheet; and at the foot what fell off it before. (Whole boulders only: stacks and pillars stood in it like posts.)
+        const std::function<bool(glm::vec2, float, float, int)> rock = [&](glm::vec2 c, float top, float across, int under_it) {
+            const Piece& P = g_kit[size_t(T[size_t(r() * float(T.size())) % T.size()])];
+            const float sc = across / std::max(2.0f * radius_of(P, 1.0f), 0.05f), H = sc * P.bmax.y;
+            if (!try_add(env, int(&P - g_kit.data()), c, r.in(-3.14f, 3.14f), sc, 8, 0.0f, false)) return false;
+            Inst& in = g_inst.back();
+            const float dz = top - in.hi.y;
+            in.pos.y += dz; in.lo.y += dz; in.hi.y += dz;
+            if (!clear_of_roads(in)) { g_inst.pop_back(); --g_why[8]; return false; }
+            ++edge;
+            // (the ledge falls away under it: what it lies on, a wider one, a little further out and to a side - nothing hangs)
+            if (top - H > env.ground(c.x, c.y) - 0.05f && under_it > 0) rock(c + d * r.in(0.10f, 0.35f) + side * (r.in(-0.22f, 0.22f) * across), top - 0.62f * H, across * r.in(1.05f, 1.25f), under_it - 1);
+            return true;
+        };
+        for (int i = 0; i < (hw > 3.4f ? 2 : 1) && !T.empty(); ++i) {
+            const float lat = (i == 0 ? r.in(0.15f, 0.45f) : -r.in(0.60f, 0.95f)) * (r0 ? 1.0f : -1.0f) * hw, up = r.in(0.10f, 0.40f);
+            const float big = std::min(r.in(0.75f, 1.0f) * drop, 0.7f * hw);
+            float al = 0.0f, fl = 0.0f; wc::lip_at(st, int(k), lat, al, fl);
+            rock(glm::vec2(A) + d * (al + 0.35f) + side * lat, A.z + up, std::max(big, 1.2f), 2);
+            if (r() < 0.75f) rock(glm::vec2(A) + d * (al + fl + r.in(0.5f, 1.3f)) + side * (lat + r.in(-0.35f, 0.35f) * hw), B.z + r.in(0.15f, 0.55f), r.in(1.0f, 1.0f + 0.4f * drop), 1);
+        }
+        const int many = std::clamp(int(hw * 0.7f + r() * 1.4f), 1, 4);
+        for (int i = 0; i < many; ++i) {
+            // (one to each stretch of it, nearer its ends than its middle or not, never in the middle of the water)
+            const float lat = ((float(i) + r.in(0.15f, 0.85f)) / float(many) * 2.0f - 1.0f) * 0.95f * hw;
+            float al = 0.0f, fl = 0.0f; wc::lip_at(st, int(k), lat, al, fl);
+            // (where the ledge under it is highest in the last metre and a half: right at the edge the ground's one-metre cells fall away already)
+            glm::vec2 c(0.0f); float bed = -1e9f;
+            for (float back = 0.1f; back < 1.55f; back += 0.2f) {
+                const glm::vec2 q = glm::vec2(A) + d * (al - back) + side * lat;
+                if (const float g = env.ground(q.x, q.y); g > bed + 0.06f) { bed = g; c = q; }
+            }
+            const std::vector<int>& set = r() < 0.6f ? M : S;
+            const int piece = set[size_t(r() * float(set.size())) % set.size()];
+            const Piece& P = g_kit[size_t(piece)];
+            // (as large as it takes to stand on the ledge and reach out of the water, up to two metres across)
+            const float top = A.z - wc::lip_sag(st, int(k), lat) + r.in(0.12f, 0.45f);
+            const float across = std::max(2.0f * radius_of(P, 1.0f), 0.05f), sc = std::max(r.in(0.75f, 1.0f + 0.10f * std::min(hw, 5.0f)) / across, (top - bed + 0.12f) / std::max(P.bmax.y, 0.05f)), H = sc * P.bmax.y;
+            if (sc * across > 2.6f || !try_add(env, piece, c, r.in(-3.14f, 3.14f), sc, 8, 0.0f, true, 1000.0f)) continue;      // (too low to stand on the ledge and reach out of the water)
+            Inst& in = g_inst.back();
+            const float dz = top - in.hi.y;
+            in.pos.y += dz; in.lo.y += dz; in.hi.y += dz;
+            ++edge;
+        }
+    }
+    log::infof("[rocks] stream boulders: %d placed of %d tried (%d under the surface), %zu small / %zu medium pieces; %d in the edges of falls", placed, tried, under, S.size(), M.size(), edge);
 }
 
 // THE STATION RIVER'S STONES AND WOOD (2026-12-24, second round; `river` courses of home.streams): blocks fallen out of the bedrock

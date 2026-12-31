@@ -33,7 +33,8 @@ struct VulkanEngine::HeightMaps {
     struct Stage { VkBuffer buf = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; };
     struct Image { VkImage image = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; VkImageView view = VK_NULL_HANDLE; };
     std::future<Stage> job;
-    Image coming;
+    Image coming, old;                        // (old: the one just exchanged, freed when the frames that read it are through)
+    int   old_at = 0;                         // (the frame it was exchanged in)
     bool coming_small = false, copied = false, copying = false;
 
     static HeightMaps& of(VulkanEngine& E);
@@ -42,6 +43,8 @@ struct VulkanEngine::HeightMaps {
     static void upload_delta(VulkanEngine& E, const std::vector<float>& delta, VkImageLayout from);
     static void dug(VulkanEngine& E, int x0, int z0, int x1, int z1);                     // these texels changed: their blocks get memory and are filled
     static Image make_full_image(VulkanEngine& E, int side);
+    static constexpr int kOldFrames = 8;
+    static void free_old(VulkanEngine& E);
     static void tick(VulkanEngine& E, const glm::vec3& eye);
     static void destroy(VulkanEngine& E);
 };

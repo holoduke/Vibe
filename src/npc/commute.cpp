@@ -85,10 +85,18 @@ struct Lane {
     int start_parent = -1, end_target = -1;
     struct Conflict { int lane; float u_other, u_mine; float u_stop = -1.0f; };      // (u_stop: where it waits - stop_clear)
     std::vector<Conflict> conf;         // (minor lanes: where they meet or cross another lane, in order along this one)
+    std::vector<glm::vec4> box;         // (every kBoxPts of the points: the ground they cover - x0, z0, x1, z1; finish)
     std::vector<float> cs_hint;         // (a lane that leaves or joins the course: the course's metres nearest each point within 15 m of it, else -1 - beside_course)
 };
 
+constexpr size_t kBoxPts = 24;
 void finish(Lane& L) {
+    L.box.clear();
+    for (size_t i = 0; i < L.p.size(); i += kBoxPts) {
+        glm::vec4 b(L.p[i].x, L.p[i].z, L.p[i].x, L.p[i].z);
+        for (size_t j = i + 1; j < std::min(i + kBoxPts, L.p.size()); ++j) b = glm::vec4(std::min(b.x, L.p[j].x), std::min(b.y, L.p[j].z), std::max(b.z, L.p[j].x), std::max(b.w, L.p[j].z));
+        L.box.push_back(b);
+    }
     L.u.assign(L.p.size(), 0.0f);
     for (size_t i = 1; i < L.p.size(); ++i) L.u[i] = L.u[i - 1] + glm::distance(xz(L.p[i]), xz(L.p[i - 1]));
     L.len = L.u.empty() ? 0.0f : L.u.back();
@@ -2270,6 +2278,10 @@ struct Commute::Impl {
         for (const Lane& L : lanes) {
             const size_t n = L.p.size();
             for (size_t i = 0; i + 1 < n; ++i) {
+                if (i % kBoxPts == 0) {
+                    const glm::vec4& bx = L.box[i / kBoxPts];
+                    if (bx.x > p.x + 40.0f || bx.z < p.x - 40.0f || bx.y > p.z + 40.0f || bx.w < p.z - 40.0f) { i += kBoxPts - 1; continue; }
+                }
                 const glm::vec3& a = L.p[i]; const glm::vec3& b = L.p[i + 1];
                 if (std::abs(a.x - p.x) > 40.0f || std::abs(a.z - p.z) > 40.0f || std::abs(a.y - p.y) > 4.0f) continue;
                 const glm::vec2 ab = xz(b) - xz(a); const float l2 = glm::dot(ab, ab);
@@ -2429,7 +2441,8 @@ struct Commute::Impl {
     // (npc/hazard.h kOffRoad) - nothing beyond; then the land (what stands, slopes, water) and everything that
     // stands in the one space of all vehicles.
     static constexpr uint64_t kWideKey = 0x8000000000000000ull;      // (a place's name with this bit: the WIDE square was tried there - look_round)
-    std::shared_ptr<PlanGrid> paint(const Car& c, glm::vec2 a, glm::vec2 b, bool wide) const {
+    // (`from`: the pose the plan begins at when that is not where the car stands - room for the car there too)
+    std::shared_ptr<PlanGrid> paint(const Car& c, glm::vec2 a, glm::vec2 b, bool wide, const CarPose* from = nullptr) const {
         auto G = std::make_shared<PlanGrid>();
         const glm::vec2 mid = 0.5f * (a + b);
         const float half = std::clamp(0.5f * glm::distance(a, b) + 20.0f, 26.0f, 46.0f);
@@ -2438,6 +2451,10 @@ struct Commute::Impl {
         for (const Lane& L : lanes) {
             glm::vec2 wide_at(1e9f);
             for (size_t i = 0; i + 1 < L.p.size(); ++i) {
+                if (i % kBoxPts == 0) {      // (none of the next ones near: on to those after them)
+                    const glm::vec4& bx = L.box[i / kBoxPts];
+                    if (bx.x > mid.x + reach || bx.z < mid.x - reach || bx.y > mid.y + reach || bx.w < mid.y - reach) { i += kBoxPts - 1; continue; }
+                }
                 const glm::vec3& p = L.p[i];
                 if (std::abs(p.x - mid.x) > reach || std::abs(p.z - mid.y) > reach || std::abs(p.y - c.pos.y) > 3.0f) continue;
                 G->lay_disc(xz(p), kOffRoad - 1.9f, kSurfGrass);
@@ -2465,6 +2482,7 @@ struct Commute::Impl {
         }
         const CarGeom g = geom_of(c);
         G->free_box(xz(c.pos), c.yaw, g.hl + 0.2f, g.hw + 0.1f);
+        if (from) G->free_box(from->p, from->yaw, g.hl + 0.2f, g.hw + 0.1f);
         G->finish();
         return G;
     }
@@ -2480,8 +2498,7 @@ struct Commute::Impl {
         const CarPose start = from ? *from : CarPose{ xz(c.pos), c.yaw };
         const glm::vec3 far_p = path_at(to, std::min(from_s + 14.0f, to.len));
         const auto t0 = std::chrono::steady_clock::now();
-        auto G = paint(c, start.p, xz(far_p), (key & kWideKey) != 0);
-        if (from) { G->free_box(start.p, start.yaw, g.hl + 0.2f, g.hw + 0.1f); G->finish(); }
+        auto G = paint(c, start.p, xz(far_p), (key & kWideKey) != 0, from);
         const double paint_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         man->painted(paint_ms);
         // VIBE_DUMP_PLAN=<n>: the squares painted for a way round after the first n (twelve of them), as letters in the

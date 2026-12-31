@@ -462,6 +462,9 @@ float pier_current(size_t i) {
         const wc::Course& st = wc::stream(g_pier_wl);
         if (A.drop > 0.5f && k >= 0 && size_t(k + 1) < st.pts.size() && A.surf < st.pts[size_t(k + 1)].z + 0.35f * A.drop)
             U = std::min(U, 1.4f);
+        // (2026-12-31: nor has a rock that stands in the fall itself a wake: the water drops past it. With the face's 4.5 m/s the drawdown
+        //  behind it let the face sink under the folds of the bed, dark slivers through the sheet)
+        if (A.drop > 1.2f && A.slope > 0.35f) U = std::min(U, 0.8f);
         if (A.foot > 0.15f) U = std::min(U, glm::mix(U, 1.4f, glm::smoothstep(0.15f, 0.5f, A.foot)));
     }
     g_pier_u[i] = U;

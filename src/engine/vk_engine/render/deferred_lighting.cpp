@@ -113,10 +113,11 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
     // Visibility, lighting and both indirect filters share this layout.
     {
         const auto bindings = descriptors::deferred_bindings(kTextureCount, deferred_stages());
-        // (27, the albedo pictures: the texture streamer writes a slot's new image while frames run - tex_stream_gpu.cpp)
+        // (27, the albedo pictures: the texture streamer writes a slot's new image while frames run - tex_stream_gpu.cpp; 21, the full height
+        //  map: likewise, terrain/height_maps.cpp)
         std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
         for (size_t i = 0; i < bindings.size(); ++i)
-            if (bindings[i].binding == 27) flags[i] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+            if (bindings[i].binding == 27 || bindings[i].binding == 21) flags[i] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
         VkDescriptorSetLayoutBindingFlagsCreateInfo lfi{};
         lfi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
         lfi.bindingCount = uint32_t(flags.size());
@@ -532,6 +533,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         // array) and buffer once. All buffer ranges here are fixed.
         uint64_t sig = 1469598103934665603ull;
         for (const auto& write : w) {
+            if (write.dstBinding == 21) continue;      // (written where the height map is exchanged, without a wait: write_height_full_bindings)
             if (write.pImageInfo) {
                 for (uint32_t t = 0; t < write.descriptorCount; ++t) {
                     const auto& image = write.pImageInfo[t];

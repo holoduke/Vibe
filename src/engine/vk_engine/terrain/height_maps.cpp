@@ -218,17 +218,25 @@ VulkanEngine::HeightMaps::Image VulkanEngine::HeightMaps::make_full_image(Vulkan
     return m;
 }
 
+void VulkanEngine::HeightMaps::free_old(VulkanEngine& E) {
+    HeightMaps& S = of(E);
+    if (S.old.view) vkDestroyImageView(E.device_, S.old.view, nullptr);
+    if (S.old.image) vmaDestroyImage(E.allocator_, S.old.image, S.old.alloc);
+    S.old = {};
+}
+
 // Once a frame, before anything is recorded: the full map as the camera's distance from the tile asks. Read on a worker,
-// copied beside the frames, exchanged when it is there - and only then with the frames in flight done, as every set names it.
+// copied beside the frames, exchanged when it is there. (2026-12-31: without a wait for the frames in flight - one frame of 12 ms and
+// more on every way out of the tile and back. They may read the old map or the new: both are whole, and the old one lives on for them.)
 void VulkanEngine::HeightMaps::tick(VulkanEngine& E, const glm::vec3& eye) {
     if (whole() || !E.terrain_height_full_image_ || E.terrain_data_.heights.empty()) return;
     HeightMaps& S = of(E);
-    if (S.copying && S.copied) {
+    if (S.old.image && int(E.frame_number_) - S.old_at > kOldFrames) free_old(E);
+    if (S.copying && S.copied && !S.old.image) {
         S.copying = S.copied = false;
         CPU_SCOPE("height-map swap");
-        E.wait_gpu_frames_idle();
-        vkDestroyImageView(E.device_, E.terrain_height_full_view_, nullptr);
-        vmaDestroyImage(E.allocator_, E.terrain_height_full_image_, E.terrain_height_full_alloc_);
+        S.old = { E.terrain_height_full_image_, E.terrain_height_full_alloc_, E.terrain_height_full_view_ };
+        S.old_at = int(E.frame_number_);
         E.terrain_height_full_image_ = S.coming.image; E.terrain_height_full_alloc_ = S.coming.alloc; E.terrain_height_full_view_ = S.coming.view;
         S.coming = {}; S.reduced = S.coming_small;
         ++E.height_full_gen_;
@@ -290,6 +298,7 @@ void VulkanEngine::HeightMaps::destroy(VulkanEngine& E) {
     HeightMaps& S = *E.height_maps_;
     if (S.job.valid()) { const Stage st = S.job.get(); if (st.buf) vmaDestroyBuffer(E.allocator_, st.buf, st.alloc); }
     if (S.copying) gpu_async_reap(E.device_, true);
+    free_old(E);
     if (S.coming.view) vkDestroyImageView(E.device_, S.coming.view, nullptr);
     if (S.coming.image) vmaDestroyImage(E.allocator_, S.coming.image, S.coming.alloc);
     if (S.sparse && E.terrain_height_image_) { vkDestroyImage(E.device_, E.terrain_height_image_, nullptr); E.terrain_height_image_ = VK_NULL_HANDLE; }
