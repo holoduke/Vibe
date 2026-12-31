@@ -1005,6 +1005,8 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
     // dense line from each engine; the wings' wake rolls the two up, carries them down and apart; after some seconds they billow into puffs,
     // spread, join, are torn and dry up from the edges. How long depends on the air: high and cold they hang for 25 s, low down for a few.
     // In a hard turn the air over the wing tips condenses too, for a moment.
+    // (2026-12-31, the owner: "the trail must be hardly visible from close up". From beside the aircraft its trail was two solid white beams; ice crystals that thin are seen only
+    //  through a long way of them, from afar and against the sky. Near the eye a hint; and a jet low over the land leaves next to nothing: the air there is too warm.)
     fn_part([&] {
     for (const auto& f : eng.spacejet_->flights) {
         if (f.trail.size() < 2) continue;
@@ -1019,7 +1021,7 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
                     if (i > 0 && tp.t - f.trail[i - 1].t > 1.0f) flush();      // (on the ground in between)
                     // (older than 3 s one point in four: they lie on a smooth line, half a second apart)
                     if (age > 3.0f && i + 1 < f.trail.size() && uint32_t(tp.t / 0.36f) == uint32_t(f.trail[i + 1].t / 0.36f)) continue;
-                    const float high = glm::smoothstep(70.0f, 420.0f, tp.p.y - eng.rt_.water_level), life = tips ? 0.9f : glm::mix(6.0f, 25.0f, high);
+                    const float high = glm::smoothstep(150.0f, 1100.0f, tp.p.y - eng.rt_.water_level), life = tips ? 0.9f : glm::mix(6.0f, 25.0f, high);
                     if (age > life) { flush(); continue; }
                     const float u = age / life, key = std::fmod(tp.t, 600.0f) * 40.0f + float(f.id) * 31.0f + float(s) * 11.0f;
                     const float gap = tips ? 1.0f : glm::smoothstep(0.05f, 0.22f, age), end = 1.0f - glm::smoothstep(0.55f, 1.0f, u);
@@ -1032,7 +1034,8 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
                     const float wide = tips ? (0.10f + 0.35f * age) * f.scale : (0.16f + 0.34f * std::pow(age, 0.72f)) * f.scale * (1.0f + 0.35f * billow * std::sin(tp.t * 4.7f + 2.0f * float(s)));
                     const float shown = min_w(at, wide, 0.7f), thin = wide / shown;      // (a trail thinner than a pixel is fainter, not wider)
                     p.push_back(at); w.push_back(shown);
-                    const float dense = tips ? 0.75f * glm::smoothstep(1.7f, 3.6f, tp.g) * (1.0f - u) : glm::mix(0.50f, 0.95f, high) / (1.0f + 0.05f * age);
+                    const float afar = glm::mix(0.05f, 1.0f, glm::smoothstep(150.0f, 1400.0f, glm::distance(at, eye)));
+                    const float dense = tips ? 0.30f * glm::smoothstep(1.9f, 4.2f, tp.g) * (1.0f - u) * glm::mix(0.35f, 1.0f, afar) : glm::mix(0.30f, 0.95f, high) * afar / (1.0f + 0.05f * age);
                     a.push_back(gap * end * dense * std::sqrt(thin)); tint.push_back(glm::vec3(age, u, key));
                 }
                 flush();
