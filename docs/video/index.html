@@ -7,8 +7,8 @@
 <meta name="description" content="Watch the official Vibe trailer or jump to a scene on the island.">
 <meta property="og:title" content="Vibe · Chapter 1 — The Launch">
 <meta property="og:type" content="video.other">
-<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=film49">
-<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=film49">
+<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=film55">
+<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=film55">
 <meta property="og:video:type" content="video/mp4">
 <meta property="og:video:width" content="1280">
 <meta property="og:video:height" content="720">
@@ -66,37 +66,36 @@
   <section aria-label="Vibe trailer">
     <div>
       <div class="screen">
-        <video id="movie" controls playsinline preload="metadata" aria-label="Vibe official trailer" poster="poster.png?v=film49">
-          <source src="trailer_av1.mp4?v=film49" type='video/mp4; codecs="av01.0.09M.10, mp4a.40.2"'>
-          <source src="trailer.mp4?v=film49" type="video/mp4">
+        <video id="movie" controls playsinline preload="metadata" aria-label="Vibe official trailer" poster="poster.png?v=film55">
+          <source src="trailer_av1.mp4?v=film55" type='video/mp4; codecs="av01.0.09M.10, mp4a.40.2"'>
+          <source src="trailer.mp4?v=film55" type="video/mp4">
         </video>
         <button id="sound" hidden>Turn on sound</button>
       </div>
       <footer>
-        <span>Official trailer · 6:08 · 1080p60</span>
-        <a href="trailer.mp4?v=film49">Open MP4 ↗</a>
+        <span>Official trailer · 6:21 · 1080p60</span>
+        <a href="trailer.mp4?v=film55">Open MP4 ↗</a>
       </footer>
     </div>
     <nav aria-label="Trailer chapters">
       <h2>Chapters</h2>
       <a href="?play=1&amp;t=0"><span>0:00</span>Opening</a>
       <a href="?play=1&amp;t=72.5"><span>1:12</span>From space</a>
-      <a href="?play=1&amp;t=84"><span>1:24</span>Island life</a>
-      <a href="?play=1&amp;t=101.5"><span>1:41</span>The cargo ship</a>
-      <a href="?play=1&amp;t=112"><span>1:52</span>Speedboat</a>
-      <a href="?play=1&amp;t=121.5"><span>2:01</span>The cliffs</a>
-      <a href="?play=1&amp;t=133.5"><span>2:13</span>The balloon</a>
+      <a href="?play=1&amp;t=87.5"><span>1:27</span>Island life</a>
+      <a href="?play=1&amp;t=106.5"><span>1:46</span>The car park</a>
+      <a href="?play=1&amp;t=118.5"><span>1:58</span>Speedboat</a>
+      <a href="?play=1&amp;t=130"><span>2:10</span>The power station</a>
       <a href="?play=1&amp;t=142.5"><span>2:22</span>Up the volcano</a>
-      <a href="?play=1&amp;t=158.5"><span>2:38</span>The night</a>
-      <a href="?play=1&amp;t=183.5"><span>3:03</span>Boarding</a>
-      <a href="?play=1&amp;t=193"><span>3:13</span>Through the mountain</a>
-      <a href="?play=1&amp;t=218"><span>3:38</span>Neo City</a>
-      <a href="?play=1&amp;t=255.5"><span>4:15</span>On the road</a>
-      <a href="?play=1&amp;t=264"><span>4:24</span>Crashes</a>
-      <a href="?play=1&amp;t=285.5"><span>4:45</span>Two races</a>
-      <a href="?play=1&amp;t=318.5"><span>5:18</span>Flight and launch</a>
-      <a href="?play=1&amp;t=345.5"><span>5:45</span>The megalodon</a>
-      <a href="?play=1&amp;t=352.1"><span>5:52</span>The club</a>
+      <a href="?play=1&amp;t=158.5"><span>2:38</span>Through the mountain</a>
+      <a href="?play=1&amp;t=182"><span>3:02</span>Neo City</a>
+      <a href="?play=1&amp;t=219.5"><span>3:39</span>Five crashes</a>
+      <a href="?play=1&amp;t=250"><span>4:10</span>Over the coast</a>
+      <a href="?play=1&amp;t=269"><span>4:29</span>Two races</a>
+      <a href="?play=1&amp;t=303.5"><span>5:03</span>The beach bar</a>
+      <a href="?play=1&amp;t=322"><span>5:22</span>Boarding</a>
+      <a href="?play=1&amp;t=330.5"><span>5:30</span>Flight and launch</a>
+      <a href="?play=1&amp;t=358.5"><span>5:58</span>The megalodon</a>
+      <a href="?play=1&amp;t=365.1"><span>6:05</span>The club</a>
     </nav>
   </section>
 </main>
@@ -109,11 +108,11 @@
 
   // Old shared gallery links now seek to the closest scene in the film.
   const demos = {
-    bus: 40, tower: 84, walk: 84, longbar: 166, water: 112, tennis: 91.5, soccer: 91.5,
-    moorings: 101.5, breakers: 121.5, cascade: 121.5, castle: 121.5, bruna: 150.5, ridgeline: 142.5, rockfall: 142.5,
-    roadtrip: 255.5, crossroads: 255.5, escape: 264, highway: 255.5, tunnel: 193, neocity: 218, dirt: 285.5, afterdark: 158.5, cars: 298,
-    firelight: 166, rollover: 264, impact: 264, windscreen: 264, shatter: 264, flight: 318.5, cockpit: 318.5,
-    parachute: 339, launch: 328, pad: 328, fromorbit: 72.5
+    bus: 40, tower: 87.5, walk: 87.5, longbar: 312.6, water: 118.5, tennis: 96.5, soccer: 96.5,
+    moorings: 250, breakers: 250, cascade: 262.1, castle: 262.1, bruna: 142.5, ridgeline: 142.5, rockfall: 142.5,
+    roadtrip: 169, crossroads: 106.5, escape: 236.6, highway: 169, tunnel: 158.5, neocity: 182, dirt: 269, afterdark: 303.5, cars: 281.6,
+    firelight: 303.5, rollover: 241.4, impact: 219.5, windscreen: 219.5, shatter: 231.1, flight: 330.5, cockpit: 330.5,
+    parachute: 351.1, launch: 340.1, pad: 340.1, fromorbit: 72.5
   };
 
   function markChapter() {
