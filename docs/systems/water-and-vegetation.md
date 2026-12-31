@@ -141,6 +141,20 @@ Seen from a boat moving along the river, every tree between 60 and 150 m wore a 
 Cost: none measurable (three views, 3440 x 1400: +0.0 to +0.17 ms of 15). Shimmer of a held view, relative to brightness: +1 to +3 %.
 To see such faults, film a ride (`VIBE_FILM_PATH`, `VIBE_TEST_HOLD=1`, `VIBE_SHOT_SEQ`): most of them do not show in a still picture.
 
+## Bare trees have twigs (2026-12-31)
+
+The owner: "... and so the same with trees" (photorealistic, blending, performance). In winter the limbs of a broadleaf tree or a bush stopped where its leaves began: a wood was a stand of spikes.
+
+- **A leaf card turns into a twig** (`veg.vert`, the winter block): as its leaf goes, 62 in 100 of the cards come back as one bare twig (`kVegTwig` on the card's number, `kTwigShare`). No new geometry and
+  no picture: `veg_leaf.glsl veg_twig` draws a bent stem, side twigs left and right by turns and twiglets on those, each found by folding the card onto the nearest one. A line under a pixel wide is
+  drawn a pixel wide and shrinks back at a distance of its own, so a crown thins out and does not turn into dots; a card seen from its side keeps only its stem.
+- **It is wood** (`cube.frag`, `twig`): bark's light, no leaf's; its normal is turned to the eye, and snow lies on some of them.
+- **Real limbs stay longer in winter**: thin ones were dropped early because leaves hid their ends.
+- **What decides about a whole card must be the same at its four corners to the bit.** `tone` is not (it is made of a difference of two positions): corners that disagreed on "a twig or nothing" left a card
+  with a corner without data - blue sparks and long pale stripes against the sky. The card's own whole number `q` is. How it was found: the lighting pass marked every pixel far too blue
+  by the path it came through, and `VIBE_VEG_NO_EQ=1` made them many times more, so the plant shader itself wrote them.
+- **Cost** (3440 x 1400): winter +0.45 ms under a big oak (0.13 drawing, the rest is lighting tree where there was sky), +0.25 by a brook in a wood; summer nothing. Not in the ray scene: a twig throws no shadow of its own.
+
 ## Limbs that bend, thicker and taller trees (2026-12-31)
 
 From close by the branches were straight poles with five to seven sides, and all trees had much the same build. `engine/eztree.cpp` grows them differently now:
