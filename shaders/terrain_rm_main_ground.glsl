@@ -101,6 +101,24 @@
 #define rm_baked false
 #endif
 #endif
+    // A MOUNTAIN'S STEEP FACE FROM AFAR (2026-12-31): the picture is laid out from above, and down a slope of 50 or 60 degrees its texels are drawn out
+    // into brush strokes. The rock there is one cheap picture seen from in front (mountain_face.glsl): it is laid over once more, per pixel. Not
+    // where snow lies in the picture (nothing else up there is that bright), nor far off, where it is a mean colour anyway.
+    if (rm_baked && !water_only && pos.y > 100.0 && t > 14.0 && t < 1800.0 && hw_pave < 0.1) {
+        float mk = mountain_share(pos) * smoothstep(14.0, 30.0, t) * (1.0 - smoothstep(1300.0, 1800.0, t)) * (1.0 - smoothstep(0.24, 0.38, dot(mate, vec3(0.3333))));
+        vec3  mn;
+        if (mk > 0.01 && rm_bake_macro_n(pos, t, mn, 0.4)) {
+            if (g_patch_steep > 0.0) mn = normalize(mix(mn, g_patch_n, g_patch_steep));
+            mk *= smoothstep(0.27, 0.43, 1.0 - mn.y + 0.10 * (tile_noise2(pos.xz, 0.09, vec2(6.0)) - 0.5));
+            if (mk > 0.01) mk *= (1.0 - smoothstep(0.0, 0.35, sand_ground(pos.xz))) * (rm_dry_on() ? 1.0 - smoothstep(0.3, 0.5, rm_dry(pos.xz)) : 1.0);
+            if (mk > 0.01) {
+                vec3 mf_alb, mf_grad;
+                mountain_face(pos, mn, t * 2.0 * scene.viewport.w, mf_alb, mf_grad);
+                mate = mix(mate, mf_alb, 0.92 * mk);
+                nor  = normalize(mix(nor, normalize(mn - mf_grad), 0.85 * mk));
+            }
+        }
+    }
     // (a baked pixel takes the low-resolution pass's sun shadows too, as the per-pixel path does below:
     //  without them its own full-resolution march put hard shadows of the sand's lumps on it, dark
     //  stains the per-pixel path - softened by that pass - never showed)
@@ -813,6 +831,15 @@
             }
             {
                 float steep = smoothstep(0.56, 0.78, 1.0 - nor.y);
+                // (the mountains: from 43 degrees on, all of it at 55, where the first walls stand; the edge frayed - mountain_face.glsl)
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
+                float mountain = mountain_share(pos);
+                if (mountain > 0.0 && rm_dry_on()) mountain *= 1.0 - smoothstep(0.3, 0.5, rm_dry(pos.xz));
+                if (mountain > 0.0) {
+                    mountain *= 1.0 - smoothstep(0.0, 0.35, sand_ground(pos.xz));
+                    steep = mix(steep, smoothstep(0.27, 0.43, 1.0 - g_slope_n.y + 0.10 * (tile_noise2(pos.xz, 0.09, vec2(6.0)) - 0.5) + 0.05 * (nD.a - 0.5)), mountain);
+                }
+#endif
                 if (steep > 0.01) {
                     rm_cliff = steep * dw;
                     rm_cliff_sand = smoothstep(0.0, 0.35, sand_ground(pos.xz));     // (full in the country: its 28 m noise let the grey rock through - fourth pass)
@@ -843,6 +870,16 @@
                         if (rm_cliff_sand < 0.999) rm_cliff_alb = rk_gradient(pos, rm_cliff_alb * rk_tone, 1.0 - clamp(nor.y, 0.0, 1.0), scene.water_params.y);
                         rm_cliff_grad *= rm_cliff;
                     }
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
+                    if (mountain > 0.01) {
+                        vec3 mf_alb, mf_grad;
+                        mountain_face(pos, g_slope_n, fp, mf_alb, mf_grad);
+                        float grain = mix(1.0, clamp(dot(aK, vec3(0.333)), 0.5, 1.6), 0.5 * (1.0 - smoothstep(9.0, 40.0, t)));
+                        rm_cliff_alb = mix(rm_cliff_alb, mf_alb * grain, mountain);
+                        rm_cliff_grad = mix(rm_cliff_grad, mf_grad * rm_cliff, mountain);
+                        fr_g *= 1.0 - mountain;
+                    }
+#endif
                     // In the WHITE SANDSTONE COUNTRY (sandstone_region.glsl sand_ground) the face is that
                     // sandstone: cream with level beds of pink and ochre and the varnish's streaks, the
                     // formations' own palette (sand_key_colour) from the strata in the world

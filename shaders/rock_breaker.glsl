@@ -107,10 +107,10 @@ vec3 rk_gradient(vec3 wp, vec3 c, float k, float sea) {
 // the world. Nv: the mesh's own normal (world). k: how much of the baked normal and height is
 // in (it leaves as a texel shrinks under a pixel: the unwrap's islands run into each other in
 // the small mips).
-struct RkBake { vec3 n; float h; float ao; float w; float k; };
+struct RkBake { vec3 n; float h; float ao; float w; float k; vec3 o; };      // (o: the baked normal in the piece's own axes; a wall's plane where there is none)
 RkBake rk_bake(vec2 uv, float piece, mat3 m, vec3 Nv) {
     RkBake b;
-    b.n = Nv; b.h = 0.5; b.ao = 1.0; b.w = 0.0; b.k = 0.0;
+    b.n = Nv; b.h = 0.5; b.ao = 1.0; b.w = 0.0; b.k = 0.0; b.o = vec3(0.0, 0.42262, 0.90631);
     if (piece < -0.5 || piece > gfx.rock.x - 0.5) return b;
     float pn = floor(piece + 0.5);
     int   sw = int(gfx.rock.y + 0.5);
@@ -126,6 +126,7 @@ RkBake rk_bake(vec2 uv, float piece, mat3 m, vec3 Nv) {
         vec2 a = hk ? textureGrad(u_rock_bake_h, vec3(uv, l), dx, dy).rg : textureGrad(u_rock_bake, vec3(uv, l), dx, dy).rg;
         vec2 d = hk ? textureGrad(u_rock_bake_h, vec3(uv, l + 1.0), dx, dy).rg : textureGrad(u_rock_bake, vec3(uv, l + 1.0), dx, dy).rg;
         vec3 no = vec3(a.x, d.x, a.y) * 2.0 - 1.0;
+        b.o = normalize(mix(b.o, no, b.k) + vec3(0.0, 0.0, 1e-4));
         // A filtered texel across a cavity can combine opposite walls.
         // Fade those ambiguous directions back to the geometric surface.
         vec3 wn = m * no;
@@ -145,9 +146,19 @@ layout(set = 0, binding = 85) uniform sampler2DArray u_scan_col;
 layout(set = 0, binding = 86) uniform sampler2DArray u_scan_nrm;
 const float kRkBlocks = 4.0, kRkStacks = 3.0;       // (engine/cliff_assets.h kScanBlocks, kScanStacks)
 struct RkScan { vec3 c; vec3 n; float fp; };
-bool rk_is_scan(float piece) { float k = floor(piece + 0.5) - gfx.scan.x; return k > -0.5 && k < gfx.scan.y - 0.5; }
-RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv) {
-    float k = floor(piece + 0.5) - gfx.scan.x, layer = k;
+// The mountains' walls (tools/rocks/vary_cliffs.py, engine/cliff_assets.h kVary: a test compares them) come after those: which wall each is made
+// from - its photograph -, less than 0 its mirror image (-1 - the wall).
+const int kRkVary[12] = int[12](-1, 0, -2, 1, -3, 2, -4, 3, -5, -7, -8, -9);
+bool rk_is_scan(float piece) { float k = floor(piece + 0.5) - gfx.scan.x; return gfx.scan.y > 0.5 && k > -0.5 && k < gfx.scan.y + 11.5; }
+// lean: the bake's normal there (RkBake.o). On a mountain's wall that is how its bent plane leans, which the photograph's fine normal goes along with.
+RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean) {
+    float k = floor(piece + 0.5) - gfx.scan.x, layer = k, over = 1.0;
+    bool vary = k > gfx.scan.y - 0.5;
+    if (vary) {
+        int w = kRkVary[clamp(int(k - gfx.scan.y + 0.5), 0, 11)];
+        over = w < 0 ? -1.0 : 1.0;
+        layer = k = float(w < 0 ? -1 - w : w);
+    }
     vec2 dx = dFdx(uv), dy = dFdy(uv);
     if (k > gfx.scan.z - 0.5) {                          // (a small piece: a quarter of a picture)
         float q = k - gfx.scan.z;
@@ -170,6 +181,12 @@ RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv) {
     if (abs(k - gfx.scan.z + 0.5 * kRkStacks + 0.5) < 0.5 * kRkStacks) {      // (the sea stack and the crags, the last with a picture of their own: u goes round it - make_scan_cliffs.py drum_unwrap)
         float a = (uv.x * 2.0 - 1.0) * 3.14159265, ca = cos(a), sa = sin(a);
         t = vec3(t.x * ca + t.z * sa, t.y, t.z * ca - t.x * sa);
+    }
+    if (vary) {
+        const vec3 plane = vec3(0.0, 0.42262, 0.90631);
+        t.x *= over;
+        float up = max(dot(lean, plane), 0.3);
+        t = normalize(t + (lean - plane * up) * (dot(t, plane) / up));      // (what is pushed out of a plane by a height keeps its place along it: its normal loses the height's slope)
     }
     vec3 wn = normalize(m * t);
     r.n = normalize(mix(Nv, wn, smoothstep(-0.10, 0.20, dot(wn, Nv))));      // (the hidden back shows the front's picture: its own normal there)

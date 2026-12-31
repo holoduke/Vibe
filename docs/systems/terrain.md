@@ -460,6 +460,25 @@ Every cliff wall, sea stack, crag and fallen block is photo-scanned rock: 13 wal
   next gets every other job. `VIBE_LOG_CLIFFS=1` says per cell how far off it was made and how many of its walls "stood" already.
 - **Cost** (2026-12-28, 1280 x 720, four views of the coast and the highway, one run each): GPU 7.1 / 6.3 / 5.7 / 6.9 ms, before 7.4 / 6.3 / 5.7 / 7.2; video memory +73 MB.
 
+#### The mountains (2026-12-31)
+
+The owner: "go for next round of mountain rock improvements". The high ridges looked like a dry stone wall: rows of the same 13 walls, a third of
+them 4 to 8 m fillers, all 3400 places used up within some 300 m, grey stone on the palette's plain brown slope.
+
+- **Twelve walls more, by displacement** (`tools/rocks/vary_cliffs.py`, 20 s; `assets/cliffs/vary.rockf`, `vary_bake.bin`; `cliff_assets.h kVary`): the
+  large and some medium walls bent sideways, pushed out and in by ribs and gullies of a few metres (ridged noise), half of them turned over, and
+  the outline ragged: the low rock at the edge sinks into the slope first, so no rectangle is left. Noise on a plain sheet gives lumps; on photographed
+  rock it gives another wall of the same rock. It is done beforehand, so it costs no time in the game. They wear the photographs of the walls they come from
+  (`rock_breaker.glsl kRkVary`; the fine normal leans by the bent plane, kept in the bake's normal).
+- **Laid from the largest down** (`rock_cliffs.cpp`, rule 3a; inland, above the roads' cuts): up to 75 m wide where the face is large enough for it, then smaller
+  ones where a good part of what they cover is still open; the same wall never twice side by side; gentler places are left open here and there. No rows, no fillers.
+- **The slope under them is the same rock** (`shaders/mountain_face.glsl`, `mountain_share.glsl`): above 100 to 150 m a face of over some 45 degrees
+  wears those walls as they look from straight in front, 48 m of them in one seamless picture (`tools/rocks/mountain_face.py`, `assets/cliffs/face_photo.bin`), over the walls' own tone. (The walls' photographs themselves cannot be laid on a slope: they
+  are peeled off a surface with ledges, and flat on the ground every ledge was a smear.) Far ground is read from the baked picture, which is laid out from above and drew this rock out into brush
+  strokes: there it is laid over once more per pixel (`terrain_rm_main_ground.glsl` "A MOUNTAIN'S STEEP FACE FROM AFAR").  From 0.9 to 2.4 m a pixel on it is read five times as large and half as strong (`mf_far`), its rows bend over a hundred metres, and the tone's stripes of beds fade: seen from a kilometre the small pieces stood in level rows, a ripple over the whole slope. The palette's rock has that tone too: a far mountain has the same colour. The volcano,
+  the sea cliffs, the deserts and the sandstone keep their own.
+- `VIBE_NO_MOUNTAIN_WALLS=1`: the rows as before. Test: `[vary]` (files, order and the shader's list fit each other).
+
 #### The cliff's foot in the sea, and its rim (2026-12-28)
 
 The owner: "can we improve in blending and parts that go into sea? Broken parts in the sea"; "also top part of cliffs. A bit of overhang would be cool at some parts, near the outlook"; "waves also are nice with the stone debris?"

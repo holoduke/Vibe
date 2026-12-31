@@ -85,6 +85,7 @@ struct Env {
 // (the shore kit, assets/shore/shore.rockf) whose pieces follow the first's - its bake's layers
 // follow the first's the same way (rock_bake.cpp). Its first piece's index: shore_base().
 bool load_kit(const char* path, bool append = false, int* base = nullptr);   // (base: where an appended kit's first piece is - else it is the shore kit's)
+void drop_kit(size_t from);                  // the pieces from there on away again
 int  shore_base();                          // -1: no shore kit
 // The river's bluff below the race circuit (assets/river/banks.rockf, the last kit; engine/river_bluff.h: the rule), and whether
 // a circle touches its footprint (thread-safe once place() has run).
@@ -101,6 +102,7 @@ bool bluff_covers(float x, float z, float r);
 glm::vec3 structure_at(float x, float z);
 bool load_cliff_kit(const char* path);
 int  cliff_base();                          // -1: no cliff kit
+bool cliff_vary_loaded();                  // the mountains' walls came with it (cliff_assets.h kVaryKit)
 bool cliff_wall_piece(int piece);           // one of that kit's
 // tan of the slope over which the cliff walls own the ground (VIBE_CLIFF_SLOPE degrees, default 55):
 // the formations (rock_formations.cpp) and the scattered rocks (world_props.cpp) keep off it.

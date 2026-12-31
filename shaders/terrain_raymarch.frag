@@ -824,6 +824,7 @@ float wt_foam_lift(vec2 p, float foot) {
 #include "terrain_canopy.glsl"
 #include "ground_lsd.glsl"        // the far ground's colour of placed objects (terrain_rm_main_light.glsl)
 #include "rock_breaker.glsl"      // the breaker pattern and the colour strip of steep rock, shared with the rock formations (terrain_rm_main_ground.glsl)
+#include "mountain_face.glsl"     // a mountain's steep faces: the scanned walls' photographs on the slope itself
 #include "terrain_rm_sun.glsl"
 
 // The "first start" build of this shader (terrain_raymarch_lite.frag.spv). The full shader is so

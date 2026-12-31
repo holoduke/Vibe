@@ -102,6 +102,7 @@ void RocksSys::init_rock_bake() {
     const LayerKit kits[] = {
         {"assets/shore/shore_bake.bin", "shore", !std::getenv("VIBE_NO_SHORE_KIT")},
         {rockf::kScanBake, "cliff", cliffs},
+        {rockf::kVaryBake, "mountain wall", cliffs && rockf::cliff_vary_loaded()},      // (rock_cliffs.cpp load_cliff_kit read its meshes right after the cliffs')
         {"assets/rocks/river_bake.bin", "river rock", river},
         {"assets/rocks/worn_bake.bin", "water-worn", worn},
         {"assets/rocks/sand_bake.bin", "sandstone", sand},

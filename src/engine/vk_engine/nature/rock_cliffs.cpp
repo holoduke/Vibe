@@ -26,6 +26,9 @@
 //   6. THE GAPS: steep samples still bare after that get small pieces (at the sample, then a
 //      metre or two beside it, size 0.9 then 0.7, a little more lenient about standing off), so
 //      no bare ground shows between the walls of a face;
+//   3a. THE MOUNTAINS (2026-12-31): inland a face gets no rows of small walls (they made a dry stone wall of a mountain, and
+//      used up every slot within 300 m) but the walls of kVary, laid from the largest its size allows down - up to 80 m wide -, each only where a good part
+//      of it covers something new; what is left between them stays the mountain's own ground: ledges, gullies, snow;
 //   7. on the sea cliffs broken rock lies on what is bare even then, from 42 degrees up.
 // Nothing stands where the caller says no (roads, buildings, the castle, the station: Env::
 // blocked), under water, or on top of a fixed formation.
@@ -73,7 +76,8 @@ constexpr int kPerCell = 140;
 constexpr int kMargin = 8;                               // samples read round the cell (16 m) so a face across its border is measured whole
 constexpr int kMinFace = 16;                             // a face of fewer steep samples gets no walls
 
-int g_base = -1, g_end = -1;                             // (the kit's pieces: from .. to, all three files)
+int g_base = -1, g_end = -1;                             // (the kit's pieces: from .. to, the mountains' walls after them included)
+int g_vary_from = -1;                                    // (where those begin; g_end without them)
 std::vector<int> g_scree[2];                              // the rock kit's large and medium boulders: scree at the foot of a tall face
 enum Rock { kMassive = 0, kBlocks, kSlate };            // sea-worn massive rock; jointed blocks; thin beds
 struct Shape { int piece = -1; float W = 1.0f, H = 1.0f, D = 1.0f, rel = 1.0f, sink = 0.0f, climb = 0.0f; int rock = kMassive; };   // D: the block behind the plane; sink: how far behind the plane its outline lies; climb: how its own beds climb to the right (radians)
@@ -111,6 +115,7 @@ Relief relief_of(const Piece& P) {
     return R;
 }
 std::vector<Shape> g_shapes[3];                          // by size: large, medium, small
+std::vector<Shape> g_high[2];                             // the mountains' (cliff_assets.h kVary): large, medium
 std::vector<Inst> g_slots;
 std::vector<uint32_t> g_gen;
 std::vector<uint32_t> g_free;
@@ -353,7 +358,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         for (int i = 0; i < G; ++i) hh[size_t(j) * G + i] = env.ground(gx0 + float(i - 1) * kGrid, gz0 + float(j - 1) * kGrid);
     const float st = steep_tan();
     // 1. steep samples
-    struct Smp { glm::vec3 p; glm::vec2 down; float angle; uint32_t key; bool covered, tried; bool cut = false; };
+    struct Smp { glm::vec3 p; glm::vec2 down; float angle; uint32_t key; bool covered, tried; bool cut = false, high = false; int face = 0; };
     std::vector<int> idx(size_t(E) * E, -1);
     std::vector<Smp> all;
     for (int j = 0; j < E; ++j)
@@ -396,11 +401,16 @@ CellOut make_cell(const Env& env, int cx, int cz) {
                 }
             }
     }
+    static const bool no_high = std::getenv("VIBE_NO_MOUNTAIN_WALLS") != nullptr;      // mountains wear the rows of small walls they had until 2026-12-31
+    const bool high_here = !no_high && !g_high[0].empty() && !in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell));
     std::vector<Smp> smp;                                // the cell's own samples on faces big enough
     for (int j = kMargin; j < kMargin + N; ++j)
         for (int i = kMargin; i < kMargin + N; ++i) {
             const int s = idx[size_t(j) * E + i];
-            if (s >= 0 && comp_n[size_t(comp[size_t(s)])] >= kMinFace) smp.push_back(all[size_t(s)]);
+            if (s < 0 || comp_n[size_t(comp[size_t(s)])] < kMinFace) continue;
+            smp.push_back(all[size_t(s)]);
+            smp.back().high = high_here;
+            smp.back().face = comp_n[size_t(comp[size_t(s)])];
         }
     out.steep = smp.size();
     // Only the two banks of the approach road get the shallow strata.
@@ -423,6 +433,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             int line;
             s.cut = highway::nearest(s.p.x, s.p.z, reach, d, height, along, line) &&
                     line == access && s.p.y > height + 1.0f;
+            if (s.cut) s.high = false;
         }
     }
     std::sort(smp.begin(), smp.end(), [](const Smp& a, const Smp& b) { return a.key < b.key; });
@@ -441,7 +452,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     };
     std::vector<Smp*> fresh;
     fresh.reserve(smp.size());
-    const auto cover = [&](const Inst& in) {
+    const auto cover = [&](const Inst& in, float share = 0.0f) {      // (share: how much of what it covers must be new; 0: rock_lod's rule)
         const glm::mat4 Mi = glm::inverse(transform(in));
         const Piece& P = kit()[size_t(in.piece)];
         const float W = P.bmax.x - P.bmin.x, H = std::max(P.bmax.y, 1.0f);
@@ -457,11 +468,82 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         }
         // Several anchors may lead back to the same face midpoint. Leave
         // narrow gaps for a smaller fit or a glimpse of the native rock.
-        if (!rock_lod::adds_face(fresh.size(), footprint)) return false;
+        if (share > 0.0f ? float(fresh.size()) < std::max(share * float(footprint), 3.0f) : !rock_lod::adds_face(fresh.size(), footprint)) return false;
         for (auto* o : fresh) o->covered = true;
         return true;
     };
     int made = 0;
+    const auto scree = [&](const Smp& s, const Face& f) {
+        // SCREE: below a tall face, now and then, what has fallen off it - a pile of the rock kit's
+        // boulders on the gentler ground at its foot (never on a road, in the water, on a formation)
+        if (g_scree[0].empty() || f.drop <= 9.0f) return;
+        for (int b = 0; b < 4 && made < kPerCell; ++b) {
+            // (one large boulder and three medium ones, scattered over a few metres of the foot)
+            const uint32_t hp = hash_u(s.key, 22u + uint32_t(b), 0x5Cu);
+            const std::vector<int>& kinds = g_scree[b == 0 ? 0 : 1];
+            const glm::vec2 tc(-s.down.y, s.down.x);
+            const glm::vec2 q = f.foot + s.down * (1.5f + 5.0f * h01(hp)) + tc * ((h01(hash_u(hp, 5u, 6u)) - 0.5f) * 7.0f);
+            const float gy = env.ground(q.x, q.y);
+            const float sl = std::abs(env.ground(q.x + 1.0f, q.y) - env.ground(q.x - 1.0f, q.y)) + std::abs(env.ground(q.x, q.y + 1.0f) - env.ground(q.x, q.y - 1.0f));
+            Inst pi;
+            pi.piece = kinds[hp % uint32_t(kinds.size())]; pi.why = 11; pi.look = 0; pi.tilt = 0.0f;
+            pi.scale = 0.8f + 0.6f * h01(hash_u(hp, 1u, 2u));
+            pi.yaw = 6.2831853f * h01(hash_u(hp, 3u, 4u));
+            const Piece& P = kit()[size_t(pi.piece)];
+            pi.pos = glm::vec3(q.x, gy - 0.3f * pi.scale * P.bmax.y, q.y);
+            const float r = 0.5f * pi.scale * std::max(P.bmax.x - P.bmin.x, P.bmax.z - P.bmin.z);
+            bool clear = sl < 2.0f * 0.9f && gy > water_at(env, q.x, q.y) + 0.3f && !(env.blocked && env.blocked(q.x, q.y, r));      // (under ~42 degrees)
+            for (const Inst& o : instances())
+                if (clear && glm::distance(glm::vec2(0.5f * (o.lo.x + o.hi.x), 0.5f * (o.lo.z + o.hi.z)), q) < r + 0.4f * std::max(o.hi.x - o.lo.x, o.hi.z - o.lo.z)) clear = false;
+            if (clear && (volcano::touches_lava(q.x,q.y,1.f+r) || !clear_of_roads(pi))) clear = false;
+            if (clear) {
+                const glm::mat4 M = transform(pi);
+                pi.lo = glm::vec3(1e9f); pi.hi = glm::vec3(-1e9f);
+                for (int k = 0; k < 8; ++k) {
+                    const glm::vec3 l((k & 1) ? P.bmax.x : P.bmin.x, (k & 2) ? P.bmax.y : P.bmin.y, (k & 4) ? P.bmax.z : P.bmin.z);
+                    const glm::vec3 w = glm::vec3(M * glm::vec4(l, 1.0f));
+                    pi.lo = glm::min(pi.lo, w); pi.hi = glm::max(pi.hi, w);
+                }
+                out.walls.push_back(pi);
+                ++made;
+            }
+        }
+    };
+    // 3a. the mountains: from the largest down, never the same wall twice within sight of itself
+    {
+        struct Lay { float scale; int size, most, face; float share; };      // (face: samples - 4 m2 of plan each - a face must have for it)
+        static constexpr Lay kLay[] = { { 2.1f, 0, 4, 420, 0.5f }, { 1.65f, 0, 6, 260, 0.45f }, { 1.25f, 0, 9, 140, 0.4f }, { 0.9f, 0, 10, 70, 0.4f }, { 1.1f, 1, 12, 40, 0.4f }, { 0.75f, 1, 12, 0, 0.4f } };
+        std::vector<Smp*> high;
+        for (Smp& s : smp) if (s.high) { s.tried = true; high.push_back(&s); }
+        struct Laid { int piece; glm::vec3 at; };
+        std::vector<Laid> laid;
+        for (int pass = 0; pass < int(std::size(kLay)) && !high.empty(); ++pass) {
+            const Lay& L = kLay[pass];
+            int put = 0, tries = 0;
+            for (size_t i = 0; i < high.size() && put < L.most && tries < 5 * L.most && made < kPerCell; ++i) {
+                const Smp& s = *high[(i + size_t(pass) * 41u) % high.size()];
+                if (s.covered || s.face < L.face) continue;
+                // (its gentler places stay open here and there, tens of metres at a time: ledges and gullies with the mountain's own ground)
+                if (s.angle < 1.09f && rs_vn(glm::vec2(s.p.x, s.p.z) * (1.0f / 31.0f) + glm::vec2(4.7f, -2.1f)) > 0.66f) continue;
+                ++tries;
+                const uint32_t h = hash_u(s.key, uint32_t(pass), 0x3417u);
+                const float want = beds_climb(s.p, s.down, s.angle), scale = L.scale * (0.86f + 0.28f * h01(hash_u(h, 2u, 5u)));
+                const Shape* best = nullptr; float most = -1.0f;
+                for (const Shape& S : g_high[L.size]) {
+                    if (std::abs(want - S.climb) > kMaxRoll) continue;
+                    float away = 200.0f;                       // (how far off the last of its kind stands)
+                    for (const Laid& o : laid) if (o.piece == S.piece) away = std::min(away, glm::distance(o.at, s.p));
+                    const float v = away + 60.0f * h01(hash_u(h, uint32_t(S.piece), 9u));
+                    if (v > most) { most = v; best = &S; }
+                }
+                Inst in;
+                if (!best || !fit(env, *best, s.p, s.down, s.angle, scale, h, 0.35f, false, in) || !cover(in, L.share)) continue;
+                out.walls.push_back(in); ++made; ++put;
+                laid.push_back({ best->piece, s.p });
+                if (h01(hash_u(h, 8u, 8u)) < 0.35f) scree(s, measure_face(env, s.p, s.down, st));
+            }
+        }
+    }
     // 3 - 5. the faces, measured, each covered with pieces of its size
     for (Smp& s : smp) {
         if (s.covered || s.tried) continue;
@@ -496,45 +578,12 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         if (!ok || !cover(in)) continue;
         out.walls.push_back(in);
         ++made;
-        // SCREE: below a tall face, now and then, what has fallen off it - a pile of the rock kit's
-        // boulders on the gentler ground at its foot (never on a road, in the water, on a formation)
-        if (!g_scree[0].empty() && f.drop > 9.0f && h01(hash_u(s.key, 21u, 0x5Cu)) < 0.5f)
-          for (int b = 0; b < 4 && made < kPerCell; ++b) {
-            // (one large boulder and three medium ones, scattered over a few metres of the foot)
-            const uint32_t hp = hash_u(s.key, 22u + uint32_t(b), 0x5Cu);
-            const std::vector<int>& kinds = g_scree[b == 0 ? 0 : 1];
-            const glm::vec2 tc(-s.down.y, s.down.x);
-            const glm::vec2 q = f.foot + s.down * (1.5f + 5.0f * h01(hp)) + tc * ((h01(hash_u(hp, 5u, 6u)) - 0.5f) * 7.0f);
-            const float gy = env.ground(q.x, q.y);
-            const float sl = std::abs(env.ground(q.x + 1.0f, q.y) - env.ground(q.x - 1.0f, q.y)) + std::abs(env.ground(q.x, q.y + 1.0f) - env.ground(q.x, q.y - 1.0f));
-            Inst pi;
-            pi.piece = kinds[hp % uint32_t(kinds.size())]; pi.why = 11; pi.look = 0; pi.tilt = 0.0f;
-            pi.scale = 0.8f + 0.6f * h01(hash_u(hp, 1u, 2u));
-            pi.yaw = 6.2831853f * h01(hash_u(hp, 3u, 4u));
-            const Piece& P = kit()[size_t(pi.piece)];
-            pi.pos = glm::vec3(q.x, gy - 0.3f * pi.scale * P.bmax.y, q.y);
-            const float r = 0.5f * pi.scale * std::max(P.bmax.x - P.bmin.x, P.bmax.z - P.bmin.z);
-            bool clear = sl < 2.0f * 0.9f && gy > water_at(env, q.x, q.y) + 0.3f && !(env.blocked && env.blocked(q.x, q.y, r));      // (under ~42 degrees)
-            for (const Inst& o : instances())
-                if (clear && glm::distance(glm::vec2(0.5f * (o.lo.x + o.hi.x), 0.5f * (o.lo.z + o.hi.z)), q) < r + 0.4f * std::max(o.hi.x - o.lo.x, o.hi.z - o.lo.z)) clear = false;
-            if (clear && (volcano::touches_lava(q.x,q.y,1.f+r) || !clear_of_roads(pi))) clear = false;
-            if (clear) {
-                const glm::mat4 M = transform(pi);
-                pi.lo = glm::vec3(1e9f); pi.hi = glm::vec3(-1e9f);
-                for (int k = 0; k < 8; ++k) {
-                    const glm::vec3 l((k & 1) ? P.bmax.x : P.bmin.x, (k & 2) ? P.bmax.y : P.bmin.y, (k & 4) ? P.bmax.z : P.bmin.z);
-                    const glm::vec3 w = glm::vec3(M * glm::vec4(l, 1.0f));
-                    pi.lo = glm::min(pi.lo, w); pi.hi = glm::max(pi.hi, w);
-                }
-                out.walls.push_back(pi);
-                ++made;
-            }
-        }
+        if (h01(hash_u(s.key, 21u, 0x5Cu)) < 0.5f) scree(s, f);
     }
     // 6. the gaps: what is still bare gets a medium piece if one fits (fewer, larger walls: every wall
     //    is a draw of its own - 1400 small ones on the cone at (660, 650) cost ~3 ms), else small ones
     for (Smp& s : smp) {
-        if (s.covered || made >= kPerCell) continue;
+        if (s.covered || s.high || made >= kPerCell) continue;
         if (g_shapes[2].empty()) break;
         const glm::vec2 t(-s.down.y, s.down.x);
         static const glm::vec2 offs[5] = { {0, 0}, {1.5f, 0}, {-1.5f, 0}, {0, 1.5f}, {0, -1.5f} };   // (along the contour, down the fall line)
@@ -559,7 +608,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     }
     // 7. WHERE NO WALL LIES on the sea cliffs - too gentle for one, bulging, a corner between two - the bare ground showed through as a
     //    smooth patch among the rocks (2026-12-28): broken rock lies there, leaning with the slope.
-    if (const int first_block = g_end - kScanBlocks; in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell))) {
+    if (const int first_block = g_vary_from - kScanBlocks; in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell))) {
         std::vector<Smp> rest;
         for (int j = kMargin; j < kMargin + N; ++j)
             for (int i = kMargin; i < kMargin + N; ++i) {
@@ -663,6 +712,12 @@ glm::vec3 structure_at(float x, float z) {
 
 bool load_cliff_kit(const char* path) {
     if (!load_kit(path, true, &g_base) || g_base < 0) { g_base = -1; return false; }
+    // (the mountains' walls, made from these, come right after them; without their file everything is as before them)
+    g_vary_from = int(kit().size());
+    if (int first = -1; !load_kit(kVaryKit, true, &first) || first != g_vary_from || kit().size() != size_t(g_vary_from + kVaryCount)) {
+        log::warnf("[cliffs] %s missing or not understood - the mountains wear the small walls (tools/rocks/vary_cliffs.py makes it)", kVaryKit);
+        if (kit().size() > size_t(g_vary_from)) drop_kit(size_t(g_vary_from));
+    }
     g_end = int(kit().size());
     // What each piece is: its kind of rock and how its own beds climb to the right as it was scanned (degrees; measured from its relief).
     static const struct { const char* name; Rock rock; float climb; } what[] = {
@@ -675,11 +730,14 @@ bool load_cliff_kit(const char* path) {
     for (size_t p = size_t(g_base); p < kit().size(); ++p) {
         const Piece& P = kit()[p];
         g_relief.push_back(relief_of(P));
-        const auto u = std::find_if(std::begin(what), std::end(what), [&](const auto& x) { return P.name == x.name; });
+        // (a mountain's wall is of the kind it was made from; turned over, its beds climb the other way)
+        const Vary* vary = int(p) >= g_vary_from ? &kVary[p - size_t(g_vary_from)] : nullptr;
+        const std::string from = vary ? kit()[size_t(g_base + vary->from)].name : P.name;
+        const auto u = std::find_if(std::begin(what), std::end(what), [&](const auto& x) { return from == x.name; });
         if (u == std::end(what)) continue;                   // (the sea stack: no wall)
         const char t = P.name[5];
         const int tier = t == 'l' ? 0 : t == 'm' ? 1 : 2;
-        ++n;
+        n += !vary;
         Shape S;
         S.piece = int(p);
         S.W = std::max(P.bmax.x - P.bmin.x, 1.0f);
@@ -689,7 +747,8 @@ bool load_cliff_kit(const char* path) {
         S.sink = 0.55f + 0.022f * S.W;                         // (the same)
         S.climb = glm::radians(u->climb);
         S.rock = u->rock;
-        g_shapes[tier].push_back(S);
+        if (vary) { S.climb = vary->over ? -S.climb : S.climb; S.sink += 0.9f; g_high[tier].push_back(S); }      // (its outline lies deeper: vary_cliffs.py Bend.sink)
+        else g_shapes[tier].push_back(S);
     }
     for (size_t p = 0; p < size_t(g_base); ++p) {
         const std::string& nm = kit()[p].name;
@@ -697,11 +756,12 @@ bool load_cliff_kit(const char* path) {
         if (nm.rfind("boulder_m", 0) == 0) g_scree[1].push_back(int(p));
     }
     if (g_scree[1].empty()) g_scree[0].clear();
-    log::infof("[cliffs] the cliff kit: %d walls from piece %d", n, g_base);
+    log::infof("[cliffs] the cliff kit: %d walls from piece %d, %d for the mountains", n, g_base, g_end - g_vary_from);
     return n > 0;
 }
 
 int cliff_base() { return g_base; }
+bool cliff_vary_loaded() { return g_vary_from >= 0 && g_end > g_vary_from; }
 bool cliff_wall_piece(int piece) { return g_base >= 0 && piece >= g_base && piece < g_end; }
 float cliff_steep_tan() { return steep_tan(); }
 

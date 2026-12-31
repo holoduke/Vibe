@@ -390,6 +390,9 @@
         }
         // (a steep face: the rock itself - terrain_rm_main_ground.glsl rm_cliff. A little of what
         //  grows there is left: moss in streaks, not a lawn.)
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
+        rm_cliff *= 1.0 - old_snow;      // (the mountains' rock begins where snow still lies)
+#endif
         if (rm_cliff > 0.001) mate = mix(mate, rm_cliff_alb * mix(vec3(1.0), vec3(0.80, 0.95, 0.70), 0.35 * (1.0 - rm_cliff_sand) * smoothstep(0.55, 0.8, tile_noise2(pos.xz, 0.09, vec2(4.0)))), rm_cliff * 0.92);
 #if !defined(VIBE_LITE) && !defined(VIBE_WATER)
         if (RMDBG(256) && !RMDBG(262144)) mate = lo_ok ? vec3(0.1, 0.8, 0.1) : vec3(0.9, 0.1, 0.1);    // profiling: green = sun shadows taken from the low-resolution pass

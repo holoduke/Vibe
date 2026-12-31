@@ -764,7 +764,7 @@
             RkBake rb = rk_bake(vUv, pc.color.a - 2.0, mat3(pc.model), rf_ng);
             RkScan rs;
             if (rf_scan) {
-                rs = rk_scan(vUv, pc.color.a - 2.0, mat3(pc.model), rf_ng);
+                rs = rk_scan(vUv, pc.color.a - 2.0, mat3(pc.model), rf_ng, rb.o);
                 rb.n = rs.n;
                 rf_bump *= 0.62 * rf_near;
                 rf.h = mix(0.5, rf.h, rf_near);
@@ -884,6 +884,7 @@
                 // (a knee-high rock's top is swept clean by rain and wind, soil only in its hollows: a cap of it with the bare rim round
                 //  it looked like a bowl filled with mud, 2026-12-28)
                 B *= mix(0.22, 1.0, smoothstep(0.9, 2.6, rf_hgt));
+                if (rf_scan && pc.color.a - 2.0 > gfx.scan.x + gfx.scan.y - 0.5) B *= 0.30;      // (a mountain's wall lies back more than it was photographed, and its ledges are metres deep: whole slopes of it lay under earth)
                 if (rf_sand) B *= 0.35;                           // (slickrock and caprock are mostly bare: a little sand in the hollows of the tops only)
                 if (B > 0.004) {
                     vec3  tg_col, tg_n; float tg_h;

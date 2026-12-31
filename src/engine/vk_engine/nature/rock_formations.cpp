@@ -700,6 +700,8 @@ bool load_kit(const char* path, bool append, int* base) {
     return !g_kit.empty();
 }
 
+void drop_kit(size_t from) { if (from < g_kit.size()) g_kit.resize(from); }
+
 glm::mat4 transform(const Inst& in) {
     glm::mat4 M = glm::translate(glm::mat4(1.0f), in.pos);
     M = glm::rotate(M, in.yaw, glm::vec3(0.0f, 1.0f, 0.0f));

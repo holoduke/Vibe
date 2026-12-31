@@ -6,5 +6,7 @@ Coastal Cliff 01, Coastal Cliff 02, Namaqualand Cliff 02, Mountainside, Rock Fac
 Boulder 01, Namaqualand Boulder 02, 03, 04 and 05
 (https://polyhaven.com/a/<name in lower case with underscores>).
 
+`vary.rockf` and `vary_bake.bin` (the mountains' walls) and `face_photo.bin` (their steep ground) are made from those by `tools/rocks/vary_cliffs.py` and `tools/rocks/mountain_face.py`.
+
 They were cut, laid together and baked by `tools/rocks/scan_cliffs_compose.py` and `tools/rocks/make_scan_cliffs.py`
 (`docs/systems/terrain.md`, "The cliffs are photographed rock").

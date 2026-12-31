@@ -233,6 +233,60 @@ TEST_CASE("the scanned cliff walls: meshes, bake and photographs ship together",
     REQUIRE(std::filesystem::file_size(root + rockf::kScanPhoto) == bytes);
 }
 
+// THE MOUNTAINS' WALLS (engine/cliff_assets.h kVary): in the order the shader reads their photographs by, whole at every level, their bake with them.
+TEST_CASE("the mountains' walls: meshes, bake and the shader's list ship together", "[seacliff][rock][rock_rule][vary]") {
+    const std::string root = VIBE_SOURCE_DIR "/";
+    std::ifstream mesh(root + rockf::kVaryKit, std::ios::binary), bake(root + rockf::kVaryBake, std::ios::binary);
+    REQUIRE(starts(mesh, "RKF2"));
+    REQUIRE(word(mesh) == uint32_t(rockf::kVaryCount));
+    for (const rockf::Vary& v : rockf::kVary) {
+        char label[25]{};
+        REQUIRE(mesh.read(label, 24).good());
+        CAPTURE(v.name);
+        REQUIRE(std::string(label) == v.name);
+        REQUIRE(word(mesh) == 3);
+        uint32_t prev = 1000000; float peak = 0.0f;
+        for (int l = 0; l < 3; ++l) {
+            const auto nv = word(mesh), ni = word(mesh);
+            REQUIRE(nv > 0); REQUIRE(ni > 0); REQUIRE(ni < prev); REQUIRE(ni % 3 == 0); prev = ni;
+            float bounds[6]; REQUIRE(mesh.read(reinterpret_cast<char*>(bounds), sizeof(bounds)).good());
+            std::vector<float> vertices(8 * size_t(nv)); REQUIRE(mesh.read(reinterpret_cast<char*>(vertices.data()), 32LL * nv).good());
+            std::vector<uint32_t> index(ni); REQUIRE(mesh.read(reinterpret_cast<char*>(index.data()), 4LL * ni).good());
+            float outward = 0.0f; int bad = 0, out_of = 0;
+            for (size_t j = 0; j < vertices.size(); j += 8) {
+                outward = std::max(outward, .42261826f * vertices[j + 1] + .90630779f * vertices[j + 2]);
+                for (int k = 0; k < 8; ++k) bad += !std::isfinite(vertices[j + size_t(k)]);
+                bad += std::abs(std::sqrt(vertices[j + 3] * vertices[j + 3] + vertices[j + 4] * vertices[j + 4] + vertices[j + 5] * vertices[j + 5]) - 1.0f) > 0.05f;
+            }
+            for (const uint32_t i : index) out_of += i >= nv;
+            CAPTURE(l, outward);
+            CHECK(bad == 0); CHECK(out_of == 0); CHECK(outward > 0.5f);
+            if (l == 0) peak = outward; else CHECK(std::abs(outward - peak) < 0.25f);
+        }
+        mesh.seekg(16, std::ios::cur);
+        const auto nx = word(mesh), ny = word(mesh), nz = word(mesh);
+        REQUIRE(nx * ny * nz > 0);
+        mesh.seekg(int64_t(nx) * ny * nz, std::ios::cur);
+    }
+    REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(root + rockf::kVaryKit)));
+    REQUIRE(starts(bake, "RKB1"));
+    const auto dim = word(bake), layers = word(bake), mips = word(bake);
+    REQUIRE(word(bake) == uint32_t(rockf::kVaryCount)); REQUIRE(dim == 512); REQUIRE(layers == uint32_t(rockf::kVaryCount) * 3 + 2);
+    uint64_t bytes = 20 + 4 * uint64_t(rockf::kVaryCount);
+    for (uint32_t m = 0; m < mips; ++m) bytes += uint64_t(layers) * (dim >> m) * (dim >> m);
+    REQUIRE(std::filesystem::file_size(root + rockf::kVaryBake) == bytes);
+    // (the mountains' ground: a picture of the walls' size and levels)
+    std::ifstream face(root + rockf::kFacePhoto, std::ios::binary), photo(root + rockf::kScanPhoto, std::ios::binary);
+    REQUIRE(starts(face, "RKP1")); REQUIRE(starts(photo, "RKP1"));
+    const auto size = word(face), pm = word(face); CHECK(size == word(photo)); CHECK(pm == word(photo)); CHECK(word(face) == 1);
+    bytes = 24; for (uint32_t m = 0; m < pm; ++m) bytes += uint64_t((size >> m) / 4) * ((size >> m) / 4) * 24;
+    CHECK(std::filesystem::file_size(root + rockf::kFacePhoto) == bytes);
+    // (the shader's list: the photograph's number from one on, minus = its mirror image)
+    std::string list = "const int kRkVary[" + std::to_string(rockf::kVaryCount) + "] = int[" + std::to_string(rockf::kVaryCount) + "](";
+    for (int i = 0; i < rockf::kVaryCount; ++i) list += (i ? ", " : "") + std::to_string(rockf::kVary[i].over ? -rockf::kVary[i].from - 1 : rockf::kVary[i].from);
+    std::ifstream in(root + "shaders/rock_breaker.glsl"); std::stringstream ss; ss << in.rdbuf(); INFO(list); CHECK(ss.str().find(list + ");") != std::string::npos);
+}
+
 // THE ROCK'S BEDS (engine/rock_folds.h): the shaders draw the folds the walls are turned to; gentle everywhere, one way over a hundred metres.
 TEST_CASE("the rock's beds: one field of gentle folds, the shader's numbers the header's", "[seacliff][rock][rock_rule]") {
     std::ifstream in(VIBE_SOURCE_DIR "/shaders/rock_structure.glsl");

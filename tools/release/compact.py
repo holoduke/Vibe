@@ -108,7 +108,7 @@ def compact(root, verifier):
             raw = path.read_bytes()
             result, action = tiles(raw), "paged"
         elif data and (path.suffix in (".qfm", ".vpk", ".pmesh") or
-                path.name.endswith(("_bake.bin", "scans_photo.bin", "stones_photo.bin")) or rel.as_posix() == "assets/character/soldier.qanim"):
+                path.name.endswith(("_bake.bin", "_photo.bin")) or rel.as_posix() == "assets/character/soldier.qanim"):
             raw = path.read_bytes()
             if len(raw) > 512 << 20:
                 continue

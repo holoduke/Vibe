@@ -752,6 +752,7 @@ float rm_band(float h_under, float h_over, float w) {
     return mix(w, rm_height_blend(h_under, h_over, w), g_mat_hk);
 }
 #include "shore_turf.glsl"
+#include "mountain_share.glsl"
 vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     // Profiling (VIBE_RM_SKIP bit 4194304, with 1, 2 and 512): the ground without its material -
     // one colour, no road, no highway surface. What is left is the light; the difference is the
@@ -764,6 +765,7 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     float nz = local * broad;
     vec3 rock  = scene.rm_rock.rgb;
     if (g_gl_lw > 0.0) rock = mix(rock, g_gl_rock_c, g_gl_lw);            // (ground layers: the rock scan itself close by)
+    rock = mix(rock, kMountainRock * mix(vec3(1.0), rock / max(dot(rock, vec3(0.3333)), 0.02), 0.25), 0.85 * mountain_share(pos));      // (high up: the tone of the walls that stand there - mountain_face.glsl)
     // Dry earth .. green ground (settings palette). `green amount` pushes
     // the noise toward green (0 = the old mostly-brown mix).
     float gmix = clamp(mix(nz, 1.0, scene.rm_ground_dry.w) + (nz - 0.25) * 0.5, 0.0, 1.0);
