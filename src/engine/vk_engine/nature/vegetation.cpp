@@ -1209,7 +1209,7 @@ void PlantsSys::build_veg_blas() {
             const size_t a = (q % bank) / kVegRtLevels;
             const auto& r = eng.veg_lod_ranges_[a * kVegDrawLods + kRtLod[q % kVegRtLevels]];
             if (winter) {
-                if (!vegrt::winter_shape(eng.veg_arch_[a].species, r.card_start, r.index_count)) continue;
+                if (!vegrt::winter_shape(eng.veg_arch_[a].species, r.card_cell, r.card_start, r.index_count)) continue;
                 skipped_cards += (r.index_count - r.card_start) / 3;
                 if (r.card_start <= r.rt_start) continue;
             }

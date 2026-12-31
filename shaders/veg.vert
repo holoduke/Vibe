@@ -127,8 +127,9 @@ void main() {
         vec3 origin = inPosition - inNormal;
         float tone = fract(sin(dot(origin, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
         // Winter: the leaf trees stand bare. Every leaf lets go at its own
-        // moment as winter comes in (and they come back the same way).
-        if (species.w > 0.5 && species.w < 1.5 && (matRaw == 7 || (matRaw & 1) == 0 || matRaw == 15))
+        // moment as winter comes in (and they come back the same way). (2026-12-31: the bushes with them - but a garden's, and holly, gorse
+        // and juniper; engine/veg_rt_slots.h sheds() is the same rule)
+        if (species.w > 0.5 && (species.w < 1.5 || (species.w < 2.5 && I.rot_arch_phase.z >= -0.5)) && (matRaw == 7 || (matRaw & 1) == 0 || matRaw == 15))
             g *= 1.0 - smoothstep(tone * 0.6, tone * 0.6 + 0.4, scene.season.w);
         // A leaf the tree's detail leaves out (or that has fallen): its four corners all get
         // g = 0, so the card is a point. Out of the view at once - the wind, the crown's

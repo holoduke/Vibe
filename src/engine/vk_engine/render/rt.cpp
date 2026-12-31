@@ -452,7 +452,8 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 if (a < 0 || size_t(a) >= veg_arch_.size()) { hole(); continue; }
                 const size_t ri = size_t(a) * kVegDrawLods + size_t(veglod::bucket_of_level(int(lvl)));
                 const auto& shape = veg_lod_ranges_[ri];
-                const bool winter = bare && vegrt::winter_shape(veg_arch_[a].species, shape.card_start, shape.index_count);
+                const bool winter = bare && vegrt::winter_shape(veg_arch_[a].species, shape.card_cell, shape.card_start, shape.index_count) &&
+                                    (veg_arch_[a].species == 1 || I.rot_arch_phase.z >= -0.5f);      // (a garden's bushes keep their leaves: veg.vert)
                 const size_t bq = (size_t(a) + (winter ? veg_arch_.size() : 0)) * kVegRtLevels + lvl;
                 if (bq >= veg_blas_.size() || !veg_blas_[bq].addr || (winter && !winter_bank)) { hole(); continue; }
                 float s = I.pos_scale.w * rim_k, ysq = I.rot_arch_phase.w > 0.0f ? I.rot_arch_phase.w : 1.0f;
@@ -479,7 +480,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                     const glm::vec3 tone = h1 < 0.40f ? glm::vec3(2.05f, 1.45f, 0.32f)
                                          : (h1 < 0.75f ? glm::vec3(2.15f, 0.98f, 0.26f) : glm::vec3(1.75f, 0.55f, 0.24f));
                     c = glm::mix(c, lum * tone, glm::smoothstep(h2 * 0.55f, h2 * 0.55f + 0.45f, auw) * 0.85f);
-                    if (sp == 1) c = glm::mix(c, glm::vec3(0.16f, 0.12f, 0.09f), season_w_[3]);      // bare: bark
+                    if (vegrt::sheds(sp, shape.card_cell)) c = glm::mix(c, glm::vec3(0.16f, 0.12f, 0.09f), season_w_[3]);      // bare: bark
                     col = glm::vec4(c, col.a);
                 }
                 // (a plant with a colour of its own: garden.h Tone - the same number the leaves have, veg.vert)

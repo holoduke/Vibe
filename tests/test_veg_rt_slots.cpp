@@ -1,4 +1,5 @@
 #include "engine/veg_rt_slots.h"
+#include "engine/wild_trees.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -150,12 +151,16 @@ TEST_CASE("Buffered vegetation picks match an ordered full scan", "[tlas]") {
 TEST_CASE("winter selects branch-only shapes only for broadleaf card meshes") {
     CHECK_FALSE(bare(0.5f));
     CHECK(bare(0.50001f));
-    CHECK(winter_shape(1, 120, 240));
-    CHECK(winter_shape(1, 0, 240)); // no wood, masked slot
-    CHECK_FALSE(winter_shape(1, 240, 240));
-    CHECK_FALSE(winter_shape(1, 0xFFFFFFFFu, 240));
-    for (int species : {0, 2, 3})
-        CHECK_FALSE(winter_shape(species, 120, 240));
+    CHECK(winter_shape(1, 0, 120, 240));
+    CHECK(winter_shape(1, 0, 0, 240)); // no wood, masked slot
+    CHECK_FALSE(winter_shape(1, 0, 240, 240));
+    CHECK_FALSE(winter_shape(1, 0, 0xFFFFFFFFu, 240));
+    for (int species : {0, 3})
+        for (int cell = 0; cell < 16; ++cell) CHECK_FALSE(winter_shape(species, cell, 120, 240));
+    // bushes: ordinary leaves fall, holly, gorse and juniper stay green
+    using namespace vibe;
+    for (int cell : {int(wild::ShrubLeaf), int(wild::RowanLeaf), int(wild::BeechLeaf), int(wild::HawthornLeaf)}) CHECK(winter_shape(2, cell, 120, 240));
+    for (int cell : {int(wild::JuniperLeaf), int(wild::GorseLeaf), int(wild::HollyLeaf), int(stand::Pine)}) CHECK_FALSE(winter_shape(2, cell, 120, 240));
 }
 
 TEST_CASE("the winter branches' structures are there before the trees turn bare and not in summer", "[tlas]") {

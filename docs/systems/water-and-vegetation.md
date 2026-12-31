@@ -850,6 +850,10 @@ starts").** What the text below says of falls in the main run and in the gorge i
   `fx_ribbon.frag` kind 14: the sheet's light goes over from its outer to its inner side instead of turning over along a line, and the foam cushion is
   thicker where it is looked through at a flat angle. Cost: nothing on running water, 0.2 ms of the frame with falls across the picture.
   `VIBE_NO_CURTAIN=1` shows the face without its sheets.
+- **The grooves of fast water have round crests** (2026-12-31, "FLOW LINES" in `terrain_rm_main_water.glsl`). Their slope went by a sign alone: the surface
+  tipped over within a pixel, and every groove was a hard line through the sun's glitter on the pools below the falls.
+- **Bushes with ordinary leaves are bare in winter** (2026-12-31), as the leaf trees are: `engine/veg_rt_slots.h` `sheds()`, the same rule in `veg.vert`.
+  Holly, gorse, juniper, dwarf pine and a garden's bushes stay green. The traced shapes follow (`winter_shape`), so shadows and mirrors match.
 - **Two ends of a segment that must hold.** At the foot the slope fades out with the face, and the falling look ends by the height over the pool, or both run on
   over the level water as a band with ruled edges. The place along a segment stays under 1: at 1 its number was the next segment's.
 - **A small step in the water's surface is a wall of water** (`terrain_rm_main_hit.glsl`). Beside a rock in a fall the surface jumps by a few centimetres. The

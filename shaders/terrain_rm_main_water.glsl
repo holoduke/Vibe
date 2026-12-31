@@ -758,8 +758,12 @@
                             wt_riv_foam = max(wt_riv_foam, lines * fsp * lfin * 0.5 * (1.0 - 0.4 * wt_glass));
                             // the grooves: height 2.5 cm x the line; its slope across the flow (d/dq.y),
                             // laid on the normal along the course's across direction
-                            float d0 = 7.0 * pow(l0, 6.0) * (-sign(2.0 * r0.x - 1.0) * 2.0) * r0.z * 3.4;
-                            float d1 = 7.0 * pow(l1, 6.0) * (-sign(2.0 * r1.x - 1.0) * 2.0) * r1.z * 3.4;
+                            // (2026-12-31: with a round crest. By the sign alone the surface tipped over from one side to the other within a pixel,
+                            //  a hard line through the sun's glitter all along every groove)
+                            vec2  cr = 2.0 * vec2(r0.x, r1.x) - 1.0;
+                            cr *= -3.2 * inversesqrt(cr * cr + 0.06);
+                            float d0 = 7.0 * pow(l0, 6.0) * cr.x * r0.z * 3.4;
+                            float d1 = 7.0 * pow(l1, 6.0) * cr.y * r1.z * 3.4;
                             float dh = clamp(d0 * w0 + d1 * w1, -8.0, 8.0) * 0.017 * fsp * lgrv * mix(0.5, 1.0, brk);
                             vec2  g = ay * dh;
                             wnor = normalize(vec3(wnor.x - g.x, wnor.y, wnor.z - g.y));
