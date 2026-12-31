@@ -373,13 +373,26 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      drives; `tunnel.road`: the camera's own way beyond the tunnel) and says where the tunnel's mouths and the hill's top are (`MOUTHS` in `moves_cut.py`); then the two test drives.
    - **Neo City's part** (2026-12-30, the owner: "update promo video with new city"): out of the tunnel, up the hill before the city with the car (`neo_hill`), round all of the city and
      through it (`neo_city`: every key of it was laid beside the boxes of all the buildings). Its trains go by the film's clock like everything else; `PHASE` in `tools/planet/neo_line.py` is the offset
-     of their timetable that brings one under the camera at the lakes. As long as the pictures from `tunThrough` to `coastOne` stay as many, none of the other scenes has to be filmed again.
+     of their timetable that brings one under the camera at the lakes. As long as the pictures from `tunThrough` to `neoAir` stay as many, none of the other scenes has to be filmed again.
+   - **The film of 2026-12-31** (the owner: "start from space, then a shot near a satellite, then our room, the football, low over the car park, the coast to the speedboat at speed, round the power
+     station, the walker by the volcano, zoom out, the tunnel, Neo City, its airport, then at once the crashes, a few quick fly-overs"): the moves `space` (9000 km to the satellite of `tools/planet/satellite.py`,
+     64 km up; class `Round`: once round a thing that hangs still), `car_park`, `boat` and `hike` (each once round, all one way, never back and forth), `power_round`, `neo_air`, `over_harbour` and the two after it.
+     `neo_air` follows an aircraft of the charter: `VIBE_FILM_JET=1` lets the track, and the camera, go by the one `VIBE_TEST_CHARTER` names instead of by the player.
+     A walker's or an aircraft's track has its place, but the walker's heading is worked out from where he goes (`hike`). `Orbit(level=<s>)` takes a boat's heaving out of the camera.
+   - **Behind the car at its own speed** (the owner: "the car is going too quick when the camera goes outside the tunnel"): the road beyond the tunnel is driven at what `tunnel.route` says and shown at the
+     speed it happens (no `ramp` there), the camera (`Over`) keeps to the very line the car drove, so no tree comes before the lens, and rises straight up over the road at the end.
+     The kick-down is heard: `drive_sound.py`'s `gear=<from>,<to>,<which>:..` says which gear it is in at which picture, `whine=` how loud its straight-cut gears sing, `pitch=` how high it is tuned. `near=`: how far off it is still half as loud.
+     **The first runs too at the film's own size** (`VIDEO_SIZE=1920x1080` for `scout.shots`): a car drives a hair slower in a large picture than in a small one, 16 m after 40 s;
+     two runs of one size are the same to the millimetre. A `waves` scene that was planned before is scouted along its planned path: the wind goes by the hour, and the waves by the wind.
+     **A flight that begins with a step back**: it goes out from the point its scene looks at (`far_out` metres on). When the camera already flies toward the next place, that point
+     lies far ahead (1500 m), or it backs off first - at the power station through its own steam.
+   - **A flight is a ball that is thrown** (the owner: "I like the parabolic movement to the airplane, use it more"): `w` says how far out it goes at its highest; `up=<m>` lifts it straight off first, where trees stand round its beginning.
    - `capture.sh` begins no run while less than 6 GB of memory is free (`VIDEO_FREE=<GB>`): other work on the machine goes first.
 - **`one_take.py check`** after the filming: every driven scene writes down where its car really went (`<name>.got`) and is laid beside the plan; one that was more than 6 m off, or not filmed since it was planned, is named. The camera goes by pictures: a car that set off late is simply not in them. (It happened: put down on a mountain road before that had come in, the car hung wedged and left five seconds late. A `VIBE_TEST_DRIVE_GO` car is now put down again in the last 480 frames until it stands on its four wheels.) `VIBE_LOG_DRIVE_ROAD=1` also names what the driven car's body met from the side, frame by frame.
    - **What a scene needs to happen on time**: `VIBE_FILM_BALL=1` lets the camera follow the football of the match; `VIBE_TEST_PARTY_ROLL=<lane>,<clock>` begins a
      guest's throw at a second of the film's clock (`{clock:<picture>}` in a scene's `more` is worked out by the plan) and it is a strike; `VIBE_TEST_PARTY_HOUR=<h>`
      keeps the party centre open while the sky's clock runs a night; `VIBE_TEST_PILOT_PATH` takes a turn rate and a height a waypoint, for a jet that banks.
-5. **The cut and the sound**: `tools/video/cut.py` (what is heard at each place, chapters), `python tools/video/film.py sheet | sound | film | times | dips`.
+5. **The cut and the sound**: `tools/video/cut.py` (what is heard at each place, chapters), `python tools/video/film.py sheet | sound | film | times | dips | flashes` (`flashes`: what is before the lens for a picture or two, a tree flown through).
    The score is arranged to the scenes (`cut.py SCORE`: its parts by their bars; a part goes on where its chords allow it); Neo City's night has a piece of its own, made by
    `tools/video/neo_music.py` (dark synthesizers, the same 120 a minute, D minor to the score's D major). When the scenes' times change, look at both.
    The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its drop on the first picture of the dance floor, the

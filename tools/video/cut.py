@@ -14,26 +14,24 @@ CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 44, 2, 8, -5)      # the f
 # THE SCORE'S ORDER (2026-12-30; before, its 24 loudest seconds went round and round): the piece has five parts, in bars of 2 s - a calm one (from bar 0), a groove (8), the
 # theme (16), a break (32), the theme again, brighter (36), its end (48). (first bar, bars), one after the other from bar 4, which is on the take's first picture;
 # a part goes on where its chords allow it (they go round in 16). 'neo': Neo City's own music (neo_music.py) while its lights are on, the theme is back with the sun.
-SCORE = [(4, 44),                 # down from space, the island, the ship, the boat; the break over the cliffs and the balloon; the volcano
-         (8, 8), (16, 8),         # the night road and the bar: the groove; bowling and the jet's stairs: the theme
-         (14, 2), (32, 4), (16, 8), (40, 5),       # into the tunnel; the break as he lifts and brakes; the theme on the picture he puts his foot down; the bright one as he comes over the hill and there is Neo City
+SCORE = [(4, 43),                 # out in space, down past the satellite, the room, the football, the car park, the boat; the break round the power station; the bright theme with the walker
+         (32, 4), (16, 8), (20, 4), (40, 5),       # into the tunnel: the break; the theme on the picture he puts his foot down (film.py times: bar 47 of the take); the bright one as he comes over the hill and there is Neo City
          ('neo', 8),              # its night
-         (16, 16), (32, 4),       # home by the coast, the crashes
-         (36, 12),                # two races
-         (16, 8), (40, 8), (48, 4)]                # the jet; the rocket and the parachute; the end under the megalodon
+         (16, 16),                # the sun is back: its airport, the crashes
+         (32, 4), (36, 12),       # the break over the coast; the castle and two races
+         (16, 8), (8, 8),         # the end of the race; the groove: the night road and the bar
+         (16, 16), (40, 8), (48, 4)]                # bowling, the jet's stairs, the lake; the rocket and the parachute; the end under the megalodon
 NEO = ('tools/video/neo.ogg', 2.0, -5.4)            # (its first beat is so many seconds into the file; dB)
 # THE FILM IS ONE TAKE between the opening and the name (tools/video/one_take.py; its scenes: one_take_cut.py): the clip `take`, cut nowhere. What is heard at
 # each place, from .4 s before the camera is there until .4 s before it is at the next; its own sound (cars, the air of the flights) is take.wav.
 AT = {
- 'space': ('space', 'From space', ['rocket_roar -24 @2.9+5', '@city_air -12 @7.5']),
+ 'space': ('space', 'From space', ['beep -30 @5.2', 'beep -32 @5.75', 'beep -30 @7.9', '@city_air -13 @11.5']),
  'apartment': ('island', 'Island life', ['@city_air -17']),
  'sports': (0, 0, ['party/crowd -24', 'football/03 -14 @1.4', 'tennis/04 -14 @3.37+.4', 'tennis/23 -17 @4.48', 'tennis/00 -8 @4.87', 'tennis/24 -18 @5.28', 'tennis/01 -12 @5.65', 'tennis/23 -19 @5.95', 'tennis/17 -13 @6.37', 'tennis/23 -16 @7.47', 'tennis/01 -8 @7.87+.3']),
- 'ship': ('ship', 'The great ship', ['harbor/horn -11 @1.2', 'harbor/boat_wash -10', 'harbor/quay -20']),
+ 'carPark': ('cars', 'The car park', ['@city_air -15', 'bird_3 -22 @2.2']),
  'boat': ('boat', 'Speedboat', ['harbor/boat_run -9', 'harbor/boat_wash -11']),
- 'cliffsRaven': ('coast', 'The cliffs', ['harbor/boat_wash -13 @0+6', 'water_splash -22 @1.2', SEA, 'bird_5 -19 @7.4', 'bird_2 -20 @9.8']),
- 'balloonRound': ('balloon', 'The balloon', ['@morning_air -12', 'bird_2 -22 @2.6']),
+ 'powerRound': ('power', 'The power station', ['waterfall_loop -29', 'harbor/quay -26']),
  'hike': ('hike', 'Up the volcano', [*steps('crunch', 13, -17, .5), 'bird_7 -20 @3.7']),
- 'crater': (0, 0, ['thunder_2 -20 @.2', 'thunder_3 -24 @2.2']),
  'nightRoad': ('night', 'The night', []),
  'barEve': (0, 0, ['party/crowd -14', SEA]),
  'bowling': (0, 0, ['party/crowd -18', 'party/strike -20 @-.6+2.4', 'party/drop -9 @1.72', 'party/roll -5 @1.74+2.6', 'party/strike -4 @4.33']),
@@ -41,16 +39,16 @@ AT = {
  'tunThrough': ('tunnel', 'Through the mountain', []),
  'neoHill': ('neo', 'Neo City', ['@morning_air -16']),
  'neoCity': (0, 0, ['%city -11', '%neon -20 @8.6+9', '%passage -9 @10.3+6', 'party/crowd -22 @10.3+5.6']),
- 'coastOne': ('road', 'On the road', []),
- 'crash': (0, 0, ['engines/hatchback_04957_on -9 @.25+.5', *crash(.52, ('heavy_2', 0, -2), ('heavy_1', .025, -4), ('mid_7', 0, -6), ('mid_2', 1.13, -7), ('heavy_4', 1.27, -8), ('scrape_2', 1.4, -15), ('mid_5', 1.98, -13), ('mid_4', 2.4, -10), ('light_3', 2.62, -14))]),
+ 'neoAir': (0, 0, ['@morning_air -18', 'jet_flyby_3 -9 @.3']),
  **{n: (0, 0, crash(None, *q)) for n, q in dict(                    # (each from the moment it hits)
     cStop=[('heavy_3', 0, -3), ('mid_1', .06, -5), ('glass_shatter', .05, -6), ('heavy_6', .55, -8), ('knock_3', 1.05, -10), ('knock_5', 1.4, -13)],
     cHead=[('heavy_1', 0, -1), ('heavy_5', .02, -4), ('glass_shatter', .04, -9), ('mid_4', .35, -8), ('scrape_1', .5, -13), ('light_2', .9, -13)],
     cLamp=[('heavy_4', 0, -3), ('mid_3', .05, -6), ('glass_crack_2', .08, -8), ('knock_2', .8, -8), ('light_5', 1.0, -13)],
     cGate=[('mid_6', 0, -3), ('knock_1', .02, -5), ('knock_4', .45, -11), ('light_7', .7, -13)],
-    cRoll=[('scrape_3', -.2, -13), ('heavy_7', .9, -4), ('mid_8', 1.25, -6), ('glass_shatter', .95, -9), ('heavy_2', 1.6, -7)],
-    cDirt=[('mid_5', 0, -5), ('knock_6', .06, -6), ('mid_2', .4, -8), ('light_1', .7, -12), ('knock_3', .9, -11)],
-    cWall=[('heavy_8', 0, -3), ('scrape_4', .08, -5), ('scrape_2', .5, -8), ('mid_7', .3, -8), ('light_4', 1.1, -13)]).items()},
+    cDirt=[('mid_5', 0, -5), ('knock_6', .06, -6), ('mid_2', .4, -8), ('light_1', .7, -12), ('knock_3', .9, -11)]).items()},
+ 'overHarbour': ('coast', 'Over the coast', [SEA, 'harbor/horn -15 @.5']),
+ 'overIsland': (0, 0, [SEA, 'bird_5 -20 @.6']),
+ 'overCastle': (0, 0, ['@morning_air -14', 'bird_7 -21 @.8']),
  'dirtRace': ('race', 'Two races', ['party/crowd -26']),
  'riverRace': (0, 0, []),
  'jetLake': ('flight', 'Flight and launch', ['jet_flyby_3 -10 @0']),

@@ -355,7 +355,7 @@ stands - without it the turf dries from some 60 m on and old snow lies from 122 
 
 `heath <x0> <z0> <x1> <z1> <half> <soft> <share> <fray>` in `place.pkg` lays a ribbon of purple heath along a line in your place's frame: `half` m to either side (400 at most), its rim
 `soft` m wide (no more than `half`), `share` 0..1 of the land in it, the rim wandering by `fray` m. Twenty at most; lines that share an end make a curve. Only the place nearest to the player
-(within 9 km) has its heath drawn. It keeps off paving by itself only where that is `nograss`: lead it round. `src/engine/heath.h` and `shaders/heath_region.glsl` are the same sums twice.
+(within 9 km) has its heath drawn. It grows on ground the place has `mown` too, and the wild heath (wine red) keeps 40 m away from it. It keeps off paving by itself only where that is `nograss`: lead it round. `src/engine/heath.h` and `shaders/heath_region.glsl` are the same sums twice.
 
 `plant <kind> <x> <y> <z> <height> <in|out|land> [violet|plum|lilac]` in a `.col` puts up one plant. `land` counts y from the ground as it lies there, wherever that is. The last word colours
 its leaves, for any outdoor kind (`src/engine/garden.h` `Tone`); such a plant keeps its colour in every season. `lavender` is a kind of its own and always violet.

@@ -1852,7 +1852,8 @@ void main() {
             heath_k = heath_thin(heath_k, e / 9.0);
         }
         // (a stand by rule may touch woods and mown lawns: it is open country's, as the ground's colour is - terrain_rm_main_light.glsl)
-        if (heath_k > 0.0 && !home) heath_k *= (1.0 - mown) * (fl_grid_inside(xz) ? 1.0 - smoothstep(0.35, 0.75, fl_grid(xz).x) : 1.0);
+        // (but a place's own ribbon grows where the place wants it, on its mown strips too: beside Neo City's runway the ground was violet and bare)
+        if (heath_k > 0.0 && !home) heath_k *= (1.0 - mown * (1.0 - smoothstep(0.0, 0.25, heath_place_open(xz)))) * (fl_grid_inside(xz) ? 1.0 - smoothstep(0.35, 0.75, fl_grid(xz).x) : 1.0);
     }
     if (hkind > 0) {
         if (heath_k <= 0.01 || cl_hash01(cell_id, 0x70000000u + candidate, kind_k) > heath_want(hkind, heath_k)) return;
@@ -1941,7 +1942,7 @@ void main() {
     if (wild > 0.0) size *= mix(1.0, grass_long(xz), wild);
     if (hkind > 0) size *= heath_size(heath_k);      // (smaller plants where a drift frays out)
     if (planted && dkind < 0) size *= 0.76 + 0.19 * h_sqrt(f + 5.0);
-    else size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);
+    else if (hkind == 0) size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);
     // KEPT GROUND: the turf short, a little longer here and there, uncut for a step along what the mower does not reach.
     if (kept > 0.0 && mown < 0.5 && !planted && dkind < 0 && hkind == 0 && P_CAP.w < 1.5) {
         float cut = mix(0.42, 0.72, smoothstep(-0.35, 0.45, crowd_noise(xz * 0.13 + 5.3)));

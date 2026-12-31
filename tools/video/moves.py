@@ -58,11 +58,12 @@ class Car:
         return put(0), put(3), v[:, 6], v[:, 7]
 
 class Orbit:
-    """Round the car. keys: (frame, degrees: 0 behind it, 90 its right, 180 before it, metres off, metres up, look right, look up, look ahead, lens, roll). `wall`: never further to its right."""
+    """Round the car. keys: (frame, degrees: 0 behind it, 90 its right, 180 before it, metres off, metres up, look right, look up, look ahead, lens, roll). `wall`: never further to its right. `level`: as many seconds of its heaving and pitching (a boat's) are averaged out."""
     hold = 1.0
-    def __init__(self, track, keys, soft=14, turn=16.0, wall=None): self.t, self.k, self.soft, self.turn, self.wall = track, keys, soft, turn, wall
+    def __init__(self, track, keys, soft=14, turn=16.0, wall=None, level=0.0): self.t, self.k, self.soft, self.turn, self.wall, self.level = track, keys, soft, turn, wall, level
     def __call__(self, f):
         p, r, u, h = self.t.at(f, turn=self.turn); v = curve(self.k, f, self.soft); a = np.radians(v[:, 0:1]); g = unit(h * [1, 0, 1]); s = np.cross(g, [0.0, 1.0, 0.0])
+        if self.level: p = p.copy(); p[:, 1] = self.t.at(f, pos=self.level * FPS)[0][:, 1]; h = g
         x = np.sin(a) * v[:, 1:2]
         if self.wall: x = x - .18 * np.logaddexp(0, (x - self.wall) / .18)
         eye = p + s * x - h * np.cos(a) * v[:, 1:2] + np.array([0, 1.0, 0]) * v[:, 2:3]

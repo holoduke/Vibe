@@ -1,5 +1,6 @@
 # THE SOUND OF A PLANNED TAKE (docs/systems/build-and-release.md "The trailer"): what a microphone on the film camera hears.
-#   python tools/video/drive_sound.py <take> <track> <path> <engine> [tunnel=<from>,<to>] [bang=<frame>,<size>:..]     -> build/trshot/video/clips/<take>.wav
+#   python tools/video/drive_sound.py <take> <track> <path> <engine> [tunnel=<from>,<to>] [bang=<frame>,<size>:..] [gear=<from>,<to>,<which>:..] [whine=<loud>] [pitch=<times>] [near=<m>]     -> build/trshot/video/clips/<take>.wav
+# gear: between those frames the driven car is held in that gear (0 the first): a cruise in the highest, then the kick-down. whine: its straight-cut gears sing, higher with the revs, and it screams near the red line. near: how far off it is half as loud.
 # <track>, <path>: as moves.py reads and writes them. Every car of the track plays the game's own engine loops (assets/sounds/engines) at the revs its
 # speed gives, from where it is: as loud as it is near, from its side, its pitch falling as it goes by. The wind is the camera's own speed, the water
 # is heard low over it. tunnel: the frames between which car and camera are in a tunnel. cut.py plays it with the picture: '=<take> <dB>'.
@@ -20,28 +21,33 @@ def loops(kind, on):
     return out
 
 TOP = np.array([15.0, 23.0, 32.0, 42.0, 53.0, 66.0])      # m/s at the red line, gear by gear
-TOPS = {'apex8': np.array([30.6, 39.5, 49.0, 58.8, 69.2, 81.1, 94.1])}      # (its seven gears: src/engine/northbank_cars.h race_tune)
-def revs(v, red, TOP=TOP):
+TOPS = {'comet27': np.array([17.0, 26.0, 35.0, 45.0, 56.0, 67.0, 80.0]), 'apex8': np.array([30.6, 39.5, 49.0, 58.8, 69.2, 81.1, 94.1])}      # (its seven gears: src/engine/northbank_cars.h race_tune)
+def revs(v, red, TOP=TOP, held=()):
     """The engine's speed for the car's, a value a frame: a box that changes up near the red line and down below the middle."""
     g, out = 0, np.zeros(len(v))
     for i, s in enumerate(v):
         while g < len(TOP) - 1 and s / TOP[g] > .965: g += 1
         while g > 0 and s / TOP[g] < .60 and s / TOP[g - 1] < .93: g -= 1
+        for a, b, w in held: g = int(w) if a <= i < b else g
         out[i] = red * max(s / TOP[g], .17 if s > 1 else .14)
     return gaussian_filter1d(out, 2.2)
 
-def engine(kind, v, seed):
+def engine(kind, v, seed, held=(), whine=0.0, pitch=1.0):
     """Its sound by itself for speeds a frame: the two loops nearest to its revs, faster or slower played, throttle on or off."""
     n = int(len(v) / FPS * SR); f = np.arange(n) * FPS / SR; on, off = loops(kind, True), loops(kind, False)
-    red = on[-1][0]; rpm = np.interp(f, np.arange(len(v)), revs(v, red, TOPS.get(kind, TOP))); a = np.gradient(gaussian_filter1d(v, 5)) * FPS
+    red = on[-1][0]; rpm = np.interp(f, np.arange(len(v)), revs(v, red, TOPS.get(kind, TOP), held)); a = np.gradient(gaussian_filter1d(v, 5)) * FPS
     gas = np.interp(f, np.arange(len(v)), gaussian_filter1d((a > -.6).astype(float), 4)); rng = np.random.default_rng(seed); out = np.zeros(n)
     rpm = rpm * (1 + .004 * (seed % 7 - 3)); R = np.array([r for r, _ in on])
     for k, ((r, x), (_, y)) in enumerate(zip(on, off)):
         lo = np.log(R[k - 1]) if k else -9.0; hi = np.log(R[k + 1]) if k + 1 < len(R) else 99.0; l = np.log(rpm); c = np.log(r)
         w = np.where(l < c, np.clip((l - lo) / (c - lo), 0, 1), np.clip((hi - l) / (hi - c), 0, 1))
         if not (w > 0).any(): continue
-        p = np.cumsum(rpm / r) + rng.uniform(0, len(x)); s = lambda q: np.interp(p % len(q), np.arange(len(q)), q)
+        p = np.cumsum(rpm / r) * pitch + rng.uniform(0, len(x)); s = lambda q: np.interp(p % len(q), np.arange(len(q)), q)
         out += np.sqrt(w) * (s(x) * gas + .55 * s(y) * (1 - gas))
+    if whine:      # (its intake opens as the revs climb: the upper voices come forward, a scream near the red line. And two pairs of teeth, a fifth apart, and their overtone; louder with the revs and under load)
+        top = sosfilt(butter(2, (900, 5200), 'band', fs=SR, output='sos'), out); out = out + top * np.clip((rpm / red - .5) / .45, 0, 1) ** 1.5 * gas * 3.2 * whine
+        a = np.cumsum(rpm * pitch) / 60 / SR * 2 * math.pi; w = np.clip(rpm / red - .35, 0, 1) ** 1.3 * (.25 + .75 * gas); y = np.sin(a * 17) + .7 * np.sin(a * 25.5) + .35 * np.sin(a * 34 + .6 * np.sin(a * .5))
+        out += y * w * whine * np.sqrt((out ** 2).mean())
     return out
 
 def ear(path):
@@ -73,7 +79,7 @@ def main(take, track, path, kind, *more):
     for i, (k, rows) in enumerate(sorted(cars.items())):
         a = np.array(rows); at = np.stack([np.interp(F, a[:, 0], a[:, c]) for c in (1, 2, 3)], 1); v = np.interp(F, a[:, 0], a[:, 4])
         if np.linalg.norm(at - eye, axis=1).min() > 260: continue
-        x = engine(kind, v, i + 1); out += from_there(x, at, eye, look, right, 7.0, .7) * (1.0 if k < 0 else .8)
+        x = engine(kind, v, i + 1, [tuple(float(q) - (first if j < 2 else 0) for j, q in enumerate(g.split(','))) for g in opt.get('gear', '').split(':') if g], float(opt.get('whine', 0)), float(opt.get('pitch', 1))) if k < 0 else engine(kind, v, i + 1); out += from_there(x, at, eye, look, right, float(opt.get('near', 7.0)) if k < 0 else 7.0, .7) * (1.0 if k < 0 else .8)
         # the tyres: a hiss with the speed, a squeal when it corners hard
         h = np.gradient(np.unwrap(np.arctan2(*np.gradient(gaussian_filter1d(at, 6, axis=0), axis=0)[:, [0, 2]].T))) * FPS; pull = np.abs(gaussian_filter1d(h, 6)) * v
         roll = wav('assets/sounds/tyre_roll.wav'); roll = np.tile(roll, n // len(roll) + 1)[:n]; sq = wav('assets/sounds/tyre_squeal.wav'); sq = np.tile(sq, n // len(sq) + 1)[(i * 7000) % len(sq):][:n]; sq = np.pad(sq, (0, n - len(sq)))

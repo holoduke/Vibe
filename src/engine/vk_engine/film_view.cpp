@@ -107,8 +107,14 @@ void FilmSys::walks(const glm::vec3& walker) {
     static const bool ball = std::getenv("VIBE_FILM_BALL") != nullptr;      // VIBE_FILM_BALL=1: who is filmed (VIBE_FILM_TRACK, VIBE_FILM_PATH) is the ball of the match on the big pitch, not the player
     if (ball) for (const npc::View& v : eng.npc_views_)
         if (v.kind == npc::Kind::Person && v.style == npc::football::pitch && npc::football::action(v.act_t) != npc::football::Move::Rest) { at = v.aim; break; }
+    glm::mat4 body(1.0f);
+    static const bool jet = std::getenv("VIBE_FILM_JET") != nullptr;      // VIBE_FILM_JET=1: who is filmed is the charter's aircraft that VIBE_TEST_CHARTER names
+    if (jet) {
+        const npc::CharterJet& a = eng.sys<CharterSys>().line.jet[eng.sys<CharterSys>().filmed];
+        at = at_home(a.p); body[2] = glm::vec4(-std::sin(a.yaw), 0.0f, std::cos(a.yaw), 0.0f);
+    }
     static glm::vec3 was = at;
-    glm::mat4 body(1.0f); body[3] = glm::vec4(at, 1.0f);
+    body[3] = glm::vec4(at, 1.0f);
     glm::vec3 eye, look; follows(body, (at - was) * 60.0f, eye, look);
     was = at;
 }
