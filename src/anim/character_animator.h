@@ -295,6 +295,7 @@ struct AnimTuning {
     float shift_hips = 0.030f, turn_lead = 0.13f, turn_lead_max = 0.32f, settle = 1.0f;
     float idle_sway = 1.0f;              // standing, not aiming: breathing and a shift of weight now and then (0 = none)
     float follow_through = 1.0f;         // response of the relaxed upper body to a step, stop or turn
+    float loose_arms = 1.0f;             // how much a walker's and a runner's free arms, hands and chin are kept inside what a loose body does (free_arm.h); 0: as the clip has them
     // How far a look may turn the head from the way the chest faces (radians; the eyes do the
     // rest), what is added by the look included to what the clip already has.
     float look_yaw_max = 1.05f, look_pitch_up = 0.45f, look_pitch_down = 0.60f;
@@ -622,6 +623,11 @@ struct CharacterAnimationInput {
     // walked along its path). action_warp_full: the hips are at action_hips for the whole
     // clip, not carried there over it (somebody who sits, eating: every loop on the seat).
     bool      action_in_place = false, action_warp_full = false;
+    // DANCES (2026-12-31, the owner: "in the beach people dance the arms are sometimes too far behind"). action_fade > 0: this clip is a closed loop
+    // danced on without end. Into it from anything else: out of the pose he had. When it starts over nothing is blended (it was, with the arms' speed carried on: they overshot by up to half a metre every
+    // four seconds), and from one dance into another the old one goes on while the new one comes in over that many seconds - never an arm thrown on
+    // with the speed of the dance before.
+    float     action_fade = 0.0f;
     // ON A STOOL (2026-12-10, agent "guns3"): the seat is higher than the clip's own (the bar clips were made on a stool 0.52 m
     // high, the game's are 0.75 - 0.78): the feet go up with the hips - onto the stool's ring - instead of staying on the floor.
     // Held on the floor, a leg 0.23 m short ran straight down to it: the guest stood at the counter (the owner's tour).
@@ -934,6 +940,7 @@ private:
     void pedestrian_layer(const CharacterAnimationInput& in, float dt);
     void life_layers(const CharacterAnimationInput& in, int base);
     void free_motion(const CharacterAnimationInput& in, float dt, float walking);
+    void ease_free_arms(const CharacterAnimationInput& in, float dt, float free);      // (what a loose arm never does: anim/free_arm.h)
     void posture_layer(const CharacterAnimationInput& in, bool sitting);
     void clip_layer(const CharacterAnimationInput& in, float dt);
     void gesture_layer(const CharacterAnimationInput& in, float dt, bool alive, bool sitting, bool moving);
@@ -1064,6 +1071,11 @@ private:
     swim::State swim_{};
     ClipId    action_clip_ = kNoClip;          // the action playing
     float     action_last_t_ = 0.0f;           // its time last frame (a jump back = it loops: blended)
+    // (action_fade: the dance that is leaving - its clip, where in it, at what pace - and the seconds left of it)
+    ClipId    fade_clip_ = kNoClip;
+    bool      fade_mirror_ = false, dances_ = false;
+    std::vector<Transform> fade_held_;         // (fade_clip_ none: out of this pose)
+    float     fade_t_ = 0.0f, fade_rate_ = 1.0f, fade_left_ = 0.0f, fade_len_ = 1.0f, action_rate_ = 1.0f;
     bool      was_calm_ = false, rises_ = false;   // the clip before was one of somebody who stays; he gets up from it now (action())
     float     calm_blend_ = 0.0f;              // seconds left of a slow blend: somebody who stays changed what they do (an idle clip, its loop, back to the stand)
     glm::vec3 action_ref_hips_{0.0f};          // where that clip has the hips at its end (or start), model space
@@ -1125,6 +1137,9 @@ private:
     struct {
         glm::vec3 step{}, rate{};        // leg separation, turn and braking
         glm::quat arm[2][4]{};           // before the hands are fitted to carried objects
+        float high = 0.0f;               // degrees over the level a walker's chin may come: up to what he looks at
+        float own[2]{};                  // how far each arm is its owner's own: nothing held, no pocket (ease_free_arms)
+        float busy[2]{};                 // ... and at something of its own clip's (free_arm.h at_work), followed slowly
         float pace=-1.f, chest=0.f, chest_v=0.f;
         bool following=false;
         PedestrianMotion change;

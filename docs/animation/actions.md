@@ -562,7 +562,7 @@ The thirteen clips are in `assets/character/life_motion.qanim`, made with the lo
 
 ## Techno on the dance floor (2026-12-23)
 
-`assets/character/club_motion.qanim` holds 16 generated moves of 16 beats each (`kimodo_party_tech_<move>_<a|b>`: trance, side, stomp, running, pound, kick, low, jump). Seven of them are danced since 2026-12-31 ("Real dancers", below). `tools/anim/kimodo_techno.py` writes the key poses the generator is held to. `vibe_animcook` closes their loops. `party_floor.h move_of` picks among them by the music and the hour.
+`assets/character/club_motion.qanim` holds 16 generated moves of 16 beats each (`kimodo_party_tech_<move>_<a|b>`: trance, side, stomp, running, pound, kick, low, jump). Six of them are danced since 2026-12-31 ("Real dancers", below; `running_a` went for an arm 63 degrees behind the back). `tools/anim/kimodo_techno.py` writes the key poses the generator is held to. `vibe_animcook` closes their loops. `party_floor.h move_of` picks among them by the music and the hour.
 
 ## Follow-through between motions (2026-12-23)
 
@@ -611,6 +611,13 @@ break music of a known tempo; annotations CC BY 4.0, `docs/credits.md`). `tools/
   dances had the hand bent across the arm. Now it is "on along the forearm" (`dance_takes.py ENDS`), hanging up to some 12 degrees (`loose`); the test
   `[dancewrist]` measures the bend of every dance. The bar's dancers have the club's living hands on top (`engine/party_hands.h`: calm dances a
   slow opening and closing, the others a give on the beat).
+- **The arms stay with the dance** (2026-12-31, the owner: "in the beach people dance the arms are sometimes too far behind"). The dances were right (an upper arm at most
+  42 degrees behind the chest's plane); what the game laid over them was not. Measured with `VIBE_LOG_DANCE=<frames>`, a dancer's elbows, wrists and shoulders after every step of
+  the drawn pose: (1) the small habits of whoever stands somewhere - a hand to the back of the neck, to the head, a look at the watch, every 15 to 40 s - went on in the
+  middle of a dance: off for dancers, at the bar and in the club. (2) Every start of the loop and every change of dance was inertialised with the arms' own speed, at the slow
+  half-life of somebody who stands: up to 44 degrees and 22 cm past either dance. `CharacterAnimationInput::action_fade` (`party::kDanceFade`, 0.7 s): a loop that starts over
+  is not blended at all, and the dance that leaves goes on under the one that comes in; 0.7 degrees, 0 cm. The same when the music jumps to another place in the dance; into a dance from anything else he fades out of the pose he had (`Inertializer::shown_from`). (3) A glass was held before the way he stood, however the dance
+  turned him: the elbow had nowhere to go but straight back. It turns with the shoulders now, and a sip goes to the mouth where the dance has it. Test: `[dancearms]`.
 - **In the club too** (`engine/party_floor.h kMoves`): of the dances made from text only those stay whose hands keep off the dancer's own face. Measured over the whole
   loop (finger line to the middle of the head under 17 cm): `tech_low_b` 97 %, `tech_trance_a` 89 %, `tech_low_a` 74 %, `club_shuffle` 39 %, `club_snap` 37 %, `tech_pound_a` 34 %;
   the nineteen real ones 0 %. Fourteen went, house dancers' steps came in their place, at the techno hours as well. The test `[danceface]` holds every dance in use to 4 %

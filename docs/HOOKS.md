@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1524 hooks.
+1526 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -301,6 +301,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_CROSSINGS` | `engine/vk_engine/places/crossings.cpp` | VIBE_LOG_CROSSINGS=1: every 30 s a line per crossing that was used - walked over, cars held, the longest waits, stuck | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_LOG_CROWD` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_CROWD | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_LOG_CUT` | `engine/vk_engine/places/world.cpp` |  | The water reviewed (2026-11-26, late) |
+| `VIBE_LOG_DANCE` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_DANCE=<frames>: every so many frames, a dancer's elbows and wrists after each step of the drawn pose |  |
 | `VIBE_LOG_DECALS` | `engine/vk_engine/render/gpu_decals.cpp` |  | Bullet impacts |
 | `VIBE_LOG_DOORS` | `engine/vk_engine/places/doors.cpp` | VIBE_LOG_DOORS: what every door near the eye does, who moved it, and the sound that starts | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
 | `VIBE_LOG_DRESS` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_DRESS=1: a line when a beach guest changes, where and why | The dress rules: who is seen where in what; the cast's self-check (2026-12-10, agent "castfix") |
@@ -921,6 +922,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NPC_SEAT` | `engine/vk_engine/npc_world.cpp` | VIBE_NPC_SEAT=<s>: everybody on a chair goes through legs crossed / ankle on the knee / flat with resting, talking, listening, <s> seconds each |  |
 | `VIBE_NPC_UPRIGHT` | `engine/vk_engine/npc_world.cpp` |  | Station and NPC fixes of the same round (2026-11-25) |
 | `VIBE_NPC_WARM` | `engine/vk_engine/npc_world.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
+| `VIBE_OLD_ARMS` | `anim/life_layers.cpp` | VIBE_OLD_ARMS=1: the free arms of walkers and runners as the clips have them (to compare) |  |
 | `VIBE_OLD_BRAKE_LAMP` | `engine/vk_engine/vehicles/traffic_cars.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_BRIDGE_ENDS` | `engine/highway.cpp` | VIBE_OLD_BRIDGE_ENDS=1: as before 2026-12-05 (the field's "far" and the deck both from the span's very end). | Roads round of 2026-12-05: bridge ends, decks as the physics feels them, the ramps' gaps, dirt roads, tyre tracks |
 | `VIBE_OLD_DECK_BOXES` | `engine/vk_engine/places/bridges.cpp` | VIBE_OLD_DECK_BOXES=1: the boxes as before (a box round each metre of deck, a cube for each metre of parapet) | Roads round of 2026-12-05: bridge ends, decks as the physics feels them, the ramps' gaps, dirt roads, tyre tracks |

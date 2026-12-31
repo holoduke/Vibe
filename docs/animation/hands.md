@@ -52,3 +52,19 @@ The hands are not played from a capture: they are placed every frame on the weap
 Every driver of a car, a truck, a bus or a speedboat (`CharacterAnimationInput::seat_wheel`; 2026-12-30). The rim lies across the roots of the fingers against the palm, each finger closes on it until it touches (`finger_wrap.h`), and the thumb lies up along the near side (`hand_wear.h` `rim_grip`). All the cars' rims are 32 - 36 mm thick, so this is worked out once per person and kept.
 
 The hand is placed by its **knuckles**, not its wrist, with the palm, fingers, shoulder and arm of the body that is drawn (`own_hand`, `body_rest`): the hero's palm is 3 cm shorter than the canonical skeleton's, and placed by the wrist his fist closed beside every wheel. A trunk whose arms are too short leans in as far as it takes. `VIBE_LOG_GRIP=1` reports each wrist and middle finger from the point of the rim it holds. Test: `[animator]` "at the wheel the body is fitted to the car's seat".
+
+## The arms of who walks and runs
+
+(2026-12-31.) The crowd's ways of walking are clips; what made arms look wrong was the same few things in different ones: an elbow carried out to the side
+instead of behind, an upper arm swung up in front as in a march, an elbow bent all the way round the swing, a palm turned to the front, a hand hanging off
+its wrist, a chin 10 to 28 degrees over the level. `anim/free_arm.h` (pure functions of one arm) keeps each of them inside what a loose arm does. Inside its range a
+value is left as the clip has it, beyond it a part of the excess stays: the swing, its time and who somebody is remain the clip's.
+
+- `CharacterAnimator::ease_free_arms` (`life_layers.cpp`, the last of the walking layers, before the hands that hold something are solved) puts it on, from a slow walk
+  up; `AnimTuning::loose_arms` is how much. Only an arm with nothing to do: not one that holds something, lies on a wall, is in a pocket or
+  behind the back; one bent over 65 degrees at a walk is at something of its clip's own (`at_work`, followed slowly - a switch per frame made a forearm jump).
+- The chin comes no higher than what somebody looks at (`motion_.high`, followed over 0.3 s).
+- Fingers (`live_hands.h`): who walks lets the hand hang open, who runs closes it loosely (`kRun`), not to a fist. At rest these fingers stand 35 degrees
+  off the hand's line already, so a small bend goes a long way.
+- `tests/anim/test_free_arms.cpp` `[freearms]` measures ten ways of walking, five styles and runs of 2.2 to 6.5 m/s, and holds the limits; `VIBE_TEST_ARMS=1` prints the
+  table, `VIBE_OLD_ARMS=1` (the game too) shows the clips as they are.

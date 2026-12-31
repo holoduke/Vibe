@@ -48,6 +48,7 @@ layout(push_constant) uniform PC {
 #define VIBE_HIT_SURFACES
 #include "lp_hit.glsl"
 #define VL_SET 0
+#define VL_SPECKS 1      // (light_list.glsl: a mirror ball's specks)
 #define VL_BINDING 26
 #include "light_list.glsl"
 #define IC_BIND_KEYS 16

@@ -58,6 +58,24 @@ layout(set = VL_SET, binding = VL_BINDING, std430) readonly buffer VibeLights { 
 #define VL_FLAG_MATTE  64      // a set light from behind its subject: no highlight (deferred_lighting.frag)
 #define VL_FLAG_FIRE  128      // the luminous part of a flame (fire_shadow.glsl)
 
+#ifdef VL_SPECKS
+#define VL_FLAG_SPECKS 256     // (2026-12-31) a mirror ball's specks: dir_cos.xyz half the room's sides round the lamp, info.w the ball's turn
+// THE SPECKS A MIRROR BALL THROWS: one lamp whose light leaves in some hundreds of small beams, a row of panes at a time round the turning ball - a room full of
+// them for the price of one lamp. d: unit, from the ball to the point.
+vec3 vl_specks(vec3 d, float turn) {
+    const float kRows = 17.0;
+    float cs = cos(turn), sn = sin(turn);
+    d.xz = vec2(cs * d.x - sn * d.z, sn * d.x + cs * d.z);
+    float th = acos(clamp(d.y, -1.0, 1.0)) * (kRows / 3.14159265), row = floor(th);
+    float n = max(3.0, floor(2.0 * kRows * sin((row + 0.5) * (3.14159265 / kRows)) + 0.5));
+    float ph = (atan(d.z, d.x) * 0.15915494 + 0.5) * n + 0.37 * row, col = mod(floor(ph), n);
+    vec3 h = fract(sin(vec3(col * 12.9898 + row * 78.233, col * 39.346 + row * 11.135, col * 73.156 + row * 52.235)) * 43758.5453);
+    if (h.x < 0.22) return vec3(0.0);
+    float r = mix(0.13, 0.27, h.z), a = length(vec2(fract(ph), fract(th)) - 0.5 - 0.40 * (h.yz - 0.5));
+    return mix(vec3(1.0), h.y < 0.33 ? vec3(1.25, 0.72, 0.95) : h.y < 0.66 ? vec3(0.86, 0.80, 1.35) : vec3(1.15, 0.98, 0.70), 0.7) * ((1.0 - smoothstep(0.6 * r, r, a)) * mix(0.45, 1.6, h.x));
+}
+#endif
+
 bool vl_on() { return (scene.lp_flags.x & 16) != 0 && scene.lp_flags.y > 0; }
 int  vl_region() { return scene.lp_flags.w; }
 int  vl_flags(VlLight L) { return int(L.info.z + 0.5); }
@@ -103,6 +121,12 @@ vec3 vl_at(VlLight L, vec3 p, out vec3 ld, out float d) {
             f *= mix(1.0, 0.35, smoothstep(0.02, 0.20, L.dir_cos.y - fwd.y));
         }
     }
+#ifdef VL_SPECKS
+    if ((vl_flags(L) & VL_FLAG_SPECKS) != 0) {
+        if (VL_SPECKS == 0 || any(greaterThan(abs(to), L.dir_cos.xyz))) return vec3(0.0);
+        return L.col_size.rgb * f * vl_specks(-ld, L.info.w);
+    }
+#endif
     return L.col_size.rgb * f;
 }
 

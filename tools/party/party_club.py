@@ -15,8 +15,6 @@ def club():
         for x in (CS[0] - .16, CS[1]): wall('wall_v', 'wall_v', x, CS[3], x, CS[2] - .2, F, 3.4, .16)
         W.quad('wall_v', (CS[0], CS[2] - .02, F), (CS[1], CS[2] - .02, F), (CS[1], CS[2] - .02, FL), (CS[0], CS[2] - .02, FL)); W.solid(CS[0], CS[2] - .2, F, CS[1], CS[2] - .02, FL - .9)
         stair(CS[0], CS[1], CS[2], CS[3], FL, F, 'stone_k', 'bronze', (True, True), 'neon_v')
-        for k in range(7):                                       # arches of light over the way down
-            t = k / 6; y = CS[2] + 1.0 + t * (CS[3] - CS[2] - 1.2); z = FL - 5.7 * t; g = ('neon_v', 'neon_p', 'neon_b')[k % 3]; W.tube(g, [(CS[0] + .04, y, z + .3), (CS[0] + .04, y, z + 2.45), (CS[1] - .04, y, z + 2.45), (CS[1] - .04, y, z + .3)], .016, 8)
         cellar_lobby(); toilets()
         # ---- the hall: beams, four columns with rings of light, ducts
         for x in (-5.8, -2.6, 10.6, 14.4): W.r('conc_b', x - .22, CY0, CH - .42, x + .22, CY1, CH, .012)

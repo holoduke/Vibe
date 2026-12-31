@@ -275,7 +275,7 @@ void CharacterAnimator::reset() {
     crouch_capture_ = crouch_capture_v_ = 0.f;
     last_mode_ = 0;
     action_clip_ = kNoClip;
-    calm_blend_ = 0.f;
+    calm_blend_ = 0.f; fade_left_ = 0.f; dances_ = false;
     air_ = AirborneState{};
     cur_ = MatcherOutput{};
     started_ = have_good_ = false;
@@ -1223,8 +1223,8 @@ void CharacterAnimator::free_hand_at(const CharacterAnimationInput& in, int side
             p = s.pose; say_flex = s.flex; say_aside = s.aside; lies = w.to * (1.0f - w.w[sense::kChin]);
         }
     }
-    // (running: the hands close, loosely)
-    if (!in.free_hands && pace > 2.2f) p = mix(p, mix(shapes::kShape[shapes::kHalf], shapes::kShape[shapes::kFist], 0.30f), std::clamp((pace - 2.2f) / 1.8f, 0.0f, 0.9f));
+    // (running: the hands close, loosely. 2026-12-31: they were a fist, four fingers rolled in)
+    if (!in.free_hands && pace > 1.6f) p = mix(p, shapes::kShape[shapes::kRun], 0.85f * std::clamp((pace - 1.6f) / 1.2f, 0.0f, 1.0f));
     for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) p.curl[f][j] = std::clamp(p.curl[f][j] + drag * (j == 1 ? 0.8f : 0.5f), -0.10f, 1.6f);
     wear_hand(side, p, 1.0f);
     if (const float l = glm::length(lies); l > 1e-3f) {      // (the palm toward what it lies on: some of the way, never against the wrist)
@@ -1271,7 +1271,18 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     const float advance = t - action_last_t_;
     // A replay, a short loop or a skipped section can change the pose without changing the clip ID.
     const bool seek = !new_clip && (advance < -std::max(.08f,2.f*dt) || advance > std::max(.25f,3.f*dt));
-    const bool cut = new_clip || frame_jump_ || seek;
+    // ROUND AND ROUND, AND FROM ONE DANCE INTO ANOTHER (action_fade, character_animator.h)
+    const bool danced = in.action_fade > 0.0f && from_action && dances_ && started_ && !in.teleported && !frame_jump_;
+    const bool round = danced && seek && advance < 0.0f && advance + ci.duration < std::max(.25f, 3.f * dt);
+    const bool jumps = new_clip || (seek && !round), leaves = danced && jumps && fade_left_ <= 0.0f && dt > 0.0f;      // (the music jumps too: another place in the same dance)
+    const bool enters = !leaves && jumps && in.action_fade > 0.0f && started_ && !in.teleported && !frame_jump_ && inert_.shown_from(src_[0], fade_held_);
+    if (enters) { fade_clip_ = kNoClip; fade_left_ = fade_len_ = in.action_fade; }
+    else if (leaves) { fade_clip_ = action_clip_; fade_mirror_ = action_mirror_; fade_t_ = action_last_t_; fade_rate_ = action_rate_; fade_left_ = fade_len_ = in.action_fade; }
+    else if (jumps || in.action_fade <= 0.0f) fade_left_ = 0.0f;
+    if (new_clip || !danced) action_rate_ = 1.0f;
+    else if (dt > 1e-4f && (!seek || round)) action_rate_ += (std::clamp((round ? advance + ci.duration : advance) / dt, 0.0f, 3.0f) - action_rate_) * .2f;
+    dances_ = in.action_fade > 0.0f;
+    const bool cut = new_clip || frame_jump_ || (seek && !round);
     action_last_t_ = t;
     // (2026-12-01, the owner: "still people weirdly waving their arms when waiting". Measured
     //  (VIBE_LOG_NPC_ARMS): at each change of a waiting person's clip - every 13 s - and at each loop
@@ -1287,7 +1298,7 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     const float stay_half = rises_ ? 0.18f : 0.3f;
     if (cut) {
         action_mirror_ = in.action_mirror;
-        if (started_ && !in.teleported) {
+        if (started_ && !in.teleported && !leaves && !enters) {
             const float next_t = std::min(t + 1.f/30.f,last);
             sample_at(1, next_t, next_);
             // The input clock advances at the walker's actual cadence.
@@ -1301,6 +1312,19 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
             rt.local_to_model(*ctx_, next_, model_);
             action_ref_hips_ = glm::vec3(model_[size_t(hips)][3]);
         }
+    }
+    if (fade_left_ > 0.0f) {      // (the dance that is leaving goes on under the one that comes in; into the first one: out of the pose he had)
+        fade_left_ = std::max(0.0f, fade_left_ - dt);
+        if (fade_clip_ != kNoClip) {
+            const float len = std::max(rt.clip(fade_clip_).duration, 0.05f); fade_t_ = std::fmod(fade_t_ + dt * fade_rate_, len);
+            rt.sample(*ctx_, 1, fade_clip_, std::min(fade_t_, len - 1e-3f), next_);
+            next_[0] = in.action_in_place ? Transform{} : rt.root_motion(*ctx_, fade_clip_, 0.0f, std::min(fade_t_, len - 1e-3f));
+            if (fade_mirror_) mirror_pose(rig, next_, scratch_);
+        }
+        const std::vector<Transform>& old = fade_clip_ != kNoClip ? next_ : fade_held_;
+        const float w = smooth01(1.0f - fade_left_ / fade_len_);
+        for (size_t j = 0; j < src_.size() && j < old.size(); ++j) { src_[j].t = glm::mix(old[j].t, src_[j].t, w); src_[j].r = glm::normalize(glm::slerp(old[j].r, src_[j].r, w)); }
+        if (enters) inert_.transition_still(src_);      // (whatever was left of an older change is in that pose already)
     }
     inert_.apply(src_, dt, calm_blend_ > 0.0f ? std::max(tuning.inertial_halflife, stay_half) : tuning.inertial_halflife, pose_);
     calm_blend_ = std::max(0.0f, calm_blend_ - dt);

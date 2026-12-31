@@ -675,7 +675,7 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
             VlLight& o = lit[k];
             o.pos_reach = glm::vec4(L.pos, std::min(L.reach, 64.0f));
             o.col_size = glm::vec4(L.col, L.size);
-            o.dir_cos = glm::vec4(L.cos_outer < -1.0f ? glm::vec3(0.0f) : L.dir, L.cos_outer);
+            o.dir_cos = glm::vec4(L.cos_outer < -1.0f && !(L.flags & kVlSpecks) ? glm::vec3(0.0f) : L.dir, L.cos_outer);
             o.info = glm::vec4(L.falloff, float(L.slot), float(no_lamp_shadow ? (L.flags & ~kVlShadow) : L.flags), L.cos_inner);
             mc[k] = mk[k].first;
         }
@@ -743,7 +743,7 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
         VlLight& o = lit[k];
         o.pos_reach = glm::vec4(L.pos, std::min(L.reach, 64.0f));
         o.col_size = glm::vec4(L.col, L.size);
-        o.dir_cos = glm::vec4(L.cos_outer < -1.0f ? glm::vec3(0.0f) : L.dir, L.cos_outer);
+        o.dir_cos = glm::vec4(L.cos_outer < -1.0f && !(L.flags & kVlSpecks) ? glm::vec3(0.0f) : L.dir, L.cos_outer);
         o.info = glm::vec4(L.falloff, float(L.slot), float(L.flags), L.cos_inner);
     }
 

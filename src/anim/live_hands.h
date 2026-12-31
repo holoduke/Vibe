@@ -11,7 +11,7 @@
 #include <cstdint>
 
 namespace vibe::anim::shapes {
-enum Shape : uint8_t { kLoose = 0, kOpen, kHalf, kFist, kRing, kFlat, kSnapUp, kSnapDown, kShapes };
+enum Shape : uint8_t { kLoose = 0, kOpen, kHalf, kFist, kRing, kFlat, kSnapUp, kSnapDown, kRun, kShapes };
 //                                index                  middle                 ring                   little                  fanned                         thumb                     what it touches
 inline constexpr HandPose kShape[kShapes] = {
     { { { 0.26f, 0.38f, 0.22f }, { 0.38f, 0.48f, 0.28f }, { 0.50f, 0.56f, 0.32f }, { 0.54f, 0.52f, 0.30f } }, { 0.05f, 0.00f, 0.03f, 0.08f }, { 0.10f, 0.12f, 0.16f }, { 0.0f, 0.0f, 0.0f, 0.65f } },      // hanging easy
@@ -21,7 +21,8 @@ inline constexpr HandPose kShape[kShapes] = {
     { { { 0.62f, 0.86f, 0.44f }, { 0.34f, 0.46f, 0.24f }, { 0.20f, 0.32f, 0.18f }, { 0.08f, 0.22f, 0.12f } }, { 0.02f, 0.00f, 0.08f, 0.20f }, { 0.10f, 0.15f, 0.25f }, { 1.0f, 0.0f, 0.0f, 0.0f } },      // thumb to the first finger, the rest open
     { { { 0.06f, 0.10f, 0.05f }, { 0.08f, 0.11f, 0.06f }, { 0.10f, 0.13f, 0.07f }, { 0.12f, 0.15f, 0.08f } }, { 0.03f, 0.00f, 0.02f, 0.04f }, { 0.02f, 0.05f, 0.06f }, { 0.0f, 0.0f, 0.0f, 0.80f } },      // flat, to clap with
     { { { 0.34f, 0.50f, 0.28f }, { 0.62f, 0.72f, 0.36f }, { 1.10f, 1.20f, 0.64f }, { 1.20f, 1.22f, 0.64f } }, { 0.03f, 0.00f, 0.00f, 0.00f }, { 0.10f, 0.15f, 0.25f }, { 0.0f, 1.0f, 0.0f, 0.0f } },      // a snap: the middle finger on the thumb
-    { { { 0.28f, 0.44f, 0.24f }, { 1.24f, 1.36f, 0.72f }, { 1.22f, 1.32f, 0.70f }, { 1.28f, 1.28f, 0.68f } }, { 0.06f, 0.00f, 0.00f, 0.00f }, { 0.10f, 0.12f, 0.20f }, { 0.3f, 0.0f, 0.4f, 0.0f } } };    // ... and let go into the palm
+    { { { 0.28f, 0.44f, 0.24f }, { 1.24f, 1.36f, 0.72f }, { 1.22f, 1.32f, 0.70f }, { 1.28f, 1.28f, 0.68f } }, { 0.06f, 0.00f, 0.00f, 0.00f }, { 0.10f, 0.12f, 0.20f }, { 0.3f, 0.0f, 0.4f, 0.0f } },    // ... and let go into the palm
+    { { { 0.38f, 0.74f, 0.36f }, { 0.50f, 0.82f, 0.40f }, { 0.60f, 0.86f, 0.42f }, { 0.66f, 0.84f, 0.40f } }, { 0.03f, 0.00f, 0.02f, 0.05f }, { 0.10f, 0.18f, 0.28f }, { 0.35f, 0.0f, 0.0f, 0.25f } } };      // who runs: loosely round nothing, as if it held an egg
 }  // namespace vibe::anim::shapes
 
 namespace vibe::anim {
@@ -39,6 +40,7 @@ inline HandPose closed_hand(float c, float index = 1.0f) {
     p.thumb[0] = 0.70f * c * (1.0f - 0.7f * shut); p.thumb[1] = 0.30f; p.thumb[2] = 0.45f * c; p.touch[2] = 0.85f * shut * shut * (3.0f - 2.0f * shut);
     return p;
 }
+// (2026-12-31: at rest these fingers stand 35 degrees off the hand's line already - tests/anim/test_free_arms.cpp - so a bend of 1.1 rad looks like 100 degrees)
 // WHAT A HAND DOES THAT HAS NOTHING TO DO. `still`: 1 somebody who stands or sits, 0 somebody walking (no fiddling then)
 inline HandPose idle_hand(uint32_t who, int side, float time, float still) {
     using namespace shapes;
@@ -46,8 +48,9 @@ inline HandPose idle_hand(uint32_t who, int side, float time, float still) {
     const float span = 5.0f + 5.0f * hand_hash(key, 1u), c = time / span + 7.0f * hand_hash(key, 2u); const uint32_t slot = uint32_t(int32_t(std::floor(c))); const float in = (c - std::floor(c)) * span;
     const auto smooth = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
     const auto rest = [&](uint32_t s) {      // (between hanging easy and half closed, some a little opened; everybody's own middle)
-        const float h = 0.55f * hand_hash(key, 3u) + 0.45f * hand_hash(key + s * 7919u, 4u);
-        return h < 0.22f ? mix(kShape[kLoose], kShape[kOpen], 0.6f * (0.22f - h) / 0.22f) : mix(kShape[kLoose], kShape[kHalf], 0.85f * (h - 0.22f) / 0.78f);
+        // (2026-12-31: whoever walks lets them hang - most were half shut, a street of people with clenched hands; who stands may close them, some more than others)
+        const float h = (0.55f * hand_hash(key, 3u) + 0.45f * hand_hash(key + s * 7919u, 4u)) * (0.62f + 0.38f * still), open = 0.22f + 0.13f * (1.0f - still);
+        return h < open ? mix(kShape[kLoose], kShape[kOpen], 0.65f * (open - h) / open) : mix(kShape[kLoose], kShape[kHalf], 0.65f * (h - open) / 0.78f);
     };
     HandPose p = mix(rest(slot - 1u), rest(slot), smooth(in / 0.9f));
     for (int f = 0; f < 4; ++f) {      // (each finger its own, and a slow breath through them)
