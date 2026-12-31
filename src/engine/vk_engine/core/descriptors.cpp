@@ -1552,6 +1552,7 @@ void VulkanEngine::update_scene_ubo() {
         data.stream_info = glm::vec4(on ? float(st.pts.size()) : 0.0f, st.depth0, st.depth1, float(nc));
         for (int i = 0; i < wc::kMaxPts; ++i) data.stream_pts[i] = (on && size_t(i) < st.pts.size()) ? st.pts[size_t(i)] : glm::vec4(0.0f);
         for (int i = 0; i < wc::kMaxBoxes; ++i) data.stream_box[i] = (on && size_t(i) < st.box.size()) ? st.box[size_t(i)] : glm::vec4(1e9f, 1e9f, -1e9f, -1e9f);
+        glm::vec4 green(1e9f, 1e9f, -1e9f, -1e9f);
         for (int c = 0; c < wc::kMaxCourses; ++c) {
             const bool cu = c < nc;
             const wc::Run R = cu ? st.runs[size_t(c)] : wc::Run{};
@@ -1559,7 +1560,14 @@ void VulkanEngine::update_scene_ubo() {
             data.stream_crange[c] = cu ? glm::vec4(float(R.first), float(R.last), float(R.box0), float(R.nbox)) : glm::vec4(0.0f);
             data.stream_cdepth[c] = glm::vec4(R.depth0, R.depth1, R.reach, R.seg_m);
             data.stream_shape[c] = R.shape;
+            data.stream_pools[c] = glm::vec4(R.pools, 0.0f, 0.0f);
+            if (cu && on && R.pools.y > R.pools.x)
+                for (int k = R.first + int(R.pools.x); k <= (std::min)(R.first + int(R.pools.y), R.last); ++k) {
+                    const glm::vec2 p(st.pts[size_t(k)]);
+                    green = glm::vec4((glm::min)(glm::vec2(green), p - 95.0f), (glm::max)(glm::vec2(green.z, green.w), p + 95.0f));
+                }
         }
+        data.stream_green = green;
         // Where their water can stand round the eye: worked out again when the eye enters another cell of 8 m or the courses change.
         static const bool cells_off = std::getenv("VIBE_NO_STREAM_CELLS") != nullptr;
         if (on && nc > 0 && !cells_off) {

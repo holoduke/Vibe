@@ -101,7 +101,7 @@ vec3 gp_slope(GpGround g) {
 // Premultiplied colour and coverage of the bare ground layers.
 vec4 stone_fallback(vec3 wp, GpGround g, float ny, float dist, float land) {
     if (!GND_RELIEF || dist >= kClayReach || land <= 0.01) return vec4(0.0);
-    if (g.source == 2) g_grc_kept = near_kept(u_normal[22], g.uv * kGpNfSide - 0.5);      // (beside roads, between buildings: engine/kept_ground.h)
+    if (g.source == 2) g_grc_kept = max(near_kept(u_normal[22], g.uv * kGpNfSide - 0.5), 0.9 * green_valley(wp.xz));      // (beside roads, between buildings: engine/kept_ground.h)
     float detail = gr_detail(dist);
     float dry = grc_dry(wp.xz, 1.0);
     float worn = detail > 0.0 ? grc_worn(wp.xz) : 0.0;

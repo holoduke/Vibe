@@ -1454,7 +1454,8 @@ void place_river_falls(const Env& env) {
                     }
                 }
             }
-            if (P1.w < 0.0f && drop > 0.8f) {
+            const bool pools = R.pools.y > 0.0f && float(k - R.first) >= R.pools.x && float(k - R.first) < R.pools.y;      // (its sills are place_river_pools')
+            if (P1.w < 0.0f && drop > 0.8f && !pools) {
                 const int many = int((4.0f + 1.4f * std::min(drop, 6.0f)) * std::clamp(hw / 14.0f, 0.6f, 1.4f));
                 for (int i = 0; i < many; ++i) {
                     const float lat = r.in(-1.05f, 1.05f) * hw;
@@ -2078,6 +2079,32 @@ struct Pile {
         return gap[n];
     }
 };
+// One block `across` wide with its middle at c, resting on the ground and the blocks under it, `sunk` of its height let in. false: not there.
+struct Laid { int down = 0, none = 0; float worst = 0.0f; };      // (let down to rest; left out as it would go under; the furthest let down)
+bool lay_block(const Env& env, const wc::Course& st, Pile& pile, int piece, glm::vec2 c, float across, float sunk, float lean, float yaw, std::vector<Inst>& out, Laid& L, float out_of_water = 0.12f) {
+    const Piece& P = g_kit[size_t(piece)];
+    const float sc = across / std::max(2.0f * radius_of(P, 1.0f), 0.05f), H = sc * (P.bmax.y - P.bmin.y);
+    float low = 1e9f, sum = 0.0f;
+    for (int i = 0; i < 9; ++i) {
+        const float t = 0.7853982f * float(i), y = pile.at(env, i == 8 ? c : c + glm::vec2(std::cos(t), std::sin(t)) * (0.34f * across));
+        low = std::min(low, y); sum += y / 9.0f;
+    }
+    const wc::At A = wc::at(st, c);
+    Inst t;
+    t.piece = piece; t.yaw = yaw; t.scale = sc; t.tilt = lean;
+    t.pos = glm::vec3(c.x, glm::mix(low, sum, 0.5f) - sc * P.bmin.y - sunk * H, c.y);
+    // (let down until its underside lies on the bank or on the blocks under it; one that would go under for the most part is left out)
+    const Pile::Shape shape = pile.shape(t);
+    const float down = std::max(pile.hangs(env, shape) + 0.01f * across, 0.0f);
+    if (down > 0.45f * H) { ++L.none; return false; }
+    if (down > 0.0f) { ++L.down; L.worst = std::max(L.worst, down); }
+    const float y = t.pos.y - down;
+    if (!A.on || y + sc * P.bmax.y < A.surf + out_of_water) return false;      // (it stands out of the water or is not there)
+    if (trails::home().within(c.x, c.y, trails::kHalf + 0.55f * across)) return false;
+    if (!add_fixed(env, piece, c, y, t.yaw, sc, 8, 0, true, lean, &out)) return false;
+    pile.add(shape, down);
+    return true;
+}
 void place_river_blocks(const Env& env) {
     const wc::Course& st = wc::stream(env.water);
     const int heap = find("scan_b1"), great = find("scan_b2"), burst = find("scan_b3"), worn = find("scan_b4");
@@ -2085,7 +2112,7 @@ void place_river_blocks(const Env& env) {
     for (int piece : { heap, great, burst, worn }) Pile::mesh_of(piece);
     const auto t0 = std::chrono::steady_clock::now();
     // One stretch after another without a gap in it is one piece of work: its blocks lie on one another, no two stretches' do. All cores take part.
-    struct Stretch { const wc::Run* run; int a, b; float along; std::vector<Inst> out; int great = 0, lean = 0, heap = 0, down = 0, none = 0; float worst = 0.0f; };
+    struct Stretch { const wc::Run* run; int a, b; float along; std::vector<Inst> out; int great = 0, lean = 0, heap = 0; Laid fate{}; };
     std::vector<Stretch> work;
     for (const wc::Run& R : st.runs) {
         float along = 0.0f;
@@ -2115,31 +2142,7 @@ void place_river_blocks(const Env& env) {
             const glm::vec2 d = ab / L, n(-d.y, d.x);
             const float m = R.big() ? std::clamp(0.25f + 0.75f * (tight > 0.5f ? 1.9f : 1.0f) * hw / 20.0f, 0.5f, 1.0f) : std::clamp(0.20f + 0.055f * hw, 0.30f, 0.48f);
             Rng r(hash_u(uint32_t(k), uint32_t(int(a.x) + 65536), 0xB10C5u));
-            // One block `across` wide with its middle at c, resting on the ground and the blocks under it, `sunk` of its height let in.
-            const auto lay = [&](int piece, glm::vec2 c, float across, float sunk, float lean) {
-                const Piece& P = g_kit[size_t(piece)];
-                const float sc = across / std::max(2.0f * radius_of(P, 1.0f), 0.05f), H = sc * (P.bmax.y - P.bmin.y);
-                float low = 1e9f, sum = 0.0f;
-                for (int i = 0; i < 9; ++i) {
-                    const float t = 0.7853982f * float(i), y = pile.at(env, i == 8 ? c : c + glm::vec2(std::cos(t), std::sin(t)) * (0.34f * across));
-                    low = std::min(low, y); sum += y / 9.0f;
-                }
-                const wc::At A = wc::at(st, c);
-                Inst t;
-                t.piece = piece; t.yaw = r.in(-3.14f, 3.14f); t.scale = sc; t.tilt = lean;
-                t.pos = glm::vec3(c.x, glm::mix(low, sum, 0.5f) - sc * P.bmin.y - sunk * H, c.y);
-                // (let down until its underside lies on the bank or on the blocks under it; one that would go under for the most part is left out)
-                const Pile::Shape shape = pile.shape(t);
-                const float down = std::max(pile.hangs(env, shape) + 0.01f * across, 0.0f);
-                if (down > 0.45f * H) { ++S.none; return false; }
-                if (down > 0.0f) { ++S.down; S.worst = std::max(S.worst, down); }
-                const float y = t.pos.y - down;
-                if (!A.on || y + sc * P.bmax.y < A.surf + 0.12f) return false;      // (it stands out of the water or is not there)
-                if (trails::home().within(c.x, c.y, trails::kHalf + 0.55f * across)) return false;
-                if (!add_fixed(env, piece, c, y, t.yaw, sc, 8, 0, true, lean, &S.out)) return false;
-                pile.add(shape, down);
-                return true;
-            };
+            const auto lay = [&](int piece, glm::vec2 c, float across, float sunk, float lean) { return lay_block(env, st, pile, piece, c, across, sunk, lean, r.in(-3.14f, 3.14f), S.out, S.fate); };
             const float step = 7.5f * m;
             for (float u = r.in(0.0f, 0.5f) * step; u < L; u += step * r.in(0.75f, 1.25f))
                 for (const float side : { -1.0f, 1.0f }) {
@@ -2173,9 +2176,87 @@ void place_river_blocks(const Env& env) {
     for (const Stretch& S : work) {
         g_inst.insert(g_inst.end(), S.out.begin(), S.out.end());
         g_why[8] += int(S.out.size());
-        n_great += S.great; n_lean += S.lean; n_heap += S.heap; n_down += S.down; n_none += S.none; worst = std::max(worst, S.worst);
+        n_great += S.great; n_lean += S.lean; n_heap += S.heap; n_down += S.fate.down; n_none += S.fate.none; worst = std::max(worst, S.fate.worst);
     }
     log::infof("[rocks] sharp blocks along the rivers: %d great ones, %d leaning on them, %d heaps (%d let down to rest, the furthest %.1f m; %d left out; %.0f ms)", n_great, n_lean, n_heap, n_down, worst, n_none,
+               std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
+// ROCK AT THE POOLS (2026-12-31, after the owner's picture of a river under a mountain; wc::At::pool): smooth, low rock along the sills the pools
+// are held by, but for their gaps, and here and there along the shores of the banks and the islands; now and then a great round one up the
+// bank. Laid as the sharp blocks are: each rests on what lies under it.
+void place_river_pools(const Env& env) {
+    const wc::Course& st = wc::stream(env.water);
+    std::vector<int> low, great;
+    for (const char* nm : { "worn_whale1", "worn_whale2", "scan_b4" }) if (const int i = find(nm); i >= 0) low.push_back(i);
+    for (const char* nm : { "giant_whole", "giant_slab", "scan_b4" }) if (const int i = find(nm); i >= 0) great.push_back(i);
+    if (!st.ok || low.empty()) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    int n_sill = 0, n_shore = 0, n_great = 0;
+    Laid fate;
+    for (const wc::Run& R : st.runs) {
+        if (R.pools.y <= R.pools.x) continue;
+        Pile pile;
+        std::vector<glm::vec3> shore;      // (what stands so far: x, z, half its width)
+        const auto free_at = [&](glm::vec2 p, float half, float lap) {
+            for (const glm::vec3& o : shore) if (glm::distance(p, glm::vec2(o)) < lap * (half + o.z)) return false;
+            return true;
+        };
+        for (int k = R.first + int(R.pools.x); k < R.first + int(R.pools.y); ++k) {
+            const glm::vec4 P0 = st.pts[size_t(k)], P1 = st.pts[size_t(k) + 1];
+            const glm::vec2 a(P0), ab = glm::vec2(P1) - a;
+            const float L = std::max(glm::length(ab), 0.5f), hw = std::abs(P1.w);
+            const glm::vec2 d = ab / L, n(-d.y, d.x);
+            Rng r(hash_u(uint32_t(k), uint32_t(int(a.x) + 65536), 0x9001u));
+            const auto lay = [&](int piece, glm::vec2 c, float across, float sunk, float lean, float yaw) {
+                if (!lay_block(env, st, pile, piece, c, across, sunk, lean, yaw, g_inst, fate, 0.05f)) return false;
+                ++g_why[8];
+                shore.push_back(glm::vec3(c, 0.5f * across));
+                return true;
+            };
+            // The sill: one beside the other along the lip, over its edge, wherever the ground stands out of the upper water.
+            if (P1.w < 0.0f)
+                for (float x = -1.5f * hw + r.in(0.0f, 3.0f); x < 1.5f * hw;) {
+                    const float across = r.in(4.5f, 10.5f);
+                    const glm::vec2 c = wc::lip_point(st, k, x, r.in(-1.2f, 0.9f));
+                    x += across * r.in(0.55f, 1.05f);
+                    if (r() < 0.16f || env.ground(c.x, c.y) < P0.z + 0.10f || env.ground(c.x, c.y) > P0.z + 1.6f) continue;
+                    if (lay(low[size_t(r() * float(low.size())) % low.size()], c, across, r.in(0.42f, 0.58f), r.in(-0.06f, 0.06f), std::atan2(-n.y, n.x) + r.in(-0.5f, 0.5f))) ++n_sill;
+                }
+            // The shores: places where the ground comes out of the water within a step or two; some reaches of shore have rock, others grass to the water.
+            for (int t = 0; t < 320; ++t) {
+                const glm::vec2 c = a + d * (r() * L) + n * (r.in(-1.0f, 1.0f) * (1.35f * hw + 7.0f));
+                const float across = r.in(3.0f, 9.0f) * (r() < 0.25f ? 1.4f : 1.0f), pick = r(), sunk = r.in(0.36f, 0.58f), yaw = r.in(-3.14f, 3.14f), some = r();
+                const wc::At A = wc::at(st, c);
+                if (!A.on || A.pool < 0.6f || A.drop > 0.3f) continue;
+                const float g = env.ground(c.x, c.y) - A.surf;
+                if (g < -0.45f || g > 0.40f) continue;
+                if (glm::smoothstep(0.30f, 0.52f, wc::n1(A.fx * 0.045f + (A.fy > 0.0f ? 31.0f : 0.0f) + std::abs(A.fy) * 0.06f)) < some || !free_at(c, 0.5f * across, 0.62f)) continue;
+                if (!lay(low[size_t(pick * float(low.size())) % low.size()], c, across, sunk, 0.0f, yaw)) continue;
+                ++n_shore;
+                // (it goes on along the water in smaller ones, each touching the last)
+                glm::vec2 at = c;
+                float was = across;
+                for (int j = 0, more = int(3.6f * r()); j < more; ++j) {
+                    const float next = was * r.in(0.45f, 0.85f), way = std::atan2(A.fdir.y, A.fdir.x) + (some < 0.5f ? 0.0f : 3.14159f) + r.in(-0.6f, 0.6f);
+                    if (next < 1.6f) break;
+                    at += glm::vec2(std::cos(way), std::sin(way)) * (0.42f * (was + next));
+                    was = next;
+                    const float pick2 = r(), sunk2 = r.in(0.36f, 0.56f), yaw2 = r.in(-3.14f, 3.14f), gn = env.ground(at.x, at.y) - A.surf;
+                    if (gn < -0.7f || gn > 0.8f || !free_at(at, 0.5f * next, 0.55f)) continue;
+                    if (lay(low[size_t(pick2 * float(low.size())) % low.size()], at, next, sunk2, 0.0f, yaw2)) ++n_shore;
+                }
+            }
+            // A great one up the bank.
+            for (const float side : { -1.0f, 1.0f }) {
+                const float some = r(), u = r() * L, up = r.in(5.0f, 17.0f), across = r.in(5.5f, 11.0f), yaw = r.in(-3.14f, 3.14f), pick = r(), sunk = r.in(0.25f, 0.42f);
+                if (some > 0.40f || great.empty()) continue;
+                const glm::vec2 q = a + d * u, c = q + n * (side * (wc::wet_reach(wc::at(st, q + n * (side * 0.6f * hw))) + up));
+                if (free_at(c, 0.5f * across, 0.9f) && lay(great[size_t(pick * float(great.size())) % great.size()], c, across, sunk, 0.0f, yaw)) ++n_great;
+            }
+        }
+    }
+    log::infof("[rocks] the river's pools: %d rocks along their sills, %d by the shores, %d great ones up the banks (%d left out; %.0f ms)", n_sill, n_shore, n_great, fate.none,
                std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
@@ -2550,7 +2631,7 @@ void place(const Env& env) {
     if (!std::getenv("VIBE_NO_RIVER_BIG_ROCKS")) place_river_big_rocks(env);
     if (!std::getenv("VIBE_NO_STREAM_BOULDERS")) { place_stream_boulders(env); place_river_falls(env); }
     if (!std::getenv("VIBE_NO_WORN_ROCKS")) place_river_worn(env);
-    if (!std::getenv("VIBE_NO_RIVER_BLOCKS")) place_river_blocks(env);      // (VIBE_NO_RIVER_BLOCKS=1: without the sharp blocks along the rivers)
+    if (!std::getenv("VIBE_NO_RIVER_BLOCKS")) { place_river_blocks(env); place_river_pools(env); }      // (VIBE_NO_RIVER_BLOCKS=1: without the sharp blocks along the rivers)
     place_castle_shore(env);
     if (!std::getenv("VIBE_NO_GANNET_ROCKS")) place_gannet(env);      // (VIBE_NO_GANNET_ROCKS=1: without its stacks, blocks and armour stone)
     place_shore(env);

@@ -509,11 +509,31 @@ TEST_CASE("the station river climbs evenly from the sea to the mountains' foot, 
     const wc::Course& c = wc::rivers();
     REQUIRE(c.ok);
     const wc::Run M = c.runs[0];
+    int ledges = 0;
     for (int k = M.first + 1; k <= M.last; ++k) {
         const glm::vec4 a = c.pts[size_t(k) - 1], b = c.pts[size_t(k)];
         INFO("point " << k - M.first << " at " << b.x << ", " << b.y);
-        CHECK(b.w > 0.f);      // (no fall)
-        CHECK((a.z - b.z) / glm::distance(glm::vec2(a), glm::vec2(b)) < .012f);
+        // (2026-12-31, after the owner's picture: between two points it stands in pools behind ledges a boat can not pass and a person steps over)
+        const bool pools = float(k - M.first) > M.pools.x + 1.2f && float(k - M.first) < M.pools.y - 1.2f;
+        ledges += b.w < 0.f;
+        if (b.w < 0.f) { CHECK(pools); CHECK(a.z - b.z < .9f); CHECK(a.z - b.z > .4f); }
+        else CHECK((a.z - b.z) / glm::distance(glm::vec2(a), glm::vec2(b)) < .012f);
+    }
+    CHECK(ledges >= 6);
+    // a pool is level, open water with a deep way through it, and a sill of rock stands across the river at its end but for one gap
+    for (int k = M.first + int(M.pools.x) + 2; k < M.first + int(M.pools.y) - 2; ++k) {
+        const glm::vec4 a = c.pts[size_t(k)], b = c.pts[size_t(k) + 1];
+        INFO("pools, point " << k - M.first << " at " << a.x << ", " << a.y);
+        const glm::vec2 d = glm::normalize(glm::vec2(b) - glm::vec2(a)), n(-d.y, d.x);
+        const float hw = std::abs(b.w);
+        int dry = 0, open = 0, all = 0; float deepest = 1e9f;
+        for (float o = -.9f * hw; o <= .9f * hw; o += .5f) {
+            const glm::vec2 p = b.w < 0.f ? wc::lip_point(c, k, o, -.4f) : .5f * (glm::vec2(a) + glm::vec2(b)) + n * o;
+            const float g = wc::carve(c, a.z + 6.f, p) - a.z;
+            ++all; dry += g > .02f; open += g < -.12f; deepest = std::min(deepest, g);
+        }
+        if (b.w < 0.f) { CHECK(float(dry) > .45f * float(all)); CHECK(open >= 6); }
+        else CHECK(deepest < -1.2f);
     }
     CHECK(c.pts[size_t(M.first)].z > 70.f);
     // the falls are in the two arms, up in the mountains

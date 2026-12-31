@@ -32,7 +32,8 @@ vec3 grass_ground_colour(vec3 p, float cam_d, float alt_dry, float dry) {
     float nz = local * broad;
     float gmix = clamp(mix(nz, 1.0, scene.rm_ground_dry.w) + (nz - 0.25) * 0.5, 0.0, 1.0);
     vec3 col = grass_alt_tint(mix(scene.rm_ground_dry.rgb, scene.rm_ground_green.rgb, gmix), alt_dry);
-    col = upland_soil(col, smoothstep(42.0, 78.0, p.y), upland_exposure(p.y, broad, local));
+    float gvale = green_valley(p.xz), low_h = p.y - kValleyLow * gvale;
+    col = valley_green(upland_soil(col, smoothstep(42.0, 78.0, low_h), upland_exposure(low_h, broad, local)), p.xz, gvale);
     if (dry > 0.0) col = dry_grass(col, dry, dry_patches(p.xz));
     if (p.y < scene.water_params.y + kShoreTurfTop && scene.water_params.x > 0.5 && (scene.globe_info.x > 0.5 || max(abs(p.x), abs(p.z)) > 1024.0))
         col = mix(col, vec3(0.330, 0.270, 0.140) * mix(0.85, 1.12, local), 0.80 * (1.0 - shore_turf(p.xz, p.y - scene.water_params.y)));      // (dry as straw toward the sand)

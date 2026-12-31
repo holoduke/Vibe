@@ -325,7 +325,7 @@
     float plantedTurf;
     g_rm_tidy = rm_tidy(pos, t, plantedTurf);
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
-    g_grc_kept = g_rm_tidy;
+    g_grc_kept = max(g_rm_tidy, 0.9 * green_valley(pos.xz));      // (the green valley has no bare clay)
 #endif
     // Castle road: cobble normal map in road space, before any lighting.
     vec2 rm_road_uv, rm_road_dir;

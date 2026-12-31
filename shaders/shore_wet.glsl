@@ -128,12 +128,12 @@ SwBank sw_bank(vec3 p, bool strip, bool wet) {
     if (a.on) {
         float over = a.dist - wc_wet_reach(a);
         float st = a.surf - max(over, 0.0);
-        if (a.big && over < 14.0) b.gravel = a.surf;      // (a river: its bar runs out wide and flat)
+        if (a.big && over < 14.0 && a.pool < 0.5) b.gravel = a.surf;      // (a river: its bar runs out wide and flat)
         if (over < 1.5) b.stream = st;
         if (!a.big && over < 6.0) b.gravel = st;
         b.slope = a.sslope + (a.drop > 0.05 ? 0.35 : 0.0);
         float out_k = a.dist / max(a.hw, 0.1);
-        if (a.big) { b.slope = max(b.slope, 0.14); b.island = 1.0 - smoothstep(mix(0.74, 1.04, a.broad), mix(0.90, 1.22, a.broad), out_k); }      // (gravel and cobbles, not silt)
+        if (a.big) { b.slope = max(b.slope, 0.14); b.island = (1.0 - a.pool) * (1.0 - smoothstep(mix(0.74, 1.04, a.broad), mix(0.90, 1.22, a.broad), out_k)); }      // (gravel and cobbles, not silt)
         else { b.slope = max(b.slope, 0.14 * a.broad); b.island = a.broad * (1.0 - smoothstep(0.9, 1.3, out_k)); }      // (a gravel flat: bare stones all over)
     }
     return b;

@@ -785,9 +785,10 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     grass = grass_alt_tint(grass, alt_dry);
     float rock_edge = 0.0;
 #ifndef VIBE_WATER
-    float upland = smoothstep(42.0, 78.0, h);
-    float exposure = upland_exposure(h, broad, local);
-    grass = upland_soil(grass, upland, exposure);
+    float gvale = green_valley(pos.xz), low_h = h - kValleyLow * gvale;
+    float upland = smoothstep(42.0, 78.0, low_h);
+    float exposure = upland_exposure(low_h, broad, local);
+    grass = valley_green(upland_soil(grass, upland, exposure), pos.xz, gvale);
     // (dry country: olive, yellow, straw, bare earth - dry_ground.glsl; no snow lies in it)
     vec4 clim = rm_dry_on() ? rm_world_vr4(pos.xz) : vec4(0.0);
     if (clim.z > 0.0) grass = dry_grass(grass, clim.z, dry_patches(pos.xz));

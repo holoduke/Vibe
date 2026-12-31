@@ -216,7 +216,7 @@ bool gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site) {      //
     S.mk = (1.0 - smoothstep(9.0, 12.0, t)) * smoothstep(0.55, 0.65, ny);
     // (2026-12-30: not under a wood's leaves nor on kept ground, where the colour shows none of it. It was marched there all the same:
     //  mud plates nobody saw, their edges as smeared steps through the needles and as a striped bar in the lawn by the shops)
-    g_grc_kept = g_rm_tidy;
+    g_grc_kept = max(g_rm_tidy, 0.9 * green_valley(p.xz));
     S.mk *= (1.0 - wf_mask(g_mr_site)) * (1.0 - g_rm_tidy);
     if (!GND_RELIEF || S.mk <= 0.02) return false;
     vec2 c, c1; float R, H, R1, H1;

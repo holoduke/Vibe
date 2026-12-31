@@ -41,6 +41,7 @@ struct WcAt {
     float key;      // m past the reach the water can have (< 0: within it): the measure the segments are chosen by
     ivec2 rng;      // the points of the course this is on: first, last (its mouth: stream_pts[rng.y])
     float tight, broad;     // a river's narrow passage / gravel flat, 0 .. 1 (water_course.h At.tight, At.broad)
+    float pool;       // 1 where it is pools and ledges (water_course.h At::pool)
 };
 
 // The course holding point k: its first and last point (water_course.cpp run_of).
@@ -275,7 +276,7 @@ WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
     r.reach = 40.0; r.bend = 0.0; r.ramp = 0.0; r.sseg = 0.0; r.open = 1.0; r.big = false;
     r.on = false; r.dist = 1e9; r.surf = 0.0; r.hw = 0.0; r.depth = 0.0; r.slope = 0.0; r.f = 0.0; r.dir = vec2(1.0, 0.0);
     r.lat = 0.0; r.relief = 1.0; r.seg = 0.0; r.foot = 0.0; r.drop = 0.0; r.sslope = 0.0; r.seam = 1e9; r.surf1 = 0.0; r.surf2 = 0.0; r.fx = 0.0; r.fy = 0.0; r.fdir = vec2(1.0, 0.0);
-    r.rng = ivec2(0); r.key = 0.0; r.bank = 0.0; r.tight = 0.0; r.broad = 0.0;
+    r.rng = ivec2(0); r.key = 0.0; r.bank = 0.0; r.tight = 0.0; r.broad = 0.0; r.pool = 0.0;
     int n = int(scene.stream_info.x + 0.5);
     if (n < 2) return r;
     float best = 1e18, bu = 0.0, bkey = 1e18, near2 = 1e18;      // (near2: to the nearest segment, whichever holds wp)
@@ -482,6 +483,11 @@ WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
             r.tight = 1.0 - smoothstep(SH.z, 1.5 * SH.z, x);
             r.broad = smoothstep(SH.w, 1.16 * SH.w, x) * smoothstep(1.2, 3.4, r.surf - scene.stream_pts[R.y].z);
         }
+        const vec2 PL = scene.stream_pools[bc].xy + float(R.x);
+        if (r.big && PL.y > PL.x) {
+            r.pool = smoothstep(PL.x, PL.x + 1.2, r.sseg) * (1.0 - smoothstep(PL.y - 1.2, PL.y, r.sseg));
+            r.tight *= 1.0 - r.pool; r.broad *= 1.0 - r.pool;
+        }
         r.fx = r.seg * segM; r.fy = r.lat; r.fdir = r.dir;
         const int ja = bu < 0.5 ? bk - 1 : bk;
         if (ja >= R.x && ja + 2 <= R.y) {
@@ -568,7 +574,7 @@ float wc_river_bar(WcAt A) {
     float dl = (A.fy - 0.75 * A.hw * (wc_h1(id + 4) - 0.5)) / w + 0.35 * (wc_n1(s * 2.7 + 500.0) - 0.5);
     float q = ds * ds + dl * dl + 0.30 * (wc_n1(s * 9.0 + 520.0) - 0.5);
     float top = 0.45 + 0.45 * wc_h1(id + 5);
-    return top - (top + 1.3) * q - 3.0 * A.broad;
+    return top - (top + 1.3) * q - 3.0 * (A.broad + A.pool);
 }
 // A narrow passage's wall over the water, e metres out from its edge (water_course.cpp river_wall: what it is made of - keep in step).
 float wc_river_wall(float q, float sd, float e) {
@@ -583,6 +589,29 @@ float wc_river_flat(WcAt A, float q) {
     float H = -0.53 + 1.15 * wc_n2(vec2(q * 1.7, y * 0.10 + 50.0)) + 0.30 * wc_n2(vec2(q * 5.1, y * 0.30 + 90.0));
     H = mix(min(H, -0.7), H, smoothstep(2.0, 6.0, d.y));
     return m * mix(-1.9, H, smoothstep(6.5, 14.0, d.x)) - 5.0 * (1.0 - A.broad);
+}
+// Pools and ledges (water_course.cpp river_pool, river_sill: the same).
+float wc_river_pool(WcAt A, float q) {
+    float y = A.fy, d0 = abs(y - 0.45 * A.hw * (2.0 * wc_n1(q * 0.55 + 700.0) - 1.0));
+    float H = -0.98 + 1.30 * wc_n2(vec2(q * 1.15, y * 0.05 + 150.0)) + 0.40 * wc_n2(vec2(q * 3.7, y * 0.14 + 190.0)) + 0.38 * smoothstep(0.60, 1.0, abs(y) / A.hw);
+    float land = 0.30 * smoothstep(0.0, 0.05, H) + 0.34 * smoothstep(0.17, 0.23, H) + 0.5 * max(H, 0.0), bed = max(4.0 * H - 0.30, -1.9);
+    return mix(-1.9, mix(bed, land, smoothstep(-0.03, 0.02, H)), smoothstep(5.0, 11.0, d0)) - 5.0 * (1.0 - A.pool);
+}
+float wc_river_sill(WcAt A, vec2 wp) {
+    int k = int(A.seg), j = k - A.rng.x;
+    if (k >= A.rng.y || scene.stream_pts[k + 1].w >= 0.0) return -1e9;
+    vec4 P0 = scene.stream_pts[k], P1 = scene.stream_pts[k + 1];
+    float L = max(distance(P0.xy, P1.xy), 1e-3), hw = -P1.w, drop = P0.z - P1.z, a, fl;
+    wc_fall_lip(k, A.lat, hw, drop, L, a, fl);
+    float x = wc_fall_x(k, wp, A.seg - float(k), L, A.rng) - a;
+    if (x < -16.0 || x > 13.0) return -1e9;
+    float gw = 3.0 * wc_h1(7100 + j), kj = float(j);
+    vec4 n = wc_n4(vec4(x * 0.45 + kj * 7.0 + 860.0, A.lat * 0.10 + kj * 3.3 + 800.0, A.lat * 0.47 + kj * 5.1 + 830.0, 0.0));
+    float g = smoothstep(3.2 + gw, 7.4 + gw, abs(A.lat - 0.55 * hw * (2.0 * wc_h1(7000 + j) - 1.0)) + 2.4 * (n.x - 0.5));
+    float top = 0.18 + 0.60 * n.y + 0.22 * n.z, back = max(-x - 1.5, 0.0), down = drop + top + 0.9;
+    float rock = P0.z + top - 0.11 * back - 0.9 * smoothstep(4.0, 13.0, back) - 0.45 * down * smoothstep(0.0, 0.8, x) - 0.55 * down * smoothstep(fl + 0.7, fl + 1.9, x);
+    float way = A.surf - 0.38 - 0.9 * smoothstep(1.5, 9.0, back) - 0.6 * smoothstep(fl, fl + 3.0, x);
+    return mix(min(way, rock), rock, g) - 4.0 * smoothstep(11.0, 16.0, -x) - 3.0 * smoothstep(8.0, 13.0, x) - 5.0 * (1.0 - A.pool) - 0.10 * max(A.dist - 1.25 * hw, 0.0);
 }
 // A brook's gravel flat (water_course.cpp brook_flat - keep in step).
 float wc_brook_flat(WcAt A) {
@@ -614,6 +643,7 @@ float wc_river_carve(WcAt A, float h, vec2 wp) {
     if (A.dist < 1.3 * A.hw + 4.0) r = max(r, wc_river_rock(wp, A.seg, A.rng));
     if (A.dist < W) r = max(r, A.surf + wc_river_bar(A));
     if (A.broad > 0.0 && e < 9.0) r = max(r, A.surf + wc_river_flat(A, q) - 0.14 * e);
+    if (A.pool > 0.0 && e < 16.0) r = max(r, max(A.surf + wc_river_pool(A, q) - 0.14 * e, wc_river_sill(A, wp)));
     return mix(r, h, smoothstep(A.reach - 25.0, A.reach, A.dist));
 }
 

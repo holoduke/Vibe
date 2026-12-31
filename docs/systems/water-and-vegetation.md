@@ -1327,6 +1327,13 @@ smaller rivers". A course now has **quiet** water, **narrow passages**, **gravel
 - **One rule: the width.** `water_course.cpp shape_of` compares the half width at a point with the course's quiet one (`Run::shape`, the scene's
   `stream_shape`, twin in `shaders/water_course.glsl`): much narrower = `At::tight` (walls of 60 degrees out of the water, faster water), much wider =
   `At::broad` (`river_flat` / `brook_flat`: bars that stand out of the water, side channels, islands; bare washed stones all over).
+- **Pools and ledges** (after the owner's picture of a river under a mountain): the line `pools <from> <to>` of a river (`Run::pools`, `At::pool`, the scene's
+  `stream_pools`). `river_reaches.pl` gathers the even fall between those two points into ledges of 0.5 - 0.8 m (a `fall` each; both ends keep their level) and the
+  water stands level between them. `river_pool`: low tables of land as islands and points of the banks, grass to the water, one deep way through; `river_sill`: the
+  rock bar a ledge is, open in one gap (twins in `water_course.glsl`). `rock_formations.cpp place_river_pools`: smooth rock along the sills (`wc::lip_point`: in a
+  bend a lip runs along the joint's bisector) and the shores. The wood stands back by the place `river_pools` in `home.places`. `green_valley`
+  (`scene_ubo.glsl`; for the plants' placement `river_bank.glsl`, rows of `plant_gpu.cpp`): its banks are as green as a lowland's although they lie
+  above the meadows' line (52 - 70 m), without bare clay or heather.
 - **Where.** The big river and its two mountain arms: `tools/dev/river_reaches.pl` writes the widths and the `boulders` words into `home.streams` from the
   land beside the water and a hash (same file every time; bridges, the falls and the bluff at the circuit keep theirs). The brooks: chosen while they are
   laid (`lay_course`: steep = narrow or blocks, level = flat or blocks), never within 26 m of a road or 14 m of a trail; the log's `its reaches by points`.
@@ -1337,4 +1344,5 @@ smaller rivers". A course now has **quiet** water, **narrow passages**, **gravel
 - **A trap that was in it**: `terrain_rm_main_light.glsl` faded the whole gravel strip out more than 1.35 km from home (a rule for the sea's shore): far
   rivers had green banks to the water. A stream's strip no longer asks for it.
 - **Cost** (3440 x 1400, one held view, before -> after): at the brook's step 24.45 -> 24.61 ms, on the big river 17.44 -> 17.62; the blocks not measurable.
-- `VIBE_NO_RIVER_BLOCKS=1`: without the blocks. `VIBE_DUMP_STREAMS=<file>`: the courses as laid. Tests: `[station_river]`, `[water]`.
+- **Seen from a moving boat**: a film path along the river (`VIBE_FILM_PATH`) needs `VIBE_TEST_HOLD=1`, or the player stays at home and no rock is drawn.
+- `VIBE_NO_RIVER_BLOCKS=1`: without the blocks and the pools' rock. `VIBE_DUMP_STREAMS=<file>`: the courses as laid. Tests: `[station_river]`, `[water]`.

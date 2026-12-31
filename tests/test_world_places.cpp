@@ -1299,6 +1299,7 @@ TEST_CASE("places: home's file gives the station its ground and every place its 
         if (i % 9 == 0) wp = glm::vec2(rnd() - 0.5f, rnd() - 0.5f) * 12000.0f;
         const float h = 20.0f + rnd() * 60.0f;
         if (in_shoreside(wp.x, wp.y)) continue;    // (a place made after the code's rules: not in them)
+        if (wp.x < -5800.0f && wp.y < -3400.0f && wp.y > -3800.0f) continue;      // (nor the river's pools, 2026-12-31)
         // (nor is the land brought up to the paving: the launch site's car park and road, the hotel's terrace with the hospital, 2026-12-30)
         const bool later = (wp.x > 1505.0f && wp.x < 1690.0f && wp.y > 705.0f && wp.y < 780.0f) || (wp.x > 1510.0f && wp.x < 1925.0f && wp.y > 3885.0f && wp.y < 4210.0f);
         // (the station's ground alone: the launch site's reaches into its box, as it always did - both orders are the same there)
@@ -1516,7 +1517,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(70.f,1450.f,-430.f) - 65.70f) < .001f);
     CHECK(std::abs(R.ground(60.f, 1455.f, -470.f) - 65.70f) < .001f);
     CHECK(std::abs(R.ground(70.f, 1478.f, -470.f) - 66.14f) < .001f);
-    CHECK(print == 18371483819905569074ull);
+    CHECK(print == 74843067424509190ull);      // (2026-12-31: the river's pools keep the woods off their banks)
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);
