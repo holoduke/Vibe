@@ -15,6 +15,7 @@
 #include "npc/npc.h"
 #include "npc/football.h"
 
+#include <GLFW/glfw3.h>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -74,6 +75,7 @@ void FilmSys::pace(float& dt, double& clock) {
     clock = film::clock_at(planned(), int(eng.frame_number_), clock + double(dt));
     if (const film::Row r = film::path_at(planned(), int(eng.frame_number_), nullptr); r.hour >= 0.0f) eng.rt_.time_of_day = std::fmod(r.hour, 24.0f);
 }
+void FilmSys::hold(double ahead) const { if (held > 0.0) glfwSetTime(held + ahead); }
 void FilmSys::note(const glm::vec3& eye_here, const glm::mat4& view, float fov_deg) const {
     const glm::vec3 eye = at_home(eye_here);
     static std::FILE* out = [] { const char* e = std::getenv("VIBE_FILM_EYE"); return e ? std::fopen(e, "w") : nullptr; }();      // VIBE_FILM_EYE=<file>: where the camera is, whoever's it is, a line a frame: eye, ahead, up, lens (degrees across), hour, clock (tools/video/one_take.py)

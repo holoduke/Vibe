@@ -1079,6 +1079,7 @@ private:
     swim::State swim_{};
     ClipId    action_clip_ = kNoClip;          // the action playing
     float     action_last_t_ = 0.0f;           // its time last frame (a jump back = it loops: blended)
+    bool      action_hopped_ = false;          // the frame shown last came out of a hop in its time: how far it moved is no speed
     // (action_fade: the dance that is leaving - its clip, where in it, at what pace - and the seconds left of it)
     ClipId    fade_clip_ = kNoClip;
     bool      fade_mirror_ = false, dances_ = false;

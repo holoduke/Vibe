@@ -933,7 +933,7 @@ void VulkanEngine::run() {
                 static double clk = glfwGetTime();
                 sys<FilmSys>().pace(frame_dt, clk);      // (a 60th of a second, or what a planned flight says: systems/film.h)
                 glfwSetTime(clk);
-                frame_clock_s_ = clk;
+                frame_clock_s_ = sys<FilmSys>().held = clk;
                 if (frame_number_ % 300 == 0) log::infof("[shot clock] frame %llu: the clock at %.2f s, a 60th of a second a frame; the eye at (%.1f, %.1f, %.1f)", (unsigned long long)frame_number_, clk, double(player_.position.x), double(player_.position.y), double(player_.position.z));
             }
         } else if (state_ == State::Playing) {
@@ -1289,6 +1289,7 @@ void VulkanEngine::run() {
 
             hz_ms[4] = hz_mark(hz_t);
             collect_compose_effects();
+            sys<FilmSys>().hold();
             draw(img_index);
             if (replay) { sys<RaceGameSys>().car_replay_restore(); restore_review.engine=nullptr; }
             hz_ms[5] = hz_mark(hz_t);
@@ -1301,6 +1302,7 @@ void VulkanEngine::run() {
             cpuprof::end_frame();
             jobs::end_frame();
             CPU_SCOPE("loop-tail");       // (what follows belongs to the next frame's time: logs, the quality steps)
+            sys<FilmSys>().hold(double(last_frame_dt_));
             { static const char* af = std::getenv("VIBE_TEST_ANIM_FROM");      // VIBE_TEST_ANIM_FROM=<seconds>: the animation clock reads that at the first game frame and runs on (a long play's water, wind and clouds without playing an hour)
               static const double from = af ? std::atof(af) - glfwGetTime() : 0.0;
               // (2026-12-23) IN A SESSION ALL MACHINES SHARE THIS CLOCK: the harbour's crane, the feeder ship, the lava and the eruptions go
