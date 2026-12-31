@@ -163,7 +163,7 @@ void pose(const Model& S, const sk::Shark& s, std::vector<glm::vec4>& rows) {
     const glm::mat4 I(1.0f);
     std::vector<glm::mat4> M(nb, I);
     // the snout lifts as the jaws open
-    const float lift = (giant ? 0.32f : 0.22f) * s.jaw * s.jaw;
+    const float lift = (giant ? 0.44f : 0.22f) * s.jaw * s.jaw;
     for (int k = 0; k < n; ++k) {
         const glm::vec3 h = S.bones[size_t(k)].head;
         glm::vec3 pivot_rest = h, pivot(joint[k].x, h.y, joint[k].y - sk::kOriginBack);
@@ -180,8 +180,8 @@ void pose(const Model& S, const sk::Shark& s, std::vector<glm::vec4>& rows) {
         if (bone < 0) return;
         M[size_t(bone)] = M[size_t(parent)] * glm::translate(I, at) * glm::rotate(I, angle, axis) * glm::translate(I, -at);
     };
-    if (S.jaw >= 0) about(S.jaw, 0, S.bones[size_t(S.jaw)].head, (giant ? -0.86f : -0.62f) * s.jaw, glm::vec3(1.0f, 0.0f, 0.0f));
-    if (S.ujaw >= 0) M[size_t(S.ujaw)] = M[0] * glm::translate(I, (giant ? glm::vec3(0.0f, -0.072f, -0.030f) : glm::vec3(0.0f, -0.052f, -0.018f)) * glm::smoothstep(0.1f, 0.8f, s.jaw));
+    if (S.jaw >= 0) about(S.jaw, 0, S.bones[size_t(S.jaw)].head, (giant ? -0.80f : -0.62f) * s.jaw, glm::vec3(1.0f, 0.0f, 0.0f));
+    if (S.ujaw >= 0) M[size_t(S.ujaw)] = M[0] * glm::translate(I, (giant ? glm::vec3(0.0f, -0.066f, -0.050f) : glm::vec3(0.0f, -0.052f, -0.018f)) * glm::smoothstep(0.1f, 0.8f, s.jaw));
     // the pectoral fins: both tilt up for a climb and down for a dive, against each other in a turn,
     // and droop a little in a rush (they are the animal's planes)
     for (int side = 0; side < 2; ++side) {
@@ -209,8 +209,8 @@ void pose(const Model& S, const sk::Shark& s, std::vector<glm::vec4>& rows) {
         const float bend = 0.10f + 0.05f * std::sin(s.phase - 1.1f) * (0.4f + s.beat) + 0.10f * glm::clamp(s.speed / 14.0f, 0.0f, 1.0f);
         if (S.pec2_l >= 0) about(S.pec2_l, parent(S.pec2_l), S.bones[size_t(S.pec2_l)].head, -bend, Z);
         if (S.pec2_r >= 0) about(S.pec2_r, parent(S.pec2_r), S.bones[size_t(S.pec2_r)].head, bend, Z);
-        // the eyes roll back as the jaws open for a bite: white
-        const float white = 1.75f * glm::smoothstep(0.45f, 0.85f, s.jaw);
+        // the eyes roll back a little as the jaws open for a bite (all the way they were two white dots from afar: black is the shark)
+        const float white = 0.45f * glm::smoothstep(0.45f, 0.85f, s.jaw);
         if (S.eye_l >= 0) about(S.eye_l, 0, S.bones[size_t(S.eye_l)].head, -white, Z);
         if (S.eye_r >= 0) about(S.eye_r, 0, S.bones[size_t(S.eye_r)].head, white, Z);
         // the gill flaps: it breathes, slowly; wide open in the strike
@@ -333,14 +333,23 @@ void SharksSys::destroy_sharks() {
 // THE CAMERAMAN IS EATEN (film_view.cpp): from the giant's bite on the eye goes with it, in its mouth behind the teeth, looking out
 // the way it swims. (A frame ahead of where it was posed: the camera is asked before the sharks' step.) False: nobody was bitten.
 bool SharksSys::shark_eats(glm::vec3& eye, glm::vec3& look) {
-    static const char* e = std::getenv("VIBE_TEST_SHARK_EATS");      // VIBE_TEST_SHARK_EATS="1[,back,down,tilt]": the film camera is in the megalodon's mouth from its bite on (metres behind and under its mouth's point, the look's tilt)
+    static const char* e = std::getenv("VIBE_TEST_SHARK_EATS");      // VIBE_TEST_SHARK_EATS="1[,back,down,tilt]": the film camera is in the megalodon's mouth from its bite on (metres behind and under its mouth's point, the look's tilt; "2,back,down": it stays where it is until the mouth has closed round it and looks on down the throat)
     if (!e || sharks_off() || !SH().ate) return false;
     static const auto v = [] { std::array<float, 4> q{ 1.0f, 0.6f, 0.7f, 0.0f }; const char* p = e; for (float& x : q) { if (!p) break; x = float(std::atof(p)); p = std::strchr(p, ','); if (p) ++p; } return q; }();
     for (const sk::Shark& s : SH().world.s) {
         if (s.id != SH().ate) continue;
         const glm::mat3 M = glm::mat3(model_of(s)) / sk::scale_of(s);
         const glm::vec3 f = sk::fwd3(s), up = M[1];
-        eye = sk::mouth(s) + f * (s.speed * eng.last_frame_dt_ - v[1]) - up * v[2];
+        const glm::vec3 in = sk::mouth(s) + f * (s.speed * eng.last_frame_dt_ - v[1]) - up * v[2];
+        if (v[0] == 2.0f) {      // (it closes round a camera that looks on down its throat: that is carried along from where it comes to be)
+            static float held = 0.0f;
+            const glm::vec3 way = look - eye, off = eye - in; const float ahead = glm::dot(off, f);
+            if (held == 0.0f && ahead > 0.0f) return false;      // (the throat has not reached it yet)
+            held += eng.last_frame_dt_;
+            eye = in + (off - f * ahead) * std::exp(-held / 0.12f); look = eye + way;
+            return true;
+        }
+        eye = in;
         look = eye + f * 4.0f + up * v[3];
         return true;
     }

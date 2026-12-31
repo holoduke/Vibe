@@ -33,24 +33,26 @@ def spine_w(z):
     if z < 0.70 or not rest:
         return [(0, 1.0)] if z < 0.90 else _spine_w(z)
     t = sum(w for _, w in rest)
-    return mix_w([(b, w / t) for b, w in rest], 0, 1.0 - sstep(0.76, 1.50, z))
+    return mix_w([(b, w / t) for b, w in rest], 0, 1.0 - sstep(0.72, 1.72, z))
 
 
 M.spine_w = spine_w
 
 # ---------------------------------------------------------------- the body
-# (2026-12-25, second model, the owner's picture: a head as high as it is broad with a blunt snout, a chin with depth)
+# (2026-12-31, third model; the owner: "looks like an eel's mouth". The head had been a ball with the mouth cut round its front. From
+# photographs of great whites, jaws shut and open: a CONE of a snout, straight on top, that stands well out before the mouth; the mouth
+# under it, half as wide as the trunk behind; the trunk far wider than the head, so head on the snout sits before a great round body)
 M.TAB = np.array([(0.000, 0.000, 0.000, 0.000),
-                  (0.004, 0.066, 0.062, 0.040),
-                  (0.010, 0.112, 0.108, 0.070),
-                  (0.020, 0.160, 0.158, 0.104),
-                  (0.050, 0.236, 0.244, 0.176),
-                  (0.100, 0.312, 0.326, 0.290),
-                  (0.150, 0.372, 0.384, 0.374),
-                  (0.220, 0.428, 0.446, 0.444),
-                  (0.300, 0.458, 0.496, 0.474),
-                  (0.400, 0.462, 0.510, 0.474),
-                  (0.500, 0.432, 0.470, 0.436),
+                  (0.004, 0.040, 0.036, 0.028),
+                  (0.010, 0.068, 0.062, 0.048),
+                  (0.020, 0.106, 0.098, 0.076),
+                  (0.050, 0.182, 0.170, 0.134),
+                  (0.100, 0.262, 0.252, 0.222),
+                  (0.150, 0.328, 0.320, 0.306),
+                  (0.220, 0.400, 0.400, 0.390),
+                  (0.300, 0.450, 0.464, 0.452),
+                  (0.400, 0.466, 0.505, 0.476),
+                  (0.500, 0.434, 0.470, 0.438),
                   (0.600, 0.366, 0.392, 0.366),
                   (0.700, 0.280, 0.300, 0.278),
                   (0.800, 0.194, 0.212, 0.188),
@@ -59,9 +61,18 @@ M.TAB = np.array([(0.000, 0.000, 0.000, 0.000),
                   (1.000, 0.094, 0.080, 0.068),
                   (1.080, 0.072, 0.058, 0.052)])
 M.F_HW, M.F_TOP, M.F_BOT = (M.pchip(M.TAB[:, 0], M.TAB[:, k]) for k in (1, 2, 3))
-# THE MOUTH is cut high into the cheeks: its line runs up to 0.945 of the head's half width, so the whole underside is the lower jaw
-M.MOUTH_ZF, M.MOUTH_ZC = 0.150, 0.760
-M.mouth_x = lambda z: 0.945 * M.F_HW(z / LB) * min(max((z - M.MOUTH_ZF) / (M.MOUTH_ZC - M.MOUTH_ZF), 0.0), 1.0) ** 0.36
+# THE MOUTH: an arch in plan - broad across the front, its sides running straight back to corners under and behind the eye
+M.MOUTH_ZF, M.MOUTH_ZC, MOUTH_W = 0.285, 0.790, 0.318
+
+
+def mouth_x(z):
+    a = min(max((z - M.MOUTH_ZF) / (M.MOUTH_ZC - M.MOUTH_ZF), 0.0), 1.0)
+    x = MOUTH_W * (1.0 - (1.0 - a) ** 2.3) ** (1.0 / 2.1)
+    lim = 0.900 * M.F_HW(z / LB)                                    # (never up the cheek)
+    return lim - 0.022 * math.log1p(math.exp((lim - x) / 0.022)) if x > lim - 0.10 else x
+
+
+M.mouth_x = mouth_x
 M.MOUTH_XC = M.mouth_x(M.MOUTH_ZC)
 HINGE_Y = M.belly_y(M.MOUTH_ZC, M.MOUTH_XC)
 
@@ -82,12 +93,13 @@ def inner(p, zback, floor):
         y = max(y, p[1] + min(0.030, 0.5 * d + 0.004))
         q[0] *= 0.955
     else:
-        y = lip + 0.23 * (1.0 - math.exp(-d / 0.075))
+        y = lip + 0.010 * (1.0 - math.exp(-d / 0.010)) + 0.23 * (1.0 - math.exp(-max(d - 0.030, 0.0) / 0.075))
         y += 0.006 * math.sin(p[2] * 95.0) * sstep(0.05, 0.10, d)                                       # (ridges across the palate)
         y = min(y, 0.72 * M.F_TOP(p[2] / LB))
         q[0] *= 0.965
     k = sstep(0.0, 0.15, zback - p[2])
     q[1] = (HINGE_Y - 0.03) * (1.0 - k) + y * k
+    q[1] = max(q[1], p[1] + min(0.020, 0.4 * d + 0.003) + (0.0 if floor else 0.004))        # (never out through the cheek under the corner)
     return q, d
 
 
@@ -108,8 +120,9 @@ def web(S, low):
             for r in range(rows):
                 a = r / (rows - 1.0)
                 g = 4.0 * a * (1.0 - a)
-                p = S.p[v] + np.array([-s * (0.004 + 0.030 * g), 0.0, (0.21 * (1.0 - f)) * g])            # (its free edge a hollow curve)
-                w = mix_w(S.w[v], M.B_JAW, a * M.jaw_w(S.p[v][2]))
+                p = S.p[v] + np.array([-s * (0.006 + 0.045 * g), 0.0, (0.21 * (1.0 - f)) * g])            # (its free edge a hollow curve)
+                p[2] = min(p[2], M.MOUTH_ZC - 0.012); p[0] = s * min(abs(p[0]), M.mouth_x(p[2]) - 0.012 - 0.03 * g)
+                w = mix_w(S.w[v], M.B_JAW, a * M.jaw_w(p[2]))
                 row.append(S.vert(p, S.p[v][2] / LT, 6.0 + 0.90 + 0.07 * math.sin(a * 22.0), w, p - np.array([s * 0.2, 0.0, 0.0])))
             grid.append(row)
         for i in range(len(grid) - 1):
@@ -123,7 +136,7 @@ M.RINGS = ([(0.0, 0.009), (0.10, 0.012), (0.80, 0.0085), (1.42, 0.0095), (1.8, 0
            [(0.0, 0.022), (0.12, 0.034), (0.75, 0.05), (1.3, 0.08), (3.2, 0.065), (LB, 0.06)],
            [(0.0, 0.06), (0.15, 0.11), (0.9, 0.18), (3.0, 0.14), (LB, 0.14)])
 GILL_Z, GILL_SLANT, GILL_V = [0.98, 1.06, 1.14, 1.22, 1.30], 0.13, (0.14, 0.70)
-EYE_T, EYE_TH, EYE_R = 0.104, 0.40, 0.027
+EYE_T, EYE_TH, EYE_R = 0.112, 0.42, 0.029
 NS = M.NS
 B_PECL2, B_PECR2, B_EYEL, B_EYER, B_GILLL, B_GILLR, B_DORS, B_CAUDU, B_CAUDL = range(NS + 4, NS + 13)
 
@@ -145,9 +158,9 @@ def gill(z, v):
     d, flap = 0.0, 0.0
     for g in GILL_Z:
         r = z - (g + GILL_SLANT * (v - 0.45))
-        d += math.exp(-(r / 0.013) ** 2) * (1.0 + 0.7 * math.tanh(r / 0.006)) - 0.50 * math.exp(-((r + 0.030) / 0.020) ** 2)      # (a flap swells before its slit)
+        d += math.exp(-(r / 0.013) ** 2) * (1.0 + 0.7 * math.tanh(r / 0.006)) - 0.28 * math.exp(-((r + 0.030) / 0.022) ** 2)      # (a flap swells before its slit)
         flap = max(flap, sstep(-0.075, -0.012, r) * (1.0 if r < 0.0 else 0.0))        # the flap before each slit
-    return 0.021 * d * win, flap * win
+    return 0.015 * d * win, flap * win
 
 
 def shape(lod, z, v, th, p):
@@ -158,15 +171,15 @@ def shape(lod, z, v, th, p):
     if lod < 2:
         s = math.sin(th)
         # the jaw's muscle swells behind and over the mouth's corner, a second roll of it under the corner; a deep fold between
-        out += 0.040 * math.exp(-((z - 0.86) / 0.13) ** 2 - ((v - 0.46) / 0.17) ** 2)
-        out += 0.020 * math.exp(-((z - 0.84) / 0.10) ** 2 - ((v - 0.16) / 0.12) ** 2)
-        out -= 0.016 * math.exp(-((v - 0.285 + 0.25 * (z - 0.80)) / 0.026) ** 2) * sstep(0.74, 0.79, z) * (1.0 - sstep(0.86, 0.95, z))
+        out += 0.026 * math.exp(-((z - 0.90) / 0.13) ** 2 - ((v - 0.46) / 0.17) ** 2)
+        out += 0.012 * math.exp(-((z - 0.88) / 0.10) ** 2 - ((v - 0.16) / 0.12) ** 2)
+        out -= 0.007 * math.exp(-((v - 0.285 + 0.25 * (z - 0.80)) / 0.026) ** 2) * sstep(0.74, 0.79, z) * (1.0 - sstep(0.86, 0.95, z))
         # the lips: a roll along the upper with a furrow over it, a thinner one below; the chin
         if M.MOUTH_ZF - 0.05 < z < M.MOUTH_ZC + 0.03 and s < 0.35:
             dy = p[1] - lip_y(z)
             on = sstep(M.MOUTH_ZF - 0.05, M.MOUTH_ZF + 0.06, z) * (1.0 - sstep(M.MOUTH_ZC - 0.03, M.MOUTH_ZC + 0.03, z)) * sstep(0.10, 0.45, abs(p[0]) / max(M.mouth_x(z), 0.02))
-            out += on * (0.013 * math.exp(-((dy - 0.024) / 0.018) ** 2) - 0.008 * math.exp(-((dy - 0.062) / 0.014) ** 2) + 0.009 * math.exp(-((dy + 0.022) / 0.018) ** 2))
-        out += 0.050 * math.exp(-((z - 0.30) / 0.15) ** 2) * sstep(-0.30, -0.95, s) * sstep(M.MOUTH_ZF - 0.01, M.MOUTH_ZF + 0.10, z) * sstep(1.0, 0.60, abs(p[0]) / max(M.mouth_x(z), 0.02))
+            out += on * (0.016 * math.exp(-((dy - 0.040) / 0.036) ** 2) + 0.010 * math.exp(-((dy + 0.030) / 0.026) ** 2))
+        out += 0.070 * math.exp(-((z - 0.50) / 0.20) ** 2) * sstep(-0.15, -0.90, s) * sstep(M.MOUTH_ZF - 0.01, M.MOUTH_ZF + 0.10, z) * sstep(1.0, 0.60, abs(p[0]) / max(M.mouth_x(z), 0.02))
         # the brow over the eye, the socket round it, the cheek's hollow under it
         c = np.array([EYE_C[0] if p[0] >= 0 else -EYE_C[0], EYE_C[1], EYE_C[2]])
         d = p - c
@@ -196,10 +209,10 @@ def teeth(S, lod, depth):
     arc = np.concatenate([[0.0], np.cumsum(seg)])
     total = arc[-1]
     # lower, inset, width, height, pitch, offset, how far it lies back
-    rows = [(False, 0.020, 0.0500, 0.0640, 0.0500, 0.0, 0.06), (False, 0.046, 0.044, 0.050, 0.0500, 0.5, 0.80), (False, 0.070, 0.038, 0.038, 0.0500, 0.0, 1.30),
-            (True, 0.017, 0.0360, 0.0580, 0.0450, 0.5, 0.05), (True, 0.040, 0.032, 0.044, 0.0450, 0.0, 0.80), (True, 0.060, 0.028, 0.034, 0.0450, 0.5, 1.30)]
+    rows = [(False, 0.018, 0.0530, 0.0660, 0.0545, 0.0, 0.02), (False, 0.044, 0.044, 0.046, 0.0545, 0.5, 1.15),
+            (True, 0.016, 0.0380, 0.0600, 0.0500, 0.5, -0.06), (True, 0.040, 0.032, 0.042, 0.0500, 0.0, 1.10)]
     if lod == 1:
-        rows = [rows[0], rows[1], rows[3], rows[4]]
+        rows = [rows[0], rows[2]]
     rng = np.random.RandomState(7)
     nh, nc = ((7, 10), (3, 6))[lod]
     for (lower, inset, wd, ht, pitch, off, back) in rows:
@@ -220,7 +233,7 @@ def teeth(S, lod, depth):
                     nz_, nx_ = -nz_, -nx_
                 bz, bx = z + nz_ * inset, (x + nx_ * inset) * side
                 base = np.array([bx, M.belly_y(bz, bx), bz])
-                base[1] = inner(base, M.MOUTH_ZC + 0.02, lower)[0][1]
+                base[1] = inner(base, M.MOUTH_ZC + 0.02, True)[0][1] if lower else M.belly_y(z, x) + (0.010 if back < 0.5 else 0.022)
                 tang = np.array([tx * side, 0.0, tz]); inw = np.array([nx_ * side, 0.0, nz_])
                 upv = np.array([0.0, 1.0 if lower else -1.0, 0.0])
                 axis = upv * math.cos(back) + inw * math.sin(back) + tang * (0.16 * (a / total) + tilt)      # (raked toward the corners)
@@ -228,8 +241,8 @@ def teeth(S, lod, depth):
                 face = inw - axis * np.dot(inw, axis); face /= np.linalg.norm(face)
                 face = face + tang * slant; face /= np.linalg.norm(face)
                 wide = np.cross(axis, face); wide /= np.linalg.norm(wide)
-                size = (1.0 - 0.50 * (a / total) ** 2.0) * jit
-                w = mix_w(spine_w(bz), M.B_JAW, M.jaw_w(bz)) if lower else [(M.B_UJAW, 1.0)]
+                size = (1.0 - 0.52 * (a / total) ** 1.6) * jit
+                w = mix_w(spine_w(bz), M.B_JAW, M.jaw_w(bz)) if lower else mix_w(spine_w(bz), M.B_UJAW, ujaw_w(bz))
                 rws = []
                 for h in range(nh):
                     f = h / (nh - 1.0)
@@ -337,6 +350,26 @@ def throat_w(z, y):
     return sstep(M.MOUTH_ZC + 0.02 + 0.40 * b, M.MOUTH_ZC - 0.13 - 0.10 * b, z)
 
 
+def ujaw_w(z):
+    """how much of the upper jaw's way down a point at z takes: all of it at the front, none at the corners"""
+    return 1.0 - sstep(M.MOUTH_ZC - 0.30, M.MOUTH_ZC - 0.03, z)
+
+
+def upper(S):
+    """THE UPPER JAW is loose under the skull and is pushed out and down in a bite: the lip over it goes along (a thick white roll
+    round the gape), the skin above it stretches; within, the gum goes with the lip and the palate stays"""
+    for i in range(len(S.p)):
+        z, part = S.p[i][2], int(S.uv[i][1] / 2.0 + 1e-6)
+        if part not in (0, 3) or not (M.MOUTH_ZF - 0.16 < z < M.MOUTH_ZC) or any(b == M.B_JAW for b, _ in S.w[i]):
+            continue
+        q = min(max(z, M.MOUTH_ZF), M.MOUTH_ZC)
+        zz, x, d = M.u_nearest(z, S.p[i][0])
+        if part == 0:
+            d = math.sqrt(d * d + (S.p[i][1] - M.belly_y(zz, abs(x))) ** 2)
+        k = (1.0 - sstep(0.02, 0.17, d)) if part == 0 else (1.0 - sstep(0.05, 0.13, d))
+        S.w[i] = mix_w([bw for bw in spine_w(z)], M.B_UJAW, k * ujaw_w(q))
+
+
 def throat(S):
     for i in range(len(S.p)):
         z, y = S.p[i][2], S.p[i][1]
@@ -378,6 +411,7 @@ M.bones = bones
 
 
 # ---------------------------------------------------------------- pictures to judge it by
+JAW_OPEN, UJAW_WAY, SNOUT_UP = 0.80, (0.0, -0.066, -0.050), 0.44      # (as people/sharks.cpp poses it)
 def shots(S, folder):
     def rot_x(p, at, a):
         y, z = p[1] - at[1], p[2] - at[2]
@@ -390,9 +424,9 @@ def shots(S, folder):
             p, acc, tot = S.p[i], np.zeros(3), 0.0
             for (b, w) in S.w[i]:
                 q = p
-                if names[b] == 'jaw': q = rot_x(p, bl['jaw'][2], -0.80 * jaw)
-                elif names[b] == 'ujaw': q = p + np.array([0.0, -0.075, -0.030]) * jaw
-                if names[b] in ('jaw', 'ujaw', 'spine00', 'eyeL', 'eyeR'): q = rot_x(q, bl['spine01'][2], 0.30 * jaw * jaw)
+                if names[b] == 'jaw': q = rot_x(p, bl['jaw'][2], -JAW_OPEN * jaw)
+                elif names[b] == 'ujaw': q = p + np.array(UJAW_WAY) * jaw
+                if names[b] in ('jaw', 'ujaw', 'spine00', 'eyeL', 'eyeR'): q = rot_x(q, bl['spine01'][2], SNOUT_UP * jaw * jaw)
                 acc += q * w; tot += w
             out.append(acc / tot)
         return out
@@ -402,7 +436,7 @@ def shots(S, folder):
     w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True
     w.node_tree.nodes['Background'].inputs[0].default_value = (0.35, 0.45, 0.55, 1)
     sun = bpy.data.objects.new('s', bpy.data.lights.new('s', 'SUN')); sun.data.energy = 3.5; sun.rotation_euler = (0.6, 0.5, 0.3); sc.collection.objects.link(sun)
-    cols = [(0.22, 0.23, 0.25), (0.16, 0.17, 0.19), (0.01, 0.01, 0.01), (0.35, 0.06, 0.07), (0.85, 0.80, 0.68)]
+    cols = [(0.10, 0.11, 0.12), (0.10, 0.11, 0.12), (0.01, 0.01, 0.01), (0.25, 0.03, 0.04), (0.85, 0.80, 0.68), (0.62, 0.62, 0.61)]
     mats = []
     for i, c in enumerate(cols):
         m = bpy.data.materials.new('m%d' % i); m.use_nodes = True
@@ -415,12 +449,13 @@ def shots(S, folder):
         ob = M.to_blender(T, None, 'mega%d' % int(jaw), 0.0)
         for m in mats: ob.data.materials.append(m)
         for poly, t in zip(ob.data.polygons, ob.data.polygons):
-            poly.material_index = min(int(S.uv[ob.data.loops[poly.loop_start].vertex_index][1] / 2.0 + 1e-4), 4)
+            u = S.uv[ob.data.loops[poly.loop_start].vertex_index]; k = min(int(u[1] / 2.0 + 1e-4), 4)
+            poly.material_index = 5 if (k == 0 and u[1] < 0.52) or (k == 1 and u[1] - 2.0 < 0.5) else k
         obs.append(ob)
     cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam
     from mathutils import Vector
-    for nm, jaw, eye, at, lens in (('side', 0, (7.5, -0.4, 0.4), (0, -0.9, 0), 40), ('gape', 1, (2.6, 1.9, -0.7), (0, 0.75, 0), 50), ('front', 1, (1.0, 3.3, -0.5), (0, 0.8, 0), 45), ('face', 1, (0.25, 2.6, -0.25), (0, 0.9, -0.1), 60),
-                                   ('head', 0, (2.4, 2.2, 0.2), (0, 0.6, 0), 50), ('below', 0, (2.0, 2.2, -2.2), (0, 0.3, 0), 40), ('top', 0, (3.5, 2.5, 4.0), (0, -0.8, 0), 40)):
+    for nm, jaw, eye, at, lens in (('side', 0, (7.5, -0.4, 0.4), (0, -0.9, 0), 40), ('gape', 1, (2.9, 2.6, -0.5), (0, 0.72, 0.02), 55), ('front', 0, (0.9, 4.6, -0.2), (0, 0.8, 0), 60), ('face', 1, (0.45, 4.2, -0.45), (0, 0.9, 0.0), 60),
+                                   ('head', 0, (2.6, 2.6, 0.0), (0, 0.55, 0), 50), ('bite', 1, (3.4, 1.2, -0.2), (0, 0.6, 0.0), 55)):
         for k, ob in enumerate(obs): ob.hide_render = k != jaw
         cam.location = eye; cam.data.lens = lens
         cam.rotation_euler = (Vector(at) - Vector(eye)).to_track_quat('-Z', 'Y').to_euler()
@@ -433,7 +468,7 @@ def main():
     first = None
     for lod in range(3):
         S = M.Soup()
-        M.body(S, lod); throat(S); gill_bones(S, lod); fins(S, lod); eyes(S, lod)
+        M.body(S, lod); throat(S); upper(S); gill_bones(S, lod); fins(S, lod); eyes(S, lod)
         M.write(S, os.path.join(M.OUT, 'mega_lod%d.qsk' % lod))
         first = first or S
     if '--shots' in sys.argv:

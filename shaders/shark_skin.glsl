@@ -119,7 +119,7 @@ vec3 mega_skin(vec2 uv, vec3 tint, vec3 P) {
         col = mix(col, vec3(0.40, 0.38, 0.32), 0.8 * grown);
         rough = mix(rough, 0.75, grown);
         float fold = mega_folds(z, v);
-        col *= mix(vec3(1.0), vec3(0.50, 0.42, 0.42), 0.80 * fold);
+        col *= mix(vec3(1.0), vec3(0.50, 0.42, 0.42), mix(0.42, 0.80, dark) * fold);      // (the white cheek is nearly clean)
         // raw round the slits, the lips and the corners of the mouth
         float gl = mega_gills(z, v), near_ = 0.0;
         for (int k = 0; k < 5; ++k) near_ = max(near_, 1.0 - smoothstep(0.008, 0.034, abs(z - (0.98 + 0.08 * float(k) + 0.13 * (v - 0.45)) - 0.010)));
@@ -127,7 +127,8 @@ vec3 mega_skin(vec2 uv, vec3 tint, vec3 P) {
         col = mix(col, col * vec3(0.95, 0.52, 0.55), 0.70 * near_ * (1.0 - 0.6 * dark));
         col = mix(col, vec3(0.050, 0.010, 0.014), 0.90 * gl);
         // the nostrils; the snout's pores; the lips' edge is dark and raw
-        vec2 nd = vec2((z - 0.095) / 0.022, (v - 0.33) / 0.050);
+        vec2 nd = vec2((z - 0.150 - 0.10 * (v - 0.40)) / 0.017, (v - 0.40) / 0.060);
+        col = mix(col, col * vec3(1.05, 0.74, 0.74), 0.55 * (1.0 - dark) * (1.0 - smoothstep(0.03, 0.12, length(vec2(z - 0.80, (v - 0.30) * 0.55)))));      // (raw where the jaws' corner works)
         col *= 1.0 - 0.85 * (1.0 - smoothstep(0.55, 1.0, length(nd)));
         if (z < 0.5) {
             vec2 pp = vec2(z * 95.0, v * 70.0), pi = floor(pp);
@@ -149,13 +150,17 @@ vec3 mega_skin(vec2 uv, vec3 tint, vec3 P) {
     } else if (part < 3.5) {
         // the mouth: raw at the gums, black within; the skin stretched at its corners is hide
         float veins = sk_fbm(vec2(z * 40.0, v * 14.0));
-        col = mix(vec3(0.075, 0.020, 0.026), vec3(0.62, 0.21, 0.25), pow(v, 1.5)) * (0.65 + 0.7 * veins);
-        col = mix(col, vec3(0.42, 0.20, 0.22) * (0.6 + 0.8 * veins), smoothstep(0.52, 0.66, z) * smoothstep(0.80, 0.92, v));      // (the stretched skin at the corners)
+        // (a pale wet gum the teeth stand in, then flesh that darkens to the gullet; at the throat's sides the slits between the gill arches)
+        col = mix(vec3(0.055, 0.014, 0.018), vec3(0.34, 0.075, 0.090), smoothstep(0.02, 0.34, v)) * (0.65 + 0.7 * veins);
+        col = mix(col, vec3(0.62, 0.30, 0.31) * (0.80 + 0.35 * veins), smoothstep(0.42, 0.72, v));
+        float ax = abs(P.x), slit = abs(fract((z + 0.55 * ax) / 0.036) - 0.5) * 0.036;
+        col *= mix(1.0, 0.18 + 0.82 * smoothstep(0.003, 0.010, slit), smoothstep(0.09, 0.14, ax) * (1.0 - smoothstep(0.24, 0.28, ax)) * smoothstep(0.54, 0.60, z));
+        col = mix(col, vec3(0.42, 0.20, 0.22) * (0.6 + 0.8 * veins), smoothstep(0.60, 0.72, z) * smoothstep(0.86, 0.95, v));      // (the stretched skin at the corners)
         rough = 0.22;
     } else {
         // teeth: old ivory, brown at the root, dark in the fine grooves, the saw along the edges, a stain here and there
         float edge = abs(uv.x * 2.0 - 1.0);
-        col = mix(vec3(0.20, 0.13, 0.08), vec3(0.46, 0.43, 0.35), smoothstep(0.0, 0.34, v));
+        col = mix(vec3(0.26, 0.17, 0.12), vec3(0.50, 0.475, 0.41), smoothstep(0.0, 0.30, v));
         col *= 0.86 + 0.20 * sk_noise(vec2(uv.x * 26.0, v * 3.0));
         col *= 1.0 - 0.45 * smoothstep(0.86, 0.97, edge) * step(0.5, fract(v * 34.0)) * (1.0 - smoothstep(0.3, 0.9, fw * 34.0));
         col = mix(col, vec3(0.33, 0.13, 0.10), 0.40 * smoothstep(0.24, 0.0, v));
