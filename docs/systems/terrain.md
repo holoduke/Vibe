@@ -574,6 +574,8 @@ The same flight then had 6 late walls over 12 pixels in one run and none in the 
 
 Cost: 0.08 ms in `w_terrain_read` with a mountain in view. Shimmer over seven frames is unchanged (0.70). Views: `300,190,-300,0.9,-0.12,14` and `G687,60,804,-0.18,-0.2,14`; `VIBE_ROCK_FAR=40` takes the walls away to show the slope.
 
+**A steep wall across the height grid** (2026-12-31). The land's own sun shadow (`calcShadow`) walks heights a metre apart. The edge of a road's cutting that runs across that grid is a row of teeth, and with the sun along the wall each tooth drew a black bar down it. `sh_wall_slack` lets steep or kinked ground cast only where it is thicker than the grid is unsure of: two reads 0.7 m to either side of the ray, only on a step that would darken the pixel, within 30 m of it and 400 m of the eye. A ray that goes into a wall is as before. Cost: at most 0.1 ms in `w_terrain_read`. Views: `G706,1.7,556,1.3,-0.25,14` and `660,60,570,1.75,-0.15` at 11, 14 and 16 hours. The formula (`VIBE_RM_SKIP=16384`) has teeth of its own there.
+
 ## Rock contacts
 
 The formation material sets `g_gp_self_rock` in `cube_main_surfaces.glsl`. Use that flag in `cube.frag` because both ordinary formations and aircraft paint use normal index -9. Loose boulders take the earlier vegetation mesh path. Both paths use `ground_paste.glsl` to sample the ground beneath the rock and reject highway paving. The terrain bake already stores a world-space normal.

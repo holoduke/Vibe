@@ -160,7 +160,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FILM_FLAMES` | `engine/vk_engine/car_smoke.cpp` | VIBE_FILM_FLAMES="<frame>,<size 0..1>;...": the driven race car's flames at those pictures and no others (over .75: with a yellow tip) | The trailer |
 | `VIBE_FILM_JET` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_JET=1: who is filmed is the charter's aircraft that VIBE_TEST_CHARTER names | The trailer |
 | `VIBE_FILM_PATH` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_FILM_PATH=<file>: the film camera flies the file's rows, one a frame (tools/video/moves.py) | The trailer |
-| `VIBE_FILM_PUSH` | `engine/vk_engine/vehicles/film_stunts.cpp` | VIBE_FILM_PUSH=<file>: lines "<x> <z> <x2> <z2> <m/s2> <km/h>": between the two places the driven car gains (less than 0: loses) that much more, till it goes... | The trailer |
+| `VIBE_FILM_PUSH` | `engine/vk_engine/vehicles/film_stunts.cpp` | VIBE_FILM_PUSH=<file>: lines "<x> <z> <x2> <z2> <m/s2> <km/h>": between the two places the driven car gains (less than 0: loses) that much more, till it goes... |  |
 | `VIBE_FILM_THROW` | `engine/vk_engine/vehicles/film_stunts.cpp` | VIBE_FILM_THROW="<frame>:<x>,<z>,<heading>,<km/h>[,<m>[,<slide>[,<roll>[,<lift>]]]];...": the driven car set down there as new and driven that way for so man... | The trailer |
 | `VIBE_FILM_TRACK` | `engine/vk_engine/film_view.cpp` | VIBE_FILM_TRACK=<file>: where the driven car or flown aircraft goes, a line a frame; "o": the other cars that move (tools/video/moves.py reads it) | The trailer |
 | `VIBE_FILM_WALK` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_FILM_WALK="<frame>:<walk/run/0..1>:<x>,<z>/<x>,<z>/...": the player walks through those places (film captures) | The trailer |
@@ -583,12 +583,12 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_CHR_OCCL` | `engine/vk_engine/render/chr_occl.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` | VIBE_NO_CHR_OCCL=1: as before (only what stands still is tested). | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_CHUNK_TIERS` | `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/places/highway_furniture.cpp`, `engine/vk_engine/places/package_stream.cpp` +1 | VIBE_NO_CHUNK_TIERS=1: a place's blocks are held whole, as before the chunk store | One director for all streamers, and models in tiers of detail (2026-12-25) |
 | `VIBE_NO_CLEAN_SEAMS` | `engine/vk_engine/vehicles/car_models.cpp` | and the hole it leaves - has a straight edge. VIBE_NO_CLEAN_SEAMS=1: the triangles as they are) | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
-| `VIBE_NO_CLIFF_EDGE` | (not committed yet) `engine/vk_engine/nature/rock_cliffs.cpp` | the crags without the broken rock along their edge, as until 2027-01-01 (to compare) |  |
+| `VIBE_NO_CLIFF_EDGE` | `engine/vk_engine/nature/rock_cliffs.cpp` | the crags without the broken rock along their edge, as until 2027-01-01 (to compare) | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_NO_CLIFF_WALLS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_cliffs.cpp` +1 |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_CLUSTERS` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/render/cluster_draw.cpp`, `platform/macos/platform.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_CLUSTER_OCCL` | `engine/vk_engine/render/cluster_draw.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_CLUTTER_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` | A/B test hook |  |
-| `VIBE_NO_COMERS` | (not committed yet) `levels/city/code/party_centre.cpp` | nobody comes and goes at the club (party_comers.h; to measure) |  |
+| `VIBE_NO_COMERS` | `levels/city/code/party_centre.cpp` | nobody comes and goes at the club (party_comers.h; to measure) |  |
 | `VIBE_NO_COMMUTE` | `engine/island_traffic.cpp`, `engine/vk_engine/places/residential.cpp`, `engine/vk_engine/player/animlab.cpp` |  | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_NO_CRASHFX` | `engine/vk_engine/car_crashfx.cpp` | no scrape sparks, no engine fires (the damage's glass and wheels stay) | Crash spectacle: wheels off, glass, sparks, engine fires (2026-12-05) |
 | `VIBE_NO_CRASH_SOUND` | `engine/vk_engine/car_damage.cpp` |  | World sound and live engines (2026-11-30) |

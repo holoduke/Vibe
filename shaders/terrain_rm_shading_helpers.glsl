@@ -185,6 +185,23 @@ vec3 calcNormal(vec3 pos, float t) {
 // water from the ray here would start it on the bed and shadow the glint.
 const float kLandMapClear = 12.0;      // m: what 16 m between two heights and its six octaves may hide
 float nf_shadow_h(vec2 xz, bool high) { return high ? nf_height_lin(xz) : nf_height(xz); }
+#ifndef VIBE_WATER
+// A STEEP WALL ACROSS THE GRID (2026-12-31): the heights lie a metre apart, so the edge of a road's cutting that runs across them is a row of
+// teeth, and with the sun along the wall each tooth drew a black bar down it, over the crest and over the verge. Close by, steep ground only
+// casts where it is thicker than the grid is unsure of: `h` less what it drops within 0.7 m (a tooth's low tip lies beside a rise: a kink
+// counts as steep). What the ray was lifted by at its start (`d0`) counts for 1.5 m at most there, or a wall's foot was lit through it; and it
+// is let go slowly along the ray, whose steps stay as they were, or strips of light lay in the wall's shadow. Even ground under 49 degrees is as before.
+// `side` = across the ray: along a wall is where the teeth show, and a ray that goes into one meets it as before.
+float sh_wall_slack(vec2 xz, vec2 side, float h, bool home, bool high, float d0) {
+    float a = home ? meshHeight(xz + side) : nf_shadow_h(xz + side, high), b = home ? meshHeight(xz - side) : nf_shadow_h(xz - side, high);
+    if (min(a, b) < -1e8) return 0.0;
+    float drop = max(h - min(a, b), 0.0);
+    return (drop + min(d0 + 1.5, 0.0)) * max(smoothstep(0.8, 1.4, max(drop, max(a, b) - h)), smoothstep(0.15, 0.40, abs(a + b - 2.0 * h)));
+}
+#define RM_SH_SLACK(hh, tt, xz, gh, home, d0) if ((tt) < 30.0 && (hh) < 0.03 * (tt) && recv_dist < 400.0) hh += sh_wall_slack(xz, sh_side, gh, home, high, d0) * (1.0 - smoothstep(8.0, 30.0, tt));
+#else
+#define RM_SH_SLACK(hh, tt, xz, gh, home, d0)
+#endif
 float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // Driven by global Shadow softness slider × per-terrain
     // softness scale. Same combination the PCSS below uses so both
@@ -254,6 +271,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     float climb_sh = max(1.5 * length(sunDir.xz) - sunDir.y, 0.0);
 #define RM_SH_CLEAR(hh) ((hh) > 60.0 && (hh) > (800.0 - t) * climb_sh)
     int fbm_steps = 0;
+    vec2  sh_side = 0.7 * vec2(-sunDir.z, sunDir.x) / max(length(sunDir.xz), 1e-3);
     bool  nf_recv = false;
     float nf_d0 = 0.0;
     // ON THE MOUNTAINS TOO (2026-12-23): nf_height gives no answer over 188 m (a cone rises metres in one texel), so there every
@@ -286,8 +304,10 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         if (p.y > maxH_sh) break;                         // above every summit: nothing left to hit
         if (all(lessThan(abs(p.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) {
             if (hm_recv) {
-                float hn = p.y - hm_d0 - meshHeight(p.xz);
-                RM_SH_EDGE(hn, t)
+                float hg = meshHeight(p.xz), hn = p.y - hm_d0 - hg;
+                float hs = hn;
+                RM_SH_SLACK(hs, t, p.xz, hg, true, hm_d0)
+                RM_SH_EDGE(hs, t)
                 if (RM_SH_CLEAR(hn)) break;
                 t += clamp(hn, min_step, 400.0);
                 if (t > 800.0 || res < 0.001) break;
@@ -306,7 +326,9 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
             float nh = nf_shadow_h(p.xz, high);
             if (nh > -1e8) {
                 float hn = p.y - nf_d0 - nh;
-                RM_SH_EDGE(hn, t)
+                float hs = hn;
+                RM_SH_SLACK(hs, t, p.xz, nh, false, nf_d0)
+                RM_SH_EDGE(hs, t)
                 if (RM_SH_CLEAR(hn)) break;
                 t += clamp(hn, min_step, 400.0);
                 if (t > 800.0 || res < 0.001) break;
@@ -351,6 +373,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         if (t > 800.0 || res < 0.001) break;
     }
 #undef RM_SH_EDGE
+#undef RM_SH_SLACK
 #undef RM_SH_CLEAR
     res = clamp(res, 0.0, 1.0);
     return res * res * (3.0 - 2.0 * res);
