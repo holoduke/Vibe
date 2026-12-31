@@ -677,11 +677,13 @@ TEST_CASE("story: `walk .. moving` starts at his pace (a cut on the move); the i
     CHECK(cuts == 1);
     CHECK(stance_at(IR, 80.21f).at != stance_at(IR, 80.19f).at);
     CHECK(stance_at(IR, 80.21f).speed == 0.0f);
-    for (float cut : { 66.6f, 71.6f, 77.0f, 88.4f, 92.0f }) {
+    for (float cut : { 71.6f, 77.0f, 88.4f, 92.0f }) {
         INFO("cut " << cut);
         CHECK(stance_at(IR, cut + 0.001f).speed > 1.0f);
         CHECK(stance_at(IR, cut - 0.02f).speed > 1.0f);                // ... and was in the shot before
     }
+    CHECK(stance_at(IR, 65.701f).speed > 1.0f);      // (the forecourt: at his pace from its first frame ...
+    CHECK(stance_at(IR, 65.68f).speed == 0.0f);      // ... and never toward the lens before his face)
 }
 
 TEST_CASE("story: a place's lift and doors on cue (act lift / act door), in time order, each once", "[story]") {

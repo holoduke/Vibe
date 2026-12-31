@@ -10,7 +10,7 @@ def river_race(t):
     fall_in = Orbit(t, [(R + 150, 0, 330, 14, 0, 1.0, 10, 72, 0), (R + 250, 0, 175, 4.6, 0, .9, 8, 70, 0), (R + 330, 2, 60, 3.0, 0, .8, 6, 68, 0), (R + 395, 4, 13, 2.0, 0, .8, 6, 70, 0), (R + 440, 3, 5.6, 1.25, 0, .85, 7, 76, 0),
                         (R + 640, 2, 5.0, 1.05, 0, .85, 7, 78, 0), (R + 715, -14, 5.3, .9, 0, .7, 3, 74, 0), (R + 770, -48, 5.0, .8, 0, .6, .9, 70, -1), (R + 840, -98, 4.5, .75, .2, .55, .1, 66, -2), (R + 930, -148, 6.2, .95, .4, .6, -.5, 58, 0), (R + 1010, -152, 6.6, 1.1, .5, .6, -1, 56, 0),
                         (R + 1130, -85, 5.0, 1.5, .4, .6, .5, 64, 2), (R + 1230, -8, 5.6, 1.5, 0, .8, 5, 74, 0)])
-    away = Orbit(t, [(R + 1020, -152, 6.6, 1.1, .5, .6, -1, 58, 0), (R + 1100, -104, 7.6, 2.6, 0, .7, 1, 64, 0), (R + 1180, -52, 14, 4.8, 0, .8, 5, 70, 0), (R + 1260, -24, 27, 8.5, 0, .8, 10, 72, 0), (R + 1340, -14, 44, 13, 0, .8, 16, 70, 0)], soft=20)
+    away = Orbit(t, [(R + 1020, -152, 6.6, 1.1, .5, .6, -1, 58, 0), (R + 1100, -104, 7.6, 2.6, 0, .7, 1, 64, 0), (R + 1180, -52, 9.6, 5.4, 0, .8, 8, 72, 0), (R + 1260, -30, 9.0, 10.5, 0, .8, 30, 76, 0), (R + 1340, -24, 8.0, 18, 0, .8, 60, 78, 0)], soft=20)
     return film(t, R + 90, 1040, [(up, None), (fall_in, (R + 160, R + 330)), (away, (R + 1025, R + 1085))], shake=.6)      # (from above the start straight; with `river` before it, over (R - 125, R + 20), from R - 570 on it came up the valley)
 
 # The sea cliffs: the wall faces east, so all of it in the morning.
@@ -25,31 +25,35 @@ def cliffs_raven(t):
 
 MOUTHS = (-11241, -12678)      # (the tunnel's two mouths, x: tools/video/routes.py says them)
 def tunnel_through(t):
-    """With the race car into the dark and once round it, to its pipes; there it lifts a moment, goes down three gears and is off, and leaves the camera standing. Out of the far end behind it as
-    fast as it really goes, and higher and higher over it along the mountain road. (tunnel.route: what he drives, x y z and how fast. In the middle time runs faster: `ramp` in one_take_cut.py,
-    over well before the daylight - the owner: "the car is going too quick when the camera goes outside the tunnel".)"""
-    at = lambda x: int(t.f[np.argmax(t.raw[:, 0] < x)]); P, E = at(MOUTHS[0]), at(MOUTHS[1]); v = gaussian_filter1d(t.speed, 4); i = P - t.first + 90; L = int(t.f[i + np.argmax(np.diff(v)[i:] < -.05)])      # (under the near portal; under the far one; he lifts)
-    S = int(t.f[L - t.first + np.argmin(v[L - t.first:L - t.first + 200])]); print(f'  tunnel: in at {P}, lifts at {L}, slowest at {S}, out at {E}: TUN in one_take_cut.py'); q = (L - P) / 232
+    """With the race car into the dark and once round it, to its pipes; there it lifts, goes down through the gears and is off with the camera on its tail, faster and faster, out into the
+    light. There it has to brake for the bend and the camera does not: over it and on along the road, bend after bend, till it takes off (the owner: "when behind the car the camera should go faster,
+    then the car go out of the tunnel, continue following the road quickly, then fly to the new city"). (tunnel.route: what he drives, x y z and how fast; tunnel.road: the camera's own way.
+    All of it at the speed it goes; the long middle, where nothing changes behind him, is left out: `jump` in one_take_cut.py.)"""
+    at = lambda x: int(t.f[np.argmax(t.raw[:, 0] < x)]); P, E = at(MOUTHS[0]), at(MOUTHS[1]); v = gaussian_filter1d(t.speed, 4); i = P - t.first + 240; L = int(t.f[i + np.argmax(np.diff(v)[i:] < -.05)])      # (under the near portal; under the far one; he lifts)
+    S = int(t.f[L - t.first + np.argmin(v[L - t.first:L - t.first + 200])]); A = S + 215; B = at(MOUTHS[1] + 325); print(f'  tunnel: in at {P}, lifts at {L}, slowest at {S}, out at {E} , left out {A} - {B}: TUN in one_take_cut.py; {v[A - t.first]:.0f}, {v[B - t.first]:.0f} m/s there, {v[E - t.first]:.0f} out'); q = (L - P) / 232
     k = [(P - 100, 22, 21, 5.2, 0, .7, 9, 66, 0), (P - 45, 7, 9.5, 2.5, 0, .8, 8, 72, 0), (P, 0, 6.2, 1.3, 0, .9, 9, 76, 0)] + [(P + int(j * q), *r) for j, *r in [(48, -44, 5.0, .95, 0, .7, 3, 76, 1), (92, -98, 4.5, .8, 0, .55, .5, 72, 3), (130, -142, 5.0, .74, 0, .6, 0, 67, 1),
          (164, -184, 5.0, .7, 0, .6, 0, 68, -1), (194, -226, 3.9, .64, 0, .55, .1, 76, -4), (222, -268, 3.2, .6, 0, .52, .4, 82, -4), (248, -308, 3.7, .58, 0, .48, .5, 74, -2)]] + [
-         (L + 44, -346, 4.6, .56, 0, .5, -.4, 64, 0), (S + 4, -364, 4.8, .56, 0, .56, 0, 60, 0), (S + 44, -364, 6.6, .66, 0, .62, 2, 72, 0), (S + 90, -362, 8.6, .9, 0, .7, 5, 82, 0), (S + 170, -360, 6.4, .95, 0, .8, 8, 86, 0), (E - 200, -360, 5.6, 1.05, 0, .9, 9, 84, 0), (E + 80, -360, 6.4, 1.6, 0, .9, 10, 78, 0)]
-    fly = Over(t, [(E - 40, 6.4, 1.7, .9, 9, 76), (E + 40, 7.5, 2.2, .8, 8, 76), (E + 120, 9, 2.6, .8, 7, 74), (E + 210, 10, 2.9, .8, 7, 72), (E + 290, 14, 4.5, .8, 7, 72), (E + 350, 22, 14, .8, 10, 72), (E + 410, 40, 44, 2, 34, 72), (E + 460, 60, 84, 10, 110, 72)])
-    return film(t, P - 63, E + 440 - (P - 63), [(Orbit(t, k, turn=10, wall=2.0), None), (fly, (E + 6, E + 70))], shake=.45)
+         (L + 44, -346, 4.6, .56, 0, .5, -.4, 64, 0), (S + 4, -362, 4.8, .56, 0, .56, 0, 60, 0), (S + 50, -364, 6.6, .62, 0, .62, 2, 72, 0), (S + 120, -362, 7.4, .72, 0, .7, 5, 84, 0), (A - 25, -360, 5.8, .9, 0, .8, 8, 92, 0), (B + 20, -360, 5.8, 1.0, 0, .8, 8, 92, 0), (B + 60, -360, 5.8, 1.0, 0, .8, 8, 92, 0), (B + 140, -360, 5.8, 1.0, 0, .8, 8, 92, 0)]
+    r = Road(t, B + PAST); print(f'  he is passed at {B + PAST}, the camera is out at {r.mouth}, {(r.mouth - B) / FPS:.1f} s after the splice'); return film(t, P - 63, r.mouth + TAKE_OFF - (P - 63), [(Orbit(t, k, turn=10, wall=2.0), None), (r, (B + PAST - 60, B + PAST - 12))], shake=.45)
 
-class Over:
-    """Behind the car on the very road it has just driven, and at last straight up over it. keys: (frame, metres behind along the road, up, look up, look ahead, lens)."""
-    hold = .8
-    def __init__(self, track, keys, soft=22): self.t, self.k, self.soft = track, keys, soft
+TAKE_OFF = 210      # (pictures along the road beyond)
+PAST = 74           # (pictures after the splice at which the camera pulls out and goes by him)
+class Road:
+    """Behind the car, past it on the other lane, out of the tunnel and on along the road by itself (tunnel.road): faster every moment, as fast as the bends let it, higher and higher."""
+    hold = 0.0
+    def __init__(self, track, start):
+        R = np.array([[float(v) for v in l.split()] for l in open('tools/video/tunnel.road')]); self.p = R[:, :3]; self.s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(self.p, axis=0), axis=1))]; self.i0 = i0 = start
+        m = np.argmin(abs(self.p[:, 0] - MOUTHS[1])); lim = np.where(np.arange(len(R)) < m + 30, 400.0, gaussian_filter1d(R[:, 3], 30)); t = track; tr = gaussian_filter1d(t.raw, 5, axis=0); near_ = lambda p: float(self.s[np.argmin(np.linalg.norm((self.p - p)[:, [0, 2]], axis=1))])
+        self.a = i0 - 200; car = gaussian_filter1d(np.array([near_(tr[j - t.first]) for j in range(self.a, i0 + 1)]), 6, mode='nearest') - 5.8; s = car[-1]; v = (car[-1] - car[-9]) / 8 * FPS; S = list(car[:-1])
+        for j in range(1200): S.append(s); want = min(172, np.interp(s + .3 * v, self.s, lim) * 1.15); v += np.clip(want - v, -110 / FPS, 58 * min(1, .25 + j / 40) / FPS); s += v / FPS
+        self.S = np.array(S); self.mouth = self.a + int(np.argmax(self.S > self.s[m]))
     def __call__(self, f):
-        p = gaussian_filter1d(self.t.raw, 7, axis=0); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))] + np.arange(len(p)) * 1e-6; i = np.clip(f - self.t.first, 0, len(p) - 1); v = curve(self.k, f, self.soft)
-        g = np.arange(s[0], s[-1], .5); q = np.stack([gaussian_filter1d(np.interp(g, s, p[:, j]), 8) for j in range(3)], 1); at = lambda m: np.stack([np.interp(m, g, q[:, j]) for j in range(3)], 1)
-        up = np.array([0, 1.0, 0]); eye = at(s[i] - v[:, 0]) + up * v[:, 1:2]; return eye, at(s[i] + v[:, 3]) + up * v[:, 2:3], v[:, 4], bank(eye, .35)
+        S = self.S[np.clip(f - self.a, 0, len(self.S) - 1)]; V = np.gradient(gaussian_filter1d(S, 4)) * FPS; u = (f - self.i0) / FPS; o = (f - self.mouth) / FPS; on = lambda m: np.stack([np.interp(m, self.s, self.p[:, k]) for k in range(3)], 1); T = (self.mouth - self.i0) / FPS
+        up = gaussian_filter1d(np.interp(o, [-T, -T + .5, -.3, .2, .6, 1.4, 2.4, 3.5], [1.0, 1.15, 1.7, 2.4, 3.8, 6.2, 13, 34]), 9); aside = gaussian_filter1d(np.interp(u, [-.35, .15, .75, T], [0, 2.5, 2.7, 0]), 8)
+        d = unit(on(S + 6) - on(S - 6)); eye = on(S) + np.stack([d[:, 2], 0 * u, -d[:, 0]], 1) * aside[:, None]; eye[:, 1] = gaussian_filter1d(eye[:, 1], 5) + up; far = np.clip(np.maximum(V * .55, up * 4.6), 14, 170); at = on(S + far); at[:, 1] += np.interp(o, [0, 1, 3.5], [1.1, 1.5, 8])
+        at = gaussian_filter1d(at, 7, axis=0, mode='nearest'); b = f >= self.i0; print(f'  road: {S[-1] - S[b][0]:.0f} m of it in {u[-1]:.1f} s, up to {V.max():.0f} m/s, {V[f == self.mouth][0]:.0f} at the mouth, ends at {np.round(eye[-1])}'); return eye, at, np.interp(u, [0, 1, 1.6 + T, 3 + T], [94, 97, 90, 80]), bank(eye, .3)
 
 cut = lambda f: (f - .9, f - .1)      # (no going over: the next frame is the next rig's)
-def night_road(t):
-    """Low before its lamps, round its flank to the tail lights, and it goes."""
-    a = Orbit(t, [(740, -168, 7.5, .55, 0, .5, 0, 52, 0), (850, -140, 5.4, .5, 0, .5, 0, 60, 0), (930, -84, 4.4, .7, 0, .5, .3, 70, 2), (1000, -24, 5.4, 1.0, 0, .6, 3, 70, 0), (1070, -4, 9, 2.4, 0, .6, 6, 62, 0), (1150, 0, 24, 9, 0, 0, 10, 56, 0)])
-    return film(t, 750, 390, [(a, None)], shake=.5)
 def jet_lake(t):
     """It comes at us over the woods; round its wing to the engines, the lake and the mountain before it, and with it into the bend over the water."""
     f = 800; k = [(f, 150, 42, 5, 0, 0, 0, 56, 0), (f + 70, 108, 24, 2.5, 0, 0, 2, 62, 4), (f + 140, 50, 22, 4.0, 0, 0, 4, 68, 8), (f + 210, 30, 25, 5.5, 0, 0, 7, 70, 10), (f + 290, 36, 24, 5.0, 0, 0, 6, 72, 8), (f + 360, 18, 27, 5, 0, 0, 12, 70, 4), (f + 470, 4, 40, 6, 0, 0, 24, 68, 0)]
@@ -57,23 +61,23 @@ def jet_lake(t):
 def dirt_race(t):
     """Head on into the pack on the start straight, down beside its wheels, in behind it through the first bend, and over the drop with it."""
     f = 1500; k = [(f, 168, 52, 10, 0, .5, 0, 60, 0), (f + 70, 160, 19, 2.6, 0, .6, 0, 66, 0), (f + 130, 118, 5.8, 1.05, 0, .6, 0, 74, 3), (f + 162, 90, 4.4, .95, 0, .65, .6, 78, 3), (f + 194, 60, 4.9, .95, 0, .7, 1.5, 78, 2), (f + 250, 16, 6.2, 1.25, 0, .9, 7, 78, 0), (f + 330, -16, 6.4, 1.2, 0, .9, 6, 78, 0),
-                    (f + 410, -30, 7.2, 1.5, 0, .8, 5, 76, 0), (f + 480, -8, 8.6, 2.7, 0, .9, 8, 76, 0), (f + 560, 0, 14, 6.0, 0, .9, 14, 74, 0)]
+                    (f + 410, -30, 7.2, 1.5, 0, .8, 5, 76, 0), (f + 470, -10, 7.4, 3.2, 0, .9, 9, 76, 0), (f + 510, -4, 4.0, 6.2, 0, 1.0, 22, 78, 0), (f + 560, 180, 6.0, 12.0, 0, 2.0, 70, 78, 0)]
     return film(t, f, 540, [(Orbit(t, k, turn=26), None)], shake=.9, lean=.2)
 
 # ---- the one take's scenes (one_take_cut.py): each a move in one, so that a flight can come in at its beginning and go on from its end
 def apartment(t):
-    """From before the tower through the window of floor 33, past the bed and round the wall's end to what hangs on the hero's wall, and out backwards by the next window."""
+    """From before the tower through the window of floor 33, past the bed and round the wall's end to what hangs on the hero's wall; there it turns to the next window and is out."""
     f = 700
-    return film(t, f, 345, [(World([(f, 1712.0, 209, 4022, 1716, 200, 4076, 58, 0), (f + 40, 1713.8, 202.6, 4048, 1717.0, 199.5, 4078, 66, 0), (f + 70, 1714.9, 200.3, 4063, 1719, 199.3, 4080, 76, 0), (f + 95, 1715.7, 199.8, 4071.2, 1721.6, 199.3, 4079.5, 80, 0),
+    return film(t, f, 396, [(World([(f, 1712.0, 209, 4022, 1716, 200, 4076, 58, 0), (f + 40, 1713.8, 202.6, 4048, 1717.0, 199.5, 4078, 66, 0), (f + 70, 1714.9, 200.3, 4063, 1719, 199.3, 4080, 76, 0), (f + 95, 1715.7, 199.8, 4071.2, 1721.6, 199.3, 4079.5, 80, 0),
         (f + 122, 1717.6, 199.75, 4074.6, 1726.0, 199.4, 4075.8, 80, 2), (f + 150, 1720.0, 199.75, 4073.7, 1728.5, 199.45, 4076.5, 78, 2), (f + 170, 1721.6, 199.75, 4073.0, 1729.0, 199.5, 4080.0, 76, 0), (f + 196, 1723.7, 199.75, 4073.5, 1728.4, 199.55, 4081.7, 70, 0),
-        (f + 232, 1725.0, 199.75, 4074.7, 1727.8, 199.55, 4081.7, 62, 0), (f + 288, 1725.6, 199.75, 4075.2, 1727.8, 199.55, 4081.7, 58, 0),
-        (f + 310, 1725.0, 199.8, 4072.6, 1727.4, 199.5, 4081.0, 70, 0), (f + 327, 1723.6, 200.7, 4064.0, 1726.0, 199.4, 4080, 80, 0), (f + 345, 1719.0, 204.8, 4038.0, 1721, 199.4, 4078, 80, 0)]), None)], shake=.3)
+        (f + 232, 1725.0, 199.75, 4074.7, 1727.8, 199.55, 4081.7, 62, 0), (f + 268, 1725.8, 199.75, 4074.9, 1728.4, 199.55, 4081.3, 60, 0), (f + 292, 1726.4, 199.8, 4074.2, 1732.4, 199.6, 4077.4, 66, 0),
+        (f + 314, 1726.2, 199.9, 4072.4, 1732.0, 199.5, 4067.6, 74, -3), (f + 334, 1725.1, 200.1, 4068.8, 1725.6, 199.3, 4058.0, 80, -5), (f + 354, 1723.4, 200.5, 4063.0, 1719.6, 197.6, 4050.0, 80, -6), (f + 374, 1719.8, 200.9, 4052.5, 1709.0, 194.0, 4036.0, 80, -8), (f + 396, 1711.5, 199.5, 4036.0, 1692.0, 187.0, 4024.0, 80, -10)]), None)], shake=.3)
 def sports(t):
     """Down to the match, low over the grass with the ball, along with the pass, and over the benches to the rally next door."""
     f = 1400
-    ball = Ball(t, [(f, 96, 34, 11, .6, 64), (f + 45, 134, 10.5, 2.2, .45, 68), (f + 85, 172, 5.0, .75, .3, 70), (f + 135, 216, 4.6, .62, .35, 74), (f + 185, 254, 6.4, 1.2, .5, 76), (f + 260, 272, 13, 4.5, .5, 72)])
-    rally = World([(f + 130, 1580, 71.5, 4064, 1600, 68, 4072, 74, 0), (f + 210, 1603, 73.0, 4057, 1632, 67.0, 4066, 72, 0), (f + 280, 1621, 72.6, 4053, 1635, 66.9, 4066, 66, 0), (f + 360, 1633.6, 72.4, 4047, 1634.8, 66.9, 4066, 64, 0), (f + 450, 1635, 80, 4037, 1634.8, 67.2, 4066, 66, 0)])
-    return film(t, f, 450, [(ball, None), (rally, (f + 168, f + 262))], shake=.5, lean=.2)
+    ball = Ball(t, [(f, 146, 40, 15, .6, 66), (f + 45, 156, 14, 3.4, .45, 68), (f + 85, 176, 5.0, .85, .3, 70), (f + 135, 216, 4.6, .62, .35, 74), (f + 185, 254, 6.4, 1.2, .5, 76), (f + 260, 272, 13, 4.5, .5, 72)])
+    rally = World([(f + 130, 1580, 71.5, 4064, 1600, 68, 4072, 74, 0), (f + 210, 1603, 73.0, 4057, 1632, 67.0, 4066, 72, 0), (f + 280, 1621, 72.6, 4053, 1635, 66.9, 4066, 66, 0), (f + 345, 1634.0, 72.6, 4050, 1635.6, 66.9, 4066, 64, 0), (f + 392, 1646, 74.4, 4047.5, 1657, 67.6, 4066, 68, 0), (f + 430, 1664, 77.6, 4043.5, 1700, 71.0, 4060, 72, 0), (f + 460, 1684, 81, 4038, 1740, 71.0, 4052, 74, 0)])
+    return film(t, f, 460, [(ball, None), (rally, (f + 168, f + 262))], shake=.5, lean=.2)
 def harbour(t):
     """Over the stacks, down under the crane, to the people on the quay."""
     f = 700
@@ -136,15 +140,6 @@ def ship(t):
 
 NEO = np.array([-22700.0, 49.6, -2257.0])
 NEO_FIRST, NEO_LONG = 900, 24.0      # (the picture of its run it begins on, and how long it is, seconds)
-def neo_hill(t):
-    """Up the hill with the race car, close behind it and low: nothing but the road and the ridge before them. Over the top there is all of Neo City; it runs on down to it and the camera
-    stays behind, higher and higher."""
-    i = int(np.argmax(gaussian_filter1d(t.raw[:, 1], 8))); C = int(t.f[i]); print(f'  hill: over its top at {C}, at {t.speed[i]:.0f} m/s'); top = t.raw[i]; h = unit((t.raw[i + 40] - t.raw[i - 40]) * [1, 0, 1])
-    a = Orbit(t, [(C - 200, 26, 9.5, 1.5, 0, .8, 5, 62, 0), (C - 150, 14, 7.6, 1.2, 0, .8, 8, 66, 0), (C - 100, 4, 6.4, 1.1, 0, .8, 12, 70, 0), (C - 45, -3, 6.4, 1.7, 0, 1.0, 16, 70, 0), (C, -9, 7.6, 3.0, -2, 1.6, 24, 68, 0)])
-    k = lambda f, s, up, m, lens: (f, *(top + h * s + [0, up, 0]), *(np.array(m) + NEO), lens, 0)
-    w = World([k(C - 60, -26, 3.2, (420, 110, -980), 68), k(C, -5, 4.2, (150, 80, -560), 64), k(C + 70, 22, 9, (60, 60, -400), 60), k(C + 150, 62, 20, (20, 52, -330), 58), k(C + 230, 112, 37, (0, 48, -300), 58)])
-    return film(t, C - 200, 400, [(a, None), (w, (C - 25, C + 65))], shake=.45)
-
 def neo_city(t):
     """Round all of the city as the sun goes down; in from the south past the tower with the ring, over the train's station and through the building like a picture's frame, down to
     the streets, through the passage, past the dragon, up between the towers and over the lantern quarter as the sun comes up."""
@@ -156,8 +151,8 @@ def neo_city(t):
          (12.74, -9.4, 3.5, 188, -15.5, 4.8, 158, 82), (13.53, -17, 3.5, 170, -9, 5, 143, 82), (13.91, -15, 3.5, 161.5, -5, 5.1, 134, 82), (14.21, -11.2, 3.45, 154, 0, 5.2, 128, 82),
          (14.49, -8.6, 3.4, 147, 4, 5.2, 122, 82), (15.29, 1, 3.2, 128, 2, 7, 92, 80), (15.8, -1.6, 3.2, 116, 1, 10, 50, 78), (16.3, -2.6, 4.9, 98, 8, 17, 0, 76),
          (16.85, -7.6, 11, 70, 18, 26, -34, 74), (17.45, -9.5, 17, 24, 28, 33, -52, 72), (18.25, -6, 28, -22, 27, 43, -68, 72), (18.9, -4, 41, -52, 13, 52, -132, 72),
-         (19.65, -4, 64, -112, -30, 62, -240, 73), (20.31, 2, 90, -196, -120, 66, -420, 74), (20.93, 10, 108, -312, -200, 58, -560, 74), (21.54, 22, 118, -448, -236, 46, -604, 74),
-         (22.16, 30, 128, -600, -202, 48, -562, 74), (22.77, 18, 146, -775, -188, 50, -588, 73), (23.35, -22, 172, -950, -128, 56, -440, 72), (24, -90, 206, -1130, -20, 60, -260, 70)]      # (seconds, the eye, what it looks at, lens; 12 - 16 s: slowly through the passage, between its birches)
+         (19.65, -4, 64, -112, -30, 62, -240, 73), (20.31, 2, 90, -196, -120, 66, -420, 74), (20.93, 10, 108, -312, -200, 58, -560, 74), (21.54, 14, 119, -444, -236, 46, -604, 74),
+         (22.16, -8, 131, -588, -250, 50, -602, 74), (22.77, -78, 146, -714, -330, 62, -640, 74), (23.35, -196, 160, -770, -520, 84, -620, 74), (24, -372, 172, -748, -800, 110, -460, 74)]      # (seconds, the eye, what it looks at, lens; 12 - 16 s: slowly through the passage, between its birches)
     return film(None, f, int(NEO_LONG * 60) + 1, [(World([(f + FPS * k[0], *(np.array(k[1:4]) + NEO), *(np.array(k[4:7]) + NEO), k[7], 0) for k in K], soft=14), None)], shake=.4, lean=.2)
 
 # ---- the film of 2026-12-31 (the owner: from space to a satellite and down; low over the car park; round the power station; the walker and his mountain; the airport; "a few quick fly overs"; "camera
@@ -188,32 +183,34 @@ def power_round(t):
     return film(None, f, int(7.8 * FPS), [(World([(f + FPS * a[0], *a[1:], 0) for a in k], soft=16), None)], shake=.4, lean=.45)
 def boat(t):
     """Up to the speedboat at full speed, low along its side, before its bow and back past its other side: once round it, all one way."""
-    f = 1000; a = Orbit(t, [(f, 34, 27, 7.2, 0, .9, 2, 62, 0), (f + 75, 56, 13, 3.0, 0, 1.0, 2, 62, 0), (f + 150, 92, 7.2, 1.35, 0, 1.0, 1.2, 62, 0), (f + 215, 134, 7.4, 1.1, 0, 1.05, .6, 62, 0), (f + 275, 178, 8.4, 1.3, 0, 1.05, .2, 60, 0), (f + 335, 226, 7.8, 1.5, 0, 1.0, .4, 62, 0), (f + 395, 284, 8.0, 2.2, 0, 1.0, 1.4, 64, 0), (f + 460, 334, 13, 4.2, 0, 1.0, 5, 66, 0), (f + 500, 350, 21, 6.6, 0, 1.0, 10, 68, 0)], turn=40, level=1.0)
+    f = 1000; a = Orbit(t, [(f, 34, 27, 7.2, 0, .9, 2, 62, 0), (f + 75, 56, 13, 3.0, 0, 1.0, 2, 62, 0), (f + 150, 92, 7.2, 1.35, 0, 1.0, 1.2, 62, 0), (f + 215, 134, 7.4, 1.1, 0, 1.05, .6, 62, 0), (f + 275, 178, 8.4, 1.3, 0, 1.05, .2, 60, 0), (f + 335, 226, 7.8, 1.5, 0, 1.0, .4, 62, 0), (f + 395, 284, 8.0, 2.0, 0, 1.0, 1.4, 64, 0), (f + 450, 332, 8.6, 2.9, 0, 1.0, 5, 66, 0), (f + 480, 352, 7.6, 4.2, 0, 1.0, 14, 70, 0), (f + 500, 0, 5.4, 5.6, 0, 1.0, 24, 74, 0)], turn=40, level=1.0)
     return film(t, f, 490, [(a, None)], shake=.6, lean=.1)
 def hike(t):
-    """Up to the walker from behind, past him to his face and once round him; and then back and up, slowly and then not, until he is a dot under his mountain."""
+    """Up to the walker from behind, his mountain before him, round to his face; and from there straight up, slowly and then not, till he is small in the wide land, and on over him down
+    the valley: forwards all the way, and round to the left to where the flight goes next."""
     t.fwd = unit(np.gradient(gaussian_filter1d(t.raw * [1, 0, 1], 24, axis=0), axis=0) + [0, 0, 1e-9])      # (a walker's heading is where he goes; his place is his middle, 1.1 m over his feet)
-    f = 800; a = Orbit(t, [(f, 14, 15, 3.2, 0, .5, 2, 62, 0), (f + 60, 48, 5.6, .9, 0, .35, .6, 60, 0), (f + 120, 100, 3.0, .45, 0, .42, .2, 56, 0), (f + 180, 152, 2.7, .5, 0, .46, 0, 54, 0), (f + 240, 206, 2.7, .55, 0, .46, 0, 56, 0), (f + 300, 268, 2.8, .7, 0, .4, .3, 60, 0), (f + 355, 326, 3.8, 1.3, 0, .5, 2.4, 66, 0), (f + 400, 356, 6.5, 2.4, 0, .8, 6, 70, 0), (f + 430, 360, 9, 3.6, 0, 1.2, 9, 72, 0)], turn=40)
-    n = 640; F = np.arange(f, f + n); p, r, u, h = t.at(np.array([f + 410]), turn=60); p, h = p[0], unit(h[0] * [1, 0, 1]); m = unit(np.array([-3113, 0, 2944.0]) - p * [1, 0, 1]); K = [(380, 5.5, 2.2, 4), (425, 10, 4.8, 10), (480, 34, 18, 30), (530, 95, 52, 70), (580, 240, 128, 160), (640, 640, 330, 380)]
-    d = lambda j: np.exp(CubicSpline([q[0] for q in K], np.log([q[j] for q in K]))(np.clip(F - f, 380, 640)))[:, None]; w = smooth((F - f - 380) / 150)[:, None]; back = unit(-h * (1 - w) - m * w); q = t.at(F, pos=8)[0]
-    class Back:
+    f = 800; a = Orbit(t, [(f, 14, 15, 3.2, 0, .5, 2, 62, 0), (f + 60, 40, 5.8, 1.0, 0, .35, .6, 60, 0), (f + 125, 84, 3.2, .5, 0, .42, .2, 56, 0), (f + 195, 126, 2.7, .5, 0, .46, 0, 54, 0), (f + 265, 160, 2.6, .5, 0, .46, 0, 56, 0), (f + 330, 178, 2.7, .55, 0, .46, 0, 60, 0), (f + 400, 180, 3.0, 1.1, 0, .3, 0, 68, 0), (f + 440, 180, 3.2, 2.4, 0, .2, 0, 74, 0)], turn=40)
+    n = 640; F = np.arange(f, f + n); p, r, u, h = t.at(np.array([f + 410]), turn=60); m = -unit(h[0] * [1, 0, 1]); R = np.array([-m[2], 0, m[0]]); q = t.at(F, pos=8)[0]
+    K = np.array([(370, -2.8, 0, .7, -4, 0), (420, -3.1, 0, 1.7, -14, 0), (465, -3.4, 0, 5.4, -28, 0), (505, -2.0, 0, 13.5, -31, -2), (545, 8, -1, 30, -21, -7), (590, 46, -8, 56, -13, -18), (640, 146, -46, 92, -9, -34)], float); k = CubicSpline(K[:, 0], K[:, 1:], bc_type='natural')(np.clip(F - f, 370, 640))
+    class Over:
         hold = .5
-        def __call__(self, g): return q + back * d(1) + [0, 1.0, 0] * d(2), q + [0, .4, 0] + m * d(3) + np.array([0, 1.0, 0]) * d(3) * .42 * w, np.interp(F - f, [380, 530, 640], [72, 74, 68]), np.zeros(n)
-    s = film(t, f, n, [(a, None), (Back(), (f + 365, f + 440))], shake=.35); g = ground(s[1][::8][:, [0, 2]]); low = np.interp(np.arange(n), np.arange(n)[::8], np.maximum(g + .7 - s[1][::8, 1], 0)); up = gaussian_filter1d(maximum_filter1d(low, 21), 9)[:, None] * [0, 1.0, 0]; print(f'  hike: lifted {up.max():.1f} m over the slope'); s[1][:] += up; s[2][:] += up * .6; return s
+        def __call__(self, g):
+            e = q + m * k[:, :1] + R * k[:, 1:2] + [0, 1.0, 0] * k[:, 2:3]; w, y = np.radians(k[:, 4:5]), np.radians(k[:, 3:4]); return e, e + ((m * np.cos(w) + R * np.sin(w)) * np.cos(y) + [0, 1.0, 0] * np.sin(y)) * 20, np.interp(F - f, [380, 480, 640], [66, 80, 76]), np.zeros(n)
+    s = film(t, f, n, [(a, None), (Over(), (f + 365, f + 430))], shake=.35, lean=.3); g = ground(s[1][::8][:, [0, 2]]); low = np.interp(np.arange(n), np.arange(n)[::8], np.maximum(g + .7 - s[1][::8, 1], 0)); up = gaussian_filter1d(maximum_filter1d(low, 21), 9)[:, None] * [0, 1.0, 0]; print(f'  hike: lifted {up.max():.1f} m over the slope'); s[1][:] += up; s[2][:] += up * .6; return s
 def neo_air(t):
     """Neo City's airport: past the hall's white shells and its tower and down onto the runway, beside the aircraft as it takes its weight on its wings, and it goes and we stay."""
-    v = t.speed; O = int(t.f[np.argmax(t.raw[:, 1] > t.raw[0, 1] + 1.2)]); print(f'  airport: it is off the ground at {O}, {v[O - t.first]:.0f} m/s'); a = O - 215; x, y, z = t.at(np.array([O - 60]))[0][0]; s = np.sign(t.raw[O - t.first, 2] - t.raw[O - 60 - t.first, 2])      # (which way it goes)
-    N = np.array([-23940.0, 59.54, 400.0]); W = World([(a, *(N + [292, 88, 330]), *(N + [206, 10, -20]), 64, 0), (a + 55, *(N + [204, 52, 322]), *(N + [168, 9, 0]), 68, 0), (a + 110, *(N + [112, 20, 300]), *(N + [84, 6, 60]), 72, 0), (a + 175, *(N + [48, 5, 250]), *(N + [10, 4, 110]), 72, 0)])      # (the tower stands at 214, -164, the hall from 144 to 256)
+    v = t.speed; O = int(t.f[np.argmax(t.raw[:, 1] > t.raw[0, 1] + 1.2)]); print(f'  airport: it is off the ground at {O}, {v[O - t.first]:.0f} m/s'); a = O - 262; x, y, z = t.at(np.array([O - 60]))[0][0]; s = np.sign(t.raw[O - t.first, 2] - t.raw[O - 60 - t.first, 2])      # (which way it goes)
+    N = np.array([-23940.0, 59.54, 400.0]); W = World([(a, *(N + [306, 128, -440]), *(N + [250, 30, -40]), 68, 0), (a + 62, *(N + [318, 92, -160]), *(N + [226, 16, 90]), 68, 0), (a + 122, *(N + [286, 48, 96]), *(N + [150, 8, 190]), 70, 0), (a + 172, *(N + [186, 20, 238]), *(N + [40, 5, 170]), 72, 0), (a + 222, *(N + [60, 5, 236]), *(N + [10, 4, 110]), 72, 0)])      # (the tower stands at 214, -164, the hall from 144 to 256)
     r = Orbit(t, [(a, 74, 60, 14, 0, 1.6, 0, 62, 0), (O - 90, 66, 34, 3.4, 0, 1.6, 2, 62, 0), (O - 35, 52, 24, 1.6, 0, 2.0, 3, 66, 0), (O + 25, 38, 25, .9, 0, 2.6, 3, 70, 0), (O + 90, 24, 40, -1.5, 0, 2.0, 2, 66, 0), (O + 160, 16, 70, -6, 0, 0, 0, 60, 0)], turn=20)
-    return film(t, a, 215 + 120, [(W, None), (r, (a + 45, a + 185))], shake=.5, lean=.25)
+    return film(t, a, 262 + 120, [(W, None), (r, (a + 92, a + 232))], shake=.5, lean=.25)
 def over_harbour(t):
-    f = 700; k = [(0, 2420, 58, 4640, 2250, 36, 4470, 68), (.9, 2318, 44, 4530, 2210, 36, 4452, 72), (1.7, 2246, 50, 4472, 2150, 34, 4440, 76), (2.6, 2160, 60, 4432, 2050, 44, 4400, 74), (3.2, 2098, 78, 4404, 1980, 60, 4300, 72)]
+    f = 700; k = [(0, 2062, 78, 4170, 2190, 30, 4440, 70), (.9, 2092, 54, 4345, 2212, 28, 4470, 72), (1.7, 2166, 44, 4486, 2262, 26, 4478, 76), (2.5, 2290, 50, 4552, 2420, 34, 4470, 76), (3.2, 2420, 64, 4520, 2620, 48, 4260, 74)]
     return film(None, f, int(3.0 * FPS), [(World([(f + FPS * a[0], *a[1:], 0) for a in k], soft=14), None)], shake=.4, lean=.5)
 def over_island(t):
-    f = 700; k = [(0, 3270, 22, 1010, 3440, 46, 800, 66), (.9, 3352, 30, 890, 3470, 56, 790, 70), (1.8, 3428, 58, 796, 3540, 52, 830, 76), (2.6, 3500, 82, 742, 3570, 46, 860, 74), (3.2, 3566, 104, 716, 3560, 50, 860, 70)]
+    f = 700; k = [(0, 3452, 26, 1130, 3494, 44, 850, 68), (.8, 3520, 44, 990, 3500, 52, 826, 70), (1.6, 3560, 74, 836, 3488, 58, 800, 74), (2.4, 3500, 92, 706, 3400, 72, 720, 76), (3.2, 3376, 104, 664, 3180, 80, 640, 76)]
     return film(None, f, int(3.0 * FPS), [(World([(f + FPS * a[0], *a[1:], 0) for a in k], soft=14), None)], shake=.4, lean=.5)
 def over_castle(t):
-    f = 700; k = [(0, 98, 104, -134, 0, 34, 0, 66), (.9, 56, 78, -72, -4, 33, 4, 70), (1.8, 8, 48, -36, -26, 32, 10, 76), (2.6, -38, 44, -14, 0, 32, 26, 76), (3.4, -58, 58, 34, 20, 30, 60, 72)]
+    f = 700; k = [(0, 160, 96, -76, 0, 36, 0, 68), (.9, 78, 72, -66, -14, 34, 6, 70), (1.8, 4, 54, -40, -22, 32, 26, 76), (2.6, -44, 52, 10, 10, 30, 60, 76), (3.4, -34, 62, 74, 90, 34, 170, 74)]
     return film(None, f, int(3.2 * FPS), [(World([(f + FPS * a[0], *a[1:], 0) for a in k], soft=14), None)], shake=.4, lean=.5)
 
-MOVES = {'space': space, 'boat': boat, 'carPark': car_park, 'powerRound': power_round, 'hike': hike, 'neoAir': neo_air, 'overHarbour': over_harbour, 'overIsland': over_island, 'overCastle': over_castle, 'ship': ship, 'neoHill': neo_hill, 'neoCity': neo_city, 'crater': crater, 'barEve': bar, 'apartment': apartment, 'sports': sports, 'harbour': harbour, 'bowling': bowling, 'boarding': boarding, 'coastOne': coast_one, 'rocket': rocket, 'riverRace': river_race, 'cliffsRaven': cliffs_raven, 'tunThrough': tunnel_through, 'nightRoad': night_road, 'jetLake': jet_lake, 'dirtRace': dirt_race}
+MOVES = {'space': space, 'boat': boat, 'carPark': car_park, 'powerRound': power_round, 'hike': hike, 'neoAir': neo_air, 'overHarbour': over_harbour, 'overIsland': over_island, 'overCastle': over_castle, 'ship': ship, 'neoCity': neo_city, 'crater': crater, 'barEve': bar, 'apartment': apartment, 'sports': sports, 'harbour': harbour, 'bowling': bowling, 'boarding': boarding, 'coastOne': coast_one, 'rocket': rocket, 'riverRace': river_race, 'cliffsRaven': cliffs_raven, 'tunThrough': tunnel_through, 'jetLake': jet_lake, 'dirtRace': dirt_race}

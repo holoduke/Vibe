@@ -586,6 +586,29 @@ A laugh is played from its start, so the arms get 0.6 s to leave what they did b
 - **Elbows stay before the backrest**: the limb guard knows a chair's back now (`people/limb_world.h chair_back`, arms only). A speaker's elbows
   had gone into it and the arm looked cut in two.
 
+## Real dancers (2026-12-31)
+
+The owner: "animations in dance bar scene beach are like drunk zombies". Measured: the 14 clips on the floor were loops of two to four
+beats (1 to 3 s) made from text, whose own beat repeats weakly, and the rule let them run 41 % faster or slower than they were made: weight
+that falls too slowly, the same small sway again and again.
+
+**What dances now**: 19 loops of eight beats from the AIST++ Dance Motion Dataset (professional dancers to house, hip-hop, pop, lock and
+break music of a known tempo; annotations CC BY 4.0, `docs/credits.md`). `tools/anim/dance_takes.py`:
+
+    python -I tools/anim/dance_takes.py survey <motions.zip>                 every take in numbers (wrists over the shoulders, the hips' height, how far it goes, what kind)
+    python -I tools/anim/dance_takes.py sheet <motions.zip> <out.png> <take>[:<beat>:<beats>] ..  stick figures
+    python -I tools/anim/dance_takes.py make <motions.zip> <out dir>         the chosen ones as BVH + list.txt
+    vibe_animcook --dance-pack <out dir> assets/character/soldier.qanim assets/character/dance_motion.qanim
+
+- **Chosen** for a bar, not a stage: only the basic takes, on the feet, no arms over the head (the owner, 2026-12-09), within a metre.
+- **Changed**: a light smoothing (the motion is estimated from video), the trunk's mean lean down to some 8 degrees and the head's mean look
+  to just under the horizon (`upright`: on a stage they look at the floor); what back and head do about that mean stays.
+- **The beat** is known, not looked for: `LoopParams::given_bpm / given_first / given_beats` (`anim/offline/beat_loop.h`). The music's beat falls
+  0.15 of a beat after a take's first picture (where the hips of the house and hip-hop takes are lowest, over all takes).
+- **On the floor** (`engine/bar_crowd.h`, tests `[barcrowd]`): never more than 1.27 x off the tempo a dance was danced to; closing time has no double time.
+- Left out after cooking: a sliding step whose planted foot moved 12 cm/s. The others: 0.4 to 9 cm/s (the log of the cook).
+- Judged in the game (`VIBE_TEST_BEACH=21.6,1`, `VIBE_TEST_BEACH_FULL=1`), from three sides and close by.
+
 ## Tennis players (2026-12-25)
 
 `assets/character/tennis_motion.qanim`: six clips `kimodo_tennis_<court|serve|net>_<near|far>`, one 12 s loop per player of West

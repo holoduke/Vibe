@@ -210,6 +210,8 @@ Vibe uses, among others (the full list: docs/credits.md and THIRD_PARTY.md in th
 - Bandai-Namco-Research-Motiondataset (Bandai Namco Research Inc.), CC BY-NC 4.0 (non-commercial use),
   https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset - adapted (retargeted to the
   soldier) in assets/character/soldier.qanim, the clips named loco_*.
+- AIST++ Dance Motion Dataset (annotations by Google LLC), CC BY 4.0, https://google.github.io/aistplusplus_dataset -
+  adapted (retargeted, smoothed, cut into loops) in assets/character/dance_motion.qanim.
 - CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu (created with funding from NSF EIA-0196217).
 CREDITS
 if [ -d "$DEST/assets/people_mh" ]; then

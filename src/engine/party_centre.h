@@ -325,7 +325,7 @@ struct Dance { const char* clip; int beats; bool hard; };
 constexpr Dance kDances[] = {
     { "kimodo_party_club_groove", 20, false }, { "kimodo_party_club_bounce", 19, true }, { "kimodo_party_club_shuffle", 7, true },
     { "kimodo_party_club_snap", 13, false }, { "kimodo_party_club_stomp", 21, true }, { "kimodo_party_club_sway", 8, false },
-    { "dance_two_step", 2, false }, { "dance_step_touch", 2, false }, { "dance_hip_sway", 2, false }, { "dance_twist", 4, true }, { "dance_kick_step", 2, true }, { "dance_shuffle", 4, true } };
+    { "dancer_house_side", 8, false }, { "dancer_side", 8, false }, { "dancer_sway", 8, false }, { "dancer_swing", 8, true }, { "dancer_knee", 8, true }, { "dancer_lunge", 8, true } };
 constexpr int kDanceN = int(sizeof(kDances) / sizeof(kDances[0]));
 struct DanceNow { int clip = 0; float share = 0.0f; };                          // which, and how far through its loop (0..1)
 inline DanceNow dance(uint32_t who, double beats) {

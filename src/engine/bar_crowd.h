@@ -35,33 +35,35 @@ inline float hash01(uint32_t k, uint32_t salt) {
 }
 
 // ------------------------------------------------------------------ the dances
-// level: 0 calm (warm-up, closing), 1 a groove, 2 the peak (kicks, shuffles).
-// (2026-12-09, the owner: "many NPCs are waving with their arms or pointing in the air. Don't let them do that": seven takes
-//  out - dance_wave_sway, dance_disco_point, dance_drink_bounce, dance_sprinkler, dance_arm_wave, dance_clap_overhead,
-//  dance_jump_hands: a wrist 28 - 51 cm over its shoulder for most of the loop - vibe_animbench <asset> arms. They are still
-//  cooked: a dance floor that wants them back puts them here again.)
-// bpm: the pace the take was made at (the cook's log: vibe_animcook ... --dance); beats: the loop's length.
+// level: 0 calm (warm-up, closing), 1 a groove, 2 the peak (kicks, big steps).
+// (2026-12-31, the owner: "animations in dance bar scene beach are like drunk zombies". They were loops of one to three seconds made from text, slowed
+//  or hurried by up to 40 % to the music, with hardly a beat in them. These are real dancers' steps, eight beats each, recorded to music of the tempo
+//  below: tools/anim/dance_takes.py chooses them - none waves its arms in the air: the owner, 2026-12-09 - and assets/character/dance_motion.qanim holds them.)
+// bpm: the music it was danced to; beats: the loop's length.
 struct DanceClip { const char* name; float bpm; int beats; int level; };
 constexpr float kClipBeat = 0.5f;            // seconds of clip a beat (the cook's ref_bpm 120)
-constexpr float kTempoSlack = 1.42f;         // played at most this much faster or slower than it was made: with x2 and x1/2 no clip is ever off by more than
-                                             // 1.41, so every clip fits every track (the generated takes' own tempi are loose: their beat repeats weakly)
+constexpr float kTempoSlack = 1.27f;         // danced at most this much faster or slower than it was: more, and the weight no longer falls as a body's does
 constexpr float kNeighbour = 1.9f;           // metres: nobody within this does the same dance
-// (the takes and their tempi: docs/animation/actions.md "Dancing")
 constexpr DanceClip kDances[] = {
-    { "dance_body_roll",      107.5f, 4, 0 },
-    { "dance_head_nod",        98.6f, 4, 0 },
-    { "dance_hip_sway",        70.6f, 2, 0 },
-    { "dance_salsa",           73.5f, 2, 0 },
-    { "dance_slow_sway",       79.1f, 4, 0 },
-    { "dance_step_touch",      70.6f, 2, 0 },
-    { "dance_two_step",        73.5f, 2, 0 },
-    { "dance_arm_roll",       130.9f, 4, 1 },
-    { "dance_shimmy",          70.6f, 2, 1 },
-    { "dance_side_clap",       90.6f, 8, 1 },
-    { "dance_spin",           122.0f, 4, 1 },
-    { "dance_twist",           83.7f, 4, 1 },
-    { "dance_kick_step",       75.0f, 2, 2 },
-    { "dance_shuffle",         88.9f, 4, 2 },
+    { "dancer_cross_slow",     80.0f, 8, 0 },
+    { "dancer_easy",           80.0f, 8, 0 },
+    { "dancer_hands",          90.0f, 8, 0 },
+    { "dancer_house_easy",    135.0f, 8, 0 },
+    { "dancer_house_walk",    135.0f, 8, 0 },
+    { "dancer_hips",          120.0f, 8, 0 },
+    { "dancer_step",           90.0f, 8, 1 },
+    { "dancer_bounce",        110.0f, 8, 1 },
+    { "dancer_cross",         110.0f, 8, 1 },
+    { "dancer_house_side",    130.0f, 8, 1 },
+    { "dancer_sway",          120.0f, 8, 1 },
+    { "dancer_two",           100.0f, 8, 1 },
+    { "dancer_side",          130.0f, 8, 1 },
+    { "dancer_swing",         135.0f, 8, 2 },
+    { "dancer_knee",          120.0f, 8, 2 },
+    { "dancer_lunge",         110.0f, 8, 2 },
+    { "dancer_skate",         100.0f, 8, 2 },
+    { "dancer_wide",          110.0f, 8, 2 },
+    { "dancer_party",         100.0f, 8, 2 },
 };
 constexpr int kDanceCount = int(sizeof(kDances) / sizeof(kDances[0]));
 
@@ -133,8 +135,8 @@ inline void assign_dances(const Dancer* d, int n, double beats, float bpm, int s
             const int cnt = pass == 1 ? kDanceCount : nl;
             for (int t = 0; t < cnt && chosen < 0; ++t) {
                 const int k = pass == 1 ? int((pick + uint32_t(t)) % uint32_t(kDanceCount)) : lv[(pick + uint32_t(t)) % uint32_t(std::max(nl, 1))];
-                if (pass == 1 && slot == 5 && kDances[k].level > 0) continue;       // (closing stays slow)
-                if (!tempo_fit(kDances[k], bpm).ok) continue;
+                if (pass == 1 && ((slot == 5 && kDances[k].level > 0) || (slot == 1 && kDances[k].level > 1))) continue;       // (closing stays slow, the warm-up is no peak)
+                if (const TempoFit f = tempo_fit(kDances[k], bpm); !f.ok || (slot == 5 && f.mult > 1.0f)) continue;      // (closing: no double time)
                 bool clash = false;
                 if (pass < 2)
                     for (int oj = 0; oj < oi; ++oj) {

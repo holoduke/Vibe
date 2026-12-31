@@ -41,6 +41,9 @@ struct LoopParams {
     float beat_min_s = 1.6f, beat_max_s = 6.5f;      // (a dance: the loop's length)
     float min_s = 3.0f, max_s = 7.0f;      // (no beat: the loop's length)
     bool  clean_feet = true;
+    // A REAL DANCER (2026-12-31): the music's tempo, on which of its beats the loop begins and how many it holds are known, not looked for.
+    float given_bpm = 0.0f, given_first = 0.0f;
+    int   given_beats = 0;
 };
 
 struct LoopReport {

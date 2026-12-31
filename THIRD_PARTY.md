@@ -13,6 +13,11 @@ particular:
 - Motion capture data (assets/character/soldier.qanim): derived from the 100STYLE
   dataset by Ian Mason, Sebastian Starke and Taku Komura, CC BY 4.0. Every clip in
   the file carries its source take, frame range and licence.
+- Dance motion in assets/character/dance_motion.qanim (the clips named dancer_*): adapted from the AIST++ Dance Motion
+  Dataset, annotations by Google LLC, https://google.github.io/aistplusplus_dataset, licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Changes: retargeted to the Vibe soldier's skeleton, smoothed, straightened,
+  cut into closed loops of eight beats, feet pinned, compressed. Papers: Li, Yang, Ross, Kanazawa, "AI Choreographer",
+  ICCV 2021; Tsuchida, Fukayama, Hamasaki, Goto, "AIST Dance Video Database", ISMIR 2019.
 - Motion capture data, also in assets/character/soldier.qanim (the clips named cmu_*): the
   CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu. "The data used in this
   project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF
