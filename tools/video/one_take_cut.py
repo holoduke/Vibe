@@ -62,7 +62,7 @@ FLIGHTS = {
  ('space', 'apartment'): dict(s=4.2, down=-62, tail=40, look=[(.2, -84), (.45, -72), (.7, -30), (.86, -11)], tip_in=.5, clear=0),      # down upon the town, and flat out to the window
  ('apartment', 'sports'): dict(s=2.4, w=170, down=-20, yaw=205, sway=.08, look=[(.4, -10), (.64, -14)]),
  ('sports', 'carPark'): dict(s=3.2, w=145, down=-25, up=20, yaw=122, side=-46, side_at=.5, look=[(.35, -5), (.62, -12)]),               # (round the foot of the tower)
- ('carPark', 'boat'): dict(s=4.4, tail=56, lead=130, w=900, down=-13, side=520, side_at=.5, look=[(.3, 1), (.55, -2), (.78, -5)]),       # out over the coast and along it
+ ('carPark', 'boat'): dict(s=4.4, tail=56, lead=130, w=900, down=-13, up=30, side=520, side_at=.5, look=[(.3, 1), (.55, -2), (.78, -5)]),       # out over the coast and along it
  ('boat', 'powerRound'): dict(s=3.4, tail=60, down=-12, w=760, sway=.07, look=[(.35, 1), (.65, -1)]),      # up from the water, along the shore
  ('powerRound', 'hike'): dict(s=4.7, lead=70, down=-14, w=2100, sway=-.09, look=[(.26, 7), (.52, -1), (.76, -4)]),       # over the woods to the mountain
  ('hike', 'tunThrough'): dict(s=5.5, down=-20, w=5200, lead=64, sway=.07, look=[(.24, 9), (.5, -3), (.76, -8)]),            # up through the clouds, half a day on, and down through them again

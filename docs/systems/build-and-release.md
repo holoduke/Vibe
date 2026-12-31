@@ -392,7 +392,7 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
    - **What a scene needs to happen on time**: `VIBE_FILM_BALL=1` lets the camera follow the football of the match; `VIBE_TEST_PARTY_ROLL=<lane>,<clock>` begins a
      guest's throw at a second of the film's clock (`{clock:<picture>}` in a scene's `more` is worked out by the plan) and it is a strike; `VIBE_TEST_PARTY_HOUR=<h>`
      keeps the party centre open while the sky's clock runs a night; `VIBE_TEST_PILOT_PATH` takes a turn rate and a height a waypoint, for a jet that banks.
-5. **The cut and the sound**: `tools/video/cut.py` (what is heard at each place, chapters), `python tools/video/film.py sheet | sound | film | times | dips`.
+5. **The cut and the sound**: `tools/video/cut.py` (what is heard at each place, chapters), `python tools/video/film.py sheet | sound | film | times | dips | flashes` (`flashes`: what is before the lens for a picture or two, a tree flown through).
    The score is arranged to the scenes (`cut.py SCORE`: its parts by their bars; a part goes on where its chords allow it); Neo City's night has a piece of its own, made by
    `tools/video/neo_music.py` (dark synthesizers, the same 120 a minute, D minor to the score's D major). When the scenes' times change, look at both.
    The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its drop on the first picture of the dance floor, the

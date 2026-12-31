@@ -6,6 +6,8 @@
 #                                         VMAF 48 against 59 at 720p and 71 of AV1 at 1080p, all of the same size)
 #   python tools/video/film.py dips [<film>]   where the picture goes dark for less than a second and lights up again (the take, before it is cut): each has to have a
 #                                         reason one sees (a fade, a lamp gone by), and none may go to black on the way from one place to another
+#   python tools/video/film.py flashes [<film>]   what is before the lens for a picture or a few (a tree flown through): a picture unlike the one before and the one
+#                                         after it, which are alike. The strongest forty: look at each over 12 (a flame, a gate, a window gone through are what they are)
 #   python tools/video/film.py times      where the chapters begin
 # The clips are tools/video/capture.sh's of tools/video/shots.txt, and the one take between them (tools/video/one_take.py). Every shot plays at the speed it was recorded.
 # Needs numpy, scipy, ffmpeg. The score (music.mp3, 120 a minute) is not in the repository: VIDEO_MUSIC=<file>.
@@ -134,6 +136,14 @@ def film():
     make(W + 'trailer_av1.mp4', '-pix_fmt', 'yuv420p10le', '-c:v', 'libsvtav1', '-preset', '3', '-g', '300', '-svtav1-params', 'tune=0')
     make(W + 'trailer.mp4', '-vf', 'scale=1280:720:flags=lanczos', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'slower', '-profile:v', 'high', '-maxrate', '9000k', '-bufsize', '18M')
 
+def flashes(film=C + 'take.mp4', least=8.0):
+    w, h = 96, 54; r = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', film, '-vf', f'scale={w}:{h}:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout
+    f = np.frombuffer(r, np.uint8).reshape(-1, h * w * 3).astype(np.int16); S = np.zeros(len(f)); L = []
+    for k in (1, 2, 3, 5, 7):
+        a, b, c = np.abs(f[k:-k] - f[:-2 * k]), np.abs(f[k:-k] - f[2 * k:]), np.abs(f[2 * k:] - f[:-2 * k]); S[k:-k] = np.maximum(S[k:-k], np.maximum(np.minimum(a, b) - c, 0).mean(1))
+    while S.max() > least and len(L) < 40: i = int(S.argmax()); L.append((i, S[i])); S[max(0, i - 30):i + 30] = 0
+    for i, s in sorted(L): print(f'{int(i / 3600)}:{i / 60 % 60:05.2f} (picture {i}) {s:.1f}')
+
 def sheet():
     seg = [p for p in pieces() if p[0] not in ('#', *CARDS, 'intro')]; os.makedirs(W + 'cut', exist_ok=True)
     from concurrent.futures import ThreadPoolExecutor
@@ -157,4 +167,4 @@ def dips(film=C + 'take.mp4', ratio=.8, near=60):
     v = np.frombuffer(subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', film, '-vf', 'scale=160:90:flags=area,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout, np.uint8).reshape(-1, 90 * 160).mean(1)
     low = [i for i in range(1, len(v) - 1) if v[i] < min(v[max(0, i - near):i].max(), v[i + 1:i + 1 + near].max()) * ratio - 1]; runs = np.split(low, np.where(np.diff(low) > 5)[0] + 1) if low else []
     for r in runs: k = r[np.argmin(v[r])]; print(f"{int(k / 3600)}:{k / 60 % 60:05.2f} (picture {k}) {v[k]:.0f} between {v[max(0, k - near):k].max():.0f} and {v[k + 1:k + 1 + near].max():.0f}, {len(r) / 60:.2f} s")
-{'sheet': sheet, 'sound': sound, 'film': lambda: (sound(), film()), 'times': times, 'dips': lambda: dips(*sys.argv[2:3])}[sys.argv[1] if len(sys.argv) > 1 else 'times']()
+{'sheet': sheet, 'sound': sound, 'film': lambda: (sound(), film()), 'times': times, 'dips': lambda: dips(*sys.argv[2:3]), 'flashes': lambda: flashes(*sys.argv[2:3])}[sys.argv[1] if len(sys.argv) > 1 else 'times']()
