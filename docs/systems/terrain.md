@@ -509,6 +509,11 @@ nice and blended naturally?"; "make super nice blending techniques as well". The
 - **A wall stands in its hill** (`rock_cliffs.cpp fit`, `brow`): the foremost point of the lower half of each of its columns is measured against the ground; what hangs out is let
   into the slope and the top tilted forward. (The lowest edge says nothing: it lies in the ground anyway.) Where the brow still stands over 2.2 m clear, one to three heaps of
   broken rock lie half in the ground under it (`apron`; under every wall they took all the places there are: 3400).
+- **The edge of a crag** (2027-01-01, the owner on the wall beside the coast road: "looks a bit not part of the mountain"; rule 8 of `rock_cliffs.cpp`): its rock stopped in one line against smooth
+  grass and hung over it. Under every foot that still hangs more than 0.7 m stands a *toe* of broken rock as high as the gap, and round the whole crag lies a *fringe* of blocks, half in the
+  ground, close and up to 6 m wide at the rock, few and small eleven metres off. At most 84 a cell. The sea's cliffs and a river's gorge have their own (rule 7).
+  These small rocks are no walls: they are kept with their cell, stand only within 245 m of an eye (or of the next shot's) in a store of their own (`kEdgeSlots`), and are seen to 190 m. In the mountains the
+  walls want every slot there is: sharing them, far walls went missing. `views.sh` `crag` and `pass`, with and without (`VIBE_NO_CLIFF_EDGE`): 7.95 / 7.97 ms and 8.93 / 8.94 ms.
 - **The ground laid on the rock is unfolded** (`ground_paste.glsl gp_unfold`): what the soil at a rock's foot shows is read from beside the rock, further away the higher up it is; read straight
   down, a steep side was one smear of vertical streaks. The point moves *into* the rock by tan of half the angle: moved outward the two stretchings cancel on a leaning
   face and the streaks stay. The soil's edge goes up and down by noise, moss follows it, and the turf on top stops where a side gets steep.
