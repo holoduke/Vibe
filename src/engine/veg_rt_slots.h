@@ -20,10 +20,15 @@
 
 namespace vibe::vegrt {
 
-// A second bank shares vertex/index storage. Only broadleaf shapes with
-// cards need a second BLAS. A card-only shape becomes an empty TLAS slot.
-constexpr bool winter_shape(int species, uint32_t first_card, uint32_t count) {
-    return species == 1 && first_card < count;
+// Which plants let their leaves go in winter (veg.vert has the same rule): the leaf trees, and since 2026-12-31 the bushes with
+// ordinary leaves. Holly, gorse, juniper and the needles keep theirs: the odd cells of the leaf sheet but for 7, the shrubs' own.
+constexpr bool sheds(int species, int leaf_cell) {
+    return species == 1 || (species == 2 && ((leaf_cell & 1) == 0 || leaf_cell == 7));
+}
+// A second bank shares vertex/index storage. Only shapes with cards that
+// fall need a second BLAS. A card-only shape becomes an empty TLAS slot.
+constexpr bool winter_shape(int species, int leaf_cell, uint32_t first_card, uint32_t count) {
+    return sheds(species, leaf_cell) && first_card < count;
 }
 constexpr bool bare(float winter) { return winter > 0.5f; }
 // The second bank is only on the graphics card while the season can show it: asked for well before the

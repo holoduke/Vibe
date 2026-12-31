@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1523 hooks.
+1524 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -772,6 +772,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_RETRO` | `engine/vk_engine/people/works_world.cpp`, `engine/vk_engine/places/highway_furniture.cpp` |  | Highways: roads from a line (2026-11-22) |
 | `VIBE_NO_RIPPLE_FIELD` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_RIVER_BIG_ROCKS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
+| `VIBE_NO_RIVER_BLOCKS` | `engine/vk_engine/nature/rock_formations.cpp` | VIBE_NO_RIVER_BLOCKS=1: without the sharp blocks along the rivers | Rivers and brooks that change along their way (2026-12-31) |
 | `VIBE_NO_RIVER_BLUFF` | `engine/vk_engine/nature/rock_formations.cpp` | VIBE_NO_RIVER_BLUFF=1: without the bluff below the race circuit | The river's bluff below the race circuit (2026-12-25) |
 | `VIBE_NO_RIVER_BOULDERS` | `engine/vk_engine/nature/rock_formations.cpp` |  |  |
 | `VIBE_NO_RIVER_FAR_SCRUB` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_NO_RIVER_FAR_SCRUB=1: all of a river's scrub ends at 260 m, as before 2026-12-25 | A river's edge from afar (2026-12-25) |

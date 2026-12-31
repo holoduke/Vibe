@@ -570,7 +570,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             if (world_highway_distance(x, z) < 12.0f || world_site_clearing(x, z) || world_track_works(x, z, 2.0f) || (globe::current().home && trails::home().within(x0+lx, z0+lz, trails::kTree))) continue;
             const float h = world_drawn_ground_height(x, z, wl, S.octaves);
             if (h < wl + 2.0f) continue;
-            if (globe::current().home && wc::stream_distance(glm::vec2(x, z), wl) < 1.5f) continue;      // (none stands in a stream or a river: engine/water_course.h)
+            if (globe::current().home && wc::stream_room(glm::vec2(x, z), wl) < 1.5f) continue;      // (none stands in a stream or a river: engine/water_course.h)
             // (stands, not an even mix: forest_stand.h - in home coordinates, so the same wood from every chart;
             //  the aspect from the cell's own height grid, whose axes are the home axes)
             const float st_dx = h_at(lx + 3.0f, lz) - h_at(lx - 3.0f, lz), st_dz = h_at(lx, lz + 3.0f) - h_at(lx, lz - 3.0f);
@@ -628,7 +628,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         s.allowed = PL.woods(hx, hz);
         if (s.allowed <= 0.0f) return false;
         const float x = cx_of(t.lx, t.lz), z = cz_of(t.lx, t.lz);
-        if (globe::current().home && wc::stream_distance(glm::vec2(x, z), wl) < 1.5f) return false;      // (none in a stream or a river)
+        if (globe::current().home && wc::stream_room(glm::vec2(x, z), wl) < 1.5f) return false;      // (none in a stream or a river)
         s.cover = world_forest(x, z, hc, s.ny, wl);
         if (dry_max >= 0.24f) {
             const climate::Here c = dry_at(t.lx, t.lz);
@@ -698,7 +698,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     if (far_one != far_part) continue;
                     if (in_home(x0 + lx, z0 + lz)) continue;
                     const wc::At A = wc::at(C, glm::vec2(x, z));
-                    if (!A.on || !A.big) continue;
+                    if (!A.on || !A.big || A.broad > 0.4f || A.tight > 0.4f || A.rocky > 0.5f) continue;      // (a gravel flat is washed bare by every flood; no foothold under a wall or among the blocks)
                     const float e = A.dist - wc::wet_reach(A);
                     const bool island = e < -4.0f;
                     if (e > 9.0f || (island && !wc::river_island(C, glm::vec2(x, z), 0.28f)) || (!island && e < -0.3f)) continue;

@@ -329,6 +329,58 @@ TEST_CASE("a stream point: two courses laid over a valley, each its own channel 
     CHECK(wc::carve(c, ground(200.0f, 150.0f), glm::vec2(200.0f, 150.0f)) == ground(200.0f, 150.0f));
 }
 
+// (2026-12-31, the owner: "also do this at the smaller rivers")
+TEST_CASE("a brook has clefts, flats of cobbles and rocky stretches, none near a road", "[water]") {
+    // A valley that falls steeply for its first 300 m and gently from there on.
+    auto ground = [](float x, float z) {
+        const float on = std::max(x - 300.0f, 0.0f), v = 26.0f * (1.0f - std::exp(-z * z / 500.0f));
+        return 22.0f + 0.03f * std::min(x, 300.0f) + 0.16f * on + v;
+    };
+    wc::CourseDef d;
+    d.name = "brook"; d.guide = { { 600.0f, 2.0f }, { 0.0f, 0.0f } }; d.points = 120; d.hw0 = 2.8f; d.hw1 = 4.4f; d.shaped = glm::vec2(1.0f);
+    const auto near_road = [](float x, float) { return x > 120.0f && x < 170.0f; };
+    int narrow = 0, flat = 0, rocky = 0, quiet = 0, dry = 0, deep = 0;
+    for (int seed = 0; seed < 4; ++seed) {
+        // (a course's place in the file is its seed: plain ones before it)
+        std::vector<wc::CourseDef> defs;
+        for (int k = 0; k < seed; ++k) { wc::CourseDef o; o.name = "o"; const float z = 1000.0f + 300.0f * float(k); o.guide = { { 60.0f, z }, { 0.0f, z } }; o.points = 12; defs.push_back(o); }
+        defs.push_back(d);
+        wc::build_streams(defs, 20.0f, ground, {}, near_road);
+        const wc::Course& c = wc::stream(20.0f);
+        REQUIRE(c.runs.size() == defs.size());
+        REQUIRE(c.rocky.size() == c.pts.size());
+        const wc::Run& R = c.runs.back();
+        for (int k = R.first; k + 1 < R.last; ++k) {
+            const glm::vec2 p(c.pts[size_t(k)]), q(c.pts[size_t(k) + 1]), dir = glm::normalize(q - p), nrm(-dir.y, dir.x), m = .5f * (p + q);
+            const wc::At A = wc::at(c, m);
+            const bool step = c.pts[size_t(k) + 1].w < 0.0f;
+            INFO("seed " << seed << " point " << k - R.first << " at " << m.x << ", " << m.y);
+            if (near_road(m.x, m.y)) { CHECK(A.tight < .3f); CHECK(A.broad < .01f); CHECK(!c.rocky[size_t(k)]); }
+            narrow += A.tight > .9f; flat += A.broad > .9f; rocky += c.rocky[size_t(k)];
+            quiet += A.tight + A.broad < .2f && !c.rocky[size_t(k)];
+            // the ground goes on evenly from the water up the side: no step but the course's own
+            float before = wc::carve(c, ground(m.x, m.y), m);
+            for (float side : { -1.f, 1.f }) {
+                before = wc::carve(c, ground(m.x, m.y), m);
+                for (float o = .25f; o < 30.f && !step; o += .25f) {
+                    const glm::vec2 w = m + nrm * (side * o);
+                    const float g = wc::carve(c, ground(w.x, w.y), w);
+                    INFO("side " << side << " o " << o);
+                    CHECK(std::abs(g - before) < .9f);
+                    before = g;
+                    if (A.broad > .9f && o < A.half_w) ++(g > A.surf + .02f ? dry : deep);
+                }
+            }
+        }
+    }
+    CHECK(narrow > 5);
+    CHECK(flat > 10);
+    CHECK(rocky > 15);
+    CHECK(quiet > 60);
+    CHECK(dry > 60);       // (bars that stand out of the water)
+    CHECK(deep > 60);      // (and the brook between them)
+}
+
 TEST_CASE("Tiled channel cache matches one carve per cell across seams and a waterfall", "[water][startup]") {
     const auto c=make_course();
     const int stride=139, rows=41;
@@ -473,7 +525,7 @@ TEST_CASE("a river holds its water: bed under it, bank over it, and the ground i
             const float h = c.pts[size_t(k)].z + land;
             bool fall = false;      // (crags stand in the falls and at their sides)
             for (int j = k - 1; j <= k + 2; ++j) fall = fall || c.pts[size_t(j)].w < 0.f;
-            if (!fall && !wc::river_island(c, m, -2.f)) CHECK(wc::carve(c, h, m) < wc::at(c, m).surf - 1.4f);
+            if (!fall && !wc::river_island(c, m, -2.f) && wc::at(c, m).broad < .01f) CHECK(wc::carve(c, h, m) < wc::at(c, m).surf - 1.4f);
             float before = 0.f;
             for (float side : { -1.f, 1.f })
                 for (float o = 0.f; o < 100.f; o += .5f) {
@@ -495,6 +547,55 @@ TEST_CASE("a river holds its water: bed under it, bank over it, and the ground i
     CHECK(bars + cuts > 20);      // (it bends both ways)
     CHECK(bars > 5);
     CHECK(cuts > 5);
+}
+
+// (2026-12-31, the owner: "big sharp boulders at both sides ... not all places ... flat parts with lots of stones, sometimes in the centre, sometimes at
+// the sides ... narrow passages with cliff like sides. We need variations"; tools/dev/river_reaches.pl)
+TEST_CASE("the station river has narrow passages between walls, gravel flats and stretches of boulders", "[water][station_river]") {
+    const wc::Course& c = wc::rivers();
+    const wc::Run M = c.runs[0];
+    REQUIRE(M.shape.x > 0.f);
+    REQUIRE(c.rocky.size() == c.pts.size());
+    int narrow = 0, flat = 0, rocky = 0, quiet = 0, walls = 0, middle = 0, sides = 0;
+    for (int k = M.first + 1; k + 9 < M.last; ++k) {
+        const glm::vec2 p(c.pts[size_t(k)]), q(c.pts[size_t(k) + 1]), d = glm::normalize(q - p), nrm(-d.y, d.x), m = .5f * (p + q);
+        const wc::At A = wc::at(c, m);
+        INFO("point " << k - M.first);
+        rocky += c.rocky[size_t(k)];
+        quiet += A.tight + A.broad < .01f && !c.rocky[size_t(k)];
+        if (A.tight > .99f) {
+            ++narrow;
+            CHECK(wc::carve(c, A.surf + 25.f, m) < A.surf - 3.f);      // (deep between its walls)
+            for (float side : { -1.f, 1.f }) {
+                float top = 0.f, steep = 0.f;
+                for (float o = 8.f; o < 40.f; o += 1.f) {
+                    const float g = wc::carve(c, A.surf + 25.f, m + nrm * (side * o)), g2 = wc::carve(c, A.surf + 25.f, m + nrm * (side * (o + 1.f)));
+                    top = std::max(top, g2 - A.surf); steep = std::max(steep, g2 - g);
+                }
+                walls += top > 15.f && steep > 1.43f;      // (55 degrees: from there on it wears the photographed cliffs)
+            }
+        }
+        if (A.broad > .99f) {
+            ++flat;
+            float deepest = 0.f, open = 0.f, way = 0.f;
+            for (float o = -A.half_w; o < A.half_w; o += .5f) {
+                const float hab = wc::carve(c, A.surf + 25.f, m + nrm * o) - A.surf;
+                deepest = std::min(deepest, hab);
+                open = hab < -1.2f ? open + .5f : 0.f; way = std::max(way, open);
+                CHECK(hab < 1.6f);
+                if (hab > .05f) ++(std::abs(o) < .4f * A.half_w ? middle : sides);
+            }
+            CHECK(deepest < -1.6f);
+            CHECK(way >= 8.f);      // (a boat gets through)
+        }
+    }
+    CHECK(narrow >= 15);
+    CHECK(flat >= 30);
+    CHECK(rocky >= 30);
+    CHECK(quiet >= 60);      // (not everywhere)
+    CHECK(walls >= 2 * narrow - 2);
+    CHECK(middle > 300);
+    CHECK(sides > 300);
 }
 
 TEST_CASE("no wall stands between the station river's two arms where their valleys meet", "[water][station_river]") {

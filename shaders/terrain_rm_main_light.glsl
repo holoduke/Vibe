@@ -497,6 +497,7 @@
     // Height-blended against the ground's own scan (the turf ends raggedly over the stones), its
     // height into the displacement's height byte. Baked with the ground (this is RM_PART 2).
     // water_wet bit 512 (VIBE_NO_BANK_STRIP=1: off).
+    float rm_washed = 0.0;      // how bare a river's flood keeps its stones here: no turf, no wood's floor
 #if !defined(VIBE_LITE) && !defined(VIBE_WATER) && !defined(VIBE_MARCH_ONLY) && !defined(RM_NO_BANK_STRIP)      // (the bake and the ground pass alike: since the split into passes the ground build has room for it)
     if (rm_strip && nor.y > 0.45) {
         float wl = rm_wl_here, bspeed;
@@ -508,7 +509,7 @@
             bspeed = mix(1.0, 0.45, 1.0 - smoothstep(30.0, 80.0, distance(pos.xz, vec2(62.0, 36.0))));   // (the river; home's lake slower: gravel and sand)
         }
         float hab = pos.y - wl;
-        float sea_b = smoothstep(1350.0, 1750.0, rm_home_dist(pos.xz));
+        float sea_b = st > rm_wl_here ? 0.0 : smoothstep(1350.0, 1750.0, rm_home_dist(pos.xz));      // (the sea's shore, far out; a river's banks have their stones wherever it runs)
         // The two value noises are bounded by one. Leave a centimetre
         // above the largest possible top + feather for floating-point error.
         float bank_max = 1.3 * (st > rm_wl_here ? 2.3 : 1.0) + 0.13;
@@ -543,6 +544,8 @@
                     btn += vec2(dot(bk[i].xy, t1), dot(bk[i].zw, t1)) * w; bhm += h1 * w;
                 }
                 bw = max(rm_height_blend(clamp(gnd_det_h, 0.0, 1.0), M.a, bw) * bpatch, 0.94 * rm_bank.island * bw);
+                rm_washed = rm_bank.island * bw;
+                g_wf_w *= 1.0 - rm_washed;      // (no leaves, no moss where every flood goes over)
                 mate = mix(mate, M.rgb * mix(0.85, 1.15, smoothstep(0.05, 0.9, hab)), bw);      // (wet and darker at the water, dry and paler up the bank)
                 nor = normalize(nor + vec3(btn.x, 0.0, -btn.y) * bw);
                 // (the relief in metres by the bed's own rule, wb_relief - 0 in the joints, 5 cm on
@@ -627,7 +630,7 @@
             if (t < 60.0) turfc *= 1.0 + 0.16 * (tile_noise2(pos.xz, 11.0, vec2(0.0)) - 0.5) * (1.0 - smoothstep(18.0, 60.0, t));
             if (turf_dry > 0.2) turfc = dry_grass(turfc, turf_dry, turf_n);
             turfc *= mix(vec3(1.0), g_gl_turf_k, g_rm_tidy * g_gl_turf_w);      // (... its floor close by: the matted leaves of the lawn's scan, not the open land's soil)
-            mate = mix(mate, turfc, turf * mix(0.85, 0.97, g_rm_tidy));
+            mate = mix(mate, turfc, turf * mix(0.85, 0.97, g_rm_tidy) * (1.0 - rm_washed));
         }
     }
     // The floor of a wood in the turf's place: leaves, needles, moss (terrain_rm_main_ground.glsl; wood_floor.glsl).
@@ -642,7 +645,7 @@
     //  changes only on the bare features, where no clump stands (grc_bare), so the blades' colour at their foot -
     //  grass_ground.glsl - stays the ground's under them.)
     //  Not on the shore, the banks and the beach above: from where the turf grows, 1.2 - 2.6 m over the water here.)
-    if (gr_wc + gr_clay > 0.01) { float gr_shore = gr_above_shore(pos.y, rm_wl_here); gr_wc *= gr_shore; gr_w *= gr_shore; gr_clay *= gr_shore; }
+    if (gr_wc + gr_clay > 0.01) { float gr_shore = gr_above_shore(pos.y, rm_wl_here) * (1.0 - rm_washed); gr_wc *= gr_shore; gr_w *= gr_shore; gr_clay *= gr_shore; }
     vec3 gr_base = mate;
     if (gr_wc > 0.01) mate = mix(mate, gr_colour(mate, pos, gr_S, gr_P), gr_wc);
     mate += (kGrClayMean - gr_base) * (kGrCover * gr_clay);
@@ -684,7 +687,7 @@
     if (scene.flower_field[3].w > -0.5) {
         float ho = heath_open(pos.xz);
         if (ho > 0.004) {
-            float hk = heath_cover_open(pos.xz, ho, pos.y, nor, scene.water_params.y);
+            float hk = heath_cover_open(pos.xz, ho, pos.y, nor, scene.water_params.y) * (1.0 - rm_washed);
             if (hk > 0.01) {
                 vec2  hq = abs(pos.xz);
                 bool home_t = max(hq.x, hq.y) < kHeightmapSide * 0.5;

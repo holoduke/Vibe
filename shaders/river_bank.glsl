@@ -1,7 +1,7 @@
 // river_bank.glsl - THE STONY BANKS OF THE SMALL STREAMS (2026-12-14). GLSL twin of src/engine/river_bank.h (KEEP IN STEP).
 // Needs `par[]` (tuft_place.comp's Params) and stone_carpet.glsl (scp_noise). THE BANK ROWS (plant_gpu.cpp): par[3].w = their
 // start B; par[B].x = segments n; then 3 rows a segment: (ax, az, bx, bz), (surface at a, at b, half width, depth),
-// (turn toward the left of the flow (rad/m), current (m/s), -, -).
+// (turn toward the left of the flow (rad/m), current (m/s), 1 a river + 0.5 x its gravel flat at a, that at b).
 #ifndef RIVER_BANK_GLSL
 #define RIVER_BANK_GLSL
 float rb_width(float size, float inner, float ny) {
@@ -42,15 +42,20 @@ vec2 rb_at(vec2 xz, float h, float ny) {
     float hab = h - mix(S1.x, S1.y, bt);
     float nz = 0.6 * scp_noise(xz, 0.35, vec2(31.0, 7.0)) + 0.4 * scp_noise(xz, 1.3, vec2(3.0, 61.0));
     // (A RIVER - rbank::river_stony: by the height over the water alone - its bar runs out flat and wide, its cut bank stands up)
-    if (S2.z > 0.5) {
+    // (A GRAVEL FLAT, 2026-12-31: every flood washes it - stones over its whole width and up to the flood line, and nothing grows)
+    bool river = S2.z > 0.75;
+    float flat_k = mix(2.0 * (S2.z - (river ? 1.0 : 0.0)), S2.w, bt);
+    if (river) {
         inner = clamp(S2.x * 120.0 * side, -1.0, 1.0);
         float F = (0.30 + 0.55 * nz + 0.35 * max(inner, 0.0)) * (1.0 - 0.6 * max(-inner, 0.0));
         float s = (1.0 - smoothstep(F - 0.15, F + 0.15, hab)) * smoothstep(-0.7, -0.15, hab) * smoothstep(0.45, 0.75, ny);
         s = clamp(s, 0.0, 1.0) * (0.55 + 0.45 * smoothstep(0.25, 0.55, scp_noise(xz, 0.09, vec2(17.0, 43.0))));
         // (an island in the channel is stones all over: 2026-12-26)
-        float isl = (1.0 - smoothstep(0.74, 0.90, bd / max(S1.z, 0.1))) * smoothstep(-0.6, -0.1, hab) * smoothstep(0.35, 0.6, ny);
+        float isl = (1.0 - smoothstep(mix(0.74, 1.04, flat_k), mix(0.90, 1.22, flat_k), bd / max(S1.z, 0.1))) * smoothstep(-0.6, -0.1, hab) * smoothstep(0.35, 0.6, ny);
         return vec2(max(s, isl), max(hab / 0.35, -3.0));
     }
-    return vec2(rb_stony(e, hab, S1.z, inner, S2.y, ny, nz), e);
+    float s = rb_stony(e, hab, S1.z, inner, S2.y, ny, nz);
+    if (flat_k > 0.0) s = max(s, flat_k * (1.0 - smoothstep(0.6, 1.8, e + 0.8 * nz)) * smoothstep(-0.35, -0.05, hab) * (1.0 - smoothstep(0.7, 1.1, hab)));
+    return vec2(s, e);
 }
 #endif

@@ -252,6 +252,7 @@ its local variables and are not self-contained.
 | What happens in a place: rules in a file, events in, requests out | `engine/sector_logic.*`, `vk_engine/places/sector_events.cpp`; docs "Logic" (places.md) |
 | The viewpoint on the sea cliffs, Raven Point (car park, kiosk, terrace, skywalk, its road) | package `levels/city/places/russet_point/`, made by `tools/clifftop/make_viewpoint.py`; its ground levels: `engine/russet_point.h` (tests `[russet]`) |
 | The metal box in the old cabin | rules `game/strongbox.h`; `levels/city/code/strongbox.cpp`; model `tools/shed/make_box.py` |
+| Where a river is narrow, a gravel flat or lined with blocks | `tools/dev/river_reaches.pl` (rivers, into `home.streams`), `water_course.cpp lay_course` (brooks), `shape_of`; the rock: `rock_cliffs.cpp`, `rock_formations.cpp place_river_blocks` |
 | Hikers' camps: where, the fire, who sits there | `tools/trails/make_trails.py camps()`, `engine/camps.h`, `vk_engine/places/camp_fire.cpp`, `npc/npc_people.cpp step_camper` |
 | Fireflies: where, when, how one flashes | `engine/fireflies.h`, `vk_engine/places/fireflies.cpp`, `K_FIREFLY` in `shaders/gpu_particles.*` |
 | Ducks: where a family lives, what frightens it | `engine/ducks.h`, `vk_engine/places/ducks.cpp`, `tools/outdoor/make_ducks.py` |

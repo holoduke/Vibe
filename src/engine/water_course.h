@@ -33,6 +33,9 @@ struct Run {
     float reach = kBoxPad;              // how far from the line the ground is shaped (a river: more than kBoxPad - big())
     float seg_m = kStreamSeg;           // metres a segment, for the patterns' frame
     bool  big() const { return reach > kBoxPad + 0.5f; }      // a RIVER: bars and cut banks by its bends, broad levees, high sides (carve)
+    // A COURSE'S SHAPE FOLLOWS ITS WIDTH (At::tight, broad): x, y its quiet half width at the spring and the mouth (0: it does not), z a
+    // narrow passage below this share of it, w a gravel flat above that one. scene_ubo.glsl stream_shape, the same.
+    glm::vec4 shape{ 0.0f };
     float depth0 = 0.75f, depth1 = 1.8f;
     glm::vec4 bb{ -1e9f, -1e9f, 1e9f, 1e9f };
 };
@@ -42,6 +45,7 @@ struct Course {
     std::vector<glm::vec4> box;         // per kSegsPerBox segments of ONE course: min x, min z, max x, max z (padded)
     float depth0 = 0.75f, depth1 = 1.8f;   // the channel's depth under the surface, spring .. mouth, when `runs` is empty (2026-11-28: was 0.45 .. 1.3 - the owner: "a bit deeper, more water streaming through")
     bool  ok = false;
+    std::vector<uint8_t> rocky;         // per point: 1 where blocks lie along both banks (the file's word `boulders`); empty: nowhere
     std::vector<Run> runs;              // the courses (levels/city/world/home.streams); empty: one course over all points and boxes
 };
 
@@ -59,6 +63,8 @@ struct CourseDef {
     int   falls = 2;                    // real falls (2 - 3 m) at most, only at a natural ledge
     // A RIVER (`river <name>`, 2026-12-24): every point given, x z level half width (< 0: a fall ends there) - no search.
     std::vector<glm::vec4> given;
+    std::vector<uint8_t> rocky;         // (per given point: the word `boulders` behind it)
+    glm::vec2 shaped{ 0.0f };           // the line `shaped <half width at the first point> <at the last>`: Run::shape (a searched course: its `width`)
     float reach = kBoxPad;
 };
 // The level file's courses: `stream <name>` and under it `point <x> <z>` (two or more), `width <hw0> <hw1>`,
@@ -76,8 +82,9 @@ const std::string& rivers_text();
 // them are packed into the one Course stream() returns, the first definition first.
 // `level`: the water's level at a place (the river falls down its course: water_fx.cpp
 // water_level_off) - a stream ends at the level where it meets the river; empty: water_level.
+// `keep(x, z)`: true where a course stays as it is (a road, a trail, a building near by: no gravel flat or narrow passage there).
 void build_streams(const std::vector<CourseDef>& defs, float water_level, const std::function<float(float, float)>& ground,
-                   const std::function<float(float, float)>& level = {});
+                   const std::function<float(float, float)>& level = {}, const std::function<bool(float, float)>& keep = {});
 const Course& stream(float water_level);
 // The course holding point k (one made up over everything when c.runs is empty).
 Run run_of(const Course& c, int k);
@@ -103,7 +110,7 @@ struct At {
     float seam = 1e9f;                  // how far (in the reach key) the next segment's region begins (two reaches side by side)
     float surf1 = 0.0f, surf2 = 0.0f;   // this segment's own surface and that one's, before the blend (carve: the bank between them)
     glm::vec2 fdir{ 1.0f, 0.0f };       // the way it flows, smooth across the segments' joints (water_course.glsl WcAt.fdir)
-    float fy = 0.0f;                    // m across, smooth across the joints (WcAt.fy)
+    float fx = 0.0f, fy = 0.0f;         // m along (seg_m a segment) and across, smooth across the joints (WcAt.fx, fy)
     int   first = 0, last = 0;          // the points of the course this is on (its mouth: pts[last])
     float reach = kBoxPad;              // its course's Run::reach
     float bend = 0.0f;                  // a river's bend here, -1 .. 1 (> 0: it turns toward +lat, the inside of the bend is there)
@@ -113,6 +120,11 @@ struct At {
     float bank = 0.0f;                  // a brook's half width at the bed on this side (the banks wander), blended where segments meet as surf is
     float key = 0.0f;                   // m past the reach the water can have (< 0: within it) - the measure the segments are chosen by
     bool  big = false;
+    // A COURSE'S SHAPE FOLLOWS ITS WIDTH (2026-12-31, the owner: "we need variations"; Run::shape; a river's widths: tools/dev/river_reaches.pl,
+    // a brook's: lay_course):
+    float tight = 0.0f;                 // 1 in a narrow passage: deep, quick water between walls of rock as high as the land stands there
+    float rocky = 0.0f;                 // 1 where blocks lie along both banks (Course::rocky)
+    float broad = 0.0f;                 // 1 on a gravel flat: shallow threads of water round low bars of stones, in the middle as at the sides
 };
 At at(const Course& c, glm::vec2 wp);
 // How far from the centre line the stream's water can reach at A (its bank's foot + the bank up
@@ -129,6 +141,10 @@ constexpr float kRiverPace = 1.15f;      // m/s: a RIVER's current on the level 
 float flow_speed(const At& A);
 // Whether wp lies on one of a river's gravel islands, `over` metres or more over the water.
 bool river_island(const Course& c, glm::vec2 wp, float over);
+// How far course R is a narrow passage (x) and a gravel flat (y), 0 .. 1, at `seg` (points, whole and part) where it is `hw` half wide and
+// `over` m above its mouth; and whether a narrow passage lies within r of wp.
+glm::vec2 shape_of(const Run& R, float seg, float hw, float over);
+bool narrow_near(const Course& c, glm::vec2 wp, float r);
 // Whether wp lies on the bedrock that stands in a river's falls (nothing grows there but moss).
 bool river_bedrock(const Course& c, glm::vec2 wp);
 // The humps of bedrock across the fall segment k ends in (none: 0): middle, the way the water runs, half width, half length,
@@ -155,5 +171,7 @@ float n1(float x);
 bool point_along(const Course& c, float along, float side, glm::vec2& p, float& surf, int course = 0);
 // Distance (m) from the stream's water edge: negative in the water. 1e9 far away.
 float stream_distance(glm::vec2 wp, float water_level);
+// The same less the room the blocks along a rocky stretch take up (up to 8 m beside a river): how far a tree stands from them.
+float stream_room(glm::vec2 wp, float water_level);
 
 }  // namespace vibe::wc

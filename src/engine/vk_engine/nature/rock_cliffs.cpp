@@ -358,7 +358,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         for (int i = 0; i < G; ++i) hh[size_t(j) * G + i] = env.ground(gx0 + float(i - 1) * kGrid, gz0 + float(j - 1) * kGrid);
     const float st = steep_tan();
     // 1. steep samples
-    struct Smp { glm::vec3 p; glm::vec2 down; float angle; uint32_t key; bool covered, tried; bool cut = false, high = false; int face = 0; };
+    struct Smp { glm::vec3 p; glm::vec2 down; float angle; uint32_t key; bool covered, tried; bool cut = false, high = false; int face = 0; float size = 1.0f; };
     std::vector<int> idx(size_t(E) * E, -1);
     std::vector<Smp> all;
     for (int j = 0; j < E; ++j)
@@ -402,7 +402,10 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             }
     }
     static const bool no_high = std::getenv("VIBE_NO_MOUNTAIN_WALLS") != nullptr;      // mountains wear the rows of small walls they had until 2026-12-31
-    const bool high_here = !no_high && !g_high[0].empty() && !in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell));
+    // (a river's narrow passage, water_course.h At::tight: its walls are dressed as the sea's cliffs are, closely and with broken rock where no wall fits)
+    const wc::Course& water = wc::stream(env.water);
+    const bool gorge = globe::current().home && wc::narrow_near(water, glm::vec2(x0 + 0.5f * kCell, z0 + 0.5f * kCell), 0.71f * kCell + 34.0f);
+    const bool high_here = !gorge && !no_high && !g_high[0].empty() && !in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell));
     std::vector<Smp> smp;                                // the cell's own samples on faces big enough
     for (int j = kMargin; j < kMargin + N; ++j)
         for (int i = kMargin; i < kMargin + N; ++i) {
@@ -608,15 +611,22 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     }
     // 7. WHERE NO WALL LIES on the sea cliffs - too gentle for one, bulging, a corner between two - the bare ground showed through as a
     //    smooth patch among the rocks (2026-12-28): broken rock lies there, leaning with the slope.
-    if (const int first_block = g_vary_from - kScanBlocks; in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell))) {
+    if (const int first_block = g_vary_from - kScanBlocks; gorge || in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell))) {
         std::vector<Smp> rest;
         for (int j = kMargin; j < kMargin + N; ++j)
             for (int i = kMargin; i < kMargin + N; ++i) {
                 const float gx = (hh[size_t(j + 1) * G + i + 2] - hh[size_t(j + 1) * G + i]) / (2.0f * kGrid);
                 const float gz = (hh[size_t(j + 2) * G + i + 1] - hh[size_t(j) * G + i + 1]) / (2.0f * kGrid);
                 const float sl = std::sqrt(gx * gx + gz * gz), x = gx0 + float(i) * kGrid, z = gz0 + float(j) * kGrid, y = hh[size_t(j + 1) * G + i + 1];
-                if (sl < 0.90f || y < water_at(env, x, z) + 2.0f) continue;      // (42 degrees: from there on the ground is drawn as rock)
+                float size = 1.0f;
+                if (sl < 0.90f) continue;      // (42 degrees: from there on the ground is drawn as rock)
+                if (gorge) {      // (the walls of the passage only, from close over the water; a brook's in smaller pieces)
+                    const wc::At A = wc::at(water, glm::vec2(x, z));
+                    if (!A.on || A.tight < 0.3f || y < A.surf + 0.5f) continue;
+                    if (!A.big) size = 0.55f;
+                } else if (y < water_at(env, x, z) + 2.0f) continue;
                 rest.push_back({ glm::vec3(x, y, z), glm::vec2(-gx, -gz) / sl, std::atan(sl), hash_u(uint32_t(int(std::floor(x)) + 65536), uint32_t(int(std::floor(z)) + 65536), 0xB10Cu), false, false });
+                rest.back().size = size;
             }
         for (const Inst& in : out.walls) {
             if (in.piece < g_base || in.piece >= g_end) continue;
@@ -639,7 +649,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             in.piece = first_block + kind; in.why = 11;
             const Piece& P = kit()[size_t(in.piece)];
             const float W = P.bmax.x - P.bmin.x, D = P.bmax.z - P.bmin.z;
-            in.scale = (kind == 1 ? 1.6f + 1.2f * h01(hash_u(h, 1u, 3u)) : 3.0f + 2.8f * h01(hash_u(h, 1u, 3u))) / W;
+            in.scale = s.size * (kind == 1 ? 1.6f + 1.2f * h01(hash_u(h, 1u, 3u)) : 3.0f + 2.8f * h01(hash_u(h, 1u, 3u))) / W;
             in.yaw = std::atan2(s.down.x, s.down.y) + 0.9f * (h01(hash_u(h, 2u, 3u)) - 0.5f) + (h01(hash_u(h, 3u, 3u)) < 0.5f ? 3.1415927f : 0.0f);
             const bool turned = std::cos(in.yaw - std::atan2(s.down.x, s.down.y)) < 0.0f;
             in.tilt = (turned ? -0.85f : 0.85f) * s.angle;
