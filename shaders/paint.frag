@@ -120,7 +120,7 @@ void main() {
             bare = mix(bare, 0.5 * (side[0] + side[1]), smoothstep(1.5, 2.2, dot(bare, lum) / max(most, 1e-5)));
         }
         o_scene = vec4(bare * min(col / (pc.params.x * d.k.w), vec3(8.0)), a);
-        o_g0 = vec4(col, 0.0);
+        o_g0 = vec4(col, g1.a > 0.17 ? a : 0.0);      // (the ground's colour as Ray Reconstruction is told it: rr_guides.comp)
         o_g1 = vec4(0.0);      // (alpha 0: the roughness kept)
     } else {
         o_scene = vec4(0.0);

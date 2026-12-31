@@ -494,6 +494,10 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[kRmTextureCount];
 // The hue of the sun the leaves let by, at this pixel (rm_rt_sun_shadow; luminance 1, white
 // where no leaf was crossed).
 vec3 g_rm_sun_tint = vec3(1.0);
+// What Ray Reconstruction is told about this pixel (rr_guides.comp): the ground's colour without the light on it, and its normal. The light
+// carries the rays' noise; told the lit colour, as it was until 2026-12-31, it took that noise for texture and kept it.
+vec3 g_rr_albedo = vec3(-1.0), g_rr_normal = vec3(0.0, 1.0, 0.0);
+#include "octa_normal.glsl"
 // How far off the sun's blocker is, at this pixel (rm_rt_sun_shadow: the blocker search's mean
 // distance, or -1 if unknown). The far ray computes its own sky loss.
 // It says whether the shadow is a CANOPY that also covers the sky (terrain_rm_main_gi.glsl, the sky
@@ -1093,6 +1097,12 @@ void main() {
     // (.b: 0.7 = the full-resolution ground, plus how far the material stands out of it - the
     //  screen-space displacement reads it there: shaders/ssdm_ground.frag)
     outGBuffer1 = vec4(0.5, 0.5, 0.7 + 0.3 * clamp(g_gnd_ssdm_h / kGndSsdmMax, 0.0, 1.0), 0.0);
+    // (.a 1/3: colour and normal are the ground's own - the guides of rr_guides.comp; nothing else reads them of a lit material)
+    if (g_rr_albedo.x >= 0.0) {
+        outGBuffer0.rgb = clamp(g_rr_albedo, vec3(0.02), vec3(1.0));
+        outGBuffer1.xy = octa_encode(g_rr_normal);
+        outGBuffer1.a = 1.0 / 3.0;
+    }
 #else /* VIBE_WATER */
     // G-buffer pass-through. Water is already fully shaded; material_id 7
     // tells the deferred lighting pass to use albedo unmodified.

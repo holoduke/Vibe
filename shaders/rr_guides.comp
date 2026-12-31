@@ -95,6 +95,14 @@ void main() {
             imageStore(o_normal_rough, px, vec4(N, 1.0));
             return;
         }
+        // THE GROUND (2026-12-31): its own colour and normal, not the lit picture (terrain_raymarch.frag g_rr_albedo). The edge of every
+        // shadow on it kept the noise of the rays - plain to see on snow, hidden in the texture of soil.
+        if (material_id == 8 && g1.b > 0.69 && g1.a > 0.17) {
+            imageStore(o_albedo, px, vec4(clamp(g0.rgb, vec3(0.02), vec3(1.0)), 0.0));
+            imageStore(o_spec_albedo, px, vec4(0.0));
+            imageStore(o_normal_rough, px, vec4(N, 1.0));
+            return;
+        }
         if (material_id == 8 && abs(g1.b - 0.6) < 0.02) {
             imageStore(o_albedo, px, vec4(vec3(0.5), 0.0));
             imageStore(o_spec_albedo, px, vec4(0.0));
