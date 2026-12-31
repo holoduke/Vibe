@@ -21,7 +21,7 @@ NEO_HOUR = list(zip(_u, np.where(_s < 12, sun(17.9, 24.0, _e((_s - .3) / 5.6)), 
 HILL = [l.split() for l in open('tools/video/hill.route')][0]
 exec(open('tools/video/crash_cut.py', encoding='utf8').read())      # crash()
 # (the race car's flames: he lifts, the gears go down one after the other, and off he goes)
-TUN = (1070, 1441, 1517, 2892)      # (the pictures `plan` names: he is in, he lifts, he is slowest, he is out)
+TUN = (1071, 1443, 1518, 2907)      # (the pictures `plan` names: he is in, he lifts, he is slowest, he is out)
 TUN_FLAMES = [(TUN[1] + a, b) for a, b in [(5, .8), (16, .45), (27, .95), (41, .5), (52, 1), (66, .6)]] + [(TUN[2] + a, b) for a, b in [(3, 1), (38, .8), (84, .7), (139, .75)]] + [(TUN[3] - 70, .7), (TUN[3] - 40, .8), (TUN[3] - 12, .5)]
 RACE_FLAMES = [(2522, .7), (2531, .35), (2546, .55), (2565, .4), (2582, .72), (2601, .35), (2640, .5), (2668, .62)]      # (and in the race: he brakes for the first corner, the camera behind his pipes)
 SCENES = [
@@ -30,11 +30,11 @@ SCENES = [
  dict(name='sports', move='sports', drive=1, cut=(1400, 1850), hour=9.1, at=(1636, 68, 4053, 3.0, 0), more='VIBE_FILM_BALL=1'),
  dict(name='carPark', move='carPark', cut=None, hour=9.2, far_in=60, far_out=90, at=(1757, 68, 4060, 3.1, 0)),
  dict(name='boat', move='boat', drive=1, waves=1, cut=None, till=1700, hour=9.4, held=0, far_in=12, far_out=26, at=(1864, 1.6, -1106, 0, 0), more='VIBE_TEST_BOAT=520,1,1,0,9;VIBE_TEST_BOAT_AT=1858,-1100,0;BODY=1'),      # (at full speed when the camera comes)
- dict(name='powerRound', move='powerRound', cut=None, hour=9.9, far_in=220, far_out=300, at=(1705, 32, -3850, 0, 0)),
+ dict(name='powerRound', move='powerRound', cut=None, hour=9.9, far_in=220, far_out=1500, at=(1705, 32, -3850, 0, 0)),
  dict(name='hike', move='hike', drive=1, till=1560, cut=None, hour=10.6, held=0, far_in=9, far_out=900, at=(-2682.0, 200, 1666.8, 3.14, 0),
       more='VIBE_TEST_TPS=1;VIBE_TEST_WEAPON=3;cfg:player_mh=1;VIBE_FILM_WALK=260:walk:-2682.0,1666.8/-2686.0,1673.7/-2689.9,1680.6/-2693.7,1687.6/-2690.3,1694.6/-2691.4,1702.4/-2693.8,1710.1/-2691.2,1717.2/-2696.2,1722.7/-2703.1,1726.7/-2710.3,1730.1/-2711.1,1736.4/-2716.1,1741.9/-2723.1,1745.7',
       cam='VIBE_FILM_CAM=0:60:pe0.25:4.5,1.3,-11,0,2.9,3,62'),
- dict(name='tunThrough', under=1, move='tunThrough', drive=1, engine=f'comet27 tunnel={TUN[0]},{TUN[3]} gear=0,{TUN[1] + 6},5:{TUN[1] + 6},{TUN[1] + 27},4:{TUN[1] + 27},{TUN[1] + 52},3:{TUN[1] + 52},{TUN[2]},2:{TUN[2]},{TUN[2] + 3},1 whine=.55 pitch=1.18 bang=' + ':'.join(f'{a},{b}' for a, b in TUN_FLAMES), cut=None, till=3400, hour=[(0, 11.3), (1, 11.6)], held=0, far_out=140, ramp=[(TUN[2] + 180, 1), (TUN[2] + 270, 8), (TUN[3] - 310, 8), (TUN[3] - 200, 1)],
+ dict(name='tunThrough', under=1, move='tunThrough', drive=1, engine=f'comet27 tunnel={TUN[0]},{TUN[3]} gear=0,{TUN[1] + 6},5:{TUN[1] + 6},{TUN[1] + 27},4:{TUN[1] + 27},{TUN[1] + 52},3:{TUN[1] + 52},{TUN[2]},2:{TUN[2]},{TUN[2] + 83},1 whine=1.2 pitch=1.26 near=13 bang=' + ':'.join(f'{a},{b}' for a, b in TUN_FLAMES), cut=None, till=3400, hour=[(0, 11.3), (1, 11.6)], held=0, far_out=140, ramp=[(TUN[2] + 180, 1), (TUN[2] + 270, 8), (TUN[3] - 310, 8), (TUN[3] - 200, 1)],
       at=(float(ROUTE[0]), float(ROUTE[1]) + 1.6, float(ROUTE[2]), 0, 0),
       more=f'VIBE_TEST_CAR=46;VIBE_TEST_JEEP_AT={ROUTE[0]},{ROUTE[2]};VIBE_TEST_DRIVE_GO=600;VIBE_TEST_DRIVE=file:20:tools/video/tunnel.route;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in TUN_FLAMES) + ';cfg:exposure_speed_up=3;' + DRIVE),
  dict(name='neoHill', under=1, move='neoHill', drive=1, engine='comet27', loud=-6, cut=None, till=2300, hour=[(0, 17.1), (1, 17.5)], held=0, far_in=60, far_out=1250, at=(float(HILL[0]), float(HILL[1]) + 1.6, float(HILL[2]), 0, 0),      # the race car again, up the hill before the city: over its top there it all is
@@ -64,7 +64,7 @@ FLIGHTS = {
  ('sports', 'carPark'): dict(s=3.2, w=145, down=-25, up=20, yaw=122, side=-46, side_at=.5, look=[(.35, -5), (.62, -12)]),               # (round the foot of the tower)
  ('carPark', 'boat'): dict(s=4.4, tail=56, lead=130, w=900, down=-13, side=520, side_at=.5, look=[(.3, 1), (.55, -2), (.78, -5)]),       # out over the coast and along it
  ('boat', 'powerRound'): dict(s=3.4, tail=60, down=-12, w=760, sway=.07, look=[(.35, 1), (.65, -1)]),      # up from the water, along the shore
- ('powerRound', 'hike'): dict(s=4.7, lead=70, down=-14, w=2300, sway=-.09, look=[(.26, 7), (.52, -1), (.76, -4)]),       # over the woods to the mountain
+ ('powerRound', 'hike'): dict(s=4.7, lead=70, down=-14, w=2100, sway=-.09, look=[(.26, 7), (.52, -1), (.76, -4)]),       # over the woods to the mountain
  ('hike', 'tunThrough'): dict(s=5.5, down=-20, w=5200, lead=64, sway=.07, look=[(.24, 9), (.5, -3), (.76, -8)]),            # up through the clouds, half a day on, and down through them again
  ('tunThrough', 'neoHill'): dict(s=4.2, down=-14, w=2300, tail=70, lead=64, sway=.07, look=[(.3, -1), (.65, -6)]),       # up from the mountain road, over the last hills to the one before the city
  ('neoHill', 'neoCity'): dict(s=2.9, down=-9, yaw=-146, tail=54, lead=50, w=1300, look=[(.35, -4), (.65, -7)]),        # and on into it

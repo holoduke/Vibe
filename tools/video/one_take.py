@@ -158,9 +158,12 @@ def scout(names=None):
         if (names and s['name'] not in names) or not (s.get('drive') or s.get('cam') or 'move' not in s): continue
         e = [f"VIBE_FILM_TRACK={T}/{s['name']}.trk"] if s.get('drive') else []
         if 'move' not in s or s.get('eye'): e.append(f"VIBE_FILM_EYE={T}/{s.get('eye', s['name'])}.eye")
-        if s['name'] in at:      # (the clock its run in the film will have: the same waves)
+        h = s['hour'] if np.ndim(s['hour']) == 0 else s['hour'][0][1]; planned = f"{T}/{s['name']}.path"
+        if s['name'] in at and os.path.exists(planned):      # (planned before: that very path - its clock and its hours, by which the wind goes: the same waves)
+            h = float(next(l for l in open(planned) if l[0] != '#').split()[13]) % 24; e.append(f'VIBE_FILM_PATH={planned}')
+        elif s['name'] in at:      # (the clock its run in the film will have)
             f0, c0 = at[s['name']]; rows('s_' + s['name'], 5, [np.array([s['at'][:3]]), np.array([s['at'][:3]]) + [0, 0, 30.0], [70.0], [0.0], [0.0], np.zeros((1, 3)), [float(s['hour'])], [CLOCK + (c0 + 5 - f0) / FPS]], own=True, then=True); e.append(f"VIBE_FILM_PATH={T}/s_{s['name']}.path")
-        last = s.get('till') or s['cut'][1] + 60; h = s['hour'] if np.ndim(s['hour']) == 0 else s['hour'][0][1]
+        last = s.get('till') or s['cut'][1] + 60
         L.append(f"s_{s['name']} {' '.join(f'{v:g}' for v in s['at'])} {last} 4 {s.get('held', 1)} {told(s)}{s['cam'].lstrip('=') + ';' if s.get('cam') else ''}{';'.join(e)};cfg:time_of_day={h}")
     open(f'{T}/scout.shots', 'w', newline='\n').write('every ' + EVERY + '\n' + '\n'.join(L) + '\n'); print(' '.join(l.split()[0] for l in L))
 
