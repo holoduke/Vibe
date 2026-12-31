@@ -1165,7 +1165,7 @@ TEST_CASE("Free arms settle through starts, corners and stops without disturbing
     for (int hz : {30,60,120}) {
         CAPTURE(hz);
         CharacterAnimator raw(set), eased(set);
-        raw.tuning.follow_through=0.f;
+        raw.tuning.follow_through=raw.tuning.loose_arms=eased.tuning.loose_arms=0.f;      // (loose_arms has a test of its own: test_free_arms.cpp)
         raw.tuning.balance_walk=eased.tuning.balance_walk=true;
         CharacterAnimationInput in;
         in.dt=1.f/hz;

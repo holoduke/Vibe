@@ -1223,8 +1223,8 @@ void CharacterAnimator::free_hand_at(const CharacterAnimationInput& in, int side
             p = s.pose; say_flex = s.flex; say_aside = s.aside; lies = w.to * (1.0f - w.w[sense::kChin]);
         }
     }
-    // (running: the hands close, loosely)
-    if (!in.free_hands && pace > 2.2f) p = mix(p, mix(shapes::kShape[shapes::kHalf], shapes::kShape[shapes::kFist], 0.30f), std::clamp((pace - 2.2f) / 1.8f, 0.0f, 0.9f));
+    // (running: the hands close, loosely. 2026-12-31: they were a fist, four fingers rolled in)
+    if (!in.free_hands && pace > 1.6f) p = mix(p, shapes::kShape[shapes::kRun], 0.85f * std::clamp((pace - 1.6f) / 1.2f, 0.0f, 1.0f));
     for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) p.curl[f][j] = std::clamp(p.curl[f][j] + drag * (j == 1 ? 0.8f : 0.5f), -0.10f, 1.6f);
     wear_hand(side, p, 1.0f);
     if (const float l = glm::length(lies); l > 1e-3f) {      // (the palm toward what it lies on: some of the way, never against the wrist)

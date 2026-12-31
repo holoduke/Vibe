@@ -15,6 +15,7 @@
 // its own state in the animator, and never snaps: every weight is eased. What fits the body to
 // the world comes after it (the callers: feet, the seat's hips, hands on a weapon or a wheel).
 #include "anim/character_animator.h"
+#include "anim/free_arm.h"
 #include "anim/live_hands.h"
 #include "anim/look_split.h"
 #include "anim/shoulder_girdle.h"
@@ -319,6 +320,49 @@ void CharacterAnimator::free_motion(const CharacterAnimationInput& in, float dt,
             if (filter[k]>0.f) q=glm::normalize(glm::slerp(q,prev,filter[k]));
             prev=q;
         }
+    }
+    if (!continuous) motion_.own[0]=motion_.own[1]=-1.f;
+    ease_free_arms(in,dt,free);
+}
+
+// THE ARMS OF WHO WALKS OR RUNS (anim/free_arm.h): the elbow behind and not out to the side, the arm let go as it swings back, the palm to the thigh, the hand on
+// with the forearm. Only an arm that is free - nothing in the hand, no pocket, no gesture - and only on the way: somebody who stands may well hold his elbows out.
+void CharacterAnimator::ease_free_arms(const CharacterAnimationInput& in, float dt, float free) {
+    static const bool kOff = std::getenv("VIBE_OLD_ARMS") != nullptr;      // VIBE_OLD_ARMS=1: the free arms of walkers and runners as the clips have them (to compare)
+    const float ease = std::clamp(tuning.loose_arms, 0.0f, 1.0f), moving = ease * smooth01((motion_.pace - 0.45f) / 0.65f), run = smooth01((motion_.pace - 1.9f) / 1.1f);
+    const Rig& rig = set_.runtime->rig(); const auto& up = set_.runtime->skeleton().parents;
+    if (kOff || ease <= 0.0f) return;
+    // (the pose as the layers have left it by now: model_ is from before them)
+    const auto now = [&](int j) { int c[32], n = 0; for (int k = j; k >= 0 && n < 32; k = up[size_t(k)]) c[n++] = k; Transform t{}; t.t = glm::vec3(0.0f); t.r = glm::quat(1.0f, 0.0f, 0.0f, 0.0f); while (n--) { const Transform& p = pose_[size_t(c[n])]; t.t += t.r * p.t; t.r = t.r * p.r; } return t; };
+    // THE CHIN LEVEL: who walks looks where he goes. Four of the ways of walking lifted it by 10 to 28 degrees (tests/anim/test_free_arms.cpp) - a street of people looking at the
+    // sky. Only as high as what he looks at; down as far as he likes.
+    if (const int hd = rig[Role::Head], nk = rig[Role::Neck]; moving > 1e-3f && hd >= 0 && nk >= 0) {
+        const Transform head = now(hd); const glm::vec3 face = head.r * glm::vec3(0.0f, 0.0f, -1.0f); const float chin = std::asin(std::clamp(face.y, -1.0f, 1.0f)) / freearm::kDeg;
+        const glm::vec3 to = in.look_at - head.t; const float high = in.has_look_at ? std::atan2(to.y, std::max(glm::length(glm::vec2(to.x, to.z)), 0.3f)) / freearm::kDeg : 0.0f;
+        motion_.high += (std::clamp(high, 2.0f, 40.0f) - motion_.high) * (1.0f - std::exp(-dt / 0.30f));
+        const float by = (freearm::kept(chin, -90.0f, motion_.high, 0.25f, 4.0f) - chin) * freearm::kDeg * moving;
+        if (by < -1e-4f) {
+            const glm::vec3 ax = freearm::unit(glm::cross(glm::vec3(face.x, 0.0f, face.z), glm::vec3(0.0f, 1.0f, 0.0f)));      // (about it, + lifts the face)
+            const Transform neck = now(nk); const glm::quat pn = neck.r * glm::inverse(pose_[size_t(nk)].r);
+            pose_[size_t(nk)].r = glm::normalize(glm::inverse(pn) * glm::angleAxis(0.5f * by, ax) * neck.r);
+            const Transform h2 = now(hd); const glm::quat ph = h2.r * glm::inverse(pose_[size_t(hd)].r); pose_[size_t(hd)].r = glm::normalize(glm::inverse(ph) * glm::angleAxis(0.5f * by, ax) * h2.r);
+        }
+    }
+    glm::vec3 sh[2]; freearm::Trunk trunk; bool ready = false;
+    for (int i = 0; i < 2; ++i) {
+        const float want = (in.fidget_arms & (1 << i)) && !(in.hold_hands & (1 << i)) ? 1.0f - wall_[i] : 0.0f;
+        float& own = motion_.own[i]; own = own < 0.0f ? want : own + (want - own) * (1.0f - std::exp(-dt / 0.24f));
+        const float w = free * moving * smooth01(own) * (1.0f - smooth01(hand_pin(i))); const AnimationSet::Hand& H = set_.hand[i];
+        if (w <= 1e-3f || !H.ok) continue;
+        if (!ready) {
+            sh[0] = now(rig[Role::LeftArm]).t; sh[1] = now(rig[Role::RightArm]).t; const glm::vec3 hips = now(rig[Role::Hips]).t, neck = now(rig[Role::Neck]).t;
+            trunk.up = freearm::unit(neck - hips); trunk.side = freearm::unit(freearm::square_to(sh[1] - sh[0], trunk.up)); trunk.mid = hips; ready = true;
+        }
+        const int ja = rig[i ? Role::RightArm : Role::LeftArm], je = rig[i ? Role::RightForeArm : Role::LeftForeArm], jh = rig[i ? Role::RightHand : Role::LeftHand];
+        const Transform a = now(ja), e = now(je), h = now(jh); freearm::Arm arm{ a.t, e.t, h.t, a.r, e.r, h.r }; const glm::quat root = a.r * glm::inverse(pose_[size_t(ja)].r);
+        float& busy = motion_.busy[i]; busy += (freearm::at_work(arm, run) - busy) * (1.0f - std::exp(-dt / 0.25f));
+        freearm::ease(arm, trunk, i ? 1.0f : -1.0f, H.n0, H.a0, run, w, busy);
+        pose_[size_t(ja)].r = glm::normalize(glm::inverse(root) * arm.upper); pose_[size_t(je)].r = glm::normalize(glm::inverse(arm.upper) * arm.fore); pose_[size_t(jh)].r = glm::normalize(glm::inverse(arm.fore) * arm.hand);
     }
 }
 

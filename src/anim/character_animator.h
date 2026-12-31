@@ -295,6 +295,7 @@ struct AnimTuning {
     float shift_hips = 0.030f, turn_lead = 0.13f, turn_lead_max = 0.32f, settle = 1.0f;
     float idle_sway = 1.0f;              // standing, not aiming: breathing and a shift of weight now and then (0 = none)
     float follow_through = 1.0f;         // response of the relaxed upper body to a step, stop or turn
+    float loose_arms = 1.0f;             // how much a walker's and a runner's free arms, hands and chin are kept inside what a loose body does (free_arm.h); 0: as the clip has them
     // How far a look may turn the head from the way the chest faces (radians; the eyes do the
     // rest), what is added by the look included to what the clip already has.
     float look_yaw_max = 1.05f, look_pitch_up = 0.45f, look_pitch_down = 0.60f;
@@ -939,6 +940,7 @@ private:
     void pedestrian_layer(const CharacterAnimationInput& in, float dt);
     void life_layers(const CharacterAnimationInput& in, int base);
     void free_motion(const CharacterAnimationInput& in, float dt, float walking);
+    void ease_free_arms(const CharacterAnimationInput& in, float dt, float free);      // (what a loose arm never does: anim/free_arm.h)
     void posture_layer(const CharacterAnimationInput& in, bool sitting);
     void clip_layer(const CharacterAnimationInput& in, float dt);
     void gesture_layer(const CharacterAnimationInput& in, float dt, bool alive, bool sitting, bool moving);
@@ -1135,6 +1137,9 @@ private:
     struct {
         glm::vec3 step{}, rate{};        // leg separation, turn and braking
         glm::quat arm[2][4]{};           // before the hands are fitted to carried objects
+        float high = 0.0f;               // degrees over the level a walker's chin may come: up to what he looks at
+        float own[2]{};                  // how far each arm is its owner's own: nothing held, no pocket (ease_free_arms)
+        float busy[2]{};                 // ... and at something of its own clip's (free_arm.h at_work), followed slowly
         float pace=-1.f, chest=0.f, chest_v=0.f;
         bool following=false;
         PedestrianMotion change;
