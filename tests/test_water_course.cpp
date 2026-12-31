@@ -340,6 +340,7 @@ TEST_CASE("a brook has clefts, flats of cobbles and rocky stretches, none near a
     d.name = "brook"; d.guide = { { 600.0f, 2.0f }, { 0.0f, 0.0f } }; d.points = 120; d.hw0 = 2.8f; d.hw1 = 4.4f; d.shaped = glm::vec2(1.0f);
     const auto near_road = [](float x, float) { return x > 120.0f && x < 170.0f; };
     int narrow = 0, flat = 0, rocky = 0, quiet = 0, dry = 0, deep = 0;
+    std::vector<float> slopes;
     for (int seed = 0; seed < 4; ++seed) {
         // (a course's place in the file is its seed: plain ones before it)
         std::vector<wc::CourseDef> defs;
@@ -358,6 +359,14 @@ TEST_CASE("a brook has clefts, flats of cobbles and rocky stretches, none near a
             if (near_road(m.x, m.y)) { CHECK(A.tight < .3f); CHECK(A.broad < .01f); CHECK(!c.rocky[size_t(k)]); }
             narrow += A.tight > .9f; flat += A.broad > .9f; rocky += c.rocky[size_t(k)];
             quiet += A.tight + A.broad < .2f && !c.rocky[size_t(k)];
+            // the ground's steepness (as the 1 m grid draws it), across and along the course: over 70 degrees no picture of the ground fits on it
+            if (!step)
+                for (float o = -14.f; o < 14.f; o += 1.f) {
+                    const glm::vec2 w = m + nrm * o;
+                    const float g = wc::carve(c, ground(w.x, w.y), w), gx = wc::carve(c, ground(w.x + 1.f, w.y), w + glm::vec2(1.f, 0.f)), gz = wc::carve(c, ground(w.x, w.y + 1.f), w + glm::vec2(0.f, 1.f));
+                    const float s = std::hypot(gx - g, gz - g);
+                    slopes.push_back(s);
+                }
             // the ground goes on evenly from the water up the side: no step but the course's own
             float before = wc::carve(c, ground(m.x, m.y), m);
             for (float side : { -1.f, 1.f }) {
@@ -373,6 +382,9 @@ TEST_CASE("a brook has clefts, flats of cobbles and rocky stretches, none near a
             }
         }
     }
+    std::sort(slopes.begin(), slopes.end());
+    CHECK(slopes[slopes.size() * 999 / 1000] < 2.2f);
+    CHECK(slopes.back() < 3.0f);      // (71 degrees)
     CHECK(narrow > 5);
     CHECK(flat > 10);
     CHECK(rocky > 15);

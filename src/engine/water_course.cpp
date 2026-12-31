@@ -628,7 +628,7 @@ static float blend_side(const Course& c, glm::vec2 wp, At& A, float& hw) {
     if (A.key <= 0.0f) return A.dist;
     const float span = 1.2f + 0.3f * A.key;
     glm::vec4 sum(0.0f);
-    float ws = 0.0f, dmin = A.dist;
+    float ws = 0.0f, dmin = A.dist, tight = 0.0f;
     const int nruns = c.runs.empty() ? 1 : int(c.runs.size());
     for (int ri = 0; ri < nruns; ++ri) {
         const Run R = c.runs.empty() ? run_of(c, 0) : c.runs[size_t(ri)];
@@ -651,6 +651,7 @@ static float blend_side(const Course& c, glm::vec2 wp, At& A, float& hw) {
             const float q = (float(k) + u) * 0.7f;
             const float bank = half * (0.85f + 0.4f * glm::mix(n1(q), n1(q + 37.0f), sstep(-2.5f, 2.5f, lat)));      // (bank_hw's; round the course's ends the two sides meet)
             sum += w * glm::vec4(d, bank, glm::mix(depth_pt(c, R, k), depth_pt(c, R, k + 1), u), glm::mix(P.z, Q.z, u));
+            tight += w * shape_of(R, float(k) + u, half, 0.0f).x;      // (how narrow it is there: a cleft's wall is metres higher than the side beside it)
             ws += w;
         }
     }
@@ -660,6 +661,7 @@ static float blend_side(const Course& c, glm::vec2 wp, At& A, float& hw) {
     A.dist = glm::mix(A.dist, sum.x, in);
     hw = glm::mix(hw, sum.y, in);
     A.depth = glm::mix(A.depth, sum.z, in);
+    A.tight = glm::mix(A.tight, tight / ws, in);
     A.surf = glm::mix(A.surf, sum.w, sstep(0.5f, 6.0f, A.key));
     return dmin;
 }
@@ -673,7 +675,7 @@ float carve(const Course& c, float h, glm::vec2 wp) {
     const float bed = A.surf - A.depth * (1.0f - 0.35f * sstep(0.5f, 1.0f, A.dist / (std::max)(hw, 0.1f)));
     float cap = bed + e * 0.55f + (std::max)(e - 2.5f, 0.0f) * 0.45f + rim_rise(e);
     // (a narrow passage: the sides stand up out of the water at 60 degrees, some 6 m of them; a flat: bars over the bed. water_course.glsl, the same)
-    if (A.tight > 0.0f) cap += A.tight * std::clamp(1.2f * (e - 0.5f - 1.6f * n1(A.fx * 0.35f + (A.lat >= 0.0f ? 337.0f : 300.0f))), 0.0f, 4.5f + 2.0f * n1(A.fx * 0.11f + 380.0f));
+    if (A.tight > 0.0f) cap += A.tight * std::clamp(1.2f * (e - 0.5f - 1.6f * n2(0.30f * wp.x, 0.30f * wp.y)), 0.0f, 4.5f + 2.0f * n2(0.09f * wp.x + 80.0f, 0.09f * wp.y));      // (by the place, not by the segment: no step where one hands over to the next)
     const float kr = std::clamp(2.0f * ((std::min)(cap, h) - A.surf), 0.0f, 4.0f - 2.6f * A.tight);
     float r = (std::min)(cap, h);
     if (kr >= 1e-4f) {

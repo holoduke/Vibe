@@ -47,6 +47,7 @@
 #include "engine/volcano.h"
 #include "engine/bruna_giants.h"
 #include "engine/water_course.h"
+#include "engine/stream_keep.h"
 
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -316,7 +317,7 @@ int main(int argc, char** argv) {
             if (avoid) {
                 std::ifstream sf(res::where("levels/city/world/home.streams"), std::ios::binary);
                 const std::string text((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
-                wc::build_streams(wc::parse_courses(text), water, [&](float sx, float sz) { return world_ground_height_natural(sx, sz, water, 9); }, [&](float, float) { return water; });
+                wc::build_streams(wc::parse_courses(text), water, [&](float sx, float sz) { return world_ground_height_natural(sx, sz, water, 9); }, [&](float, float) { return water; }, stream_keep_quiet);
                 if (const char* df = std::getenv("VIBE_DUMP_STREAMS")) {      // (as the game's own hook, world.cpp)
                     std::ofstream o(df);
                     const wc::Course& c = wc::stream(water);

@@ -625,7 +625,7 @@ float wc_river_carve(WcAt A, float h, vec2 wp) {
 // inside a bend that one changes from one place of the course to another, and the side had a crack straight up the slope
 // (water_course.cpp blend_side, the same - why, and how wide). Returns the distance to the nearest point of the course.
 float wc_blend_side(vec2 wp, inout WcAt A, inout float hw) {
-    float dmin = A.dist, span = 1.2 + 0.3 * A.key, ws = 0.0;
+    float dmin = A.dist, span = 1.2 + 0.3 * A.key, ws = 0.0, tight = 0.0;
     vec4 sum = vec4(0.0);
     int nc = int(scene.stream_info.w + 0.5);
     WC_ONE_COPY for (int c = 0; c < nc; ++c) {
@@ -648,12 +648,15 @@ float wc_blend_side(vec2 wp, inout WcAt A, inout float hw) {
             float q = (float(k) + u) * 0.7;
             float side = smoothstep(-2.5, 2.5, dot(wp - P.xy, vec2(-ab.y, ab.x)) / max(length(ab), 1e-4));
             sum += w * vec4(d, hf * (0.85 + 0.4 * mix(wc_n1(q), wc_n1(q + 37.0), side)), wc_slope_depth(k, u, CR.xy, DL).y, mix(P.z, Q.z, u));
+            vec4 SH = scene.stream_shape[c];
+            if (SH.x > 0.0) tight += w * (1.0 - smoothstep(SH.z, 1.5 * SH.z, hf / mix(SH.x, SH.y, (float(k - CR.x) + u) / float(max(CR.y - CR.x, 1)))));
             ws += w;
         }
     }
     if (ws > 0.0) {
         sum = mix(vec4(A.dist, hw, A.depth, A.surf), sum / ws, vec4(vec3(smoothstep(0.0, 0.6, A.key)), smoothstep(0.5, 6.0, A.key)));
         A.dist = sum.x; hw = sum.y; A.depth = sum.z; A.surf = sum.w;
+        A.tight = mix(A.tight, tight / ws, smoothstep(0.0, 0.6, A.key));
     }
     return dmin;
 }
@@ -668,7 +671,7 @@ float wc_stream_carve(float h, vec2 wp) {
     float bed = A.surf - A.depth * (1.0 - 0.35 * smoothstep(0.5, 1.0, A.dist / max(hw, 0.1)));
     float cap = bed + e * 0.55 + max(e - 2.5, 0.0) * 0.45 + 0.25 * max(e - 24.0, 0.0) * max(e - 24.0, 0.0);      // (the side climbs ever faster from 24 m out: water_course.cpp rim_rise)
     // (a narrow passage's steep sides, a flat's bars: water_course.cpp carve, the same)
-    if (A.tight > 0.0) { vec4 n = wc_n4(vec4(A.fx * 0.35 + (A.lat >= 0.0 ? 337.0 : 300.0), A.fx * 0.11 + 380.0, 0.0, 0.0)); cap += A.tight * clamp(1.2 * (e - 0.5 - 1.6 * n.x), 0.0, 4.5 + 2.0 * n.y); }
+    if (A.tight > 0.0) cap += A.tight * clamp(1.2 * (e - 0.5 - 1.6 * wc_n2(0.30 * wp)), 0.0, 4.5 + 2.0 * wc_n2(0.09 * wp + vec2(80.0, 0.0)));
     float kr = clamp(2.0 * (min(cap, h) - A.surf), 0.0, 4.0 - 2.6 * A.tight);
     float r = min(cap, h);
     if (kr >= 1e-4) {
