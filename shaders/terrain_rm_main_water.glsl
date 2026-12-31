@@ -366,6 +366,8 @@
         float wt_aer = 0.0;             // air churned into the body (tumbling water at a rapid / steep sheet): whiter, opaque
         float wt_sheet_core = 0.0;
         vec3  wt_fall_step = vec3(0.0);      // (how far falling water has come since the last picture: its motion vector, 2026-12-25)
+        vec4  wt_rope_n = vec4(0.0, 1.0, 0.0, 0.0);      // the way a falling face is lit, and how far by it
+        float wt_boil = 0.0, wt_boil_n = 0.5;      // the boil at a fall's foot, and its light and shade
         float wt_rope = 0.0, wt_rope_sh = 1.0, wt_rope_w = 0.0, wt_veil = 0.0;      // (wt_veil: how thin the water is there - the wet rock behind it shows)
         // (a river's fall: the ropes of its white water and how they shade one another)
         float wt_fall_k = 0.0;          // a waterfall's body and the boil at its foot: SOLID froth (no lace holes, no mirror)
@@ -829,7 +831,43 @@
                         // running DOWN at the falling water's speed (sqrt(2 g h): 4 - 7 m/s), white where the
                         // water is torn to air, glassy darker strands between; aerated white over the whole
                         // pool where it lands (the mist over the foot: water_spray.cpp).
-                        float wfall = smoothstep(1.0, 1.8, wt_st.drop) * smoothstep(0.6, 1.6, wt_st.slope) * wt_face;
+                        // (2026-12-31: a brook's low steps from 28 cm up too, as its sheets are (fall_sheet.h min_drop). What a sheet left bare
+                        //  of the face behind it was a tilted mirror: grey plates and a shell of glass on every little step)
+                        float wf_big = smoothstep(1.0, 1.8, wt_st.drop);
+                        float wfall = (wt_st.big ? wf_big : smoothstep(0.20, 0.34, wt_st.drop)) * smoothstep(0.6, 1.6, wt_st.slope) * wt_face;
+                        // WHAT EVERY FALLING FACE HAS: how far down it is, which way its lip runs there, and the pattern (2026-12-31: one of it for
+                        // the brook's falls, their low steps and the river's chutes)
+                        float wrope = wt_chute, dfall = 0.0, tfall = 0.0;
+                        vec2  fu = vec2(1.0, 0.0);
+                        FallWater fw = FallWater(0.5, 0.5, vec2(0.0));
+                        if (wfall > 0.0 || wrope > 0.0) {
+                            dfall = max(scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z - wpos.y, 0.0);
+                            // (the strands stand side by side ALONG the lip. Where it runs slantwise the face is long down the river and
+                            //  short across it: laid by the place across alone they were drawn out sideways into curtain folds.
+                            //  There they go by the place down the river; the two change over where the lip lies at some 50 degrees)
+                            int  rk = clamp(int(wt_st.seg), wt_st.rng.x, max(wt_st.rng.y - 1, wt_st.rng.x));
+                            // (by the surface's own fall, across against along, over a metre: nearer, every ledge's corner turned the strands and they curled)
+                            fu = normalize(scene.stream_pts[rk + 1].xy - scene.stream_pts[rk].xy + vec2(1e-6, 0.0)); vec2 fs = vec2(-fu.y, fu.x);
+                            float ru = fract(wt_st.seg), rl0;
+                            float ga = wc_seg_surf(rk, ru, wpos.xz + 0.6 * fu, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.6 * fu, rl0);
+                            float gs = wc_seg_surf(rk, ru, wpos.xz + 0.6 * fs, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.6 * fs, rl0);
+                            float slant = abs(gs) / max(abs(ga), 1e-3);
+                            float side_k = smoothstep(0.7, 1.5, min(slant, 4.0) + 0.4 * (noise2(vec2(wt_st.lat, wt_st.fx) * 1.3) - 0.5));
+                            // (2026-12-25; the owner: "ugly vertical stripes, with a hard border at the edges" - four sizes of ropes were still
+                            //  ropes. Clumps and rags of water now, the curtain's own: falling_water.glsl)
+                            const float px = max(t_water, 0.05) * 2.0 * scene.viewport.w;
+                            tfall = sqrt(2.0 * (dfall + 0.15) / 9.81);
+                            fw = fall_water(side_k < 0.5 ? wt_st.lat : wt_st.fx + 57.0, tfall, wave_t, 9.81 * tfall, px);
+                            if (side_k > 0.02 && side_k < 0.98) {
+                                const FallWater f2 = fall_water(side_k < 0.5 ? wt_st.fx + 57.0 : wt_st.lat, tfall, wave_t, 9.81 * tfall, px);
+                                const float k2 = min(side_k, 1.0 - side_k);
+                                fw.body = mix(fw.body, f2.body, k2); fw.grain = mix(fw.grain, f2.grain, k2); fw.slope = mix(fw.slope, f2.slope, k2);
+                            }
+                            // (lit as the sheet before it, by the way the water goes and not by the way each bend of the lip happens to face: the
+                            //  bends to the sun were white, the others grey plates)
+                            //  (a brook's: a river's chute is wide enough to have a shape of its own)
+                            if (!wt_st.big) wt_rope_n = vec4(normalize(vec3(0.75 * fu.x, 0.66, 0.75 * fu.y) - vec3(fs.x, 0.0, fs.y) * clamp(fw.slope.x * 0.20, -0.4, 0.4)), 0.85 * wfall);
+                        }
                         if (wfall > 0.0) {
                             // THE FALLING SHEET, after the reference's waterfall body (2026-11-28, decompiled -
                             // cd-shaders survey/WATERFALL.md): an opaque, lit body of foam whose pattern runs DOWN
@@ -838,13 +876,10 @@
                             // the lip is the same all along one parcel's fall, so the strands start slow at the lip,
                             // speed up as they drop (sqrt(2 g d): 6 m/s two metres down) and are drawn out longer
                             // the lower they are - as real falling water. (It was a uniform 5 m/s scroll.)
-                            const float lip = scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z;
-                            const float dfall = max(lip - wpos.y, 0.0);
                             // (2026-12-25: falling_water.glsl, the pattern of every fall)
-                            const float tfall = sqrt(2.0 * (dfall + 0.15) / 9.81);
-                            const FallWater fw = fall_water(wt_st.lat, tfall, wave_t, 9.81 * tfall, max(t_water, 0.05) * 2.0 * scene.viewport.w);
                             const float s2 = fw.body;
-                            const vec2 look = fall_look(fw, fall_flow(wt_st.lat, floor(wt_st.seg), wave_t), max(tfall - 0.17, 0.0));
+                            const float tair = max(tfall - 0.17, 0.0);
+                            const vec2 look = fall_look(fw, fall_flow(wt_st.lat, floor(wt_st.seg), wave_t), tair * mix(2.0, 1.0, wf_big));
                             float torn = look.x;
                             wt_sheet_core = wfall * (1.0 - torn) * (1.0 - 0.42 * s2);
                             wt_fall_step = wfall * 9.81 * tfall * scene.water_sun.w * vec3(rv.x / max(wt_st.slope, 0.15), -1.0, rv.y / max(wt_st.slope, 0.15));
@@ -858,7 +893,8 @@
                             wt_fall_k = max(wt_fall_k, wfall * mix(mix(0.60, 0.85, smoothstep(0.03, 0.5, dfall)), 1.0, torn));
                             // (lit and shaded as the curtain before it, which leaves it bare at the sides: it was one flat pale wedge there - 2026-12-31)
                             wt_rope = wfall; wt_rope_w = mix(mix(0.60, 0.85, broken), 1.0, torn);
-                            wt_rope_sh = 0.35 + 1.45 * look.y * look.y;
+                            wt_rope_w = mix(smoothstep(0.02, 0.24, tair + (fw.body - 0.45) * 0.16) * mix(0.45, 1.0, torn), wt_rope_w, wf_big);      // (a low step is clear green water over its lip, white at its foot: fx_ribbon.frag kind 14)
+                            wt_rope_sh = wt_st.big ? 0.35 + 1.45 * look.y * look.y : 0.46 + 0.42 * look.y;      // (a brook's: the sheet's own light, half its contrast. The picture's smoothing draws this layer out, and what the sheet leaves bare of it was a white heart beside a grey one)
                             wnor = normalize(mix(wnor, normalize(vec3(0.75 * rv.x, 0.66, 0.75 * rv.y)), 0.82 * wfall));
                             wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * (clamp(fw.slope.x * 0.20, -0.4, 0.4) * wfall));      // (the strands ripple the sheet across)
                         }
@@ -867,30 +903,8 @@
                         // is ropes on ropes: four sizes of them (60, 19, 7 and 3 cm), swaying, drawn out down the slope by the
                         // parcel's own fall, every one lit on its crest and dark in the furrow beside it.
                         // (from a slope of 1 in 12 up: a long chute is never as steep as the brook's fall this block began with)
-                        float wrope = wt_chute;
                         if (wrope > 0.0) {
-                            float dfall = max(scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z - wpos.y, 0.0);
-                            // (the strands stand side by side ALONG the lip. Where it runs slantwise the face is long down the river and
-                            //  short across it: laid by the place across alone they were drawn out sideways into curtain folds.
-                            //  There they go by the place down the river; the two change over where the lip lies at some 50 degrees)
-                            int  rk = clamp(int(wt_st.seg), wt_st.rng.x, max(wt_st.rng.y - 1, wt_st.rng.x));
-                            // (by the surface's own fall, across against along, over a metre: nearer, every ledge's corner turned the strands and they curled)
-                            vec2  fu = normalize(scene.stream_pts[rk + 1].xy - scene.stream_pts[rk].xy + vec2(1e-6, 0.0)), fs = vec2(-fu.y, fu.x);
-                            float ru = fract(wt_st.seg), rl0;
-                            float ga = wc_seg_surf(rk, ru, wpos.xz + 0.6 * fu, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.6 * fu, rl0);
-                            float gs = wc_seg_surf(rk, ru, wpos.xz + 0.6 * fs, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.6 * fs, rl0);
-                            float slant = abs(gs) / max(abs(ga), 1e-3);
-                            float side_k = smoothstep(0.7, 1.5, min(slant, 4.0) + 0.4 * (noise2(vec2(wt_st.lat, wt_st.fx) * 1.3) - 0.5));
-                            // (2026-12-25; the owner: "ugly vertical stripes, with a hard border at the edges" - four sizes of ropes were still
-                            //  ropes. Clumps and rags of water now, the curtain's own: falling_water.glsl)
-                            const float px = max(t_water, 0.05) * 2.0 * scene.viewport.w, tfall = sqrt(2.0 * (dfall + 0.15) / 9.81);
                             const float broken = smoothstep(0.05, 0.8, dfall);
-                            FallWater fw = fall_water(side_k < 0.5 ? wt_st.lat : wt_st.fx + 57.0, tfall, wave_t, 9.81 * tfall, px);
-                            if (side_k > 0.02 && side_k < 0.98) {
-                                const FallWater f2 = fall_water(side_k < 0.5 ? wt_st.fx + 57.0 : wt_st.lat, tfall, wave_t, 9.81 * tfall, px);
-                                const float k2 = min(side_k, 1.0 - side_k);
-                                fw.body = mix(fw.body, f2.body, k2); fw.grain = mix(fw.grain, f2.grain, k2); fw.slope = mix(fw.slope, f2.slope, k2);
-                            }
                             // HOW MUCH WATER GOES OVER HERE (the curtain's own rule): tongues that stay where they are, thin veils between them
                             const float flow = mix(1.0, fall_flow(wt_st.lat, floor(wt_st.seg), wave_t), smoothstep(0.4, 1.0, wt_st.slope));
                             const vec2  look = fall_look(fw, flow, max(tfall - 0.17, 0.0));
@@ -918,6 +932,7 @@
                             //  up into the laced foam further out - the reflection of the fall in the pool's
                             //  ripples drew a row of white teeth there)
                             wt_fall_k = max(wt_fall_k, smoothstep(0.35, 0.85, wland) * mix(0.75, 1.0, wl_pat));
+                            wt_boil = wland;
                         }
                         // THE PLUNGE LINE (2026-11-28): the foot term starts from nothing at the step's point (it is
                         // measured from there), and the sheet lands right there - so the junction of face and pool
@@ -951,9 +966,11 @@
                                 wt_riv_foam = max(wt_riv_foam, bl);
                                 wt_fall_k = max(wt_fall_k, smoothstep(0.12, 0.72, bl) * mix(0.78, 1.0, bp));
                                 wt_aer = max(wt_aer, bl);
+                                wt_boil = max(wt_boil, bl);
                                 churn_foot = max(churn_foot, bl);
                             }
                         }
+                        wt_boil_n = T * 0.55 + strands * 0.45;
                         // (it tumbles where a tongue pours over the lip and in the jump at the foot)
                         // (wt_st.foot is already scaled by the height of the step above it)
                         churn = max(fall * mix(0.35, 1.0, tongue), wt_st.foot * mix(0.6, 1.0, tongue));
@@ -1503,7 +1520,7 @@
 #else
         float fres = min(0.88, F0 + (1.0 - F0) * fv5);
 #endif
-        fres *= 1.0 - 0.85 * clamp(wt_fall_k, 0.0, 1.0);      // (froth is rough: a fall's body mirrors nothing)
+        fres *= 1.0 - 0.85 * clamp(max(wt_fall_k, wt_st.big ? 0.0 : wt_face * smoothstep(0.20, 0.34, wt_st.drop)), 0.0, 1.0);      // (froth is rough: a fall's body mirrors nothing)
 
         // Subpixel facets scatter the sky across a rapid. Keep slow pools and the sea unchanged.
         float wt_rapid_scatter = wt_sk * wt_riv_k * clamp(max(smoothstep(0.06, 0.50, wt_sl),
@@ -3259,7 +3276,7 @@
             // troughs; a little sun scattered in the froth whatever the slope; the sky by how much of it
             // the normal sees. Thin foam (lace) is greyer and lets the water through; thick foam is white.
             vec2  fsg = wt_sw.grad * (wt_sw.k * wt_edge);
-            vec3  fn = normalize(vec3(wnor.x - fsg.x, wnor.y, wnor.z - fsg.y));
+            vec3  fn = normalize(mix(vec3(wnor.x - fsg.x, wnor.y, wnor.z - fsg.y), wt_rope_n.xyz, wt_rope_n.w));
             float fNL = max(dot(fn, sunDirW), 0.0);
             float fthick = clamp(max(white, wt_sw_F), 0.0, 1.0);
             vec3 froth = mix(vec3(0.70, 0.75, 0.78), vec3(0.92, 0.94, 0.96), fthick) *
@@ -3267,6 +3284,7 @@
                           scene.sky_color.rgb * 0.45 * (0.65 + 0.35 * clamp(fn.y, 0.0, 1.0)));
             froth *= mix(vec3(1.0), vec3(0.69, 0.87, 0.9), wt_sheet_core);
             froth *= mix(1.0, wt_rope_sh, wt_rope);
+            froth *= mix(1.0, mix(0.50, 1.10, smoothstep(0.22, 0.72, wt_boil_n)), wt_boil * (1.0 - wt_rope));      // (the boil's heads bright, the hollows between them grey: it was one flat white)
             froth *= mix(1.0, mix(0.78, 1.06, wt_sw_T), clamp(wt_sw_white * 2.0, 0.0, 1.0));      // (bubble walls lighter, the gaps a little grey: a thick sheet keeps its texture)
             if (wt_veil > 0.001) {      // (behind a thin veil: the ledge, black with wet, a little of the sky on it)
                 vec3 ledge = vec3(0.050, 0.047, 0.042) * (scene.sun_color.rgb * scene.sun_color.a * (0.25 + 0.75 * water_lit) * 0.45 * max(fNL, 0.15) + scene.sky_color.rgb * 0.8)

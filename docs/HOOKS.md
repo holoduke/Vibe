@@ -591,7 +591,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_CRASH_SOUND` | `engine/vk_engine/car_damage.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_CROSSINGS` | `engine/vk_engine/places/crossings.cpp` | VIBE_NO_CROSSINGS=1: no crossing is controlled - nobody waits at a kerb, no car is held for a walker | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_NO_CROWD` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/player/animlab.cpp` |  | People in the pavilion and on the launch pad; the walk that read as the walking dead (2026-11-26) |
-| `VIBE_NO_CURTAIN` | `engine/vk_engine/water/water_spray.cpp` |  |  |
+| `VIBE_NO_CURTAIN` | `engine/vk_engine/water/water_spray.cpp` |  | The station river (2026-12-24) |
 | `VIBE_NO_DANCE_CLIPS` | `engine/vk_engine/npc_world.cpp` | the bar's people as before: the procedural dance, the talking hand | Fourth pass (2026-12-07): dance clips on the beat, groups that talk |
 | `VIBE_NO_DEATH_CLIPS` | `engine/vk_engine/npc_world.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_NO_DECK_CUT` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_NO_DECK_CUT=1: grass grows through boardwalks and decks again (the footprints are not cut out of the near ground's bake: a before / after picture) | No grass on a boardwalk: ground cover footprints (2026-12-06, late) |
@@ -708,7 +708,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_MINE_STOP` | `engine/highway.cpp`, `levels/city/code/city_roads.cpp` |  | Highways: roads from a line (2026-11-22) |
 | `VIBE_NO_MINIGAMES` | `engine/vk_engine/player/animlab.cpp`, `levels/city/code/race_game.cpp` | VIBE_NO_MINIGAMES=1: no start circle, no pit, no race (the track as before 2026-12-06) | Mini games: the start circle, and the dirt track's race with its pit and crew (2026-12-06) |
 | `VIBE_NO_MORE_JEEPS` | `engine/vk_engine/player/animlab.cpp`, `engine/vk_engine/vehicles/car_models.cpp` | VIBE_NO_MORE_JEEPS=1: no third players' jeep (the SUVs shown as jeeps stay) | Wrecks, recovery trucks, works vehicles that pass, engines that last (2026-12-05) |
-| `VIBE_NO_MOUNTAIN_WALLS` | (not committed yet) `engine/vk_engine/nature/rock_cliffs.cpp` | mountains wear the rows of small walls they had until 2026-12-31 | The cliffs are photographed rock (2026-12-28) |
+| `VIBE_NO_MOUNTAIN_WALLS` | `engine/vk_engine/nature/rock_cliffs.cpp` | mountains wear the rows of small walls they had until 2026-12-31 | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_NO_NAV` | `engine/vk_engine/people/nav_glue.cpp` | VIBE_NO_NAV=1: no navmesh (the fight on nav_simple, the people on their graphs) | Navigation (2026-12-10; `src/nav`, `vk_engine/people/nav_glue.cpp`) |
 | `VIBE_NO_NEAR_GROUND` | `engine/vk_engine/terrain/terrain_bake.cpp` |  | The ground before the feet (2026-12-25) |
 | `VIBE_NO_NEAR_OCC` | `engine/vk_engine/core/descriptors.cpp` |  | The stone carpet, round 2: never over the drawn ground, shadows, the ground round a stone (2026-12-13, agent "stones2") |

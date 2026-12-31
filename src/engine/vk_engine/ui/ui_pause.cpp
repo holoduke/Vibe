@@ -57,6 +57,9 @@
 #include "demo_gallery.h"
 #include "game/travel_spots.h"
 
+#include "engine/stream_director.h"
+#include "engine/vk_engine/systems/packages.h"
+
 #include <imgui.h>
 #include <GLFW/glfw3.h>
 
@@ -350,11 +353,14 @@ void HudSys::menu_travel_set_down(int spot) {
                     double(glm::length(at - S.xz)), used, *why0 ? "; the spot itself: " : "", why0, double(waited));
 }
 
+constexpr float kTravelNearM = 120.0f;      // what is within this of the player is there when the picture comes back
+
 void HudSys::menu_travel_tick(float dt) {
     PauseState& G = g_pm;
     if (!G.go.busy()) return;
-    // the place has streamed in: none of the level's places is still being read or built
-    bool ready = true;
+    // the place has streamed in: none of the level's places is still being read or built, nor anything close by of the packages
+    bool ready = !eng.sys<PackagesSys>().pkg_near_waits(kTravelNearM);
+    if (G.go.stage == menu::Travel::Hold) director::the().unseen = true;      // (black: the streamers may take most of a frame)
     if (eng.pstream_) for (const auto& p : eng.pstream_->places) if (p.stage == PlaceStreamState::Preparing || p.stage == PlaceStreamState::Building) ready = false;
     const int spot = G.go.spot;
     const int what = G.go.step(glm::clamp(dt, 0.001f, 0.1f), ready);

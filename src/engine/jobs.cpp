@@ -52,7 +52,7 @@ bool       g_started = false;
 std::mutex              g_bg_mutex;
 std::condition_variable g_bg_cv[2];
 int                     g_bg_waiting[2]{};
-int                     g_bg_slots = 4;
+int                     g_bg_slots = 4, g_bg_usual = 4;
 int                     g_bg_running = 0;
 int                     g_bg_peak = 0;
 
@@ -180,7 +180,7 @@ void init() {
     // Streaming bodies at once: three eighths of the machine, 2 .. 6 (each may use several threads of its own).
     {
         std::lock_guard<std::mutex> bl(g_bg_mutex);
-        g_bg_slots = std::clamp(3 * hc / 8, 2, 6);      // (six of sixteen: a quarter brought in 113 files in 1.4 s instead of 2.2 s, no frame longer for it - 2026-12-30)
+        g_bg_slots = g_bg_usual = std::clamp(3 * hc / 8, 2, 6);      // (six of sixteen: a quarter brought in 113 files in 1.4 s instead of 2.2 s, no frame longer for it - 2026-12-30)
     }
 }
 
@@ -205,6 +205,16 @@ void shutdown() {
 
 int worker_count() { return static_cast<int>(g_frame.workers.size()); }
 int long_worker_count() { return static_cast<int>(g_long.workers.size()); }
+void background_rush(bool on) {
+    static bool now = false;      // (the main thread only)
+    if (on == now) return;
+    now = on;
+    {
+        std::lock_guard<std::mutex> lk(g_bg_mutex);
+        g_bg_slots = on ? 2 * g_bg_usual : g_bg_usual;
+    }
+    for (auto& cv : g_bg_cv) cv.notify_all();
+}
 int background_slots() { std::lock_guard<std::mutex> lk(g_bg_mutex); return g_bg_slots; }
 int background_running() { std::lock_guard<std::mutex> lk(g_bg_mutex); return g_bg_running; }
 int background_peak() { std::lock_guard<std::mutex> lk(g_bg_mutex); return g_bg_peak; }

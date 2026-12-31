@@ -357,6 +357,21 @@ in `engine/stream_director.h` (no Vulkan; tests `[director]`); a streamer still 
 - Switches: `VIBE_NO_DIRECTOR=1`, `VIBE_NO_CHUNK_TIERS=1`; `VIBE_LOG_PLACES=1` counts the blocks in each tier;
   `VIBE_LOG_GEOM=<n>` says every n frames, by source, how much geometry is held and how much this distance needs.
 
+### Fast travel: loaded behind the black, not in view (2026-12-31)
+
+A journey between two travel spots goes black for a moment (`menu_nav.h` `Travel`). The picture used to come back when the *level's*
+places were in; the streamed packages were not looked at, so at Shoreside houses, fences and rooms came in over the first 0.7 s, in 31
+frames of over 20 ms.
+
+- `PackagesSys::pkg_near_waits(120 m)`: the black also waits for every package file within 120 m of the player (at most 4 s in all, as before).
+- While it is black no frame is watched, so `director::the().unseen` (set by `menu_travel_tick`) gives the streamers 18 ms a frame
+  instead of 6, bigger batches, and `jobs::background_rush` twice as many loading bodies.
+- `p_cut_blocks` keeps the triangles in order while it halves a model, instead of sorting them again after: the same blocks to the byte
+  (no new file in `cache/mesh`), reading the tower 514 -> 130 - 190 ms on its worker. That helps every arrival, by car too.
+
+Four journeys, frames over 20 ms in the 12 s after the picture is back: Shoreside 31 -> 9, tower 2 -> 4, chapel 2 -> 1, hospital 3 -> 1. The
+black lasts 0.66 - 1.1 s (was 0.53 - 0.69; 1.3 - 2.3 s before the cutting and the batches were made faster).
+
 ### Cinematic scenes: nothing comes up in view (2026-12-26)
 A story scene and the film camera cut between places and use longer lenses than the player's eye, so what loads late is seen. While one has
 the picture (`Director::cinema`, set every frame by whoever does):

@@ -848,8 +848,9 @@ void VulkanEngine::run() {
             dir.motion.update(player_.eye_position(), frame_dt, chart != globe::chart_serial());
             chart = globe::chart_serial();
             dir.lead = no_director ? glm::vec3(0.0f) : dir.motion.lead();
-            dir.turns.begin(double(hz_frame_ms), frame_number_ < 90 || dir.nothing_here);
-            dir.nothing_here = false;
+            dir.turns.begin(double(hz_frame_ms), frame_number_ < 90 || dir.nothing_here, dir.unseen);
+            jobs::background_rush(dir.unseen);
+            dir.nothing_here = dir.unseen = false;
             dir.turns.off = no_director;
             static const bool filming = std::getenv("VIBE_TEST_CINEMA") != nullptr;      // VIBE_TEST_CINEMA=1: the streamers load as far as in a story scene, whichever camera has the picture (tools/video/capture.sh)
             dir.room.most = (dir.cinema || filming) && !no_director ? director::Room::kFilm : 1.0f;

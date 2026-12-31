@@ -62,6 +62,16 @@ TEST_CASE("one budget a frame: the most urgent first, nobody forgotten", "[direc
     for (int c : n) CHECK(c >= 100 / (Turns::kPatience + 2));
 }
 
+TEST_CASE("behind a journey's black screen the streamers get most of a frame, and only there", "[director]") {
+    Turns t;
+    t.begin(40.0, true, true);
+    CHECK(t.total > 2.0 * Turns::budget_ms(40.0, true));
+    CHECK(t.turn(kPackages, 14.0) == 14.0);
+    t.begin(40.0, false);
+    CHECK_FALSE(t.unseen);
+    CHECK(t.total == Turns::budget_ms(40.0, false));
+}
+
 TEST_CASE("what came in stays a while, unless memory is short", "[director]") {
     CHECK_FALSE(may_leave(2.0, 1.0f));
     CHECK(may_leave(9.0, 1.0f));
