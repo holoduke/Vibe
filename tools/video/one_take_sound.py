@@ -49,6 +49,9 @@ def quicker(x, parts):
         if m > a: y[i + a:i + m] += x[k + a:k + m] * w[a:m]
     return y[:n]
 
+def without(x, jump, over=.35):
+    """A sound with a stretch left out (one_take.py `jump`), the one laid over the other there."""
+    a, b, n = int(jump[0] / FPS * SR), int(jump[1] / FPS * SR), int(over * SR); w = np.sin(np.linspace(0, math.pi / 2, n))[:, None]; y = np.r_[x[:a], x[b:]]; y[a:a + n] = x[a:a + n] * w[::-1] + x[b:b + n] * w; return y
 def drive(s):
     """Its run's cars, as the camera hears them."""
     if 'engine' not in s: return
@@ -59,7 +62,7 @@ if __name__ == '__main__':
     by = {s['name']: s for s in SCENES}
     for q in J['seq']:
         s = by.get(q['clip'])
-        if s and 'engine' in s: x = wavfile.read(f"{C}_{q['clip']}.wav")[1].astype(np.float64); x = quicker(x, q['parts']) if isinstance(q['parts'], list) else x; lay(x * 10 ** (s.get('loud', 0) / 20), q['start'], .6, .6)
+        if s and 'engine' in s: x = wavfile.read(f"{C}_{q['clip']}.wav")[1].astype(np.float64); x = quicker(x, q['parts']) if isinstance(q['parts'], list) else without(x, q['jump']) if 'jump' in q else x; lay(x * 10 ** (s.get('loud', 0) / 20), q['start'], .6, .6)
     for i, q in enumerate(J['flights']): air(q, i + 1)
     p = np.abs(out); lim = .7; o = p > lim; out[o] = np.sign(out[o]) * (lim + .25 * np.tanh((p[o] - lim) / .25))
     wavfile.write(C + 'take.wav', SR, out[:int(J['frames'] / FPS * SR)].astype(np.float32)); print(f"take.wav: {J['frames'] / FPS:.1f} s, {len(J['flights'])} flights")

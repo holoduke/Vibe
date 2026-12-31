@@ -45,11 +45,14 @@ class Core:
             k = np.array(s['ramp'], float); self.parts = []; i = 0
             while i < len(self.f): m = min(max(1, int(round(float(np.interp(self.f[i], k[:, 0], k[:, 1]))))), len(self.f) - i); self.parts.append(m); i += m
         self.pics = len(self.parts); self.pic = np.concatenate([q + (np.arange(m) + .5) / m - .5 for q, m in enumerate(self.parts)])      # (which picture of the film each of its run's is in)
+        # A STRETCH LEFT OUT, seen by nobody (a long tunnel, the car before the lens, all as it was): jump (from this picture of its run, to that one), laid over each other there
+        self.jump = None
+        if s.get('jump'): a, b = (int(v - self.f[0]) for v in s['jump']); n = len(self.f) - (b - a); self.jump, self.pics, self.parts = (a, b), n, [1] * n; self.pic = np.r_[np.arange(a), np.full(b - a, a), np.arange(a, n)].astype(float)
     def end(self, last):
         """How it is at that end, and how it changes there (a second)."""
         i, g = (-1, slice(-9, None)) if last else (0, slice(0, 9)); far = self.s.get('far_out' if last else 'far_in', self.far[i])
         F = self.eye + self.fwd * np.where(np.arange(len(self.far))[:, None] >= 0, far, 0); yaw = np.unwrap(np.arctan2(self.fwd[:, 0], -self.fwd[:, 2])); pit = np.arcsin(np.clip(self.fwd[:, 1], -1, 1))
-        rate = lambda v: np.polyfit(np.arange(9) / FPS, v[g], 1)[0]
+        rate = lambda v: np.polyfit(self.pic[g] / FPS, v[g], 1)[0]      # (a second of the film's)
         return dict(F=F[i], w=float(far), yaw=float(yaw[i]), pitch=float(pit[i]), fov=float(self.fov[i]), roll=float(self.roll[i]), hour=float(self.hour[i]),
                     vF=np.array([rate(F[:, k]) for k in range(3)]), eye=self.eye[i], vE=np.array([rate(self.eye[:, k]) for k in range(3)]), vyaw=rate(yaw), vpitch=rate(pit), vfov=rate(self.fov), vroll=rate(self.roll))
 
@@ -66,8 +69,8 @@ def arc(w0, w1, D, W):
 
 def ground(p):
     """The land, the water and the roads under those points."""
-    q = f'{T}/ground.pts'; open(q, 'w', newline='\n').write('\n'.join(f'{x:.2f} {z:.2f}' for x, z in p) + '\n')
-    r = subprocess.run([os.path.abspath(os.environ.get('ROADBAKE', 'build_snowedge/vibe_roadbake.exe')), '--baked', '--rivers', '--at', q], capture_output=True, text=True)
+    q = f'{T}/ground_{os.getpid()}.pts'; open(q, 'w', newline='\n').write('\n'.join(f'{x:.2f} {z:.2f}' for x, z in p) + '\n')
+    r = subprocess.run([os.path.abspath(os.environ.get('ROADBAKE', 'build_snowedge/vibe_roadbake.exe')), '--baked', '--rivers', '--at', q], capture_output=True, text=True); os.remove(q)
     v = [[float(x) for x in l.split()[:5]] for l in r.stdout.splitlines() if len(l.split()) >= 5 and l.lstrip()[0] in '-0123456789']
     assert len(v) == len(p), (len(v), len(p), r.stderr[-300:]); return np.maximum(np.array(v)[:, 3:5].max(1), 20.0)      # (as the roads and the rivers made it: their cuttings are open)
 
@@ -77,8 +80,8 @@ def sun(h0, h1, x):
     h = np.linspace(h0, h1, 2001); d = h % 24; near = lambda c, w: np.exp(-((d - c) / w) ** 2)
     c = np.cumsum(np.where((d > 20.3) | (d < 3.9), .13, 1.0) + 2.2 * near(18.9, 1.0) + 2.2 * near(6.3, 1.0)); return np.interp(x, (c - c[0]) / (c[-1] - c[0]), h)
 
-def flight(A, B, o):
-    """From the end A to the beginning B in o['s'] seconds: a function of the time in pictures (0: A's last, n: B's first)."""
+def fall(A, B, o):
+    """Down out of space (o['fall']): out, over and in, as the eye follows best (van Wijk and Nuij). Its camera backs away from what it leaves: for nothing else since 2026-12-31."""
     n = int(round(o['s'] * FPS)); D = float(np.linalg.norm((B['F'] - A['F'])[[0, 2]])); W = o.get('w', min(max(.32 * D, 60.0), 2600.0)); W = max(W, 1.05 * max(A['w'], B['w']))
     S, U, Z = arc(A['w'], B['w'], max(D, 1.0), W); soft = o.get('soft', .27); one = np.linspace(0, 1, 241)
     # (WHERE IT LOOKS IS NOT WHERE IT HANGS: `down` is how steep it hangs over where it goes, `look` how it looks - over the land, the horizon in the picture,
@@ -125,6 +128,47 @@ def flight(A, B, o):
     print(f"  {o['name']}: {D:.0f} m in {n / FPS:.1f} s, up to {eye[:, 1].max() - 20:.0f} m over the sea at {speed:.0f} m/s, over land {(eye[:, 1] + lift - g)[12:-12].min():.0f} m or more, lifted {lift.max():.0f} m, at most {np.abs(np.diff(lift)).max() / (n / 240):.2f} a picture, hour {A['hour']:.1f} -> {(A['hour'] + ((B['hour'] - A['hour']) % 24 if o.get('hours') is None else o['hours'])):.1f}")
     return n, whole
 
+def flight(A, B, o):
+    """From the end A to the beginning B in o['s'] seconds, ALL ONE WAY (2026-12-31, the owner: "in a lot of cases the camera shortly moves backwards and then suddenly fast forwards to
+    the new location. Not nice. Move in one dir action"): the camera goes on as the scene left it, over the land as a ball that is thrown, and comes in as the next one begins; its speed grows
+    and falls by the same share every moment, so nothing jumps; and it is the head that turns, from what it leaves to where it goes to what comes. A function of the time in pictures."""
+    n = int(round(o['s'] * FPS)); a, b = A['eye'], B['eye']; sa, sb = (float(np.linalg.norm(E['vE'])) for E in (A, B)); to = unit(b - a); D = float(np.linalg.norm((b - a)[[0, 2]])); X = np.linspace(0, 1, 241)
+    da, db = (unit(E['vE']) if v > 1 else to for E, v in ((A, sa), (B, sb))); off = lambda d: math.degrees(math.acos(np.clip(d @ to, -1, 1)))
+    da, db = (way(*np.radians(o[k])) if k in o else d for k, d in (('leave', da), ('come', db)))      # (told: the way it sets off, comes in: heading and pitch, degrees; where a scene all but stands still)
+    # the way: through `via` if it has to pass somewhere, leaving and arriving as the scenes go; `ka`, `kb`: how long it holds on to that
+    P = np.array([a, *[np.array(v, float) for v in o.get('via', [])], b]); c = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; g = np.linspace(0, 1, 6001)
+    W = CubicSpline(c, P, bc_type=((1, da * o.get('ka', 1.0)), (1, db * o.get('kb', 1.0))))(g * c[-1]); r0, r1 = o.get('rise', (0, 1)); u = np.clip((g - r0) / (r1 - r0), 0, 1)
+    W[:, 1] += o.get('high', min(max(.15 * D, 12.0), 1300.0)) * np.sin(math.pi * u) ** o.get('steep', 1.5); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(W, axis=0), axis=1))]
+    # how fast: from the one's speed up to a top and down to the other's
+    t = np.linspace(0, 1, 6001); up, dn = o.get('up', .5), o.get('dn', .5); v0, v1 = max(sa, 4.0), max(sb, 4.0); T_ = n / FPS
+    def speed(top): return np.exp(top - (top - math.log(v0)) * (1 - ease(t / up)) - (top - math.log(v1)) * (1 - ease((1 - t) / dn))) - (v0 - sa) * (1 - ease(t * T_ / .5)) - (v1 - sb) * (1 - ease((1 - t) * T_ / .5))
+    lo, hi = 0.0, 14.0
+    for _ in range(60): m = (lo + hi) / 2; lo, hi = (m, hi) if np.maximum(speed(m), 0).mean() * T_ < s[-1] else (lo, m)
+    v = np.maximum(speed(lo), 0); q = np.r_[0, np.cumsum((v[1:] + v[:-1]) / 2)]; q *= s[-1] / q[-1]; at = lambda x: np.stack([np.interp(np.interp(x, t, q), s, W[:, k]) for k in range(3)], -1)
+    # where it looks: along its way, a moment ahead; `look`: how high, degrees, or [(how far along, degrees) ..]
+    E = at(t); go = np.gradient(E, axis=0); h = np.unwrap(np.arctan2(go[:, 0], -go[:, 2])); k = max(1, int(.2 / T_ * 6000)); h = gaussian_filter1d(np.r_[h[k:], np.repeat(h[-1], k)], 60, mode='nearest'); hd = np.gradient(h) * 6000 / T_
+    t0, t1 = ang(h[0] - A['yaw']) + 2 * math.pi * o.get('spin_out', 0), ang(B['yaw'] - h[-1]) + 2 * math.pi * o.get('spin_in', 0); z = 6000 / T_
+    pa, pb = math.degrees(A['pitch']), math.degrees(B['pitch']); k = o.get('look', -8); k = [(.36, k), (.6, k)] if np.ndim(k) == 0 else k; gaze = PchipInterpolator(*np.array([(0, pa)] + list(k) + [(1, pb)], float).T)(X); gaze = gaussian_filter1d(gaze, 9, mode='nearest'); gaze += (pa - gaze[0]) * (1 - ease(X / .2)) + (pb - gaze[-1]) * ease((X - .8) / .2)
+    def path(p):
+        p = np.asarray(p, float); x = np.clip(p / n, 0, 1); sec, back = p / FPS, (n - p) / FPS; tau = o.get('tau', .22); d0, d1 = tau * (1 - np.exp(-sec / tau)) * (1 - ease(x / .7)), -tau * (1 - np.exp(-back / tau)) * (1 - ease((1 - x) / .7))
+        yaw = np.interp(x, t, h) - t0 * (1 - ease(x / o.get('turn_out', .5))) + t1 * (1 - ease((1 - x) / o.get('turn_in', .5))) + d0 * (A['vyaw'] - hd[0]) + d1 * (B['vyaw'] - hd[-1]); wide = o.get('fov', 78)
+        fov = A['fov'] + (wide - A['fov']) * ease(x / .4) + (B['fov'] - wide) * ease((x - .6) / .4) + d0 * A['vfov'] + d1 * B['vfov']; roll = A['roll'] * (1 - ease(x / .35)) + B['roll'] * ease((x - .65) / .35) + d0 * A['vroll'] + d1 * B['vroll'] + np.interp(x, X, leans)
+        f = way(yaw, np.radians(np.interp(x, X, gaze)) + d0 * A['vpitch'] + d1 * B['vpitch']); h_ = sun(A['hour'], A['hour'] + ((B['hour'] - A['hour']) % 24 if o.get('hours') is None else o['hours']), ease((x - .08) / .8)); return at(x), f, fov, roll, h_, np.interp(x, t, v)
+    # it leans into its bends, and what lies in the way lifts it (never at its ends: there the scenes know their way)
+    leans = np.zeros(241); p = np.linspace(0, n, 241); f = path(p)[1]; turn = np.gradient(gaussian_filter1d(np.interp(X, t, h), 5)) * 240 / T_; leans = gaussian_filter1d(o.get('lean', 17.0) * np.tanh(turn / 1.4), 7) * ease(np.minimum(X, 1 - X) / .16)
+    e = at(X); land = ground(e[:, [0, 2]]); gone = np.interp(X, t, q); clear = np.minimum(o.get('clear', 30.0), o.get('rim', .12) * np.minimum(gone, s[-1] - gone)); need = np.maximum(land + clear - e[:, 1], 0); lift = np.zeros(241); fade = ease(np.minimum(X, 1 - X) / .24)
+    for _ in range(40):
+        short = np.maximum(need - lift, 0) * np.minimum(fade * 4, 1)
+        if short.max() < 1: break
+        lift = lift + gaussian_filter1d(maximum_filter1d(short, 9), 9) * fade
+    def whole(tt):
+        if o.get('skip'):      # (a little slower to it and from it, over it in no time)
+            j = np.linspace(0, .6 * n, 4001); y = path(j)[0][:, 1] + np.interp(j, p, lift); c0, c1 = (float(j[np.argmax(y > q_)]) for q_ in o['skip']); tt = np.asarray(tt, float); m = math.floor((c0 + c1) / 2) + .5; tt = np.where(tt < m, np.interp(tt, [0, c0 - 14, m], [0, c0 - 14, c0]), np.interp(tt, [m, c1 + 14, n], [c1, c1 + 14, n]))
+        e, f, fov, roll, h_, w = path(tt); e = e.copy(); e[:, 1] += np.interp(tt, p, lift); return e, f, fov, roll, h_, w
+    grow = np.abs(np.diff(np.log(np.maximum(v, 2.0)))).max() * z; dg = lambda a: round(math.degrees(a))
+    print(f"  {o['name']:26s} {s[-1]:6.0f} m in {T_:.1f} s: {sa:4.0f} .. {v.max():5.0f} .. {sb:4.0f} m/s, x{math.exp(grow):.0f} a second at most; leaves {off(da):3.0f} and comes in {off(db):3.0f} degrees off its way; the head turns {dg(t0):4d}, {dg(t1):4d}; up to {(e[:, 1] + lift).max() - 20:5.0f} m, over land {(e[:, 1] + lift - land)[12:-12].min():4.0f} m or more, lifted {lift.max():.0f}")
+    return n, whole
+
 def whip(A, B, o):
     """From one place to another without a way between them: the head thrown round, and where it comes to rest it is elsewhere (o['whip']: degrees to the right).
     Both halves are pictures of the scenes' own runs; the streaks they are made of are laid on in film_it."""
@@ -143,11 +187,9 @@ def whip(A, B, o):
 exec(open('tools/video/one_take_cut.py', encoding='utf8').read())      # SCENES, FLIGHTS, EVERY
 
 def rows(name, first, cols, parts=1, own=False, then=False):
-    with open(f'{T}/{name}.path', 'w', newline='\n') as h:
-        if parts > 1: h.write(f'# parts {parts}\n')
-        if own: h.write('# own\n')
-        if then: h.write('# then own\n')
-        for i, r in enumerate(zip(*cols)): h.write(f'{first + i} ' + ' '.join(f'{v:.5f}' for c in r for v in np.atleast_1d(c)) + '\n')
+    f = f'{T}/{name}.path'; s = (f'# parts {parts}\n' if parts > 1 else '') + ('# own\n' if own else '') + ('# then own\n' if then else '')
+    s += ''.join(f'{first + i} ' + ' '.join(f'{v:.5f}' for c in r for v in np.atleast_1d(c)) + '\n' for i, r in enumerate(zip(*cols)))
+    if not os.path.exists(f) or open(f, newline='').read() != s: open(f, 'w', newline='').write(s)      # (one that is as it was stays filmed)
 
 SCENE = {s['name']: s for s in SCENES}
 def told(s): return s['more'] + ';' if s.get('more') else ''
@@ -163,6 +205,7 @@ def scout(names=None):
             h = float(next(l for l in open(planned) if l[0] != '#').split()[13]) % 24; e.append(f'VIBE_FILM_PATH={planned}')
         elif s['name'] in at:      # (the clock its run in the film will have)
             f0, c0 = at[s['name']]; rows('s_' + s['name'], 5, [np.array([s['at'][:3]]), np.array([s['at'][:3]]) + [0, 0, 30.0], [70.0], [0.0], [0.0], np.zeros((1, 3)), [float(s['hour'])], [CLOCK + (c0 + 5 - f0) / FPS]], own=True, then=True); e.append(f"VIBE_FILM_PATH={T}/s_{s['name']}.path")
+        elif s.get('fine'): rows('s_' + s['name'], 5, [np.array([s['at'][:3]]), np.array([s['at'][:3]]) + [0, 0, 30.0], [70.0], [0.0], [0.0], np.zeros((1, 3)), [float(s['hour'])], [CLOCK]], s['fine'], own=True, then=True); e.append(f"VIBE_FILM_PATH={T}/s_{s['name']}.path")
         last = s.get('till') or s['cut'][1] + 60
         L.append(f"s_{s['name']} {' '.join(f'{v:g}' for v in s['at'])} {last} 4 {s.get('held', 1)} {told(s)}{s['cam'].lstrip('=') + ';' if s.get('cam') else ''}{';'.join(e)};cfg:time_of_day={h}")
     open(f'{T}/scout.shots', 'w', newline='\n').write('every ' + EVERY + '\n' + '\n'.join(L) + '\n'); print(' '.join(l.split()[0] for l in L))
@@ -174,27 +217,28 @@ def plan(names=None):
         o = dict(FLIGHTS.get((S[i]['name'], S[i + 1]['name']), {})); o.setdefault('s', 2.6); o['name'] = f"{S[i]['name']} -> {S[i + 1]['name']}"
         at += C[i].pics; m = round((at - 1 + o['s'] * FPS) / BEAT) * BEAT - at + 1; o['s'] = m / FPS; at += m - 1      # (every scene begins on the score's beat)
         if o.get('whip'): o['tail'], o['lead'] = m // 2, m - m // 2
-        F.append((o, *(whip if o.get('whip') else flight)(C[i].end(True), C[i + 1].end(False), o)))
+        F.append((o, *(whip if o.get('whip') else fall if o.get('fall') else flight)(C[i].end(True), C[i + 1].end(False), o)))
     at = 0
     for i, (s, c) in enumerate(zip(S, C)):
         n = len(c.f); pre, post = 0, 0; cols = [[c.eye], [c.fwd], [c.fov], [c.roll], [c.hold], [c.car], [c.hour]]
         def add(path, t, car, hold, front):
             path = getattr(path, 'into' if front else 'out', path); e, f, fov, roll, h, w = path(t); new = [e, f, fov, roll, hold, car, h]
             for k, v in zip(cols, new): k.insert(0, v) if front else k.append(v)
+        q0, q1 = c.parts[0], c.parts[-1]; P0 = P1 = 0; w0 = w1 = np.zeros(0)      # (how many of the run's pictures make one of the film's there)
         if i:
-            o, m, path = F[i - 1]; pre = min(int(o.get('lead', 34)), m - m // 2) + OVER; t = np.arange(m - pre, m)
-            car = c.track.at(np.arange(int(c.f[0]) - pre, int(c.f[0])), pos=.01)[0] if c.track else np.repeat(c.car[:1], pre, 0); add(path, t, car, c.hold[0] * ease((np.arange(pre) + 1) / pre), True)
+            o, m, path = F[i - 1]; pre = min(int(o.get('lead', 34)), m - m // 2) + OVER; P0 = pre * q0; w0 = (np.arange(P0) + .5) / q0 - .5
+            car = c.track.at(np.arange(int(c.f[0]) - P0, int(c.f[0])), pos=.01)[0] if c.track else np.repeat(c.car[:1], P0, 0); add(path, m - pre + w0, car, c.hold[0] * ease((np.arange(P0) + 1) / P0), True)
         if i < len(F):
-            o, m, path = F[i]; post = min(int(o.get('tail', 30)), m // 2) + OVER; t = np.arange(1, post + 1)
-            car = c.track.at(int(c.f[-1]) + np.arange(1, post + 1), pos=.01)[0] if c.track else np.zeros((post, 3)); add(path, t, car, c.hold[-1] * (1 - ease(np.arange(1, post + 1) / post)), False)
-        eye, fwd, fov, roll, hold, car, hour = [np.concatenate(k) for k in cols]; first = int(c.f[0]) - pre; N = len(eye); start = at - pre; when = np.concatenate([np.arange(pre), pre + c.pic, pre + c.pics + np.arange(post)])
-        a, b = pre + n - 20 if s.get('own') else 0, pre + 1 if s.get('then_own') else N      # (the pictures its path has: the rest are the game's own camera's)
-        rows(s['name'], first + a, [k[a:b] for k in (eye, eye + fwd * np.maximum(30, eye[:, 1:2] / 50), fov, roll, hold, car, hour, CLOCK + (start + when) / FPS)], own=bool(s.get('own')), then=bool(s.get('then_own')))
-        held = s.get('held', 1); p = s.get('at') or (eye[pre][0], eye[pre][1], eye[pre][2], 0, 0); more = told(s) + (s['cam'][1:] + ';' if s.get('cam', '')[:1] == '=' else '')
+            o, m, path = F[i]; post = min(int(o.get('tail', 30)), m // 2) + OVER; P1 = post * q1; w1 = (np.arange(P1) + .5) / q1 - .5
+            car = c.track.at(int(c.f[-1]) + np.arange(1, P1 + 1), pos=.01)[0] if c.track else np.zeros((P1, 3)); add(path, 1 + w1, car, c.hold[-1] * (1 - ease(np.arange(1, P1 + 1) / P1)), False)
+        eye, fwd, fov, roll, hold, car, hour = [np.concatenate(k) for k in cols]; first = int(c.f[0]) - P0; N = len(eye); start = at - pre; when = np.concatenate([w0, pre + c.pic, pre + c.pics + w1])
+        a, b = P0 + n - 20 if s.get('own') else 0, P0 + 1 if s.get('then_own') else N      # (the pictures its path has: the rest are the game's own camera's)
+        rows(s['name'], first + a, [k[a:b] for k in (eye, eye + fwd * np.maximum(30, eye[:, 1:2] / 50), fov, roll, hold, car, hour, CLOCK + (start + when) / FPS)], s.get('fine', 1), own=bool(s.get('own')), then=bool(s.get('then_own')))
+        held = s.get('held', 1); p = s.get('at') or (eye[P0][0], eye[P0][1], eye[P0][2], 0, 0); more = told(s) + (s['cam'][1:] + ';' if s.get('cam', '')[:1] == '=' else '')
         more = re.sub(r'\{clock:(\d+)\}', lambda m: f'{CLOCK + (start + (when[int(m[1]) - first] if int(m[1]) >= first else int(m[1]) - first)) / FPS:.3f}', more)
         gotten = f"VIBE_FILM_TRACK={T}/{s['name']}.got;" if s.get('drive') else ''      # (`check` lays it beside the plan)
         shots.append(f"{s['name']} {' '.join(f'{v:g}' for v in p)} {first} {N} {held} {more}{gotten}VIBE_FILM_PATH={T}/{s['name']}.path;cfg:time_of_day={float(hour[0]) % 24:.3f}")
-        seq.append(dict(clip=s['name'], start=start, frames=pre + c.pics + post, parts=[1] * pre + c.parts + [1] * post if s.get('ramp') else 1, scene=at, core=c.pics, first=first)); at += c.pics
+        seq.append(dict(clip=s['name'], start=start, frames=pre + c.pics + post, parts=[q0] * pre + c.parts + [q1] * post if s.get('ramp') else 1, scene=at, core=c.pics, first=first, **({'jump': [P0 + c.jump[0], P0 + c.jump[1]]} if c.jump else {}))); at += c.pics
         if i < len(F):
             o, m, path = F[i]; a, b = min(int(o.get('tail', 30)), m // 2), m - min(int(o.get('lead', 34)), m - m // 2); t = np.arange((b - a) * PARTS) / PARTS + a + 1 - .5 + .5 / PARTS      # (picture k: what the shutter saw round the time k)
             if b > a:
@@ -202,8 +246,8 @@ def plan(names=None):
                 rows(name, FLY, [e, e + f * np.maximum(30, e[:, 1:2] / 50), fov, roll, np.zeros(len(t)), z, h, CLOCK + (at - 1 + t) / FPS], PARTS)
                 shots.append(f"{name} {e[0][0]:.2f} {e[0][1]:.2f} {e[0][2]:.2f} 0 0 {FLY} {len(t)} 1 {o['more'] + ';' if o.get('more') else ''}VIBE_FILM_PATH={T}/{name}.path;cfg:time_of_day={float(h[0]) % 24:.3f};cfg:motion_blur=1")
                 seq.append(dict(clip=name, start=at + a, frames=(b - a), parts=PARTS))
-            t = np.arange(m + 1); e, f, fov, roll, h, w = path(t); F_ = e + f * w[:, None]; yaw = np.unwrap(np.arctan2(f[:, 0], -f[:, 2]))      # (how fast the picture goes: one_take_sound.py)
-            pace = np.hypot(np.linalg.norm(np.diff(F_, axis=0), axis=1) / w[1:], np.diff(np.log(w))) * FPS + .5 * np.abs(np.diff(yaw)) * FPS
+            t = np.arange(m + 1); e, f, fov, roll, h, w = path(t); yaw = np.unwrap(np.arctan2(f[:, 0], -f[:, 2]))      # (how fast the picture goes: one_take_sound.py)
+            pace = np.linalg.norm(np.diff(e, axis=0), axis=1) * FPS; pace = 3 * (pace / pace.max()) ** .45 + .5 * np.abs(np.diff(yaw)) * FPS
             air.append(dict(name=o['name'], start=at - 1, frames=m, pace=[round(float(v), 3) for v in pace], turn=[round(float(v), 3) for v in np.diff(yaw) * FPS], **({'streak': [round(float(v), 4) for v in np.abs(np.diff(np.unwrap(np.r_[np.arctan2(path.out(t[:m // 2 + 1])[1][:, 0], -path.out(t[:m // 2 + 1])[1][:, 2])]))).tolist() + np.abs(np.diff(np.unwrap(np.arctan2(path.into(t[m // 2:])[1][:, 0], -path.into(t[m // 2:])[1][:, 2])))).tolist()], 'fov': 62} if o.get('whip') else {}))); at += m - 1
     open(f'{T}/take.shots', 'w', newline='\n').write('every ' + EVERY + '\n' + '\n'.join(shots) + '\n'); json.dump(dict(frames=at, seq=seq, flights=air), open(f'{T}/take.json', 'w'), indent=1)
     g = ground(np.concatenate([c.eye[:, [0, 2]] for c in C])); k = 0
@@ -228,8 +272,16 @@ def check(names=None):
         print(f"  {s['name']}: at most {d.max():.2f} m off, half the time under {np.median(d):.2f} m, {len(both)} of {len(want)} frames{'' if ok else '      <- WRONG'}")
     print('all where they belong' if not bad else f'{bad} to film again')
 
-def frames_of(clip, parts, W, H):
-    """A clip's pictures, its parts laid over each other as light adds up."""
+def frames_of(clip, parts, W, H, jump=None, over=10):
+    """A clip's pictures, its parts laid over each other as light adds up; `jump`: from this one on to that one, laid over each other."""
+    if jump:
+        keep = []
+        for i, a in enumerate(frames_of(clip, parts, W, H)):
+            if i < jump[0]: yield a
+            elif i < jump[0] + over: keep.append(a.copy())
+            elif jump[1] <= i < jump[1] + over: x = (i - jump[1] + 1) / (over + 1); yield GAMMA[np.minimum((LIN[keep[i - jump[1]]] * (1 - x) + LIN[a] * x) * 4095 + .5, 4095).astype(np.uint16)]
+            elif i >= jump[1]: yield a
+        return
     p = subprocess.Popen(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', f'build/trshot/video/clips/{clip}.mp4', '-vf', f'scale={W}:{H}:flags=area,format=rgb24', '-f', 'rawvideo', '-'], stdout=subprocess.PIPE); size = W * H * 3; acc = None; k = 0; q = 0
     while True:
         b = p.stdout.read(size)
@@ -250,7 +302,7 @@ def film_it(out, size='1920x1080'):
     def smear(a, wide):
         wide = int(wide) | 1; c = np.cumsum(LIN[np.pad(a, ((0, 0), (wide // 2 + 1, wide // 2), (0, 0)), 'edge')], axis=1, dtype=np.float64); return GAMMA[np.clip((c[:, wide:] - c[:, :-wide]) / wide * 4095 + .5, 0, 4095).astype(np.uint16)]
     while n < total:
-        while k < len(seq) and seq[k]['start'] <= n: live.append((seq[k], frames_of(seq[k]['clip'], seq[k]['parts'], W, H), max(0, n - seq[k]['start']))); k += 1
+        while k < len(seq) and seq[k]['start'] <= n: live.append((seq[k], frames_of(seq[k]['clip'], seq[k]['parts'], W, H, seq[k].get('jump')), max(0, n - seq[k]['start']))); k += 1
         pic = None; keep = []
         for q, g, skip in live:
             for _ in range(skip): next(g, None)

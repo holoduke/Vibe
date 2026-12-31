@@ -3,7 +3,7 @@
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
 LOOK = {'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1'}
-def crash(at, *s): return [f"{'' if n.startswith('glass') else 'crash/'}{n} {g} @{'!' if at is None else ''}{(at or 0) + d:.2f}" for n, d, g in s]
+def crash(*s): return [f"{'' if n.startswith('glass') else 'crash/'}{n} {g} @t{t}" for n, t, g in s]
 def steps(kind, n, g=-15, first=.2, every=.54): return [f'step_{kind}_{i % 4 + 1} {g} @{first + i * every:.2f}+.45' for i in range(n)]
 SEA = 'harbor/boat_wash -21'
 FX = -6; SOFT = {}                          # dB on all the pieces' sounds, and where another figure holds (the owner: "effect sounds lower")
@@ -15,11 +15,11 @@ CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 44, 2, 8, -5)      # the f
 # theme (16), a break (32), the theme again, brighter (36), its end (48). (first bar, bars), one after the other from bar 4, which is on the take's first picture;
 # a part goes on where its chords allow it (they go round in 16). 'neo': Neo City's own music (neo_music.py) while its lights are on, the theme is back with the sun.
 SCORE = [(4, 43),                 # out in space, down past the satellite, the room, the football, the car park, the boat; the break round the power station; the bright theme with the walker
-         (32, 4), (16, 8), (20, 4), (40, 5),       # into the tunnel: the break; the theme on the picture he puts his foot down (film.py times: bar 47 of the take); the bright one as he comes over the hill and there is Neo City
-         ('neo', 8),              # its night
-         (16, 16),                # the sun is back: its airport, the crashes
+         (32, 4), (16, 8), (40, 2),                 # into the tunnel: the break; the theme on the picture he puts his foot down (film.py times: bar 47 of the take), out of the mountain, along the road
+         ('neo', 8),              # Neo City's night
+         (24, 9), (17, 15),       # the sun is back: its airport; home again, the five crashes
          (32, 4), (36, 12),       # the break over the coast; the castle and two races
-         (16, 8), (8, 8),         # the end of the race; the groove: the night road and the bar
+         (16, 9), (9, 7),         # the end of the race; the groove: the bar
          (16, 16), (40, 8), (48, 4)]                # bowling, the jet's stairs, the lake; the rocket and the parachute; the end under the megalodon
 NEO = ('tools/video/neo.ogg', 2.0, -5.4)            # (its first beat is so many seconds into the file; dB)
 # THE FILM IS ONE TAKE between the opening and the name (tools/video/one_take.py; its scenes: one_take_cut.py): the clip `take`, cut nowhere. What is heard at
@@ -32,20 +32,18 @@ AT = {
  'boat': ('boat', 'Speedboat', ['harbor/boat_run -9', 'harbor/boat_wash -11']),
  'powerRound': ('power', 'The power station', ['waterfall_loop -29', 'harbor/quay -26']),
  'hike': ('hike', 'Up the volcano', [*steps('crunch', 13, -17, .5), 'bird_7 -20 @3.7']),
- 'nightRoad': ('night', 'The night', []),
- 'barEve': (0, 0, ['party/crowd -14', SEA]),
+ 'barEve': ('night', 'The beach bar', ['party/crowd -14', SEA]),
  'bowling': (0, 0, ['party/crowd -18', 'party/strike -20 @-.6+2.4', 'party/drop -9 @1.72', 'party/roll -5 @1.74+2.6', 'party/strike -4 @4.33']),
  'boarding': ('morning', 'Boarding', ['@city_air -12', *steps('hard', 6, -18, .8, .5)]),
  'tunThrough': ('tunnel', 'Through the mountain', []),
- 'neoHill': ('neo', 'Neo City', ['@morning_air -16']),
- 'neoCity': (0, 0, ['%city -11', '%neon -20 @8.6+9', '%passage -9 @10.3+6', 'party/crowd -22 @10.3+5.6']),
+ 'neoCity': ('neo', 'Neo City', ['%city -11', '%neon -20 @8.6+9', '%passage -9 @10.3+6', 'party/crowd -22 @10.3+5.6']),
  'neoAir': (0, 0, ['@morning_air -18', 'jet_flyby_3 -9 @.3']),
- **{n: (0, 0, crash(None, *q)) for n, q in dict(                    # (each from the moment it hits)
-    cStop=[('heavy_3', 0, -3), ('mid_1', .06, -5), ('glass_shatter', .05, -6), ('heavy_6', .55, -8), ('knock_3', 1.05, -10), ('knock_5', 1.4, -13)],
-    cHead=[('heavy_1', 0, -1), ('heavy_5', .02, -4), ('glass_shatter', .04, -9), ('mid_4', .35, -8), ('scrape_1', .5, -13), ('light_2', .9, -13)],
-    cLamp=[('heavy_4', 0, -3), ('mid_3', .05, -6), ('glass_crack_2', .08, -8), ('knock_2', .8, -8), ('light_5', 1.0, -13)],
-    cGate=[('mid_6', 0, -3), ('knock_1', .02, -5), ('knock_4', .45, -11), ('light_7', .7, -13)],
-    cDirt=[('mid_5', 0, -5), ('knock_6', .06, -6), ('mid_2', .4, -8), ('light_1', .7, -12), ('knock_3', .9, -11)]).items()},
+ # (the crashes: sounds at moments of the run itself, "@t<60ths of a second after he is set on his way>": crash_cut.py; slow motion counts as it is seen)
+ 'cBales': ('crash', 'Five crashes', crash(('knock_3', 74, -12), ('mid_2', 126, -5), ('knock_6', 130, -7), ('mid_6', 138, -9), ('heavy_6', 186, -9))),
+ 'cTyres': (0, 0, crash(('light_2', 128, -12), ('mid_5', 181, -3), ('knock_1', 183, -5), ('knock_6', 187, -7), ('knock_3', 194, -9), ('scrape_1', 204, -11), ('light_5', 222, -13))),
+ 'cAlley': (0, 0, crash(('knock_1', 136, -3), ('mid_1', 137, -4), ('knock_4', 142, -7), ('knock_5', 150, -10), ('heavy_3', 172, -4), ('glass_shatter', 174, -8), ('light_7', 200, -13))),
+ 'cQueue': (0, 0, crash(('heavy_1', 166, -1), ('heavy_5', 168, -4), ('glass_shatter', 169, -8), ('mid_4', 184, -6), ('heavy_4', 198, -4), ('scrape_1', 206, -12), ('mid_3', 222, -7), ('glass_crack_2', 224, -10), ('heavy_6', 240, -8))),
+ 'cLeap': (0, 0, [*crash(('light_2', 178, -14), ('heavy_1', 297, 0), ('heavy_3', 299, -4), ('glass_shatter', 299, -7), ('knock_2', 306, -8), ('scrape_1', 312, -9), ('mid_3', 330, -11)), SEA]),
  'overHarbour': ('coast', 'Over the coast', [SEA, 'harbor/horn -15 @.5']),
  'overIsland': (0, 0, [SEA, 'bird_5 -20 @.6']),
  'overCastle': (0, 0, ['@morning_air -14', 'bird_7 -21 @.8']),
@@ -58,19 +56,20 @@ AT = {
           'mega_crash -5 @3.32+1.0', 'crash/heavy_5 -7 @3.38']),                       # it comes, the jaws are round the lens: cut (nothing from inside it)
 }
 DUCK = {'mega': .12}                                  # how much of the score is left at a place
-def hit(T, name, j):
-    """When the driven car of a scene hits something, in seconds after the scene's own beginning: the hardest jolt of its track."""
-    q = next(s for s in j['seq'] if s['clip'] == name); a = [[float(v) for v in l.split()[1:]] for l in open(f'{T}/{name}.trk') if l.startswith('c ')]; f = {int(r[0]): r[1:4] for r in a}; best = (0, 0)
-    for k in range(max(q['first'] + 30, 640 + 30), q['first'] + q['frames'] - 20):      # (crash_cut.py THROW: not the bump of being set down)
-        if all(i in f for i in (k - 3, k, k + 3)): u, v, w = f[k - 3], f[k], f[k + 3]; best = max(best, (sum((w[i] - 2 * v[i] + u[i]) ** 2 for i in range(3)), k))
-    return (q['start'] + best[1] - q['first'] - q['scene']) / 60
+def when(name, tick, j, T0=640, FINE=2):
+    """That moment of a crash's run in the film, in seconds of the take."""
+    q = next(s for s in j['seq'] if s['clip'] == name); k = T0 + FINE * tick - q['first']; n = 0; at = 0
+    for at, m in enumerate(q['parts'] if isinstance(q['parts'], list) else [q['parts']] * q['frames']):
+        n += m
+        if n > k: break
+    return (q['start'] + at) / 60
 def one_take():
     import json, os
     j = json.load(open(os.environ.get('TAKE', 'build/trshot/video/take') + '/take.json')); q = [(s['clip'], s['scene'] / 60) for s in j['seq'] if 'scene' in s]; out = []; end = j['frames'] / 60
     begin = [0.0] + [t - .4 for _, t in q[1:]] + [end]
     for (name, t), a, b in zip(q, begin, begin[1:]):
         c, title, snd = AT[name]
-        if any('@!' in x for x in snd): h = hit(os.environ.get('TAKE', 'build/trshot/video/take'), name, j) + t - a; snd = [x.split('@!')[0] + f"@{max(h + float(x.split('@!')[1]), 0):.2f}" if '@!' in x else x for x in snd]
+        snd = [x.split('@t')[0] + f"@{max(when(name, int(x.split('@t')[1]), j) - a, 0):.2f}" if '@t' in x else x for x in snd]
         if c: out.append(('#', c, title, t - a))
         out.append(('take', round(a * 60) / 60, round(b * 60) / 60 - round(a * 60) / 60, *(['+take -2'] if not out[1:] else []), *snd))
     return out, {round(a * 60) / 60: DUCK[n] for (n, _), a in zip(q, begin) if n in DUCK}

@@ -1,11 +1,12 @@
 # The film's drives on the long road, laid on it as it lies now (assets/sectors/city-old-mill; run it again when `vibe_sectors link` made the road anew):
 #   python tools/video/routes.py        -> tunnel.route (what the race car drives: x y z and how fast), tunnel.road (the camera's own way there: x y z and how fast its bends can be
-#                                          taken, from 400 m before the near mouth), hill.route (up the hill before Neo City and over its top)
-# Then `one_take.py scout` and its test drives s_tunThrough and s_neoHill (one_take_cut.py: the scenes; `plan` names the pictures he is in, lifts, is slowest, is out).
+#                                          taken, from 400 m before the near mouth), tunnel.push (what the film adds to that)
+# Then `one_take.py scout` and its test drives s_tunThrough (one_take_cut.py: the scenes; `plan` names the pictures he is in, lifts, is slowest, is out).
 import glob, math, os, subprocess
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 D = 'assets/sectors/city-old-mill'; LANE, STEP = 1.55, 2.5      # (m to the right of its middle; m from point to point)
+LIFT = 300.0      # (m into the tunnel he lifts and goes down through the gears)
 def road():
     """Its middle, piece after piece: (piece, x, y, z), and the tunnel's two mouths (metres along it)."""
     out = []; bores = []
@@ -45,8 +46,8 @@ def course(P, out, sig=28.0, turn=1.2):
 def write(name, P, v, f='%.1f'): open('tools/video/' + name, 'w', newline='\n').write(''.join(('%.2f %.2f %.2f ' + f + '\n') % (*p, w) for p, w in zip(P, v)))
 if __name__ == '__main__':
     R, s, into, out = road(); print('the road %.0f m; the tunnel from %.0f to %.0f: its mouths at x %.0f and %.0f' % (s[-1], into, out, np.interp(into, s, R[:, 1]), np.interp(out, s, R[:, 1])))
-    g, P, k = lay(R, s, into - 135, out + 700); d = g - into; v = np.minimum(np.sqrt(7.0 / np.maximum(k, 1e-5)), 72.0)      # (.7 g in the bends)
-    v = np.where((d > -200) & (d < 212), np.minimum(v, 30), v); v = np.where((d >= 212) & (d < 217), 22.0, v); v = braked(v); write('tunnel.route', P, v); print('tunnel.route', len(P), 'at its far mouth %.0f m/s' % v[np.argmin(abs(g - out))])      # (the lift, the brakes, two gears down)
+    g, P, k = lay(R, s, into - 135, out + 700); d = g - into; v = np.minimum(np.sqrt(np.where(d < 0, 9.0, 13.0) / np.maximum(k, 1e-5)), 95.0)      # (.9 g in the bends before it, 1.3 beyond: a race car)
+    v = np.where((d > -200) & (d < LIFT), np.minimum(v, 58), v); v = np.where((d >= LIFT) & (d < LIFT + 5), 36.0, v); v = braked(v, 13.0); write('tunnel.route', P, v); print('tunnel.route', len(P), 'at its far mouth %.0f m/s' % v[np.argmin(abs(g - out))])      # (the lift, the brakes, two gears down)
+    p = lambda a: '%.1f %.1f' % (np.interp(a, d, P[:, 0]), np.interp(a, d, P[:, 2])); L = out - into      # (what the film adds to his engine and brakes, VIBE_FILM_PUSH: a hard kick out of the lift, down again before the light)
+    open('tools/video/tunnel.push', 'w', newline='\n').write(f'{p(LIFT - 50)} {p(LIFT + 4)} -7 128\n{p(LIFT + 5)} {p(LIFT + 330)} 16 318\n{p(L - 520)} {p(L - 300)} 17 318\n{p(L - 175)} {p(L + 30)} -8 186\n')
     g, P, k = lay(R, s, into - 400, out + 2700, 0.0); P, v, c = course(P, out - (into - 400)); P, v = P[c < out - into + 2700], v[c < out - into + 2700]; write('tunnel.road', P, v, '%.0f'); print('tunnel.road', len(P))
-    TOP = np.array([-22197.0, -3703.0]); m = np.hypot(R[:, 1] - TOP[0], R[:, 3] - TOP[1]); w = np.nonzero(m < 260)[0]; top = s[w[np.argmax(R[w, 2])]]; print('the hill\'s top at %.0f m: (%.0f, %.0f, %.0f)' % (top, *[np.interp(top, s, R[:, i]) for i in (1, 2, 3)]))
-    g, P, k = lay(R, s, top - 620, top + 500); v = braked(np.minimum(np.sqrt(6.0 / np.maximum(k, 1e-5)), 34.0)); write('hill.route', P, v); print('hill.route', len(P), 'over the top at %.0f m/s; bends at least %.0f m' % (v[np.argmin(abs(g - top))], 1 / k.max()))
