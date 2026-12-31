@@ -111,6 +111,17 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
             if (roots::is_root(v.v) && v.p.y > 0.03f)
                 foot = std::max(foot, glm::length(glm::vec2(v.p.x, v.p.z)));
         a.foot = foot > 0.0f ? std::clamp(0.75f * foot, 0.6f, 3.5f) : 0.0f;
+        // (the stem: bark of priority 0 that is no root; the lowest ring where none lies at breast height)
+        if (a.species <= 1) {
+            float stem = 0.0f, low = 0.0f, low_y = 1e9f;
+            for (const auto& v : a.lods[0].verts) {
+                if (v.v != 8.0f || v.u >= 1.0f || v.p.y < -0.01f) continue;
+                const float r = glm::length(glm::vec2(v.p.x, v.p.z));
+                if (v.p.y > 0.7f && v.p.y < 1.9f) stem = std::max(stem, r);
+                if (v.p.y < low_y - 0.02f) { low_y = v.p.y; low = r; }
+            }
+            a.trunk_r = std::min(stem > 0.0f ? stem : low, 1.1f);
+        }
         return rmax;
     };
     // Conifers include a dedicated larch, even when no seed rolls one.
@@ -119,7 +130,8 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
     for (int v = 0; v < 10; ++v) {                     // (10: was 7)
         VegArchetype a; a.species = 0;
         const float kind = float(v % 4);
-        float H  = (kind == 0 ? 8.0f : kind == 1 ? 11.0f : kind == 2 ? 15.0f : 12.0f) + 3.0f * U(rng);
+        // (2026-12-31, the owner: "more variation. Thicker and longer trees": 10 to 27 m, was 8 to 18)
+        float H  = (kind == 0 ? 10.0f : kind == 1 ? 14.5f : kind == 2 ? 21.0f : 16.5f) + (kind == 0 ? 4.0f : 6.0f) * U(rng);
         int   tiers = 6 + int(U(rng) * 3.0f) + (kind == 2 ? 2 : 0);
         float r0 = (kind == 2 ? 1.9f : kind == 3 ? 3.1f : 2.4f) + 0.6f * U(rng);
         PineParams p{ H, tiers, r0, U(rng) * 6.28f, (U(rng) - 0.5f) * 0.6f };
@@ -132,7 +144,7 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
     // Old pines: 3 giants (20 m+), for the old-growth stands.
     for (int v = 0; v < 5; ++v) {
         VegArchetype a; a.species = 0; a.old = true;
-        PineParams p{ 20.5f + 2.0f * float(v) + 1.5f * U(rng), 9, 3.5f + 0.5f * U(rng), U(rng) * 6.28f, (U(rng) - 0.5f) * 0.9f, true };
+        PineParams p{ 25.0f + 2.4f * float(v) + 2.0f * U(rng), 9, 3.5f + 0.5f * U(rng), U(rng) * 6.28f, (U(rng) - 0.5f) * 0.9f, true };
         for (int l = 0; l < kVegLods; ++l) build_pine(a.lods[l], p, l, lo, hi);
         finish(a); out.push_back(std::move(a));
     }
@@ -145,7 +157,7 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
                               : kind == 1 ? glm::vec2(0.70f, 1.45f)    // tall narrow
                               : kind == 2 ? glm::vec2(1.00f, 1.05f)    // round
                                           : glm::vec2(0.80f, 0.85f);   // young
-        OakParams p{ (kind == 1 ? 9.5f : kind == 3 ? 5.5f : 7.0f) + 3.0f * U(rng),
+        OakParams p{ (kind == 1 ? 13.5f : kind == 3 ? 6.5f : 10.0f) + (kind == 1 ? 5.0f : 4.0f) * U(rng),
                      4 + int(U(rng) * 3.5f), U(rng) * 6.28f, (1.8f + 0.9f * U(rng)) * crown.x,
                      glm::vec3((U(rng) - 0.5f) * 0.8f, 0.0f, (U(rng) - 0.5f) * 0.8f),
                      crown, 4 + int(U(rng) * 4.0f) };
@@ -158,7 +170,7 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
     for (int v = 0; v < 5; ++v) {
         VegArchetype a; a.species = 1; a.old = true;
         const glm::vec2 crown(1.40f + 0.12f * float(v), 0.95f);
-        OakParams p{ 11.0f + 1.0f * float(v) + 1.0f * U(rng), 6, U(rng) * 6.28f, 3.2f * crown.x,
+        OakParams p{ 14.5f + 1.5f * float(v) + 1.5f * U(rng), 6, U(rng) * 6.28f, 3.2f * crown.x,
                      glm::vec3((U(rng) - 0.5f) * 1.0f, 0.0f, (U(rng) - 0.5f) * 1.0f), crown, 7, true };
         for (int l = 0; l < kVegLods; ++l) build_oak(a.lods[l], p, l, lo, hi, tiny, ultra);
         finish(a); out.push_back(std::move(a));
@@ -345,8 +357,9 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
             o.leaf_size = (a.species == 0 ? 0.21f : 0.27f) + 0.030f * s.height;
             if (s.leaf == wild::JuniperLeaf) o.leaf_size = 0.34f;
             o.leaf_size_variance = 0.3f;
-            o.leaf_count = k == wild::HollyTree || a.species == 1 ? 6 : 3;
+            o.leaf_count = k == wild::HollyTree || a.species == 1 ? (s.height > 15.0f ? 8 : 6) : s.height > 20.0f ? 4 : 3;
             o.roots = s.roots;
+            o.habit.girth = s.girth; o.habit.crook = s.crook; o.habit.fork = s.fork;
         }
         o.seed = (uint32_t(seed) ^ 0x71D5C3u) + 7919u * uint32_t(k);
         o.leaf_kind = float(s.leaf);
@@ -939,7 +952,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
                     vi.pos_scale = glm::vec4(x, h - 0.05f, z, scale);
                     vi.rot_arch_phase = glm::vec4(u() * 6.2831853f, float(ai), u() * 6.2831853f, 0.0f);
                     out.push_back(vi);
-                    float tr = 0.38f * scale;
+                    const float tr = trunk_half(arch[size_t(ai)].trunk_r, scale);
                     cols.push_back({ glm::vec3(x - tr, h - 0.5f, z - tr),
                                      glm::vec3(x + tr, h + arch[size_t(ai)].height * scale * 0.6f, z + tr), 1 });
                     if (pine) ++st.pines; else ++st.broadleaf;
@@ -1091,7 +1104,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
                 const VegArchetype& A = arch[size_t(newer.model[f.p.kind])];
                 if (!f.bush) {
                     if (!try_mark(f.x, f.z, A.height * f.p.scale > 7.0f ? 2.4f : 1.2f)) continue;
-                    const float tr = 0.38f * f.p.scale * std::min(1.0f, A.height / 11.0f);
+                    const float tr = trunk_half(A.trunk_r, f.p.scale);
                     cols.push_back({ glm::vec3(f.x - tr, f.h - 0.5f, f.z - tr), glm::vec3(f.x + tr, f.h + A.height * f.p.scale * 0.6f, f.z + tr), 1 });
                     ++(A.species == 0 ? st.pines : st.broadleaf);
                 }
@@ -1133,7 +1146,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
                             vi.pos_scale = glm::vec4(x, h - 0.05f, z, scale);
                             vi.rot_arch_phase = glm::vec4(u() * 6.2831853f, float(ai), u() * 6.2831853f, 0.0f);
                             out.push_back(vi);
-                            const float tr = 0.38f * scale;
+                            const float tr = trunk_half(arch[size_t(ai)].trunk_r, scale);
                             cols.push_back({ glm::vec3(x - tr, h - 0.5f, z - tr),
                                              glm::vec3(x + tr, h + arch[size_t(ai)].height * scale * 0.6f, z + tr), 1 });
                             if (pine) ++st.pines; else ++st.broadleaf;

@@ -233,7 +233,7 @@ struct VulkanEngine::WvState {
     stand::Palette palette;
     wild::Models newer;                            // (the northern trees and bushes of wild_trees.h)
     std::vector<int> river_shrubs;                 // river-bank scrub (world_props.h river_shrub_density)
-    std::vector<float> arch_h;
+    std::vector<float> arch_h, arch_trunk;      // (VegArchetype::height, trunk_r)
     std::vector<float> arch_foot;             // (VegArchetype::foot: a tree's bare ring - the drawn ground's rise is measured over it)
     float water_level = 20.9f;
     int   octaves = 10;
@@ -608,7 +608,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             const float bury=(snag || high) ? .05f+.32f*(1.f-ny)*scale : .05f;
             r.vi.pos_scale = glm::vec4(x, h - bury, z, scale);
             r.vi.rot_arch_phase = glm::vec4(rot * 6.2831853f, float(ai), phase * 6.2831853f, 0.0f);
-            const float tr = 0.38f * scale;
+            const float tr = trunk_half(S.arch_trunk[size_t(ai)], scale);
             r.col = { glm::vec3(x - tr, h - 0.5f, z - tr), glm::vec3(x + tr, h + S.arch_h[size_t(ai)] * scale * 0.6f, z + tr), 1 };      // (round: a trunk)
             lift_foot(r, ai, h, scale);
             trees.push_back(r);
@@ -662,7 +662,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 if (h < wl + 2.0f) continue;
                 r.vi.pos_scale = glm::vec4(x, h - 0.05f - 0.25f * (1.0f - s.ny) * p.scale, z, p.scale);
                 r.vi.rot_arch_phase = glm::vec4(t.rot * 6.2831853f, float(ai), t.phase * 6.2831853f, 0.0f);
-                const float tr = 0.38f * p.scale * std::min(1.0f, S.arch_h[size_t(ai)] / 11.0f);
+                const float tr = trunk_half(S.arch_trunk[size_t(ai)], p.scale);
                 r.col = { glm::vec3(x - tr, h - 0.5f, z - tr), glm::vec3(x + tr, h + tall * 0.6f, z + tr), 1 };
                 lift_foot(r, ai, h, p.scale);
                 trees.push_back(r);
@@ -1344,7 +1344,7 @@ void PlantsSys::wv_update(glm::vec3 eye) {
         WvState& S = *eng.wv_;
         for (size_t a = 0; a < eng.veg_arch_.size(); ++a) {
             const auto& A = eng.veg_arch_[a];
-            S.arch_h.push_back(A.height);
+            S.arch_h.push_back(A.height); S.arch_trunk.push_back(A.trunk_r);
             S.arch_foot.push_back(A.foot);
             if (A.garden >= 0) continue;                                         // (garden plants: only in the buildings' planters - garden.h)
             if (A.wild >= 0) { S.newer.model[A.wild] = int(a); continue; }
