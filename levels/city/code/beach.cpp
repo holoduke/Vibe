@@ -432,7 +432,7 @@ static void party_lights_add(glm::vec3 eye) {
         L = LightIn{}; L.pos = R.heads[k] + R.head_dir[k] * 0.3f; L.dir = R.head_dir[k];
         L.reach = 24.0f; L.falloff = -6.0f; L.size = 0.05f;
         L.cos_outer = std::cos(glm::radians(8.5f)); L.cos_inner = std::cos(glm::radians(5.0f));
-        L.col = R.head_col[k] * 36.0f; L.flags = kVlShadow;
+        L.col = R.head_col[k] * 12.0f; L.flags = kVlShadow;       // (36 until 2026-12-31: a pale shirt in the beam burnt out to a white blot)
         light_list_add(L);
     }
     for (size_t k = 0; k < R.pars.size() && k < size_t(kMaxPars); ++k) {

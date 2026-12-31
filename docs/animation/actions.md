@@ -562,7 +562,7 @@ The thirteen clips are in `assets/character/life_motion.qanim`, made with the lo
 
 ## Techno on the dance floor (2026-12-23)
 
-`assets/character/club_motion.qanim` holds 16 generated moves of 16 beats each (`kimodo_party_tech_<move>_<a|b>`: trance, side, stomp, running, pound, kick, low, jump). `tools/anim/kimodo_techno.py` writes the key poses the generator is held to. `vibe_animcook` closes their loops. `party_floor.h move_of` picks among them by the music and the hour.
+`assets/character/club_motion.qanim` holds 16 generated moves of 16 beats each (`kimodo_party_tech_<move>_<a|b>`: trance, side, stomp, running, pound, kick, low, jump). Seven of them are danced since 2026-12-31 ("Real dancers", below). `tools/anim/kimodo_techno.py` writes the key poses the generator is held to. `vibe_animcook` closes their loops. `party_floor.h move_of` picks among them by the music and the hour.
 
 ## Follow-through between motions (2026-12-23)
 
@@ -611,6 +611,10 @@ break music of a known tempo; annotations CC BY 4.0, `docs/credits.md`). `tools/
   dances had the hand bent across the arm. Now it is "on along the forearm" (`dance_takes.py ENDS`), hanging up to some 12 degrees (`loose`); the test
   `[dancewrist]` measures the bend of every dance. The bar's dancers have the club's living hands on top (`engine/party_hands.h`: calm dances a
   slow opening and closing, the others a give on the beat).
+- **In the club too** (`engine/party_floor.h kMoves`): of the dances made from text only those stay whose hands keep off the dancer's own face. Measured over the whole
+  loop (finger line to the middle of the head under 17 cm): `tech_low_b` 97 %, `tech_trance_a` 89 %, `tech_low_a` 74 %, `club_shuffle` 39 %, `club_snap` 37 %, `tech_pound_a` 34 %;
+  the nineteen real ones 0 %. Fourteen went, house dancers' steps came in their place, at the techno hours as well. The test `[danceface]` holds every dance in use to 4 %
+  (`VIBE_TEST_HAND_DUMP=1` prints a line each). Of the techno drop's dancers 18 % jump with their arms up (it was 40 %, and one take is left of the two).
 - Left out after cooking: a sliding step whose planted foot moved 12 cm/s. The others: 0.4 to 9 cm/s (the log of the cook).
 - Judged in the game (`VIBE_TEST_BEACH=21.6,1`, `VIBE_TEST_BEACH_FULL=1`), from three sides and close by.
 

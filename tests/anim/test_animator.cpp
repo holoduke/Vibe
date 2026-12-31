@@ -22,6 +22,7 @@
 #include <array>
 #include <functional>
 #include <random>
+#include <set>
 
 using namespace vibe;
 using namespace vibe::anim;
@@ -3219,6 +3220,37 @@ TEST_CASE("real asset: a dancer's hand goes on where his forearm points", "[anim
         CHECK(std::max(most[0], most[1]) < 35.0f); worst = std::max(worst, std::max(most[0], most[1]));
     }
     CHECK(dances == 19); CHECK(worst > 1.0f);
+}
+
+// No dance lays a hand on the dancer's own face, or an arm across it. (2026-12-31: seen in the club's film, a woman with her palm over her eyes.)
+TEST_CASE("real asset: a dancer's hands stay off his own face", "[anim][animator][asset][hands][danceface]") {
+    AnimationSet set;
+    const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/"; std::string why;
+    if (!set.load((dir + "soldier.qanim").c_str(), &why, (dir + "player_motion.qanim").c_str())) { WARN("the clips are not loaded (" << why << "): skipped"); return; }
+    const IAnimationRuntime& rt = *set.runtime; auto ctx = rt.create_context(1);
+    std::vector<Transform> p(size_t(rt.skeleton().size())); std::vector<glm::mat4> m(p.size());
+    auto to_line = [](glm::vec3 q, glm::vec3 a, glm::vec3 b) { const glm::vec3 d = b - a; const float k = std::clamp(glm::dot(q - a, d) / std::max(glm::dot(d, d), 1e-6f), 0.0f, 1.0f); return glm::length(q - a - d * k); };
+    std::set<std::string> dances; for (const party::Move& d : party::kMoves) dances.insert(d.clip); for (const party::Dance& d : party::kDances) dances.insert(d.clip);
+    int seen = 0;
+    for (ClipId c = 0; c < rt.num_clips(); ++c) {
+        const std::string name = rt.clip(c).name; if (!dances.count(name) && !name.starts_with("dancer_")) continue;
+        ++seen; float hand = 9.0f, arm = 9.0f; int n = 0, on_face = 0, over = 0, high = 0;
+        for (float t = 0.0f; t < rt.clip(c).duration; t += 1.0f / 30.0f, ++n) {
+            rt.sample(*ctx, 0, c, t, p); rt.local_to_model(*ctx, p, m);
+            const glm::vec3 head0(m[size_t(rt.rig()[Role::Head])][3]), neck(m[size_t(rt.rig()[Role::Neck])][3]); const glm::vec3 head = head0 + glm::normalize(head0 - neck) * 0.09f;
+            float near_hand = 9.0f; bool o = false, hi = false;
+            for (int h = 0; h < 2; ++h) {
+                const glm::vec3 elbow(m[size_t(rt.rig()[h ? Role::RightForeArm : Role::LeftForeArm])][3]), wrist(m[size_t(rt.rig()[h ? Role::RightHand : Role::LeftHand])][3]), knuckle(m[size_t(set.hand[h].finger[1][0])][3]);
+                const glm::vec3 tip = knuckle + (knuckle - wrist) * 0.7f; near_hand = std::min(near_hand, to_line(head, wrist, tip)); arm = std::min(arm, to_line(head, elbow, wrist));
+                o = o || wrist.y > head.y + 0.12f; hi = hi || wrist.y > head0.y - 0.05f;
+            }
+            hand = std::min(hand, near_hand); on_face += near_hand < 0.17f; over += o; high += hi;
+        }
+        if (std::getenv("VIBE_TEST_HAND_DUMP")) std::printf("%-34s hand %5.1f cm  forearm %5.1f cm  on the face %3d %%  at the head's height %3d %%  over it %3d %%\n", name.c_str(), double(100.0f * hand), double(100.0f * arm), 100 * on_face / n, 100 * high / n, 100 * over / n);
+        INFO(name << ": a hand on the face in " << on_face << " of " << n << " pictures, the nearest " << 100.0f * hand << " cm from the head's middle, a forearm " << 100.0f * arm);
+        CHECK(on_face * 25 <= n); CHECK(arm > 0.19f);
+    }
+    CHECK(seen >= int(dances.size()));
 }
 
 TEST_CASE("living hands: everybody's own, never quite still, never a jump, no finger bent backwards", "[anim][hands]") {

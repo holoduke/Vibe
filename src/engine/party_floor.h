@@ -21,20 +21,20 @@ namespace vibe::party {
 enum class Kind : uint8_t { Calm, Groove, Hard, Hands, Spin, Clap, Drink, Trance, Techno, Jump };
 struct Move { const char* clip; int beats; Kind kind; };
 constexpr Move kMoves[] = {
-    // (dancer_*, 2026-12-31: real dancers' steps, eight beats each, danced to 110 .. 135 beats a minute - tools/anim/dance_takes.py - in place of the loops made from text)
+    // (dancer_*, 2026-12-31: real dancers' steps, eight beats each, danced to 110 .. 135 beats a minute - tools/anim/dance_takes.py - in place of the loops made from text.
+    //  Of those only the ones stay whose hands keep off the dancer's own face: in some a palm lay on it nine tenths of the time; test [danceface])
     { "kimodo_party_club_sway", 8, Kind::Calm }, { "dancer_house_easy", 8, Kind::Calm }, { "dancer_house_walk", 8, Kind::Calm }, { "dancer_hips", 8, Kind::Calm },
-    { "kimodo_party_club_groove", 20, Kind::Groove }, { "kimodo_party_club_snap", 13, Kind::Groove }, { "dancer_house_side", 8, Kind::Groove }, { "dancer_sway", 8, Kind::Groove },
+    { "dancer_house_side", 8, Kind::Groove }, { "dancer_sway", 8, Kind::Groove },
     { "dancer_side", 8, Kind::Groove }, { "dancer_cross", 8, Kind::Groove }, { "dancer_bounce", 8, Kind::Groove },
-    { "kimodo_party_club_bounce", 19, Kind::Hard }, { "kimodo_party_club_shuffle", 7, Kind::Hard }, { "kimodo_party_club_stomp", 21, Kind::Hard }, { "dancer_swing", 8, Kind::Hard },
-    { "dancer_knee", 8, Kind::Hard }, { "dancer_lunge", 8, Kind::Hard }, { "dancer_wide", 8, Kind::Hard },
+    { "dancer_swing", 8, Kind::Hard }, { "dancer_knee", 8, Kind::Hard }, { "dancer_lunge", 8, Kind::Hard }, { "dancer_wide", 8, Kind::Hard },
     { "dance_jump_hands", 4, Kind::Hands }, { "dance_clap_overhead", 4, Kind::Hands }, { "dance_disco_point", 4, Kind::Hands }, { "dance_wave_sway", 4, Kind::Hands },
     { "dance_spin", 4, Kind::Spin }, { "dance_side_clap", 8, Kind::Clap }, { "dance_drink_bounce", 4, Kind::Drink },
     // THE TECHNO HOURS' (2026-12-23, the owner: "dance moves much more techno style"): made with feet, hips and hands given on every beat, so that a
-    // foot comes down on the kick (tools/anim/kimodo_techno.py); two takes of each
-    { "kimodo_party_tech_trance_a", 16, Kind::Trance }, { "kimodo_party_tech_trance_b", 16, Kind::Trance }, { "kimodo_party_tech_side_a", 16, Kind::Techno }, { "kimodo_party_tech_side_b", 16, Kind::Techno },
-    { "kimodo_party_tech_stomp_a", 16, Kind::Techno }, { "kimodo_party_tech_stomp_b", 16, Kind::Techno }, { "kimodo_party_tech_running_a", 16, Kind::Techno }, { "kimodo_party_tech_running_b", 16, Kind::Techno },
-    { "kimodo_party_tech_pound_a", 16, Kind::Techno }, { "kimodo_party_tech_pound_b", 16, Kind::Techno }, { "kimodo_party_tech_kick_a", 16, Kind::Techno }, { "kimodo_party_tech_kick_b", 16, Kind::Techno },
-    { "kimodo_party_tech_low_a", 16, Kind::Techno }, { "kimodo_party_tech_low_b", 16, Kind::Techno }, { "kimodo_party_tech_jump_a", 16, Kind::Jump }, { "kimodo_party_tech_jump_b", 16, Kind::Jump } };
+    // foot comes down on the kick (tools/anim/kimodo_techno.py); and the house dancers, whose music has the same beat
+    { "kimodo_party_tech_side_a", 16, Kind::Techno }, { "kimodo_party_tech_side_b", 16, Kind::Techno }, { "kimodo_party_tech_stomp_b", 16, Kind::Techno }, { "kimodo_party_tech_running_a", 16, Kind::Techno },
+    { "kimodo_party_tech_running_b", 16, Kind::Techno }, { "kimodo_party_tech_kick_b", 16, Kind::Techno }, { "dancer_bounce", 8, Kind::Techno }, { "dancer_cross", 8, Kind::Techno }, { "dancer_swing", 8, Kind::Techno },
+    { "dancer_house_side", 8, Kind::Techno }, { "dancer_house_easy", 8, Kind::Trance }, { "dancer_house_walk", 8, Kind::Trance }, { "dancer_sway", 8, Kind::Trance }, { "dancer_hips", 8, Kind::Trance },
+    { "kimodo_party_tech_jump_a", 16, Kind::Jump } };
 constexpr int kMoveN = int(sizeof(kMoves) / sizeof(kMoves[0]));
 enum class Energy : uint8_t { Low, Groove, High, Drop };
 constexpr double kPhrase = 16.0;
@@ -52,7 +52,7 @@ inline int move_of(uint32_t who, double beats, Energy e, bool techno = false) {
     case Energy::Low: return pick(h < 0.70f ? Kind::Trance : h < 0.85f ? Kind::Calm : Kind::Techno, g);
     case Energy::Groove: return pick(h < 0.16f ? Kind::Trance : h < 0.22f ? Kind::Groove : Kind::Techno, g);
     case Energy::High: return pick(h < 0.05f ? Kind::Trance : h < 0.97f ? Kind::Techno : Kind::Spin, g);
-    default: return pick(h < 0.40f ? Kind::Jump : Kind::Techno, g);
+    default: return pick(h < 0.18f ? Kind::Jump : Kind::Techno, g);      // (one take is left with the arms up: a few of the floor, not two in five the same)
     }
     switch (e) {
     case Energy::Low: return pick(h < 0.72f ? Kind::Calm : Kind::Groove, g);
