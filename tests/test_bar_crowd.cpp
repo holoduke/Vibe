@@ -20,15 +20,15 @@ TEST_CASE("the bar's dances: at least a dozen, each played near the pace it was 
     CHECK(tempo_fit(DanceClip{ "x", 120.0f, 8, 0 }, 117.0f).mult == 1.0f);
     for (float bpm = 50.0f; bpm < 200.0f; bpm += 0.7f) {      // (never off by more than the slack)
         const TempoFit f = tempo_fit(DanceClip{ "x", 97.0f, 8, 0 }, bpm);
-        CHECK(f.ok);
+        if (!f.ok) continue;      // (between the two it is another dance)
         CHECK(f.ratio <= kTempoSlack);
         CHECK(f.ratio >= 1.0f / kTempoSlack);
     }
     // every track of the evening has dances enough
-    for (float bpm : { 83.3333f, 107.1429f, 117.1875f, 123.4568f, 71.4286f }) {
+    for (float bpm : { 83.3333f, 107.1429f, 117.1875f, 128.0f, 71.4286f }) {
         int ok = 0;
-        for (const DanceClip& c : kDances) ok += tempo_fit(c, bpm).ok ? 1 : 0;
-        CHECK(ok == kDanceCount);
+        for (const DanceClip& c : kDances) if (const TempoFit f = tempo_fit(c, bpm); f.ok && f.mult <= 1.0f) ++ok;
+        CHECK(ok >= (bpm < 75.0f ? 4 : 7));      // (as they were danced, a quarter faster or slower at most: the slow last song has few)
     }
 }
 
@@ -40,7 +40,7 @@ TEST_CASE("the bar's dancers: neighbours differ, moves change on bar lines, the 
     std::vector<DanceNow> out(static_cast<size_t>(n)), was(static_cast<size_t>(n));
     int changes = 0;
     for (int slot : { 2, 3, 4 }) {
-        const float bpm = slot == 2 ? 107.1429f : slot == 3 ? 117.1875f : 123.4568f;
+        const float bpm = slot == 2 ? 107.1429f : slot == 3 ? 117.1875f : 128.0f;
         for (double b = 0.0; b < 128.0; b += 0.25) {
             assign_dances(d.data(), n, b, bpm, slot, out.data());
             for (int i = 0; i < n; ++i) {

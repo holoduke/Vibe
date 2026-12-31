@@ -134,7 +134,13 @@ bool make_loop(const SkeletonDef& s, const RawClip& in, const LoopParams& p, Raw
         return b;
     };
     Best best;
-    {
+    if (p.given_beats > 0) {
+        const float beat = 60.0f * rate / p.given_bpm;
+        best.L = beat * float(p.given_beats); best.beats = p.given_beats; best.a = int(std::lround(p.given_first * beat));
+        if (float(best.a) + best.L > float(F - 1)) best.a = int(float(F - 1) - best.L);      // (the last beat's end is a hair past the take's)
+        if (best.a >= 0) seam_cost(best.a, best.L, &best.cm);
+        rep.bpm = p.given_bpm;
+    } else {
         // THE LOOP FIRST: the stretch that comes back to itself best, 1.6 .. 6.5 s (a dance) or min_s .. max_s,
         // longer preferred a little; then (a dance) how many beats it holds - 4 or 8, the one whose tempo is
         // in min_bpm .. max_bpm and whose beat the signal repeats at best (the prior's tempo breaks a tie).
@@ -196,7 +202,7 @@ bool make_loop(const SkeletonDef& s, const RawClip& in, const LoopParams& p, Raw
         for (int j = 0; j < J; ++j) o.at(M, j) = o.at(0, j);
     }
     // ---- turned round so frame 0 is on a beat with the hips at their lowest
-    if (p.beat) {
+    if (p.beat && p.given_beats <= 0) {
         const int per = M / best.beats;
         std::complex<double> c(0.0, 0.0);
         for (int i = 0; i < M; ++i) {

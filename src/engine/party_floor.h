@@ -21,11 +21,12 @@ namespace vibe::party {
 enum class Kind : uint8_t { Calm, Groove, Hard, Hands, Spin, Clap, Drink, Trance, Techno, Jump };
 struct Move { const char* clip; int beats; Kind kind; };
 constexpr Move kMoves[] = {
-    { "kimodo_party_club_sway", 8, Kind::Calm }, { "dance_slow_sway", 4, Kind::Calm }, { "dance_head_nod", 4, Kind::Calm }, { "dance_hip_sway", 2, Kind::Calm },
-    { "kimodo_party_club_groove", 20, Kind::Groove }, { "kimodo_party_club_snap", 13, Kind::Groove }, { "dance_two_step", 2, Kind::Groove }, { "dance_step_touch", 2, Kind::Groove },
-    { "dance_body_roll", 4, Kind::Groove }, { "dance_salsa", 2, Kind::Groove }, { "dance_arm_roll", 4, Kind::Groove },
-    { "kimodo_party_club_bounce", 19, Kind::Hard }, { "kimodo_party_club_shuffle", 7, Kind::Hard }, { "kimodo_party_club_stomp", 21, Kind::Hard }, { "dance_twist", 4, Kind::Hard },
-    { "dance_kick_step", 2, Kind::Hard }, { "dance_shuffle", 4, Kind::Hard }, { "dance_shimmy", 2, Kind::Hard },
+    // (dancer_*, 2026-12-31: real dancers' steps, eight beats each, danced to 110 .. 135 beats a minute - tools/anim/dance_takes.py - in place of the loops made from text)
+    { "kimodo_party_club_sway", 8, Kind::Calm }, { "dancer_house_easy", 8, Kind::Calm }, { "dancer_house_walk", 8, Kind::Calm }, { "dancer_hips", 8, Kind::Calm },
+    { "kimodo_party_club_groove", 20, Kind::Groove }, { "kimodo_party_club_snap", 13, Kind::Groove }, { "dancer_house_side", 8, Kind::Groove }, { "dancer_sway", 8, Kind::Groove },
+    { "dancer_side", 8, Kind::Groove }, { "dancer_cross", 8, Kind::Groove }, { "dancer_bounce", 8, Kind::Groove },
+    { "kimodo_party_club_bounce", 19, Kind::Hard }, { "kimodo_party_club_shuffle", 7, Kind::Hard }, { "kimodo_party_club_stomp", 21, Kind::Hard }, { "dancer_swing", 8, Kind::Hard },
+    { "dancer_knee", 8, Kind::Hard }, { "dancer_lunge", 8, Kind::Hard }, { "dancer_wide", 8, Kind::Hard },
     { "dance_jump_hands", 4, Kind::Hands }, { "dance_clap_overhead", 4, Kind::Hands }, { "dance_disco_point", 4, Kind::Hands }, { "dance_wave_sway", 4, Kind::Hands },
     { "dance_spin", 4, Kind::Spin }, { "dance_side_clap", 8, Kind::Clap }, { "dance_drink_bounce", 4, Kind::Drink },
     // THE TECHNO HOURS' (2026-12-23, the owner: "dance moves much more techno style"): made with feet, hips and hands given on every beat, so that a

@@ -21,6 +21,9 @@ data the game's people move with. A release carries the same lines in `CREDITS.t
   clean backbone), and the walking / standing base when LaFAN1 is not there.
 - **CMU Graphics Lab Motion Capture Database**, http://mocap.cs.cmu.edu - "The data used in this project was obtained
   from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." Runs and everyday actions.
+- **AIST++ Dance Motion Dataset**, annotations by Google LLC, CC BY 4.0, https://google.github.io/aistplusplus_dataset - Li, Yang, Ross, Kanazawa,
+  "AI Choreographer: Music Conditioned 3D Dance Generation with AIST++", ICCV 2021; the dancers and the music: Tsuchida, Fukayama, Hamasaki, Goto, "AIST Dance Video Database",
+  ISMIR 2019. Nineteen loops of eight beats, changed (retargeted, calmed, closed), in `assets/character/dance_motion.qanim` (`dancer_*`). How: `docs/animation/actions.md` "Real dancers".
 - **Tennis strokes** (forehands, backhands, slices, the serve and the smash): body motion of players estimated from video, from the tennis data of the "Motion Dataset and Model" course material
   (https://github.com/ucacaxm/MotionDatasetAndModel; no licence named there; non-commercial use here). Nineteen strokes were fitted to our skeleton
   and stand cooked in `assets/character/tennis_motion.qanim`; the recordings themselves are not in the repository. How: `docs/animation/actions.md` "Tennis players".

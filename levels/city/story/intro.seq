@@ -130,11 +130,12 @@ shot 38.5 handheld 0.35
 #      ROUND 10 (the owner: "don't show the feet when he steps out - makes animation quirks"): a medium shot now, 50 mm from
 #      eye height looking a little up - the picture's foot is at his belt in the doorway and stays over his knees while he
 #      steps down; the door's top and the bus's roof line stay in it
-#      2026-12-25: 36 mm, so that the bag and the hand that holds it are in it (the feet still are not)
+#      2026-12-25: 36 mm, so that the bag and the hand that holds it are in it. 2026-12-31 (the owner: "hide the feet, slightly
+#      zoom in": they were in it when he walked nearer): 46 mm, the picture's foot at his knees all the way
 shot 41.0 handheld 0.25 fill 0.9
-  key 41.0 pos @tower -0.6 1.55 2.6    look @tower 4.9 1.72 0.0   mm 36 focus @ritler fstop 2.8
-  key 43.2 pos @tower -0.6 1.55 2.6    look @tower 4.9 1.72 0.0   mm 36 focus @ritler fstop 2.8
-  key 45.4 pos @tower -0.5 1.55 2.5    look @tower 4.0 1.45 0.0   mm 36 focus @ritler fstop 2.8
+  key 41.0 pos @tower -0.6 1.55 2.6    look @tower 4.9 1.80 0.0   mm 46 focus @ritler fstop 2.8
+  key 43.2 pos @tower -0.6 1.55 2.6    look @tower 4.9 1.80 0.0   mm 46 focus @ritler fstop 2.8
+  key 45.4 pos @tower -0.5 1.55 2.5    look @tower 4.0 1.62 0.0   mm 46 focus @ritler fstop 2.8
 
 # (shot 10, his look up from the pavement, is out: 2026-12-26, the owner: "start the Laura scene 3 seconds sooner")
 # ---- shot 11: UP THE FACADE (24 mm) - from low behind him: his head and shoulders at the picture's foot, the tower
@@ -187,7 +188,7 @@ fade 63.0 0.8 white in
 # ---- shot 15: his face again, closer (75 mm): his eyes come down from the tower ----
 shot 62.3 handheld 0.25 fill 1.1
   key 62.3 pos @tower 2.2 1.78 0.40   look @tower 3.5 1.88 0.0   mm 75 focus @ritler fstop 2.8
-  key 66.6 pos @tower 2.3 1.78 0.38   look @tower 3.5 1.88 0.0   mm 75 focus @ritler fstop 2.8
+  key 65.7 pos @tower 2.28 1.78 0.384 look @tower 3.5 1.88 0.0   mm 75 focus @ritler fstop 2.8
 # ---- THE WAY HOME (2026-12-13, round 3; the owner: "walks into the skyscraper, takes the elevator to a mid level floor
 #      and enters his apartment"). What the tower HAS today: the plaza, two automatic sliding doors, one lobby room (marble
 #      floor, desk, onyx wall, six lift FRONTS in the core's east face - steel panels that do not move, an indicator over
@@ -197,9 +198,9 @@ shot 62.3 handheld 0.25 fill 1.1
 #      on the pavers north of the paved way: he walks from the bus stop toward the tower, the car park and the morning
 #      behind him. (The scene's camera carries the player's own capsule, and that opens automatic doors too: no camera
 #      of these shots comes within 8 m of the entrance before he does.) ----
-shot 66.6 fill 0.6
-  key 66.6 pos @tower -1.5 1.50 3.2   look @ritler 0 1.3 0.5   mm 35
-  key 71.6 pos @tower -9.2 1.50 3.0   look @ritler 0 1.3 0.5   mm 35
+shot 65.7 fill 0.6
+  key 65.7 pos @tower -1.1 1.50 3.2   look @ritler 0 1.3 0.5   mm 35
+  key 71.6 pos @tower -10.3 1.50 3.0  look @ritler 0 1.3 0.5   mm 35
 # ---- shot 17: THROUGH THE DOORS (35 mm) - from inside the lobby: the doors slide open, he comes in off the plaza, the
 #      morning behind him; the lens draws back over the marble before him ----
 shot 71.6 fill 0.8
@@ -347,14 +348,15 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 45.0 gaze 0 26 1.5
   act 64.5 gaze 0 2 1.7
 # ROUND 10 (the owner: "Ritler starts from still position each new scene. Weird."): at every cut into a shot he walks in he
-# is already walking in its first frame. He sets off in the shot BEFORE a cut where a walk begins (65.9: the last 0.7 s of
-# his face; 80.0: before the lift's doors, the end of the call shot); where a walk goes on across a cut to another place
+# is already walking in its first frame (65.7: `moving` from the cut on. Till 2026-12-31 he set off in the last 0.7 s of his
+# face, and past a lens 1.3 m away: "there is a weird cut where his head is instantly further"). He sets off in the shot BEFORE
+# a cut where a walk begins (80.0: before the lift's doors, the end of the call shot); where a walk goes on across a cut to another place
 # (71.6, 77.0, 88.4, 92.0) the walk before it is still at his pace at the cut, and the one after it is `moving` - no start,
 # the same pace (1.67 m/s; tests [story] check each cut). The bag he carries off the bus (`carry duffel` from 40.9, unseen
 # inside the bus) stays in his right hand to the apartment.
   act 40.9 carry duffel left
-  act 65.4 gaze off 0.6
-  act 65.9 walk 9.7 6.4
+  act 65.7 gaze off 0.3
+  act 65.7 walk 10.54 6.6 moving
   act 71.6 stand @tower -27.4 0.21 0 yaw -90
   act 71.6 walk 9.5 6.0 moving
 # Finish the call gesture before cutting to Ritler standing at the floor selector.

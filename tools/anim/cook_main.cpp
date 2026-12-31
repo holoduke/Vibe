@@ -157,6 +157,40 @@ static int kimodo_main(int argc, char** argv) {
     return 0;
 }
 
+// REAL DANCERS (2026-12-31; tools/anim/dance_takes.py makes the takes and list.txt: name, beats a minute, first beat, beats, the take it is from):
+// vibe_animcook --dance-pack <dir> <base.qanim> <out.qanim>. The same loops as --dance, but their tempo is known.
+static int dance_pack_main(int argc, char** argv) {
+    if (argc != 5) { std::fprintf(stderr, "usage: vibe_animcook --dance-pack <dir> <base.qanim> <out.qanim>\n"); return 2; }
+    anim::AnimAsset asset; std::string why;
+    if (!asset.load(argv[3], &why)) { std::fprintf(stderr, "%s\n", why.c_str()); return 1; }
+    asset.clips.clear(); asset.clip_blobs.clear(); asset.motion_blob.clear();
+    anim::offline::RetargetParams rp = anim::offline::smplh_params(); rp.out_rate = 60.0f;
+    anim::offline::CompressParams cp;
+    std::ifstream list(std::filesystem::path(argv[2]) / "list.txt");
+    std::string name, take; float bpm = 0.0f, first = 0.0f; int beats = 0;
+    while (list >> name >> bpm >> first >> beats >> take) {
+        const auto stop = [&](const std::string& w) { std::fprintf(stderr, "%s: %s\n", name.c_str(), w.c_str()); return 1; };
+        anim::offline::Bvh bvh; anim::offline::RawClip raw, clip; anim::offline::LoopReport lr; anim::offline::LoopParams lp;
+        if (!anim::offline::load_bvh((std::filesystem::path(argv[2]) / (name + ".bvh")).string(), bvh, &why) || !anim::offline::retarget_bvh(bvh, 0, bvh.frames, asset.skeleton, rp, raw, &why)) return stop(why);
+        lp.given_bpm = bpm; lp.given_first = first; lp.given_beats = beats;
+        if (!anim::offline::make_loop(asset.skeleton, raw, lp, clip, lr, &why)) return stop(why);
+        anim::offline::spread_pops(asset.skeleton, clip); anim::offline::limit_joints(asset.skeleton, clip);
+        clip.info.name = name; clip.info.tags = anim::kTagAction;
+        clip.info.provenance = "AIST++ dance motion " + take + ", " + std::to_string(beats) + " beats, looped"; clip.info.licence = "CC BY 4.0, annotations by Google LLC (changed: cut, looped, fitted to our skeleton)";
+        const anim::offline::ClipReport rep = anim::offline::validate_clip(asset.skeleton, clip);
+        if (!rep.ok) return stop(rep.errors);
+        std::vector<uint8_t> blob;
+        if (!anim::offline::build_runtime_clip(asset.skeleton, clip, cp, blob, &why)) return stop(why);
+        std::printf("%-20s %3.0f bpm %d beats  seam %4.1f cm  lean %5.1f deg  wander %4.1f cm  floor %+4.1f cm  pinned %2d  slide %4.1f cm/s  contact %2.0f%%/%2.0f%%  %zu bytes%s%s\n", name.c_str(), double(bpm), beats, double(lr.seam_cm), double(lr.lean_deg),
+                    double(lr.wander_cm), double(lr.floor_cm), lr.pinned, double(lr.slide_cms), 100.0 * rep.contact_left, 100.0 * rep.contact_right, blob.size(), rep.warnings.empty() ? "" : "  WARN: ", rep.warnings.c_str());
+        asset.clips.push_back(clip.info); asset.clip_blobs.push_back(std::move(blob));
+    }
+    if (asset.clips.empty()) { std::fprintf(stderr, "no list.txt, or nothing in it\n"); return 1; }
+    if (!asset.save(argv[4], &why)) { std::fprintf(stderr, "%s\n", why.c_str()); return 1; }
+    std::printf("%zu dances -> %s\n", asset.clips.size(), argv[4]);
+    return 0;
+}
+
 // ONLY THE SPRINT TAKES OF A COOKED ASSET MADE AGAIN (2026-12-25): vibe_animcook --sprints <hy_loco dir> <base.qanim> <out.qanim>
 // [--as-before] [--trace]. Every other clip and the search's database stay byte for byte. --as-before: without ease_knees - says for
 // each take whether the bytes come out as they are in the base (the sources and the cook are still the same).
@@ -195,6 +229,7 @@ static int sprints_main(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     if (argc > 1 && (!std::strcmp(argv[1], "--kimodo") || !std::strcmp(argv[1], "--kimodo-pack"))) return kimodo_main(argc, argv);
+    if (argc > 1 && !std::strcmp(argv[1], "--dance-pack")) return dance_pack_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--lafan")) return lafan_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--backbone")) return backbone_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--strafe")) return strafe_main(argc, argv);
