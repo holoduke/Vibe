@@ -200,6 +200,9 @@ void main() {
         vec3 lit = scene.sun_color.rgb * scene.sun_color.a * vis * .31 + scene.sky_color.rgb*.49 + local*.21;
         lit *= mix(vec3(.44,.62,.65),vec3(.99,1.,1.),smoothstep(.22,.77,foam));
         float a = clamp(coverage * inten * (.77 + .21 * grain),0.,1.);
+        // (looked at along the water the eye goes through more of it: a pane of milk glass stood on the pool there, 2026-12-31)
+        vec3  Ng = cross(dFdx(vWorld), dFdy(vWorld));
+        a = 1. - pow(1. - min(a, .985), 1. / clamp(abs(dot(Ng, V)) / max(length(Ng), 1e-9), .22, 1.));
         outColor = vec4(fxf_fog(lit*a,a,distance(vWorld,scene.camera_pos.xyz)),a);
     } else if (kind == 14 && vTint.z > 1.5 && vTint.z < 2.5) {
         // A splash at a fall's foot (water_spray.cpp, after the reference's splash sheets): a crown of white
@@ -272,7 +275,10 @@ void main() {
         // (glassy water shines by its slopes; white water scatters the light in itself: lit by them as well, the whole fall was satin)
         // (turned to the eye as the sheet is, before its strands bend it: seen flat along the bend a strand's side turned away and
         //  was flipped over whole - dark slits with hard edges in the clear water, 2026-12-31)
-        if (dot(N, V) < 0.0) N = -N;
+        // (which side of it is seen, going over from one to the other: it is thin white water, lit nearly as much from behind. Turned over
+        //  whole along the line where it is seen edge-on, the far end of a low step was a dark grey plate, 2026-12-31)
+        float turned = dot(N, V) < 0.0 ? -1.0 : 1.0, front = smoothstep(-0.35, 0.35, dot(N, V));
+        N *= turned;
         N = normalize(N + (T * clamp(fw.slope.y * 0.10, -0.5, 0.5) - S * clamp(fw.slope.x * 0.35, -0.6, 0.6)) * mix(1.0, 0.25, air));
         N = normalize(N + V * max(0.08 - dot(N, V), 0.0));
         float white = air * mix(0.45, 1.0, look.x);
@@ -291,18 +297,19 @@ void main() {
         float fvis; vec3 flocal;
         fxf_light(vWorld, -V, fvis, flocal);
         vec3  sun = scene.sun_color.rgb * scene.sun_color.a * fvis;
-        float NL = dot(N, L);
+        float NL = dot(N, L) * turned;      // (over 0: the sun is on its outer side)
+        float sunny = max(NL, 0.0) * mix(0.80, 1.0, front) + max(-NL, 0.0) * (1.0 - front);
         // the froth: as the water's own foam is lit (terrain_rm_main_water.glsl), a little sun through it from behind
         vec3  froth = mix(vec3(0.70, 0.75, 0.78), vec3(0.92, 0.94, 0.96), white) *
-                      (sun * (max(NL, 0.0) * 0.85 + 0.12) * 0.62 + scene.sky_color.rgb * 0.45 * (0.65 + 0.35 * clamp(N.y, 0.0, 1.0)) + flocal * 0.3);
-        froth += sun * 0.10 * max(-NL, 0.0) * pow(max(dot(-V, L), 0.0), 4.0);
+                      (sun * (sunny * 0.85 + 0.12) * 0.62 + scene.sky_color.rgb * 0.45 * (0.65 + 0.35 * min(abs(N.y), 1.0)) + flocal * 0.3);
+        froth += sun * 0.10 * mix(max(NL, 0.0), max(-NL, 0.0), front) * pow(max(dot(-V, L), 0.0), 4.0);
         // the glassy water over the lip: its dark green body and the sky in it
         float NV = clamp(dot(N, V), 0.0, 1.0);
         float F = 0.04 + 0.96 * pow(1.0 - NV, 5.0);
         // (2026-11-29: it was a mirror here - Fresnel sky and a sharp sun - and where the sheet folds over a stone its
         //  normal turns edge-on to the eye and the mirror went chrome. Now lit as the froth is, a dark green body with
         //  only a little sky in it: no angle makes it a mirror.)
-        vec3  glass = vec3(0.16, 0.27, 0.25) * (sun * (max(NL, 0.0) * 0.85 + 0.12) * 0.62 + scene.sky_color.rgb * 0.45 + flocal * 0.3)
+        vec3  glass = vec3(0.16, 0.27, 0.25) * (sun * (sunny * 0.85 + 0.12) * 0.62 + scene.sky_color.rgb * 0.45 + flocal * 0.3)
                     + min(F, 0.25) * scene.sky_color.rgb * 0.3;
         // (the glassy water on the bend streams too: lighter where it is thick, a little froth in it already)
         glass *= 0.75 + 0.55 * smoothstep(0.25, 0.65, fw.body);

@@ -841,6 +841,14 @@ starts").** What the text below says of falls in the main run and in the gorge i
   sheet has a gap behind them that closes toward the foot, and a rock in a fall has no wake (`pier_current`). `clear_fall_beds` cuts the bed 0.32 m clear
   of the face, 1.25 m at most. A river's chute is white by how far down it the water is, not by the slope alone: on the level treads of its ledges the
   white stopped, pale lines right across the fall (`wt_chute`). `VIBE_LOG_SPRAY=1` names every sheet and its width.
+- **The water's own face behind a sheet is lit as the sheet** (2026-12-31). What a sheet leaves bare of it used to be a tilted mirror or a flat pale
+  piece. A brook's low steps have the falling look from 0.2 - 0.34 m of drop up, as their sheets do (`wfall`), and mirror nothing over the whole face; the
+  pattern lies along the lip for every kind of fall (one block, `fall_water`). A brook's face is lit by the way the water goes (`wt_rope_n`), not by the way
+  each bend of the lip faces, and with half the sheet's contrast (`wt_rope_sh`): the picture's smoothing draws this layer out, not the sheet before it. A
+  low step is clear green over its lip and white at its foot. The boil at the foot has bright heads and grey hollows (`wt_boil`, `wt_boil_n`).
+  `fx_ribbon.frag` kind 14: the sheet's light goes over from its outer to its inner side instead of turning over along a line, and the foam cushion is
+  thicker where it is looked through at a flat angle. Cost: nothing on running water, 0.2 ms of the frame with falls across the picture.
+  `VIBE_NO_CURTAIN=1` shows the face without its sheets.
 - **Two ends of a segment that must hold.** At the foot the slope fades out with the face, and the falling look ends by the height over the pool, or both run on
   over the level water as a band with ruled edges. The place along a segment stays under 1: at 1 its number was the next segment's.
 - **A small step in the water's surface is a wall of water** (`terrain_rm_main_hit.glsl`). Beside a rock in a fall the surface jumps by a few centimetres. The
