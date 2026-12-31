@@ -88,15 +88,16 @@ struct Turns {
     bool off = false;                             // (everybody takes what he asks for: to compare)
 
     // The frame's budget for all streamers together, by how the last frame went.
-    // `hurry`: at start-up, and when the place the camera is in is not there yet (a jump).
-    static double budget_ms(double last_frame_ms, bool hurry) {
+    // `hurry`: at start-up, and when the place the camera is in is not there yet (a jump). `unseen`: the picture is black, no frame is watched.
+    static double budget_ms(double last_frame_ms, bool hurry, bool unseen = false) {
+        if (unseen) return 18.0;
         if (hurry) return 6.0;
         return last_frame_ms > 23.0 ? 1.5 : last_frame_ms > 16.7 ? 2.5 : 3.5;
     }
-    bool hurry = false;
-    void begin(double last_frame_ms, bool in_a_hurry) {
-        hurry = in_a_hurry;
-        total = left = budget_ms(last_frame_ms, hurry);
+    bool hurry = false, unseen = false;
+    void begin(double last_frame_ms, bool in_a_hurry, bool black = false) {
+        hurry = in_a_hurry; unseen = black;
+        total = left = budget_ms(last_frame_ms, hurry, unseen);
         for (Of& o : of) { if (o.urgent < 1e8f && !o.served) ++o.waited; else o.waited = 0; o.served = false; }
     }
     // Work is waiting; its most urgent piece is this many metres (or seconds: all use the same) from being needed.
@@ -164,6 +165,7 @@ struct Second {
 struct Director {
     Second second;
     bool nothing_here = false; // the camera is in a place of which nothing can be drawn yet (its streamer sets it, for the next frame)
+    bool unseen = false;       // the picture is black while a journey waits for its place (who does sets it, every frame: ui/ui_pause.cpp)
     bool cinema = false;       // a scene or the film camera had the picture in the last frame (who does sets it, every frame)
     Motion motion;
     Turns  turns;

@@ -79,6 +79,10 @@ private:
     std::chrono::steady_clock::time_point t0_{};      // (VIBE_LOG_JOBS)
 };
 
+// The picture is black while a journey waits for its place: twice as many bodies at once, until it is said to be over.
+// (the main thread, every frame: a word that has not changed costs nothing)
+void background_rush(bool on);
+
 void end_frame();            // the main thread, once a frame: VIBE_LOG_JOBS' line every 300 frames
 
 // Counters for the tests and the log: bodies running now, the most at once so far.

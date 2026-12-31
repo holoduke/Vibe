@@ -43,6 +43,7 @@ template<> struct VulkanEngine::Sys<PackagesSysTag> : SysBase {
     bool      pkg_stream_arrive(const std::string& folder);      // a package that arrives while the game runs (a server's): package_stream.cpp
     void      pkg_arrive_poll();      // (package_stream.cpp: an arrival prepared on a worker is put in place)
     bool      pkg_slot_add(const void* record);      // (a place_package::Record)
+    bool      pkg_near_waits(float within) const;      // (package_stream.cpp) something of a place within that many metres is still on its way: its sidecar, or a file that is read or built
     bool      pkg_arriving() const;      // one is on its way (its worker has it, or it waits its turn)
     bool      pkg_slot_drop(uint32_t slot);      // (package_stream.cpp) a late place far behind gives everything back
     int       pkg_slot_of(std::string_view id) const;      // -1: no such place in the level now

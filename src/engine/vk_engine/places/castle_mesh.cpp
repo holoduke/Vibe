@@ -1105,7 +1105,7 @@ void VulkanEngine::PlaceStreamState::tick(VulkanEngine& E) {
     std::sort(S.order.begin(),S.order.end(),[](auto a,auto b){ return a.first < b.first; });
     dir.turns.idle(director::kPlaces);
     double turn_ms = 0.0;
-    for (const auto& [d, P] : S.order) if (P->stage == Building) { dir.turns.want(director::kPlaces, d); turn_ms = dir.turns.turn(director::kPlaces, starting ? kFrameMs*.5 : kFrameMs); break; }
+    for (const auto& [d, P] : S.order) if (P->stage == Building) { dir.turns.want(director::kPlaces, d); turn_ms = dir.turns.turn(director::kPlaces, dir.turns.unseen ? 8.0 : starting ? kFrameMs*.5 : kFrameMs); break; }
     const FrameBudget fb(turn_ms);
     for (auto [d,place] : S.order) {
         Place& P = *place;

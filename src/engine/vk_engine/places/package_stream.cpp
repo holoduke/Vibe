@@ -289,32 +289,37 @@ void p_cut_blocks(PItem&& it, std::vector<PItem>& out) {
     const std::vector<game::LevelVertex> verts = std::move(it.mesh.verts);
     const std::vector<uint32_t> idx = std::move(it.mesh.idx);
     it.mesh.verts.clear(); it.mesh.idx.clear();
-    const auto centre = [&](uint32_t t) { return (verts[idx[3 * t]].p + verts[idx[3 * t + 1]].p + verts[idx[3 * t + 2]].p) / 3.0f; };
-    std::vector<uint32_t> tri(idx.size() / 3), slot(verts.size(), ~0u);
-    for (uint32_t t = 0; t < tri.size(); ++t) tri[t] = t;
+    // (every halving keeps the triangles in the model's own order, which was made for the vertex cache, and walks one row of
+    //  centres: picked apart in place and sorted again after, a tower of 890 000 triangles took a worker a quarter of a second)
+    struct Tri { glm::vec3 c; uint32_t t; };
+    std::vector<Tri> tri(idx.size() / 3), other(tri.size());
+    std::vector<uint32_t> slot(verts.size(), ~0u);
+    for (uint32_t t = 0; t < tri.size(); ++t) tri[t] = { (verts[idx[3 * t]].p + verts[idx[3 * t + 1]].p + verts[idx[3 * t + 2]].p) / 3.0f, t };
     std::vector<std::pair<size_t, size_t>> todo{ { 0, tri.size() } };
     while (!todo.empty()) {
         const auto [a, b] = todo.back(); todo.pop_back();
         glm::vec3 lo(1e9f), hi(-1e9f);
-        for (size_t k = a; k < b; ++k) { const glm::vec3 c = centre(tri[k]); lo = glm::min(lo, c); hi = glm::max(hi, c); }
+        for (size_t k = a; k < b; ++k) { lo = glm::min(lo, tri[k].c); hi = glm::max(hi, tri[k].c); }
         const glm::vec3 e = hi - lo;
         if (b - a > kBlockTris && wide(e) > kBlockM) {
             const int ax = e.x >= e.y && e.x >= e.z ? 0 : e.y >= e.z ? 1 : 2;
             const float mid = 0.5f * (lo[ax] + hi[ax]);
-            const size_t m = size_t(std::partition(tri.begin() + ptrdiff_t(a), tri.begin() + ptrdiff_t(b), [&](uint32_t t) { return centre(t)[ax] < mid; }) - tri.begin());
+            size_t m = a, n = 0;
+            for (size_t k = a; k < b; ++k) if (tri[k].c[ax] < mid) tri[m++] = tri[k]; else other[n++] = tri[k];
+            std::copy_n(other.begin(), n, tri.begin() + ptrdiff_t(m));
             if (m > a && m < b) { todo.push_back({ a, m }); todo.push_back({ m, b }); continue; }
         }
-        std::sort(tri.begin() + ptrdiff_t(a), tri.begin() + ptrdiff_t(b));      // (the model's own order: made for the vertex cache)
         PItem B = it;
         game::LevelMesh& m = B.mesh;
         m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
+        m.idx.reserve(3 * (b - a)); m.verts.reserve(2 * (b - a));
         for (size_t k = a; k < b; ++k)
             for (size_t c = 0; c < 3; ++c) {
-                const uint32_t v = idx[3 * size_t(tri[k]) + c];
+                const uint32_t v = idx[3 * size_t(tri[k].t) + c];
                 if (slot[v] == ~0u) { slot[v] = uint32_t(m.verts.size()); m.verts.push_back(verts[v]); m.bmin = glm::min(m.bmin, verts[v].p); m.bmax = glm::max(m.bmax, verts[v].p); }
                 m.idx.push_back(slot[v]);
             }
-        for (size_t k = a; k < b; ++k) for (size_t c = 0; c < 3; ++c) slot[idx[3 * size_t(tri[k]) + c]] = ~0u;
+        for (size_t k = a; k < b; ++k) for (size_t c = 0; c < 3; ++c) slot[idx[3 * size_t(tri[k].t) + c]] = ~0u;
         out.push_back(std::move(B));
     }
 }
@@ -660,6 +665,7 @@ struct VulkanEngine::PackageStreamState {
         std::vector<GlassWait> glass_wait;      // (building: its glass parts, taken when the file is in; mt: its material row - `inside ..`)
         std::vector<const CastleMeshGpu*> glass;    // (in: its parts that are breakable glass - render/glass.cpp)
         double t_asked = 0.0, t_in = -1e9;
+        float dist = 1e9f;                          // (as it was last looked at)
         std::shared_ptr<chunks::Store> store;       // (its blocks' file, when it has any)
         bool reread = false; int rereads = 0;       // (a block of its file could not be read: given back and read again, twice at most)
         uint32_t epoch = 0;                         // (counts its comings: a tier read for the one before is not for this one)
@@ -1113,6 +1119,28 @@ bool PackagesSys::pkg_slot_drop(uint32_t slot) {
     S.free_slots.push_back(slot);
     return true;
 }
+// (a journey's black screen waits for this: ui/ui_pause.cpp. What failed for good, or belongs to a remote's folder that is
+//  still being fetched, is not waited for)
+bool PackagesSys::pkg_near_waits(float within) const {
+    if (!eng.pkgs_) return false;
+    using Stage = PackageStreamState::Stage;
+    const glm::vec3 eye = eng.player_.eye_position();
+    for (const uint32_t slot : eng.pkgs_->active) {
+        const auto& P = eng.pkgs_->pkgs[slot];
+        if (P.side != PackageStreamState::kSideIn) {
+            const glm::vec3 pe = P.to_home(eye);
+            if (!P.remote && pkg_levels::rect_distance(pe.x, pe.z, P.plot_box.x, P.plot_box.y, P.plot_box.z, P.plot_box.w) < within) return true;
+            continue;
+        }
+        for (size_t i = 0; i < P.streams.size() && i < P.p->streams.size(); ++i) {
+            const auto& T = P.streams[i];
+            if (T.dist >= within || T.stage == Stage::In) continue;
+            if (T.stage != Stage::Out || (T.here && !T.warned && T.dist < P.p->streams[i].read)) return true;
+        }
+    }
+    return false;
+}
+
 bool PackagesSys::pkg_arriving() const { return eng.pkgs_ && (eng.pkgs_->arrival.valid() || !eng.pkgs_->arriving.empty()); }
 int PackagesSys::pkg_slot_of(std::string_view id) const {
     if (eng.pkgs_) for (size_t i = 0; i < eng.pkgs_->pkgs.size(); ++i) if (eng.pkgs_->pkgs[i].id == id) return int(i);
@@ -1667,7 +1695,7 @@ void PackagesSys::pkg_stream_poll() {
     // deferred last frame. Do not rotate the sorted visibility list itself.
     const size_t first = n_active ? S.upload_start % n_active : 0;
     director::Director& dir = director::the();
-    const double turn_ms = dir.turns.turn(director::kPackages, dir.turns.hurry ? 4.0 : 2.0);
+    const double turn_ms = dir.turns.turn(director::kPackages, dir.turns.unseen ? 14.0 : dir.turns.hurry ? 4.0 : 2.0);
     double upload_ms=turn_ms;
     float nearest_work=1e9f;                                 // (the nearest file that waits for its uploads)
     std::vector<std::pair<float, uint32_t>> want_fetch;      // (remote packages within reach whose folder is not here: by distance)
@@ -1796,9 +1824,10 @@ void PackagesSys::pkg_stream_poll() {
         auto step = [&](size_t si, float dist) {
             PackageStreamState::Stream& T = P.streams[si];
             const place_package::Stream& M = pk.streams[si];
+            T.dist = dist;
             switch (T.stage) {
             case Stage::Out:
-                if (M.kind == place_package::Stream::kDesignNear && near_busy >= kNearAtOnce) return false;      // (the nearest designs first: S.order)
+                if (M.kind == place_package::Stream::kDesignNear && near_busy >= (dir.turns.unseen ? 3 * kNearAtOnce : kNearAtOnce)) return false;      // (the nearest designs first: S.order)
                 if (dist < M.read && !T.warned && !T.here) { P.want_rest = true; return false; }      // (a remote's file that is not here yet: fetched now - step 2, below - and read when it is)
                 if (dist < M.read && !T.warned) {
                     unsigned kinds = 0;
@@ -1812,7 +1841,7 @@ void PackagesSys::pkg_stream_poll() {
                     PView view{ glm::vec3(glm::inverse(P.X) * glm::vec4(eye, 1.0f)), px_m, half_h };
                     for (const auto& c : P.cars) { float& kd = view.kind_d[size_t(c.kind) % view.kind_d.size()]; kd = std::min(kd, plots::box_distance(pe, c.lo, c.hi)); }
                     T.t_asked = now_s();
-                    const auto priority = dist < (M.kind == place_package::Stream::kDesignNear ? 150.0f : 60.0f) ? jobs::Background::Nearby : jobs::Background::Normal;
+                    const auto priority = dist < (M.kind == place_package::Stream::kDesignNear ? 150.0f : dir.turns.unseen ? 120.0f : 60.0f) ? jobs::Background::Nearby : jobs::Background::Normal;
                     if (M.kind != place_package::Stream::kFile)
                         T.job = std::async(std::launch::async, [priority, p = &pk, kind = M.kind, only = M.design, props = M.props]() { jobs::Background bg(priority); return p_read_designs(p, kind, glm::vec3(0.0f), false, only, props); });      // (the plots' far model: from the package's base, as everything it draws)
                     else
@@ -1875,8 +1904,8 @@ void PackagesSys::pkg_stream_poll() {
                 // Collect a bounded group so the BLAS builder can share a
                 // scratch allocation and record the builds in one call.
                 // (by weight, not only by number: most parts are a few hundred triangles - at six a frame a city took ten seconds)
-                constexpr int batch_limit=24;
-                constexpr size_t batch_indices=3*30000;
+                const int batch_limit=dir.turns.unseen ? 96 : 24;
+                const size_t batch_indices=dir.turns.unseen ? 3*150000 : 3*30000;
                 size_t indices=0;
                 const size_t first_part=T.building.size();
                 std::vector<CastleMeshGpu> batch;
