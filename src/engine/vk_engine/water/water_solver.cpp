@@ -226,12 +226,17 @@ void WaterSys::init_water_solver() {
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         lci.bindingCount = 14; lci.pBindings = b;
+        // (8, the full height map, is exchanged while frames run: terrain/height_maps.cpp)
+        VkDescriptorBindingFlags live[14]{};
+        live[8] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+        const VkDescriptorSetLayoutBindingFlagsCreateInfo lfi{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO, nullptr, 14, live };
+        lci.pNext = &lfi; lci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
         vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &W.dsl), "solver dsl");
         VkDescriptorPoolSize ps[4] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 7 },
                                        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 1; pci.poolSizeCount = 4; pci.pPoolSizes = ps;
+        pci.maxSets = 1; pci.poolSizeCount = 4; pci.pPoolSizes = ps; pci.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
         vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &W.pool), "solver pool");
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -527,8 +532,7 @@ void WaterSys::water_solver_update(VkCommandBuffer cmd) {
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = W.set; w.dstBinding = 8; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &hi;
-        // (the set is used by this frame's commands only after this point; the previous frame's are done
-        //  with it when the view changes - the ground is baked again between frames)
+        // (a frame before this one may still run: the old map and the new are both whole, either will do)
         vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
         W.set_hgen = eng.height_full_gen_;
     }

@@ -635,6 +635,10 @@ void RocksSys::rockf_poll() {
             for (auto& km : wb.meshes) if (R.walk.find(km.first) == R.walk.end()) R.walk.emplace(km.first, std::move(km.second));
         pending = true;
     }
+    // (2026-12-31: at the wheel nobody walks into a rock - the car has the rocks' bodies. A group passed at speed before the worker was done
+    //  with the one before it was made on the spot all the same: 20 ms. Stepping out looks again at once.)
+    const bool riding = eng.jeep_driving();
+    if (riding != R.walk_riding) { R.walk_riding = riding; pending = true; }
     if (pending || glm::distance(glm::vec2(pp.x, pp.z), glm::vec2(R.cols_at.x, R.cols_at.z)) > 4.0f) {
         CPU_SCOPE("+rockf-cols");
         R.cols_at = pp;
@@ -655,6 +659,7 @@ void RocksSys::rockf_poll() {
             auto w = R.walk.find(key);
             if (d < kWalkReach) {
                 if (w == R.walk.end()) {
+                    if (riding) { ahead.push_back({ key, in }); continue; }
                     w = R.walk.emplace(key, std::make_unique<tricol::Mesh>()).first;
                     rockf::collision_mesh(in, *w->second);
                 }

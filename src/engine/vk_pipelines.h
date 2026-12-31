@@ -193,6 +193,8 @@ CompileStatus compile_status();
 // the data back at shutdown.
 void set_pipeline_cache(VkPipelineCache cache);
 VkPipelineCache pipeline_cache();
+// Set by the device's setup, before any pipeline is made: a shading-rate picture may be bound while they draw.
+bool& shading_rate_picture();
 // True ONCE after a batch of background builds has finished: the moment to write the pipeline cache to
 // disk (a run that is killed, or ends before it exits cleanly, then keeps what the driver compiled).
 bool take_batch_done();

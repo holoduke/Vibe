@@ -559,7 +559,8 @@ Measured with the sweep (`VIBE_PROF_SWEEP=150`, `gfx_quality.cpp prof_sweep_tick
 What moves it (ms saved, forest / river / close):
 - **Shading the terrain, not finding it**: the march alone is 4.3 / 3.7 / 6.1 of the pass; shading is the other 7.5 / 11.6 / 10.0.
 - **Close relief** (stones, sand ripples, small bumps: in the march, the normal and the shadows): 4.8 / 4.2 / 5.0.
-- **Coarser shading toward the screen's edges** (`terrain_vrs` 1): 3.7 / 3.5 / 5.2. Level 2 adds little.
+- **Coarser shading toward the screen's edges** (`terrain_vrs` 1): 3.7 / 3.5 / 5.2. Level 2 adds little. (2026-12-31: every pipeline is made with
+  `RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT` where the card has it - all that draw in the world pass must be, the checks said so; no other cost or saving on the NVIDIA card.)
 - **Terrain at lower resolution** (`terrain_raymarch_scale`): 75 % 3.4 / 4.2 / 5.9; 50 % 7.8 / 9.9 / 11.3.
 - **Tree detail distance** (`veg_lod_bias` 1.25 -> 0.6): 8.0 in the forest (vegetation 9.0 -> 0.5), nothing elsewhere.
 - **Render scale** costs by the pixel, nearly all of the frame: 0.59 +5.9 / +5.7 / +7.1; 0.67 +11.9 / +11.0 / +15.1. Below 0.5 nothing changes (the upscaler's floor).
@@ -1028,6 +1029,15 @@ What they were, each cured at its cause:
    grows when it is over 7/8 full, not first when plants have been dropped (`plant_lists::next_room`).
 7. **A place's file coming in, seen from the air** (12 - 15 ms, a flight at 85 m/s and 320 m): not its uploads, which keep to their budget, but giving back what the worker had read - a few hundred
    meshes, freed on the frame's thread. On a worker now (`package_stream.cpp p_items_free`). The sections `+pkg-file`, `+pkg-side`, `+pkg-phys` and `+pkg-glass` name what is left of it.
+
+8. **The home tile's full height map exchanged** (2026-12-31; 12 - 15 ms, on every way out of the tile and back): four descriptor sets name it, so all frames in flight were waited for. Their one
+   binding is UPDATE_AFTER_BIND now, like the streamed textures': a frame that still runs may read the old map or the new, both are whole, and the old one is freed eight frames later
+   (`terrain/height_maps.cpp tick`; the bindings: scene 17, deferred 21, plants 6, water solver 8).
+9. **A rock group passed at speed** (2026-12-31; 20 ms, now and then): the walker's triangles are made on a worker one group after another, and one still missing within 14 m was made on the spot - at
+   the wheel as well, where nobody walks. There the worker brings them; stepping out looks again at once (`rock_formations_gpu.cpp rockf_poll`).
+
+(2026-12-31, metre 9000 - 14 000 again: the worst frame 31 ms before, 18.6 and 19.0 after in two drives of three; in the third a single frame of 53 ms, 40 of them recording the depth
+pass, which no other drive has shown. The median 13.4 ms as before.)
 
 To measure it again: a route `VIBE_TEST_DRIVE=line:<road>:<from m>:<to m>:<m/s>` **with `VIBE_TEST_JEEP=1,9`** (without it the car stands still), `VIBE_LOG_FRAME_MS=<file>`, and the card for this run alone - another program's
 work on it shows in every compute pass at once (the upscaler 2.4 -> 5.6 ms) and goes away by itself.

@@ -36,6 +36,7 @@ struct VulkanEngine::RockfState {
     bool phys_requested = false;
     std::unordered_map<int, uint32_t> bodies;                             // formation -> PhysicsWorld::add_mesh_instance
     std::unordered_map<int, std::unique_ptr<tricol::Mesh>> walk;          // formation -> its triangles in the world
+    bool walk_riding = false;                                             // (at the wheel when they were last looked at: none is made on the spot then)
     std::vector<const tricol::Mesh*> walk_near;                           // those near the player now
     // The walker's triangles of the formations coming near, made on a worker (rockf_poll); a result of an
     // older epoch (a slot replaced, the colliders dropped meanwhile) is not taken.

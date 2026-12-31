@@ -692,7 +692,7 @@ void VulkanEngine::init_descriptors() {
     // across the swap, so a frame in flight may sample either.
     std::vector<VkDescriptorBindingFlags> all_flags(all_bindings.size(), 0);
     for (size_t i = 0; i < all_bindings.size(); ++i)
-        if (all_bindings[i].binding == 3 || all_bindings[i].binding == 4 || all_bindings[i].binding == 12 ||
+        if (all_bindings[i].binding == 3 || all_bindings[i].binding == 4 || all_bindings[i].binding == 12 || all_bindings[i].binding == 17 ||      // (17: the full height map, terrain/height_maps.cpp)
             all_bindings[i].binding == nheight::kBinding || all_bindings[i].binding == story_atlas::kBinding || all_bindings[i].binding == live_screens::kBinding)      // (74 was left out until 2026-12-06: the streamer rewrote it in a set frames in flight had bound - the validation layer's report)
             all_flags[i] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
     VkDescriptorSetLayoutBindingFlagsCreateInfo lfi{};

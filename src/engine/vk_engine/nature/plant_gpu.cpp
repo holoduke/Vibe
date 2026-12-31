@@ -252,11 +252,16 @@ void PlantsSys::init_plant_gpu() {
     VkDescriptorSetLayoutCreateInfo lci{};
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     lci.bindingCount = 17; lci.pBindings = b;
+    // (6, the full height map, is exchanged while frames run: terrain/height_maps.cpp)
+    VkDescriptorBindingFlags live[17]{};
+    live[6] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+    const VkDescriptorSetLayoutBindingFlagsCreateInfo lfi{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO, nullptr, 17, live };
+    lci.pNext = &lfi; lci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
     vk_check(vkCreateDescriptorSetLayout(eng.device_, &lci, nullptr, &eng.pg_->set_layout), "plant gpu set layout");
     VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * 6 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * 11 } };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pci.maxSets = 2; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
+    pci.maxSets = 2; pci.poolSizeCount = 2; pci.pPoolSizes = ps; pci.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     vk_check(vkCreateDescriptorPool(eng.device_, &pci, nullptr, &eng.pg_->pool), "plant gpu pool");
     VkDescriptorSetAllocateInfo dai{};
     dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -393,7 +398,8 @@ void PlantsSys::write_tuft_ground_bindings() {
             eng.pg_->tops_view = tops_v;
         }
     }
-    if (eng.pg_->ground_gen == eng.height_full_gen_ && eng.pg_->lawn_view == eng.grass_mask_.view && eng.pg_->near_view == near_v && eng.pg_->shade_view == shade_v) return;
+    const bool others = eng.pg_->lawn_view != eng.grass_mask_.view || eng.pg_->near_view != near_v || eng.pg_->shade_view != shade_v;
+    if (eng.pg_->ground_gen == eng.height_full_gen_ && !others) return;
     VkDescriptorImageInfo ii[5] = {
         { eng.pg_->tuft_sampler, eng.pg_->tuft_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { eng.terrain_height_full_sampler_, eng.terrain_height_full_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
@@ -407,7 +413,8 @@ void PlantsSys::write_tuft_ground_bindings() {
         w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         w[i].pImageInfo = &ii[i];
     }
-    vkUpdateDescriptorSets(eng.device_, 5, w, 0, nullptr);
+    if (others) vkUpdateDescriptorSets(eng.device_, 5, w, 0, nullptr);
+    else        vkUpdateDescriptorSets(eng.device_, 1, &w[1], 0, nullptr);      // (the height map alone: the frame before may still be reading the others)
     eng.pg_->ground_gen = eng.height_full_gen_; eng.pg_->lawn_view = eng.grass_mask_.view; eng.pg_->near_view = near_v; eng.pg_->shade_view = shade_v;
 }
 
