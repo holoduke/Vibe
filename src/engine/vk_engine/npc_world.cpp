@@ -1898,6 +1898,7 @@ void NpcsSys::npc_tick(float dt) {
             if (w == "tech") return v.pose == npc::Pose::Work && v.style == 0 && v.car == npc::kNoCar && glm::distance(v.pos, eng.launch_pad_) < 120.0f;
             if (w == "wait") return v.pose == npc::Pose::Stand && v.style == 0;          // (at a bus stop)
             if (w == "run") return v.pose == npc::Pose::Run;
+            if (w == "jog") return v.pose == npc::Pose::Run && npc::dress_of(v.look) != npc::Dress::Soldier && !npc::armed::armed_now(v);      // (a jogger, somebody who runs for a bus)
             if (w == "hiker") return v.kind == npc::Kind::Person && !v.hidden && npc::is_hiker(v.look);      // (somebody on a trail: THE HIKERS)
             if (w == "homeward") return v.kind == npc::Kind::Person && !v.hidden && v.pose == npc::Pose::Walk && v.id < npc::kMaxViews && g_bd_look[v.id] >= 0 && g_bd_state[v.id].street;      // (a beach day guest on the way home in street clothes: engine/beach_dress.h)
             if (w == "guard") return v.style == npc::kStyleGuard && npc::dress_of(v.look) == npc::Dress::Soldier && v.car == npc::kNoCar;      // (a guard at his post: ARMED GUARDS)

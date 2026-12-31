@@ -76,6 +76,16 @@ Arms walk(const AnimationSet& set, const Case& c) {
     return r;
 }
 
+// Somebody who stands and waits, talks or listens (npc/stand_life.h), as the crowd plays the clip.
+Arms stand(const AnimationSet& set, const char* name, uint32_t who) {
+    const IAnimationRuntime& rt = *set.runtime; Arms r; const ClipId clip = rt.find_clip(name); if (clip == kNoClip) return r;
+    CharacterAnimator a(set); CharacterAnimationInput in; in.dt = 1.0f / 60.0f; in.held = HeldItem::None; in.aiming = false; in.variation = who; in.individuality = 1.0f; in.fidget_arms = 3; in.fidgets = 0.0f; in.grounded = true;
+    in.ground_height = [](void*, float, float) { return 0.0f; }; in.action_clip = clip; in.action_in_place = in.life_on_clip = true;
+    const float dur = rt.clip(clip).duration; const int n = std::min(int(60.0f * dur), 60 * 24);
+    for (int i = 0; i < n; ++i) { in.action_time = std::fmod(float(i) * in.dt, dur); a.update(in); if (i >= 60) measure(set, a.model(), r); }
+    return r;
+}
+
 const AnimationSet* crowd() {
     static AnimationSet set; static int ok = -1;
     if (ok < 0) { const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/"; std::string why; ok = set.load((dir + "soldier.qanim").c_str(), &why, (dir + "player_motion.qanim").c_str()) ? 1 : 0; if (!ok) WARN("the clips are not loaded: " << why); }
@@ -115,4 +125,20 @@ TEST_CASE("real asset: the arms of people who walk and run hang and swing as a p
             for (int k = 0; k < 4; ++k) CHECK(r.curl[h][k].mean() < (runs ? 142.0f : 126.0f));
         }
     }
+}
+
+TEST_CASE("real asset: the arms and hands of people who stand, talk and listen", "[anim][animator][asset][standarms]") {
+    const AnimationSet* set = crowd(); if (!set) return;
+    const bool say = std::getenv("VIBE_TEST_ARMS") != nullptr; int found = 0;
+    for (const char* c : { "wait_a", "wait_b", "wait_c", "wait_d", "wait_e", "wait_f", "wait_g", "wait_h", "talk_a", "talk_b", "talk_c", "talk_d", "talk_e", "talk_f", "listen_a", "listen_b", "listen_c", "listen_laugh", "habit_neck" }) {
+        const std::string name = std::string("kimodo_live_") + c; const Arms r = stand(*set, name.c_str(), 7919u * 41u); if (r.fore[0].n == 0) continue; ++found;
+        if (say) for (int h = 0; h < 2; ++h)
+            std::printf("%-14s %c fore %4.0f %4.0f %4.0f  out %3.0f %3.0f  round %4.0f %4.0f %4.0f  elbow %3.0f %3.0f %3.0f  wrist %3.0f %3.0f %3.0f  flex %4.0f %4.0f  palm %4.0f %4.0f %4.0f  thigh %3.0f  height %4.0f %4.0f  curl %3.0f %3.0f %3.0f %3.0f  chin %3.0f %3.0f\n", h ? "" : c, h ? 'R' : 'L',
+                double(r.fore[h].lo), double(r.fore[h].mean()), double(r.fore[h].hi), double(r.out[h].lo), double(r.out[h].hi), double(r.beside[h].lo), double(r.beside[h].mean()), double(r.beside[h].hi), double(r.elbow[h].lo), double(r.elbow[h].mean()), double(r.elbow[h].hi),
+                double(r.wrist[h].lo), double(r.wrist[h].mean()), double(r.wrist[h].hi), double(r.flex[h].lo), double(r.flex[h].hi), double(r.inward[h].lo), double(r.inward[h].mean()), double(r.inward[h].hi), double(r.thigh[h].lo), double(r.height[h].lo), double(r.height[h].hi),
+                double(r.curl[h][0].mean()), double(r.curl[h][1].mean()), double(r.curl[h][2].mean()), double(r.curl[h][3].mean()), double(r.chin.lo), double(r.chin.hi));
+        // (they were fine as they are, 2026-12-31: held so)
+        CAPTURE(name); CHECK(r.chin.hi < 20.0f); for (int h = 0; h < 2; ++h) { CHECK(r.wrist[h].hi < 42.0f); CHECK(r.out[h].hi < 40.0f); }
+    }
+    CHECK(found > 10);
 }
