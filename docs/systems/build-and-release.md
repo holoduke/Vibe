@@ -363,6 +363,14 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      (m), `via` (a place it goes over), `ka`, `kb` (how long it keeps the way it left and came in), `leave`, `come` (that way itself, "heading, pitch"), `look` (what it sees on its way, degrees above the
      horizon), `clear` (m over the land), `rim`, `hours`, `skip` (pictures left out: through a roof), `more`. So a scene's own camera must END on its way to the next place and BEGIN as it comes from the last: that is
      where a step back comes from, not from the flight. `fall=1` is the old way, out and up and down again (only down from space).
+   - **Where it looks is one curve** (`steer()`; 2026-12-31, the owner: "the fast camera movements between locations are not super fluent. Contains too many weird corrections"). Turning out of the one
+     scene, looking along the way, turning into the next, the lean and the look down were rules of their own, one on top of the other: in 26 flights they went back on themselves 45 times in yaw, 40 in pitch,
+     54 in roll, and turned as abruptly as 800 degrees/s2 (95 %, on average). Now yaw, pitch, roll and lens are each the curve that turns least abruptly of all (`calm()`: the least sum of squared third
+     differences), and it begins and ends INSIDE the scenes, for a scene that swings away on its last pictures spoils a flight before it starts. Where the camera is goes over from the one into the other the
+     same way, .3 s either side. Of all the ways round, and all the strengths with which it minds its way, the one is taken that turns back least; looking backwards while it dashes on costs most.
+     A flight may say `give`, `take` (how many of the pictures of the scene before and after it may have: more after a car that passes the lens), `aside` (how many degrees off its way it may look), `lean`,
+     `fov`; a scene `stiff=1` (none of its pictures) and `trim` (so many pictures off its end). A hill in the way: the arc is thrown higher, not lifted over the hill. `plan` prints what each flight does
+     (degrees round, degrees a second, times back). After it: 54 degrees/s2. What steering cannot mend is a scene that ends facing away from the next place: end it sooner (`trim`), let it turn, or give the flight time.
    - **Crashes, one after the other** (2026-12-29, the owner: "add more crash scenes ... at least 5, quick action shots"; 2026-12-31: "fly towards the crash scenes also between, create newer better ones"):
      `crash_cut.py` is a list of them, staged by the two hooks above, the crash itself the game's own. The camera never stops: it comes on behind the car, is there when it happens and goes on to the next, so they lie
      one after the other in one direction (the dirt track's south bend, its last bend, the alley between the gardens, the street, over the edge to the beach). `fine=2`: such a run has 120 pictures a second,
