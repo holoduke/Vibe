@@ -45,6 +45,9 @@ struct TreeHabit {
     float bare = 0.0f;       // 0..1 dead wood: the share of low limbs that carry no leaves (and a few twigs
                              // everywhere); 1 = a dead tree, standing bare
     bool broken = false;     // snapped leader on a spruce or broken scaffold limbs on a mature oak
+    float girth = 1.0f;      // the stem's thickness, relative to what its height and age give
+    float crook = 1.0f;      // how crooked its limbs are, relative to the kind's own (0: they run in one sweep)
+    float fork = 0.0f;       // > 0: the stem divides this low (share of the height) into two or three that go up side by side
 };
 
 // Garden and house plants (eztree.cpp "Clumps"; this engine's own). Two more habits, in metres:

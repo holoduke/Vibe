@@ -728,7 +728,7 @@ void build_pine(LevelMesh& m, const PineParams& p, int lod, const Ico& lo, const
         const bool  scots = p.swept || (!p.larch && glm::fract(p.seed * 3.7f) > 0.5f);
         const float v1 = glm::fract(p.seed * 5.3f), v2 = glm::fract(p.seed * 9.1f);
         o.habit.kind = scots ? 4 : 3;
-        o.habit.age = p.old ? 0.80f + 0.20f * v1 : glm::clamp((p.H - 8.0f) / 12.0f, 0.05f, 0.70f);
+        o.habit.age = p.old ? 0.80f + 0.20f * v1 : glm::clamp((p.H - 9.0f) / 19.0f, 0.05f, 0.70f);
         // (2026-11-29: more of a difference from one to the next - a third of them lean, up to
         //  15 degrees; the crown reaches further to one side on some; some are thin, some full)
         const float v3 = glm::fract(p.seed * 13.7f), v4 = glm::fract(p.seed * 17.3f);
@@ -757,9 +757,12 @@ void build_pine(LevelMesh& m, const PineParams& p, int lod, const Ico& lo, const
             o.habit.bare = .41f;
             o.habit.density = .84f;
         }
+        // (stout ones and slender ones, crooked ones and straight ones)
+        o.habit.girth = (p.old ? 1.05f : 0.92f) + 0.55f * glm::fract(p.seed * 31.3f);
+        o.habit.crook = 0.70f + 0.90f * glm::fract(p.seed * 37.1f);
         o.leaf_size = 0.20f + 0.030f * p.H;                 // metres
         o.leaf_size_variance = 0.25f;
-        o.leaf_count = 3;                                   // cards a side shoot (spruce) / a tuft (pine)
+        o.leaf_count = p.H > 20.0f ? 4 : 3;                 // cards a side shoot (spruce) / a tuft (pine)
         // Roots: pines hold theirs mostly under the needle litter; the old ones show more.
         o.roots = p.old ? 0.80f + 0.35f * v1 : 0.30f + 0.40f * v2;
         o.forest_lod = true;
@@ -810,7 +813,7 @@ void build_oak(LevelMesh& m, const OakParams& p, int lod, const Ico& lo, const I
         const float Ht = p.H * 1.2f;
         const bool  birch = small_leaf && !p.old;
         o.habit.kind = birch ? 2 : 1;
-        o.habit.age = p.old ? 0.85f + 0.15f * v1 : glm::clamp((p.H - 5.0f) / 9.0f, 0.05f, 0.70f);
+        o.habit.age = p.old ? 0.85f + 0.15f * v1 : glm::clamp((p.H - 5.5f) / 13.0f, 0.05f, 0.70f);
         const float v3 = glm::fract(p.seed * 13.7f), v4 = glm::fract(p.seed * 17.3f);
         o.habit.crown_w = (birch ? glm::clamp(wide, 0.8f, 1.25f) : glm::clamp(wide, 0.6f, 1.35f)) * (0.85f + 0.35f * v4);
         // (a third of them lean, up to 17 degrees: a tree on a bank, one pushed by the wind)
@@ -823,9 +826,12 @@ void build_oak(LevelMesh& m, const OakParams& p, int lod, const Ico& lo, const I
         o.leaf_double = true;
         o.leaf_size = (small_leaf ? 0.22f : 0.27f) + 0.030f * Ht;      // metres
         o.leaf_size_variance = 0.35f;
-        o.leaf_count = 6;                                              // cards a twig
+        o.leaf_count = Ht > 15.0f ? 8 : 6;                             // cards a twig (a tall tree's leaves are no larger: it has more of them)
         o.habit.bare = p.dead ? 1.0f : (p.old ? 0.25f + 0.35f * v2 : 0.25f * v1 * v1);      // dead limbs, mostly on the old; a few dead trees
         o.habit.density = (p.old ? 0.92f : 1.15f) * (0.80f + 0.36f * v4);      // (thin crowns and full ones)                       // (the old ones are large enough to be costly)
+        o.habit.girth = (p.old ? 1.00f : 0.90f) + 0.60f * glm::fract(p.seed * 31.3f);
+        o.habit.crook = 0.65f + 0.95f * glm::fract(p.seed * 37.1f);
+        if (!p.old && glm::fract(p.seed * 41.9f) < 0.24f) o.habit.fork = 0.09f + 0.07f * v2;      // (two or three stems from one foot)
         if (p.willow) {
             o.habit.crown_w = 1.48f;
             o.habit.density = .90f;
@@ -837,6 +843,7 @@ void build_oak(LevelMesh& m, const OakParams& p, int lod, const Ico& lo, const I
             o.habit.crown_w = 1.18f;
             o.habit.density = .84f;
             o.habit.lean = .07f;
+            o.habit.fork = .10f;
         }
         // Roots: a birch stands on a modest foot, an oak on a spreading one, an old oak on buttresses.
         o.roots = p.old ? 1.10f + 0.40f * v1 : (birch ? 0.35f + 0.35f * v1 : 0.65f + 0.45f * v2);

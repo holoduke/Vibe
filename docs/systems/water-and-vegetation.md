@@ -141,6 +141,27 @@ Seen from a boat moving along the river, every tree between 60 and 150 m wore a 
 Cost: none measurable (three views, 3440 x 1400: +0.0 to +0.17 ms of 15). Shimmer of a held view, relative to brightness: +1 to +3 %.
 To see such faults, film a ride (`VIBE_FILM_PATH`, `VIBE_TEST_HOLD=1`, `VIBE_SHOT_SEQ`): most of them do not show in a still picture.
 
+## Limbs that bend, thicker and taller trees (2026-12-31)
+
+From close by the branches were straight poles with five to seven sides, and all trees had much the same build. `engine/eztree.cpp` grows them differently now:
+
+- **A limb turns where it forks.** Its side branches are chosen first (`Fork`), and it leans away from each of them and loses part of its thickness there. On top of that it
+  strays from its heading and comes back (`Axis::crook`). A limb is now 3 to 5 times as far from a straight line as before.
+- **A stem that divides flows into its limbs** (`Axis::neck`): each leaves with the stem's thickness and direction and turns into its own within a few radii. A branch on a stem
+  has a hollow fillet at its foot instead of a ring.
+- **Round close by**: 14 to 9 sides for what is thicker than 7 cm, shallow lobes on trunks and heavy limbs. Straight stretches pay for it: `thin_rings` leaves out every ring that the
+  line does not need (within 4.5 mm in the closest mesh, more in the coarser ones), so the triangles go to the bends.
+- **More variation** (`TreeHabit`): `girth` (thickness of the stem), `crook`, and `fork` (two or three stems from near the ground: a quarter of the ordinary leaf trees, the coppice,
+  the alder, the mountain birch). In half of the trees that divide one limb takes the lead. Dead stubs stand on stems under the crown.
+- **Sizes**: conifers 10-27 m (they were 8-18), old pines 25-37, leaf trees 6.5-18.5, old oaks to 22; the wild kinds are in `wild_trees.h` `spec()`. Tall crowns have more leaf cards.
+- **One bumps into the stem that is drawn**: `VegArchetype::trunk_r` with `trunk_half` (`world_props.h`) instead of a box of one width for all.
+
+Every mesh of a tree still has each limb in the same place (test `[treelimbs]`), so nothing jumps when the distance changes it.
+
+**Cost**: triangles of all types together 1,341,000 -> 1,796,000 in the closest mesh, 477,000 -> 510,000, 179,000 -> 184,000 and 83,000 -> 78,000 in the further ones; by these counts about 12 MB more vertices and indices.
+Whole frame, five views in and near woods, 3440 x 1400: between -0.3 and +0.3 ms of 11 to 17 (drawing the near trees +0.1 to +0.3, their light +0.1 to +0.2).
+The roots alone are 9,000 to 15,000 triangles of a near tree (test `[roots]` prints them): the first place to look if this has to be cheaper.
+
 ## Forest stands
 
 Until 2026-12-19 a tree was a conifer by one die against its height, so every wood was the same even mix of conifers and broadleaves at a given altitude. `engine/forest_stand.h` now gives the share of conifers at a spot. The streamed woods in `nature/veg_stream.cpp` and the home tile's planting in `world_props.cpp` both ask it.

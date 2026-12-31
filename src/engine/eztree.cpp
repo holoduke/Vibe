@@ -78,6 +78,29 @@ void smooth_axis(std::vector<Section>& s, size_t from, int sub, float uneven) {
     }
     s.swap(out);
 }
+// Leaves out the rings a straight stretch does not need: what stays runs within `tol` metres of what was grown (its line and its
+// radius together), so every mesh spends its triangles in the bends. The first `keep` rings stay as they are.
+void thin_rings(std::vector<Section>& s, float tol, size_t keep) {
+    size_t a = keep > 0 ? keep - 1 : 0, w = a;
+    if (s.size() < a + 3) return;
+    while (a + 1 < s.size()) {
+        size_t b = a + 1;
+        for (size_t c = a + 2; c < s.size(); ++c) {
+            const glm::vec3 e = s[c].origin - s[a].origin;
+            const float L2 = std::max(glm::dot(e, e), 1e-10f);
+            bool near_line = true;
+            for (size_t k = a + 1; k < c && near_line; ++k) {
+                const float t = glm::clamp(glm::dot(s[k].origin - s[a].origin, e) / L2, 0.0f, 1.0f);
+                near_line = glm::length(s[k].origin - s[a].origin - e * t) + std::abs(s[k].radius - glm::mix(s[a].radius, s[c].radius, t)) <= tol;
+            }
+            if (!near_line) break;
+            b = c;
+        }
+        s[++w] = s[b];
+        a = b;
+    }
+    s.resize(w + 1);
+}
 // Place, direction and radius at fraction `f` of a branch's length.
 void point_at(const std::vector<Section>& s, float f, glm::vec3& p, glm::vec3& d, float& r) {
     const size_t n = s.size();
@@ -98,6 +121,10 @@ void point_at(const std::vector<Section>& s, float f, glm::vec3& p, glm::vec3& d
         t -= L;
     }
 }
+// WHERE A LIMB FORKS IT TURNS (2026-12-31, the owner: "closeup they are very low poly. And too straight"). A shoot that is
+// passed by its side branch leans the other way, year after year: a limb is a chain of elbows round the line it is heading for, and
+// it loses wood to every branch it bears. The side branches are therefore chosen first and the limb grown round them.
+struct Fork { float f, az, bend; };      // at `f` of the length a branch leaves to side `az` (side_dir): the parent turns `bend` radians the other way
 // What a branch is asked to be (metres, radians).
 struct Axis {
     glm::vec3 origin{0.0f}, dir{0.0f, 1.0f, 0.0f};
@@ -111,6 +138,10 @@ struct Axis {
     float collar = 0.0f;     // > 0: how far along it leaves the parent's bark - it swells there
     glm::vec3 kick{0.0f};    // trunk: the lean it takes on above its first section
     bool cap = false;        // close the end (a stem that ends where it divides)
+    float neck = 0.0f;       // > 0: it carries the stem on where that divides: it leaves with the stem's radius and direction (`from`) and
+    glm::vec3 from{0.0f, 1.0f, 0.0f};      // turns into its own within a few radii, so the fork grows out of the stem without a ledge
+    float crook = 0.0f;      // how far (radians) it strays from its heading between one ring and the next; it comes back by itself
+    std::vector<Fork> forks;
 };
 // The crown's outline: half an ellipsoid above its middle, another below.
 struct Crown { glm::vec3 c{0.0f}; float rx = 1.0f, up = 1.0f, dn = 1.0f; };
@@ -295,37 +326,71 @@ struct Gen {
             const float e = a.collar, w = 1.8f * a.radius;
             if (len > 2.5f * (e + w)) {
                 sec.push_back({ pos, q, a.radius * 1.25f });
-                sec.push_back({ pos + dir * e, q, a.radius * 1.42f });
-                pos += dir * (e + w); len -= e + w; flare = 1.08f;
+                sec.push_back({ pos + dir * e, q, a.radius * 1.50f });
+                sec.push_back({ pos + dir * (e + 0.30f * w), q, a.radius * 1.27f, true });      // (a hollow fillet, close by)
+                sec.push_back({ pos + dir * (e + 0.62f * w), q, a.radius * 1.13f, true });
+                pos += dir * (e + w); len -= e + w; flare = 1.06f;
             }
+        }
+        if (a.neck > 0.0f) {
+            const glm::vec3 stem = glm::normalize(a.from), own = dir;
+            for (int k = 0; k < 4; ++k) {
+                const float t = float(k) / 4.0f, e = t * t * (3.0f - 2.0f * t);
+                const glm::vec3 d = glm::normalize(glm::mix(stem, own, e));
+                sec.push_back({ pos, arc(Y, d), glm::mix(a.neck, a.radius * 1.04f, e), k == 1 || k == 3 });
+                pos += d * (0.62f * a.neck);
+            }
+            len = std::max(len - 2.4f * a.neck, 0.5f * len);
         }
         const int n = std::max(a.sections, 1);
         const float step = len / float(n);
         const size_t from = sec.size();
-        glm::vec3 kv(0.0f);
+        glm::vec3 kv(0.0f), head = dir, off(0.0f);      // (head: where it is going; off: how far it is off that line just now)
         float r = a.radius;
         for (int i = 0; i <= n; ++i) {
             const float f = float(i) / float(n);
-            r = std::max(a.radius * glm::mix(1.0f, a.tip, std::pow(f, 0.85f)) * (i == 0 ? flare : 1.0f), 0.0015f);
+            // (half of its taper is lost at the forks, a step at each)
+            float g = f;
+            if (!a.forks.empty()) {
+                int past = 0;
+                for (const Fork& k : a.forks) past += k.f <= f ? 1 : 0;
+                g = 0.55f * f + 0.45f * float(past) / float(a.forks.size());
+            }
+            r = std::max(a.radius * glm::mix(1.0f, a.tip, std::pow(g, 0.85f)) * (i == 0 ? flare : 1.0f), 0.0015f);
             sec.push_back({ pos, q, r });
             if (i == n) break;
             pos += dir * step;
-            glm::vec3 nd = dir;
+            glm::vec3 nh = head;
             const glm::vec3 rv(rng.u() - 0.5f, rng.u() - 0.5f, rng.u() - 0.5f);
-            if (i == 0 && a.level == 0) nd += a.kick;            // (the foot stands straight: the root flare is built round it)
+            if (i == 0 && a.level == 0) nh += a.kick;            // (the foot stands straight: the root flare is built round it)
             else {
                 kv = glm::mix(kv, rv * 2.0f, 0.6f);
-                nd += (kv - dir * glm::dot(kv, dir)) * a.wander;
-                const glm::vec3 up = Y - dir * dir.y;            // toward the sky, square to the branch: a level branch bends most
+                nh += (kv - head * glm::dot(kv, head)) * a.wander;
+                const glm::vec3 up = Y - head * head.y;            // toward the sky, square to the branch: a level branch bends most
                 const float fm = (float(i) + 0.5f) / float(n);
-                nd += up * ((a.lift * 3.0f * fm * fm - a.sag * 2.0f * (1.0f - fm)) / float(n));
+                nh += up * ((a.lift * 3.0f * fm * fm - a.sag * 2.0f * (1.0f - fm)) / float(n));
             }
-            nd = glm::normalize(nd);
+            head = glm::normalize(nh);
+            glm::vec3 nd = head;
+            if (a.crook > 0.0f || !a.forks.empty()) {
+                off *= 0.55f;
+                if (i > 0 || a.level > 0) off += glm::vec3(rng.u() - 0.5f, rng.u() - 0.5f, rng.u() - 0.5f) * (2.0f * a.crook);
+                for (const Fork& k : a.forks)
+                    if (k.f > f - 0.5f / float(n) && k.f <= f + 0.5f / float(n) && (i > 0 || a.level > 0)) {
+                        glm::vec3 away = side_dir(head, k.az, 0.5f * kPi);
+                        off -= away * k.bend;
+                    }
+                nd = glm::normalize(head + off - head * glm::dot(off, head));
+            }
             q = glm::normalize(arc(dir, nd) * q);
             dir = nd;
         }
-        smooth_axis(sec, from, a.level == 0 ? 3 : a.level <= 2 ? 2 : 1, a.level == 0 ? 0.035f : 0.09f);
-        if (a.cap) sec.push_back({ pos + dir * (r * 0.8f), q, 0.003f });
+        smooth_axis(sec, from, a.level <= 1 ? 4 : a.level == 2 ? 3 : 2, a.level == 0 ? 0.035f : 0.09f);      // (a mesh leaves out what it does not need: thin_rings)
+        if (a.cap) {             // (a dome: what shows of it between the limbs is round)
+            sec.push_back({ pos + dir * (r * 0.30f), q, 0.90f * r, true });
+            sec.push_back({ pos + dir * (r * 0.58f), q, 0.64f * r, true });
+            sec.push_back({ pos + dir * (r * 0.8f), q, 0.003f });
+        }
         branches.push_back({ sec, a.segments, a.level, a.prio });
         return sec;
     }
@@ -377,7 +442,7 @@ struct Gen {
             td.y -= t.hang;
             Axis a = mk(p, td, t.len * (1.0f - 0.4f * f) * rr(0.7f, 1.15f), std::min(t.rad, r * 0.7f), level, t.sections, 3,
                         pr(base_prio, t.plo, t.phi));
-            a.sag = t.sag; a.lift = t.lift; a.wander = 0.15f; a.tip = 0.3f;
+            a.sag = t.sag; a.lift = t.lift; a.wander = 0.15f; a.tip = 0.3f; a.crook = 0.17f * o.habit.crook;
             const auto ts = grow_axis(a);
             const bool was = dead;
             if (drng.u() < 0.25f * o.habit.bare) dead = true;
@@ -394,17 +459,38 @@ struct Gen {
         const float age = glm::clamp(h.age, 0.0f, 1.0f);
         const bool  one_stem = birch || age < 0.2f;                  // the stem runs to the top
         const float dens = std::max(h.density, 0.3f);
-        const float r0 = std::min(0.9f, H * (birch ? 0.013f : 0.019f) * (0.7f + 0.9f * age) + 0.03f);
+        const float r0 = std::min(0.9f, (H * (birch ? 0.013f : 0.019f) * (0.7f + 0.9f * age) + 0.03f) * h.girth);
         const float hb = H * (birch ? rr(0.26f, 0.34f) : glm::mix(rr(0.26f, 0.33f), rr(0.15f, 0.21f), age));   // clear trunk
-        const float Lt = one_stem ? H * 0.96f
+        const bool  low = h.fork > 0.0f;                             // (two or three stems from near the ground)
+        const float Lt = low ? H * h.fork : one_stem ? H * 0.96f
                                   : std::max(hb + 0.08f * H, H * glm::mix(0.50f, 0.36f, age) * rr(0.94f, 1.06f));
         const glm::vec3 lean_v = glm::vec3(std::cos(h.lean_az), 0.0f, std::sin(h.lean_az)) * h.lean;
         const glm::vec3 asym_v = glm::vec3(std::cos(h.asym_az), 0.0f, std::sin(h.asym_az)) * h.asym;
 
-        Axis ta = mk(glm::vec3(0.0f), Y, Lt, r0, 0, one_stem ? 9 : 6, age > 0.75f ? 10 : 8, 0.0f);
+        glm::vec3 p, d; float r;
+        float gold = rng.u() * 6.2832f;
+        // The limbs that stand out from the stem, the lowest first: chosen before it grows, so that it turns at each of them.
+        struct Bough { float f, az, ang, t; };
+        std::vector<Bough> boughs;
+        if (!low) {
+            const int nb = one_stem ? int((birch ? 12.0f + 6.0f * age : 9.0f) * dens + rng.u() * 3.0f) : 2 + int(age * 3.0f + rng.u() * 2.0f);
+            for (int j = 0; j < nb; ++j) {
+                Bough b;
+                b.t = (float(j) + rng.u()) / float(nb);
+                b.f = glm::mix(hb / Lt, one_stem ? 0.92f : 0.88f, b.t);
+                gold += 2.39996f;
+                b.az = gold;
+                b.ang = one_stem ? (birch ? rr(0.55f, 0.85f) : rr(0.8f, 1.1f)) : glm::mix(1.30f, 0.90f, b.t) + rr(-0.12f, 0.12f);
+                boughs.push_back(b);
+            }
+        }
+
+        Axis ta = mk(glm::vec3(0.0f), Y, Lt, r0, 0, low ? 4 : one_stem ? 11 : 8, age > 0.75f ? 10 : 8, 0.0f);
         ta.kick = lean_v; ta.lift = h.lean * (one_stem ? 1.3f : 0.6f);
         ta.wander = birch ? 0.05f : 0.03f + 0.04f * age;
-        ta.tip = one_stem ? 0.07f : 0.66f; ta.cap = !one_stem;
+        ta.crook = (birch ? 0.035f : 0.03f + 0.05f * age) * h.crook;
+        for (const Bough& b : boughs) ta.forks.push_back({ b.f, b.az, (birch ? 0.03f : 0.07f + 0.07f * age) * h.crook });
+        ta.tip = low ? 0.86f : one_stem ? 0.07f : 0.66f; ta.cap = low || !one_stem;
         const auto trunk = grow_axis(ta);
         const glm::vec3 top = trunk.back().origin;
 
@@ -415,7 +501,7 @@ struct Gen {
         env.up = H - yc; env.dn = (yc - hb) * 1.2f;
 
         Twig tw;
-        tw.len = H * (birch ? 0.085f : 0.070f); tw.rad = 0.003f + 0.0005f * H; tw.ang = 0.8f;
+        tw.len = H * (birch ? 0.085f : 0.070f); tw.rad = 0.0035f + 0.0003f * H; tw.ang = 0.8f;
         tw.hang = birch ? 0.9f : 0.0f; tw.sag = birch ? 0.7f : 0.1f; tw.lift = birch ? 0.0f : 0.25f;
         tw.leaves = std::max(o.leaf_count, 1); tw.leaf_ang = 0.75f; tw.leaf_droop = birch ? 0.7f : 0.15f;
 
@@ -429,27 +515,34 @@ struct Gen {
 
         // A limb off the stem: out to the crown's outline, side branches along its outer three quarters,
         // twigs on those and on its own end.
-        auto limb = [&](glm::vec3 p, glm::vec3 d, float rad, float collar, int segs, float sag, float lift, float prio) {
+        auto limb = [&](glm::vec3 p, glm::vec3 d, float rad, float collar, int segs, float sag, float lift, float prio, float neck = 0.0f, glm::vec3 stem = glm::vec3(0, 1, 0)) {
             const float len = std::max(0.10f * H, reach(env, p, d) * rr(0.82f, 1.02f));
-            Axis a = mk(p, d, len, rad, 1, std::clamp(int(len / (0.085f * H)) + 3, 4, 8), segs, prio);
-            a.sag = sag; a.lift = lift; a.wander = birch ? 0.07f : 0.10f + 0.06f * age; a.tip = 0.16f; a.collar = collar;
-            const auto ls = grow_axis(a);
-            const int n2 = std::clamp(int(len / (0.07f * H) * dens + 0.5f), 2, 9);
+            Axis a = mk(p, d, len, rad, 1, std::clamp(int(len / (0.055f * H)) + 3, 4, 12), segs, prio);
+            a.sag = sag; a.lift = lift; a.wander = birch ? 0.07f : 0.08f + 0.05f * age; a.tip = 0.13f; a.collar = collar;
+            a.crook = (birch ? 0.07f : 0.13f + 0.07f * age) * h.crook;
+            a.neck = neck; a.from = stem;
+            const int n2 = std::clamp(int(len / (0.07f * H) * dens + 0.5f), 2, low ? 13 : 9);
             float gold = rng.u() * 6.2832f;
             for (int k = 0; k < n2; ++k) {
-                glm::vec3 p2, d2; float r2;
-                const float f = 0.26f + 0.66f * (float(k) + rng.u()) / float(n2);
-                point_at(ls, f, p2, d2, r2);
                 gold += 2.39996f;
                 float az = gold;
                 if (std::sin(az) < -0.35f) az = -az;                      // few branches leave a limb underneath
+                const float f = 0.22f + 0.70f * (float(k) + rng.u()) / float(n2);
+                a.forks.push_back({ f, az, (birch ? 0.10f : rr(0.16f, 0.40f)) * h.crook });
+            }
+            const auto ls = grow_axis(a);
+            for (int k = 0; k < n2; ++k) {
+                glm::vec3 p2, d2; float r2;
+                const float f = a.forks[size_t(k)].f, az = a.forks[size_t(k)].az;
+                point_at(ls, f, p2, d2, r2);
                 const float ang = rr(0.6f, 1.0f);
                 glm::vec3 sd = side_dir(d2, az, ang);
                 if (birch) sd = glm::normalize(sd - glm::vec3(0.0f, 0.25f, 0.0f));
                 float l2 = std::min(len * (0.50f - 0.22f * f) * rr(0.8f, 1.15f), reach(env, p2, sd) * 1.05f);
                 l2 = std::max(l2, 0.05f * H);
-                Axis sa = mk(p2, sd, l2, std::max(0.004f, r2 * rr(0.45f, 0.6f)), 2, l2 > 0.1f * H ? 4 : 3, 3, pr(prio, 0.10f, 0.42f));
-                sa.sag = birch ? 0.2f : 0.15f; sa.lift = birch ? -0.9f : 0.30f; sa.wander = 0.12f; sa.tip = 0.22f;
+                Axis sa = mk(p2, sd, l2, std::max(0.004f, r2 * rr(0.42f, 0.72f)), 2, std::clamp(int(l2 / (0.04f * H)) + 2, 3, 7), 3, pr(prio, 0.10f, 0.42f));
+                sa.sag = birch ? 0.2f : 0.15f; sa.lift = birch ? -0.9f : 0.30f; sa.wander = 0.12f; sa.tip = 0.18f;
+                sa.crook = (birch ? 0.10f : 0.20f) * h.crook;
                 if (r2 > 0.035f) sa.collar = std::min(r2 / std::max(std::sin(ang), 0.5f), 2.0f * r2);
                 const auto ss = grow_axis(sa);
                 bear_twigs(ss, sa.prio, 0.22f, 1.0f, std::clamp(int(l2 / (0.036f * H) * dens) + 1, 2, 8), tw, 3);
@@ -457,47 +550,65 @@ struct Gen {
             bear_twigs(ls, prio, 0.70f, 1.0f, 3, tw, 3);
         };
 
-        glm::vec3 p, d; float r;
-        float gold = rng.u() * 6.2832f;
-        if (!one_stem) {
+        if (low) {
+            // Two or three stems side by side, each with a crown of its own on the outer side.
+            const float rt = trunk[trunk.size() - 4].radius;      // (the last ring under the dome)
+            const int   nt = 2 + int(rng.u() * 1.7f);
+            const float a0 = rng.u() * 6.2832f;
+            point_at(trunk, 1.0f - glm::clamp(1.15f * rt / Lt, 0.02f, 0.4f), p, d, r);
+            for (int j = 0; j < nt; ++j) {
+                const glm::vec3 ld = side_dir(d, a0 + 6.2832f * (float(j) + rr(-0.15f, 0.15f)) / float(nt), rr(0.16f, 0.42f));
+                mark(0.05f);
+                limb(p, ld, rt * (nt == 2 ? 0.74f : 0.64f) * rr(0.82f, 1.05f), 0.0f, 7, birch ? 0.0f : 0.05f, 0.10f, pr(0.0f, 0.0f, 0.03f), 0.97f * r, d);
+            }
+        } else if (!one_stem) {
             // The trunk divides: two to four limbs share its top ...
-            const float rt = trunk[trunk.size() - 2].radius;
+            const float rt = trunk[trunk.size() - 4].radius;      // (the last ring under the dome)
             const int   nt = (age > 0.6f ? 3 : 2) + int(rng.u() * 1.99f);
             const float a0 = rng.u() * 6.2832f;
-            point_at(trunk, 0.97f, p, d, r);
+            point_at(trunk, 1.0f - glm::clamp(1.15f * rt / Lt, 0.02f, 0.3f), p, d, r);
+            const bool leader = rng.u() < 0.55f;                     // (in half of them one limb takes the lead and carries the stem on)
             for (int j = 0; j < nt; ++j) {
-                const glm::vec3 ld = side_dir(d, a0 + 6.2832f * (float(j) + rr(-0.2f, 0.2f)) / float(nt), rr(0.40f, 0.72f));
+                const bool  first = leader && j == 0;
+                const float ang = first ? rr(0.10f, 0.30f) : leader ? rr(0.55f, 0.95f) : rr(0.36f, 0.76f);
+                const float share = first ? 0.86f : (nt == 2 ? 0.80f : nt == 3 ? 0.70f : 0.62f) * (leader ? 0.82f : 1.0f);
+                const glm::vec3 ld = side_dir(d, a0 + 6.2832f * (float(j) + rr(-0.2f, 0.2f)) / float(nt), ang);
                 mark(0.15f);
-                limb(p, ld, rt * (nt == 2 ? 0.80f : nt == 3 ? 0.70f : 0.62f) * rr(0.9f, 1.05f), 0.0f, 6,
-                     0.10f + 0.20f * age, 0.30f, pr(0.0f, 0.0f, 0.04f));
+                limb(p, ld, rt * share * rr(0.88f, 1.06f), 0.0f, 6, 0.10f + 0.20f * age, 0.30f, pr(0.0f, 0.0f, 0.04f), 0.97f * r, d);
             }
             // ... and lower limbs stand out from it, the lowest the widest.
-            const int ns = 2 + int(age * 3.0f + rng.u() * 2.0f);
-            for (int j = 0; j < ns; ++j) {
-                const float t = (float(j) + rng.u()) / float(ns);
-                point_at(trunk, glm::mix(hb / Lt, 0.88f, t), p, d, r);
-                gold += 2.39996f;
-                const float ang = glm::mix(1.30f, 0.90f, t) + rr(-0.12f, 0.12f);
-                mark(glm::mix(1.3f, 0.3f, t));          // the low, shaded limbs die first
-                limb(p, side_dir(d, gold, ang), r * rr(0.36f, 0.50f), std::min(r / std::sin(ang), 2.0f * r), 5,
+            for (const Bough& b : boughs) {
+                point_at(trunk, b.f, p, d, r);
+                mark(glm::mix(1.3f, 0.3f, b.t));          // the low, shaded limbs die first
+                limb(p, side_dir(d, b.az, b.ang), r * rr(0.34f, 0.58f), std::min(r / std::sin(b.ang), 2.0f * r), 5,
                      0.15f + 0.35f * age, 0.35f, pr(0.0f, 0.0f, 0.10f));
             }
         } else {
-            const int nl = int((birch ? 12.0f + 6.0f * age : 9.0f) * dens + rng.u() * 3.0f);
-            for (int j = 0; j < nl; ++j) {
-                const float t = (float(j) + rng.u()) / float(nl);
-                point_at(trunk, glm::mix(hb / Lt, 0.92f, t), p, d, r);
-                gold += 2.39996f;
-                const float ang = birch ? rr(0.55f, 0.85f) : rr(0.8f, 1.1f);
-                mark(glm::mix(1.3f, 0.15f, glm::smoothstep(0.0f, 0.5f, t)));
-                limb(p, side_dir(d, gold, ang), std::max(0.006f, r * rr(0.32f, 0.45f)),
-                     r > 0.035f ? std::min(r / std::sin(ang), 2.0f * r) : 0.0f, 4,
+            for (const Bough& b : boughs) {
+                point_at(trunk, b.f, p, d, r);
+                mark(glm::mix(1.3f, 0.15f, glm::smoothstep(0.0f, 0.5f, b.t)));
+                limb(p, side_dir(d, b.az, b.ang), std::max(0.006f, r * rr(0.30f, 0.50f)),
+                     r > 0.035f ? std::min(r / std::sin(b.ang), 2.0f * r) : 0.0f, 4,
                      birch ? 0.0f : 0.15f, birch ? -0.45f : 0.30f, pr(0.0f, 0.0f, 0.50f));      // (many thin limbs: they thin out with distance)
             }
             mark(0.0f);
             bear_twigs(trunk, 0.0f, 0.86f, 1.0f, 4, tw, 3);
         }
         mark(0.0f);
+        // What the stem has lost: short stubs of dead limbs under the crown.
+        if (r0 > 0.12f && !low) {
+            const int nd = int(rng.u() * (2.0f + 3.0f * age));
+            for (int j = 0; j < nd; ++j) {
+                point_at(trunk, hb / Lt * rr(0.45f, 1.15f), p, d, r);
+                stub(p, d, r, H * rr(0.010f, 0.035f), std::min(r * rr(0.08f, 0.16f), 0.07f), pr(0.0f, 0.30f, 0.60f));
+            }
+        }
+    }
+    // A dead limb's stub on a stem of radius r at p.
+    void stub(glm::vec3 p, glm::vec3 d, float r, float out, float rad, float prio) {
+        Axis s = mk(p, side_dir(d, rng.u() * 6.2832f, rr(1.0f, 1.5f)), r + out, std::max(0.006f, rad), 2, 3, 3, prio);
+        s.sag = 0.3f; s.wander = 0.15f; s.crook = 0.18f; s.tip = 0.10f;      // (it rots back to a point)
+        grow_axis(s);
     }
 
     // ---- Spruce (3) ----
@@ -514,11 +625,11 @@ struct Gen {
         const glm::vec3 Y(0.0f, 1.0f, 0.0f);
         const float age = glm::clamp(h.age, 0.0f, 1.0f);
         const float dens = std::max(h.density, 0.3f);
-        const float r0 = std::min(0.9f, H * 0.012f * (0.8f + 0.6f * age) + 0.03f);
+        const float r0 = std::min(0.9f, (H * 0.012f * (0.8f + 0.6f * age) + 0.03f) * h.girth);
         const glm::vec3 asym_v = glm::vec3(std::cos(h.asym_az), 0.0f, std::sin(h.asym_az)) * h.asym;
-        Axis ta = mk(glm::vec3(0.0f), Y, H * 0.97f, r0, 0, 10, 8, 0.0f);
+        Axis ta = mk(glm::vec3(0.0f), Y, H * 0.97f, r0, 0, 11, 8, 0.0f);
         ta.kick = glm::vec3(std::cos(h.lean_az), 0.0f, std::sin(h.lean_az)) * h.lean;
-        ta.lift = h.lean * 1.3f; ta.wander = 0.012f; ta.tip = 0.04f;
+        ta.lift = h.lean * 1.3f; ta.wander = 0.012f; ta.tip = 0.04f; ta.crook = 0.014f * h.crook;
         const auto trunk = grow_axis(ta);
 
         const float bare = glm::mix(0.07f, 0.30f, age) * rr(0.8f, 1.2f);
@@ -543,7 +654,7 @@ struct Gen {
                 const glm::vec3 bd = glm::normalize(out * std::sin(ang) + Y * std::cos(ang));
                 Axis a = mk(p, bd, len, std::max(0.006f, std::min(r * 0.34f, 0.010f + 0.022f * len)), 1, len > 0.12f * H ? 5 : 3, 4,
                             pr(0.0f, 0.02f, 0.85f));
-                a.sag = glm::mix(0.45f, 0.0f, t) * (0.5f + age); a.lift = glm::mix(0.55f, 0.15f, t); a.wander = 0.04f; a.tip = 0.12f;
+                a.sag = glm::mix(0.45f, 0.0f, t) * (0.5f + age); a.lift = glm::mix(0.55f, 0.15f, t); a.wander = 0.04f; a.tip = 0.12f; a.crook = 0.08f * h.crook;
                 const size_t bough = branches.size(), first = this->leaves.size();
                 const auto bs = grow_axis(a);
                 mark(glm::mix(2.2f, 0.10f, glm::smoothstep(0.0f, 0.35f, t)));     // the lowest boughs, in the tree's own shade
@@ -559,7 +670,7 @@ struct Gen {
                     sd.y -= 0.18f + 0.25f * age;
                     const float l2 = len * (0.42f - 0.20f * f) * rr(0.8f, 1.15f);
                     Axis sa = mk(p2, sd, l2, std::min(0.004f + 0.0004f * H, r2 * 0.7f), 2, l2 > 0.06f * H ? 2 : 1, 3, pr(a.prio, 0.05f, 0.60f));
-                    sa.sag = 0.25f; sa.wander = 0.08f; sa.tip = 0.3f;
+                    sa.sag = 0.25f; sa.wander = 0.08f; sa.tip = 0.3f; sa.crook = 0.10f * h.crook;
                     const auto ss = grow_axis(sa);
                     const size_t side_first = this->leaves.size();
                     bear_leaves(ss, 0.12f, leaves, 0.5f, 0.12f + 0.2f * age);
@@ -580,13 +691,14 @@ struct Gen {
         const float age = glm::clamp(h.age, 0.0f, 1.0f);
         const bool  young = age < 0.3f;                              // still a cone with a leader
         const float dens = std::max(h.density, 0.3f);
-        const float r0 = std::min(0.9f, H * 0.014f * (0.8f + 0.6f * age) + 0.03f);
+        const float r0 = std::min(0.9f, (H * 0.014f * (0.8f + 0.6f * age) + 0.03f) * h.girth);
         const glm::vec3 asym_v = glm::vec3(std::cos(h.asym_az), 0.0f, std::sin(h.asym_az)) * h.asym;
         const float bare = (young ? 0.22f : glm::mix(0.36f, 0.58f, age)) * rr(0.92f, 1.08f);
         const float lt = young ? 0.95f : 0.84f;                      // the stem's length / H
-        Axis ta = mk(glm::vec3(0.0f), Y, H * lt, r0, 0, 10, 8, 0.0f);
+        Axis ta = mk(glm::vec3(0.0f), Y, H * lt, r0, 0, 11, 8, 0.0f);
         ta.kick = glm::vec3(std::cos(h.lean_az), 0.0f, std::sin(h.lean_az)) * h.lean;
         ta.lift = h.lean * 1.2f; ta.wander = 0.035f; ta.tip = young ? 0.06f : 0.30f; ta.cap = !young;
+        ta.crook = (0.02f + 0.045f * age) * h.crook;
         const auto trunk = grow_axis(ta);
 
         const float Rmax = H * (young ? 0.26f : glm::mix(0.30f, 0.38f, age)) * h.crown_w;
@@ -594,14 +706,23 @@ struct Gen {
         glm::vec3 p, d; float r;
         // A limb: crooked, its end turned up; side branches all round but underneath, each with
         // short shoots, and a tuft of needles at every shoot's end.
-        auto limb = [&](glm::vec3 lp, glm::vec3 ld, float len, float rad, float collar, float sag, float prio) {
-            Axis a = mk(lp, ld, len, rad, 1, len > 0.14f * H ? 6 : 4, 5, prio);
+        auto limb = [&](glm::vec3 lp, glm::vec3 ld, float len, float rad, float collar, float sag, float prio, float neck = 0.0f, glm::vec3 stem = glm::vec3(0, 1, 0)) {
+            Axis a = mk(lp, ld, len, rad, 1, std::clamp(int(len / (0.045f * H)) + 3, 4, 9), 5, prio);
             a.sag = sag; a.lift = rr(0.5f, 0.8f); a.wander = 0.10f; a.tip = 0.14f; a.collar = collar;
+            a.crook = (0.12f + 0.08f * age) * h.crook;
+            a.neck = neck; a.from = stem;
             const size_t limb_index = branches.size(), first = leaves.size();
-            const auto ls = grow_axis(a);
             const int n2 = std::clamp(int(len / (0.050f * H) * dens + 0.5f), 2, 6);
             const int nsh = age > 0.5f ? 3 : 2;
             float gold = rng.u() * 6.2832f;
+            for (int k = 0; k < n2; ++k) {
+                gold += 2.39996f;
+                float az = gold;
+                if (std::sin(az) < -0.3f) az = -az;
+                const float f = 0.30f + 0.65f * (float(k) + rng.u()) / float(n2);
+                a.forks.push_back({ f, az, rr(0.14f, 0.36f) * h.crook });
+            }
+            const auto ls = grow_axis(a);
             auto shoots = [&](const std::vector<Section>& s, float base, int n, float f0) {
                 float g2 = rng.u() * 6.2832f;
                 for (int k = 0; k < n; ++k) {
@@ -624,14 +745,11 @@ struct Gen {
             };
             for (int k = 0; k < n2; ++k) {
                 glm::vec3 p2, d2; float r2;
-                const float f = 0.30f + 0.65f * (float(k) + rng.u()) / float(n2);
+                const float f = a.forks[size_t(k)].f, az = a.forks[size_t(k)].az;
                 point_at(ls, f, p2, d2, r2);
-                gold += 2.39996f;
-                float az = gold;
-                if (std::sin(az) < -0.3f) az = -az;
                 const float l2 = len * (0.42f - 0.15f * f) * rr(0.8f, 1.15f);
-                Axis sa = mk(p2, side_dir(d2, az, rr(0.6f, 0.9f)), l2, std::max(0.004f, r2 * rr(0.45f, 0.6f)), 2, 3, 3, pr(prio, 0.10f, 0.50f));
-                sa.lift = 0.5f; sa.wander = 0.10f; sa.tip = 0.25f;
+                Axis sa = mk(p2, side_dir(d2, az, rr(0.6f, 0.9f)), l2, std::max(0.004f, r2 * rr(0.42f, 0.68f)), 2, 4, 3, pr(prio, 0.10f, 0.50f));
+                sa.lift = 0.5f; sa.wander = 0.10f; sa.tip = 0.25f; sa.crook = 0.18f * h.crook;
                 const auto ss = grow_axis(sa);
                 const size_t side_index = branches.size()-1, side_first = leaves.size();
                 shoots(ss, sa.prio, nsh, 0.40f);
@@ -664,21 +782,18 @@ struct Gen {
         mark(0.0f);
         if (!young) {
             // The top: the stem ends in a few rising limbs - the rounded head of a grown pine.
-            const float rt = trunk[trunk.size() - 2].radius;
+            const float rt = trunk[trunk.size() - 4].radius;      // (the last ring under the dome)
             const int   nt = 3 + int(rng.u() * 1.5f);
             const float a0 = rng.u() * 6.2832f;
-            point_at(trunk, 0.97f, p, d, r);
+            point_at(trunk, 1.0f - glm::clamp(1.15f * rt / (H * lt), 0.01f, 0.2f), p, d, r);
             for (int j = 0; j < nt; ++j)
                 limb(p, side_dir(d, a0 + 6.2832f * (float(j) + rr(-0.2f, 0.2f)) / float(nt), rr(0.35f, 0.80f)),
-                     Rmax * rr(0.50f, 0.75f), rt * 0.62f, 0.0f, 0.0f, pr(0.0f, 0.0f, 0.06f));
+                     Rmax * rr(0.50f, 0.75f), rt * 0.62f, 0.0f, 0.0f, pr(0.0f, 0.0f, 0.06f), 0.97f * r, d);
             // Dead stubs on the bare stem.
             const int nd = 2 + int(age * 4.0f * rng.u() + 0.5f);
             for (int j = 0; j < nd; ++j) {
                 point_at(trunk, bare / lt * rr(0.45f, 0.95f), p, d, r);
-                Axis s = mk(p, side_dir(d, rng.u() * 6.2832f, rr(1.1f, 1.5f)), r + H * rr(0.02f, 0.05f), std::max(0.006f, r * 0.14f), 2, 2, 3,
-                            pr(0.0f, 0.30f, 0.60f));
-                s.sag = 0.3f; s.wander = 0.15f; s.tip = 0.35f;
-                grow_axis(s);
+                stub(p, d, r, H * rr(0.015f, 0.045f), std::min(r * rr(0.08f, 0.16f), 0.07f), pr(0.0f, 0.30f, 0.60f));
             }
         } else {
             tuft(trunk.back().origin, Y, cards);
@@ -876,9 +991,9 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
         g.leaves.clear();
         auto& trunk = g.branches.front().sections;
         const bool snapped = o.habit.kind == 3 && trunk.size() > 7;
-        if (snapped) {             // (after its eighth grown ring)
+        if (snapped) {             // (after its ninth grown ring)
             size_t n = 0, end = 0;
-            while (end < trunk.size() && n < 8) if (!trunk[end++].mid) ++n;
+            while (end < trunk.size() && n < 9) if (!trunk[end++].mid) ++n;
             trunk.resize(end);
         }
         // (2026-12-23, the owner: "dead trees look ugly". Every limb used to be a thick straight stub of much the same length - a
@@ -905,11 +1020,12 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
             for (int l = b.level; l < 6; ++l) parent[l] = nullptr;
             bool gone = rings.size() < 2 || (snapped && rings.front().origin.y > trunk.back().origin.y - trunk.back().radius);
             if (b.level == 1) gone = gone || fate < (snapped ? 0.34f : 0.12f);
-            else gone = gone || fate < (b.level == 2 ? 0.30f : 0.62f) || !on_wood(rings.front().origin, b.level);
+            else gone = gone || fate < (b.level == 2 ? 0.22f : 0.48f) || !on_wood(rings.front().origin, b.level);
             if (gone) { rings.clear(); continue; }
             if (b.level == 1) {
                 const bool whole = fate > (snapped ? 0.74f : 0.52f);
-                const float length = whole ? 0.62f + 0.38f * share : (snapped ? 0.10f + 0.24f * share : 0.18f + 0.30f * share);
+                float length = whole ? 0.55f + 0.35f * share : (snapped ? 0.10f + 0.24f * share : 0.18f + 0.30f * share);
+                if (!snapped && rings.front().origin.y > 0.85f * trunk.back().origin.y) length *= 0.74f;      // (the leaders went first)
                 rings.resize(2 + size_t(length * float(rings.size() - 2)));
                 const float thin = snapped ? 0.72f : 0.88f;
                 for (size_t i = 0; i < rings.size(); ++i)          // (it weathers away from its end)
@@ -963,61 +1079,97 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
     // their paths, the trunk silhouette and every attached spray.
     const bool conifer = o.habit.kind == 3 || o.habit.kind == 4;
     const int limb_cap = distant ? (o.habit.kind == 0 || conifer ? 3 : 4) : (conifer ? 4 : 5);
+    // The roots are grown first: the trunk's lowest rings carry their flare and stay as they are, and above it the stem stops being
+    // a perfect cylinder.
+    roots::Params rp;
+    roots::System rsys;
+    if (new_roots) {
+        rp.seed = o.seed;
+        rp.kind = o.habit.kind;
+        rp.amount = o.roots;
+        rp.age = o.habit.kind != 0 ? o.habit.age : 0.5f;
+        rp.trunk_segs = trunk_segs;
+        const auto& ts = g.branches[0].sections;
+        const bool fine = o.habit.kind != 0 && max_detail > 0.3f;      // (the rings as this mesh draws the trunk: up to its fifth grown one)
+        for (size_t i = 0, grown = 0; i < ts.size() && grown < 5; ++i) {
+            if (ts[i].mid && !fine) continue;
+            if (!ts[i].mid) ++grown;
+            rp.trunk.push_back({ ts[i].origin * sc, ts[i].q, glm::clamp(std::max(ts[i].radius, 0.004f) * sc, 0.002f, 0.98f) });
+        }
+        rsys = roots::grow(rp);
+    }
     for (const auto& b : g.branches) {
         if (b.sections.empty() || sp(b.prio) > max_detail) continue;
-        const bool major = b.level <= 1;
-        const int stride = (major || max_detail > 0.6f) ? 1 : 2;
-        const bool near_mesh = o.habit.kind != 0 && max_detail > 0.6f;        // (the closest mesh: the rings between, and rounder limbs)
-        const bool all_rings = near_mesh || (&b == &g.branches[0] && o.habit.kind != 0 && max_detail > 0.3f);      // (the trunk also in the second: its roots stand under the closest one's trunk at the first change of mesh)
+        const bool major = b.level <= 1, trunk = &b == &g.branches[0], habit = o.habit.kind != 0;
+        const bool near_mesh = habit && max_detail > 0.6f;        // (the closest mesh: the rings between, and rounder limbs)
+        const bool all_rings = near_mesh || (trunk && habit && max_detail > 0.3f);      // (the trunk also in the second: its roots stand under the closest one's too)
         const float thick = b.sections.front().radius * sc;
-        const int segs = (&b == &g.branches[0]) ? trunk_segs
-                       : near_mesh && b.level <= 2 && thick > 0.012f ? std::max(b.segments, thick > 0.10f ? 11 : thick > 0.05f ? 8 : 6)
+        const int segs = trunk ? trunk_segs
+                       : near_mesh && b.level <= 2 && thick > 0.010f ? std::max(b.segments, thick > 0.16f ? 14 : thick > 0.09f ? 12 : thick > 0.045f ? 9 : thick > 0.02f ? 7 : 5)
                        : major ? (coarse ? std::min(b.segments, limb_cap) : b.segments)
                                : std::max(3, int(std::lround(float(b.segments) * glm::mix(0.5f, 1.0f, max_detail))));
         std::vector<Section> ring;
-        std::vector<Section> grown;
-        for (const Section& s : b.sections) if (all_rings || !s.mid) grown.push_back(s);
-        if (!b.sections.empty() && b.sections.back().mid && !all_rings) grown.push_back(b.sections.back());      // (a limb that broke off between two grown rings ends there in every mesh)
-        for (size_t i = 0; i < grown.size(); i += size_t(stride)) ring.push_back(grown[i]);
-        if ((grown.size() - 1) % size_t(stride) != 0) ring.push_back(grown.back());
-        if (coarse && b.level == 1 && ring.size() > 2) {
-            // Skip isolated redundant rings only. Bound centreline and radius
-            // error together in metres, so bent or rapidly tapering limbs stay.
-            const float tolerance = (distant ? 0.005f : 0.002f) * target_height;
-            size_t keep = 1;
-            bool skipped = false;
-            for (size_t j = 1; j + 1 < ring.size(); ++j) {
-                const auto& left = ring[keep - 1];
-                const auto& mid = ring[j];
-                const auto& right = ring[j + 1];
-                const float deviation = glm::length(mid.origin - 0.5f * (left.origin + right.origin))
-                                      + std::abs(mid.radius - 0.5f * (left.radius + right.radius));
-                skipped = !skipped && deviation * sc <= tolerance;
-                if (!skipped) ring[keep++] = ring[j];
-            }
-            ring[keep++] = ring.back();
-            ring.resize(keep);
+        for (const Section& s : b.sections) if (all_rings || !s.mid) ring.push_back(s);
+        if (b.sections.back().mid && !all_rings) ring.push_back(b.sections.back());      // (a limb that broke off between two grown rings ends there in every mesh)
+        if (habit) {
+            // (metres: 4.5 mm close by, then what a pixel or so of each mesh's distance comes to)
+            const float tol = near_mesh ? 0.0045f : max_detail > 0.3f ? 0.0018f * target_height : distant ? 0.006f * target_height : 0.0032f * target_height;
+            thin_rings(ring, tol / sc, trunk && new_roots ? rp.trunk.size() : 1);
+        } else if (!major && max_detail <= 0.6f) {      // (the shrubs' algorithm: every other ring)
+            std::vector<Section> half;
+            for (size_t i = 0; i < ring.size(); i += 2) half.push_back(ring[i]);
+            if ((ring.size() - 1) % 2 != 0) half.push_back(ring.back());
+            ring.swap(half);
         }
         if (o.clip != 0)            // (topiary: a shoot ends where the shears met it)
             for (size_t i = 1; i < ring.size(); ++i)
                 if (clip_d(ring[i].origin * sc) > -0.03f) { ring.resize(i + 1); ring[i].radius *= 0.5f; break; }
         if (ring.size() < 2) continue;
+        const bool snapped_end = o.habit.broken && ring.back().radius * sc > 0.012f;
+        if (snapped_end && habit && max_detail > 0.3f) {      // (it tore: a splintered spike, not a saw cut)
+            Section e = ring.back();
+            e.origin += e.q * glm::vec3(0.0f, 2.4f * e.radius, 0.0f);
+            e.radius *= 0.34f;
+            ring.push_back(e);
+        }
         const uint32_t base = uint32_t(m.verts.size());
         const float qp = qprio(sp(b.prio));
-        for (const Section& s : ring) {
-            const glm::vec3 c = s.origin * sc;
+        // Old stems are fluted, and no limb is a pipe: a few shallow lobes that turn slowly along it.
+        const float flute = !habit || max_detail <= 0.3f || o.habit.kind > 4 ? 0.0f
+                          : trunk ? (o.habit.kind == 1 ? 0.030f + 0.055f * o.habit.age : o.habit.kind == 2 ? 0.028f : 0.024f) : (thick > 0.05f && near_mesh ? 0.045f : 0.0f);
+        const float own = 6.2832f * glm::fract(float(o.seed % 977u) * 0.317f + b.sections.front().origin.y * 3.1f);
+        float along = 0.0f;
+        for (size_t i = 0; i < ring.size(); ++i) {
+            const Section& s = ring[i];
+            if (i > 0) along += glm::length(s.origin - ring[i - 1].origin) * sc;
+            const glm::vec3 c = s.origin * sc, ax = s.q * glm::vec3(0.0f, 1.0f, 0.0f);
             const float wood = conifer && b.level > 0 ? std::max(0.008f, s.radius * 1.22f) : s.radius;
             const float r = glm::clamp(std::max(wood, 0.004f) * sc, 0.002f, 0.98f);
+            // (a swelling or a taper turns the bark's normal along the limb)
+            float slope = 0.0f;
+            if (habit && !(trunk && new_roots && i < rp.trunk.size())) {
+                const Section& f = ring[i > 0 ? i - 1 : 0]; const Section& t = ring[std::min(i + 1, ring.size() - 1)];
+                slope = glm::clamp((t.radius - f.radius) / std::max(glm::length(t.origin - f.origin), 1e-4f), -0.55f, 0.55f);
+            }
+            const float lobed = flute * (trunk && new_roots ? glm::smoothstep(rsys.flare_h, rsys.flare_h + 0.9f, c.y) : 1.0f);
+            const float a2 = own + 0.35f * along, a3 = 1.7f * own - 0.22f * along;
             for (int j = 0; j < segs; ++j) {
                 const float a = 2.0f * kPi * float(j) / float(segs);
-                const glm::vec3 n = glm::normalize(s.q * glm::vec3(std::cos(a), 0.0f, std::sin(a)));
-                glm::vec3 p = c + n * r;
-                if (o.habit.broken && &s == &ring.back()) {
+                const glm::vec3 radial = glm::normalize(s.q * glm::vec3(std::cos(a), 0.0f, std::sin(a)));
+                float rv = r, turn = 0.0f;
+                if (lobed > 0.0f) {
+                    rv = std::min(r * (1.0f + lobed * (0.55f * std::cos(2.0f * a + a2) + 0.45f * std::cos(3.0f * a + a3) + (segs >= 14 ? 0.30f * std::cos(5.0f * a - a2) : 0.0f))), 0.98f);
+                    turn = -lobed * (1.10f * std::sin(2.0f * a + a2) + 1.35f * std::sin(3.0f * a + a3) + (segs >= 14 ? 1.5f * std::sin(5.0f * a - a2) : 0.0f));
+                }
+                const glm::vec3 round = glm::normalize(s.q * glm::vec3(-std::sin(a), 0.0f, std::cos(a)));
+                const glm::vec3 n = glm::normalize(radial - ax * slope - round * turn);
+                glm::vec3 p = c + radial * rv;
+                if (o.habit.broken && i + 1 == ring.size()) {
                     // Splinters along the grain at each exposed break.
                     const float split = .55f + .44f * std::cos(a * 3.f) + .28f * std::sin(a * 5.f);
-                    p += s.q * glm::vec3(0.f, r * split, 0.f);
+                    p += ax * (r * split * (snapped_end ? 3.2f : 1.0f));
                 }
-                push(m, p, n, qp + r, 8.0f);
+                push(m, p, n, qp + rv, 8.0f);
             }
         }
         for (size_t i = 0; i + 1 < ring.size(); ++i)
@@ -1048,20 +1200,7 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
     // 2026-12-12: replaced by engine/tree_roots.h (a flare on the trunk's facets, buttress roots that
     // twist, split, arch and dive, laid on the ground by veg.vert); the old way stays behind VIBE_OLD_ROOTS.
     if (new_roots) {
-        roots::Params rp;
-        rp.seed = o.seed;
-        rp.kind = o.habit.kind;
-        rp.amount = o.roots;
-        rp.age = o.habit.kind != 0 ? o.habit.age : 0.5f;
-        rp.trunk_segs = trunk_segs;
-        const auto& ts = g.branches[0].sections;
-        const bool fine = o.habit.kind != 0 && max_detail > 0.3f;      // (the rings as this mesh draws the trunk: up to its fourth grown one)
-        for (size_t i = 0, grown = 0; i < ts.size() && grown < 4; ++i) {
-            if (ts[i].mid && !fine) continue;
-            if (!ts[i].mid) ++grown;
-            rp.trunk.push_back({ ts[i].origin * sc, ts[i].q, glm::clamp(std::max(ts[i].radius, 0.004f) * sc, 0.002f, 0.98f) });
-        }
-        roots::emit(m, roots::grow(rp), rp, max_detail, coarse && o.habit.kind != 0);
+        roots::emit(m, rsys, rp, max_detail, coarse && o.habit.kind != 0);
     } else if (o.roots > 0.01f && !g.branches.empty() && !g.branches[0].sections.empty()) {
         Rng rr{ o.seed * 747796405u + 2891336453u };
         const float R  = glm::clamp(g.branches[0].sections[0].radius * sc, 0.02f, 0.60f);     // trunk radius at the ground (m)

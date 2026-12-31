@@ -37,25 +37,25 @@ inline const char* name(int k) {
 enum Leaf { ShrubLeaf = 7, RowanLeaf = 8, FirLeaf, BeechLeaf, JuniperLeaf, AspenLeaf, GorseLeaf, HawthornLeaf, HollyLeaf, LeafEnd };
 
 // How each is grown (eztree.h TreeHabit): height (m), leaf cell, habit, age, crown width, foliage density, lean, roots.
-struct Spec { float height; int leaf, habit; float age, crown, density, lean, roots; };
+struct Spec { float height; int leaf, habit; float age, crown, density, lean, roots; float girth = 1.0f, crook = 1.0f, fork = 0.0f; };      // (the last three: eztree.h TreeHabit)
 inline Spec spec(int k) {
     switch (k) {
-        case SilverFir:     return { 23.0f, FirLeaf,       3, 0.45f, 0.82f, 1.15f, 0.02f, 0.45f };
-        case SpireSpruce:   return { 16.0f, stand::Spruce, 3, 0.30f, 0.50f, 1.10f, 0.03f, 0.35f };
-        case ScotsPine:     return { 18.5f, stand::Pine,   4, 0.62f, 0.95f, 0.95f, 0.10f, 0.50f };
-        case StormPine:     return {  6.2f, stand::Pine,   4, 0.90f, 1.45f, 0.75f, 0.34f, 0.80f };
+        case SilverFir:     return { 30.0f, FirLeaf,       3, 0.52f, 0.78f, 1.15f, 0.02f, 0.45f, 1.25f, 0.6f };
+        case SpireSpruce:   return { 21.0f, stand::Spruce, 3, 0.34f, 0.47f, 1.12f, 0.03f, 0.35f };
+        case ScotsPine:     return { 24.0f, stand::Pine,   4, 0.66f, 0.90f, 0.95f, 0.10f, 0.50f, 1.20f, 1.2f };
+        case StormPine:     return {  6.8f, stand::Pine,   4, 0.90f, 1.45f, 0.75f, 0.34f, 0.80f, 1.45f, 1.9f };
         case YoungSpruce:   return {  3.4f, stand::Spruce, 3, 0.00f, 1.15f, 0.72f, 0.02f, 0.00f };
         case YoungFir:      return {  5.2f, FirLeaf,       3, 0.02f, 1.10f, 0.80f, 0.02f, 0.00f };
         case YoungPine:     return {  4.2f, stand::Pine,   4, 0.10f, 1.25f, 0.75f, 0.05f, 0.00f };
         case JuniperTree:   return {  3.6f, JuniperLeaf,   3, 0.00f, 0.62f, 0.85f, 0.04f, 0.00f };
         case HollyTree:     return {  5.6f, HollyLeaf,     1, 0.12f, 0.82f, 0.90f, 0.05f, 0.20f };
-        case Beech:         return { 20.0f, BeechLeaf,     1, 0.62f, 1.10f, 1.05f, 0.04f, 0.90f };
-        case Alder:         return { 12.5f, BeechLeaf,     1, 0.16f, 0.72f, 1.00f, 0.08f, 0.50f };
-        case Aspen:         return { 15.5f, AspenLeaf,     2, 0.45f, 0.85f, 0.95f, 0.05f, 0.35f };
+        case Beech:         return { 27.0f, BeechLeaf,     1, 0.66f, 1.00f, 1.05f, 0.04f, 0.95f, 1.15f, 0.8f };
+        case Alder:         return { 15.0f, BeechLeaf,     1, 0.22f, 0.78f, 1.00f, 0.08f, 0.50f, 1.10f, 1.1f, 0.09f };
+        case Aspen:         return { 20.5f, AspenLeaf,     2, 0.48f, 0.80f, 0.98f, 0.05f, 0.35f, 1.10f, 0.8f };
         case YoungAspen:    return {  5.4f, AspenLeaf,     2, 0.05f, 0.95f, 0.70f, 0.08f, 0.00f };
         case Rowan:         return {  7.2f, RowanLeaf,     1, 0.15f, 0.98f, 0.85f, 0.10f, 0.25f };
-        case Hawthorn:      return {  4.6f, HawthornLeaf,  1, 0.70f, 1.15f, 0.80f, 0.24f, 0.45f };
-        case MountainBirch: return {  4.8f, stand::Birch,  1, 0.48f, 1.05f, 0.75f, 0.22f, 0.35f };
+        case Hawthorn:      return {  4.8f, HawthornLeaf,  1, 0.70f, 1.15f, 0.80f, 0.24f, 0.45f, 1.30f, 1.8f };
+        case MountainBirch: return {  5.2f, stand::Birch,  1, 0.48f, 1.05f, 0.75f, 0.22f, 0.35f, 1.00f, 1.6f, 0.08f };
         // (bushes: habit 0, the shrub algorithm; `crown` = how far its stems lean out, in degrees / 60)
         case DwarfPine:     return {  1.70f, stand::Pine,   0, 0.0f, 1.18f, 1.0f, 0.0f, 0.0f };
         case JuniperMat:    return {  0.95f, JuniperLeaf,   0, 0.0f, 1.28f, 1.0f, 0.0f, 0.0f };

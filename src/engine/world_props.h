@@ -88,7 +88,10 @@ struct VegArchetype {
     float radius = 1.0f;             // bounding-sphere radius (scale 1)
     float foot = 0.0f;               // trees: the radius of the ring of bare soil round the foot (m, scale 1; 0 = none): where its roots stand out of the ground (engine/tree_roots.h)
     float height = 1.0f;
+    float trunk_r = 0.0f;            // trees: how thick the stem is at breast height (m, scale 1): what one bumps into
 };
+// How far a tree's collision reaches round its middle: the stem itself (thinner ones: enough to feel).
+inline float trunk_half(float trunk_r, float scale) { return std::max(trunk_r > 0.0f ? 0.94f * trunk_r : 0.38f, 0.14f) * scale; }
 // River-bank scrub: how much of it grows at (x, z), 0..1 - the rule shared by the home
 // tile's planting (world_props.cpp) and the streamed world beyond it (veg_stream.cpp).
 // `h` ground height, `ny` the ground normal's y, `wl` the water level. The river leaves the
