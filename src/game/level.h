@@ -64,6 +64,7 @@ struct LevelMesh {
     bool  lit_by_day = false;      // a full-emissive part that glows as much by day (screens, room lights); lantern glass does not
     float show_m = 0.0f;           // > 0: fine detail, drawn only within this many metres of the eye (part_lod.h part_far_cut)
     bool  untraced = false;        // no part in the ray-traced scene: small things no mirror and no shadow misses
+    bool  buried = false;          // under the ground (a road's tunnel): not on the far ground's picture of what stands on it (ground_lsd.glsl)
     float point_lamp = 0.0f;       // > 0: its lit surfaces are lamps about this big (m) that have a glow sprite of their own (fx.cpp): under ~2 px the surface fades out and the sprite carries the light (castle_mesh.cpp mesh_part_consts)
     bool  triplanar = false;
     bool  sway      = false;

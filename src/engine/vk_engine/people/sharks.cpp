@@ -489,12 +489,14 @@ void SharksSys::sharks_tick(float dt) {
         sk::Shark& g = S.world.s.back();
         const int act = std::atoi(t_mega);
         if (act > 0) {      // (begun later in the visit: 34 m off, at his depth)
-            const glm::vec2 h = sk::fwd2(eng.player_.yaw + t_from[3]);
+            const glm::vec3 look = -glm::vec3(eng.current_frame_view_.inv_view[2]);      // (the look: a film's camera has its own, whichever way the player sits in his boat)
+            const float yaw = glm::length(glm::vec2(look.x, look.z)) > 0.1f ? sk::yaw_to(glm::vec2(look.x, look.z)) : eng.player_.yaw;
+            const glm::vec2 h = sk::fwd2(yaw + t_from[3]);
             g.pos = glm::vec3(eye.x + h.x * t_from[1], t_from[2] != 0.0f ? eye.y - t_from[2] : act >= 3 ? g.top - 34.0f : std::min(eye.y, g.top - 6.0f), eye.z + h.y * t_from[1]);
-            g.yaw = act >= 3 && t_from[2] != 0.0f ? sk::yaw_to(-h) : eng.player_.yaw + 1.6f;
+            g.yaw = act >= 3 && t_from[2] != 0.0f ? sk::yaw_to(-h) : yaw + 1.6f;
             g.act = sk::Act(std::min(act, 3));
             sk::set_mood(g, act == 1 ? sk::Mood::Circle : act == 2 ? sk::Mood::Stalk : sk::Mood::Attack, act == 1 ? 45.0f : act == 2 ? 8.0f : 10.0f);
-            g.goal = glm::vec2(eye.x, eye.z) + sk::fwd2(eng.player_.yaw) * 34.0f;
+            g.goal = glm::vec2(eye.x, eye.z) + sk::fwd2(yaw) * 34.0f;
         }
         log::infof("[sharks] test: the megalodon comes from (%.0f, %.0f, %.0f), act %d", g.pos.x, g.pos.y, g.pos.z, act);
     }

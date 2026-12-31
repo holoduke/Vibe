@@ -27,6 +27,7 @@
 // take-off speed, the gear up at 30 m, level at 150 m); auto 2: it taxis to the runway first, then the same;
 // VIBE_TEST_PILOT_CAM=1 the view from behind; VIBE_PILOT_EYE=<x>,<y>,<z> the eye in the aircraft's frame
 // (right, up, ahead of its middle); VIBE_LOG_PILOT=1.
+#include "engine/flown_path.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/systems/charter.h"
@@ -366,9 +367,9 @@ void PilotSys::pilot_fly(SpacejetFlight& f, float dt) {
     // VIBE_TEST_PILOT_PATH=<m/s>[,<rad/s>];<h1>,<h2>,..;x,z[,h];x,z[,h];..: the flown aircraft is carried round the points (a closed
     // circuit) once at each height over the sea's level, turning at most 1 rad/s; a `[path]` line says the frame each
     // lap starts, and the run ends after the last (timing flights over the same places at several heights, 2026-12-11).
-    // With <rad/s> it turns no faster than that and leans into the bend as it must at that speed; h: that height on the way to the point (the film)
+    // With <rad/s> it is flown there as an aircraft flies (engine/flown_path.h): banked at most as a turn that fast asks, round each corner onto the next leg; h: that height on the way to the point (the film)
     if (static const char* tpp = std::getenv("VIBE_TEST_PILOT_PATH"); tpp && f.pilot != 0) {      // VIBE_TEST_PILOT_PATH=<m/s>;<h1>,<h2>,..;x,z;x,z;..: the flown aircraft does the circuit once at each height; [path] lines; the run ends after the last lap
-        static float v = 120.0f, yaw = 0.0f, most = 0.0f, rate = 0.0f; static std::vector<float> hs; static std::vector<glm::vec3> pts;      // (z: the height on the way to that point, over the sea; 0: the lap's)
+        static float v = 120.0f, yaw = 0.0f, most = 0.0f; static flown::State air; static std::vector<float> hs; static std::vector<glm::vec3> pts;      // (z: the height on the way to that point, over the sea; 0: the lap's)
         static int lap = -1, wp = 0; static glm::vec3 at(0.0f);      // (its own place: the flight model has moved the aircraft already this step)
         if (lap < 0) {
             v = float(std::atof(tpp));
@@ -378,14 +379,17 @@ void PilotSys::pilot_fly(SpacejetFlight& f, float dt) {
             for (c = c ? std::strchr(c + 1, ';') : nullptr; c; c = std::strchr(c + 1, ';')) { glm::vec3 p(0.0f); if (std::sscanf(c + 1, "%f,%f,%f", &p.x, &p.y, &p.z) >= 2) pts.push_back(p); }
             if (!hs.empty() && pts.size() >= 2) {
                 lap = 0; at = glm::vec3(pts[0].x, eng.rt_.water_level + (pts[0].z > 0.0f ? pts[0].z : hs[0]), pts[0].y); wp = 1;
-                yaw = std::atan2(pts[1].x - pts[0].x, -(pts[1].y - pts[0].y));
+                yaw = std::atan2(pts[1].x - pts[0].x, -(pts[1].y - pts[0].y)); air.pos = at; air.heading = yaw;
                 log::infof("[path] lap 0 at %.0f m starts at frame %llu", double(hs[0]), static_cast<unsigned long long>(eng.frame_number_));
             }
         }
         if (lap >= 0 && lap < int(hs.size())) {
             const glm::vec3 p = at;
             const glm::vec2 d = glm::vec2(pts[size_t(wp)]) - glm::vec2(p.x, p.z);
-            if (glm::length(d) < 260.0f) {
+            const flown::Limits lim{ v, std::atan(v * most / flown::kG) };
+            const glm::vec3 after = pts[size_t(wp + 1) % pts.size()], here = pts[size_t(wp)];
+            const float corner = most > 0.0f ? flown::wrap(std::atan2(after.x - here.x, -(after.y - here.y)) - std::atan2(d.x, -d.y)) : 0.0f;
+            if (glm::length(d) < (most > 0.0f ? std::max(flown::lead(lim, corner), 60.0f) : 260.0f)) {
                 if (wp == 0) {
                     if (++lap >= int(hs.size())) { log::infof("[path] done at frame %llu", static_cast<unsigned long long>(eng.frame_number_)); eng.opts_.max_frames = int(eng.frame_number_) + 3; }
                     else log::infof("[path] lap %d at %.0f m starts at frame %llu", lap, double(hs[size_t(lap)]), static_cast<unsigned long long>(eng.frame_number_));
@@ -395,14 +399,19 @@ void PilotSys::pilot_fly(SpacejetFlight& f, float dt) {
             float turn = std::atan2(d.x, -d.y) - yaw;
             while (turn > 3.14159265f) turn -= 6.2831853f;
             while (turn < -3.14159265f) turn += 6.2831853f;
-            if (most > 0.0f) { rate += (glm::clamp(turn * 1.2f, -most, most) - rate) * std::min(1.0f, dt * 1.6f); yaw += rate * dt; }      // (as an aircraft: it rolls into the bend, and out of it)
-            else yaw += glm::clamp(turn, -1.0f * dt, 1.0f * dt);
+            yaw += glm::clamp(turn, -1.0f * dt, 1.0f * dt);
             const float own = pts[size_t(wp)].z, hy = eng.rt_.water_level + (own > 0.0f ? own : hs[size_t(std::min(lap, int(hs.size()) - 1))]);
-            const float vy = glm::clamp((hy - p.y) * 0.5f, -80.0f, 80.0f);
-            const glm::vec3 vel(std::sin(yaw) * v, vy, -std::cos(yaw) * v);
-            at = p + vel * dt; f.fm.pos = at; f.fm.vel = vel; f.fm.fwd = glm::normalize(vel);
-            f.fm.up = glm::normalize(glm::cross(glm::cross(f.fm.fwd, glm::vec3(0.0f, 1.0f, 0.0f)), f.fm.fwd));
-            if (most > 0.0f) { const float lean = std::atan(v * rate / 9.81f); f.fm.up = f.fm.up * std::cos(lean) + glm::normalize(glm::cross(f.fm.fwd, f.fm.up)) * std::sin(lean); }
+            if (most > 0.0f) {
+                const glm::vec3 to = pts[size_t(wp)];
+                flown::step(air, glm::vec3(to.x, hy, to.y), lim, dt);
+                at = air.pos; f.fm.pos = at; f.fm.vel = air.vel; f.fm.fwd = air.fwd; f.fm.up = air.up; f.fm.g_load = air.n;
+                f.fc.roll = air.aileron; f.fc.pitch = air.elevator;      // (its surfaces work as it is flown)
+            } else {
+                const float vy = glm::clamp((hy - p.y) * 0.5f, -80.0f, 80.0f);
+                const glm::vec3 vel(std::sin(yaw) * v, vy, -std::cos(yaw) * v);
+                at = p + vel * dt; f.fm.pos = at; f.fm.vel = vel; f.fm.fwd = glm::normalize(vel);
+                f.fm.up = glm::normalize(glm::cross(glm::cross(f.fm.fwd, glm::vec3(0.0f, 1.0f, 0.0f)), f.fm.fwd));
+            }
             f.fm.on_ground = false; f.fm.crashed = false;
         }
     }

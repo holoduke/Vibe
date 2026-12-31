@@ -110,6 +110,7 @@ struct BuildFitIn {
     float clav_lift = -1.0f;                                    // (2026-12-12, aimgrid2: how far they may rise: build_fit.h Limbs::clav_ceil; < 0 no ceiling)
     float right_clav_lift = -1.f;
     float elbow_weight = 0.0f;
+    glm::vec3 beyond[2]{};      // (a held hand's point beyond the canonical arm: build_fit.h Limbs::beyond)
     const float* tip_w[2] = { nullptr, nullptr }; glm::vec3 tip_at[2]{};      // (a hand whose FINGERTIPS lie on something: the point and which tips - the DJ's; CharacterAnimator::shape_weights)
     float inl[2] = { 0.0f, 0.0f }, inl_top[2] = { 0.0f, 0.0f };      // (each elbow put where the forearm lines up with the held hand, and how high it may go: build_fit.h inline_elbow)
 };
@@ -662,7 +663,7 @@ void BodySys::pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnima
         if (kNoSeat) seat = 0.0f;
         BuildFitIn fit{ { a.hand_pin(0), a.hand_pin(1) }, seat, world ? world->drawn : 1.0f, build_fit::Wrap{ a.support_wrap(), a.weapon.wrap_share, a.support_wrap_weight() } };
         // (the collarbones never under the pose's own less kMaxDrop - anim/shoulder_girdle.h; the animator's floor, so build_fit adds no drop of its own)
-        for (int s = 0; s < 2; ++s) fit.clav_e0[s] = a.debug().clav_e0[s];
+        for (int s = 0; s < 2; ++s) { fit.clav_e0[s] = a.debug().clav_e0[s]; fit.beyond[s] = a.hand_beyond(s); }
         fit.clav_drop = a.tuning.clav_drop_max;
         fit.clav_lift = a.tuning.clav_lift_max;
         fit.right_clav_lift = a.right_clav_lift();
@@ -1621,7 +1622,7 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
         for (int k = 0; k < 4; ++k) L.below[k] = F.below[k];
         for (int s = 0; s < 2; ++s) L.below_clav[s] = F.below_clav[s];
         for (int s = 0; s < 2; ++s) L.clav_floor[s] = clav_floor[s];
-        for (int s = 0; s < 2; ++s) L.clav_ceil[s] = clav_ceil[s];
+        for (int s = 0; s < 2; ++s) { L.clav_ceil[s] = clav_ceil[s]; L.beyond[s] = t_build_fit->beyond[s]; }
         // (a free arm round this body's own trunk, not the soldier's: build_fit.h Trunk - VIBE_NO_ARM_CLEAR=1: without, to compare)
         static const bool kArmClear = !std::getenv("VIBE_NO_ARM_CLEAR");
         static const int kSpine = body_bone("Spine"), kChest = body_bone("Spine2");

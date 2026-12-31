@@ -77,7 +77,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
     const IAnimationRuntime& rt = *set_.runtime;
     const Rig& rig = rt.rig();
     const float e = in.hold_halflife > 1e-4f ? 1.0f - std::exp(-dt * 0.69314718f / in.hold_halflife) : 1.0f;
-    bool any = false;
+    bool any = false; hold_beyond_[0] = hold_beyond_[1] = glm::vec3(0.0f);
     for (int side = 0; side < 2; ++side) {
         const float want = (in.hold_hands >> side) & 1u ? 1.0f : 0.0f;
         if (!started_ || in.teleported) hold_w_[side] = want;
@@ -241,6 +241,16 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
             const int j3 = H.finger[0][2];
             const glm::vec3 tip = glm::vec3(model_[size_t(j3)][3]) + glm::mat3(model_[size_t(j3)]) * H.tip[0];
             wrist = glm::vec3(model_[size_t(hd)][3]) + (grip - tip);
+        }
+        if (in.hold_exact) {      // (out of this arm's reach: the drawn body's own goes on to it; the skeleton's own shoulder gives a little, as a heavy ball pulls it)
+            const glm::vec3 sh(model_[size_t(ua)][3]), to = wrist - sh; const float far = glm::length(to), arm = 0.998f * (glm::length(pose_[size_t(fa)].t) + glm::length(pose_[size_t(hd)].t));
+            if (far > arm) {
+                const glm::vec3 short_by = to * ((far - arm) / far); const int above = rt.skeleton().parents[size_t(ua)];
+                if (in.body_rest.empty() && above >= 0) {
+                    pose_[size_t(ua)].t += glm::inverse(glm::quat_cast(glm::mat3(model_[size_t(above)]))) * (short_by * (std::min(w, 0.03f / glm::length(short_by))));
+                    rt.local_to_model(*ctx_, pose_, model_);
+                } else hold_beyond_[side] = short_by * w;
+            }
         }
         fit_limb(ua, fa, hd, wrist, &pole, true);
         const glm::quat Rf = glm::quat_cast(glm::mat3(model_[size_t(fa)]));

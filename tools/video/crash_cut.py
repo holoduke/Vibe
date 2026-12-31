@@ -18,9 +18,9 @@ def crash(name, at, deg, car, kmh, run, cam, cut, slow, slide=0, roll=0, lift=0,
     a, b = F(slow[0]), F(slow[1]); hit = f'{(slow[0] - cut[0]) / 60 + .1:.2f}'
     return dict(name=name, move=name, drive=1, fine=FINE, ramp=[(a - 1, FINE), (a, 1), (b, 1), (b + 1, FINE)], cut=(F(cut[0]), F(cut[1])), hour=hour, held=0, far=9, under=1, at=(float(at[0]), y + 1, float(at[1]), 0, 0), more=more, **o)
 CRASHES = [
- # out of the west in behind him into the south bend: over the hump and into the straw
- crash('cBales', (1050.0, 2512.0), 104.5, 21, 112, 40, [(30, 1036, 56, 2484, 1070, 49, 2516, 76, .5), (62, 1060, 51.8, 2507.5, 1088, 49, 2521, 74, .9), (96, 1083, 50.6, 2515.5, 1104, 49, 2526, 70, .95), (126, 1097, 50.4, 2519, 1111, 48.5, 2527.5, 66, .9), (172, 1110, 51.4, 2518, 1121, 48.6, 2528, 68, .8), (208, 1132, 57, 2508, 1172, 60, 2478, 76, .05)],
-       (36, 200), (112, 172), lift=1.0, y=47.8, hour=14.5, engine='banger', loud=-3),
+ # out of the west in behind him into the south bend: over the hump and into the straw (2026-12-31, "first crash can be a bit faster": hardly held up, it was half a second of the straw at half its speed)
+ crash('cBales', (1050.0, 2512.0), 104.5, 21, 132, 34, [(24, 1036, 56, 2484, 1070, 49, 2516, 76, .5), (52, 1060, 51.8, 2507.5, 1088, 49, 2521, 74, .9), (81, 1083, 50.6, 2515.5, 1104, 49, 2526, 70, .95), (107, 1099, 50.4, 2519, 1113, 48.5, 2527.5, 66, .9), (142, 1116, 51.4, 2517, 1127, 48.6, 2527, 68, .8), (172, 1138, 57, 2507, 1174, 60, 2478, 76, .05)],
+       (30, 164), (98, 122), lift=1.0, y=47.8, hour=14.5, engine='banger', loud=-3),
  # up the climb after the next, over the crest, and he does not make the last bend: through the tyres and up the slope behind them
  crash('cTyres', (1262.0, 2414.0), 72.3, 20, 108, 80, [(40, 1251, 77.5, 2424, 1281, 74, 2408, 78, .6), (80, 1284, 78.4, 2410, 1301, 75.5, 2401.5, 74, .9), (120, 1309, 79.2, 2402.5, 1321, 76.8, 2395.5, 70, .95), (165, 1331, 79.6, 2396, 1342, 77, 2389, 68, .95), (195, 1341, 80.6, 2394, 1352, 77.6, 2386, 68, .95), (232, 1354, 84.0, 2394, 1366, 81, 2384, 70, .7), (270, 1376, 91, 2402, 1420, 86, 2424, 76, .05)],
        (46, 262), (168, 228), y=71.5, hour=14.5, engine='banger', loud=-3),

@@ -1482,6 +1482,11 @@ void main() {
                 hdr *= 1.0 + (c * 2.1 - 0.35) * ck;
             }
             hdr *= exp(-sig * kUwDown * pd * 0.45) * mix(1.0, 1.65, smoothstep(0.3, 3.0, pd));      // daylight filtered on the way down; the eye opens to it
+        } else if (dir.y > 0.0) {
+            // THE SURFACE A HAND'S BREADTH OVER THE LENS (2026-12-31). As the lens goes under, the surface is nearer than the nearest thing that is drawn, and what
+            // stood there was a sky nobody had painted: black for a tenth of a second. It is what the surface is from below: the
+            // mirror of the depths, and straight overhead the window to the sky.
+            hdr = mix(uw_veil(normalize(vec3(dir.x, -max(dir.y, 0.04), dir.z)), 200.0, 0.0, sun, sunc, pc.sky_color.rgb, turb), pc.sky_color.rgb, smoothstep(0.60, 0.74, dir.y));
         }
         // (an edge pixel holds a near thing and the far water behind it, as the upscaled colour does: the four depths round it are
         //  mixed by what the water lets through - one depth alone drew a pale outline round everything near)

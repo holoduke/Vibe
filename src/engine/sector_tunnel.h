@@ -35,6 +35,7 @@ std::vector<Line> bored_parts(const Line& l);
 // How high the ground behind a portal may be (over the road's edge there) at a point: the top of its wall, and up from there; `aside`: how
 // far it lies from the road's middle. false: the point does not lie behind this portal.
 bool portal_ground(const Mouth& m, float x, float z, float& most, float& aside);
+bool tunnel_material(std::string_view name);      // one of a tunnel's own (sector_roads_land.h kTunnelLines): what has it lies in the mountain
 
 std::string tunnel_col(const Line& l);      // its lamps (`lightin`) and its roof (`shelter`: no rain in it), for the place's sidecar
 void tunnel_triangles(const Line& l, const std::function<glm::vec3(glm::vec3)>& to, std::vector<glm::vec3>& out);

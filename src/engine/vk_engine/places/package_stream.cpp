@@ -209,7 +209,7 @@ void p_dress(const Package& pk, PItem& it, const std::string& name, glm::vec3 ba
     it.mt = mt;
     if (!mt) mt = &kDefault;
     game::LevelMesh& m = it.mesh;
-    m.untraced = mt->untraced;
+    m.untraced = mt->untraced; m.buried = sector_roads::tunnel_material(mat);
     m.tex_albedo = mt->tex;
     if (facade::film_wall(mt->tex)) {      // (the place's n-th film -> its number in the game; none left, or no such film: liquid light)
         const int slot = film_slot(pk, facade::kFilm - mt->tex);

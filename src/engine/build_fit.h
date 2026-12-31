@@ -151,6 +151,7 @@ struct Limbs {
     // ... nor UP past clav_ceil[side] (2026-12-12, agent "aimgrid2": a shrug of 25 - 50 degrees aiming; the caller sets it from the
     // same pose plus AnimTuning::clav_lift_max)
     float clav_ceil[2] = { anim::girdle::kNoCeil, anim::girdle::kNoCeil };
+    glm::vec3 beyond[2]{};      // a held hand's point beyond the clip body's own arm: from its wrist on (CharacterAnimator::hand_beyond)
     int spine = -1, chest = -1;                                  // the Spine and Spine2 joints, and the two trunks (the clip's body, this one):
     const Trunk *trunk_clip = nullptr, *trunk_own = nullptr;     // a free arm is kept round this body's own trunk (nullptr: not)
 };

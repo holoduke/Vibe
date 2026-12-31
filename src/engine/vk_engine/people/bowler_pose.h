@@ -1,63 +1,23 @@
 #pragma once
-// THE BALL IN A BOWLER'S HANDS (2026-12-29): read off the clip itself (assets/character/bowl_motion.qanim, tools/anim/acts_bowling.py), so that hand, ball and
+// THE BALL IN A BOWLER'S HANDS (2026-12-29): read off the clip itself (people/bowler_take.h; assets/character/bowl_motion.qanim, tools/anim/acts_bowling.py), so that hand, ball and
 // body can never part again. The arm is a pendulum: the fingers lie along the forearm, the palm is what goes ahead in the swing - at the chest that is
 // upward, under the ball; at the bottom ahead, behind it; at the top of the backswing downward, over it. Model space: x right, y up, -z ahead.
 #include "anim/live_hands.h"
 #include "anim/runtime.h"
 #include "engine/vk_engine/people/bowler_grip.h"
+#include "engine/vk_engine/people/bowler_take.h"
 #include "engine/party_bowler.h"
 
 #include <array>
 #include <vector>
 
 namespace vibe::bowler_pose {
-inline constexpr const char* kClip[2] = { "kimodo_bowl_throw", "kimodo_bowl_take" };
-struct Take {
-    static constexpr float kRate = 60.0f;
-    std::vector<glm::vec3> go, wrist[2], fore[2], pole[2];              // how far he has walked; the wrists and the ways of the forearms of a body that stays where it began
-    bool ok() const { return !go.empty(); }
-    glm::vec3 at(const std::vector<glm::vec3>& v, float t) const {
-        const float x = std::clamp(t * kRate, 0.0f, float(v.size() - 1)); const size_t i = std::min(size_t(x), v.size() - 1), j = std::min(i + 1, v.size() - 1);
-        return glm::mix(v[i], v[j], x - float(i));
-    }
-};
-// HOW HE STANDS WITH IT, which the clip has not: there the elbows stand out and the hands cross under the ball, each other's fingers in the way. The ball
-// before the shoulder that swings it, that elbow at his side and the palm up, the other hand on its side. From the shoulders to the wrists, and which way
-// the elbows are; it goes over into the clip's own swing as the ball is pushed away.
-constexpr glm::vec3 kStandWrist[2]{ { 0.185f, -0.330f, -0.300f }, { -0.035f, -0.370f, -0.265f } }, kStandElbow[2]{ { -0.45f, -0.75f, 0.50f }, { 0.30f, -0.75f, 0.60f } };
-inline Take read(const anim::IAnimationRuntime& rt, int which) {
-    Take k;
-    const anim::ClipId id = rt.find_clip(kClip[which]); if (id < 0) return k;
-    const auto ctx = rt.create_context(1);
-    std::vector<anim::Transform> local(size_t(rt.skeleton().size())); std::vector<glm::mat4> model(local.size());
-    const auto& rig = rt.rig(); using R = anim::Role;
-    const int wrist[2] = { rig[R::LeftHand], rig[R::RightHand] }, elbow[2] = { rig[R::LeftForeArm], rig[R::RightForeArm] }, arm[2] = { rig[R::LeftArm], rig[R::RightArm] };
-    if (wrist[0] < 0 || wrist[1] < 0 || elbow[0] < 0 || elbow[1] < 0 || arm[0] < 0 || arm[1] < 0) return k;
-    anim::Transform first; const float len = rt.clip(id).duration;
-    for (int i = 0; float(i) / Take::kRate <= len; ++i) {
-        rt.sample(*ctx, 0, id, std::min(float(i) / Take::kRate, len - 1e-3f), local);
-        if (!i) first = local[0];
-        const glm::quat back = glm::inverse(glm::normalize(first.r));
-        const glm::vec3 go = back * (local[0].t - first.t);
-        local[0] = anim::Transform{}; rt.local_to_model(*ctx, local, model);
-        k.go.push_back(glm::vec3(go.x, 0.0f, go.z));
-        for (int h = 0; h < 2; ++h) { glm::vec3 w(model[size_t(wrist[h])][3]), e(model[size_t(elbow[h])][3]);
-            // (which way his elbow stands out: the hands' solver put it elsewhere, and his wrist was bent by 25 degrees. A straight arm: down and back)
-            const glm::vec3 a(model[size_t(arm[h])][3]), u = glm::normalize(w - a), out = e - a - u * glm::dot(e - a, u) + 0.006f * glm::vec3(0.0f, -0.7f, 0.7f); glm::vec3 pole = glm::normalize(out);
-            if (const float stands = which ? 1.0f : 1.0f - party::ease(0.60f, 1.40f, float(i) / Take::kRate); stands > 0.0f) {
-                const float l1 = glm::distance(a, e), l2 = glm::distance(e, w);
-                w = glm::mix(w, a + kStandWrist[h], stands); pole = glm::normalize(glm::mix(pole, glm::normalize(kStandElbow[h]), stands));
-                const float d = std::clamp(glm::distance(a, w), 0.1f, 0.999f * (l1 + l2)), x = (l1 * l1 - l2 * l2 + d * d) / (2.0f * d); const glm::vec3 to = glm::normalize(w - a);
-                e = a + to * x + glm::normalize(pole - to * glm::dot(pole, to)) * std::sqrt(std::max(l1 * l1 - x * x, 0.0f));
-            }
-            k.wrist[h].push_back(w); k.fore[h].push_back(glm::normalize(w - e)); k.pole[h].push_back(pole); }
-    }
-    return k;
-}
-// (read once, the first time anybody asks: the main thread, as every caller)
+using bowler_take::kClip;
+using bowler_take::Take;
+// the clip as the skeleton itself has it (how far he walks: the same for everybody); each body's own arms: Grip::own
 inline const Take& take(const anim::IAnimationRuntime& rt, int which) {
     static std::array<Take, 2> k; static const anim::IAnimationRuntime* of = nullptr;
-    if (of != &rt) { of = &rt; for (int i = 0; i < 2; ++i) k[size_t(i)] = read(rt, i); }
+    if (of != &rt) { of = &rt; for (int i = 0; i < 2; ++i) k[size_t(i)] = bowler_take::read(rt, i, {}); }
     return k[size_t(which)];
 }
 
@@ -78,20 +38,36 @@ inline void lay(Held& h, const Grip& G, glm::vec3 wrist, glm::vec3 a, glm::vec3 
     const glm::vec3 p = glm::normalize(glm::vec3(0.86f, 0.46f, -0.10f)), f(0.0f, 0.10f, -1.0f);
     h.palm[0] = p; h.fingers[0] = glm::normalize(f - p * glm::dot(f, p)); h.grip[0] = against(h.ball, G, h.fingers[0], p);
 }
+// (2026-12-31) BOTH HANDS ARE LED TO THE CLIP'S END: the bowling hand after the ball has gone, up before his face and down to his side; the other one from the moment it lets go, out to the
+// side for the balance, long, the palm down. The clip has their wrists bent by 65 - 77 degrees all that time.
 constexpr float kLeaves = 0.86f;      // the carrying hand lets it go, as it is pushed away
-inline Held swung(const Take& k, float t, const Grip& G) {
+inline Held swung(const Take& whose, float t, const Grip& G) {
+    const Take& k = G.own[whose.which & 1] ? *G.own[whose.which & 1] : whose;      // (his own arms)
     Held h; if (!k.ok()) return h;
     using party::ease;
-    const glm::vec3 a = k.at(k.fore[1], t);
-    lay(h, G, k.at(k.wrist[1], t), a, glm::normalize(glm::vec3(0.0f, -a.z, a.y)));
+    const glm::vec3 arm = k.at(k.fore[1], t), up = glm::normalize(glm::vec3(0.0f, -arm.z, arm.y));
+    // (seven kilos pull at the fingers: at the bottom of the swing the hand gives, and the ball hangs under it more than before it)
+    const float gives = k.which ? 0.0f : bowler_take::kGives * (ease(1.15f, 1.50f, t) * (1.0f - 0.7f * ease(1.65f, 2.0f, t) * (1.0f - ease(2.15f, 2.45f, t))) * (1.0f - ease(party::kThrowRelease, party::kThrowRelease + 0.18f, t)));
+    const glm::vec3 a = glm::normalize(arm * std::cos(gives) - up * std::sin(gives));
+    // (the palm up under the ball; when it is gone and the arm comes down, to his side)
+    glm::vec3 n = glm::normalize(glm::vec3(0.0f, -a.z, a.y));
+    if (const float in = k.which ? 0.0f : ease(party::kThrowRelease + 0.25f, party::kThrowRelease + 1.3f, t); in > 0.0f) { n = glm::normalize(glm::mix(n, glm::vec3(-1.0f, 0.1f, 0.15f), in)); n = glm::normalize(n - a * glm::dot(n, a)); }
+    lay(h, G, k.at(k.wrist[1], t), a, n);
+    if (const float off = k.which ? 0.0f : ease(kLeaves, kLeaves + 0.40f, t); off > 0.0f) {
+        const glm::vec3 fore = k.at(k.fore[0], t), wide = glm::normalize(glm::vec3(fore.x, 0.0f, fore.z) + glm::vec3(-0.02f, 0.0f, 0.0f)); const float out = std::clamp(1.0f + 1.4f * fore.y, 0.0f, 1.0f);      // (1: the forearm is level; 0: it hangs)
+        const glm::vec3 b = glm::normalize(fore + glm::vec3(0.0f, 0.16f * out, 0.0f)); glm::vec3 p = glm::mix(glm::vec3(1.0f, 0.0f, 0.10f), glm::vec3(0.0f, -1.0f, 0.0f) + 0.25f * wide, out); p = glm::normalize(p - b * glm::dot(p, b));
+        const glm::vec3 free = k.at(k.wrist[0], t) + b * kPalm + p * kPalmOff;
+        h.grip[0] = glm::mix(h.grip[0], free, off); h.fingers[0] = glm::normalize(glm::mix(h.fingers[0], b, off)); h.palm[0] = glm::normalize(glm::mix(h.palm[0], p, off)); h.palm[0] = glm::normalize(h.palm[0] - h.fingers[0] * glm::dot(h.palm[0], h.fingers[0]));
+    }
     for (int i = 0; i < 2; ++i) h.elbow[i] = k.at(k.pole[i], t);
     h.pose[0] = anim::mix(G.flat[0], kOpen, ease(kLeaves - 0.12f, kLeaves + 0.06f, t)); h.pose[1] = anim::mix(G.in, kOpen, ease(party::kThrowRelease - 0.05f, party::kThrowRelease + 0.03f, t));
     const float calm = ease(party::kThrowRelease + 0.5f, party::kThrowRelease + 1.6f, t); for (auto& p : h.idle) p = anim::mix(kOpen, anim::shapes::kShape[anim::shapes::kLoose], 0.2f + 0.8f * calm);
-    h.hands = uint8_t((t < kLeaves ? 1 : 0) | (t < party::kThrowRelease ? 2 : 0));
+    h.hands = k.which ? uint8_t((t < kLeaves ? 1 : 0) | (t < party::kThrowRelease ? 2 : 0)) : uint8_t(3);
     return h;
 }
 // off the return: `rest` where the ball lies (model space)
-inline Held taken(const Take& k, float t, glm::vec3 rest, const Grip& G) {
+inline Held taken(const Take& whose, float t, glm::vec3 rest, const Grip& G) {
+    const Take& k = G.own[whose.which & 1] ? *G.own[whose.which & 1] : whose;
     Held h; if (!k.ok()) return h;
     using party::ease;
     const Held up = swung(k, t, G); const glm::mat3 turn = swung(k, party::kTakeS, G).turn; const float w = ease(party::kTakeLift + 0.2f, party::kTakeLift + 1.2f, t);

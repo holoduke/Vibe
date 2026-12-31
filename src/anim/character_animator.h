@@ -990,11 +990,15 @@ private:
     float rest_weight(int side) const { return rest_k_[side & 1]; }
   private:
     float hold_w_[2] = { 0.0f, 0.0f };
+    glm::vec3 hold_beyond_[2]{};
     // How far each hand is on what it carries (0 .. 1; tests, the renderer: an item follows the hand while it comes).
 public:
     float hold_weight(int side) const { return hold_w_[side & 1]; }
     // How much each hand is held to a point this frame - a weapon's grip, what it carries, a counter (0 .. 1): a body of other
     // proportions bends its own arm to that point (engine/build_fit.h, player_body.cpp body_push_pose; 2026-12-08)
+    // ... and how far that point is beyond the canonical arm that was bent to it (model space; hold_exact only): another body's longer arm goes on to it. Cut off at the
+    // canonical arm's length a tall bowler swung the ball with his elbow bent by 60 degrees (2026-12-31).
+    glm::vec3 hand_beyond(int side) const { return hold_beyond_[side & 1]; }
     float hand_pin(int side) const { return std::max(grip_pin_[side & 1], std::max(hold_w_[side & 1], rest_k_[side & 1])); }
 public:
     // The fore-end the support fingers closed on this frame (anim/finger_wrap.h, model space) and how much (0: none): a body

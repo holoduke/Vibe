@@ -1,17 +1,15 @@
 # The film's planned moves, read by moves.py: name -> (the car's track) -> film(..). Frames count from the run's first.
 def river_race(t):
-    # One take, no cut: down into the valley, low over the station river, up over Northbank's last corner, down the start straight into the
-    # field, locked behind the red car, round it through the first corners, and away over the Basin. R + 149: he is 50 m from the grid.
-    R = int(t.f[np.argmax(t.raw[:, 0] > 714)]) - 149      # (the field has just got away)
-    river = River(course(), [(R - 575, 5905, 0, 62, 260, -8, 74), (R - 470, 6060, 0, 34, 230, -2, 76), (R - 385, 6240, 0, 6.5, 170, 3, 84), (R - 300, 6460, 5, 4.6, 150, 3.5, 88),
-                              (R - 215, 6700, -5, 4.4, 140, 4, 88), (R - 130, 6950, 5, 5.0, 130, 5, 88), (R - 40, 7200, 0, 7.5, 120, 9, 86), (R + 40, 7400, 0, 14, 110, 14, 82)])
-    up = Fly([(R - 130, -330, 40, -3966, 40, 0, 86), (R - 40, -75, 46, -3900, 44, 6, 84), (R + 30, 0, 70, -3775, 46, 2, 80), (R + 95, 85, 82, -3668, 50, -3, 78), (R + 160, 205, 77, -3608, 60, -3, 74),
-              (R + 235, 370, 66, -3600, 70, -2, 72), (R + 330, 590, 62.4, -3600, 70, 0, 70), (R + 420, 780, 62, -3600, 70, 0, 70)])
-    fall_in = Orbit(t, [(R + 150, 0, 330, 14, 0, 1.0, 10, 72, 0), (R + 250, 0, 175, 4.6, 0, .9, 8, 70, 0), (R + 330, 2, 60, 3.0, 0, .8, 6, 68, 0), (R + 395, 4, 13, 2.0, 0, .8, 6, 70, 0), (R + 440, 3, 5.6, 1.25, 0, .85, 7, 76, 0),
-                        (R + 640, 2, 5.0, 1.05, 0, .85, 7, 78, 0), (R + 715, -14, 5.3, .9, 0, .7, 3, 74, 0), (R + 770, -48, 5.0, .8, 0, .6, .9, 70, -1), (R + 840, -98, 4.5, .75, .2, .55, .1, 66, -2), (R + 930, -148, 6.2, .95, .4, .6, -.5, 58, 0), (R + 1010, -152, 6.6, 1.1, .5, .6, -1, 56, 0),
-                        (R + 1130, -85, 5.0, 1.5, .4, .6, .5, 64, 2), (R + 1230, -8, 5.6, 1.5, 0, .8, 5, 74, 0)])
-    away = Orbit(t, [(R + 1020, -152, 6.6, 1.1, .5, .6, -1, 58, 0), (R + 1100, -104, 7.6, 2.6, 0, .7, 1, 64, 0), (R + 1180, -52, 9.6, 5.4, 0, .8, 8, 72, 0), (R + 1260, -30, 9.0, 10.5, 0, .8, 30, 76, 0), (R + 1340, -24, 8.0, 18, 0, .8, 60, 78, 0)], soft=20)
-    return film(t, R + 90, 1040, [(up, None), (fall_in, (R + 160, R + 330)), (away, (R + 1025, R + 1085))], shake=.6)      # (from above the start straight; with `river` before it, over (R - 125, R + 20), from R - 570 on it came up the valley)
+    # One take, no cut: down into the valley, low over the station river between its banks, up over Northbank's last corner and the stands, down into the first corners behind the red car,
+    # once along its side and away over the Basin. (The owner: "Before race track scene with F1 fly over river close up a bit. Show only a short part of the race.") R + 149: he is 50 m from the grid.
+    R = int(t.f[np.argmax(t.raw[:, 0] > 714)]) - 149; Q = R + 150      # (Q: the camera leaves the river; the field has just got away)
+    river = River(course(), [(Q - 520, 5700, 0, 66, 250, -10, 72), (Q - 440, 5880, 6, 33, 220, -3, 76), (Q - 370, 6060, 6, 11, 170, 2, 82), (Q - 300, 6250, 3, 4.4, 150, 3, 88), (Q - 230, 6450, 3, 3.6, 140, 3.2, 90),
+                              (Q - 160, 6670, -3, 3.4, 135, 3.6, 90), (Q - 100, 6870, 0, 5, 130, 6, 88), (Q - 40, 7080, 0, 12, 125, 9, 86), (Q + 20, 7290, 0, 24, 115, 14, 82), (Q + 80, 7480, 0, 40, 110, 16, 80)])
+    up = Fly([(Q - 120, -420, 36, -3950, 40, 0, 86), (Q - 40, -200, 46, -3945, 44, 6, 84), (Q + 25, 4, 70, -3840, 46, 0, 80), (Q + 90, 215, 86, -3705, 46, -6, 78), (Q + 155, 465, 84, -3625, 40, -8, 74), (Q + 220, 710, 76, -3600, 40, -5, 72), (Q + 300, 960, 68, -3600, 40, 0, 72)])
+    fall_in = Orbit(t, [(Q + 60, 0, 640, 24, 0, 1.0, 10, 72, 0), (Q + 120, 1, 440, 22, 0, 1.0, 10, 72, 0), (Q + 180, 2, 255, 15, 0, .9, 8, 70, 0), (Q + 240, 4, 104, 8.0, 0, .8, 6, 70, 0), (Q + 290, 5, 27, 3.2, 0, .8, 6, 71, 0), (Q + 325, 4, 8.5, 1.5, 0, .85, 7, 74, 0), (Q + 355, 3, 5.3, 1.15, 0, .85, 7, 77, 0), (Q + 420, 2, 5.0, 1.05, 0, .85, 7, 78, 0),
+                        (Q + 480, -14, 5.3, .9, 0, .7, 3, 74, 0), (Q + 530, -52, 5.0, .8, 0, .6, .9, 70, -1), (Q + 585, -108, 4.6, .8, .2, .55, .1, 66, -2), (Q + 640, -146, 6.0, 1.1, .4, .6, -.4, 62, 0), (Q + 720, -150, 7, 1.5, .5, .6, -1, 60, 0)])
+    away = Orbit(t, [(Q + 600, -128, 5.6, 1.0, .4, .6, -.4, 62, 0), (Q + 680, -96, 7.6, 2.9, 0, .7, 1, 66, 0), (Q + 750, -52, 9.6, 6.2, 0, .8, 9, 72, 0), (Q + 820, -30, 9.0, 11.5, 0, .8, 32, 76, 0), (Q + 900, -24, 8.0, 19, 0, .8, 60, 78, 0)], soft=20)
+    return film(t, Q - 440, 1300, [(river, None), (up, (Q - 95, Q + 25)), (fall_in, (Q + 120, Q + 250)), (away, (Q + 610, Q + 680))], shake=.6)
 
 # The sea cliffs: the wall faces east, so all of it in the morning.
 CLIFF = 700
@@ -36,7 +34,7 @@ def tunnel_through(t):
          (L + 44, -346, 4.6, .56, 0, .5, -.4, 64, 0), (S + 4, -362, 4.8, .56, 0, .56, 0, 60, 0), (S + 50, -364, 6.6, .62, 0, .62, 2, 72, 0), (S + 120, -362, 7.4, .72, 0, .7, 5, 84, 0), (A - 25, -360, 5.8, .9, 0, .8, 8, 92, 0), (B + 20, -360, 5.8, 1.0, 0, .8, 8, 92, 0), (B + 60, -360, 5.8, 1.0, 0, .8, 8, 92, 0), (B + 140, -360, 5.8, 1.0, 0, .8, 8, 92, 0)]
     r = Road(t, B + PAST); print(f'  he is passed at {B + PAST}, the camera is out at {r.mouth}, {(r.mouth - B) / FPS:.1f} s after the splice'); return film(t, P - 63, r.mouth + TAKE_OFF - (P - 63), [(Orbit(t, k, turn=10, wall=2.0), None), (r, (B + PAST - 60, B + PAST - 12))], shake=.45)
 
-TAKE_OFF = 210      # (pictures along the road beyond)
+TAKE_OFF = 430      # (pictures along the road beyond)
 PAST = 74           # (pictures after the splice at which the camera pulls out and goes by him)
 class Road:
     """Behind the car, past it on the other lane, out of the tunnel and on along the road by itself (tunnel.road): faster every moment, as fast as the bends let it, higher and higher."""
@@ -45,19 +43,40 @@ class Road:
         R = np.array([[float(v) for v in l.split()] for l in open('tools/video/tunnel.road')]); self.p = R[:, :3]; self.s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(self.p, axis=0), axis=1))]; self.i0 = i0 = start
         m = np.argmin(abs(self.p[:, 0] - MOUTHS[1])); lim = np.where(np.arange(len(R)) < m + 30, 400.0, gaussian_filter1d(R[:, 3], 30)); t = track; tr = gaussian_filter1d(t.raw, 5, axis=0); near_ = lambda p: float(self.s[np.argmin(np.linalg.norm((self.p - p)[:, [0, 2]], axis=1))])
         self.a = i0 - 200; car = gaussian_filter1d(np.array([near_(tr[j - t.first]) for j in range(self.a, i0 + 1)]), 6, mode='nearest') - 5.8; s = car[-1]; v = (car[-1] - car[-9]) / 8 * FPS; S = list(car[:-1])
-        for j in range(1200): S.append(s); want = min(172, np.interp(s + .3 * v, self.s, lim) * 1.15); v += np.clip(want - v, -110 / FPS, 58 * min(1, .25 + j / 40) / FPS); s += v / FPS
+        for j in range(1200): S.append(s); on = (s - self.s[m]) / 700; want = min(92 + 118 * smooth(on), max(np.interp(s + .3 * v, self.s, lim) * 1.15, 150 * smooth(on - .3))); v += np.clip(want - v, -50 / FPS, (46 if on < 0 else 24) * min(1, .25 + j / 40) / FPS); s += v / FPS
         self.S = np.array(S); self.mouth = self.a + int(np.argmax(self.S > self.s[m]))
     def __call__(self, f):
-        S = self.S[np.clip(f - self.a, 0, len(self.S) - 1)]; V = np.gradient(gaussian_filter1d(S, 4)) * FPS; u = (f - self.i0) / FPS; o = (f - self.mouth) / FPS; on = lambda m: np.stack([np.interp(m, self.s, self.p[:, k]) for k in range(3)], 1); T = (self.mouth - self.i0) / FPS
-        up = gaussian_filter1d(np.interp(o, [-T, -T + .5, -.3, .2, .6, 1.4, 2.4, 3.5], [1.0, 1.15, 1.7, 2.4, 3.8, 6.2, 13, 34]), 9); aside = gaussian_filter1d(np.interp(u, [-.35, .15, .75, T], [0, 2.5, 2.7, 0]), 8)
-        d = unit(on(S + 6) - on(S - 6)); eye = on(S) + np.stack([d[:, 2], 0 * u, -d[:, 0]], 1) * aside[:, None]; eye[:, 1] = gaussian_filter1d(eye[:, 1], 5) + up; far = np.clip(np.maximum(V * .55, up * 4.6), 14, 170); at = on(S + far); at[:, 1] += np.interp(o, [0, 1, 3.5], [1.1, 1.5, 8])
-        at = gaussian_filter1d(at, 7, axis=0, mode='nearest'); b = f >= self.i0; print(f'  road: {S[-1] - S[b][0]:.0f} m of it in {u[-1]:.1f} s, up to {V.max():.0f} m/s, {V[f == self.mouth][0]:.0f} at the mouth, ends at {np.round(eye[-1])}'); return eye, at, np.interp(u, [0, 1, 1.6 + T, 3 + T], [94, 97, 90, 80]), bank(eye, .3)
+        more = 60; e = self.ride(np.r_[f, f[-1] + 1 + np.arange(more)]); return tuple(v[:-more] for v in e)      # (a second more: what is smoothed has no end in the picture)
+    def ride(self, f):
+        S = self.S[np.clip(f - self.a, 0, len(self.S) - 1)]; u = (f - self.i0) / FPS; o = (f - self.mouth) / FPS; T = (self.mouth - self.i0) / FPS
+        # (at first on the road, a car's height over it; the higher, the less it cares for the bends: the road rounded over 60 m, over 220)
+        g = np.arange(0, self.s[-1], 5.0); P = np.stack([np.interp(g, self.s, self.p[:, k]) for k in range(3)], 1); W = [P] + [gaussian_filter1d(P, m / 5.0, axis=0, mode='nearest') for m in (60, 220)]; a, b = smooth((o - .8) / 2.6)[:, None], smooth((o - 2.6) / 3.8)[:, None]
+        on = lambda m: (lambda q: (q[0] * (1 - a) + q[1] * a) * (1 - b) + q[2] * b)([np.stack([np.interp(m, g, w[:, k]) for k in range(3)], 1) for w in W])
+        # (as fast as it is to go over the ground, whatever the bends it cuts: from the car's speed to the flight's)
+        go = np.gradient(gaussian_filter1d(S, 4)) * FPS; go = np.where(o > 0, go[np.argmax(o >= 0)] + 112 * smooth((o - .6) / 6.8), go)
+        for _ in range(12): V = np.linalg.norm(np.gradient(gaussian_filter1d(on(S), 3, axis=0), axis=0), axis=1) * FPS; S = np.r_[S[0], S[0] + np.cumsum(np.diff(S) * np.where(o > 0, np.clip(gaussian_filter1d(go / np.maximum(V, 5), 5), .6, 1.7), 1)[1:])]
+        up = gaussian_filter1d(np.interp(o, [-T, -T + .5, -.3, .4, 1.2, 2.2, 3.2, 4.2, 5.2, 6.2, 7.2], [1.0, 1.15, 1.7, 2.2, 2.7, 3.8, 6.5, 12, 22, 38, 62]), 12); aside = gaussian_filter1d(np.interp(u, [-.35, .15, .75, T], [0, 2.5, 2.7, 0]), 8)
+        d = unit(on(S + 6) - on(S - 6)); eye = on(S) + np.stack([d[:, 2], 0 * u, -d[:, 0]], 1) * aside[:, None]; y = gaussian_filter1d(eye[:, 1], 5) + up
+        if 'ground' in globals(): i = np.r_[np.arange(0, len(f), 6), len(f) - 1]; y = y + gaussian_filter1d(np.where(o > .6, np.maximum(np.interp(np.arange(len(f)), i, ground(eye[i][:, [0, 2]])) + .8 * up - y, 0), 0), 16)      # (and where it cuts a bend, over the slope there)
+        eye[:, 1] = y; far = np.clip(np.maximum(V * .55, up * 4.6), 14, 190); at = on(S + far); at[:, 1] += np.interp(o, [0, 1, 4, 7], [1.1, 1.4, 3, 14]); q = f >= self.i0
+        at = gaussian_filter1d(at, 9, axis=0, mode='nearest'); print(f'  road: {S[-1] - S[q][0]:.0f} m of it in {u[-1]:.1f} s, up to {V.max():.0f} m/s, {V[f == self.mouth][0]:.0f} at the mouth, ends at {np.round(eye[-1])}'); return eye, at, np.interp(u, [0, 1, 1.6 + T, 3 + T], [94, 97, 90, 80]), bank(eye, .3)
 
 cut = lambda f: (f - .9, f - .1)      # (no going over: the next frame is the next rig's)
+class Chase:
+    """A second aircraft behind it: it flies the same way so many pictures later, so what it does is seen as one who follows sees it - it tips over, only then it goes off to that side, and he
+    after it. keys: (frame, pictures behind, right, up, look right, look up, look ahead, lens)."""
+    hold = 1.0
+    def __init__(self, track, keys, soft=18): self.t, self.k, self.soft = track, keys, soft
+    def __call__(self, f):
+        v = curve(self.k, f, self.soft); p, r, u, h = self.t.at(f, pos=3, turn=22); raw = gaussian_filter1d(self.t.raw, 5, axis=0); late = f - v[:, 0]
+        q = np.stack([np.interp(late, self.t.f, raw[:, i]) for i in range(3)], 1); w = np.stack([np.interp(late, self.t.f, gaussian_filter1d(self.t.fwd[:, i], 16)) for i in range(3)], 1); s = unit(np.cross(unit(w * [1, 0, 1]), [0, 1.0, 0]))
+        return q + s * v[:, 1:2] + [0, 1.0, 0] * v[:, 2:3], p + s * v[:, 3:4] + [0, 1.0, 0] * v[:, 4:5] + h * v[:, 5:6], v[:, 6], bank(q, .5, 30, 26)
 def jet_lake(t):
-    """It comes at us over the woods; round its wing to the engines, the lake and the mountain before it, and with it into the bend over the water."""
-    f = 800; k = [(f, 150, 42, 5, 0, 0, 0, 56, 0), (f + 70, 108, 24, 2.5, 0, 0, 2, 62, 4), (f + 140, 50, 22, 4.0, 0, 0, 4, 68, 8), (f + 210, 30, 25, 5.5, 0, 0, 7, 70, 10), (f + 290, 36, 24, 5.0, 0, 0, 6, 72, 8), (f + 360, 18, 27, 5, 0, 0, 12, 70, 4), (f + 470, 4, 40, 6, 0, 0, 24, 68, 0)]
-    return film(t, f, 460, [(Orbit(t, k, turn=14), None)], shake=.6)
+    """It comes at us over the woods and by; there it rolls into the bend - the bank first, then the nose comes round -, one who flies behind it goes with it over the lake, and as it rolls out
+    it pulls up and is away into the sky. (The owner: "The plane turns too abrupt. No real flight dynamics visible": engine/flown_path.h flies it.)"""
+    f = 740; k = [(f, 156, 60, 6, 0, 0, 0, 54, 0), (f + 60, 134, 34, 3.4, 0, 0, 1, 60, 0), (f + 110, 96, 23, 3.0, 0, 0, 2, 66, 0), (f + 160, 52, 22, 5.0, 0, 0, 4, 68, 0), (f + 220, 24, 26, 6.0, 0, 0, 7, 68, 0), (f + 300, 10, 30, 6.0, 0, 0, 8, 68, 0)]
+    c = [(f + 100, 13, 4, 6.0, 0, 0, 8, 68), (f + 220, 13, -3, 6.0, 0, 0, 9, 68), (f + 330, 11, -5, 5.0, 0, .5, 9, 66), (f + 450, 11.5, -2, 5.0, 0, 0, 9, 68), (f + 540, 13, 3, 2.5, 0, 1, 10, 70), (f + 610, 18, 4, -1.5, 0, 2, 14, 72), (f + 700, 26, 3, -4, 0, 2, 20, 74)]
+    return film(t, f, 700, [(Orbit(t, k, turn=20), None), (Chase(t, c), (f + 120, f + 250))], shake=.6)
 def dirt_race(t):
     """Head on into the pack on the start straight, down beside its wheels, in behind it through the first bend, and over the drop with it."""
     f = 1500; k = [(f, 168, 52, 10, 0, .5, 0, 60, 0), (f + 70, 160, 19, 2.6, 0, .6, 0, 66, 0), (f + 130, 118, 5.8, 1.05, 0, .6, 0, 74, 3), (f + 162, 90, 4.4, .95, 0, .65, .6, 78, 3), (f + 194, 60, 4.9, .95, 0, .7, 1.5, 78, 2), (f + 250, 16, 6.2, 1.25, 0, .9, 7, 78, 0), (f + 330, -16, 6.4, 1.2, 0, .9, 6, 78, 0),
@@ -181,10 +200,26 @@ def power_round(t):
     """In over the sea, up round the cooling towers, between the two of them under their steam and away toward the mountain."""
     f = 700; k = [(0, 2030, 38, -3500, 1735, 92, -3960, 62), (1.4, 1955, 46, -3760, 1742, 100, -3978, 66), (2.7, 1882, 74, -3965, 1746, 112, -3985, 72), (3.9, 1812, 108, -4075, 1716, 122, -3996, 76), (5.0, 1722, 134, -4058, 1702, 134, -3950, 80), (5.9, 1701, 148, -3962, 1684, 144, -3820, 82), (6.8, 1674, 172, -3850, 1560, 160, -3660, 80), (7.8, 1596, 214, -3736, 1300, 190, -3400, 76)]
     return film(None, f, int(7.8 * FPS), [(World([(f + FPS * a[0], *a[1:], 0) for a in k], soft=16), None)], shake=.4, lean=.45)
+SEA = 20.9      # (the sea's height)
+LETS_GO = 1300      # (the picture of its run at which the camera stops following the speedboat; the megalodon: one_take_cut.py)
+class Sink:
+    """The camera lets the boat go: what way it has on runs out, the boat gets away from it, and it goes down through the wake, slowly, on the way it had; there it looks after the boat's
+    hull and then to what comes up out of the dark ahead."""
+    hold = 0.0
+    def __init__(self, track, rig, start, deep, turn): self.t, self.rig, self.g, self.deep, self.turn = track, rig, start, deep, turn
+    def __call__(self, f):
+        e, l, v, r = self.rig(f); g = self.g; p, _, _, h = self.t.at(f, pos=16, turn=60); h = unit(h * [1, 0, 1]); i = g - f[0]; go = np.gradient(gaussian_filter1d(e, 8, axis=0), axis=0); go[i:] = np.gradient(p, axis=0)[i:] * .5 + go[i] * .5
+        w = smooth((f - g) / 170)[:, None]; way = go * (1 - w) + h * (1.5 / FPS) * w; q = e.copy(); q[i:] = e[i] + np.r_[np.zeros((1, 3)), np.cumsum(way[i:-1], axis=0)]
+        q[:, 1] = curve(self.deep, f, 16)[:, 0] + SEA; k = curve(self.turn, f, 22); yaw = np.arctan2(h[:, 0], -h[:, 2]) + np.radians(k[:, 0]); y = np.radians(k[:, 1])
+        d = np.stack([np.sin(yaw) * np.cos(y), np.sin(y), -np.cos(yaw) * np.cos(y)], 1); m = k[:, 3:4]; d = unit(unit(p + [0, 1.0, 0] - q) * m + d * (1 - m)); return q, q + d * 12, k[:, 2], np.zeros(len(f))
 def boat(t):
-    """Up to the speedboat at full speed, low along its side, before its bow and back past its other side: once round it, all one way."""
-    f = 1000; a = Orbit(t, [(f, 34, 27, 7.2, 0, .9, 2, 62, 0), (f + 75, 56, 13, 3.0, 0, 1.0, 2, 62, 0), (f + 150, 92, 7.2, 1.35, 0, 1.0, 1.2, 62, 0), (f + 215, 134, 7.4, 1.1, 0, 1.05, .6, 62, 0), (f + 275, 178, 8.4, 1.3, 0, 1.05, .2, 60, 0), (f + 335, 226, 7.8, 1.5, 0, 1.0, .4, 62, 0), (f + 395, 284, 8.0, 2.0, 0, 1.0, 1.4, 64, 0), (f + 450, 332, 8.6, 2.9, 0, 1.0, 5, 66, 0), (f + 480, 352, 7.6, 4.2, 0, 1.0, 14, 70, 0), (f + 500, 0, 5.4, 5.6, 0, 1.0, 24, 74, 0)], turn=40, level=1.0)
-    return film(t, f, 490, [(a, None)], shake=.6, lean=.1)
+    """Up to the speedboat at full speed, low along its side, before its bow, round past its other side and in behind it; there the camera stops following, sinks under water - and is not
+    alone. (The owner: "Maybe do shot with speedboat last and then at some point camera stops following boat and goes under water. Then big megalodon comes.")"""
+    f = 1000; g = LETS_GO; n = 800; a = Orbit(t, [(f, 34, 27, 7.2, 0, .9, 2, 62, 0), (f + 60, 58, 13, 3.0, 0, 1.0, 2, 62, 0), (f + 115, 96, 7.4, 1.4, 0, 1.0, 1.2, 62, 0), (f + 165, 142, 7.6, 1.15, 0, 1.05, .5, 62, 0), (f + 210, 192, 8.2, 1.3, 0, 1.05, .2, 62, 0), (f + 255, 250, 7.8, 1.5, 0, 1.0, .6, 64, 0),
+        (f + 300, 312, 8.2, 1.5, 0, 1.0, 1.4, 66, 0), (f + 340, 346, 8.8, 1.5, 0, 1.0, 2, 68, 0), (f + 390, 356, 9.4, 1.5, 0, 1.0, 2, 70, 0)], turn=40, level=1.0)
+    s = Sink(t, a, g + 20, [(g, .35), (g + 60, .8), (g + 110, .5), (g + 145, 0), (g + 185, -1.1), (g + 250, -3.3), (g + 340, -5.6), (g + 392, -6.2), (g + 422, -7.5), (g + 450, -8.6)],      # (when, how high over the sea)
+             [(g + 60, 0, -2, 70, 1), (g + 130, 0, -1, 74, 1), (g + 200, 0, 4, 78, .8), (g + 270, 3, -3, 80, .25), (g + 330, 7, -9, 80, 0), (g + 385, 6, -11, 79, 0), (g + 425, 4, -20, 76, 0), (g + 460, 4, -24, 76, 0)])      # (when, right of his way, up, lens, how much it looks after the boat)
+    return film(t, f, n, [(a, None), (s, (g + 20, g + 70))], shake=.5, lean=.1)
 def hike(t):
     """Up to the walker from behind, his mountain before him, round to his face; and from there straight up, slowly and then not, till he is small in the wide land, and on over him down
     the valley: forwards all the way, and round to the left to where the flight goes next."""
