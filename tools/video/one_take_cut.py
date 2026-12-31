@@ -79,7 +79,7 @@ FLIGHTS = {
  ('dirtRace', 'riverRace'): dict(s=3.9, tail=60, look=-7),
  ('riverRace', 'barEve'): dict(s=4.4, tail=60, look=-7, more='VIBE_NO_NPC=1'),      # along the coast into the evening
  ('barEve', 'bowling'): dict(s=3.0, more='VIBE_TEST_PARTY_HOUR=22.6', look=-9),
- ('bowling', 'boarding'): dict(s=4.0, tail=66, look=-6, skip=(61.9, 64.2), more='VIBE_TEST_REGIONAL=183;VIBE_TEST_PARTY_HOUR=22.6'),   # (the night went over inside: out through the roof into the morning)
+ ('bowling', 'boarding'): dict(s=4.0, tail=66, look=-6, skip=(58.2, 73.0), more='VIBE_TEST_REGIONAL=183;VIBE_TEST_PARTY_HOUR=22.6'),   # (the night went over inside: from the black behind the pins to over the trees, in the morning)
  ('boarding', 'jetLake'): dict(s=4.0, tail=60, lead=56, look=-5, more='VIBE_TEST_REGIONAL=192'),     # to the mountain and its lake, the day running
  ('jetLake', 'rocket'): dict(s=3.4, tail=64, look=-7),
  ('rocket', 'chute'): dict(s=4.4, tail=100, hours=-4.7, look=-8, more='VIBE_TEST_ROCKET_UP=8.9'),          # up with it, from the evening back into the day, down with him
