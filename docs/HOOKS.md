@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1520 hooks.
+1521 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -158,6 +158,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FILM_CARS` | `engine/vk_engine/vehicles/film_stunts.cpp` | VIBE_FILM_CARS="<car>:<x>,<z>,<heading>;...": a film's cars, each where the scene wants it (degrees, 0 north, 90 east) | The trailer |
 | `VIBE_FILM_EYE` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_EYE=<file>: where the camera is, whoever's it is, a line a frame: eye, ahead, up, lens (degrees across), hour, clock (tools/video/one_take.py) | The trailer |
 | `VIBE_FILM_FLAMES` | `engine/vk_engine/car_smoke.cpp` | VIBE_FILM_FLAMES="<frame>,<size 0..1>;...": the driven race car's flames at those pictures and no others (over .75: with a yellow tip) | The trailer |
+| `VIBE_FILM_JET` | (not committed yet) `engine/vk_engine/film_view.cpp`, `engine/vk_engine/render/world_render.cpp` | VIBE_FILM_JET=1: who is filmed is the charter's aircraft that VIBE_TEST_CHARTER names | The trailer |
 | `VIBE_FILM_PATH` | `engine/vk_engine/film_view.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_FILM_PATH=<file>: the film camera flies the file's rows, one a frame (tools/video/moves.py) | The trailer |
 | `VIBE_FILM_THROW` | `engine/vk_engine/vehicles/film_stunts.cpp` | VIBE_FILM_THROW="<frame>:<x>,<z>,<heading>,<km/h>[,<m>[,<slide>[,<roll>[,<lift>]]]];...": the driven car set down there as new and driven that way for so man... | The trailer |
 | `VIBE_FILM_TRACK` | `engine/vk_engine/film_view.cpp` | VIBE_FILM_TRACK=<file>: where the driven car or flown aircraft goes, a line a frame; "o": the other cars that move (tools/video/moves.py reads it) | The trailer |
@@ -1182,7 +1183,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_CAR_WHEELS` | `levels/city/code/car_replay.inl` |  |  |
 | `VIBE_TEST_CAR_WORK` | `engine/vk_engine/vehicles/car_taking.cpp` |  | Every road vehicle can be driven (2026-12-01) |
 | `VIBE_TEST_CAT` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/cat_draw.h` |  |  |
-| `VIBE_TEST_CHARTER` | `engine/vk_engine/places/charter_world.cpp` |  | To look at it |
+| `VIBE_TEST_CHARTER` | `engine/vk_engine/places/charter_world.cpp` |  | The trailer |
 | `VIBE_TEST_CHARTER_USE` | `engine/vk_engine/places/charter_world.cpp` | VIBE_TEST_CHARTER_USE=<frame>,<frame>..: the use key on those frames, for the charter only | To look at it |
 | `VIBE_TEST_CHUTE` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/fx.cpp` | Test hook: VIBE_TEST_CHUTE=1 hangs an opened parachute bomb in front of the camera. |  |
 | `VIBE_TEST_CINEMA` | `engine/vk_engine.cpp` | VIBE_TEST_CINEMA=1: the streamers load as far as in a story scene, whichever camera has the picture (tools/video/capture.sh) | The trailer |

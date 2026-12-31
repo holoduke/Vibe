@@ -46,7 +46,7 @@ def write(name, P, v, f='%.1f'): open('tools/video/' + name, 'w', newline='\n').
 if __name__ == '__main__':
     R, s, into, out = road(); print('the road %.0f m; the tunnel from %.0f to %.0f: its mouths at x %.0f and %.0f' % (s[-1], into, out, np.interp(into, s, R[:, 1]), np.interp(out, s, R[:, 1])))
     g, P, k = lay(R, s, into - 135, out + 700); d = g - into; v = np.minimum(np.sqrt(7.0 / np.maximum(k, 1e-5)), 72.0)      # (.7 g in the bends)
-    v = np.where((d > -200) & (d < 84), np.minimum(v, 30), v); v = np.where((d >= 287) & (d < 293), 15.0, v); v = braked(v); write('tunnel.route', P, v); print('tunnel.route', len(P), 'at its far mouth %.0f m/s' % v[np.argmin(abs(g - out))])      # (the lift, the brakes, two gears down)
+    v = np.where((d > -200) & (d < 212), np.minimum(v, 30), v); v = np.where((d >= 212) & (d < 217), 22.0, v); v = braked(v); write('tunnel.route', P, v); print('tunnel.route', len(P), 'at its far mouth %.0f m/s' % v[np.argmin(abs(g - out))])      # (the lift, the brakes, two gears down)
     g, P, k = lay(R, s, into - 400, out + 2700, 0.0); P, v, c = course(P, out - (into - 400)); P, v = P[c < out - into + 2700], v[c < out - into + 2700]; write('tunnel.road', P, v, '%.0f'); print('tunnel.road', len(P))
     TOP = np.array([-22197.0, -3703.0]); m = np.hypot(R[:, 1] - TOP[0], R[:, 3] - TOP[1]); w = np.nonzero(m < 260)[0]; top = s[w[np.argmax(R[w, 2])]]; print('the hill\'s top at %.0f m: (%.0f, %.0f, %.0f)' % (top, *[np.interp(top, s, R[:, i]) for i in (1, 2, 3)]))
     g, P, k = lay(R, s, top - 620, top + 500); v = braked(np.minimum(np.sqrt(6.0 / np.maximum(k, 1e-5)), 34.0)); write('hill.route', P, v); print('hill.route', len(P), 'over the top at %.0f m/s; bends at least %.0f m' % (v[np.argmin(abs(g - top))], 1 / k.max()))
