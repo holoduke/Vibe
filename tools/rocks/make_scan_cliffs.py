@@ -8,6 +8,8 @@
 # (make_formations.py bake_piece: normal, height, occlusion, weight of the ground on its tops) - and two pictures at --size:
 #   <piece>_colour.png  the photograph's colour, brought to one brightness (0.22, linear) and its large light and dark evened
 #                       out, creases darkened by what the rock itself keeps from the sky; the game tints it for the place
+# (The boulder kit's pieces, scan_boulders.py, go the same way: they come with their own numbers, triangles and picture sizes, and
+# --pack knows them by that.)
 #   <piece>_normal.png  the scan's own fine normal (its normal map on its own surface), seen from the front of the wall:
 #                       stereographic, x along the wall, y up it (rock_breaker.glsl rk_scan has the way back)
 import glob, os, sys, time
@@ -26,13 +28,15 @@ SIZE = int(ARGS[ARGS.index("--size") + 1]) if "--size" in ARGS else 2048
 ONLY = ARGS[ARGS.index("--only") + 1].split(",") if "--only" in ARGS else None
 PREVIEW = "--preview" in ARGS
 SCANS = ["coastal_cliff_01", "coastal_cliff_02", "namaqualand_cliff_02", "mountainside", "rock_face_01",
-         "namaqualand_boulder_02", "namaqualand_boulder_03", "namaqualand_boulder_04", "namaqualand_boulder_05", "boulder_01"]   # (as in scan_cliffs_compose.py)
+         "namaqualand_boulder_02", "namaqualand_boulder_03", "namaqualand_boulder_04", "namaqualand_boulder_05", "boulder_01",
+         "namaqualand_boulder_06", "namaqualand_boulders_01", "coast_rocks_05", "rock_moss_set_01", "rock_moss_set_02", "rock_07", "rock_09"]   # (as in scan_cliffs_compose.py)
 LODS = {"l": (52000, 12000, 2200), "m": (24000, 5600, 1050), "s": (9000, 2300, 480), "k": (40000, 9500, 1800), "b": (14000, 3500, 700)}      # (k: a sea stack, b: broken rock, both free on all sides)
 TL = mf.CLIFF_TL
 N0 = np.array([0.0, -np.cos(np.arctan(TL)), np.sin(np.arctan(TL))])        # (out of the wall, Blender axes)
 UP = np.array([0.0, np.sin(np.arctan(TL)), np.cos(np.arctan(TL))])         # (up the wall)
 UNWRAP = mf.unwrap
 STEREO = 0.75                                                              # (rock_breaker.glsl has the same number)
+STEREO_BOULDER = 0.5                                                       # (as wide as 37 degrees under level: a boulder is seen from below its widest part too; kRkBoulderStereo there)
 
 
 def mesh_from(name, P, T, U=None, M=None, C=None):
@@ -359,11 +363,13 @@ def up2(a, S):
 
 
 def piece(name):
+    global SIZE
     t0 = time.time()
     z = dict(np.load(os.path.join(WORK, name + ".npz")))
-    W, H, back = z["size"]; tier = name.split("_")[1][0]
+    W, H, back = z["size"]; boulder = "num" in z; tier = "b" if boulder else name.split("_")[1][0]
+    if boulder: SIZE = 2048 if z["own"] else 1024
     big = max(W, H)
-    P = dict(style="blocks" if tier == "b" else "cliff", geo="scan", W=W, H=H, lods=LODS[tier])
+    P = dict(style="blocks" if tier == "b" else "cliff", geo="scan", W=W, H=H, lods=tuple(int(x) for x in z["lods"]) if boulder else LODS[tier])
     # the game mesh: the closed bodies fused, and cut down
     body = mesh_from(name, z["CP"], z["CT"])
     mf.remesh(body, float(big / (330.0 if tier == "l" else 260.0)))
@@ -404,7 +410,8 @@ def piece(name):
         n = np.stack([n[:, :, 0] * ct + n[:, :, 1] * st, n[:, :, 1] * ct - n[:, :, 0] * st, n[:, :, 2]], 2)
     d = n @ N0; q = np.stack([n[:, :, 0], n @ UP], 2) / np.maximum(1.0 + d, 0.05)[:, :, None]
     if tier == "b": q = np.stack([n[:, :, 0], -n[:, :, 1]], 2) / np.maximum(1.0 + n[:, :, 2], 0.05)[:, :, None]      # (broken rock: as seen from above)
-    r = np.linalg.norm(q, axis=2, keepdims=True); q = q * np.minimum(1.0, 0.999 / STEREO / np.maximum(r, 1e-6)) * STEREO
+    k = STEREO_BOULDER if boulder else STEREO
+    r = np.linalg.norm(q, axis=2, keepdims=True); q = q * np.minimum(1.0, 0.999 / k / np.maximum(r, 1e-6)) * k
     maps = [col[:, :, 0], col[:, :, 1], col[:, :, 2]]
     (r_, g_, b_), full = mf.spread(maps, ~cm, 20)
     col = np.stack([r_, g_, b_], 2); col[~full] = 0.22
@@ -414,7 +421,7 @@ def piece(name):
     enc = np.where(col <= 0.0031308, col * 12.92, 1.055 * np.maximum(col, 1e-9) ** (1 / 2.4) - 0.055)
     save_png(os.path.join(WORK, name + "_colour.png"), enc)
     save_png(os.path.join(WORK, name + "_normal.png"), np.stack([0.5 + 0.5 * qx, 0.5 + 0.5 * qy, np.ones((S, S))], 2))
-    cell = float(np.clip(max(hi[0] - lo[0], hi[1] - lo[1]) / 24.0, 0.4, 1.3))
+    cell = float(np.clip(max(hi[0] - lo[0], hi[1] - lo[1]) / 24.0, 0.08 if boulder else 0.4, 1.3))
     org, grid = mf.solid_grid(bvh, lo, hi, cell)
     np.savez(os.path.join(WORK, name + ".piece.npz"), org=np.array(org), cell=cell, grid=grid, hr=hr,
              **{"v%d" % i: l[0] for i, l in enumerate(levels)}, **{"i%d" % i: l[1] for i, l in enumerate(levels)},
@@ -450,10 +457,17 @@ def pack(texpack):
     """All pieces into the game's three files (engine/cliff_assets.h): large, medium, stack, small, broken rock - the last two four to a picture."""
     import struct, subprocess
     names = [f[:-10] for f in os.listdir(WORK) if f.endswith(".piece.npz")]
-    names.sort(key=lambda n: ("lmksb".index(n.split("_")[1][0]), n))
-    small = [n for n in names if n.split("_")[1][0] in "sb"]; own = names[:len(names) - len(small)]
-    assert len(small) == 8 and small[-4][5] == "b" and [n[5] for n in own].count("k") == 3 == len([n for n in own[-3:] if n[5] == "k"]), "engine/cliff_assets.h kScanSmall, kScanStacks, kScanBlocks"
-    out = os.path.join(mf.ROOT, "assets", "cliffs")
+    first = np.load(os.path.join(WORK, names[0] + ".npz")); files = "scans"
+    if "num" in first:                                                    # (the boulder kit: scan_boulders.py's order, those with a picture of their own first)
+        num = {n: (int(np.load(os.path.join(WORK, n + ".npz"))["num"]), int(np.load(os.path.join(WORK, n + ".npz"))["own"])) for n in names}
+        names.sort(key=lambda n: num[n][0]); own = [n for n in names if num[n][1]]; small = names[len(own):]
+        assert not any(num[n][1] for n in small), "those with a picture of their own come first"
+        out = os.path.join(mf.ROOT, "assets", "rocks"); files = "boulders"
+    else:
+        names.sort(key=lambda n: ("lmksb".index(n.split("_")[1][0]), n))
+        small = [n for n in names if n.split("_")[1][0] in "sb"]; own = names[:len(names) - len(small)]
+        assert len(small) == 8 and small[-4][5] == "b" and [n[5] for n in own].count("k") == 3 == len([n for n in own[-3:] if n[5] == "k"]), "engine/cliff_assets.h kScanSmall, kScanStacks, kScanBlocks"
+        out = os.path.join(mf.ROOT, "assets", "cliffs")
     # the meshes (RKF2) and the small bake (RKB1), as make_formations.py main() writes them
     blob = bytearray(b"RKF2" + struct.pack("<I", len(names))); bake = []; ranges = []
     for n in names:
@@ -465,11 +479,11 @@ def pack(texpack):
         g = z["grid"]
         blob += struct.pack("<4f3I", *z["org"], float(z["cell"]), *g.shape) + np.ascontiguousarray(g.transpose(2, 1, 0)).tobytes()
         bake += [(z["bake%da" % i].astype(np.float64), z["bake%db" % i].astype(np.float64)) for i in range(3)]; ranges.append(float(z["hr"]))
-    open(os.path.join(out, "scans.rockf"), "wb").write(blob)
+    open(os.path.join(out, files + ".rockf"), "wb").write(blob)
     bake += mf.breaker_pattern(512)
     bb = bytearray(b"RKB1" + struct.pack("<4I", 512, len(bake), mf.BAKE_MIPS, len(names)) + struct.pack("<%df" % len(names), *ranges))
     for a, b in bake: bb += mf.bc5_mips(a, b)
-    open(os.path.join(out, "scans_bake.bin"), "wb").write(bb)
+    open(os.path.join(out, files + "_bake.bin"), "wb").write(bb)
     # the photographs (RKP1): made into blocks by the game's own packer; a picture's first row is v = 0
     def rgb(n, k):
         im = bpy.data.images.load(os.path.join(WORK, "%s_%s.png" % (n, k)), check_existing=False); im.colorspace_settings.name = "Non-Color"
@@ -502,7 +516,7 @@ def pack(texpack):
             assert o == len(v)
     mips = int(np.log2(SIZE)) - 1
     ph = b"RKP1" + struct.pack("<5I", SIZE, mips, len(layers), len(names), len(own)) + data["colour"] + data["normal"]
-    open(os.path.join(out, "scans_photo.bin"), "wb").write(ph)
+    open(os.path.join(out, files + "_photo.bin"), "wb").write(ph)
     log("packed %d pieces: meshes %.1f MB, bake %.1f MB, photographs %.1f MB" % (len(names), len(blob) / 1e6, len(bb) / 1e6, len(ph) / 1e6))
 
 

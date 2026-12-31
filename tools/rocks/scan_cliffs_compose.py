@@ -24,8 +24,9 @@ Image.MAX_IMAGE_PIXELS = None
 
 TL = np.tan(np.radians(25.0))
 SCANS = ["coastal_cliff_01", "coastal_cliff_02", "namaqualand_cliff_02", "mountainside", "rock_face_01",
-         "namaqualand_boulder_02", "namaqualand_boulder_03", "namaqualand_boulder_04", "namaqualand_boulder_05", "boulder_01"]
-C1, C2, N2, MS, RF, B2, B3, B4, B5, B1 = SCANS
+         "namaqualand_boulder_02", "namaqualand_boulder_03", "namaqualand_boulder_04", "namaqualand_boulder_05", "boulder_01",
+         "namaqualand_boulder_06", "namaqualand_boulders_01", "coast_rocks_05", "rock_moss_set_01", "rock_moss_set_02", "rock_07", "rock_09"]   # (the last seven: scan_boulders.py's)
+C1, C2, N2, MS, RF, B2, B3, B4, B5, B1 = SCANS[:10]
 # piece: (its size W x H, [(scan, x window, z window (None: all of it), scale, turned over, middle x, foot z)])
 PIECES = {
     "scan_l1": (33, 23, [(C2, (-20, 1), None, 1.60, 0, 0.0, 0.0), (N2, None, None, 1.72, 0, 0.0, 10.2)]),
@@ -87,7 +88,9 @@ def tex(folder, name): return glob.glob(f"{folder}/{name}/textures/{name}_diff_*
 
 
 def load(folder, name, turn=True):
-    """A scan: points (x along the face, y into the hill, z up, foot at 0), triangles by point, uv by triangle corner."""
+    """A scan: points (x along the face, y into the hill, z up, foot at 0), triangles by point, uv by triangle corner.
+    (name:3 - the fourth body alone of a file that holds several.)"""
+    name, _, only = name.partition(":")
     g = json.load(open(f"{folder}/{name}/{name}.gltf", encoding="utf8"))
     raw = open(f"{folder}/{name}/{os.path.basename(g['buffers'][0]['uri'])}", "rb").read()
 
@@ -98,8 +101,8 @@ def load(folder, name, turn=True):
         b = np.lib.stride_tricks.as_strided(b, (a["count"], k * t.itemsize), (st, 1)).copy()
         return np.frombuffer(b.tobytes(), t).reshape(-1, k)
     P, U, T, n = [], [], [], 0
-    for nd in g["nodes"]:
-        if "mesh" not in nd: continue
+    for i, nd in enumerate(g["nodes"]):
+        if "mesh" not in nd or (only and i != int(only)): continue
         M = quat(nd.get("rotation", (0, 0, 0, 1))) * np.array(nd.get("scale", (1, 1, 1)))[None, :]
         for pr in g["meshes"][nd["mesh"]]["primitives"]:
             p = acc(pr["attributes"]["POSITION"]).astype(np.float64) @ M.T + np.array(nd.get("translation", (0, 0, 0)))

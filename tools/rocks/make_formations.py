@@ -4,7 +4,8 @@
 #
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/rocks/make_formations.py
 #
-# writes assets/rocks/kit.rockf (read by src/engine/vk_engine/rock_formations.cpp).
+# writes assets/rocks/kit.rockf. (Since 2026-12-31 the game no longer reads the main kit, the sea's and the giants': those pieces are
+# photo scans now, tools/rocks/scan_boulders.py. The river's, the worn, the sand's and the banks' sets still come from here.)
 # Options after "--":  --only arch,pile   make only these (the file then holds only these)
 #                      --quick            a quarter of the dense triangles (a fast look)
 #                      --preview DIR      also render each piece to DIR/<name>.png

@@ -5,7 +5,7 @@
 // stand side by side as one wall (four variants, a headland, a sea stack): white chalk along
 // the sea, the dark rock as crag bands inland.
 //
-// THE KIT is made in Blender by tools/rocks/make_formations.py (assets/rocks/kit.rockf):
+// THE KIT is laid together from photo-scanned blocks by tools/rocks/scan_boulders.py (assets/rocks/boulders.rockf):
 // every piece at three levels of detail, with ambient occlusion and curvature per vertex and
 // a coarse grid of its solid cells (collision is the mesh itself: collision_triangles).
 //
@@ -63,7 +63,7 @@ struct Inst {
     float     scale = 1.0f;
     glm::vec3 lo{0.0f}, hi{0.0f};           // its box in the world
     int       why = 0;                      // (15: the river's bluff) 0 a cut beside the road, 1 the foot of a slope, 2 beside the road, 3 a gate, 4 a cliff, 5 the test row, 6 the sea cliff, 7 a crag band, 8 in the water, 9 a river boulder (place_river_boulders), 10 the shore kit, 11 a cliff wall (rock_cliffs.cpp), 12 white sandstone (rock_sandstone.cpp)
-    int       look = 0;                     // (6: the river's bluff, its colour in the bake: rf_bank_colour) (4 / 5: a giant boulder freshly split / its half fallen away) 0 the landscape's dark rock, 1 white chalk, 2 white sandstone - its colour in the bake (rock_form.glsl), 3 white sandstone by level strata (a cliff wall / scree there: rock_cliffs.cpp)
+    int       look = 0;                     // (6: the river's bluff, its colour in the bake: rf_bank_colour) 0 the landscape's dark rock, 1 white chalk, 2 white sandstone - its colour in the bake (rock_form.glsl), 3 white sandstone by level strata (a cliff wall / scree there: rock_cliffs.cpp)
     float     reach = 1.0f;                 // its levels of detail are held this many times further out (tall pieces)
     float     wall_far = 0.f;               // streamed wall or scree, in metres from the box
 };
@@ -104,6 +104,7 @@ bool load_cliff_kit(const char* path);
 int  cliff_base();                          // -1: no cliff kit
 bool cliff_vary_loaded();                  // the mountains' walls came with it (cliff_assets.h kVaryKit)
 bool cliff_wall_piece(int piece);           // one of that kit's
+bool scanned(int piece);                    // a photo scan: one of those or of the boulders (engine/cliff_assets.h)
 // tan of the slope over which the cliff walls own the ground (VIBE_CLIFF_SLOPE degrees, default 55):
 // the formations (rock_formations.cpp) and the scattered rocks (world_props.cpp) keep off it.
 float cliff_steep_tan();

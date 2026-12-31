@@ -69,10 +69,19 @@ void VulkanEngine::init_cluster_draw() {
         const ClusterMesh& cm = veg_cluster_meshes_[a];
         if (cm.clusters.empty()) continue;
         const auto& src = veg_arch_[a].lods[0];
-        table[a] = glm::uvec4(uint32_t(clusters.size()), uint32_t(cm.clusters.size()), uint32_t(idx.size()), uint32_t(verts.size()));
+        // Coarse to fine, by the error of the version above: from a distance on none of the rest can be the one to draw, and
+        // the selection stops there (cluster_cull.comp). `reach`: the furthest any of the error spheres gets from the rock's middle.
+        std::vector<ClusterGpu> own = cm.clusters;
+        std::stable_sort(own.begin(), own.end(), [](const ClusterGpu& x, const ClusterGpu& y) { return x.parent_error > y.parent_error; });
+        float reach = 0.0f;
+        for (ClusterGpu& c : own) {
+            if (c.parent_error < 1e29f) reach = std::max(reach, glm::length(glm::vec3(c.parent)) + c.parent.w);
+            c.first_index += uint32_t(idx.size());
+        }
+        table[a] = glm::uvec4(uint32_t(clusters.size()), uint32_t(own.size()), glm::floatBitsToUint(reach), uint32_t(verts.size()));
         for (const auto& v : src.verts) verts.push_back({ v.p, v.n, glm::vec2(v.u, v.v) });
         idx.insert(idx.end(), cm.indices.begin(), cm.indices.end());
-        clusters.insert(clusters.end(), cm.clusters.begin(), cm.clusters.end());
+        clusters.insert(clusters.end(), own.begin(), own.end());
     }
     if (clusters.empty()) { veg_cluster_count_ = 0; return; }
     cl_->mesh = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_,

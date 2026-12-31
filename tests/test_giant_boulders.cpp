@@ -44,16 +44,14 @@ TEST_CASE("giant boulders: one face sheds a trail that ends at the foot of the s
     const auto one = giants::place({ 2, 6, 6, 5u }, g, start, free);
     const auto many = giants::place({ 2, 6, 6, 5u, 5, 24, .35f }, g, start, free);
     CHECK(many.size() > one.size() * 2);
-    int foot = 0, broken = 0, fresh = 0;
+    int foot = 0, broken = 0;
     for (size_t i = 0; i < many.size(); ++i) {
         const auto& b = many[i];
         foot += b.at.x > -30.f;
         broken += b.kind == giants::Split || b.kind == giants::Fallen;
-        fresh += giants::fresh(b);
         for (size_t j = 0; j < i; ++j)
             CHECK(glm::distance(b.at, many[j].at) > .9f * (b.size * giants::reach(b.kind) + many[j].size * giants::reach(many[j].kind)));
     }
     CHECK(foot > int(many.size()) * 9 / 10);
     CHECK(broken > 8);
-    CHECK((fresh > 0 && fresh < broken));                                     // (some breaks fresh, some long weathered)
 }

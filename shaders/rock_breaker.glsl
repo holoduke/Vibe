@@ -139,46 +139,51 @@ RkBake rk_bake(vec2 uv, float piece, mat3 m, vec3 Nv) {
     return b;
 }
 
-// THE SCANNED CLIFF WALLS (vk_engine/nature/rock_scans.cpp; tools/rocks/make_scan_cliffs.py): the photograph of a piece and the
+// THE SCANNED CLIFF WALLS AND BOULDERS (vk_engine/nature/rock_scans.cpp; tools/rocks/make_scan_cliffs.py, scan_boulders.py): the photograph of a piece and the
 // scan's own fine normal, in the same unwrap as its bake. c: the photograph over its own mean (1 = the rock's mean colour: the
 // caller has the place's), n: the normal in the world, fp: texels of the photograph a pixel.
 layout(set = 0, binding = 85) uniform sampler2DArray u_scan_col;
 layout(set = 0, binding = 86) uniform sampler2DArray u_scan_nrm;
 const float kRkBlocks = 4.0, kRkStacks = 3.0;       // (engine/cliff_assets.h kScanBlocks, kScanStacks)
+const float kRkBoulders = 32.0, kRkBoulderOwn = 8.0, kRkBoulderStereo = 0.5;      // (the first kit, its pictures after the walls', the small stones' and the mountains' ground: kBoulders, kBoulderOwn)
+const int kRkScattered[8] = int[8](0, 2, 15, 17, 13, 18, 3, 20);      // (the pieces that lie scattered over the home land: kScattered)
 struct RkScan { vec3 c; vec3 n; float fp; };
 // The mountains' walls (tools/rocks/vary_cliffs.py, engine/cliff_assets.h kVary: a test compares them) come after those: which wall each is made
 // from - its photograph -, less than 0 its mirror image (-1 - the wall).
 const int kRkVary[12] = int[12](-1, 0, -2, 1, -3, 2, -4, 3, -5, -7, -8, -9);
-bool rk_is_scan(float piece) { float k = floor(piece + 0.5) - gfx.scan.x; return gfx.scan.y > 0.5 && k > -0.5 && k < gfx.scan.y + 11.5; }
+bool rk_is_scan(float piece) { float k = floor(piece + 0.5) - gfx.scan.x; return gfx.scan.y > 0.5 && ((k > -0.5 && k < gfx.scan.y + 11.5) || (piece > -0.5 && piece < kRkBoulders - 0.5)); }
 // lean: the bake's normal there (RkBake.o). On a mountain's wall that is how its bent plane leans, which the photograph's fine normal goes along with.
 RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean) {
-    float k = floor(piece + 0.5) - gfx.scan.x, layer = k, over = 1.0;
-    bool vary = k > gfx.scan.y - 0.5;
+    bool  loose = piece < kRkBoulders - 0.5;
+    float k = floor(piece + 0.5) - (loose ? 0.0 : gfx.scan.x), own = loose ? kRkBoulderOwn : gfx.scan.z, layer = k, over = 1.0;
+    bool  vary = k > gfx.scan.y - 0.5 && !loose;
     if (vary) {
         int w = kRkVary[clamp(int(k - gfx.scan.y + 0.5), 0, 11)];
         over = w < 0 ? -1.0 : 1.0;
         layer = k = float(w < 0 ? -1 - w : w);
     }
     vec2 dx = dFdx(uv), dy = dFdy(uv);
-    if (k > gfx.scan.z - 0.5) {                          // (a small piece: a quarter of a picture)
-        float q = k - gfx.scan.z;
-        layer = gfx.scan.z + floor(q * 0.25 + 0.01);
+    if (k > own - 0.5) {                                 // (a small piece: a quarter of a picture)
+        float q = k - own;
+        layer = own + floor(q * 0.25 + 0.01);
         q = mod(q, 4.0);
         uv = (clamp(uv, vec2(0.002), vec2(0.998)) + vec2(mod(q, 2.0), floor(q * 0.5 + 0.01))) * 0.5;
         dx *= 0.5; dy *= 0.5;
     }
+    if (loose) layer += gfx.scan.z + ceil((gfx.scan.y - gfx.scan.z) * 0.25 - 0.01) + 2.0;
+    bool above = loose || k > gfx.scan.y - kRkBlocks - 0.5;      // (broken rock lying about, the last pieces of the walls' kit, and every boulder: seen from above)
     RkScan r;
     r.c = textureGrad(u_scan_col, vec3(uv, layer), dx, dy).rgb / 0.22;
     r.c.b = min(r.c.b, max(r.c.r, r.c.g));               // (over a warm mean the grey of a lichen came out blue: no rock is)
-    if (k > gfx.scan.y - kRkBlocks - 0.5) r.c = mix(vec3(dot(r.c, vec3(0.3333))), r.c, 0.4);      // (the boulders are of two colours: the light and dark of it, on the place's rock)
+    if (above) r.c = mix(vec3(dot(r.c, vec3(0.3333))), r.c, 0.4);      // (the boulders are of two colours: the light and dark of it, on the place's rock)
     r.fp = max(length(dx), length(dy)) * gfx.scan.w;
     // stereographic from the front of the wall: x along it, y up it, z out of it - a wall is made leaning back 25 degrees
-    vec2 e = (textureGrad(u_scan_nrm, vec3(uv, layer), dx, dy).rg * 2.0 - 1.0) / 0.75;
+    vec2 e = (textureGrad(u_scan_nrm, vec3(uv, layer), dx, dy).rg * 2.0 - 1.0) / (loose ? kRkBoulderStereo : 0.75);
     float s = dot(e, e);
     vec3 t = vec3(2.0 * e, 1.0 - s) / (1.0 + s);
-    if (k > gfx.scan.y - kRkBlocks - 0.5) t = t.xzy;     // (broken rock lying about, the last pieces of the kit: told as seen from above)
+    if (above) t = t.xzy;
     else t = vec3(t.x, 0.90631 * t.y + 0.42262 * t.z, 0.90631 * t.z - 0.42262 * t.y);
-    if (abs(k - gfx.scan.z + 0.5 * kRkStacks + 0.5) < 0.5 * kRkStacks) {      // (the sea stack and the crags, the last with a picture of their own: u goes round it - make_scan_cliffs.py drum_unwrap)
+    if (!loose && abs(k - gfx.scan.z + 0.5 * kRkStacks + 0.5) < 0.5 * kRkStacks) {      // (the sea stack and the crags, the last with a picture of their own: u goes round it - make_scan_cliffs.py drum_unwrap)
         float a = (uv.x * 2.0 - 1.0) * 3.14159265, ca = cos(a), sa = sin(a);
         t = vec3(t.x * ca + t.z * sa, t.y, t.z * ca - t.x * sa);
     }

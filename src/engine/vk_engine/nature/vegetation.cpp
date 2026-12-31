@@ -169,7 +169,7 @@ void PlantsSys::init_vegetation_data(const Heightmap& hm) {
             const auto& src = eng.veg_arch_[a].lods[0];
             std::vector<Vertex> cv(src.verts.size());
             for (size_t k = 0; k < cv.size(); ++k) cv[k] = { src.verts[k].p, src.verts[k].n, glm::vec2(src.verts[k].u, src.verts[k].v) };
-            eng.veg_cluster_meshes_[a] = build_cluster_mesh_cached(cv.data(), cv.size(), src.idx.data(), src.idx.size());
+            eng.veg_cluster_meshes_[a] = build_cluster_mesh_cached(cv.data(), cv.size(), src.idx.data(), src.idx.size(), 0.5f);      // (0.5: the photograph stays in its place)
             const ClusterMesh& cm = eng.veg_cluster_meshes_[a];
             if (!cm.clusters.empty())
                 log::infof("[cluster] rock archetype %zu: %u tris -> %zu clusters in %d levels (coarsest %u tris)",

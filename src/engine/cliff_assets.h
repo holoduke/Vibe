@@ -20,6 +20,20 @@ constexpr int kScanSmall = 4;
 constexpr int kScanStacks = 3;                             // the sea stack, and the two crags that jut out over a cliff's edge
 constexpr int kScanBlocks = 4;                             // a heap, one great block, a burst one, a worn one: scan_b1 .. b4
 constexpr auto kScanStack = "scan_k1";
+// THE BOULDERS, STACKS AND OUTCROPS (2026-12-31, tools/rocks/scan_boulders.py): photo-scanned blocks laid together, the first kit of all, so a piece's
+// number is its place in that file. Its pictures lie behind the walls' own two (stones, mountain ground); the first kBoulderOwn pieces have one each,
+// the others a quarter. rock_breaker.glsl has the two numbers too (tests/test_sea_cliffs.cpp).
+constexpr auto kBoulderKit   = "assets/rocks/boulders.rockf";
+constexpr auto kBoulderBake  = "assets/rocks/boulders_bake.bin";
+constexpr auto kBoulderPhoto = "assets/rocks/boulders_photo.bin";
+constexpr int  kBoulders = 32, kBoulderOwn = 8;
+// THE BOULDERS SCATTERED OVER THE HOME LAND (world_props.cpp, the plants' pipeline: cube.frag's rock branch) are eight of them, by number; `flat`: laid
+// wide and low (the bare rock in the turf). The order is the shader's too (rock_breaker.glsl kRkScattered).
+struct Scattered { int piece; bool flat; };
+constexpr Scattered kScattered[] = { { 0, false }, { 2, true }, { 15, false }, { 17, false }, { 13, true }, { 18, false }, { 3, false }, { 20, true } };
+constexpr int kScatteredCount = int(sizeof(kScattered) / sizeof(kScattered[0]));
+// (the breaker pattern alone, 1024: rock_bake.cpp)
+constexpr auto kBreakerBake  = "assets/rocks/breaker_bake.bin";
 // THE MOUNTAINS' WALLS (2026-12-31, tools/rocks/vary_cliffs.py): the walls above again, bent, ribbed, half of them turned over, their outlines ragged.
 // They follow the kit in the kit's numbers and in the bake; each wears the photograph of the wall it was made from. The order is the shader's too
 // (rock_breaker.glsl kRkVary).

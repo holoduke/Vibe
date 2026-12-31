@@ -79,7 +79,7 @@ struct VegArchetype {
     bool riverside = false;          // river-bank scrub: planted along the river only (species 2)
     bool dead = false;               // a standing dead tree of the local species
     bool broken = false;             // lost its crown and most of its limbs
-    int  baked = -1;                 // rock sculpted + baked in Blender (tools/rocks): its number, else -1
+    int  baked = -1;                 // a photo-scanned boulder: its number in engine/cliff_assets.h kScattered, else -1
     int  garden = -1;                // a garden / house plant (garden.h Kind; species 2): placed only by the buildings' planters and pots
     int  garden_variant = 0;
     int  wild = -1;                  // a newer northern tree or bush: its wild::Kind (wild_trees.h), planted by that rule only

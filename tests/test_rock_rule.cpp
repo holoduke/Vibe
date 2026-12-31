@@ -383,28 +383,8 @@ TEST_CASE("a rock whose footprint reaches into a kept-clear place is left out, n
     REQUIRE_FALSE(rockrule::reaches_into(discs, 200.0f, 200.0f, rockrule::footprint(true, 8.0f)));
 }
 
-// The slab rock (2026-12-14, the owner: "the horizontal slabs of rock near river are too thin ... more as one piece"):
-// thick beds fused into one body, no upper bed hanging past the one under it, the base under the origin.
-TEST_CASE("a slab rock is a few thick beds fused into one piece", "[rock_rule]") {
-    for (int pi = 0; pi < 40; ++pi) {
-        const float seed = 3.7f + 6.1f * float(pi);
-        const auto B = slabrock::beds(seed);
-        REQUIRE(B.size() >= 2);
-        REQUIRE(B.size() <= 3);
-        REQUIRE(slabrock::kOrigin + B[0].yc - B[0].th < 0.0f);                         // (the base lies under the origin: sunk, no underside)
-        for (size_t i = 0; i < B.size(); ++i) {
-            const float thick = 2.0f * (B[i].th + 0.018f);
-            REQUIRE(thick >= 0.34f);
-            REQUIRE(thick / (2.0f * B[i].r) >= 0.16f);                                 // (not a plate: thickness to width)
-            if (i == 0) continue;
-            const float top_below = B[i - 1].yc + B[i - 1].th, bot = B[i].yc - B[i].th - 0.018f;
-            REQUIRE(top_below - bot >= 0.3f * thick);                                  // (overlaps the bed under it: no gap, no seam)
-            const float shift = glm::length(B[i].off - B[i - 1].off);
-            float lo_min = 1e9f, up_max = 0.0f;
-            for (int k = 0; k < 5; ++k) { lo_min = std::min(lo_min, B[i - 1].rad[k]); up_max = std::max(up_max, B[i].rad[k]); }
-            REQUIRE(up_max + shift <= lo_min + 0.05f);                                 // (stays inside the bed under it: no overhanging lip)
-        }
-    }
+// The bare rock in the turf (2026-12-14, the owner: "the horizontal slabs of rock near river are too thin"): laid thick enough, not squashed flat.
+TEST_CASE("a level slab of rock is laid thick", "[rock_rule]") {
     // a pavement's bed, laid in the world, is 0.35 - 1 m thick
     for (float u = 0.0f; u <= 1.0f; u += 0.1f) {
         const float s = slabrock::pavement_size(u), q = slabrock::pavement_squash(u);

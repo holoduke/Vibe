@@ -59,6 +59,16 @@ float gp_nf(vec2 uv) {
     return near_ground_linear(u_normal[22], uv * kGpNfSide - 0.5);
 }
 
+// THE GROUND UNFOLDED (2026-12-31). Its material is a picture from straight above: read at a wall's own xz one texel of grass was drawn
+// out up the wall, a fringe of hair along every rock's foot. The face is folded down about its contact line instead, onto the ground that
+// goes on under the rock: `above` up a face of slope t lies tan(t / 2) further in, so a metre of rock reads a metre of ground at any slope,
+// and at the line it is the ground beside it. A building's wall is folded outward: inside it is a floor. gp_face: the mesh's own normal.
+vec3 gp_face = vec3(0.0, 1.0, 0.0);
+vec3 gp_unfold(vec3 wp, float above, bool rock) {
+    vec2 to = rock ? -gp_face.xz / max(1.0 + gp_face.y, 0.6) : gp_face.xz;
+    return wp + vec3(to.x, 0.0, to.y) * clamp(above, 0.0, 1.6);
+}
+
 // Only the centre height is needed to reject high or indoor pixels.
 GpGround gp_ground(vec3 wp, float fallback_above) {
     if (scene.globe_info.x < 0.5 && max(abs(wp.x), abs(wp.z)) < 1020.0) {
@@ -181,7 +191,7 @@ void gp_distant_rock(inout vec3 colour, inout vec3 normal, vec3 wp, float dist, 
     if (gfx.paste.x < 0.5 || dist <= 30.0) return;
     vec3 soil, slope;
     float height, land;
-    if (!gp_bake(wp, dist, true, true, soil, height, slope, land)) return;
+    if (!gp_bake(gp_unfold(wp, above, true), dist, true, true, soil, height, slope, land)) return;
     float farWeight = smoothstep(30.0, 155.0, dist);
     float base = 1.0 - smoothstep(0.10, min(2.6, 0.34 + 0.006 * dist), above);
     float facing = smoothstep(-0.2, 0.85, dot(normal, slope));
@@ -211,6 +221,8 @@ void gp_distant_rock(inout vec3 colour, inout vec3 normal, vec3 wp, float dist, 
 float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, float dist, float zone, GpGround g, bool self_rock, float shade, out float bare) {
     bare = 0.0;
     if (g.above >= gp_reach(zone)) return 0.0;
+    // Against a rock the soil does not lie to one height: banked up half a metre here, washed clean there.
+    if (self_rock) zone *= 1.0 + 1.7 * smoothstep(0.42, 0.78, tnoise(wp.xz * 0.43 + 31.0)) * (1.0 - smoothstep(40.0, 90.0, dist));
     // In winter a stone's foot stands in the snow, not in the soil. (The soil is seen from straight above: on a boulder's steep side it
     // was drawn out into upright stripes, half of them white; 2026-12-30)
     float thaw = self_rock ? 1.0 - smoothstep(0.10, 0.45, scene_snow()) : 1.0;
@@ -239,7 +251,8 @@ float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, f
     vec3 g_col, g_nrm;
     float g_h;
     float land;
-    bool baked = gp_bake(wp, dist, detail, self_rock, g_col, g_h, g_nrm, land);
+    vec3 wu = gp_unfold(wp, g.above, self_rock);
+    bool baked = gp_bake(wu, dist, detail, self_rock, g_col, g_h, g_nrm, land);
     if (baked) {
         if (self_rock) bare = grass_ground_dead(g_col);
         earth = stone_stain(earth, g_col, bare);
@@ -256,7 +269,7 @@ float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, f
             if (self_rock) g_col = mix(g_col, albedo, g_rock);
             else g_nrm = normalize(slope + vec3(g_nrm.x, 0.0, g_nrm.z));
         } else {
-            vec2 suv = wp.xz * 0.45;
+            vec2 suv = wu.xz * 0.45;
             vec4 sn = textureGrad(u_normal[9], suv, gp_dx, gp_dy);
             vec3 sa = textureGrad(u_albedo[9], suv, gp_dx, gp_dy).rgb / max(textureLod(u_albedo[9], suv, 12.0).rgb, vec3(0.02));
             g_h = sn.a;
@@ -266,8 +279,7 @@ float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, f
         }
         // Keep the material relief without letting one dark texel cut a hole at the foot.
         share = mix(gp_height_blend(mh, g_h, wg), smoothstep(0.0, 1.0, wg), 0.30 + 0.32 * near_k);
-        // A top-down soil sample stretches up sheer faces. Keep the rock's
-        // grain and some of its normal under the tint on those faces.
+        // On a sheer face the soil is thin: the rock's grain and some of its normal under it.
         if (self_rock) {
             float wall = near_k * (1.0 - smoothstep(0.30, 0.86, dot(N, slope)));
             float grain = clamp(dot(albedo, vec3(1.65)) + 0.5 * (mh - 0.5), 0.48, 1.55);

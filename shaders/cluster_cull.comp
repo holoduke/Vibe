@@ -18,7 +18,7 @@ layout(std430, set = 0, binding = 1) writeonly buffer Visible  { uint visible[];
 layout(std430, set = 0, binding = 2) writeonly buffer Fade     { uint fade[]; };
 layout(std430, set = 0, binding = 3) readonly buffer ArchInfo  { vec4 arch[]; };     // radius, half height, -, species
 layout(std430, set = 0, binding = 4) readonly buffer Clusters  { Cluster cl[]; };
-layout(std430, set = 0, binding = 5) readonly buffer Table     { uvec4 tab[]; };     // per archetype: first cluster, count, index base, vertex base
+layout(std430, set = 0, binding = 5) readonly buffer Table     { uvec4 tab[]; };     // per archetype: first cluster, count, how far its error spheres reach (float bits), vertex base
 layout(std430, set = 0, binding = 6) buffer Commands           { uint cmd[]; };      // [0] = count; commands (5 uints each) from [4]
 layout(set = 0, binding = 7) uniform sampler2DArray u_hiz;                                // max-depth pyramids (vegetation.cpp, hiz_test.glsl)
 #include "hiz_test.glsl"
@@ -81,7 +81,13 @@ void main() {
     uvec4 t = tab[a];
     float cs = cos(I.rot_arch_phase.x), sn = sin(I.rot_arch_phase.x);
     float smax = s * max(ysq, 1.0);
+    // (the clusters lie coarse to fine: past this error every coarser version is good enough from here, so none of the rest is drawn)
+    // (`much`: a cluster of its own error over this is too coarse from here wherever on the rock it lies)
+    float d_mid = distance(I.pos_scale.xyz, pc.cam.xyz), spheres = uintBitsToFloat(t.z) * smax, per_px = pc.params.y / (smax * pc.cam.w);
+    float enough = 0.999 * per_px * max(d_mid - spheres, 0.05), much = 1.001 * per_px * max(d_mid + spheres, 0.05);
     for (uint j = 0u; j < t.y; ++j) {
+        if (cl[t.x + j].parent_error <= enough) break;
+        if (cl[t.x + j].self_error > much) continue;
         Cluster C = cl[t.x + j];
         // Error of a sphere on screen, in pixels (the same sphere gives the same
         // number for every cluster that shares it - that is what makes the cut seamless).
@@ -114,7 +120,7 @@ void main() {
                 uint o = 4u + n * 5u;
                 cmd[o]      = C.index_count;
                 cmd[o + 1u] = 1u;
-                cmd[o + 2u] = t.z + C.first_index;
+                cmd[o + 2u] = C.first_index;
                 cmd[o + 3u] = t.w;                     // vertex offset
                 cmd[o + 4u] = slot;                    // first instance
             }

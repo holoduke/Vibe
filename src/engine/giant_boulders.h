@@ -5,8 +5,8 @@
 // WHERE one lies is where it would have come to rest: it breaks loose high up and runs down the real ground, gaining by
 // the height it loses and losing by a share of the way (its own: a slab slides short, a round block runs far), and stops
 // when nothing is left. So they lie in the hollows, on the benches and at the foot, thin on the steep faces between.
-// The list is a pure function of the ground - the same on every PC. The pieces: tools/rocks/make_formations.py
-// --set giants (assets/rocks/giants.rockf); they are stood up in rock_formations.cpp place_giants.
+// The list is a pure function of the ground - the same on every PC. The pieces: tools/rocks/scan_boulders.py
+// (assets/rocks/boulders.rockf); they are stood up in rock_formations.cpp place_giants.
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cmath>
@@ -66,8 +66,6 @@ struct Rule {
     int tries = 24;                        // places asked for one block (more where few places are steep)
     float split = 0.f;                     // 0..1: how many of the whole ones broke after all
 };
-// A break is fresh (pale and clean) or as old and grown over as the rest: about even.
-inline bool fresh(const Boulder& b) { return (b.kind == Split || b.kind == Fallen) && Rng(uint32_t(int(b.at.x * 7.f)) * 73856093u ^ uint32_t(int(b.at.y * 7.f)) * 19349663u)() < .5f; }
 
 // `start(rng, p)`: a place where a block may break loose (false: not there). `free(p, r)`: may one of radius r lie there.
 template <class Ground, class Start, class Free>

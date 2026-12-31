@@ -174,8 +174,8 @@ void RocksSys::rockf_poll() {
     }
     if (!R.tried) {
         R.tried = true;
-        R.ok = rockf::load_kit("assets/rocks/kit.rockf");
-        if (!R.ok) { log::warnf("[rocks] assets/rocks/kit.rockf missing or not understood - no rock formations (tools/rocks/make_formations.py makes it)"); return; }
+        R.ok = rockf::load_kit(rockf::kBoulderKit);
+        if (!R.ok) { log::warnf("[rocks] %s missing or not understood - no rock formations (tools/rocks/scan_boulders.py makes it)", rockf::kBoulderKit); return; }
         // the shore kit (cobbles, driftwood, shingle slabs) as a second kit after it (rock_formations.cpp place_shore)
         if (!std::getenv("VIBE_NO_SHORE_KIT") && !rockf::load_kit("assets/shore/shore.rockf", true))
             log::warnf("[rocks] assets/shore/shore.rockf missing or not understood - no shore kit (tools/shore/make_shore_kit.py makes it)");
@@ -199,19 +199,9 @@ void RocksSys::rockf_poll() {
         if (!std::getenv("VIBE_NO_SANDSTONE") && !rockf::kit().empty() && rockf::kit().back().name.rfind("worn_", 0) == 0 &&
             !rockf::load_sand_kit("assets/rocks/sand.rockf"))
             log::warnf("[rocks] assets/rocks/sand.rockf missing or not understood - no white sandstone (tools/rocks/make_formations.py --set sand makes it)");
-        // the sea's boulders and reef rocks as a seventh (make_formations.py --set sea; rock_formations.cpp
-        // place_sea_rocks). Its bake follows the sandstone's (rock_bake.cpp), so only right after that kit.
-        if (!std::getenv("VIBE_NO_SEA_ROCKS") && !rockf::kit().empty() && rockf::kit().back().name.rfind("sand_", 0) == 0) {
-            int sb = -1;
-            if (!rockf::load_kit("assets/rocks/sea.rockf", true, &sb))
-                log::warnf("[rocks] assets/rocks/sea.rockf missing or not understood - no rocks in the sea (tools/rocks/make_formations.py --set sea makes it)");
-            // the volcano's giant boulders as an eighth (--set giants; place_giants): its bake follows the sea's
-            else if (!std::getenv("VIBE_NO_GIANT_BOULDERS") && !rockf::load_kit("assets/rocks/giants.rockf", true, &sb))
-                log::warnf("[rocks] assets/rocks/giants.rockf missing or not understood - no giant boulders (tools/rocks/make_formations.py --set giants makes it)");
-            // the river's bluff as a ninth (--set banks; river_bluff.h): its bake follows the giants'
-            else if (!std::getenv("VIBE_NO_GIANT_BOULDERS") && !rockf::load_bluff_kit("assets/river/banks.rockf"))
-                log::warnf("[rocks] assets/river/banks.rockf missing or not understood - no bluff below the race circuit (tools/rocks/make_formations.py --set banks makes it)");
-        }
+        // the river's bluff as a seventh (--set banks; river_bluff.h): its bake follows the sandstone's
+        if (!rockf::kit().empty() && rockf::kit().back().name.rfind("sand_", 0) == 0 && !rockf::load_bluff_kit("assets/river/banks.rockf"))
+            log::warnf("[rocks] assets/river/banks.rockf missing or not understood - no bluff below the race circuit (tools/rocks/make_formations.py --set banks makes it)");
     }
     if (!R.ok) return;
     const rockf::Ground ground = [this](float x, float z) {
@@ -566,11 +556,10 @@ void RocksSys::rockf_poll() {
                 g.show_m = candidate.range;
                 if (direction < 0 || arriving || !R.traced[i]) g.blas_addr = 0;
                 else traced_sig = (traced_sig ^ (uint64_t(i) * 8u + uint64_t(level) + 1u)) * 1099511628211ull;
-                if (in.look == 1) { g.tex_normal = -10; g.ssdm = rockf::cliff_wall_piece(in.piece) ? 0.0f : 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
+                if (in.look == 1) { g.tex_normal = -10; g.ssdm = rockf::scanned(in.piece) ? 0.0f : 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
                 if (in.look == 2) { g.tex_normal = -11; g.ssdm = 0.06f; }       // (white sandstone: its colour from the bake's key - rock_form.glsl rf_sand_colour)
                 if (in.look == 3) { g.tex_normal = -12; }                       // (a cliff wall / scree in the sandstone country: the same colours from level strata - rock_cliffs.cpp)
                 if (in.look == 6) { g.tex_normal = -11; g.tex_albedo = 9; g.ssdm = 0.03f; }      // (the river's bluff: rf_sand_colour tells it by the soil's index - rf_bank_colour)
-                else if (in.look >= 4) { g.tex_normal = in.look == 4 ? -18 : -19; }  // (a giant boulder broken not long ago: a clean face where it split / where its half fell away)
                 // (each formation a shade of its own: warmer or cooler, lighter or darker by a few percent)
                 const uint32_t h = uint32_t(i) * 2654435761u;
                 const float t0 = float(h & 255u) / 255.0f, t1 = float((h >> 8) & 255u) / 255.0f;
@@ -805,6 +794,28 @@ void RocksSys::rockf_tops_poll() {
                     const float* q = &Q[size_t((long(z) * N + x + d)) * 2];
                     if (q[1] > 0.40f && q[1] < 0.48f) { o[0] = q[0]; o[1] = 0.46f; break; }
                 }
+            }
+    }
+    // BESIDE A ROCK (2026-12-31): the open texels up to kBeside round one carry how close it is, 0 .. 0.2 in the mark (under every reader's
+    // "there is rock here"), and its height: loose stones gather there and the grass stands fuller (tuft_place.comp rock_beside).
+    {
+        constexpr float kBeside = 2.4f;
+        const float step = 0.2f * T / kBeside, corner = 1.41421f * step;
+        const auto take = [&](size_t at, size_t from, float less) {
+            float* o = &P[at * 2]; const float* q = &P[from * 2];
+            if (o[1] > 0.25f || q[1] <= 0.0f) return;
+            const float near_v = std::min(q[1], 0.2f) - less;
+            if (near_v > o[1]) { o[0] = q[0]; o[1] = near_v; }
+        };
+        for (int z = 2; z + 1 < N; ++z)
+            for (int x = 1; x + 1 < N; ++x) {
+                const size_t at = size_t(z) * N + size_t(x);
+                take(at, at - 1, step); take(at, at - N, step); take(at, at - N - 1, corner); take(at, at - N + 1, corner);
+            }
+        for (int z = N - 2; z >= 2; --z)
+            for (int x = N - 2; x >= 1; --x) {
+                const size_t at = size_t(z) * N + size_t(x);
+                take(at, at + 1, step); take(at, at + N, step); take(at, at + N + 1, corner); take(at, at + N - 1, corner);
             }
     }
     P[0] = org.x; P[1] = org.y; P[2] = T; P[3] = 77.0f;

@@ -13,12 +13,12 @@ namespace {
 constexpr double kEnd = double(sector_roads::kPortalHalf + sector_roads::kPortalWing);      // m from the middle to a wing's end
 constexpr double kPi = 3.14159265358979;
 
-struct Shape { const char* name; float r, root; };      // (half its width, how deep its root goes under its ground line: tools/rocks/make_formations.py)
+struct Shape { const char* name; float r, root; };      // (half its width, how deep its root goes under its ground line: tools/rocks/scan_boulders.py)
 constexpr Shape kShapes[] = {
-    { "outcrop", 2.9f, 1.8f }, { "pile", 4.4f, 1.0f }, { "stack", 4.2f, 3.3f },
-    { "giant_whole", 3.6f, 2.0f }, { "giant_tall", 3.7f, 1.4f }, { "giant_split", 6.2f, 1.3f },
-    { "boulder_l1", 1.6f, 0.6f }, { "boulder_l2", 2.0f, 0.5f }, { "boulder_l3", 1.6f, 0.5f }, { "boulder_l4", 2.3f, 0.6f },
-    { "boulder_m1", 0.9f, 0.3f }, { "boulder_m2", 0.9f, 0.1f }, { "boulder_m3", 0.8f, 0.2f }, { "boulder_m4", 0.95f, 0.3f },
+    { "outcrop", 2.9f, 0.7f }, { "pile", 4.6f, 0.75f }, { "stack", 4.0f, 1.7f },
+    { "giant_whole", 3.8f, 1.4f }, { "giant_tall", 3.7f, 1.3f }, { "giant_split", 6.4f, 1.3f },
+    { "boulder_l1", 1.5f, 0.35f }, { "boulder_l2", 2.0f, 0.45f }, { "boulder_l3", 1.6f, 0.5f }, { "boulder_l4", 2.2f, 0.7f },
+    { "boulder_m1", 0.9f, 0.3f }, { "boulder_m2", 0.9f, 0.25f }, { "boulder_m3", 0.8f, 0.15f }, { "boulder_m4", 0.95f, 0.3f },
     { "boulder_s1", 0.4f, 0.1f }, { "boulder_s2", 0.4f, 0.1f }, { "boulder_s3", 0.4f, 0.1f }, { "boulder_s4", 0.4f, 0.1f },
 };
 const Shape* shape(const std::string& n) { for (const Shape& s : kShapes) if (n == s.name) return &s; return nullptr; }

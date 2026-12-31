@@ -29,6 +29,7 @@
 //   3a. THE MOUNTAINS (2026-12-31): inland a face gets no rows of small walls (they made a dry stone wall of a mountain, and
 //      used up every slot within 300 m) but the walls of kVary, laid from the largest its size allows down - up to 80 m wide -, each only where a good part
 //      of it covers something new; what is left between them stays the mountain's own ground: ledges, gullies, snow;
+//      Each is ROOTED (2026-12-31): its foot let into the hill until the rock that hangs out over it meets the ground, broken rock along it (the apron);
 //   7. on the sea cliffs broken rock lies on what is bare even then, from 42 degrees up.
 // Nothing stands where the caller says no (roads, buildings, the castle, the station: Env::
 // blocked), under water, or on top of a fixed formation.
@@ -202,8 +203,23 @@ float water_at(const Env& env, float x, float z) { return env.level ? env.level(
 // `lax`: 0 for a face's pieces, 1 for the gap pass - its middle may stand further off the ground and be
 // buried deeper (on a face that bulges - a cone, a spur - a flat piece only meets it at its middle or
 // its edges: the rock of the ground shows through the middle rather than a bare gap beside it).
+// Where a piece hangs out over its foot: of the lower half of the column at `u` (0..1 across it) the point that stands foremost, level
+// ground under it (piece coordinates). A wall that leans back all the way down has it at its lowest rock. False: no rock in that column.
+bool brow(const Shape& S, float u, glm::vec3& at) {
+    const Relief& R = g_relief[size_t(S.piece - g_base)];
+    const Piece& P = kit()[size_t(S.piece)];
+    const int x = std::clamp(int(u * float(Relief::N)), 0, Relief::N - 1);
+    float most = -1e8f;
+    for (int y = 0; y < Relief::N / 2; ++y) {
+        const float h = (float(y) + 0.5f) / float(Relief::N) * S.H, out = R.d[size_t(y) * Relief::N + size_t(x)] - h * kLeanTan;
+        if (out <= most) continue;
+        most = out;
+        at = glm::vec3(P.bmin.x + u * (P.bmax.x - P.bmin.x), h, out);
+    }
+    return most > -1e7f;
+}
 thread_local int t_why[8];                                 // (why pieces did not fit, for VIBE_LOG_CLIFFS: buried, deep, off, back, top, water, kept out, a formation)
-bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float angle, float scale, uint32_t h, float lax, bool cut, Inst& in) {
+bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float angle, float scale, uint32_t h, float lax, bool cut, Inst& in, bool rooted = false) {
     // The face UNDER THE PIECE, not at one point: its fall line and slope from a plane through the
     // ground at 3 x 3 points of its footprint (a point on a bulge or near a ridge leans the piece
     // wrong; the plane through its span sits it on the face as a whole).
@@ -258,6 +274,25 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
     if (cut) in.pos -= glm::vec3(down.x, 0.0f, down.y) * (0.15f * rel);
     in.pos.y -= drop / cn;                               // (let down vertically by what brings its edges that far in)
     M = transform(in);
+    // ROOTED (2026-12-31, the owner on the wall beside the coast road: "are those nice and blended naturally?"): its foot went back to its
+    // plane metres off the ground - a clump stuck on a smooth hill, hanging over the grass. The foot is let into the hill by as much as its
+    // rock hangs out there, its top comes forward by most of it: a crag that grows out of the slope, with a ledge above.
+    if (rooted)
+        for (int turn = 0; turn < 2; ++turn) {
+            float out[8]; int k = 0;
+            for (int a = 0; a < 8; ++a)
+                if (glm::vec3 l; brow(S, 0.10f + 0.80f * float(a) / 7.0f, l)) {
+                    const glm::vec3 q = glm::vec3(M * glm::vec4(l, 1.0f));
+                    out[k++] = (q.y - env.ground(q.x, q.z)) * cn;
+                }
+            if (k < 3) break;
+            std::sort(out, out + k);
+            const float need = std::clamp(out[(k * 5) / 8] - 0.5f, 0.0f, 0.55f * (rel + sink));
+            if (need < 0.1f) break;
+            in.pos -= glm::vec3(down.x * std::sin(angle), std::cos(angle), down.y * std::sin(angle)) * need;
+            in.tilt += std::min(0.6f * need / std::max(S.H * scale, 1.0f), 0.12f);
+            M = transform(in);
+        }
     // The block behind the plane must stay in the hill: on a ridge or a bulge its back and its
     // ends would come out behind (bumps on the skyline).
     for (int b = 0; b < 3; ++b)
@@ -512,6 +547,53 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             }
         }
     };
+    // BROKEN ROCK on the ground's slope: a heap (kind 0, 2, 3) or one block (1), `sunk` of its height in the ground. False: not there.
+    const int first_block = g_vary_from - kScanBlocks;
+    const auto broken = [&](glm::vec3 at, glm::vec2 down, float angle, int kind, float width, float sunk, uint32_t h, Inst& in) {
+        in = Inst{};
+        in.piece = first_block + kind; in.why = 11;
+        const Piece& P = kit()[size_t(in.piece)];
+        const float W = P.bmax.x - P.bmin.x, D = P.bmax.z - P.bmin.z;
+        in.scale = width / W;
+        in.yaw = std::atan2(down.x, down.y) + 0.9f * (h01(hash_u(h, 2u, 3u)) - 0.5f) + (h01(hash_u(h, 3u, 3u)) < 0.5f ? 3.1415927f : 0.0f);
+        const bool turned = std::cos(in.yaw - std::atan2(down.x, down.y)) < 0.0f;
+        in.tilt = (turned ? -0.85f : 0.85f) * angle;
+        const glm::vec3 up = glm::vec3(transform(in) * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f)) / in.scale;
+        in.pos = at - up * (sunk * in.scale * P.bmax.y);
+        const float r = 0.45f * in.scale * std::max(W, D);
+        if ((env.blocked && env.blocked(at.x, at.z, r)) || !clear_of_roads(in)) return false;
+        const glm::mat4 M = transform(in);
+        in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
+        for (int k = 0; k < 8; ++k) {
+            const glm::vec3 w = glm::vec3(M * glm::vec4((k & 1) ? P.bmax.x : P.bmin.x, (k & 2) ? P.bmax.y : P.bmin.y, (k & 4) ? P.bmax.z : P.bmin.z, 1.0f));
+            in.lo = glm::min(in.lo, w); in.hi = glm::max(in.hi, w);
+        }
+        in.reach = rock_lod::wall_reach(in.scale * W);
+        return true;
+    };
+    // THE APRON: broken rock along the foot of a wall, half in the ground, where its rock still hangs out over it: no hard edge against the grass.
+    const auto apron = [&](const Shape& S, const Inst& wall, uint32_t h) {
+        const float W = S.W * wall.scale;
+        const int n = std::clamp(int(W / 6.0f), 1, 3);
+        const glm::mat4 M = transform(wall);
+        for (int k = 0; k < n && made < kPerCell; ++k) {
+            const uint32_t hk = hash_u(h, uint32_t(k), 0xA9F0u);
+            glm::vec3 l;
+            if (!brow(S, std::clamp((float(k) + 0.15f + 0.7f * h01(hash_u(hk, 1u, 1u))) / float(n), 0.04f, 0.96f), l)) continue;
+            glm::vec3 q = glm::vec3(M * glm::vec4(l, 1.0f));
+            const auto g = [&](float x, float z) { return env.ground(x, z); };
+            if (q.y - g(q.x, q.z) < 2.2f) continue;        // (it goes into the ground there by itself, or as good as)
+            const float gx = 0.25f * (g(q.x + 2.0f, q.z) - g(q.x - 2.0f, q.z)), gz = 0.25f * (g(q.x, q.z + 2.0f) - g(q.x, q.z - 2.0f)), sl = std::sqrt(gx * gx + gz * gz);
+            if (sl < 0.3f) continue;                       // (level ground: the scree's)
+            const glm::vec2 down = glm::vec2(-gx, -gz) / sl;
+            q.x += down.x * 0.5f; q.z += down.y * 0.5f; q.y = g(q.x, q.z);
+            if (q.y < water_at(env, q.x, q.z) + 0.3f) continue;
+            static constexpr int kKind[4] = { 0, 2, 3, 0 };
+            Inst in;
+            if (!broken(q, down, std::atan(sl), kKind[hk % 4u], std::clamp((0.20f + 0.18f * h01(hash_u(hk, 4u, 1u))) * W, 2.2f, 7.5f), 0.42f, hk, in)) continue;
+            out.walls.push_back(in); ++made;
+        }
+    };
     // 3a. the mountains: from the largest down, never the same wall twice within sight of itself
     {
         struct Lay { float scale; int size, most, face; float share; };      // (face: samples - 4 m2 of plan each - a face must have for it)
@@ -540,10 +622,11 @@ CellOut make_cell(const Env& env, int cx, int cz) {
                     if (v > most) { most = v; best = &S; }
                 }
                 Inst in;
-                if (!best || !fit(env, *best, s.p, s.down, s.angle, scale, h, 0.35f, false, in) || !cover(in, L.share)) continue;
+                if (!best || !fit(env, *best, s.p, s.down, s.angle, scale, h, 0.35f, false, in, true) || !cover(in, L.share)) continue;
                 out.walls.push_back(in); ++made; ++put;
+                apron(*best, in, h);
                 laid.push_back({ best->piece, s.p });
-                if (h01(hash_u(h, 8u, 8u)) < 0.35f) scree(s, measure_face(env, s.p, s.down, st));
+                if (h01(hash_u(h, 8u, 8u)) < 0.6f) scree(s, measure_face(env, s.p, s.down, st));
             }
         }
     }
@@ -611,7 +694,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     }
     // 7. WHERE NO WALL LIES on the sea cliffs - too gentle for one, bulging, a corner between two - the bare ground showed through as a
     //    smooth patch among the rocks (2026-12-28): broken rock lies there, leaning with the slope.
-    if (const int first_block = g_vary_from - kScanBlocks; gorge || in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell))) {
+    if (gorge || in_sea_cliffs(glm::vec3(x0 + 0.5f * kCell, 0.0f, z0 + 0.5f * kCell))) {
         std::vector<Smp> rest;
         for (int j = kMargin; j < kMargin + N; ++j)
             for (int i = kMargin; i < kMargin + N; ++i) {
@@ -646,24 +729,10 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             Inst in;
             static constexpr int kKind[8] = { 0, 2, 3, 0, 2, 3, 0, 1 };          // (heaps mostly: one great block has a flat side and stood there like a kite)
             const int kind = kKind[h % 8u];
-            in.piece = first_block + kind; in.why = 11;
+            if (!broken(s.p, s.down, s.angle, kind, s.size * (kind == 1 ? 1.6f + 1.2f * h01(hash_u(h, 1u, 3u)) : 3.0f + 2.8f * h01(hash_u(h, 1u, 3u))), 0.30f, h, in)) continue;
+            const glm::mat4 M = transform(in);
             const Piece& P = kit()[size_t(in.piece)];
             const float W = P.bmax.x - P.bmin.x, D = P.bmax.z - P.bmin.z;
-            in.scale = s.size * (kind == 1 ? 1.6f + 1.2f * h01(hash_u(h, 1u, 3u)) : 3.0f + 2.8f * h01(hash_u(h, 1u, 3u))) / W;
-            in.yaw = std::atan2(s.down.x, s.down.y) + 0.9f * (h01(hash_u(h, 2u, 3u)) - 0.5f) + (h01(hash_u(h, 3u, 3u)) < 0.5f ? 3.1415927f : 0.0f);
-            const bool turned = std::cos(in.yaw - std::atan2(s.down.x, s.down.y)) < 0.0f;
-            in.tilt = (turned ? -0.85f : 0.85f) * s.angle;
-            const glm::vec3 up = glm::vec3(transform(in) * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f)) / in.scale;
-            in.pos = s.p - up * (0.30f * in.scale * P.bmax.y);
-            const float r = 0.45f * in.scale * std::max(W, D);
-            if ((env.blocked && env.blocked(s.p.x, s.p.z, r)) || !clear_of_roads(in)) continue;
-            const glm::mat4 M = transform(in);
-            in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
-            for (int k = 0; k < 8; ++k) {
-                const glm::vec3 w = glm::vec3(M * glm::vec4((k & 1) ? P.bmax.x : P.bmin.x, (k & 2) ? P.bmax.y : P.bmin.y, (k & 4) ? P.bmax.z : P.bmin.z, 1.0f));
-                in.lo = glm::min(in.lo, w); in.hi = glm::max(in.hi, w);
-            }
-            in.reach = rock_lod::wall_reach(in.scale * W);
             for (Smp& o : rest) {
                 const glm::vec3 l = glm::vec3(glm::inverse(M) * glm::vec4(o.p, 1.0f));
                 if (std::abs(l.x) < 0.36f * W && std::abs(l.z) < 0.36f * D && std::abs(l.y) < P.bmax.y) o.covered = true;
@@ -773,6 +842,7 @@ bool load_cliff_kit(const char* path) {
 int cliff_base() { return g_base; }
 bool cliff_vary_loaded() { return g_vary_from >= 0 && g_end > g_vary_from; }
 bool cliff_wall_piece(int piece) { return g_base >= 0 && piece >= g_base && piece < g_end; }
+bool scanned(int piece) { return cliff_wall_piece(piece) || (piece >= 0 && piece < kBoulders); }
 float cliff_steep_tan() { return steep_tan(); }
 
 // THE GROUND CHANGED (2026-12-13, round 2): a height tile came, went or changed (regions.cpp regions_ground_changed) -

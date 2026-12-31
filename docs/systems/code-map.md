@@ -169,6 +169,8 @@ its local variables and are not self-contained.
 | The chapel (shape) | `tools/church/make_church.py` (run in Blender, writes `levels/city/church/church.mesh`); its materials + colliders: `append_church` in `level.cpp`; its site + ground pad: `world.cpp` (search `[church]`) |
 | Stone relief on straight walls (depth, corners, edges) | `shaders/cube_wall_relief.glsl` (helpers), `shaders/cube_main_surfaces.glsl` (the march); which faces count as open: `compute_brush_face_masks` in `world_render.cpp` |
 | Round towers' stonework | `shaders/cube_main_surfaces.glsl` (static-mesh branch) |
+| Boulders and rock formations: which pieces, how they are made | `tools/rocks/scan_boulders.py` `KIT`, `make_scan_cliffs.py`; names and numbers in `engine/cliff_assets.h`; the file's reader `engine/rock_kit_file.h` |
+| How rock meets the ground (soil, moss, stones and grass at its foot) | `shaders/ground_paste.glsl`, `cube.frag`; the ring of stones and long grass: `rock_formations_gpu.cpp rockf_tops_poll`, `tuft_place.comp` |
 | Tree look (crown shading, leaf cards) | `shaders/cube.frag` (foliage block after the includes); tree shapes: `world_props_meshes.inl`; where trees stand: `world_props.cpp` |
 | The leaves of trees and shrubs | `tools/foliage/make_leaf_sprays.py` -> cells 0 - 4, 6, 7, 10, 12 of `assets/foliage/leaf_atlas*.png`; the air between the boughs `shaders/veg_void.glsl`; many small sprays on one enlarged card `veg.vert` `sprays`; the sheets' smaller levels `tex_format.h` `Cover` (water-and-vegetation.md, "Leaves instead of blobs") |
 | A flower / plant / water lily shape | `scatter_plant_meshes.inl`; its colours: `shaders/scatter.frag`; where it grows: `scatter.cpp` |
