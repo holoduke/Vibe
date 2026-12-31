@@ -359,16 +359,11 @@ void main() {
             //  spawn view: 45 % cost 15 % more tree triangles than 30 %, both mesh and card being drawn.)
             float band_lo = (pc.flags & 2u) != 0u ? 0.7 : 0.6;      // (VIBE_VEG_NO_FADE: the old band)
             float f = clamp((px - kImp * band_lo) / (endPx - kImp * band_lo), 0.0, 1.0);
-            // A card and its mesh disagree along the edges. At mid-blend
-            // keep up to ten extra percent of each silhouette. Depth picks
-            // the front surface on shared pixels. Neither draw lasts longer.
-            float overlap = 0.0;
-            if (blendTree) {
-                f = smoothstep(0.0, 1.0, f);
-                overlap = 0.4 * f * (1.0 - f);
-            }
-            uint mesh_fd = pack_fd(detail, f + overlap);
-            emit_card(a, i, pack_fd(detail, f - overlap), c);
+            // A card and its mesh disagree along the edges: their shares
+            // overlap (veg_leaf.glsl veg_share). Neither draw lasts longer.
+            if (blendTree) f = smoothstep(0.0, 1.0, f);
+            uint mesh_fd = pack_fd(detail, f);
+            emit_card(a, i, mesh_fd, c);
             // A stored zero means an unblended draw, including after rounding.
             if (veg_draw_blend(mesh_fd)==0.0) return;
             word=mesh_fd;

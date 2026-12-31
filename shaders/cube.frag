@@ -441,7 +441,7 @@ float veg_leaf_finish(bool baked, vec2 dx, vec2 dy) {
     vec2 span = abs(dx) + abs(dy);
     float broadening = smoothstep(0.006,0.12,max(span.x,span.y));
     float blade = smoothstep(0.33,0.95,g_card_tex.a);
-    bool needles = veg_needle_cell(vObjectNormal.z);
+    bool needles = veg_needle_cell(mod(vObjectNormal.z, 16.0));
     float wax = mix(0.64, needles ? 0.46 : 0.35, blade);
     return mix(wax, max(0.82,original), broadening);
 }
@@ -524,7 +524,9 @@ void main() {
     // .z = impostor kind (1 pine, 2 broadleaf). Screen-door dither with a
     // stable per-pixel noise: the coarse LOD keeps pixels n >= f, the fine
     // one n < f, so together they cover every pixel exactly once.
-    bool fade_cut = veg_fade_cut(vVegInfo, gl_FragCoord.xy, float(uint(scene.rt_flags.w) & 7u));
+    bool fade_cut = vVegInfo.z > 0.5 ? veg_imp_cut(vVegInfo, vWorldPos, vObjectPos, vObjectNormal.y * vShellBase.x)
+                                       || veg_fade_cut(vec4(0.0, vVegInfo.yzw), gl_FragCoord.xy, float(uint(scene.rt_flags.w) & 7u))
+                                     : veg_fade_cut(vVegInfo, gl_FragCoord.xy, float(uint(scene.rt_flags.w) & 7u));
     if (fade_cut && vVegInfo.z <= 0.5) discard;
     // terrain.vert and the batched cube.vert supply zero vegetation
     // tags. Specialize these pipelines so they carry no rock relief or
@@ -1339,6 +1341,9 @@ void main() {
     // hue, the season.
     if (veg_imp) {
         albedo = imp_col.rgb * vColor;
+        // (The bake holds the shade a whole crown has from far off. Where the card takes over from the mesh the mesh is lighter - measured on the
+        //  same trees: firs 1.5 times, leaf trees 1.2 - and the change showed as a tree going dark. Eased in from there with the distance.)
+        albedo *= mix(vVegInfo.z < 1.5 ? 1.5 : 1.2, 1.0, smoothstep(0.02, 0.08, imp_px / max(2.0 * vObjectNormal.y * vShellBase.x, 1e-3)));
         if (fract(vVegInfo.z) > 0.0) {
             // The coverage-weighted leaf fraction also distinguishes a
             // bare branch from a translucent spray in the lighting pass.
@@ -1405,7 +1410,7 @@ void main() {
                 float resolved = 1.0 - smoothstep(0.04, 0.20, max(span.x, span.y));
                 if (pc.model[2].w > 0.5)
                     N = veg_card_relief(N, vObjectNormal, card_dx, card_dy, world_dx, world_dy, max(span.x, span.y));
-                float curl = (lit_leaf - 0.5) * 0.32 + (veg_card_tile(vObjectNormal).y - 0.5) * 0.16;
+                float curl = (lit_leaf - 0.5) * 0.32 + (fract(vObjectNormal.y) - 0.5) * 0.16;
                 N = normalize(N + vec3(0.0, resolved * curl, 0.0));
                 // Soften the green cast on sunlit growth without bleaching
                 // autumn colours or changing the distant baked silhouette.

@@ -105,6 +105,7 @@ void main() {
     vec3  Pl = inPosition, Nl = inNormal;
     float windW = inUv.x;
     vec3  card_uvk = vec3(0.0);
+    float card_more = 0.0;       // (16 x the sprays along a card's side less one: veg_leaf.glsl veg_card_tile)
     vec3  card_org = vec3(0.0);      // a leaf card: the point it grows from (the pivot of its tumble)
     // Continuous-LOD tree elements (eztree.h). Each carries a priority; it
     // is drawn when priority <= detail and grows from nothing just above
@@ -131,6 +132,12 @@ void main() {
         // and juniper; engine/veg_rt_slots.h sheds() is the same rule)
         if (species.w > 0.5 && (species.w < 1.5 || (species.w < 2.5 && I.rot_arch_phase.z >= -0.5)) && (matRaw == 7 || (matRaw & 1) == 0 || matRaw == 15))
             g *= 1.0 - smoothstep(tone * 0.6, tone * 0.6 + 0.4, scene.season.w);
+        // Two levels of a plant blending: each has its share of the sprays, and a spray grows or shrinks at a moment of its own (veg_leaf.glsl veg_share).
+        if (fd > 0.0) {
+            float at = 0.75 * fract(tone * 5.31 + 0.2);
+            g *= smoothstep(at, at + 0.25, veg_share(float(ve >> 31u), fd));
+            fd = 0.0;
+        }
         // A leaf the tree's detail leaves out (or that has fallen): its four corners all get
         // g = 0, so the card is a point. Out of the view at once - the wind, the crown's
         // normal and the colours below were worked out for nothing, in both passes.
@@ -143,6 +150,8 @@ void main() {
         // a moment of its own (tone), so no tree changes all at once. (A bush or a young tree has small sprays to begin with: never finer than a grown tree's.)
         float sprays = clamp(floor(comp * min(species.y * 2.0 * I.pos_scale.w / 9.0, 1.0) + 0.25 + 0.5 * fract(tone * 7.13)), 1.0, 4.0);
         card_uvk = vec3(vec2(mod(corner, 2.0), floor(corner * 0.5 + 0.01)) * sprays, (matRaw == 7 ? 0.0 : float(matRaw - 8)) + 0.05 + 0.9 * tone);   // z = atlas cell + tone
+        card_uvk.z = floor(card_uvk.z * 64.0) / 64.0 + 0.5 / 64.0;
+        card_more = 16.0 * (sprays - 1.0);
         Nl = vec3(0.0, 1.0, 0.0);
         mat0 = 7;
     } else if (matRaw == 8) {                    // branch tube: thins to nothing
@@ -296,7 +305,7 @@ void main() {
     vWorldPos   = wp;
     vShellBase  = wp;
     vObjectPos  = rest_wp;
-    vObjectNormal = (mat0 == 7) ? card_uvk : N;
+    vObjectNormal = (mat0 == 7) ? card_uvk + vec3(0.0, 0.0, card_more) : N;
     vNormal     = N;
     vUv         = vec2(windW, float(mat0));
     // Wind has already been applied. For outdoor foliage pass the rest
@@ -314,9 +323,10 @@ void main() {
     // The other boundaries cross-fade all woody geometry, never leaf cards.
     if (split!=0u && mat0==0 && (detail<=.5 || is_root)) {
         uint mesh=(draw_word>>10u)&511u;
-        if (mesh==0u) mesh=511u;
+        mesh=mesh==0u ? 511u : min(mesh*17u/10u+1u,511u);      // (veg_share)
         fd=wood_interval(wood_cut(split,mesh),mesh);
     }
+    else if (fd > 0.0 && outdoor_tree && (ve & 0x80000000u) != 0u && mat0 != 5) fd = veg_share(1.0, fd);      // (its wood, before the card's)
     vVegInfo = vec4(fd, ((ve & 0x80000000u) != 0u ? 1.0 : 0.0) + 2.0 * hide,
                     mat0 == 5 ? inNormal.y + fract(species.z) : rock_tag, mat0 == 5 ? relief : I.rot_arch_phase.z);
     if (rock_tag < -0.5) {      // object-space surface point + the instance transform (per-pixel detail)

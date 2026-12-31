@@ -1,4 +1,5 @@
 #include "forest_transition.glsl"
+#include "veg_draw.glsl"
 // Leaf cut-out for canopy / bush meshes (vertex material 2 / 3).
 // The crowns are built from displaced blobs. A 3D cellular pattern places
 // one elongated "leaf" per ~15 cm cell; where the blob surface passes
@@ -116,17 +117,27 @@ bool veg_card(vec2 uv, float kind, out float shade) {
 // Each twig occupies one of 4 x 4 atlas cells. Keep the original UV
 // derivatives through the dither and edge clamp. The old scalar inset
 // stretched the edge along BOTH axes even for a long, narrow footprint.
-// (a card of n x n sprays - veg.vert: its uv runs to n; every other one is the mirror image. The derivatives are the uv's before this.)
-vec3 veg_card_tile(vec3 card) {
-    vec2 t = floor(card.xy);
-    vec2 p = card.xy - t;
-    if (mod(t.x + t.y, 2.0) > 0.5) p.x = 1.0 - p.x;
-    return vec3(p, card.z);
+// (a card of n x n sprays - veg.vert: its uv runs to n. The derivatives come in as the uv's and go out as the spray's.)
+// They must not stand in rows: every far crown had a grid of dots at its rim (2026-12-31). The rows wave and slide against each other
+// - by nothing at the card's edge, so no spray is cut - and each spray is turned by quarters. card.z = atlas cell + tone + 16 x (n - 1).
+vec3 veg_card_tile(vec3 card, inout vec2 dx, inout vec2 dy) {
+    float n = floor(card.z * 0.0625) + 1.0;
+    card.z = mod(card.z, 16.0);
+    if (n < 1.5) return card;
+    float k = floor(fract(card.z) * 64.0);                      // (this card's number: veg.vert sets it to the middle of a step)
+    vec2 room = 0.3 * card.xy * (n - card.xy) / n;
+    card.y += room.y * sin(1.5 * card.x + k);
+    float row = floor(card.y);
+    card.x += room.x * sin(2.4 * row + 1.7 * k);
+    vec2 t = vec2(floor(card.x), row), p = card.xy - t - 0.5;
+    float h = 8.0 * fract(sin(dot(vec3(t, k), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    if (mod(h, 2.0) >= 1.0) { p.x = -p.x; dx.x = -dx.x; dy.x = -dy.x; }
+    if (mod(h, 4.0) >= 2.0) { p = vec2(-p.y, p.x); dx = vec2(-dx.y, dx.x); dy = vec2(-dy.y, dy.x); }
+    if (h >= 4.0) { p = -p; dx = -dx; dy = -dy; }
+    return vec3(p + 0.5, card.z);
 }
 vec4 veg_card_sample(sampler2D atlas, vec3 card, vec2 dx, vec2 dy) {
-    vec2 turn = floor(card.xy);
-    if (mod(turn.x + turn.y, 2.0) > 0.5) { dx.x = -dx.x; dy.x = -dy.x; }
-    card = veg_card_tile(card);
+    card = veg_card_tile(card, dx, dy);
     vec2 span = abs(dx) + abs(dy);
     float width = max(span.x, span.y);
     // Keep the close bias (-0.7), resolve a little more structure on
@@ -181,6 +192,12 @@ vec3 veg_oct_dec(vec2 e) {                    // full octahedral (the baked norm
 void veg_imp_axes(vec3 f, out vec3 rt, out vec3 up) {
     rt = normalize(cross(vec3(0.0, 1.0, 0.0), f) + vec3(1e-6, 0.0, 0.0));
     up = cross(f, rt);
+}
+// (a number for each corner of the cell i: 00, 10, 01, 11)
+vec4 veg_hash4(vec2 i) {
+    const vec2 k = vec2(12.9898, 78.233);
+    float a = dot(i, k);
+    return fract(sin(vec4(a, a + k.x, a + k.y, a + k.x + k.y)) * 43758.5453);
 }
 // wpos: the pixel on the card. base / ssy (size, y squash, turn) / info (block, the baked
 // sphere's radius, its middle's height): the tree. px: the pixel's footprint on the card (m).
@@ -253,14 +270,29 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
     float m = (footprint <= 2.0 ? 0.5 + exp2(footprint) : mix(4.5, 8.0, smoothstep(2.75, 3.0, footprint))) / kImpTile;
     float al = 0.0, lf = 0.0;
     vec3  off = vec3(0.0), nn = vec3(0.0);
+    // AIR IN THE SPRAYS (2026-12-31). A texel of the bake is a hand's breadth to half a metre of leaves AND the sky between them: 0.4 - 0.8 covered. Cut
+    // at one height those came out as solid, round-edged blobs, a fir as a pile of dark pebbles. A grain that stands still in the baked view
+    // pulls the picture a texel or two this way and that and moves the coverage up and down where it is neither full nor empty: as much is drawn,
+    // its edges torn into pieces the size of a twig. Gone where a twig is under a pixel.
+    float grain = 1.0 - smoothstep(0.5, 1.5, lod_raw);
     for (int k = 0; k < 3; ++k) {
         if (w[k] <= 0.001) continue;
         vec3 f = veg_imp_dir(fc[k] / (kImpN - 1.0) * 2.0 - 1.0), rt, up;
         veg_imp_axes(f, rt, up);
         vec2 uv = vec2(dot(rt, p), -dot(up, p)) / (2.0 * R) + 0.5;
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
+        float n = 0.0;
+        if (grain > 0.0) {
+            vec2 q = uv * (kImpTile / 2.2) * (kind < 1.5 ? vec2(0.7, 1.8) : vec2(1.0)) + fc[k] * 41.0, i = floor(q), s = q - i;      // (a conifer's twigs lie flat)
+            s = s * s * (3.0 - 2.0 * s);
+            vec4 h = veg_hash4(i), h2 = fract(h * 91.7);
+            n = mix(mix(h.x, h.y, s.x), mix(h.z, h.w, s.x), s.y) * 2.0 - 1.0;
+            uv += vec2(n, mix(mix(h2.x, h2.y, s.x), mix(h2.z, h2.w, s.x), s.y) * 2.0 - 1.0) * (grain * 2.6 / kImpTile);
+        }
         vec2 auv = (org + fc[k] + clamp(uv, m, 1.0 - m)) * kImpTile / asz;
         vec4 tc = textureLod(colT, auv, max(lod - colBase, 0.0));
+        tc.a = clamp(tc.a + grain * n * 3.0 * tc.a * (1.0 - tc.a), 0.0, 1.0);
+        if (kind < 1.5) tc.a *= 1.0 - grain * 0.36 * (1.0 - n);      // (sky between its needles, which the bake closed)
         float wa = w[k] * tc.a;
         al  += wa;
         // Even if all other views were opaque, they cannot recover the
@@ -312,6 +344,23 @@ bool veg_imp_bare(vec3 surf, float leafy, float kind, float winter) {
 // temporal filter turns it into a smooth blend. The coarse level keeps the pixels n >= f, the
 // fine one n < f. Tree pairs get a small overlap (veg_cull.comp). Both passes
 // call this with the same numbers (the colour pass tests depth EQUAL).
+// (2026-12-31: only wood, rocks and a plant fading in or out still go by pixels. The picture's filter did NOT turn it into a smooth
+//  blend: every tree between 60 and 150 m, half mesh and half card, wore a woven net of dots. Leaves go a whole spray at a time - veg.vert -
+//  and the far card comes in by twigs that stand still on the tree - veg_imp_cut -; the two shares overlap, so no crown thins out half way.)
+// The far card: false where it is not there yet. wpos: on the card; base, size: the tree's; radius: its baked sphere's.
+bool veg_imp_cut(vec4 info, vec3 wpos, vec3 base, float radius) {
+    if (info.x <= 0.0) return false;
+    float share = veg_share(info.y - 2.0 * floor(info.y * 0.5 + 0.01), info.x);
+    if (share >= 1.0) return false;
+    vec2 to = normalize(base.xz - scene.camera_pos.xz + vec2(1e-4, 0.0));
+    vec3 d = wpos - base;
+    vec2 q = vec2(d.x * -to.y + d.z * to.x, d.y) / (0.05 * radius) + fract(base.xz * 0.37) * 64.0;
+    vec2 i = floor(q), w = q - i;
+    w = w * w * (3.0 - 2.0 * w);
+    vec4 h = veg_hash4(i);
+    float n = mix(mix(h.x, h.y, w.x), mix(h.z, h.w, w.x), w.y);
+    return smoothstep(0.12, 0.88, n) >= share;
+}
 bool veg_fade_cut(vec4 info, vec2 frag, float frame) {
     float hide = floor(info.y * 0.5 + 0.01);
     if (info.x == 0.0 && hide < 0.5) return false;

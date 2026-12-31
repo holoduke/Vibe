@@ -31,7 +31,8 @@ layout(push_constant) uniform PC {
 } pc;
 void main() {
     float px = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
-    if (veg_fade_cut(vVegInfo, gl_FragCoord.xy, float(uint(scene.rt_flags.w) & 7u))) discard;      // (veg_leaf.glsl: two levels blending, a plant fading in or out)
+    if (veg_imp_cut(vVegInfo, vWorldPos, vObjectPos, vObjectNormal.y * vShellBase.x)) discard;      // (veg_leaf.glsl: the card taking over from the mesh)
+    if (veg_fade_cut(vec4(0.0, vVegInfo.yzw), gl_FragCoord.xy, float(uint(scene.rt_flags.w) & 7u))) discard;      // (a plant fading in or out)
     vec3 col, nrm, surf; float leaf;
     // At full distance only coverage is needed unless winter can
     // remove leaves. Keep the same view weights and alpha threshold.
