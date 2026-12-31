@@ -68,3 +68,5 @@ value is left as the clip has it, beyond it a part of the excess stays: the swin
   off the hand's line already, so a small bend goes a long way.
 - `tests/anim/test_free_arms.cpp` `[freearms]` measures ten ways of walking, five styles and runs of 2.2 to 6.5 m/s, and holds the limits; `VIBE_TEST_ARMS=1` prints the
   table, `VIBE_OLD_ARMS=1` (the game too) shows the clips as they are.
+- Who stands, waits, talks or listens (`npc/stand_life.h`) needed none of it: measured the same day, no wrist over 42 degrees, no upper arm over 40 to the side. `[standarms]` holds that.
+- `VIBE_NPC_CAM=jog,2.6,75,1.1,0.95` shows somebody who runs and is no soldier; `VIBE_TEST_BLAST=1650,575,380` with the player at (1618, 43.5, 540) makes the people of the service station run (a filmed run does not pass `VIBE_TEST_FIRE` on).
