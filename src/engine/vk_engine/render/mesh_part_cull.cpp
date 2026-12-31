@@ -30,7 +30,8 @@
 //          out of the depth pre-pass (relief stone), to the pre-pass's list;
 //   draw - each pass draws its whole list with ONE vkCmdDrawIndexedIndirectCount (part_batch_draw)
 //          through builds of the world pipelines that read the record by gl_InstanceIndex
-//          (cube_batch.vert, cube_batch.frag / cube_gbuf_batch.frag; shaders/part_batch.glsl).
+//          (cube_batch.vert, cube_batch.frag / cube_gbuf_batch.frag; shaders/part_batch.glsl). Rock has a colour list and
+//          a shader of its own (cube_gbuf_rock_batch.frag, PartCullState::rock), which knows nothing else.
 //   The CPU's recording no longer grows with the number of parts. Not batched (drawn one by one as
 //   before): clustered parts, glass, parts while the arena is full or their upload is pending, and
 //   everything until the pipelines have been compiled (in the background). Cars are batched: a dented
@@ -214,15 +215,16 @@ void part_batch_keep_configs(const vkpipe::GraphicsPipelineConfig& colour, const
 // version of the game, a new driver): until then every such rock was a black patch - its shadow on the ground, and no rock.
 // Built with the start's other pipelines now; the state takes them over at its first frame.
 namespace {
-struct EarlyBatch { VkShaderModule vert = VK_NULL_HANDLE, frag[3] = {}; VkPipeline p[3] = {}; bool asked[3] = {}; } g_early;
+struct EarlyBatch { VkShaderModule vert = VK_NULL_HANDLE, frag[4] = {}; VkPipeline p[4] = {}; bool asked[4] = {}; } g_early;
 }
 void part_batch_build_early(VkDevice device, int colour) {
     if (kNoBatch || !g_have_cfg) return;
     const std::string sd = VIBE_SHADER_DIR;
-    static const char* const kFrag[3] = { "/cube_depth_batch.frag.spv", "/cube_batch.frag.spv", "/cube_gbuf_batch.frag.spv" };
+    static const char* const kFrag[4] = { "/cube_depth_batch.frag.spv", "/cube_batch.frag.spv", "/cube_gbuf_batch.frag.spv", "/cube_gbuf_rock_batch.frag.spv" };
     g_early.vert = vkpipe::load_shader_module(device, sd + "/cube_batch.vert.spv");
     if (!g_early.vert) return;
-    for (int k : { 0, colour }) {
+    for (int k : { 0, colour, 3 }) {
+        if (k == 3 && colour != 2) break;
         g_early.frag[k] = vkpipe::load_shader_module(device, sd + kFrag[k]);
         if (!g_early.frag[k]) continue;                 // (the first frame's way tries again)
         vkpipe::GraphicsPipelineConfig c = k == 0 ? g_depth_cfg : g_colour_cfg;
@@ -329,11 +331,11 @@ void VulkanEngine::destroy_part_cull() {
     if (S.arena_ib) vmaDestroyBuffer(allocator_, S.arena_ib, S.arena_ib_alloc);
     for (auto& r : S.arena_retired) vmaDestroyBuffer(allocator_, r.buf, r.alloc);
     S.arena_retired.clear();
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < PartCullState::kPipes; ++k) {
         if (S.bp_build[k].valid()) { VkPipeline p = S.bp_build[k].get(); if (p) vkDestroyPipeline(device_, p, nullptr); }
         if (S.bp[k]) vkDestroyPipeline(device_, S.bp[k], nullptr);
     }
-    for (VkShaderModule m : { S.bvert, S.bfrag, S.bfrag_gbuf, S.bfrag_depth }) if (m) vkDestroyShaderModule(device_, m, nullptr);
+    for (VkShaderModule m : { S.bvert, S.bfrag, S.bfrag_gbuf, S.bfrag_depth, S.bfrag_rock }) if (m) vkDestroyShaderModule(device_, m, nullptr);
     for (auto& v : S.spyr_mip) if (v) vkDestroyImageView(device_, v, nullptr);
     if (S.spyr_arr) vkDestroyImageView(device_, S.spyr_arr, nullptr);
     if (S.spyr) vmaDestroyImage(allocator_, S.spyr, S.spyr_alloc);
@@ -429,8 +431,8 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         const std::string sd = VIBE_SHADER_DIR;
         if (g_early.vert && !S.bvert) {                 // (the start's own: part_batch_build_early)
             S.bvert = g_early.vert;
-            S.bfrag_depth = g_early.frag[0]; S.bfrag = g_early.frag[1]; S.bfrag_gbuf = g_early.frag[2];
-            for (int k = 0; k < 3; ++k) { S.bp[k] = g_early.p[k]; S.bp_asked[k] = g_early.asked[k] && g_early.p[k]; }
+            S.bfrag_depth = g_early.frag[0]; S.bfrag = g_early.frag[1]; S.bfrag_gbuf = g_early.frag[2]; S.bfrag_rock = g_early.frag[3];
+            for (int k = 0; k < PartCullState::kPipes; ++k) { S.bp[k] = g_early.p[k]; S.bp_asked[k] = g_early.asked[k] && g_early.p[k]; }
             g_early = {};
         }
         if (!S.bvert) S.bvert = vkpipe::load_shader_module(device_, sd + "/cube_batch.vert.spv");
@@ -441,6 +443,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             c.vbindings.clear(); c.vattrs.clear();      // (the vertices come from each part's own buffer: part_batch.glsl part_batch_vertex)
             if (k == 1) { if (!S.bfrag) S.bfrag = vkpipe::load_shader_module(device_, sd + "/cube_batch.frag.spv"); c.frag = S.bfrag; }
             if (k == 2) { if (!S.bfrag_gbuf) S.bfrag_gbuf = vkpipe::load_shader_module(device_, sd + "/cube_gbuf_batch.frag.spv"); c.frag = S.bfrag_gbuf; }
+            if (k == 3) { if (!S.bfrag_rock) S.bfrag_rock = vkpipe::load_shader_module(device_, sd + "/cube_gbuf_rock_batch.frag.spv"); c.frag = S.bfrag_rock; }
             // (the pre-pass: its own fragment shader for the level cross-fade's dither - the colour pass drops the same pixels)
             if (k == 0) { if (!S.bfrag_depth) S.bfrag_depth = vkpipe::load_shader_module(device_, sd + "/cube_depth_batch.frag.spv"); if (S.bfrag_depth) c.frag = S.bfrag_depth; }
             if (k > 0 && !c.frag) return;
@@ -449,12 +452,13 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         };
         ask(0);
         ask(S.batch_colour);
-        for (int k = 0; k < 3; ++k)
+        if (want_gbuf) ask(3);
+        for (int k = 0; k < PartCullState::kPipes; ++k)
             if (S.bp_build[k].valid() && S.bp_build[k].wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 S.bp[k] = S.bp_build[k].get();
-                if (S.bp[k]) log::infof("[part-cull] batched mesh-part pipeline %d ready (%s)", k, k == 0 ? "depth pre-pass" : k == 1 ? "colour" : "G-buffer");
+                if (S.bp[k]) log::infof("[part-cull] batched mesh-part pipeline %d ready (%s)", k, k == 0 ? "depth pre-pass" : k == 1 ? "colour" : k == 2 ? "G-buffer" : "G-buffer, rock");
             }
-        batch_on = S.bp[0] && S.bp[S.batch_colour] && F.inst_addr;
+        batch_on = S.bp[0] && S.bp[S.batch_colour] && (!want_gbuf || S.bp[3]) && F.inst_addr;
     }
 
     // ---- The parts draw_castle_meshes would draw from a plain index list ----
@@ -676,6 +680,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
                 P.b.w |= 32u;
                 I.lod_fade.x = p.fade;
             }
+            if (want_gbuf && PartCullState::rock(I)) P.b.w |= 64u;
             inst[at] = I;
         }
         in[at] = P;
@@ -728,6 +733,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
                 }
             }
             I.verts = glm::uvec4(uint32_t(le->vaddr & 0xFFFFFFFFull), uint32_t(le->vaddr >> 32), 0u, 0u);
+            if (want_gbuf && PartCullState::rock(I)) P.b.w |= 64u;
             if (lg) ++lod_hist[od.lod + 1];
             ++n; ++nb;
         }
@@ -762,12 +768,12 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
     dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &mb;
     vkCmdPipelineBarrier2(cmd, &dep);
-    // Only the two indirect counts are consumed unless logging is on.
+    // Only the three indirect counts are consumed unless logging is on.
     if (lg) {
         vkCmdFillBuffer(cmd, F.cmd, 0, 64, 0u);
         if (ns) vkCmdFillBuffer(cmd, F.scmd, 0, 64, 0u);
     } else if (n) {
-        vkCmdFillBuffer(cmd, F.cmd, 11 * sizeof(uint32_t), 2 * sizeof(uint32_t), 0u);
+        vkCmdFillBuffer(cmd, F.cmd, 11 * sizeof(uint32_t), 3 * sizeof(uint32_t), 0u);
     }
     if (!S.arena_grow_copies.empty()) {
         // (the arena grew this frame: its old contents first, then the parts' copies - some go into
@@ -812,7 +818,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         pc.params = glm::vec4(float(n), occl ? occl_mode_ : 0.0f, no_lod ? 0.0f : 1.0f, lod_px);
         pc.prev_vp = veg_cull_prev_vp_;
         pc.hiz = glm::vec4(float(veg_hiz_w_), float(veg_hiz_h_), float(veg_hiz_mips_), no_far ? 0.0f : 1.0f);
-        pc.ext = glm::vec4(float(PartCullState::kListC / 4), float(PartCullState::kListD / 4), lg ? 2.0f : 0.0f, 0.0f);
+        pc.ext = glm::vec4(float(PartCullState::kListC / 4), float(PartCullState::kListD / 4), lg ? 2.0f : 0.0f, float(PartCullState::kListR / 4));
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.layout, 0, 1, &F.set, 0, nullptr);
         vkCmdPushConstants(cmd, S.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, (n + 63) / 64, 1, 1);
@@ -911,6 +917,10 @@ void VulkanEngine::part_batch_draw(VkCommandBuffer cmd, bool depth_only, const g
     vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(pc), &pc);
     vkCmdDrawIndexedIndirectCount(cmd, S.cur_cmd, depth_only ? PartCullState::kListD : PartCullState::kListC,
                                   S.cur_cmd, depth_only ? 48 : 44, S.batched_max, sizeof(VkDrawIndexedIndirectCommand));
+    if (!depth_only && S.batch_colour == 2) {      // (the rock among them: PartCullState::rock)
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.bp[3]);
+        vkCmdDrawIndexedIndirectCount(cmd, S.cur_cmd, PartCullState::kListR, S.cur_cmd, 52, S.batched_max, sizeof(VkDrawIndexedIndirectCommand));
+    }
     // (the caller goes on with its own pipeline)
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, depth_only ? depth_pipeline_ : world_pipeline());
 }

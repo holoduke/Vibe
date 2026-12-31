@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1526 hooks.
+1528 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -423,6 +423,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_ROAD_PROBE` | `engine/vk_engine/places/highway_furniture.cpp` | VIBE_LOG_ROAD_PROBE=1: once, every road walked - the land as drawn against the road's surface, and steps under a car's wheels (bridges.cpp road_probe_log) | The south highway and its interchange (2026-11-30) |
 | `VIBE_LOG_ROCKET_NET` | `levels/city/code/rocket.cpp` |  | Weapons, deaths, aircraft, the rocket on the network (2026-11-27) |
 | `VIBE_LOG_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_cliffs.cpp` +3 | Test aid: VIBE_LOG_ROCKS=1 lists the larger boulders near the castle. | Kestrel Court: marks, paint, the west gate (2026-12-11, agent "mall5") |
+| `VIBE_LOG_ROCK_POPS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | VIBE_LOG_ROCK_POPS=1: every rock that comes, goes or changes its mesh while it is over 4 pixels on the screen, and how tall it is there | Distant cliffs |
 | `VIBE_LOG_SANDSTONE` | `engine/vk_engine/nature/rock_sandstone.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_LOG_SCENE_WALK` | `engine/vk_engine/player_body.cpp` | VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pos... | The intro, part 2: the tower, the flashback (2026-12-13, agent "story2") |
 | `VIBE_LOG_SEATED` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_SEATED=1 ("passenger"): once a second, every seated person within 8 m of the player - style, loop, layer, fidgets | Story and cutscenes (2026-12-10, agent "intro") |
@@ -1057,6 +1058,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_ROCK_BAKE_HALF` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_scans.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
 | `VIBE_ROCK_BAKE_ONE_ARRAY` | `engine/vk_engine/nature/rock_bake.cpp` | one array for every kit, the 512 bakes doubled (A/B of the memory round) | File sizes and memory, third round (2026-12-06) |
 | `VIBE_ROCK_FAR` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | trees': object_far_, 3.8 km). VIBE_ROCK_FAR=<m> caps it (900 = as before). | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_ROCK_LEVEL` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | VIBE_ROCK_LEVEL=0/1/2: every rock formation and cliff wall in range wears this one of its three meshes (to lay the pictures over each other) | Distant cliffs |
 | `VIBE_ROCK_NO_ROAD_GATE` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_ROCK_WALK_OLD` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | The drive's hitches (2026-12-03) |
 | `VIBE_ROOM_LAMPS_ROUND` | `engine/vk_engine/render/lights.cpp` | VIBE_ROOM_LAMPS_ROUND=1: all round, as before. | World sound and live engines (2026-11-30) |

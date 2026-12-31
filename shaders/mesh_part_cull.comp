@@ -27,7 +27,8 @@
 // the colour pass's list (and, unless flag 16 keeps it out of the depth pre-pass, to the pre-pass's
 // list), with firstIndex / vertexOffset into the shared buffers and firstInstance = its slot (its
 // record of constants: part_batch.glsl). Counts at [11] (colour) and [12] (pre-pass): each pass
-// draws its list with ONE vkCmdDrawIndexedIndirectCount.
+// draws its list with ONE vkCmdDrawIndexedIndirectCount. Rock (flag 64) goes to a colour list of its own,
+// count at [13]: its shader knows nothing but rock (cube_gbuf_rock_batch.frag).
 //
 // SHADOW mode (ext.z = 1; the sun's shadow map, every other frame): the planes are the light box's,
 // no size / far / level tests (the map draws whole meshes), and the occlusion test is against last
@@ -38,7 +39,7 @@ struct Part {
     vec4  lo;       // .xyz box min (engine coordinates), .w unused
     vec4  hi;       // .xyz box max
     uvec4 a;        // whole mesh index count; the drawn level's first index and index count (picked by the CPU: part_lod.h)
-    uvec4 b;        // .w flags (1 occlusion, 2 has levels, 4 keep: a lamp, 8 batched, 16 not in the pre-pass)
+    uvec4 b;        // .w flags (1 occlusion, 2 has levels, 4 keep: a lamp, 8 batched, 16 not in the pre-pass, 32 two levels blending, 64 rock)
     vec4  err;      // .x the level drawn (-1: the mesh itself; for the counters)
     uvec4 c;        // batched: first index and vertex offset in the shared buffers
 };
@@ -53,13 +54,13 @@ layout(push_constant) uniform PC {
     vec4 params;    // .x part count, .y occlusion mode (hiz_test.glsl: 0 off, 1 the old 4-tap test, else HIZ_* bits; shadow mode: 1 on), .z LOD on, .w lod_px
     mat4 prev_vp;   // last frame's view-projection (the pyramid's); shadow mode: last shadow map's light view-projection
     vec4 hiz;       // .xy pyramid level-0 size, .z mip count, .w far cut on (shadow mode: the light box's depth range, m)
-    vec4 ext;       // .x colour list's first uint, .y pre-pass list's first uint, .z flags (1 shadow, 2 diagnostics), .w first part (shadow mode)
+    vec4 ext;       // .x colour list's first uint, .y pre-pass list's first uint, .z flags (1 shadow, 2 diagnostics), .w first part (shadow mode); the camera's: the rock list's first uint
 } pc;
 
 #include "hiz_test.glsl"
 #include "shadow_hiz_test.glsl"
 
-// Only cmd[11] and cmd[12] drive draws. Keep diagnostic atomics off
+// Only cmd[11], [12] and [13] drive draws. Keep diagnostic atomics off
 // the normal path, including the separate shadow dispatch.
 bool statistics() { return pc.ext.z >= 2.0; }
 void shadow_main(uint i) {
@@ -150,7 +151,9 @@ void main() {
             // Reserve both halves of a cross-fade together, once per list.
             uint draws = blend ? 2u : 1u;
             bool pre = (flags & 16u) == 0u;
-            uint color = uint(pc.ext.x) + atomicAdd(cmd[11], draws) * 5u;
+            uint color;
+            if ((flags & 64u) != 0u) color = uint(pc.ext.w) + atomicAdd(cmd[13], draws) * 5u;
+            else color = uint(pc.ext.x) + atomicAdd(cmd[11], draws) * 5u;
             uint depth = 0u;
             if (pre) depth = uint(pc.ext.y) + atomicAdd(cmd[12], draws) * 5u;
             write_part(color, i, first, count, blend, P.c.xy, P.b.xy);

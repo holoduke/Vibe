@@ -4,6 +4,7 @@
 // mesh. Only the raster passes need both meshes during a change.
 #include "engine/mesh_lod.h"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -21,6 +22,19 @@ inline float wall_range(float size, bool coast) {
     const float limit = wall_load(coast) - 160.f;
     // Keep infill with the face, but let small loose stones end much sooner.
     return (std::min)(size * 130.f, std::clamp(size * 94.f, coast ? 740.f : 420.f, limit));
+}
+
+// How far a cell of walls is off for who is on the way (2026-12-31; "make sure that the rocks are not popping in"): d the cell's offset
+// from the eye, lead the way ahead (stream_director.h). What the path passes counts from there, plus a share of the way to it: of two
+// cells the one needed sooner is made first. At 300 m/s a cell asked for by its distance alone came half a second late, 100 pixels tall.
+constexpr float kLeadMost = 600.f, kLeadShare = .3f;
+inline float ahead_distance(float dx, float dz, float lx, float lz) {
+    const float whole = std::sqrt(lx * lx + lz * lz), l = (std::min)(whole, kLeadMost);
+    if (l < 1.f) return std::sqrt(dx * dx + dz * dz);
+    const float along = (dx * lx + dz * lz) / whole, side = std::abs(dx * lz - dz * lx) / whole;
+    // (the least of side-and-rest plus kLeadShare x the way: where its slope is nought)
+    const float x = std::clamp(along - side * kLeadShare / std::sqrt(1.f - kLeadShare * kLeadShare), 0.f, l);
+    return std::sqrt((along - x) * (along - x) + side * side) + kLeadShare * x;
 }
 
 // Match mesh detail to projected size while bounding the extra work of

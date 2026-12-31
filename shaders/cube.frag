@@ -50,6 +50,19 @@ layout(location = 0) in vec3 vNormal;
 layout(location = 1) flat in vec3 vColor;
 layout(location = 2) in vec3 vWorldPos;
 layout(location = 3) flat in vec4 vEmissive;
+// ROCK HAS A BUILD OF ITS OWN (2026-12-31; mesh_part_cull.comp's third list). VIBE_ROCK_ONLY: the formations, cliff walls and a place's
+// bedrock (normal index -9 .. -13 on a triplanar mesh) and nothing else; VIBE_ROCK_ELSEWHERE: every batched part but those.
+#ifdef VIBE_ROCK_ONLY
+#define ROCK_BUILD true
+#define vEmissive vec4(0.0)
+#else
+#define ROCK_BUILD false
+#endif
+#ifdef VIBE_ROCK_ELSEWHERE
+#define ROCK_HERE false
+#else
+#define ROCK_HERE true
+#endif
 layout(location = 4) in vec2 vUv;
 #ifdef VIBE_VEG_CARD
 // Material 5 in veg.vert uses this tuple even with the LOD debug tint.
@@ -355,6 +368,8 @@ float g_rf_rough = 1.0;          // a rock formation's detail roughness close by
 // here lets the compiler remove non-vegetation material paths.
 #if defined(VIBE_VEG_MESH) || defined(VIBE_VEG_CARD)
 #define DRAW_GRASS vec4(1.0, 1.0, 1.0, -1.0)
+#elif defined(VIBE_ROCK_ONLY)
+#define DRAW_GRASS vec4(-1.0, 0.0, 1.0, -1.0)
 #elif defined(VIBE_SKIN_ONLY)
 #define DRAW_GRASS vec4(pc.grass_params.xyz, 0.0)      // (.w: 0 or a face's shapes, never a mesh's -1)
 #else
@@ -943,8 +958,12 @@ void main() {
     // --- Albedo + bump mapping (triplanar projection) ---
     // Choose object-space (texture glued to the model) for dynamic objects,
     // world-space (texture aligned to the world grid) for static brushes.
+#ifdef VIBE_ROCK_ONLY
+    const int albedo_idx_raw = 7, normal_idx_raw = -9;      // (what rock asks of its own two numbers - its look, the bluff's soil - it reads itself: rock_form.glsl)
+#else
     int   albedo_idx_raw = int(vTexParams.x);
     int   normal_idx_raw = int(vTexParams.y);
+#endif
     float scale          = max(0.001, vTexParams.z);
     // tex_params.w convention:
     //   0 = world-space triplanar (default — castle brushes)
@@ -1024,7 +1043,7 @@ void main() {
                   && vTexParams.w > -1.5 && vEmissive.a < 0.5 && SW_ON(524288)
                   && (gl_FrontFacing ? 1.0 : -1.0) * normalize(vNormal).y > 0.7;
     vec3 albedo = vColor;
-#ifdef VIBE_VEG_ONLY
+#if defined(VIBE_VEG_ONLY) || defined(VIBE_ROCK_ONLY)
     road_mesh = false;
 #else
 #ifndef VIBE_SKIN_ONLY

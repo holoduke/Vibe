@@ -50,11 +50,18 @@ struct VulkanEngine::PartCullState {
         VkImageView hiz_bound = VK_NULL_HANDLE, shiz_bound = VK_NULL_HANDLE;
     };
     static constexpr uint32_t kCap = 65536;      // parts per frame (more: drawn from the CPU as before; 16384 until the object fields, 2026-12-01 - the slot is 18 bits: part_batch.glsl kPartSlotMask)
-    // The command buffer: [0..15] counters, then the slot commands, the colour pass's list, the pre-pass's list.
+    // The command buffer: [0..15] counters, then the slot commands, the colour pass's list, the pre-pass's list, the colour pass's rock.
     static constexpr VkDeviceSize kCmdStride = sizeof(VkDrawIndexedIndirectCommand);
     static constexpr VkDeviceSize kListC = 64 + VkDeviceSize(kCap) * kCmdStride;
     static constexpr VkDeviceSize kListD = 64 + 2 * VkDeviceSize(kCap) * kCmdStride;
-    static constexpr VkDeviceSize kCmdSize = 64 + 3 * VkDeviceSize(kCap) * kCmdStride;
+    static constexpr VkDeviceSize kListR = 64 + 3 * VkDeviceSize(kCap) * kCmdStride;
+    static constexpr VkDeviceSize kCmdSize = 64 + 4 * VkDeviceSize(kCap) * kCmdStride;
+    // Rock - a formation, a cliff wall, a boulder of an object field, a place's bedrock -: what cube_gbuf_rock_batch.frag draws and
+    // cube_gbuf_batch.frag does not (the same test as the rock branch of cube_main_surfaces.glsl).
+    static bool rock(const PartInst& I) {
+        const int look = int(I.tex_params.y - 0.5f);
+        return look <= -9 && look >= -13 && I.grass_params.z > 0.5f && I.emissive.a <= 0.5f;
+    }
     static constexpr uint32_t kBatchedBit = 0x80000000u;     // in CastleMeshGpu::cull_slot: drawn by the batch
     std::array<PerFrame, kFrameOverlap> fr{};
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
@@ -109,11 +116,12 @@ struct VulkanEngine::PartCullState {
     VmaAllocation arena_ib_alloc = nullptr;
     bool arena_ok = false, arena_full_logged = false;
     uint64_t now = 0;                                         // frame_number_ at the last cull (the destroy hook's clock)
-    // the pipelines: 0 depth pre-pass, 1 colour (forward), 2 colour (G-buffer)
-    VkShaderModule bvert = VK_NULL_HANDLE, bfrag = VK_NULL_HANDLE, bfrag_gbuf = VK_NULL_HANDLE, bfrag_depth = VK_NULL_HANDLE;
-    VkPipeline bp[3] = { VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE };
-    std::future<VkPipeline> bp_build[3];
-    bool bp_asked[3] = { false, false, false };
+    // the pipelines: 0 depth pre-pass, 1 colour (forward), 2 colour (G-buffer), 3 the G-buffer's rock
+    VkShaderModule bvert = VK_NULL_HANDLE, bfrag = VK_NULL_HANDLE, bfrag_gbuf = VK_NULL_HANDLE, bfrag_depth = VK_NULL_HANDLE, bfrag_rock = VK_NULL_HANDLE;
+    static constexpr int kPipes = 4;
+    VkPipeline bp[kPipes] = {};
+    std::future<VkPipeline> bp_build[kPipes];
+    bool bp_asked[kPipes] = {};
     uint32_t batched = 0;                                     // this frame's batched parts
     uint32_t batched_max = 0;                                 // their commands at most (a cross-fading part has two)
     int batch_colour = 1;                                     // the colour pipeline this frame's batch uses (1 / 2)

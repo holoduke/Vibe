@@ -63,11 +63,15 @@ void main() {
     float ysq = I.rot_arch_phase.w > 0.0 ? I.rot_arch_phase.w : 1.0;
     vec4 ai = arch[a];
     vec3 c = I.pos_scale.xyz + vec3(0.0, ai.y * s * ysq, 0.0);
-    float r = ai.x * s * max(ysq, 1.0) + 0.6;
+    float smax = s * max(ysq, 1.0), r = ai.x * smax + 0.6;
     for (int p = 0; p < 6; ++p)
         if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
     float d_inst = distance(c, pc.cam.xyz);
     if (d_inst > pc.params.x + r) return;
+    // A SMALL ROCK FAR OFF (2026-12-31): it ends by its size in the picture - from 5 pixels across it thins out, under 3 it is
+    // gone; a giant thins out over the last tenth of the view. (They stopped at the end of the view in one step.)
+    float hide = max(rock_far_hide(2.0 * ai.x * smax * pc.cam.w / max(d_inst, 0.05)), floor(clamp(d_inst / pc.params.x * 10.0 - 9.0, 0.0, 1.0) * 32.0));
+    if (hide > 31.5) return;
     // The whole rock behind something (a hill, the castle, other rocks)?
     int omode = int(pc.params.z + 0.5);       // (hiz_test.glsl: 0 off, 1 the old test, else HIZ_* bits)
     bool occl_on = omode == 1;
@@ -76,11 +80,10 @@ void main() {
 
     uint slot = pc.range.z + k;                        // veg.vert finds the instance through this slot
     visible[slot] = i;
-    fade[slot] = veg_draw_pack(1.0, 0.0, 0u, 0.0);
+    fade[slot] = veg_draw_pack(1.0, 0.0, uint(hide), 0.0);
 
     uvec4 t = tab[a];
     float cs = cos(I.rot_arch_phase.x), sn = sin(I.rot_arch_phase.x);
-    float smax = s * max(ysq, 1.0);
     // (the clusters lie coarse to fine: past this error every coarser version is good enough from here, so none of the rest is drawn)
     // (`much`: a cluster of its own error over this is too coarse from here wherever on the rock it lies)
     float d_mid = distance(I.pos_scale.xyz, pc.cam.xyz), spheres = uintBitsToFloat(t.z) * smax, per_px = pc.params.y / (smax * pc.cam.w);

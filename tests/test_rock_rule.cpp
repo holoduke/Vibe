@@ -190,6 +190,21 @@ TEST_CASE("rock levels hold their silhouette across both sides of each threshold
     CHECK(select(1, 18.f, .35f, 900.f) == 0);
 }
 
+TEST_CASE("rocks: what lies on the way counts from there", "[rock]") {
+    using vibe::rock_lod::ahead_distance;
+    CHECK(ahead_distance(300.f, 400.f, 0.f, 0.f) == Catch::Approx(500.f));                      // standing: its distance
+    CHECK(ahead_distance(-500.f, 0.f, 600.f, 0.f) == Catch::Approx(500.f));                     // behind: the same
+    CHECK(ahead_distance(1400.f, 0.f, 900.f, 0.f) == Catch::Approx(800.f + .3f * 600.f));       // ahead: from 600 m on, and a share of the way
+    CHECK(ahead_distance(0.f, 400.f, 900.f, 0.f) == Catch::Approx(400.f));                      // beside: as it is
+    for (float x = -1500.f; x <= 1500.f; x += 125.f)
+        for (float z = -1500.f; z <= 1500.f; z += 125.f) {
+            float least = 1e9f;                                                         // (the least over the whole way, tried step by step)
+            for (float s = 0.f; s <= 600.f; s += 1.f) least = std::min(least, std::hypot(x - .8f * s, z - .6f * s) + .3f * s);
+            CHECK(ahead_distance(x, z, 720.f, 540.f) == Catch::Approx(least).margin(.05f));
+            CHECK(ahead_distance(x, z, 720.f, 540.f) <= std::hypot(x, z) + .01f);
+        }
+}
+
 TEST_CASE("cliff silhouettes arrive inside their stream radius and keep detail when zoomed", "[rock_rule]") {
     using namespace vibe::rock_lod;
     for (bool coast : {false,true}) {

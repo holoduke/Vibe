@@ -475,7 +475,8 @@ void RocksSys::rockf_poll() {
         const float far2 = std::min({range, eng.object_far_ - 150.0f, far_cap});
         auto& state = R.lod[i];
         auto& levels = R.kit[size_t(in.piece)];
-        const int want = rock_lod::select(state.level, d, reach, far2);
+        static const int only = std::getenv("VIBE_ROCK_LEVEL") ? std::atoi(std::getenv("VIBE_ROCK_LEVEL")) : -1;      // VIBE_ROCK_LEVEL=0/1/2: every rock formation and cliff wall in range wears this one of its three meshes (to lay the pictures over each other)
+        const int fit = rock_lod::select(state.level, d, reach, far2), want = fit >= 0 && only >= 0 ? std::min(only, rockf::kLevels - 1) : fit;
         if (want >= 0 && !levels[want].made) {
             if (ready && g_prep.piece == in.piece && g_prep.level == want) {
                 CPU_SCOPE("+rockf-make");
@@ -490,8 +491,16 @@ void RocksSys::rockf_poll() {
             }
         }
         const int target = rock_lod::resident(levels, state.level, want);
-        const bool fade = eng.plot_fades_ready_ && (in.why == 11 || size > .009f * d);
+        const bool fade = eng.plot_fades_ready_ && (in.why == 11 || size > .004f * d);        // (at .009 a formation at the end of its range, 130 x its size, never faded: 11 pixels at once)
+        static const bool pops = std::getenv("VIBE_LOG_ROCK_POPS") != nullptr;      // VIBE_LOG_ROCK_POPS=1: every rock that comes, goes or changes its mesh while it is over 4 pixels on the screen, and how tall it is there
+        const int8_t was = state.level;
         if (state.update(target, eng.frame_number_, CastleMeshGpu::kPlotFrames, fade)) changed = true;
+        if (pops && state.level != was) {
+            const float cover = in.wall_far > 0.f || range > 0.f ? 1.f - rock_lod::wall_hide(d, range) : 1.f;
+            const float px = size * wall_pixels / std::max(d, 1.f) * cover;
+            if (px > 4.f) log::infof("[rockpop] %s %s %d -> %d at %.0f m: %.0f px tall, %s%s", in.wall_far > 0.f ? "wall" : "formation", rockf::kit()[size_t(in.piece)].name.c_str(),
+                                     int(was), int(state.level), double(d), double(px), fade ? "faded" : "AT ONCE", want != target ? " (its own mesh is not there yet)" : "");
+        }
         if (state.level >= 0) levels[state.level].last_used = now;
         if (state.previous >= 0) levels[state.previous].last_used = now;
         const uint8_t tr = d < trace ? 1 : (d > trace * rock_lod::trace_exit ? 0 : R.traced[i]);
