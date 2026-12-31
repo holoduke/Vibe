@@ -622,6 +622,11 @@ struct CharacterAnimationInput {
     // walked along its path). action_warp_full: the hips are at action_hips for the whole
     // clip, not carried there over it (somebody who sits, eating: every loop on the seat).
     bool      action_in_place = false, action_warp_full = false;
+    // DANCES (2026-12-31, the owner: "in the beach people dance the arms are sometimes too far behind"). action_fade > 0: this clip is a closed loop
+    // danced on without end. When it starts over nothing is blended (it was, with the arms' speed carried on: they overshot by up to half a metre every
+    // four seconds), and from one dance into another the old one goes on while the new one comes in over that many seconds - never an arm thrown on
+    // with the speed of the dance before.
+    float     action_fade = 0.0f;
     // ON A STOOL (2026-12-10, agent "guns3"): the seat is higher than the clip's own (the bar clips were made on a stool 0.52 m
     // high, the game's are 0.75 - 0.78): the feet go up with the hips - onto the stool's ring - instead of staying on the floor.
     // Held on the floor, a leg 0.23 m short ran straight down to it: the guest stood at the counter (the owner's tour).
@@ -1064,6 +1069,10 @@ private:
     swim::State swim_{};
     ClipId    action_clip_ = kNoClip;          // the action playing
     float     action_last_t_ = 0.0f;           // its time last frame (a jump back = it loops: blended)
+    // (action_fade: the dance that is leaving - its clip, where in it, at what pace - and the seconds left of it)
+    ClipId    fade_clip_ = kNoClip;
+    bool      fade_mirror_ = false, dances_ = false;
+    float     fade_t_ = 0.0f, fade_rate_ = 1.0f, fade_left_ = 0.0f, fade_len_ = 1.0f, action_rate_ = 1.0f;
     bool      was_calm_ = false, rises_ = false;   // the clip before was one of somebody who stays; he gets up from it now (action())
     float     calm_blend_ = 0.0f;              // seconds left of a slow blend: somebody who stays changed what they do (an idle clip, its loop, back to the stand)
     glm::vec3 action_ref_hips_{0.0f};          // where that clip has the hips at its end (or start), model space

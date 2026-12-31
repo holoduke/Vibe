@@ -7,6 +7,7 @@
 #include "anim/live_hands.h"
 #include "engine/party_floor.h"
 
+namespace vibe::party { inline constexpr float kDanceFade = 0.7f; }      // seconds from one dance into the next, both danced on (anim/character_animator.h action_fade): the club's and the beach bar's
 namespace vibe::party::hands {
 using namespace anim::shapes;      // (the shapes: anim/live_hands.h)
 // flex: the wrist bent towards the palm; aside: towards the little finger; radians

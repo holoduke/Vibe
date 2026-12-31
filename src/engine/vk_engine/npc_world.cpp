@@ -437,6 +437,7 @@ inline void grip(Hold& h, int side, glm::vec3 at, glm::vec3 fingers, glm::vec3 p
 // How `item` is carried by somebody whose chest (Spine2) is at C in model space (+x right, +y up,
 // -z forward). drink: 0 .. 1, how far a cup is on its way to the mouth; look: 0 .. 1, how far a
 // board, a tablet or a phone is up to be read.
+constexpr glm::vec3 kCupAtMouth{ 0.035f, 0.30f, -0.135f };      // (from the chest's joint)
 inline Hold carried(uint8_t item, glm::vec3 C, float drink, float look) {
     Hold h;
     switch (npc::Item(item)) {
@@ -446,7 +447,7 @@ inline Hold carried(uint8_t item, glm::vec3 C, float drink, float look) {
         grip(h, 1, { 0.205f, -0.03f, 0.03f }, { 0.0f, 0.15f, -1.0f }, { -1.0f, 0.0f, 0.0f }, 0.7f);
         break;
     case npc::Item::Cup: {
-        const glm::vec3 low = C + glm::vec3(0.17f, -0.30f, -0.23f), mouth = C + glm::vec3(0.035f, 0.30f, -0.135f);
+        const glm::vec3 low = C + glm::vec3(0.17f, -0.30f, -0.23f), mouth = C + kCupAtMouth;
         const float d = drink * drink * (3.0f - 2.0f * drink);
         h.M = frame(glm::mix(low, mouth, d), 0.95f * d);
         grip(h, 1, { 0.046f, -0.005f, 0.0f }, { -0.25f, 0.0f, -1.0f }, { -1.0f, 0.0f, 0.0f }, 0.9f);
@@ -542,7 +543,7 @@ inline glm::mat4 set_down(uint8_t item, glm::vec3 place) {
 
 // What each shown body carries this frame (draw_npc_bodies draws it): the item and its frame in
 // the body's model space; and each body's chest last frame.
-struct Shown { bool draw = false, breathes = false; bool disc = false, disc_was = false; glm::mat4 disc_M{1.0f}, disc_P{1.0f}; float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; uint8_t cue=0; glm::mat4 cue_M{1.0f}; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
+struct Shown { bool draw = false, breathes = false; bool disc = false, disc_was = false; glm::mat4 disc_M{1.0f}, disc_P{1.0f}; float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; uint8_t cue=0; glm::mat4 cue_M{1.0f}; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; float turn = 0.0f; glm::mat4 head{1.0f}; bool chest_ok = false;
                sports_pose::Gear kit, previous_kit;
                sports_pose::FootballBlend football;
                uint8_t tool = 0; bool tool_ok = false; glm::mat4 T[2]{ glm::mat4(1.0f), glm::mat4(1.0f) }; };      // tool: 1 broom, 2 rake, 3 the marshaller's wands (T: where, model space, from the posed hands)
@@ -3426,6 +3427,20 @@ void NpcsSys::npc_pose(float dt) {
                         x.palm[s] = glm::mat3(D) * x.palm[s];
                     }
                 };
+                // WHO DANCES WITH A GLASS has it before his own chest, however he turns (2026-12-31, the owner: "the arms are sometimes too far behind"): it stayed
+                // before the way he stood, and with a shoulder turned forward the elbow had nowhere to go but straight back.
+                if (item == uint8_t(npc::Item::Cup) && !act_item && bc_dance[k].clip >= 0) {
+                    const glm::mat3 own = glm::mat3(glm::rotate(glm::mat4(1.0f), sh.turn, glm::vec3(0.0f, 1.0f, 0.0f)));
+                    move(h, glm::translate(glm::mat4(1.0f), C) * glm::mat4(own) * glm::translate(glm::mat4(1.0f), -C));
+                    // (a sip: to the mouth where the dance has it now, in a bow before him, the elbow out and forward)
+                    const float d = drink * drink * (3.0f - 2.0f * drink);
+                    if (const int hd = art.rig()[anim::Role::Head]; sh.chest_ok && hd >= 0 && sp2 >= 0) {
+                        const glm::vec3 lips = carry::kCupAtMouth + art.skeleton().rest_pos[size_t(sp2)] - art.skeleton().rest_pos[size_t(hd)];
+                        move(h, glm::translate(glm::mat4(1.0f), (glm::vec3(sh.head * glm::vec4(lips, 1.0f)) - C - own * carry::kCupAtMouth) * d + own * glm::vec3(0.02f, 0.0f, -0.09f) * std::sin(d * 3.14159f)));
+                    }
+                    in.hold_elbow[1] = own * glm::normalize(glm::mix(glm::vec3(0.35f, -1.0f, 0.0f), glm::vec3(0.8f, -0.75f, -0.55f), d));
+                    in.hold_exact = true;
+                }
                 if (toast_up > 0.0f) {
                     const glm::vec3 mid = glm::vec3(glm::inverse(rf.model) * glm::vec4(bc_role[k].face_x, v.pos.y, bc_role[k].face_z, 1.0f));
                     glm::vec2 dir(mid.x - C.x, mid.z - C.z);
@@ -3976,7 +3991,7 @@ void NpcsSys::npc_pose(float dt) {
         // (the beach bar's dancers have living hands too, 2026-12-31: engine/party_hands.h, on the bar's own beat)
         if (bc_dance[k].clip >= 0 && bc_time >= 0.0f && loop_nm == barcrowd::kDances[bc_dance[k].clip].name) {
             const party::Kind kind = barcrowd::kDances[bc_dance[k].clip].level == 0 ? party::Kind::Calm : party::Kind::Groove; const double beats = eng.sys<BeachSys>().beach_party_now().beat.beats;
-            in.free_hands = true;
+            in.free_hands = true; in.action_fade = party::kDanceFade; in.fidgets = 0.0f; in.gesture = anim::Gesture::None;      // (who dances does not rub his neck, scratch his head or look at his watch: the owner, 2026-12-31, "the arms are sometimes too far behind")
             for (int h = 0; h < 2; ++h) { const party::hands::Hand f = party::hands::dancing(v.id, h, kind, beats); in.free_hand[h] = f.pose; in.free_flex[h] = f.flex; in.free_aside[h] = f.aside; }
         }
         if (beach_at) {
@@ -4013,11 +4028,12 @@ void NpcsSys::npc_pose(float dt) {
             const auto local = [&](glm::vec3 p) { return glm::vec3(inv * glm::vec4(p, 1.0f)); };
             in.gesture = anim::Gesture::None;
             const bool dances = v.style == partyplay::kDance || v.style == partyplay::kSway || v.style == partyplay::kDj;
+            if (dances) in.fidgets = 0.0f;      // (no hand to the neck, the head or the watch in the middle of a dance)
             if (!dances) { in.has_look_at = true; in.look_at = local(v.style <= partyplay::kCheer ? v.aim - glm::vec3(0.0f, 1.0f, 14.0f) : v.aim); in.look_weight = 3.0f; in.look_id = 41000u + v.style; }
             if (v.style == partyplay::kDance) { in.has_look_at = true; in.look_at = local(v.aim); in.look_weight = 2.6f; in.look_id = 42000u + uint32_t(eng.sys<PartySys>().party_beats() / 8.0 + 0.37 * double(v.id)) % 512u; in.head_nod = 0.6f * party::dj::head_nod(eng.sys<PartySys>().party_beats() + 8.0 * double(v.id % 37), false); }      // (whom he dances with)
             if (v.style == partyplay::kDance || v.style == partyplay::kSway) {      // (the fingers and the wrists: engine/party_hands.h)
                 const party::Kind kind = v.style == partyplay::kSway ? party::Kind::Calm : party::kMoves[party::packed_move(v.act_t)].kind;
-                in.free_hands = true;
+                in.free_hands = true; in.action_fade = party::kDanceFade;
                 for (int h = 0; h < 2; ++h) { const party::hands::Hand f = party::hands::dancing(v.id, h, kind, eng.sys<PartySys>().party_beats()); in.free_hand[h] = f.pose; in.free_flex[h] = f.flex; in.free_aside[h] = f.aside; }
             }
             if (v.style == partyplay::kDj) {      // (both hands on the desk's controls: engine/party_dj.h)
@@ -4587,6 +4603,25 @@ void NpcsSys::npc_pose(float dt) {
                         a.palette=eng.sys<BodySys>().body_push_pose(&a.pose_rows,a.build,true);
                     }
                 }
+                // VIBE_LOG_DANCE=<frames>: every so many frames, of whoever dances at the beach bar or in the club: the dance, and (body_push_pose) elbows and wrists after each step, his own right, up, back
+                static const int kDanceLog = std::getenv("VIBE_LOG_DANCE") ? std::max(1, std::atoi(std::getenv("VIBE_LOG_DANCE"))) : 0;      // VIBE_LOG_DANCE=<frames>: every so many frames, a dancer's elbows and wrists after each step of the drawn pose
+                static const glm::mat4 kOwn(1.0f);
+                if (kDanceLog && lv && lv->pose == npc::Pose::Stand && (lv->style == 13 || lv->style == partyplay::kDance) && eng.frame_number_ % uint64_t(kDanceLog) == 0) {
+                    const anim::ClipId c = r.in.action_clip;
+                    log::infof("[dance] frame %llu person %u build %d lod %d at %.1f %.1f %.1f yaw %.2f: %s %.2f s, over it %s, hold %d", (unsigned long long)eng.frame_number_, unsigned(lv->id), a.build, a.lod, double(lv->pos.x), double(lv->pos.y), double(lv->pos.z), double(lv->yaw),
+                               c >= 0 ? eng.anim_set_.runtime->clip(c).name.c_str() : "-", double(r.in.action_time), r.in.layer_clip >= 0 ? eng.anim_set_.runtime->clip(r.in.layer_clip).name.c_str() : "-", int(r.in.hold_hands));
+                    // (and as the clip itself has them, before any layer: "clip")
+                    if (c >= 0) {
+                        const auto& rt = *eng.anim_set_.runtime; static const auto ctx = rt.create_context(1); static std::vector<anim::Transform> cp; static std::vector<glm::mat4> cm;
+                        cp.resize(size_t(rt.skeleton().size())); cm.resize(cp.size()); rt.sample(*ctx, 0, c, r.in.action_time, cp); rt.local_to_model(*ctx, cp, cm);
+                        const auto p = [&](anim::Role q) { return glm::vec3(cm[size_t(rt.rig()[q])][3]); }; using R = anim::Role;
+                        const glm::vec3 q[6] = { p(R::LeftForeArm), p(R::LeftHand), p(R::RightForeArm), p(R::RightHand), p(R::Hips), p(R::Spine2) }, sl = p(R::LeftArm), sr = p(R::RightArm), n = p(R::Neck);
+                        log::infof("[lying]   %-9s elbowL (%.2f %.2f %.2f) wristL (%.2f %.2f %.2f) elbowR (%.2f %.2f %.2f) wristR (%.2f %.2f %.2f) hips (%.2f %.2f %.2f) chest (%.2f %.2f %.2f) mirror %d", "clip", q[0].x, q[0].y, q[0].z, q[1].x, q[1].y, q[1].z, q[2].x, q[2].y, q[2].z, q[3].x, q[3].y, q[3].z, q[4].x, q[4].y, q[4].z, q[5].x, q[5].y, q[5].z, int(r.in.action_mirror));
+                        log::infof("[lying]   %-9s shoulders (%.2f %.2f %.2f) (%.2f %.2f %.2f) neck (%.2f %.2f %.2f)", "clip", sl.x, sl.y, sl.z, sr.x, sr.y, sr.z, n.x, n.y, n.z);
+                    }
+                    t_lying_log = &kOwn;
+                }
+
                 if (!fitted) eng.sys<BodySys>().pose_finish(*a.animator, r.in, a.lod >= 3 ? nullptr : &a.palette, &a.pose_rows, a.build, &r.lw);
                 // Measure the fitted shoes, not just the simulated root.
                 if (static const bool feet_log = std::getenv("VIBE_LOG_NPC_FLOAT") != nullptr;
@@ -4658,7 +4693,11 @@ void NpcsSys::npc_pose(float dt) {
                     if (wrist >= 0 && knuckle >= 0 && size_t(std::max(wrist, knuckle)) < eng.body_Pb_.size()) { sh.disc = true; sh.disc_M = beachplay::disc_held(eng.body_Pb_[size_t(wrist)], eng.body_Pb_[size_t(knuckle)]); }
                 }
                 const int sp2 = eng.anim_set_.runtime->rig()[anim::Role::Spine2];
-                if (sp2 >= 0 && a.lod < 3 && size_t(sp2) < a.animator->model().size()) { sh.chest = glm::vec3(a.animator->model()[size_t(sp2)][3]); sh.chest_ok = true; }
+                if (sp2 >= 0 && a.lod < 3 && size_t(sp2) < a.animator->model().size()) { sh.chest = glm::vec3(a.animator->model()[size_t(sp2)][3]); sh.chest_ok = true;
+                    // (and which way the shoulders are turned: a dancer's glass goes round with them)
+                    const auto& rig = eng.anim_set_.runtime->rig(); const glm::vec3 across = glm::vec3(a.animator->model()[size_t(rig[anim::Role::RightArm])][3] - a.animator->model()[size_t(rig[anim::Role::LeftArm])][3]);
+                    sh.turn = std::clamp(std::atan2(-across.z, across.x), -1.3f, 1.3f); if (const int hd = rig[anim::Role::Head]; hd >= 0) sh.head = a.animator->model()[size_t(hd)];
+                }
                 // (and where the tool is: from the hands as the clip has just put them)
                 sh.tool_ok = false;
                 if (sh.tool && a.lod < 3) {

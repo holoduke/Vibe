@@ -31,7 +31,7 @@ constexpr Move kMoves[] = {
     { "dance_spin", 4, Kind::Spin }, { "dance_side_clap", 8, Kind::Clap }, { "dance_drink_bounce", 4, Kind::Drink },
     // THE TECHNO HOURS' (2026-12-23, the owner: "dance moves much more techno style"): made with feet, hips and hands given on every beat, so that a
     // foot comes down on the kick (tools/anim/kimodo_techno.py); and the house dancers, whose music has the same beat
-    { "kimodo_party_tech_side_a", 16, Kind::Techno }, { "kimodo_party_tech_side_b", 16, Kind::Techno }, { "kimodo_party_tech_stomp_b", 16, Kind::Techno }, { "kimodo_party_tech_running_a", 16, Kind::Techno },
+    { "kimodo_party_tech_side_a", 16, Kind::Techno }, { "kimodo_party_tech_side_b", 16, Kind::Techno }, { "kimodo_party_tech_stomp_b", 16, Kind::Techno }, 
     { "kimodo_party_tech_running_b", 16, Kind::Techno }, { "kimodo_party_tech_kick_b", 16, Kind::Techno }, { "dancer_bounce", 8, Kind::Techno }, { "dancer_cross", 8, Kind::Techno }, { "dancer_swing", 8, Kind::Techno },
     { "dancer_house_side", 8, Kind::Techno }, { "dancer_house_easy", 8, Kind::Trance }, { "dancer_house_walk", 8, Kind::Trance }, { "dancer_sway", 8, Kind::Trance }, { "dancer_hips", 8, Kind::Trance },
     { "kimodo_party_tech_jump_a", 16, Kind::Jump } };

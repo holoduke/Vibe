@@ -3253,6 +3253,92 @@ TEST_CASE("real asset: a dancer's hands stay off his own face", "[anim][animator
     CHECK(seen >= int(dances.size()));
 }
 
+// No dancer's arm goes farther back than a shoulder lets it. (2026-12-31, the owner: "in the beach people dance the arms are sometimes too far behind". The beach's dances were
+// within this; one of the club's was not, 63 degrees, and went. What the game lays over them: the next test.)
+TEST_CASE("real asset: a dancer's arms do not go far behind him", "[anim][animator][asset][dancearms]") {
+    AnimationSet set;
+    const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/"; std::string why;
+    if (!set.load((dir + "soldier.qanim").c_str(), &why, (dir + "player_motion.qanim").c_str())) { WARN("the clips are not loaded (" << why << "): skipped"); return; }
+    const IAnimationRuntime& rt = *set.runtime; auto ctx = rt.create_context(1);
+    std::vector<Transform> p(size_t(rt.skeleton().size())); std::vector<glm::mat4> m(p.size());
+    std::set<std::string> dances; for (const party::Move& d : party::kMoves) dances.insert(d.clip); for (const party::Dance& d : party::kDances) dances.insert(d.clip);
+    int seen = 0;
+    for (ClipId c = 0; c < rt.num_clips(); ++c) {
+        const std::string name = rt.clip(c).name; if (!dances.count(name) && !name.starts_with("dancer_")) continue;
+        ++seen; float most[2] = {}, wrist_back = 0.0f; int n = 0, far35 = 0, behind = 0, neck_n = 0, high_n = 0;
+        for (float t = 0.0f; t < rt.clip(c).duration; t += 1.0f / 30.0f, ++n) {
+            rt.sample(*ctx, 0, c, t, p); rt.local_to_model(*ctx, p, m);
+            const auto at = [&](Role r) { return glm::vec3(m[size_t(rt.rig()[r])][3]); };
+            const glm::vec3 up = glm::normalize(at(Role::Neck) - at(Role::Hips)), sl = at(Role::LeftArm), sr = at(Role::RightArm);
+            const glm::vec3 side = glm::normalize((sr - sl) - up * glm::dot(sr - sl, up)), front = glm::cross(up, side);      // (y up, he looks along front)
+            bool f = false, b = false, nk = false, hg = false;
+            for (int h = 0; h < 2; ++h) {
+                const glm::vec3 s = h ? sr : sl, e = at(h ? Role::RightForeArm : Role::LeftForeArm), w = at(h ? Role::RightHand : Role::LeftHand), d = glm::normalize(e - s);
+                const float back = glm::degrees(std::asin(std::clamp(-glm::dot(d, front), -1.0f, 1.0f)));      // (how far the upper arm points behind the chest's own plane)
+                most[h] = std::max(most[h], back); f = f || back > 35.0f;
+                const float wb = -glm::dot(w - 0.5f * (sl + sr), front); wrist_back = std::max(wrist_back, wb); b = b || wb > 0.22f;
+                const float over = glm::dot(w - s, up); nk = nk || (over > -0.02f && wb > -0.06f && std::abs(glm::dot(w - 0.5f * (sl + sr), side)) < 0.24f); hg = hg || (glm::dot(e - s, up) > 0.0f && back > 5.0f);
+            }
+            far35 += f; behind += b; neck_n += nk; high_n += hg;
+        }
+        if (std::getenv("VIBE_TEST_HAND_DUMP")) std::printf("%-34s behind the neck %3d %%, elbow above the shoulder and back %3d %%; upper arm back at most %5.1f %5.1f deg, over 35 in %3d %%; a wrist %5.1f cm behind the shoulders, over 22 cm in %3d %%\n", name.c_str(), 100 * neck_n / n, 100 * high_n / n, double(most[0]), double(most[1]), 100 * far35 / n, double(100.0f * wrist_back), 100 * behind / n);
+        INFO(name << ": the upper arms point " << most[0] << " / " << most[1] << " degrees behind him at most, a wrist is " << 100.0f * wrist_back << " cm behind his shoulders");
+        CHECK(std::max(most[0], most[1]) < 45.0f); CHECK(wrist_back < 0.24f); CHECK(neck_n * 3 <= n);
+    }
+    CHECK(seen >= int(dances.size()));
+}
+
+// Danced round and round, and from one dance into the next, the arms stay where the dances have them. (2026-12-31: at every start of a loop and every change the arms were
+// thrown on with the speed they had - half a metre past the dance, elbows straight back. CharacterAnimationInput::action_fade.)
+TEST_CASE("real asset: from one dance into the next no arm is thrown behind the back", "[anim][animator][asset][dancearms]") {
+    AnimationSet set;
+    const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/"; std::string why;
+    if (!set.load((dir + "soldier.qanim").c_str(), &why, (dir + "player_motion.qanim").c_str())) { WARN("the clips are not loaded (" << why << "): skipped"); return; }
+    const IAnimationRuntime& rt = *set.runtime; std::vector<ClipId> d;
+    for (ClipId c = 0; c < rt.num_clips(); ++c) if (rt.clip(c).name.starts_with("dancer_")) d.push_back(c);
+    REQUIRE(d.size() == 19);
+    struct Arms { float back = -90.0f, wrist = -1.0f; glm::vec3 w[2]{}; };
+    const auto arms = [&](std::span<const glm::mat4> m) {
+        const auto at = [&](Role r) { return glm::vec3(m[size_t(rt.rig()[r])][3]); };
+        const glm::vec3 up = glm::normalize(at(Role::Neck) - at(Role::Hips)), sl = at(Role::LeftArm), sr = at(Role::RightArm), side = glm::normalize((sr - sl) - up * glm::dot(sr - sl, up)), front = glm::cross(up, side);
+        Arms a;
+        for (int h = 0; h < 2; ++h) {
+            const glm::vec3 s = h ? sr : sl, e = at(h ? Role::RightForeArm : Role::LeftForeArm); a.w[h] = at(h ? Role::RightHand : Role::LeftHand);
+            a.back = std::max(a.back, glm::degrees(std::asin(std::clamp(-glm::dot(glm::normalize(e - s), front), -1.0f, 1.0f)))); a.wrist = std::max(a.wrist, -glm::dot(a.w[h] - 0.5f * (sl + sr), front));
+        }
+        return a;
+    };
+    auto ctx = rt.create_context(1); std::vector<Transform> p(size_t(rt.skeleton().size())); std::vector<glm::mat4> cm(p.size());
+    std::vector<Arms> most(d.size()); std::vector<float> fast(d.size(), 0.0f);
+    for (size_t k = 0; k < d.size(); ++k) {
+        glm::vec3 was[2]{};
+        for (int i = 0; i * (1.0f / 60.0f) < rt.clip(d[k]).duration; ++i) {
+            rt.sample(*ctx, 0, d[k], float(i) / 60.0f, p); rt.local_to_model(*ctx, p, cm); const Arms a = arms(cm);
+            most[k].back = std::max(most[k].back, a.back); most[k].wrist = std::max(most[k].wrist, a.wrist);
+            for (int h = 0; h < 2; ++h) { if (i) fast[k] = std::max(fast[k], glm::length(a.w[h] - was[h]) * 60.0f); was[h] = a.w[h]; }
+        }
+    }
+    float worst[2] = { 0.0f, 0.0f }, far_[2] = { 0.0f, 0.0f }, jolt[2] = { 0.0f, 0.0f };
+    for (int fade = 1; fade >= 0; --fade) for (size_t k = 0; k < d.size(); ++k) {
+        const size_t j = (k + 7) % d.size(); const float pace = 0.8f + 0.36f * float(k % 5) / 4.0f;
+        CharacterAnimator a(set); glm::vec3 was[2]{};
+        for (int i = 0; i < 840; ++i) {                    // (two of its loops and more, then the next dance)
+            const ClipId c = i < 540 ? d[k] : d[j]; const float t = std::fmod(float(i) / 60.0f * pace, rt.clip(c).duration);
+            CharacterAnimationInput in = somebody(0, c, t); in.individuality = 0.0f; in.life_on_clip = false; in.action_fade = fade ? party::kDanceFade : 0.0f;
+            if (!fade) in.life_on_clip = true;
+            a.update(in); REQUIRE(pose_is_valid(a.model())); const Arms n = arms(a.model());
+            if (i > 2) {
+                worst[fade] = std::max(worst[fade], n.back - std::max(most[k].back, most[j].back)); far_[fade] = std::max(far_[fade], n.wrist - std::max(most[k].wrist, most[j].wrist));
+                for (int h = 0; h < 2; ++h) jolt[fade] = std::max(jolt[fade], glm::length(n.w[h] - was[h]) * 60.0f / std::max({ fast[k], fast[j], 1.0f }));
+            }
+            was[0] = n.w[0]; was[1] = n.w[1];
+        }
+    }
+    INFO("faded: an upper arm " << worst[1] << " degrees farther back than in either dance, a wrist " << 100.0f * far_[1] << " cm, " << jolt[1] << " x the dances' own speed; thrown on: " << worst[0] << " degrees, " << 100.0f * far_[0] << " cm, " << jolt[0] << " x");
+    if (std::getenv("VIBE_TEST_HAND_DUMP")) std::printf("faded %.1f deg %.1f cm %.2f x; thrown on %.1f deg %.1f cm %.2f x\n", double(worst[1]), double(100.0f * far_[1]), double(jolt[1]), double(worst[0]), double(100.0f * far_[0]), double(jolt[0]));
+    CHECK(worst[1] < 12.0f); CHECK(far_[1] < 0.08f); CHECK(jolt[1] < 2.0f); CHECK(worst[0] > worst[1]);
+}
+
 TEST_CASE("living hands: everybody's own, never quite still, never a jump, no finger bent backwards", "[anim][hands]") {
     const float dt = 1.0f / 60.0f;
     std::vector<float> middle; int fiddled = 0;
