@@ -40,6 +40,7 @@ struct WcAt {
     float bank;     // a brook's half width at the bed on this side (the banks wander), blended where segments meet as surf is
     float key;      // m past the reach the water can have (< 0: within it): the measure the segments are chosen by
     ivec2 rng;      // the points of the course this is on: first, last (its mouth: stream_pts[rng.y])
+    float tight, broad;     // a river's narrow passage / gravel flat, 0 .. 1 (water_course.h At.tight, At.broad)
 };
 
 // The course holding point k: its first and last point (water_course.cpp run_of).
@@ -66,6 +67,18 @@ float wc_n1(float x) {
     v ^= v >> 15; v *= 0x85EBCA6Bu; v ^= v >> 13;
     vec2 h = vec2(v >> 8) * (1.0 / 16777216.0);
     return mix(h.x, h.y, u);
+}
+
+// The same over a plane (water_course.cpp n2).
+float wc_n2(vec2 p) {
+    vec2 fl = floor(p), f = p - fl;
+    f = f * f * (3.0 - 2.0 * f);
+    int i = int(fl.x) + 4099 * int(fl.y);
+    uvec4 v = uvec4(uint(i), uint(i + 1), uint(i + 4099), uint(i + 4100)) * 0x9E3779B1u;
+    v ^= v >> 15; v *= 0x85EBCA6Bu; v ^= v >> 13;
+    vec4 h = vec4(v >> 8) * (1.0 / 16777216.0);
+    vec2 r = mix(h.xz, h.yw, f.x);
+    return mix(r.x, r.y, f.y);
 }
 
 // wc_n1 of four places at once.
@@ -262,7 +275,7 @@ WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
     r.reach = 40.0; r.bend = 0.0; r.ramp = 0.0; r.sseg = 0.0; r.open = 1.0; r.big = false;
     r.on = false; r.dist = 1e9; r.surf = 0.0; r.hw = 0.0; r.depth = 0.0; r.slope = 0.0; r.f = 0.0; r.dir = vec2(1.0, 0.0);
     r.lat = 0.0; r.relief = 1.0; r.seg = 0.0; r.foot = 0.0; r.drop = 0.0; r.sslope = 0.0; r.seam = 1e9; r.surf1 = 0.0; r.surf2 = 0.0; r.fx = 0.0; r.fy = 0.0; r.fdir = vec2(1.0, 0.0);
-    r.rng = ivec2(0); r.key = 0.0; r.bank = 0.0;
+    r.rng = ivec2(0); r.key = 0.0; r.bank = 0.0; r.tight = 0.0; r.broad = 0.0;
     int n = int(scene.stream_info.x + 0.5);
     if (n < 2) return r;
     float best = 1e18, bu = 0.0, bkey = 1e18, near2 = 1e18;      // (near2: to the nearest segment, whichever holds wp)
@@ -377,7 +390,7 @@ WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
     // (2026-12-28: one loop over the three, not three copies of the same sums - this function is pasted into every height)
     // (the bank likewise: by how far wp is PAST it, seen from each - water_course.cpp at(), the same)
     float wide = clamp(bkey4 - bkey, 1e-3, 1.2), wsum = 0.0;
-    vec2 bank = vec2(0.0);    // (past the bank, depth)
+    vec3 bank = vec3(0.0);    // (past the bank, depth, half width)
     vec3 sk = vec3(0.0);      // (each one's own surface)
     vec4 sum = vec4(0.0);     // (surface, relief, foot, slope of the course)
 #ifndef WC_NO_REACH
@@ -400,8 +413,10 @@ WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
         sum += w * vec4(sk[i], relief, wc_foot_at(k, u, wp, Rk, r.big), sd.x);
         vec4 A = scene.stream_pts[k], B = scene.stream_pts[k + 1];
         vec2 q = wp - mix(A.xy, B.xy, u), ab = B.xy - A.xy;
-        bank += w * vec2(length(q) - mix(abs(A.w), abs(B.w), u) * (0.85 + 0.4 * wc_n1((float(k) + u) * 0.7 + (dot(q, vec2(-ab.y, ab.x)) >= 0.0 ? 37.0 : 0.0))),
-                         Rk.x == R.x ? sd.y : r.depth);
+        float hk = mix(abs(A.w), abs(B.w), u);
+        if (i == 0) r.hw = hk;
+        bank += w * vec3(length(q) - hk * (0.85 + 0.4 * wc_n1((float(k) + u) * 0.7 + (dot(q, vec2(-ab.y, ab.x)) >= 0.0 ? 37.0 : 0.0))),
+                         Rk.x == R.x ? vec2(sd.y, hk) : vec2(r.depth, r.hw));
         wsum += w;
     }
     sum *= 1.0 / wsum;
@@ -423,12 +438,11 @@ WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
 #endif
     r.on = true;
     r.dist = sqrt(best);
-    r.hw = mix(abs(P0.w), abs(P1.w), bu);
     r.seg = float(bk) + min(bu, 0.9999);      // (never the next segment's number: outside a bend a point hangs on the joint itself, u = 1)
     r.f = (r.seg - float(R.x)) / float(max(R.y - R.x, 1));
     bank /= wsum;
     r.bank = r.dist - bank.x;
-    if (!r.big) r.depth = bank.y;
+    if (!r.big) { r.depth = bank.y; if (scene.stream_shape[bc].x > 0.0) r.hw = bank.z; }
     // the patterns' frame (see the struct): the joint nearer the point, the segments a (before it) and b (after)
     {
         // (a river: blended over the segments whose regions meet here - water_course.cpp at(), the same)
@@ -443,7 +457,7 @@ WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
                 d5[i] = distance(wp, a + ab * u5[i]);
                 dm = min(dm, d5[i]);
             }
-            float ws = 0.0, sg = 0.0, rp = 0.0, bd = 0.0;
+            float ws = 0.0, sg = 0.0, rp = 0.0, bd = 0.0, hw = 0.0;
             for (int i = 0; i < 5; ++i) {
                 int k = bk - 2 + i;
                 float w = 1.0 - smoothstep(0.0, 12.0, d5[i] - dm);
@@ -451,9 +465,22 @@ WcAt wc_stream_at(vec2 wp, uint cell, bool wet) {
                 ws += w; sg += w * (float(k) + u5[i]);
                 rp += w * mix(scene.stream_pts[max(k - 1, R.x)].z, scene.stream_pts[k].z, u5[i]);
                 bd += w * mix(wc_bend_pt(k, R), wc_bend_pt(k + 1, R), u5[i]);
+                hw += w * mix(abs(scene.stream_pts[k].w), abs(scene.stream_pts[k + 1].w), u5[i]);
             }
             float own = rp / ws;
             r.sseg = sg / ws; r.bend = r.open * bd / ws; r.ramp = mix(own, max(own, r.ramp), 1.0 - r.open);
+            if (scene.stream_shape[bc].x > 0.0) {      // (water_course.cpp at(), the same)
+                hw /= ws;
+                r.dist = max(r.dist + (hw - r.hw) * (1.0 - smoothstep(r.reach - 20.0, r.reach - 1.0, r.dist)), 0.0);
+                r.hw = hw;
+            }
+        }
+        // Its shape follows its width (water_course.cpp shape_of, keep in step; a river's own width counts, blended as above).
+        const vec4 SH = scene.stream_shape[bc];
+        if (SH.x > 0.0) {
+            const float x = r.hw / mix(SH.x, SH.y, r.big ? clamp((r.sseg - float(R.x)) / float(max(R.y - R.x, 1)), 0.0, 1.0) : r.f);
+            r.tight = 1.0 - smoothstep(SH.z, 1.5 * SH.z, x);
+            r.broad = smoothstep(SH.w, 1.16 * SH.w, x) * smoothstep(1.2, 3.4, r.surf - scene.stream_pts[R.y].z);
         }
         r.fx = r.seg * segM; r.fy = r.lat; r.fdir = r.dir;
         const int ja = bu < 0.5 ? bk - 1 : bk;
@@ -541,7 +568,27 @@ float wc_river_bar(WcAt A) {
     float dl = (A.fy - 0.75 * A.hw * (wc_h1(id + 4) - 0.5)) / w + 0.35 * (wc_n1(s * 2.7 + 500.0) - 0.5);
     float q = ds * ds + dl * dl + 0.30 * (wc_n1(s * 9.0 + 520.0) - 0.5);
     float top = 0.45 + 0.45 * wc_h1(id + 5);
-    return top - (top + 1.3) * q;
+    return top - (top + 1.3) * q - 3.0 * A.broad;
+}
+// A narrow passage's wall over the water, e metres out from its edge (water_course.cpp river_wall: what it is made of - keep in step).
+float wc_river_wall(float q, float sd, float e) {
+    vec4 n = wc_n4(vec4(q * 0.83 + sd + 300.0, q * 3.1 + sd + 320.0, q * 0.61 + sd + 340.0, q * 1.3 + sd + 360.0));
+    float o = e - (0.8 + 5.0 * n.x + 2.2 * n.y), T = 7.0 + 8.0 * n.z, ledge = 1.5 + 5.0 * n.w, on = o - T / 2.3;
+    return 0.16 * min(e, 6.0) + min(2.3 * max(o, 0.0), T) + 0.12 * clamp(on, 0.0, ledge) + 2.3 * max(on - ledge, 0.0);
+}
+// A gravel flat's bed over the water (water_course.cpp river_flat - keep in step).
+float wc_river_flat(WcAt A, float q) {
+    float m = clamp(A.hw / 30.0, 0.45, 1.0), y = A.fy / m;
+    vec2 d = abs(y - vec2(0.60, 0.85) * (A.hw / m) * (2.0 * vec2(wc_n1(q * 0.47 + 600.0), wc_n1(q * 0.39 + 640.0)) - 1.0));
+    float H = -0.53 + 1.15 * wc_n2(vec2(q * 1.7, y * 0.10 + 50.0)) + 0.30 * wc_n2(vec2(q * 5.1, y * 0.30 + 90.0));
+    H = mix(min(H, -0.7), H, smoothstep(2.0, 6.0, d.y));
+    return m * mix(-1.9, H, smoothstep(6.5, 14.0, d.x)) - 5.0 * (1.0 - A.broad);
+}
+// A brook's gravel flat (water_course.cpp brook_flat - keep in step).
+float wc_brook_flat(WcAt A) {
+    float q = A.fx * 0.125, d = abs(A.fy - 0.55 * A.hw * (2.0 * wc_n1(q * 0.21 + 600.0) - 1.0));
+    float H = -0.34 + 0.72 * wc_n2(vec2(q * 0.55, A.fy * 0.30 + 50.0)) + 0.18 * wc_n2(vec2(q * 1.7, A.fy * 0.9 + 90.0));
+    return mix(-0.8 * A.depth, H, smoothstep(0.9, 2.3, d)) - 3.0 * (1.0 - A.broad);
 }
 
 // A river's cross-section (water_course.cpp river_carve: the reasons are there - keep in step).
@@ -550,13 +597,14 @@ float wc_river_carve(WcAt A, float h, vec2 wp) {
     float inn = clamp(A.bend * (A.lat >= 0.0 ? 1.0 : -1.0), -1.0, 1.0) * smoothstep(0.0, 6.0, abs(A.lat));
     float ins = max(inn, 0.0), outs = max(-inn, 0.0);
     float x = min(A.dist / W, 1.0), e = max(A.dist - W, 0.0);
-    float cap = A.surf - A.depth * (1.0 - pow(x, 2.6 - 1.4 * ins + 3.0 * outs));
+    float cap = A.surf - A.depth * (1.0 + 0.45 * A.tight) * (1.0 - pow(x, 2.6 - 1.4 * ins + 3.0 * outs + 2.0 * A.tight)), bowl = cap;
     float up = max(A.ramp - A.surf, 0.0) * smoothstep(2.0, 16.0, e), sd = A.lat >= 0.0 ? 211.0 : 97.0;
     float q = A.sseg - float(A.rng.x);
     float spur = 0.6 * wc_n1(q * 0.9 + sd) + 0.4 * wc_n1(q * 2.3 + sd + 40.0);
     float lip = (0.5 + 1.3 * outs - 0.42 * ins) * (0.65 + 0.7 * wc_n1(q * 4.1 + sd + 9.0));
     cap += lip * (1.0 - exp(-1.2 * e)) + 0.05 * e + 0.23 * max(e - 9.0 * ins, 0.0) + 0.22 * max(e - 14.0, 0.0) + A.open * (0.65 + 0.6 * spur) * max(e - 40.0 + 26.0 * spur, 0.0) + up;
-    float r = min(cap, h), kr = clamp(2.0 * (r - A.surf), 0.0, 5.0);
+    if (A.tight > 0.0) cap = mix(cap, bowl + wc_river_wall(q, sd, e) + up, A.tight);
+    float r = min(cap, h), kr = clamp(2.0 * (r - A.surf), 0.0, 5.0 - 3.5 * A.tight);
     if (kr >= 1e-4) {
         float t = clamp(0.5 + 0.5 * (cap - h) / kr, 0.0, 1.0);
         r = mix(cap, h, t) - kr * t * (1.0 - t);
@@ -565,6 +613,7 @@ float wc_river_carve(WcAt A, float h, vec2 wp) {
     r = max(r, min(cap, A.surf + up + 0.6 - 0.10 * max(e - 10.0, 0.0)) - 3.0 * (1.0 - k) - 20.0 * (1.0 - smoothstep(0.2, 1.2, A.surf - scene.stream_pts[A.rng.y].z)));
     if (A.dist < 1.3 * A.hw + 4.0) r = max(r, wc_river_rock(wp, A.seg, A.rng));
     if (A.dist < W) r = max(r, A.surf + wc_river_bar(A));
+    if (A.broad > 0.0 && e < 9.0) r = max(r, A.surf + wc_river_flat(A, q) - 0.14 * e);
     return mix(r, h, smoothstep(A.reach - 25.0, A.reach, A.dist));
 }
 
@@ -618,7 +667,9 @@ float wc_stream_carve(float h, vec2 wp) {
     float e = max(A.dist - hw, 0.0);
     float bed = A.surf - A.depth * (1.0 - 0.35 * smoothstep(0.5, 1.0, A.dist / max(hw, 0.1)));
     float cap = bed + e * 0.55 + max(e - 2.5, 0.0) * 0.45 + 0.25 * max(e - 24.0, 0.0) * max(e - 24.0, 0.0);      // (the side climbs ever faster from 24 m out: water_course.cpp rim_rise)
-    float kr = clamp(2.0 * (min(cap, h) - A.surf), 0.0, 4.0);
+    // (a narrow passage's steep sides, a flat's bars: water_course.cpp carve, the same)
+    if (A.tight > 0.0) { vec4 n = wc_n4(vec4(A.fx * 0.35 + (A.lat >= 0.0 ? 337.0 : 300.0), A.fx * 0.11 + 380.0, 0.0, 0.0)); cap += A.tight * clamp(1.2 * (e - 0.5 - 1.6 * n.x), 0.0, 4.5 + 2.0 * n.y); }
+    float kr = clamp(2.0 * (min(cap, h) - A.surf), 0.0, 4.0 - 2.6 * A.tight);
     float r = min(cap, h);
     if (kr >= 1e-4) {
         float t = clamp(0.5 + 0.5 * (cap - h) / kr, 0.0, 1.0);
@@ -632,6 +683,7 @@ float wc_stream_carve(float h, vec2 wp) {
         float top = A.surf + 0.15 - 0.5 * max(A.dist - (hw + 0.65 * A.depth / 0.55 + 0.35) - 1.0, 0.0);
         r = max(r, min(cap, top) - (1.0 - k));
     }
+    if (A.broad > 0.0 && e < 5.0) r = max(r, A.surf + wc_brook_flat(A) - 0.14 * e);
     // THE BANK BETWEEN TWO REACHES (2026-11-28): where the course doubles back and two reaches at
     // different levels lie side by side (more than 35 cm apart), a narrow bank stands between them
     // just over the higher water - the two surfaces met in a straight line with a sliver of water

@@ -1120,7 +1120,8 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
                     const float speed = rbank::speed_of(std::max(A.z - Bp.z, 0.0f) / L);
                     spec[BR + 1 + 3 * nb]     = glm::vec4(A.x, A.y, Bp.x, Bp.y);
                     spec[BR + 2 + 3 * nb]     = glm::vec4(A.z, Bp.z, 0.5f * (std::abs(A.w) + std::abs(Bp.w)), depth);
-                    spec[BR + 3 + 3 * nb]     = glm::vec4(turn, speed, R.big() ? 1.0f : 0.0f, 0.0f);
+                    spec[BR + 3 + 3 * nb]     = glm::vec4(turn, speed, (R.big() ? 1.0f : 0.0f) + 0.5f * wc::shape_of(R, float(k), std::abs(A.w), A.z - st.pts[size_t(R.last)].z).y,
+                                                              wc::shape_of(R, float(k + 1), std::abs(Bp.w), Bp.z - st.pts[size_t(R.last)].z).y);      // (z: 1 a river, + half of how much of a gravel flat it is at a; w: that at b)
                     ++nb;
                 }
             }

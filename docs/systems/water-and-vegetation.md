@@ -1318,3 +1318,23 @@ scene, where every object has one colour: a layered rock wall was a brown sheet.
 The whole frame, 3440 x 1400, before -> after (ms): river low toward the hill 18.31 -> 18.43, from the bank down the river 15.00 -> 15.11 and
 14.83 -> 15.02, by night 16.16 -> 16.21, up the river 18.63 -> 18.52, under a cut bank 14.71 -> 14.63 and 17.46 -> 17.08: the march across the picture costs about what the
 left-out rays save. On the open sea, where there is little to mirror, some 0.2 - 0.3 ms more (17.01 -> 17.23, 13.05 -> 13.38), with the long steps there (`wt_seak`).
+
+## Rivers and brooks that change along their way (2026-12-31)
+
+The owner: "big sharp boulders at both sides ... flat parts with lots of stones ... narrow passages with cliff-like sides", "also do this at the
+smaller rivers". A course now has **quiet** water, **narrow passages**, **gravel flats** and **stretches of blocks**.
+
+- **One rule: the width.** `water_course.cpp shape_of` compares the half width at a point with the course's quiet one (`Run::shape`, the scene's
+  `stream_shape`, twin in `shaders/water_course.glsl`): much narrower = `At::tight` (walls of 60 degrees out of the water, faster water), much wider =
+  `At::broad` (`river_flat` / `brook_flat`: bars that stand out of the water, side channels, islands; bare washed stones all over).
+- **Where.** The big river and its two mountain arms: `tools/dev/river_reaches.pl` writes the widths and the `boulders` words into `home.streams` from the
+  land beside the water and a hash (same file every time; bridges, the falls and the bluff at the circuit keep theirs). The brooks: chosen while they are
+  laid (`lay_course`: steep = narrow or blocks, level = flat or blocks), never within 26 m of a road or 14 m of a trail; the log's `its reaches by points`.
+- **The rock.** `rock_cliffs.cpp`: the photographed cliff pieces dress a narrow passage's walls (`narrow_near`), a brook's at 0.55 of the size.
+  `rock_formations.cpp place_river_blocks`: great blocks at the water's edge, others against them, rubble heaps. Each block's underside is measured against
+  what lies under it (`Pile`) and it is let down until it rests; one that would go under for the most part is left out. All cores, 110 ms at the start.
+- **Kept off**: trees (`stream_room`), reeds and scrub on flats, in passages and among the blocks; no turf, heather or wood's floor on washed stones.
+- **A trap that was in it**: `terrain_rm_main_light.glsl` faded the whole gravel strip out more than 1.35 km from home (a rule for the sea's shore): far
+  rivers had green banks to the water. A stream's strip no longer asks for it.
+- **Cost** (3440 x 1400, one held view, before -> after): at the brook's step 24.45 -> 24.61 ms, on the big river 17.44 -> 17.62; the blocks not measurable.
+- `VIBE_NO_RIVER_BLOCKS=1`: without the blocks. `VIBE_DUMP_STREAMS=<file>`: the courses as laid. Tests: `[station_river]`, `[water]`.

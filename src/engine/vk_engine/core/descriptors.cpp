@@ -1558,6 +1558,7 @@ void VulkanEngine::update_scene_ubo() {
             data.stream_course[c] = cu ? R.bb : glm::vec4(1e9f, 1e9f, -1e9f, -1e9f);
             data.stream_crange[c] = cu ? glm::vec4(float(R.first), float(R.last), float(R.box0), float(R.nbox)) : glm::vec4(0.0f);
             data.stream_cdepth[c] = glm::vec4(R.depth0, R.depth1, R.reach, R.seg_m);
+            data.stream_shape[c] = R.shape;
         }
         // Where their water can stand round the eye: worked out again when the eye enters another cell of 8 m or the courses change.
         static const bool cells_off = std::getenv("VIBE_NO_STREAM_CELLS") != nullptr;

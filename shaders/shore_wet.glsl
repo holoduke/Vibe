@@ -132,7 +132,9 @@ SwBank sw_bank(vec3 p, bool strip, bool wet) {
         if (over < 1.5) b.stream = st;
         if (!a.big && over < 6.0) b.gravel = st;
         b.slope = a.sslope + (a.drop > 0.05 ? 0.35 : 0.0);
-        if (a.big) { b.slope = max(b.slope, 0.14); b.island = 1.0 - smoothstep(0.74, 0.90, a.dist / max(a.hw, 0.1)); }      // (gravel and cobbles, not silt)
+        float out_k = a.dist / max(a.hw, 0.1);
+        if (a.big) { b.slope = max(b.slope, 0.14); b.island = 1.0 - smoothstep(mix(0.74, 1.04, a.broad), mix(0.90, 1.22, a.broad), out_k); }      // (gravel and cobbles, not silt)
+        else { b.slope = max(b.slope, 0.14 * a.broad); b.island = a.broad * (1.0 - smoothstep(0.9, 1.3, out_k)); }      // (a gravel flat: bare stones all over)
     }
     return b;
 }

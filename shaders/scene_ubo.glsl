@@ -312,6 +312,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   stream_near;       // water_course.glsl wc_near_cell
     uvec4  stream_cells[256];
     vec4   eye_water;         // the water at the eye: x the still level over the datum (water_level.glsl), y 1 = a stream's (terrain_raymarch.frag THE LENS)
+    vec4   stream_shape[8];   // water_course.glsl: per course its quiet half width at the spring and the mouth (0: one shape all along), a narrow passage below z of it, a gravel flat above w
     vec4   layout_end;
 } scene;
 // LAND THAT STAYS GREEN: the height the climate sees at xz, ground height y - round a hill that a place has heaped up for its

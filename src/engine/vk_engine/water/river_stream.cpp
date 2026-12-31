@@ -99,6 +99,7 @@ Made make(int stretch, float wl, int octaves, uint32_t serial) {
             if (!wc::point_along(c, s, 0.0f, p, y, rs.run) || !wc::point_along(c, s - 6.0f, 0.0f, a, ya, rs.run) || !wc::point_along(c, s + 6.0f, 0.0f, b, yb, rs.run)) continue;
             if (std::abs(ya - yb) > 0.5f) continue;                                 // (a fall or a rapid: nothing roots in it)
             const wc::At A = wc::at(c, p);
+            if (A.broad > 0.4f || A.tight > 0.4f || A.rocky > 0.5f) continue;        // (a gravel flat washed bare; the quick water between two walls; blocks along the edge)
             const glm::vec2 d = glm::normalize(b - a + glm::vec2(1e-5f, 0.0f));
             const int id = 100000 + rs.run * 10000 + int(s / river_rule::kStep);
             for (const float way : { 1.0f, -1.0f }) {
