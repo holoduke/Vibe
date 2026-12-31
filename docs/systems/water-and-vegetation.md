@@ -831,8 +831,19 @@ starts").** What the text below says of falls in the main run and in the gorge i
   KEY table) and moved the course up to 54 m off the circuit's start straight, so that the deeper valley takes nothing off the track. After a change:
   `vibe_roadbake`; `vibe_roadbake --baked --rivers --at <points>` prints the ground with the valleys cut. Tests: `[station_river]`.
 - **Falling water has one pattern**, `shaders/falling_water.glsl` (the curtain in `fx_ribbon.frag` kind 14, the chutes in `terrain_rm_main_water.glsl`):
-  clumps with tails and rags of water, two octaves changed over by the falling speed so that nothing is drawn out into a stripe, sides that thin and come
-  apart over a metre and more. `tools/water/fall_preview.cpp` draws it without the game.
+  water torn at every size from 0.9 m down to 3 cm (2026-12-31; a size finer than a pixel is left out), changed over by the falling speed so that nothing is
+  drawn out into a stripe, sides that thin and come apart over a metre and more. White water scatters the light in itself: its normal follows the pattern
+  only a quarter as much as clear water's, or the whole fall is satin. The hash is on whole numbers: a `fract` one gave two neighbouring cells different
+  corners on the card, and the fall had level cuts through it. `tools/water/fall_preview.cpp` draws it without the game.
+- **The water is looked for along the eye's own ray** (2026-12-31, `terrain_rm_main_hit.glsl` `rd_eye`, `wt_ground`). `rm_patch_hit` bends the ray on to the
+  ground it draws, up to 30 cm off the mesh. The water before that ground was searched along the bent ray and shaded along the straight one: every rock of
+  the bed stood in the water's shape - glass spikes at a fall's foot, false ripples in a still pool. What is searched after the ground takes `rd_eye`; the
+  straight ray runs to the ground's height or to the mesh, whichever is farther.
+- **Foam lace** (`terrain_rm_water.glsl` `wt_foam_lace_at`, the shores' too): bubbles of very different size (a radius each, so a wall is an arc), bent by two
+  noises, walls that swell, thin out and break, small bubbles by the walls only. Cells of one size with straight walls were a net laid on the pool.
+- **Nothing goes by the clock times the pixel's own current.** Two pixels whose currents differ by a hundredth are metres apart in the pattern after some
+  minutes: the foam round the stones became a comb of fine lines the longer one played. Either two short phases (`wt_foam_lace`), or one number for the whole
+  pattern: round a stone the stone's own current, `river_piers_u`.
 - **The river jetty** (`levels/city/places/river_jetty/`, model `tools/river_jetty/make_river_jetty.py`): a small timber jetty with an open shelter on the south bank
   of the mouth, the sixth speedboat beside it (`src/engine/speedboat.h` kRiver). At most `kHulls` = 5 boats are kept dry and stir the water at a time.
 

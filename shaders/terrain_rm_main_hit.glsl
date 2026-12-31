@@ -83,6 +83,7 @@
     // only after the whole march and the shading had been paid for. Not
     // when the water plane is nearer than the object (things standing in
     // the water are seen through it).
+    vec3  rd_eye = rd;
     float t_stop = t_water_plane;
     bool  obj_stop = false;
     float t_obj_end = -1.0;     // Unpadded distance to the nearest solid or depth-writing plant.
@@ -217,6 +218,17 @@
         }
     }
 #endif
+    // THE WATER IS LOOKED FOR ALONG THE EYE'S OWN RAY (2026-12-31, the owner's glassy spikes at a fall's foot). rm_patch_hit
+    // bends the ray on to the ground it draws, up to 30 cm off the mesh the pixel lies on. The water before that ground was
+    // found along the bent ray and shaded along the pixel's own: every bump and rock of the bed stood in the water's shape,
+    // 10 cm and more by a steep one. The ground's point is kept, and how far the straight ray goes to be at that height or on
+    // the mesh, the farther of the two: at a fall's sheer rock the nearer one is still in the air before the water.
+    vec3  wt_ground = ro + rd * t;
+    float wt_ground_t = t;
+#ifdef VIBE_HIT
+    rd = rd_eye;
+    if (t > 0.0 && rd.y < -0.04) wt_ground_t = max(t, (wt_ground.y - ro.y) / rd.y);
+#endif
     // An object owns this pixel - unless it stands in the stream with its seen point under the
     // stream's surface (2026-11-28, the owner: "the rocks in the little river are completely visible
     // even when the water is in front of it"). The stream lies above the sea's plane, so the plane
@@ -267,7 +279,7 @@
     //  pixel of a picture near a stream asked for the surface at that same place, one of the dearest look-ups there is.)
     if (scene.stream_info.x > 1.5 && ro.y < scene.water_params.y + scene.water_swell.x + 0.5) {
         // (one copy of the stream in the code: the eye, the ray's end, then 14 halvings)
-        float ta = 0.0, tb = t > 0.0 ? t : 60.0, tm = 0.0, Sc = 0.0;
+        float ta = 0.0, tb = t > 0.0 ? wt_ground_t : 60.0, tm = 0.0, Sc = 0.0;
         bool  found = false;
         RM_ONE_COPY for (int i = 0; i < 16; ++i) {
             vec3  Pm = ro + rd * tm;
@@ -290,7 +302,7 @@
     vec2  wt_swash_g = vec2(0.0);
 #if !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
     if (t_water < 0.0 && t > 0.0 && water_on && !water_only && su_on() && rd.y < -0.004) {
-        vec3  Pg = ro + rd * t;
+        vec3  Pg = wt_ground;
         // Inland banks cannot have sea swash. Reject them before walking
         // the river or sampling the terrain again.
         float sk = wt_sea_k(Pg.xz);
@@ -331,7 +343,7 @@
             // (from the still sea's level up, so it is nothing where the sheet meets the sea: no step along that line)
             float su_lift = su_thick > 0.002 ? clamp(z0 - max(bedZ, 0.0), 0.0, 0.25) : 0.0;
             if (su_lift + swk * S.eta > z0 + 0.002) {
-                float ta = max(0.0, t - (su_lift + swk * S.eta - z0 + 0.3) / -rd.y), tb = t;
+                float ta = max(0.0, wt_ground_t - (su_lift + swk * S.eta - z0 + 0.3) / -rd.y), tb = wt_ground_t;
                 for (int i = 0; i < 9; ++i) {
                     float tm = 0.5 * (ta + tb);
                     vec3  Pm = ro + rd * tm;
@@ -386,23 +398,24 @@
     // (Also where the ray met the river's plane first: the stream's last metres run down into the
     //  river above its level, over a bed that is already under it - there the stream's surface is
     //  the one met first; without this it ended in a cut over the river's flat water.)
-    float t_wend = obj_stream ? t_obj_end : (t_water > 0.0 ? t_water : t);
+    float t_wend = obj_stream ? t_obj_end : (t_water > 0.0 ? t_water : wt_ground_t);
     if (wt_under_y > -1e8) { t_water = wt_under_t; wt_stream_y = wt_under_y; }      // (the eye under the stream's surface: found above, before the sky's pixels were let go)
     else if (t_wend > 0.0 && scene.stream_info.x > 1.5) {
-        vec3 Pb = ro + rd * t_wend;
+        vec3 Pb = obj_stream || t_water > 0.0 ? ro + rd * t_wend : wt_ground;
+        float ye = ro.y + rd.y * t_wend;
         // (one copy of the stream in the code: the ray's end, the point the walk back starts from, then the halvings)
         float Sb = obj_stream_y, ta = 0.0, tb = t_wend, ta0 = 0.0, Sc = 0.0, tm = t_wend;
         bool  over_water = false;
         float fa = 0.0, fb = 0.0;      // (how far the ray is over the surface at ta, > 0, and at tb, < 0)
         int   side = 0;
         RM_ONE_COPY for (int i = obj_stream ? -1 : 0; i < 20; ++i) {
-            vec3  Pm = ro + rd * tm;
+            vec3  Pm = i == 0 ? Pb : ro + rd * tm;
             float Sm = i < 0 ? obj_stream_y : wr_stream_surface(Pm.xz, i == 0 ? Pm.y : -1e9);      // (the ray's end: only whether the water stands over it)
             if (i <= 0) {
                 Sb = Sc = Sm;
                 if (!(Sb > Pb.y + 0.002)) break;
-                fb = Pb.y - Sb;
-                ta = ta0 = tm = max(0.0, t_wend - (Sb - Pb.y + 2.0) / max(-rd.y, 0.04));
+                fb = min(ye, Pb.y) - Sb;
+                ta = ta0 = tm = max(0.0, t_wend - (Sb - ye + 2.0) / max(-rd.y, 0.04));
                 i = 0;
                 continue;
             }
@@ -435,7 +448,7 @@
                     //  between them) and the water was dropped: a cut edge along the seam. Now the water is
                     //  drawn at the bed's own surface height Sb, where the ray crosses it: the edge is where
                     //  the ground rises out of that water.)
-                    float tp = t_wend - (Sb - Pb.y) / max(-rd.y, 1e-3);
+                    float tp = t_wend - (Sb - ye) / max(-rd.y, 1e-3);
                     if (tp > ta0 && tp < t_wend) { t_water = tp; wt_stream_y = Sb; }
                 }
             }

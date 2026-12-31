@@ -191,6 +191,10 @@ void main() {
         coverage *= smoothstep(.0,.13,down) * (1.-smoothstep(.72,1.,down));
         coverage *= smoothstep(.0,.09,min(vUv.x,1.-vUv.x));
         vec3 V = normalize(scene.camera_pos.xyz-vWorld);
+        // (into the water where that stands as high as the foam: by its height over it - it was cut off along the line)
+        float zs = dz_std(texelFetch(u_scene_depth, ivec2(gl_FragCoord.xy), 0).r);
+        float over = (0.05 / max(1.0 - zs, 1e-7) - 0.05 / max(1.0 - dz_std(gl_FragCoord.z), 1e-7)) * max(abs(V.y), .15);
+        coverage *= smoothstep(.0,.05,over + (foam-.5)*.03);
         float vis; vec3 local;
         fxf_light(vWorld,-V,vis,local);
         vec3 lit = scene.sun_color.rgb * scene.sun_color.a * vis * .31 + scene.sky_color.rgb*.49 + local*.21;
@@ -263,10 +267,14 @@ void main() {
         FallWater fw = fall_water(lat, tt, time, v0 + 9.81 * t, px);
         float flow = fall_flow(lat, ang * 3.0, time);
         vec2  look = fall_look(fw, flow, small ? 2.0 * t : t);
-        N = normalize(N - S * clamp(fw.slope.x * 0.35, -0.6, 0.6) + T * clamp(fw.slope.y * 0.10, -0.5, 0.5));
-        if (dot(N, V) < 0.0) N = -N;
         // (torn to air: 0 on the lip, 1 a seventh of a second down - the clumps first, a tongue later than a veil)
         float air = smoothstep(small ? 0.06 : 0.0, small ? 0.34 : mix(0.14, 0.30, flow), t + (fw.body - 0.45) * 0.16);
+        // (glassy water shines by its slopes; white water scatters the light in itself: lit by them as well, the whole fall was satin)
+        // (turned to the eye as the sheet is, before its strands bend it: seen flat along the bend a strand's side turned away and
+        //  was flipped over whole - dark slits with hard edges in the clear water, 2026-12-31)
+        if (dot(N, V) < 0.0) N = -N;
+        N = normalize(N + (T * clamp(fw.slope.y * 0.10, -0.5, 0.5) - S * clamp(fw.slope.x * 0.35, -0.6, 0.6)) * mix(1.0, 0.25, air));
+        N = normalize(N + V * max(0.08 - dot(N, V), 0.0));
         float white = air * mix(0.45, 1.0, look.x);
         // (solid on the bend - the clear water there showed what lies under it - and rags of water with air between below)
         float a = mix(1.0, look.x, smoothstep(0.02, 0.20, t));
