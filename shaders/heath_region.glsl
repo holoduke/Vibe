@@ -134,19 +134,23 @@ float heath_air_open(vec2 p) { float o = heath_air_region(p); return o > 0.004 ?
 #ifndef HEATH_PLACE
 #define HEATH_PLACE(i) scene.heath_place[i]
 #endif
-float heath_place_open(vec2 p) {
+// .x: how much of the land it takes; .y: 1 in it and round it, 0 from kHeathPlaceQuiet beyond it on - the wild heath keeps that far away (2026-12-31: its
+// wine red lay against the violet along the runway).
+const float kHeathPlaceQuiet = 40.0;
+vec2 heath_place(vec2 p) {
     vec4 disc = HEATH_PLACE(0);
     vec2 d = p - disc.xy;
-    if (dot(d, d) >= disc.z * disc.z) return 0.0;
-    float w = hr_vn(p * (1.0 / 23.0) + vec2(5.2, 1.4)) + 0.5 * hr_vn(p * (1.0 / 7.0) + vec2(1.7, 9.2)) - 0.75, o = 0.0;
+    if (dot(d, d) >= disc.z * disc.z) return vec2(0.0);
+    float w = hr_vn(p * (1.0 / 23.0) + vec2(5.2, 1.4)) + 0.5 * hr_vn(p * (1.0 / 7.0) + vec2(1.7, 9.2)) - 0.75; vec2 o = vec2(0.0);
     for (int i = 0; i < int(disc.w); ++i) {
         vec4  L = HEATH_PLACE(1 + 2 * i), H = HEATH_PLACE(2 + 2 * i);
         vec2  pa = p - L.xy, ba = L.zw - L.xy;
         float q = length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0)) + w * H.w;
-        o = max(o, H.z * (1.0 - smoothstep(H.x - H.y, H.x, q)));
+        o = max(o, vec2(H.z * (1.0 - smoothstep(H.x - H.y, H.x, q)), 1.0 - smoothstep(H.x + 12.0, H.x + kHeathPlaceQuiet, q)));
     }
     return o;
 }
+float heath_place_open(vec2 p) { return heath_place(p).x; }
 // ... its flowers: the violet end of the heath's colours (the wild heath runs from wine red)
 float heath_place_hue(float hue, float place_open) { return mix(hue, 0.70 + 0.30 * hue, smoothstep(0.0, 0.25, place_open)); }
 vec3  heath_place_colour(vec3 c, int kind, float place_open) { return kind > 1 ? c : c * mix(vec3(1.0), kind == 0 ? vec3(1.20, 0.72, 2.90) : vec3(1.45, 1.40, 2.25), smoothstep(0.0, 0.25, place_open)); }
@@ -175,7 +179,8 @@ float heath_open(vec2 p) {
     } else if (heath_in_air(p)) {
         o = heath_air_open(p);           // THE AIRFIELD'S HILLS
     } else {
-        o = max(wild_heath_open(p), heath_place_open(p));
+        vec2 mine = heath_place(p);
+        o = max(wild_heath_open(p) * (1.0 - mine.y), mine.x);
     }
     return o;
 }

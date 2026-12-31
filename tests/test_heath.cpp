@@ -378,7 +378,8 @@ TEST_CASE("heath: a place's own - along its lines, off what is built, seen by th
     for (const auto& h : stand) {
         const glm::vec2 m = at + 0.5f * (glm::vec2(h[0]) + glm::vec2(h[0].z, h[0].w));
         CHECK(hh::place_open(m.x, m.y) > 0.5f * h[1].z); CHECK(hh::open(m.x, m.y) >= hh::place_open(m.x, m.y)); CHECK(hh::dispatch_distance(m.x, m.y) == 0.0f);
-        const glm::vec2 a = at + glm::vec2(h[0]), b = at + glm::vec2(h[0].z, h[0].w);
+        const glm::vec2 a = at + glm::vec2(h[0]), b = at + glm::vec2(h[0].z, h[0].w), side = glm::vec2(b.y - a.y, a.x - b.x) / glm::length(b - a) * (h[1].x + 3.0f);
+        for (const glm::vec2 q : { m + side, m - side }) CHECK(hh::open(q.x, q.y) == hh::place_open(q.x, q.y));      // (no wild heath against it)
         for (int i = 0; i <= 60; ++i) { const glm::vec2 p = glm::mix(a, b, float(i) / 60.0f); all += 1.0f; if (hh::cover(p.x, p.y, 58.0f, 1.0f, 0.0f, 20.0f) > 0.5f) body += 1.0f; }
     }
     INFO("covered along the lines: " << body / all); CHECK(body > 0.80f * all);
