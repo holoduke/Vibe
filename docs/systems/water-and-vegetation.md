@@ -1315,6 +1315,12 @@ the rest sliding back. Test: `[water]` in `tests/test_surf.cpp`.
   `terrain_rm_main_water.glsl` `cam_under` shades it (Snell's window, small ripples, the mirror with the bed in it).
   In the tenth of a second in which the lens goes under, the surface is nearer than the nearest thing that is drawn: `compose.frag` fills in
   what it is from below (the mirror of the depths, the sky straight overhead); it was black there (2026-12-31).
+  A ray that has no still water ahead of it (the eye between the still level and a crest, looking up) gets the datum from `wl_plane`, not the
+  sea's level a metre under it: `terrain_raymarch.frag` puts the level at the eye (`eye_water.x`) in its place. Without that the surface stood
+  0.75 m too high until the eye sank under the still level, and then jumped. A pixel whose place on the lens is still in the air while the
+  eye is under looks for the water from the lens on, not from the eye: a crossing before the lens is behind the glass, and the water right
+  behind it takes its place (`terrain_rm_main_hit.glsl`; the bare sea bed showed there). Both passes measure the line from the same point,
+  the eye itself.
 - **The water's light**: `uw_sigma` (extinction), `uw_veil` (scattered light of a sight line, in closed form), `uw_lines` (caustics).
   compose adds the caustics on what faces up, the shafts and the flakes. The scene is drawn smaller than the window: the depths round
   a pixel are mixed by what the water lets through, else every near thing has a pale outline.

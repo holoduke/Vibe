@@ -921,7 +921,9 @@ void main() {
     bool uw = pc.brush_indicator.w < -0.5;
     float uw_h = 0.0, uw_line = 0.0, uw_edge = 0.0;
     if (uw) {
-        vec4  le = pc.inv_view_proj * vec4(sample_uv * 2.0 - 1.0, dz_buf(0.0), 1.0);
+        // (the eye itself, where all sight lines meet, as the water's own pass has it: the near plane's point here, 5 cm on, put the ripples a hand aside, and between
+        //  the two lines stood neither water nor air - dark wedges along the line, 2026-12-31)
+        vec4  le = pc.inv_view_proj * vec4(0.0, 0.0, 1.0, 0.0);
         vec3  ld = view_ray(sample_uv);
         vec2  ls = uw_unpack_slope(lfx.sh_info.w), lx = le.xz / le.w;
         float up = -pc.brush_indicator.x, ut = pc.brush_indicator.y;
