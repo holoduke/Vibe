@@ -182,11 +182,10 @@ inline int detail_bucket_hyst(float detail, int prev, float h = 0.15f) {
 
 // ---- mesh <-> card ------------------------------------------------------------------------
 // Under `imp_px` the card comes in; from kCardBandLo x imp_px down the mesh is gone. In between
-// both are drawn. Outdoor trees keep a small overlap in the middle to
-// preserve coverage where the two silhouettes disagree (veg_cull.comp).
+// both are drawn, each with its share (shaders/veg_draw.glsl veg_share): together over 1 all
+// the way, which keeps the crown closed where the two silhouettes disagree.
 constexpr float kCardBandLo = 0.6f;
 struct CardBlend { bool mesh = true; bool card = false; float f = 0.0f; };
-inline float card_overlap(float f) { return 0.4f * f * (1.0f - f); }
 // A high triangle count can leave only 3% of the sprays in a mesh at
 // the requested crossover. Extend only the card until the crown fills
 // in, retaining the exact mesh start and triangle budget (veg_cull.comp).

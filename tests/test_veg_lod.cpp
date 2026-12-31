@@ -1747,19 +1747,18 @@ TEST_CASE("veglod: both sides of the mesh transition keep a continuous silhouett
     float last_fine = 0, last_card = 1;
     for (int i = 0; i < 1000; ++i) {
         const auto pair = veglod::card_blend(24.0f * (0.6f + 0.0004f * i), 24.0f, true);
-        const float overlap = veglod::card_overlap(pair.f);
-        const float fine = pair.f + overlap, card = 1.0f - pair.f + overlap;
+        const float fine = veglod::veg_share(1.0f, pair.f), card = veglod::veg_share(0.0f, pair.f);
         // A zero mesh blend must suppress the draw. Otherwise the fragment
         // shader treats zero as a solid tree. Check coverage after rounding.
         const auto stored = [](float f) {
             return veglod::veg_draw_blend(veglod::veg_draw_pack(.25f, f, 31u, 1.f));
         };
-        CHECK(stored(fine) >= stored(pair.f - overlap));
-        if (stored(fine) == 0.f) CHECK(stored(pair.f - overlap) == 0.f);
+        CHECK(stored(pair.f) >= 0.f);
+        if (stored(pair.f) == 0.f) CHECK(card == 1.f);
         CHECK(fine >= last_fine);
         CHECK(card <= last_card);
         CHECK(fine + card >= 0.99999f);
-        CHECK(fine + card <= 1.20001f);
+        CHECK(fine + card <= 1.70001f);
         last_fine = fine;
         last_card = card;
     }

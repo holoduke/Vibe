@@ -123,6 +123,24 @@ Twigs just under a pixel wide are drawn a pixel wide, so the outer sprays do not
 
 **Cost** (GPU, 2560 x 1440, the owner's settings, against the version before it, same views): depth and colour of the trees together 1.01 -> 0.84 ms inside a wood, 0.80 -> 0.71 at its edge, 1.04 -> 0.95 over a wood from 45 m up; whole frame 10.29 -> 10.24, 9.80 -> 9.77, 9.50 -> 9.50. Two things pay for it: what is the same all over a spray (air, hue) comes from the vertex shader (`vShellBase`), and since enlarged sprays keep their leaves, every level of detail starts a fifth nearer (`PlantsSys::veg_lod_res_scale`, 0.8; the ray scene and the shadows ask the same function).
 
+## No nets and grids on trees (2026-12-31)
+
+Seen from a boat moving along the river, every tree between 60 and 150 m wore a woven net of dots, and many crowns ended in straight rows of tufts. Four causes:
+
+1. *Mesh and far card were blended per pixel* with a moving noise that the picture's filter was meant to smooth. It does not: the depth itself flickers, and the noise stays
+   as a pattern. Leaves now go a whole spray at a time (`veg.vert`: a spray shrinks at a moment of its own) and the card comes in by twigs that stand still on the tree
+   (`veg_leaf.glsl` `veg_imp_cut`). Each has its share (`veg_draw.glsl` `veg_share`), together over 1 all the way. Only wood, rocks and a plant fading in or out at
+   the end of its range still go by pixels.
+2. *A far card's sprays stood in rows* (point 4 above): `veg_card_tile` lets the rows wave and slide against each other - by nothing at the card's edge, so no spray is cut -
+   and turns each spray by quarters.
+3. *Far firs were solid, round-edged blobs*, which the net had hidden: a texel of the bake is half a metre of twigs and the sky between them. `veg_imp_sample` tears the
+   edges with a grain that stands still in the baked view (`grain`), flat pieces for conifers, and fades it out where a twig is under a pixel.
+4. *A tree went dark when its card took over*: 0.65 of the mesh's brightness for firs, 0.8 for leaf trees, measured on the same trees drawn both ways (setting `tree_impostor_px` 10
+   and 64). `cube.frag` lifts the card there and lets go with the distance; whole woods are now within 5 % (they were up to 20 % darker).
+
+Cost: none measurable (three views, 3440 x 1400: +0.0 to +0.17 ms of 15). Shimmer of a held view, relative to brightness: +1 to +3 %.
+To see such faults, film a ride (`VIBE_FILM_PATH`, `VIBE_TEST_HOLD=1`, `VIBE_SHOT_SEQ`): most of them do not show in a still picture.
+
 ## Forest stands
 
 Until 2026-12-19 a tree was a conifer by one die against its height, so every wood was the same even mix of conifers and broadleaves at a given altitude. `engine/forest_stand.h` now gives the share of conifers at a spot. The streamed woods in `nature/veg_stream.cpp` and the home tile's planting in `world_props.cpp` both ask it.
