@@ -130,7 +130,9 @@ class Server {
     void step_gates(float dt);
     // The doors (npc/door.h): every leaf's step - who stands at an automatic one, who of the NPC world comes to a
     // door on his way, who stands in a leaf's way. use_door: a press of the key at door k (a client's comes as an event).
-    void step_doors(float dt, const std::vector<glm::vec3>* feet = nullptr);       // feet: the players on foot (the game gives them; else those of set_players)
+    struct OnFoot { glm::vec3 pos, velocity; };
+    // `guests`: people of a place's own (no agents of the NPC world) who open the doors those open.
+    void step_doors(float dt, const std::vector<glm::vec3>* feet = nullptr, const std::vector<OnFoot>* guests = nullptr);       // feet: the players on foot (the game gives them; else those of set_players)
     door::Use use_door(size_t k);
     void step_lights(float dt);
 

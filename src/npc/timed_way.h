@@ -32,6 +32,13 @@ struct TimedWay {
         when[n] = when[n-1] + len / pace;
         ++n;
     }
+    // ... and to `p` in that many seconds (two who walk abreast: the second one's corners when the first one has them).
+    void by(glm::vec3 p, float seconds) {
+        if (n >= kMax || seconds <= 0.f) return;
+        at[n] = p;
+        when[n] = when[n-1] + seconds;
+        ++n;
+    }
     float total() const { return n ? when[n-1] + kBlend : 0.f; }
 
     glm::vec3 line(float t, glm::vec3 from = glm::vec3(0)) const {

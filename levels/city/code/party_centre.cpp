@@ -19,6 +19,7 @@
 // 9: one after the other, 210 frames each from frame 1400), VIBE_TEST_PARTY_DANCE=<frame> (the player dances from then on).
 #include "engine/vk_engine.h"
 #include "anim/character_animator.h"
+#include "engine/vk_engine/systems/hold_on.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/story.h"
@@ -35,6 +36,7 @@
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/beach_party.h"
+#include "engine/party_comers.h"
 #include "engine/party_dj.h"
 #include "engine/party_floor.h"
 #include "engine/party_show.h"
@@ -141,6 +143,7 @@ struct Centre {
     Music music; bool clips = false; uint32_t crowd = 0; float crowd_v = 0.0f;
     std::array<Flight, hotel_cast::partySize> flight{}; float alarm = -1.0f; Zone scared = Zone::Hall;
     Game game;
+    party::Comers comers; std::vector<int> comer; double comers_t = -1e9;      // (who comes and goes: party_comers.h; whose place of the rig is which of them; when they were last stepped)
     party::Floor floor; party::dj::Desk desk; int dj = -1; double floor_t = -1e9;      // (the dance floor's people, the DJ's controls: party_floor.h, party_dj.h; when they were last stepped)
     bool put_away = false; glm::vec3 let_go{ 0.0f };      // (bowling took the weapon out of the hands: it comes back; where the ball left the hand)
     bool dances = false; int dance_n = 0; float dance_still = 0.0f;      // (the player dances: which move, how long he has been walking off)
@@ -339,7 +342,7 @@ bool PartyCity::party_dressed(int id) const {
     const Centre& P = S(); const int i = id - hotel_cast::party;
     if (i < 0 || i >= int(P.rig.cast.size()) || i >= hotel_cast::partySize) return false;
     const party::Cast& c = P.rig.cast[size_t(i)];
-    return (!party::staff(c.role) || c.role == Role::Dj) && c.role != Role::Bouncer && (c.zone == Zone::Club || c.zone == Zone::Top || c.role == Role::Queue);
+    return (!party::staff(c.role) || c.role == Role::Dj) && c.role != Role::Bouncer && (c.zone == Zone::Club || c.zone == Zone::Top || c.role == Role::Queue || c.role == Role::Come);
 }
 bool PartyCity::party_indoors() const { const Centre& P = S(); return P.there && P.indoors; }
 // (east of x 21.5 is the foot of the stair up to the street doors: from there the outside may show)
@@ -350,6 +353,12 @@ float PartyCity::party_cellar_lamps(const glm::vec3& at) const {
     return glm::mix(1.0f, 0.07f + 0.93f * P.now.still, P.show);      // (a dark look is dark: the shelves of the bar were as bright in it as in any other)
 }
 bool PartyCity::party_crowd() const { const Centre& P = S(); return P.there && (P.eye == Zone::Club || (P.eye == Zone::Top && P.indoors)); }
+void PartyCity::party_at_doors(const std::function<void(glm::vec3 pos, glm::vec3 velocity)>& each) const {
+    const Centre& P = S();
+    if (!P.there || off() || P.alarm >= 0.0f || !party::club_open(P.hours) || P.t - P.comers_t > 1.0) return;
+    for (const party::Comers::Now& n : P.comers.now)
+        if (n.stop < 0 && n.pos.z > -19.0f && n.pos.z < -9.0f) each(P.at + n.pos, n.speed * glm::vec3(std::sin(n.yaw), 0.0f, -std::cos(n.yaw)));
+}
 void PartyCity::party_frighten(glm::vec3 at) {
     Centre& P = S();
     if (!P.there || P.alarm >= 0.0f) return;
@@ -375,6 +384,14 @@ void PartyCity::party_people_views(std::vector<npc::View>& views, float dt) {
         else P.floor.step(P.beats, dt, energy, glm::vec3(me.x, me.z, here ? (P.dances ? 0.85f : 0.62f) : 0.0f), P.dances);
         P.floor_t = P.t;
     }
+    // WHO COMES AND GOES (engine/party_comers.h): by the clock, and round the player who stands in their way
+    if (P.alarm < 0.0f && !P.comers.body.empty()) {
+        const glm::vec3 me = eng.player_.position - glm::vec3(0.0f, 0.9f, 0.0f) - P.at;
+        if (P.t - P.comers_t > 1.0) P.comers.place(P.t); else P.comers.step(P.t, dt, me, !eng.jeep_driving());
+        P.comers_t = P.t;
+    }
+    // (the stair's shaft and its lobby are one room to the eye: who is on the stair sees who stands at its foot, and the other way about)
+    const bool on_stair = eye.x > 18.0f && eye.x < 30.2f && eye.z < -14.0f && eye.z > -29.5f && eye.y < 3.5f, at_door = P.eye == Zone::Street && glm::distance(eye, glm::vec3(24.0f, 1.8f, -14.0f)) < 14.0f, sealed = party_sealed();
     for (int i = 0; i < int(P.rig.cast.size()) && i < hotel_cast::partySize; ++i) {
         const party::Cast& c = P.rig.cast[size_t(i)];
         npc::View v;
@@ -385,6 +402,7 @@ void PartyCity::party_people_views(std::vector<npc::View>& views, float dt) {
         const bool seen = P.eye == Zone::Club ? c.zone == Zone::Club
                         : c.zone != Zone::Club && !(P.indoors && P.eye == Zone::Top && c.zone == Zone::Hall) && !(P.indoors && P.eye == Zone::Hall && c.zone == Zone::Top && c.at.x > -11.0f);
         v.hidden = !seen || !party::there(c, i, P.hours);
+        if (on_stair && c.zone == Zone::Club && c.at.x > 18.2f && c.at.z < -28.8f) v.hidden = !party::there(c, i, P.hours);
         v.look = uint8_t(0x20 | int(w & 15u));      // (who dressed up - party_dressed - wears the "club" rows of wear.txt; until 2026-12-24 a third of them came in office wear and a third as they walk the street)
         if (party::staff(c.role) && c.role != Role::Dj) v.look = uint8_t((c.zone == Zone::Hall ? 0xC8 : 0xC0) | int(w & 7u));      // (the hall: the shops' staff outfit; club and restaurant: black, npc.h is_house_staff)
         if (c.role == Role::Bouncer) {      // two different broad men: the first of the eight looks who is one, and is not the other
@@ -433,6 +451,21 @@ void PartyCity::party_people_views(std::vector<npc::View>& views, float dt) {
             v.style = c.a % 3 == 0 ? kWash : uint8_t(1); break; }
 
         case Role::Tap: v.style = kTap; break;
+        case Role::Come: {
+            const int k = P.comer[size_t(i)]; if (k < 0) { v.hidden = true; break; }
+            const party::Comers::Body& b = P.comers.body[size_t(k)]; const party::Comers::Now& n = P.comers.now[size_t(k)];
+            static constexpr uint8_t kManner[8] = { 0, 1, 6, 7, 8, 9, 14, 15 };      // (no hands in the pockets and no phone on a stair with a rail: npc.h `look % 8`)
+            v.look = uint8_t(0x20 | kManner[w & 7u] | (w >> 3 & 1u) << 7);
+            v.pos = P.at + n.pos; v.yaw = n.yaw; v.aim = v.pos + glm::vec3(3.0f * std::sin(n.yaw), 1.45f, -3.0f * std::cos(n.yaw));
+            const bool below = n.pos.y < -0.8f;
+            v.hidden = !party::there(c, i, P.hours) || (P.eye == Zone::Club ? sealed && !below : on_stair || at_door ? false : below || P.eye != Zone::Street);
+            if (n.stop < 0 && n.speed > 0.12f) { v.pose = npc::Pose::Walk; v.speed = n.speed; v.style = 0; break; }
+            const bool two = std::any_of(P.comers.body.begin(), P.comers.body.end(), [&](const auto& o) { return o.party == b.party && o.slot != b.slot; });
+            if (n.stop < 0) { v.style = 0; break; }
+            if (n.stop == 1 && n.pos.z > -39.5f) { v.style = 7; v.aim = P.at + kLobbyBall; break; }      // (under the great ball: a look up at it)
+            if (n.stop == 1) { v.style = 0; break; }                                                      // (at the cloakroom's counter)
+            v.style = two ? uint8_t(6) : n.stop == 0 ? uint8_t(3) : kSway;
+            break; }
         case Role::Dance: {
             v.style = kDance; const int k = dancer[size_t(i)]; if (k < 0) break;
             const party::Floor::Body& b = P.floor.body[size_t(k)]; const party::Goal& g = b.goal; const uint32_t who_ = uint32_t(i);
@@ -486,13 +519,13 @@ void PartyCity::party_people_views(std::vector<npc::View>& views, float dt) {
         default: break;
         }
         // A SHOT: whoever is on that floor (and in the street) makes for the plaza; who finds no way keeps down
-        if (P.alarm >= 0.0f && !v.hidden && (c.zone == P.scared || c.zone == Zone::Street)) {
+        if (P.alarm >= 0.0f && !v.hidden && ((c.role == Role::Come ? party::zone_of(v.pos.y - P.at.y) : c.zone) == P.scared || c.zone == Zone::Street)) {
             Flight& f = P.flight[size_t(i)];
             const float t = P.alarm - 0.1f * float((i * 7) % 16);
             if (t > 0.0f) {
                 const bool sat = v.pose == npc::Pose::Sit;
                 const float floor = c.zone == Zone::Club ? kLowY : c.zone == Zone::Top ? 5.9f : c.zone == Zone::Hall ? 0.3f : 0.18f;
-                const glm::vec3 seat = v.pos, start = P.at + glm::vec3(c.at.x, floor, c.at.z) - glm::vec3(std::sin(c.yaw), 0.0f, -std::cos(c.yaw)) * (sat ? 0.55f : 0.0f);
+                const glm::vec3 seat = v.pos, start = c.role == Role::Come ? v.pos : P.at + glm::vec3(c.at.x, floor, c.at.z) - glm::vec3(std::sin(c.yaw), 0.0f, -std::cos(c.yaw)) * (sat ? 0.55f : 0.0f);
                 const glm::vec3 goal = P.at + glm::vec3(c.zone == Zone::Club || c.zone == Zone::Street ? 20.0f + 0.7f * float(i % 9) : -6.0f + 1.1f * float(i % 12), 0.18f, 4.0f + 1.2f * float(i % 5));
                 if (nav && f.path.empty()) {
                     if (!f.request && t >= f.retry && asked < 3) { f.request = nav->request_path(start, goal, 0.3f); ++asked; }
@@ -534,6 +567,8 @@ void PartyCity::party_tick(float dt) {
         const res::Blob b = res::read(pk->uri("afterglow.rig"));
         if (!b.ok) { log::warnf("[party] afterglow.rig missing - the party centre stands empty"); return; }
         P.rig = party::parse(b.text()); P.at = site->at;
+        static const bool none_comes = std::getenv("VIBE_NO_COMERS") != nullptr;      // nobody comes and goes at the club (party_comers.h; to measure)
+        P.comers = none_comes ? party::Comers{} : party::Comers::make(P.rig); P.comer.assign(P.rig.cast.size(), -1); for (size_t k = 0; k < P.comers.body.size(); ++k) P.comer[size_t(P.comers.body[k].cast)] = int(k);
         P.floor = party::Floor::make(P.rig); P.floor.bar_lo = { -5.45f, -36.9f }; P.floor.bar_hi = { -5.15f, -27.8f };      // (along the bar, behind its stools: tools/party/party_club.py)
         for (const glm::vec2 c : { glm::vec2(-2.6f, -27.0f), glm::vec2(10.6f, -27.0f), glm::vec2(-2.6f, -40.2f), glm::vec2(10.6f, -40.2f) }) P.floor.block.push_back(glm::vec3(c, 0.62f));
         for (const glm::vec2 c : { glm::vec2(12.9f, -30.2f), glm::vec2(13.2f, -35.6f), glm::vec2(-4.5f, -26.0f), glm::vec2(6.6f, -25.4f), glm::vec2(1.2f, -24.9f) }) P.floor.block.push_back(glm::vec3(c, 0.32f));      // (the standing tables)
@@ -552,6 +587,7 @@ void PartyCity::party_tick(float dt) {
     P.whole = P.there && package_whole("afterglow");
     using Parts = std::vector<CastleMeshGpu>;
     Parts* protos = static_cast<Parts*>(P.protos); Parts* parts = static_cast<Parts*>(P.parts);
+    { auto stair = party::club_stair(); stair.top += P.at; eng.sys<HoldOnSys>().flight("afterglow", P.there ? &stair : nullptr); }
     if (!P.there) {
         if (P.smoking) club_smoke(P, dt);
         lights::black_light() = 0.0f;

@@ -124,6 +124,35 @@ def cellar_lobby():
     n.who('sit', -.9, -.36, .54, 0, (.2, -1.2, 1.1), 1); n.who('dine', .8, -.36, .54, 0, (.2, -1.25, .82), 2); Fr(29.76, 34.0, F, -math.pi / 2).who('sit', -1.2, -.36, .54, 0, (-.2, -.8, 1.1), 3); Fr(29.76, 34.0, F, -math.pi / 2).who('sit', .1, -.36, .54, 0, (-1.0, -.7, 1.1), 4)
 
 
+def who_comes():
+    """The lobby's own guests, and WHO COMES AND GOES (src/engine/party_comers.h): alone or in twos, each with a place on the plaza, one in
+    the lobby and one in the hall. Last of all in the rig: how somebody looks and dances follows from his number in it."""
+    def yaw(p, q): return math.atan2(q[0] - p[0], q[1] - p[1])            # (the way from p to q as the game has it: 0 looks north)
+    def stands(role, p, q, z, *extra): RIG.append('cast %s %.3f %.3f %.3f %.4f %.3f %.3f %.3f%s' % (role, p[0], z, -p[1], yaw(p, q), q[0], z + 1.45, -q[1], ''.join(' %g' % e for e in extra)))
+    trio = ((26.55, 38.75), (27.45, 39.05), (26.85, 39.65)); mid = (26.95, 39.15)
+    for p in trio: stands('sway', p, mid, LOW)                            # three who talk under the great ball
+    stands('view', (19.75, 38.0), (18.2, 38.0), LOW)                      # ... and one before a picture
+    # the plaza (z .18), the lobby and how long, the hall and how long; in a pair each half turned to the other
+    P = ((((28.60, 5.20), (28.20, 4.50)), ((22.35, 40.72), (21.60, 40.72)), 9, ((16.30, 29.60), (17.00, 29.30)), 78),
+         (((31.00, 8.20),), ((24.70, 37.30),), 11, ((12.70, 32.95),), 84),
+         (((27.05, -.35), (26.30, -.60)), ((25.35, 37.60), (24.60, 36.95)), 12, ((15.95, 36.75), (15.40, 36.20)), 76),
+         (((19.90, 1.60), (20.05, 2.38)), ((22.35, 40.72), (21.60, 40.72)), 10, ((13.90, 27.75), (14.60, 27.35)), 72),
+         (((17.20, 6.30),), ((24.70, 37.30),), 9, ((12.80, 38.40),), 80),
+         (((15.60, 2.40),), ((22.35, 40.72),), 9, ((27.40, 34.30),), 66),
+         (((23.90, -2.60), (23.15, -2.40)), ((25.35, 37.60), (24.60, 36.95)), 10, ((15.00, 31.20), (15.70, 30.60)), 75))
+    for k, (out, lobby, s1, hall, s2) in enumerate(P):
+        two = len(out) == 2
+        def turned(p, i, towards):                                        # (half to the friend beside him, half to what they came for)
+            if not two: return towards
+            f = p[1 - i]; a, b = (f[0] - p[i][0], f[1] - p[i][1]), (towards[0] - p[i][0], towards[1] - p[i][1]); la, lb = math.hypot(*a), math.hypot(*b)
+            return (p[i][0] + a[0] / la + b[0] / lb, p[i][1] + a[1] / la + b[1] / lb)
+        for i in range(len(out)):
+            stands('come', out[i], turned(out, i, (24.0, 9.0)), TOP + .12, k, i)
+            at_desk = lobby[i][1] > 39.5
+            for which, p, q, s in ((1, lobby[i], (lobby[i][0], 43) if at_desk else (24.0, 36.2), s1), (2, hall[i], turned(hall, i, (3.0, 33.6) if hall[i][0] < 18 else (29.8, 34.0)), s2)):
+                RIG.append('stop %d %d %d %.3f %.3f %.3f %.4f %g' % (k, i, which, p[0], LOW, -p[1], yaw(p, q), s))
+
+
 def beer_tap(f, x, y, z):
     """A chrome column with two levers on the counter, worked from +y."""
     f.lathe('chrome', [(.055, 0), (.055, .015), (.028, .03), (.026, .30), (.034, .32), (.034, .36), (0, .372)], x, y, z, 24); f.cyl('chrome', (x - .10, y, z + .335), (x + .10, y, z + .335), .022, 16)

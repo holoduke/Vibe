@@ -10,6 +10,7 @@
 #include "npc/handholds.h"
 #include "npc/npc.h"
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace vibe {
@@ -22,7 +23,8 @@ void HoldOnSys::people(const npc::View& v, const glm::mat4& model, anim::Charact
     const int own = (v.id * 2654435761u >> 27) % 4u ? 1 : 0;                  // (most of them the right hand)
     const int lead = (in.hold_hands >> own) & 1u ? own ^ 1 : own;
     const bool there = (globe::current().home && npc::handholds::airfield(eng.sys<CharterSys>().seen(), v.pos, v.yaw, lead, aid)) ||
-                       (eng.npc_ && eng.npc_->bus_aid(v.pos, v.yaw, aid));
+                       (eng.npc_ && eng.npc_->bus_aid(v.pos, v.yaw, aid)) ||
+                       std::any_of(flights_.begin(), flights_.end(), [&](const auto& f) { return npc::handholds::flight(f.second, v.pos, v.yaw, aid); });
     if (!there) return;
     in.footholds = aid.feet;
     if (!in.hold_hands) in.hold_halflife = .15f;      // (they reach for it and let go of it in no hurry)

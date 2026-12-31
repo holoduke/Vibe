@@ -33,16 +33,18 @@ inline float hash01(uint32_t k, uint32_t salt) {
 }
 
 // ------------------------------------------------------------------ the rig
-enum class Role : uint8_t { Clerk, Watch, Bowl, Arcade, Pool, Cue, Dine, Sit, Dj, Shake, Tap, Dance, Sway, Bouncer, Queue, Chef, Waiter, View, Fresh, Count };
-constexpr const char* kRole[] = { "clerk", "watch", "bowl", "arcade", "pool", "cue", "dine", "sit", "dj", "shake", "tap", "dance", "sway", "bouncer", "queue", "chef", "waiter", "view", "fresh" };
+enum class Role : uint8_t { Clerk, Watch, Bowl, Arcade, Pool, Cue, Dine, Sit, Dj, Shake, Tap, Dance, Sway, Bouncer, Queue, Chef, Waiter, View, Fresh, Come, Count };
+constexpr const char* kRole[] = { "clerk", "watch", "bowl", "arcade", "pool", "cue", "dine", "sit", "dj", "shake", "tap", "dance", "sway", "bouncer", "queue", "chef", "waiter", "view", "fresh", "come" };
 static_assert(sizeof(kRole) / sizeof(kRole[0]) == size_t(Role::Count));
 enum class Zone : uint8_t { Street, Hall, Club, Top };      // (the plaza and the doors; lanes, arcade, pool; the cellar; the restaurant and its terrace)
 struct Cast { Role role{}; Zone zone{}; glm::vec3 at{ 0.0f }; float yaw = 0.0f; glm::vec3 aim{ 0.0f }; int a = 0, b = 0; };
 struct Par { glm::vec3 at{ 0.0f }, dir{ 0.0f, -1.0f, 0.0f }; };
+struct Stop { int party = 0, slot = 0, which = 0; glm::vec3 at{ 0.0f }; float yaw = 0.0f, stay = 0.0f; };      // where who comes and goes (role Come: a the party, b his place in it) stands a while: engine/party_comers.h
 struct Rig {
     std::vector<Par> lasers, fogs;                       // (the club's laser boxes and fog machines, with their way)
     std::vector<glm::vec3> strobes, tubes;               // (strobe lamps; the black light tubes' middles)
     std::vector<Cast> cast;
+    std::vector<Stop> stops;
     std::vector<glm::vec3> lanes, heads, fires, jets;
     std::vector<Par> pars;
     std::vector<std::pair<glm::vec3, int>> speakers;
@@ -71,6 +73,7 @@ inline Rig parse(std::string_view text) {
         else if (std::sscanf(line, "fog %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) == 6) r.fogs.push_back({ a, glm::normalize(b) });
         else if (std::sscanf(line, "strobe %f %f %f", &a.x, &a.y, &a.z) == 3) r.strobes.push_back(a);
         else if (std::sscanf(line, "tube %f %f %f", &a.x, &a.y, &a.z) == 3) r.tubes.push_back(a);
+        else if (Stop s; std::sscanf(line, "stop %d %d %d %f %f %f %f %f", &s.party, &s.slot, &s.which, &s.at.x, &s.at.y, &s.at.z, &s.yaw, &s.stay) == 8) r.stops.push_back(s);
         else if (std::sscanf(line, "speaker %f %f %f %d", &a.x, &a.y, &a.z, &k) == 4) r.speakers.push_back({ a, k });
         else if (std::sscanf(line, "ball %f %f %f %f", &a.x, &a.y, &a.z, &yaw) == 4) r.ball = glm::vec4(a, yaw);
         else if (std::sscanf(line, "haze %f %f %f", &a.x, &a.y, &a.z) == 3) r.haze = a;
@@ -103,6 +106,7 @@ inline bool there(const Cast& c, int i, float h) {
     if (c.role == Role::Bouncer) return between(h, kDoorFrom, kClubShut);
     if (c.role == Role::Queue) return between(h, kDoorFrom, 1.5f) && hash01(uint32_t(i), 3u) < 0.4f + 0.6f * ramp(since(h, kDoorFrom), 1.0f, 6.0f, 1.5f);
     if (c.zone == Zone::Club && c.a >= kHouseGuest) return between(h, 21.0f, kClubShut);
+    if (c.role == Role::Come) return between(h, kClubOpen, kClubShut);
     if (staff(c.role)) return c.zone == Zone::Club ? club_open(h) : hall_open(h);
     if (c.role == Role::Bowl) return attendance(c.zone, h) > 0.0f && (attendance(c.zone, h) > 0.9f || (c.a % 2) == 0);      // (by day every second lane)
     return hash01(uint32_t(i), 5u) < attendance(c.zone, h);

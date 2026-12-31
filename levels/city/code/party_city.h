@@ -27,6 +27,7 @@ template<> struct VulkanEngine::Sys<PartyCityTag> final : PartySys {      // (a 
     bool party_indoors() const override;
     bool party_sealed() const override;
     bool party_crowd() const override;
+    void party_at_doors(const std::function<void(glm::vec3 pos, glm::vec3 velocity)>& each) const override;
     void party_frighten(glm::vec3 at) override;
     void party_lights_add_all(glm::vec3 eye, float night) const override;
     void party_centre_fx(glm::vec3 eye, const std::function<void(glm::vec3, glm::vec3, float, float, float, float, glm::vec3)>& beam, const std::function<void(glm::vec3, float, glm::vec3)>& blob) const override;

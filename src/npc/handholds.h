@@ -23,6 +23,7 @@ struct Hold {
 };
 struct Aid {
     anim::Footholds feet;                               // n 0: an ordinary walk
+    int before = 0;                                     // of a long stair: the places before the first of these (an even number)
     Hold hand[2];                                       // left, right
     bool any() const { return feet.n > 0 || hand[0].kind || hand[1].kind; }
 };
@@ -73,6 +74,73 @@ inline bool jet(glm::vec3 d, float yaw, int lead, Aid& o) {
         o.hand[h] = {Hold::Rail, {x, rail_y(x) + .035f * open, kMid + side * kRailOut}, .024f, open};
     }
     if (f.u < anim::footholds::kFrom || f.u > float(f.n) + anim::footholds::kPast) f.n = 0;
+    return o.any();
+}
+
+// ---- a straight flight of stairs with a hand rail each side, perhaps one landing in it ----
+// Whoever has such a stair and people on it tells people/hold_on.cpp of it (HoldOnSys::flight).
+struct Flight {
+    glm::vec3 top{0.f};                                 // the middle of its upper edge, on the floor above
+    glm::vec2 down{0.f, -1.f};                          // (x, z), unit: the way down
+    int treads = 0, landing = 0;                        // between the two floors; which of them (1 ..) is `land` longer, 0 none
+    float going = .3f, riser = .17f, land = 0.f;
+    float half = 1.f;                                   // its half width ...
+    float rail = 1.f, rail_h = .95f;                    // ... and its rails: from the middle, over the treads' far edges
+
+    float before(int tread) const { return going * float(tread) + (landing && tread >= landing ? land : 0.f); }      // from the upper edge to that tread's far one
+    // (the rails of the party centre's stair are straight from one tread's far edge to that of the fourth after it: near enough for a hand)
+    float rail_y(float a) const {
+        const auto h = [&](int t) { return top.y - riser * float(t < treads ? t : treads + 1) + rail_h; };
+        if (a < before(1)) return glm::mix(top.y + rail_h, h(1), std::clamp((a + .1f) / (before(1) + .1f), 0.f, 1.f));
+        int k = 1;
+        while (k + 4 < treads && before(k + 4) < a) k += 4;
+        const int e = std::min(k + 4, treads);
+        return glm::mix(h(k), h(e), std::clamp((a - before(k)) / (before(e) - before(k)), 0.f, 1.f));
+    }
+};
+inline bool flight(const Flight& s, glm::vec3 p, float yaw, Aid& o) {
+    const glm::vec2 r(p.x - s.top.x, p.z - s.top.z), right(-s.down.y, s.down.x);      // (to the right of who goes down)
+    const float a = glm::dot(r, s.down), b = glm::dot(r, right), all = s.before(s.treads), bottom = -s.riser * float(s.treads + 1);
+    if (std::abs(b) > s.half || a < -1.2f || a > all + 1.2f || p.y > s.top.y + .4f || p.y < s.top.y + bottom - .4f) return false;
+    const float out = std::sin(yaw) * s.down.x - std::cos(yaw) * s.down.y;
+    if (std::abs(out) < .55f) return false;
+    const float way = out > 0.f ? 1.f : -1.f;
+    // every place for a foot from the floor above to the floor below: two on each, one to a tread, some more on the landing
+    constexpr int kMost = 96;
+    glm::vec2 q[kMost];                                 // (along, height)
+    int n = 0;
+    const auto put = [&](float along, float y) { if (n < kMost) q[n++] = {along, y}; };
+    put(-.15f - s.going, 0.f); put(-.15f, 0.f);
+    for (int k = 1; k <= s.treads; ++k) {
+        const float y = -s.riser * float(k), from = s.before(k - 1) + .5f * s.going;
+        put(from, y);
+        if (k == s.landing) { const int more = std::max(1, int(std::lround(s.land / .45f))); for (int j = 1; j <= more; ++j) put(from + s.land * float(j) / float(more), y); }
+    }
+    put(all + .5f * s.going + .05f, bottom); put(all + .5f * s.going + .50f, bottom);
+    if (way < 0.f) for (int k = 0; k < n / 2; ++k) std::swap(q[k], q[n - 1 - k]);
+    // Those about the body: the first of them an even number from the beginning, so a foot keeps its places as they move on.
+    int at = 0;
+    while (at < n - 2 && (q[at + 1].x - a) * way < 0.f) ++at;
+    const int first = std::clamp(2 * ((at - 6) / 2), 0, std::max(0, 2 * ((n - anim::Footholds::kMax + 1) / 2)));
+    auto& f = o.feet;
+    o.before = first;
+    f.way = s.down * way;
+    for (int k = first; k < n; ++k) f.add({s.top.x + s.down.x * q[k].x + right.x * b, s.top.y + q[k].y, s.top.z + s.down.y * q[k].x + right.y * b});
+    f.u = f.where(p);
+    f.arms = .28f;
+    if (f.u < anim::footholds::kFrom && first == 0) f.n = 0;
+    if (f.u > float(f.n) + anim::footholds::kPast && first + f.n >= n) f.n = 0;
+    // the rail he walks beside: the hand slides down it a little ahead; going up it takes hold ahead and lets the body come past
+    const int side = b > 0.f ? 1 : -1;
+    if (std::abs(s.rail - std::abs(b)) < .62f && std::abs(b) < s.rail) {
+        const int h = float(side) * way > 0.f ? 1 : 0;
+        float x, open = 0.f;
+        if (way > 0.f) x = a + .10f;
+        else { const auto g = regrip(-a, 2.f * s.going, .34f, .34f); x = -g.at; open = g.open; }
+        const float on = std::clamp(x, 0.f, all), ahead = (on - a) * way;
+        if (ahead > -.16f && ahead < .40f)
+            o.hand[h] = {Hold::Rail, {s.top.x + s.down.x * on + right.x * s.rail * float(side), s.rail_y(on) + .035f * open, s.top.z + s.down.y * on + right.y * s.rail * float(side)}, .022f, open};
+    }
     return o.any();
 }
 

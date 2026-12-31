@@ -35,6 +35,7 @@ template<> struct VulkanEngine::Sys<PartySysTag> : SysBase {
     virtual bool party_indoors() const { return false; }                                    // the eye is inside the building, on any floor: sound_env.cpp
     virtual bool party_sealed() const { return false; }                                     // the eye is in the cellar where no window, door or stair shows the outside: what grows, the ground, the sea and the clouds are not drawn (nature/vegetation.cpp, nature/plant_gpu.cpp, terrain/terrain_patches.cpp, water/water_grid.cpp, render/atmosphere.cpp)
     virtual bool party_crowd() const { return false; }                                      // the eye is among a crowd there: npc_world.cpp shows more bodies
+    virtual void party_at_doors(const std::function<void(glm::vec3 pos, glm::vec3 velocity)>&) const {}      // who of its people is walking near a street door: places/doors.cpp opens it for them
     virtual void party_frighten(glm::vec3) {}                       // a shot: whoever of its people is near makes for the doors
     virtual void party_lights_add_all(glm::vec3, float) const {}   // render/lights.cpp, each frame
     virtual void party_centre_fx(glm::vec3, const std::function<void(glm::vec3, glm::vec3, float, float, float, float, glm::vec3)>&, const std::function<void(glm::vec3, float, glm::vec3)>&) const {}      // fx.cpp: as beach_party_fx

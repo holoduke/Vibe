@@ -1,12 +1,15 @@
 // One foot to a tread, a hand on the rail (anim/footholds.h, npc/handholds.h): over the jet's stairs and through a bus's door, both ways.
+#include "engine/party_comers.h"
 #include "npc/bus_ride.h"
 #include "npc/handholds.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdio>
+#include <fstream>
 #include <functional>
 #include <set>
+#include <sstream>
 
 using namespace vibe;
 using namespace vibe::npc;
@@ -59,9 +62,9 @@ Seen walk(const TimedWay& w, bool back, const Aidf& aid, const Floor& floor, boo
             if (q.swing < 0) {
                 const float d = glm::length(glm::vec2(an.x - body.x, an.z - body.z) * glm::abs(f.way));
                 o.stretch = std::max(o.stretch, std::sqrt(d * d + (hy - an.y) * (hy - an.y)) / leg.length);
-                const int k = fh::stands(odd, f.u);
+                const int in = fh::stands(odd, f.u), k = in + a.before;
                 if (k != stood[odd]) { ++o.places[odd]; if (stood[odd] != -99 && k != stood[odd] + 2) ++o.skipped; stood[odd] = k; }
-                if (std::abs(q.ball.y - f.place(k).y) > 1e-4f) ++o.wrong;
+                if (std::abs(q.ball.y - f.place(in).y) > 1e-4f) ++o.wrong;
             }
             if (have && last[odd].w > .999f) {
                 const float v = glm::length(q.ball - last[odd].ball) / kDt;
@@ -133,5 +136,36 @@ TEST_CASE("through a bus's door: a foot on the step, a foot on the floor, a hand
         CHECK(s.held[0] > .8f);
         CHECK(s.held[1] > .5f);
         CHECK(s.reach < .625f);
+    }
+}
+
+TEST_CASE("on the club's stair every tread gets a foot, and the hand beside the rail is on it", "[npc][handholds][party]") {
+    const handholds::Flight f = party::club_stair();
+    const bool print = std::getenv("HOLDS_PRINT") != nullptr;
+    const Floor floor = [&](float, float z) {
+        const float a = f.top.z - z;
+        if (a <= 0.f) return f.top.y;
+        for (int k = 1; k <= f.treads; ++k) if (a < f.before(k)) return f.top.y - f.riser * float(k);
+        return f.top.y - f.riser * float(f.treads + 1);
+    };
+    std::ifstream file("levels/city/places/afterglow/afterglow.rig"); std::stringstream text; text << file.rdbuf();
+    const auto comers = party::Comers::make(party::parse(text.str()));
+    REQUIRE(comers.body.size() > 1);
+    for (const auto& b : comers.body) {
+        if (b.party != 0) continue;
+        for (const int way : {0, 2}) {
+            const auto s = walk(b.way[way], false, [&](glm::vec3 p, float yaw, Aid& a) { return handholds::flight(f, p, yaw, a); }, floor, print);
+            tell(way ? (b.slot ? "club up 2" : "club up") : b.slot ? "club dn 2" : "club down", s);
+            CHECK(s.places[0] + s.places[1] >= 37);
+            CHECK(s.skipped == 0);
+            CHECK(s.wrong == 0);
+            CHECK(s.sunk < .04f);
+            CHECK(s.slid < .02f);
+            CHECK(s.fastest < 4.6f);
+            CHECK(s.stretch < 1.03f);
+            CHECK(s.hip_rate < .75f);
+            CHECK((b.slot == (way ? 0 : 1) ? s.held[0] + s.held[1] == 0.f : s.held[1] > 15.f));      // (down the first one has the rail, up the other one)
+            CHECK(s.reach < .66f);
+        }
     }
 }

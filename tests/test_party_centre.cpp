@@ -1,6 +1,7 @@
 // [party] engine/party_centre.h: the rig, the hours, the pins, the score, the throw.
 #include "engine/party_bowler.h"
 #include "engine/party_centre.h"
+#include "engine/party_comers.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include <algorithm>
@@ -41,6 +42,57 @@ TEST_CASE("the mirror balls over the club's way in hang clear of everybody's hea
     // the great ball is a thing the game turns: its place in the code is the generator's
     std::ifstream py("tools/party/party_balls.py"), cpp("levels/city/code/party_centre.cpp"); std::stringstream a, b; a << py.rdbuf(); b << cpp.rdbuf();
     REQUIRE(a.str().find("LOBBY_BALL = (24.0, 36.2, CH - 1.42, .64)") != std::string::npos); REQUIRE(b.str().find("kLobbyBall{ 24.0f, -2.04f, -36.2f }") != std::string::npos); REQUIRE(b.str().find("kLobbyBallR = 0.64f") != std::string::npos);
+}
+
+TEST_CASE("who comes and goes at the club never walks into anybody or anything", "[party][comers]") {
+    const auto r = rig(); auto c = party::Comers::make(r);
+    REQUIRE(c.body.size() == 11); REQUIRE(c.party.size() == 7);
+    struct Box { glm::vec3 lo, hi; }; std::vector<Box> box;
+    { std::ifstream f("levels/city/places/afterglow/afterglow.col"); std::string l; while (std::getline(f, l)) { Box b; if (std::sscanf(l.c_str(), "box %f %f %f %f %f %f", &b.lo.x, &b.lo.y, &b.lo.z, &b.hi.x, &b.hi.y, &b.hi.z) == 6) box.push_back(b); } }
+    REQUIRE(box.size() > 500);
+    constexpr float dt = 1.0f / 30.0f; float apart = 1e9f, pair = 1e9f, wall = 1e9f, others = 1e9f, fast = 0.0f, spin = 0.0f, jump = 0.0f; double stair = 0.0; int bad = 0, tight = 0;
+    std::vector<party::Comers::Now> was;
+    c.place(0.0);
+    for (double t = 0.0; t < double(party::Comers::kRound); t += double(dt)) {
+        c.place(t); int on = 0;
+        for (size_t i = 0; i < c.now.size(); ++i) {
+            const auto& n = c.now[i]; const glm::vec2 p(n.pos.x, n.pos.z);
+            on += n.stop < 0 && n.pos.y < 0.0f && n.pos.y > -5.2f; fast = std::max(fast, n.speed);
+            if (!was.empty()) { jump = std::max(jump, glm::distance(n.pos, was[i].pos) / dt); spin = std::max(spin, std::abs(party::Comers::wrap(n.yaw - was[i].yaw)) / dt); }
+            for (size_t j = i + 1; j < c.now.size(); ++j) {
+                if (std::abs(c.now[j].pos.y - n.pos.y) > 1.5f) continue;
+                const float d = glm::distance(p, glm::vec2(c.now[j].pos.x, c.now[j].pos.z)); float& least = c.body[i].party == c.body[j].party ? pair : apart;
+                if (d < 0.55f && c.body[i].party != c.body[j].party && ++bad < 12) std::printf("[comers] %.1f s: %d/%d and %d/%d %.2f m apart at %.1f %.1f\n", t, c.body[i].party, c.body[i].slot, c.body[j].party, c.body[j].slot, double(d), double(p.x), double(p.y));
+                if (d < 0.50f && c.body[i].party == c.body[j].party && ++tight % 9 == 1 && tight < 200) std::printf("[comers] %.1f s: pair %d %.2f m apart at %.1f %.1f, %.1f s into the way\n", t, c.body[i].party, double(d), double(p.x), double(p.y), double(n.in));
+                least = std::min(least, d);
+            }
+            for (const auto& o : r.cast) {
+                if (o.role == party::Role::Come || o.role == party::Role::Dance || std::abs(o.at.y - n.pos.y) > 1.2f) continue;
+                const float d = glm::distance(p, glm::vec2(o.at.x, o.at.z)); others = std::min(others, d);
+                if (d < 0.55f) { static int told[20]; ++bad; if (++told[int(o.role)] < 3) std::printf("[comers] %.1f s: %d/%d (at %.2f %.2f, stop %d) %.2f m from a %s at %.1f %.1f\n", t, c.body[i].party, c.body[i].slot, double(p.x), double(p.y), n.stop, double(d), party::kRole[int(o.role)], double(o.at.x), double(o.at.z)); }
+            }
+            if (int(t * 30.0) % 3 == 0) for (const Box& b : box) {
+                if (b.hi.y < n.pos.y + 0.35f || b.lo.y > n.pos.y + 1.75f) continue;
+                const float d = glm::length(glm::max(glm::max(glm::vec2(b.lo.x, b.lo.z) - p, p - glm::vec2(b.hi.x, b.hi.z)), glm::vec2(0.0f))); wall = std::min(wall, d);
+                if (d < 0.24f && ++bad < 12) std::printf("[comers] %.1f s: %d/%d %.2f m from a thing at %.2f %.2f (he at %.2f %.2f %.2f)\n", t, c.body[i].party, c.body[i].slot, double(d), double(b.lo.x), double(b.lo.z), double(n.pos.x), double(n.pos.y), double(n.pos.z));
+            }
+        }
+        stair += double(on) * double(dt); was = c.now;
+    }
+    std::printf("[comers] parties %.2f m apart, a pair %.2f, others %.2f, things %.2f; %.2f m/s, %.1f rad/s, moved %.2f m/s; on the stair %.1f people\n", double(apart), double(pair), double(others), double(wall), double(fast), double(spin), double(jump), stair / double(party::Comers::kRound));
+    CHECK(bad == 0); CHECK(pair > 0.50f); CHECK(fast < 1.35f); CHECK(spin < 5.5f); CHECK(jump < 1.45f); CHECK(stair / double(party::Comers::kRound) > 1.2);
+
+    // a player who stands on the stair, in the way of who comes down: gone round, nobody through him, and all in step again after
+    const glm::vec3 me(25.40f, -2.46f, -23.4f); c.place(180.0); float near_ = 1e9f; double t = 180.0; was = c.now; float hop = 0.0f;
+    for (; t < 300.0; t += double(dt)) {
+        c.step(t, dt, me, true);
+        for (size_t i = 0; i < c.now.size(); ++i) { if (std::abs(c.now[i].pos.y - me.y) < 1.0f) near_ = std::min(near_, glm::distance(glm::vec2(c.now[i].pos.x, c.now[i].pos.z), glm::vec2(me.x, me.z))); hop = std::max(hop, glm::distance(c.now[i].pos, was[i].pos) / dt); }
+        was = c.now;
+    }
+    std::printf("[comers] past somebody on the stair at %.2f m, moved %.2f m/s, %.1f s late\n", double(near_), double(hop), double(c.party[0].late));
+    CHECK(near_ > 0.38f); CHECK(hop < 1.6f);
+    for (; t < 1100.0; t += double(dt)) c.step(t, dt, me, false);
+    for (const auto& p : c.party) CHECK(p.late < 0.5f);
 }
 
 TEST_CASE("the club opens at night, the lanes by day", "[party]") {
