@@ -2,15 +2,15 @@
 # A sound: "<file> <dB>" the whole piece through (<file>~: as it sounds in a tunnel), "<file> <dB> @<from s>[+<length>]" once. '@name': levels/city/story; '%name': Neo City's own (assets/kits/neo/sound). Beats fall every half second.
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
-LOOK = {'intro': 'eq=gamma=1.12', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1'}
+LOOK = {'intro': 'eq=gamma=1.12', 'clubWay': 'eq=gamma=1.1', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1'}
 def crash(*s): return [f"{'' if n.startswith('glass') else 'crash/'}{n} {g} @t{t}" for n, t, g in s]
 def steps(kind, n, g=-15, first=.2, every=.54): return [f'step_{kind}_{i % 4 + 1} {g} @{first + i * every:.2f}+.45' for i in range(n)]
 SEA = 'harbor/boat_wash -21'
 FX = -6; SOFT = {}                          # dB on all the pieces' sounds, and where another figure holds (the owner: "effect sounds lower")
-# The film ends to the club's own music (132 a minute, 72 bars). It comes up out of the black with the two bars before its drop, the drop is
-# the first picture of the dance floor, the cuts fall on its bars, and it stops on the first beat of a bar with an echo (film.py ending).
+# The film ends to the club's own music (132 a minute, 72 bars). Its break, eight bars without a bass, comes up out of the black: two bars of it are the name's, six the way down
+# the club's stair under the mirror balls; the drop (bar 44) is the first picture of the dance floor, the cuts fall on its bars, and it stops on the first beat of a bar with an echo (film.py ending).
 BAR = 240 / 132
-CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 44, 2, 8, -5)      # the file, the chapter the drop is on, the drop's bar, bars before it, bars after it, dB
+CLUB = ('assets/music/afterglow_techno1.ogg', 'club', 38, 2, 14, -5)     # the file, the chapter, the bar that falls on it, bars before it, bars after it, dB
 # THE SCORE'S ORDER (2026-12-30; before, its 24 loudest seconds went round and round): the piece has five parts, in bars of 2 s - a calm one (from bar 0), a groove (8), the
 # theme (16), a break (32), the theme again, brighter (36), its end (48). (first bar, bars), one after the other from bar 4, which is on the take's first picture;
 # a part goes on where its chords allow it (they go round in 16). 'neo': Neo City's own music (neo_music.py) while its lights are on, the theme is back with the sun.
@@ -79,6 +79,7 @@ CUT = [
  *TAKE,
  ('logo', 0, 2 * BAR),                                                         # out of the black the name
  ('#', 'club', 'The club'),
+ ('clubWay', .2, 6 * BAR, 'party/crowd -22'),                                   # in under the river of mirror balls, down the stair, across the lobby, in at the door on the drop
  ('clubFloor', 19.8, 3 * BAR, 'party/crowd -16'),
  ('clubLight', 6.0, 3 * BAR, 'party/crowd -16'),
  ('title', 0, 2 * BAR + 1.6),
