@@ -28,6 +28,7 @@
 #include "engine/world_sound.h"
 #include "npc/beach_day.h"
 
+#include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 
 #include <atomic>
@@ -195,6 +196,9 @@ void BeachCity::beach_music_tick(WorldSound* ws, bool there, glm::vec3 place, gl
     {   // (a real clock, not the sum of the frames: the sound card plays in real time whatever the game's pace)
         static const auto t0 = std::chrono::steady_clock::now();
         S.local_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); (void)dt;
+        // (a film is made slower than the sound card plays: by the real clock the bar danced several times too fast in it; the club's floor: party_centre.cpp)
+        static const bool film = std::getenv("VIBE_SHOT_CLOCK") != nullptr;
+        if (film) S.local_s = glfwGetTime();
     }
     const double clock = session_s >= 0.0 ? session_s : S.local_s;
     const float d = there ? glm::distance(eye, place) : 1e9f;

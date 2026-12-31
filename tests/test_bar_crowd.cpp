@@ -21,7 +21,7 @@ TEST_CASE("the bar's dances: at least a dozen, each played near the pace it was 
     for (float bpm = 50.0f; bpm < 200.0f; bpm += 0.7f) {      // (never off by more than the slack)
         const TempoFit f = tempo_fit(DanceClip{ "x", 97.0f, 8, 0 }, bpm);
         if (!f.ok) continue;      // (between the two it is another dance)
-        CHECK(f.ratio <= kTempoSlack);
+        CHECK(f.ratio <= kTempoFaster);
         CHECK(f.ratio >= 1.0f / kTempoSlack);
     }
     // every track of the evening has dances enough

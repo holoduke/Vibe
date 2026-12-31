@@ -8,8 +8,8 @@
 //   THE DANCE FLOOR   assign_dances: which dance clip each dancer plays and where in it. The clips are loops cooked
 //                     at 120 beats a minute (anim/offline/beat_loop.h: one beat = 0.5 s of clip, frame 0 on a beat),
 //                     so clip time = the track's beats x 0.5 x m keeps every step on the beat at any tempo; m is 1,
-//                     1/2 or 2 - whichever plays the clip nearest the pace it was made at (never more than 1.41 x
-//                     off it, kTempoSlack). Each person keeps a dance
+//                     1/2 or 2 - whichever plays the clip nearest the pace it was made at (never far off it:
+//                     kTempoSlack, kTempoFaster). Each person keeps a dance
 //                     for 4 or 8 bars (his own), the changes fall on bar lines at moments of his own, he starts the
 //                     loop at a beat of his own; the programme says how hard (warm-up, peak, closing: level_share);
 //                     a dancer never has the same dance as one within kNeighbour metres.
@@ -42,7 +42,8 @@ inline float hash01(uint32_t k, uint32_t salt) {
 // bpm: the music it was danced to; beats: the loop's length.
 struct DanceClip { const char* name; float bpm; int beats; int level; };
 constexpr float kClipBeat = 0.5f;            // seconds of clip a beat (the cook's ref_bpm 120)
-constexpr float kTempoSlack = 1.27f;         // danced at most this much faster or slower than it was: more, and the weight no longer falls as a body's does
+constexpr float kTempoSlack = 1.27f;         // danced at most this much slower than it was: more, and the weight no longer falls as a body's does
+constexpr float kTempoFaster = 1.165f;       // and at most this much faster (2026-12-31, the owner: "the movements of people is too quick")
 constexpr float kNeighbour = 1.9f;           // metres: nobody within this does the same dance
 constexpr DanceClip kDances[] = {
     { "dancer_cross_slow",     80.0f, 8, 0 },
@@ -81,7 +82,7 @@ inline LevelShare level_share(int slot) {
 }
 
 // The multiplier of the track's beats (1, 1/2, 2) that plays clip c nearest its own pace at bpm; and that pace's
-// ratio (1 = as made). ok: within kTempoSlack.
+// ratio (1 = as made). ok: within kTempoSlack and kTempoFaster.
 struct TempoFit { float mult = 1.0f, ratio = 1.0f; bool ok = false; };
 inline TempoFit tempo_fit(const DanceClip& c, float bpm) {
     TempoFit best;
@@ -91,7 +92,7 @@ inline TempoFit tempo_fit(const DanceClip& c, float bpm) {
         const float d = std::fabs(std::log(r));
         if (d < bd) { bd = d; best.mult = m; best.ratio = r; }
     }
-    best.ok = bd <= std::log(kTempoSlack);
+    best.ok = best.ratio <= kTempoFaster && best.ratio >= 1.0f / kTempoSlack;
     return best;
 }
 
