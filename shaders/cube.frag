@@ -486,8 +486,12 @@ void main() {
     // Capture derivatives before any lanes drop out of the LOD blend.
     vec3 plant_dx = dFdx(vObjectNormal), plant_dy = dFdy(vObjectNormal);
     vec2 card_dx = plant_dx.xy, card_dy = plant_dy.xy;
-    gp_dx = dFdx(vWorldPos.xz) * 0.45;
-    gp_dy = dFdy(vWorldPos.xz) * 0.45;
+    gp_face = dot(vNormal, vNormal) > 1e-6 ? normalize(vNormal) : vec3(0.0, 1.0, 0.0);
+    {   // (of the unfolded ground: ground_paste.glsl gp_unfold)
+        vec2 in_xz = -gp_face.xz / max(1.0 + gp_face.y, 0.6);
+        gp_dx = (world_dx.xz + in_xz * world_dx.y) * 0.45;
+        gp_dy = (world_dy.xz + in_xz * world_dy.y) * 0.45;
+    }
 #ifdef VIBE_PART_BATCH
     part_batch_load(vPartInst);
     if (part_lod_dither_drop(vPartInst, gl_FragCoord.xy)) discard;      // (a level cross-fade: part_batch.glsl)
@@ -537,111 +541,34 @@ void main() {
     bool veg_rock = vVegInfo.z < -0.5 && DRAW_GRASS.w < -0.5 && GPU_PLANT;
 #endif
     // ---- Rock (GPU vegetation, material 4) ------------------------------
-    // The mesh IS the rock (world_props.cpp: chiselled boulders at up to 20k
-    // triangles, flat-shaded slab beds). What is added here is only the
-    // relief no mesh LOD carries - cracks, pitting, grain, the grikes of a
-    // limestone pavement - as a small height field over the surface: its
-    // gradient bends the mesh normal, its cavity term darkens the cracks.
-    // No ray march, no discard, no depth write: silhouette, depth, ray-
-    // traced shadow and collider are this one mesh from every angle.
+    // A scattered boulder: a photo-scanned piece of the boulder kit (world_props.cpp, engine/cliff_assets.h kScattered). Its photograph and
+    // fine normal, on the rock of the place, as the formations wear them (cube_main_surfaces.glsl); the tiling scan is its grain close by.
     if (veg_rock) {
         float r_variant = -vVegInfo.z - 1.0;
         float rs = vObjectNormal.x, rysq = vObjectNormal.y, rrot = vObjectNormal.z;
         float rc = cos(rrot), rsn = sin(rrot);
-        vec3  rscl = vec3(rs, rs * rysq, rs);
-        float seed = 3.7 + 6.1 * r_variant;
-        // Sculpted in Blender and baked (tools/rocks): normal, occlusion and
-        // curvature come from its texture instead of the procedural detail.
-        bool  baked = r_variant > 99.5;
-        if (baked) r_variant -= 100.0;
-        bool  slab = !baked && abs(mod(r_variant, 3.0) - 1.0) < 0.5;
-        // Detail follows the pixel footprint (object units per pixel).
+        bool  photo = r_variant > 99.5 && gfx.scan.y > 0.5;
         float cam_d = distance(vWorldPos, scene.camera_pos.xyz);
-        float fp = cam_d * 2.0 * scene.viewport.w / max(rs, 0.05);
         vec3 po = vObjectPos;
         vec3 wposr = vWorldPos;
-        // Mesh normal, world -> object (inverse-transpose of rotate * scale).
         vec3 Ng = normalize(vNormal);
-        // (a rock is tilted about its own x by vVegInfo.w - its beds dip with the region's bedding:
-        //  world_props.cpp, veg.vert; undone here into its own axes, done again for the normal below)
-        float rtl = vVegInfo.w, rtc = cos(rtl), rts = sin(rtl);
-        vec3 ngy = vec3(rc * Ng.x + rsn * Ng.z, Ng.y, -rsn * Ng.x + rc * Ng.z);
-        vec3 ngo = normalize(vec3(ngy.x, rtc * ngy.y + rts * ngy.z, -rts * ngy.y + rtc * ngy.z) * rscl);
-        float cav = 0.0;
-        float grike = slab ? smoothstep(0.75, 0.95, ngo.y) * (1.0 - smoothstep(0.02, 0.10, fp)) : 0.0;
-        vec3 no = ngo;
-        float bk_ao = 1.0, bk_curv = 0.5;
-        if (baked) {
-            vec2 buv = vec2(vUv.x, (vUv.y - 4.0) / 0.45);
-            vec4 bk = texture(u_normal[19], buv);
-            vec2 of = bk.rg * 2.0 - 1.0;
-            vec3 on = vec3(of.x, of.y, 1.0 - abs(of.x) - abs(of.y));
-            float ot = max(-on.z, 0.0);
-            on.x += on.x >= 0.0 ? -ot : ot;
-            on.y += on.y >= 0.0 ? -ot : ot;
-            no = normalize(on);
-            bk_ao = bk.b; bk_curv = bk.a;
-            // BLACK BLOTCHES ON A BOULDER SEEN FROM 1 - 3 m (2026-12-03, the owner: "some have artifacts when we
-            // are close by"). The bake's occlusion is 0 in every crack its short rays could not leave, and the
-            // atlas between the charts is (0.33, 0.33, AO 0, curvature 0): both came out as cavity 1 - albedo
-            // x 0.62, then dirt, with the atlas's own normal - near black on a shaded face, in blocks the size
-            // of a bake texel (1 - 2 cm), ragged where the bilinear filter met the empty atlas. A crack out of
-            // doors is dark, not black: the occlusion has a floor, and a texel with neither occlusion nor
-            // curvature (nothing baked there) falls back to the mesh's normal and plain rock.
-            {
-                float bk_ok = smoothstep(0.03, 0.16, bk.b + bk.a);
-                no = normalize(mix(ngo, no, bk_ok));
-                bk_ao = mix(0.75, mix(0.42, 1.0, bk.b), bk_ok);
-                bk_curv = mix(0.5, bk.a, bk_ok);
-            }
-            // (where the region's rock is massive it has no beds: the sculpt's banding is mostly taken
-            //  out - rock_structure.glsl)
-            no = normalize(mix(no, ngo, 0.6 * rs_massive(wposr.xz)));
-            cav = clamp((1.0 - bk_ao) * 1.5 + max(0.5 - bk_curv, 0.0) * 1.2, 0.0, 1.0);
-        } else if (grike > 0.01) no = rock_grike_normal(po, ngo, seed, grike, max(fp * 0.7, 0.0025), cav);
-        vec3 nl = no / rscl;
-        nl = vec3(nl.x, rtc * nl.y - rts * nl.z, rts * nl.y + rtc * nl.z);
-        vec3 Nr = normalize(vec3(rc * nl.x - rsn * nl.z, nl.y, rsn * nl.x + rc * nl.z));
-        // (2026-12-03, black blots on a boulder's shaded face from 1 - 3 m: in a crack the sculpt's baked normal points
-        //  along the crack's wall - up to a right angle off the mesh's face, and past it. The light that reaches a
-        //  shaded face is traced FROM the mesh along that normal (occlusion, bounce): into the stone, so nothing came
-        //  back and the texel was black. The shading normal is kept within ~70 degrees of the mesh's.)
-        { float rnd = dot(Nr, Ng); if (rnd < 0.34) Nr = normalize(Nr + Ng * (0.34 - rnd) * 1.4); }
-        // Relief and colour from the same photographed rock, laid on as on the cliffs (rock_form.glsl), weighed by the MESH
-        // normal (weights from the detail normal flickered per pixel). A boulder of some metres is broken along joints too.
-        vec3  scan_b;
-        RfMat scan = rf_material_b(wposr, Ng, dFdx(vWorldPos), dFdy(vWorldPos), cam_d, scan_b);
-        Nr = normalize(Nr + scan_b * 0.85);
-        cav = max(cav, 0.7 * smoothstep(0.46, 0.18, scan.h));
-        vec3  brk = vec3(1.0);
-        float brk_k = 0.7 * smoothstep(1.6, 3.5, rs);
-        if (brk_k > 0.0) {
-            vec3 bg;
-            brk = mix(brk, rk_fracture(wposr, Ng, cam_d * 2.0 * scene.viewport.w, bg), brk_k);
-            Nr = normalize(Nr - bg * brk_k);
-        }
-        // Albedo: around a
-        // natural grey with large patches of warmer / cooler stone, darker
-        // cracks, pale worn edges and moss on sheltered tops.
-        vec3 tex = scan.alb * brk * (1.0 - 0.6 * (baked ? 0.0 : cav * grike));
-        float tl = dot(tex, vec3(0.333));
-        vec3 alb = mix(vec3(tl), tex, 0.85) * vec3(1.10, 1.06, 1.0);
-        alb = mix(alb, vec3(0.30, 0.29, 0.27), 0.25);                          // tame the texture contrast
-        float big = rk_fbm(po * 0.9 + seed, 2);
-        alb *= mix(0.82, 1.10, big) * mix(vec3(1.04, 1.0, 0.94), vec3(0.95, 0.98, 1.03), rk_vnoise(po * 0.55 - seed));
-        alb *= 1.0 - 0.38 * clamp(cav, 0.0, 1.0);
-        if (baked) {
-            // Worn edges are paler (the weathered skin is chipped off there),
-            // crevices hold dirt, the shaded underside stays damp and dark.
-            // (weaker and broken by a noise: worn lines, not ruled white stripes along every bed)
-            float edge = smoothstep(0.60, 0.85, bk_curv) * smoothstep(0.3, 0.7, rk_vnoise(po * 2.1 + seed));
-            alb = mix(alb, alb * 1.22 + vec3(0.015), edge * 0.4);
-            float dirt = smoothstep(0.75, 0.35, bk_ao) * smoothstep(0.35, 0.65, rk_vnoise(po * 3.3 + seed));
-            alb = mix(alb, vec3(0.085, 0.072, 0.052), dirt * 0.55);
-            alb *= mix(0.80, 1.0, smoothstep(-0.5, 0.3, no.y));
-            // Lichen: pale grey-green and ochre blotches on the lit faces.
-            float lic = smoothstep(0.60, 0.78, rk_fbm(po * 5.2 + seed * 2.0, 3)) * smoothstep(0.1, 0.6, no.y) * (1.0 - edge);
-            alb = mix(alb, mix(vec3(0.36, 0.38, 0.30), vec3(0.42, 0.34, 0.16), step(0.5, rk_vnoise(po * 1.7 - seed))), lic * 0.45);
+        float near_g = photo ? 1.0 - smoothstep(9.0, 25.0, cam_d) : 1.0;
+        vec3  rock_mean = max(textureLod(u_albedo[kRfRock], vec2(0.5), 12.0).rgb, vec3(0.02)), scan_b = vec3(0.0), alb;
+        RfMat scan = RfMat(rock_mean, Ng, 0.5);
+        if (near_g > 0.0) scan = rf_material_b(wposr, Ng, dFdx(vWorldPos), dFdy(vWorldPos), photo ? 0.0 : cam_d, scan_b);
+        vec3  Nr = Ng;
+        float stand = scan.h;                                  // (what stands out and what lies in: for the soil at its foot)
+        if (photo) {
+            // (its own axes in the world: squashed upright by rysq, tilted about its own x by vVegInfo.w - its beds dip with the region's: veg.vert)
+            float rtc = cos(vVegInfo.w), rts = sin(vVegInfo.w), up = 1.0 / rysq;
+            mat3 axes = mat3(rc, 0.0, rsn, -rsn * rts * up, rtc * up, rc * rts * up, -rsn * rtc, -rts, rc * rtc);
+            RkScan ph = rk_scan(vec2(vUv.x, (vUv.y - 4.0) / 0.45), float(kRkScattered[clamp(int(r_variant - 99.5), 0, 7)]), axes, Ng, vec3(0.0, 0.42262, 0.90631));
+            Nr = normalize(ph.n + scan_b * (0.62 * near_g * clamp(0.5 * rs, 0.3, 1.0)));
+            alb = rf_scan_colour(wposr, Ng, Nr, ph.c, mix(1.0, clamp(dot(scan.alb / rock_mean, vec3(0.333)), 0.5, 1.6), 0.5 * near_g), -9);
+            stand = clamp(0.45 * mix(0.5, scan.h, near_g) + 0.23 * dot(ph.c, vec3(0.333)), 0.0, 1.0);
+        } else {
+            Nr = normalize(Nr + scan_b * 0.85);
+            alb = scan.alb * mix(vec3(1.0), vec3(0.69, 0.50, 0.44), brunaBare(wposr));
         }
         GpGround ground = gp_ground(wposr, 1e9);
         float band = clamp(rs * rysq * 0.19, 0.055, 0.32);
@@ -652,18 +579,16 @@ void main() {
         vec4 fallback = vec4(0.0);
         bool have_soil = false;
         if (ground.above < 1.70 * band + lift && cam_d < kClayReach) {
-            have_soil = gp_bake(wposr, gp_stone_dist(cam_d, 0.25, smoothstep(-0.05, 0.15, (ground.above - lift) / band) * (1.0 - smoothstep(0.6, 0.9, no.y))),
-                                near_k > 0.0, true, col, h, n, land);
+            have_soil = gp_bake(gp_unfold(wposr, ground.above, true), cam_d, near_k > 0.0, true, col, h, n, land);
             if (have_soil) bare = grass_ground_dead(col) * grc_clay_fade(cam_d);
             else {
                 fallback = stone_fallback(wposr, ground, -1.0, cam_d, land);
                 bare = fallback.a;
             }
         }
-        float moss = smoothstep(0.55, 0.9, Nr.y) * smoothstep(0.45, 0.75, rk_fbm(po * 2.6 - seed, 3)) * 0.55;
+        float moss = smoothstep(0.55, 0.9, Nr.y) * smoothstep(0.45, 0.75, rk_fbm(po * 2.6 - r_variant, 3)) * smoothstep(0.75, 0.35, stand) * 0.55;      // (it holds in the hollows)
         moss *= 1.0 - bare * (1.0 - smoothstep(band, 1.70 * band, ground.above - lift));
-        alb = mix(alb, vec3(0.10, 0.17, 0.05), moss);
-        alb *= mix(vec3(1.),vec3(.69,.50,.44),brunaBare(wposr));
+        alb = mix(alb, vec3(0.085, 0.130, 0.045), moss);
         // (snow on what faces up only: none along the beds' edges. 2026-12-28: the STONE has to face up, not only its carving - white
         //  patches down an upright side, on ground without snow, looked like chrome; from when on and how white: as scatter.frag's stones)
         float snr = smoothstep(0.5, 1.0, brunaSnow(wposr,Nr.z)) * smoothstep(0.45, 0.75, Ng.y) * smoothstep(0.42, 0.62, Nr.y + 0.12 * (tnoise(wposr.xz * 2.3) - 0.5))
@@ -674,13 +599,13 @@ void main() {
         // material reads to their feet and keep the exposed tops of flat slabs.
         float soil_share = 0.0;
         if (ground.above < 1.70 * band + lift) {
-            float relief = clamp(bk_curv - 0.40 * cav, 0.0, 1.0);
+            float relief = stand;
             float patches = rk_vnoise(wposr * 3.1) - 0.5;
             float t = (ground.above - lift) / (band * gp_rock_scale(wposr, near_k, patches, relief));
-            float side = 1.0 - smoothstep(0.6, 0.9, no.y);
+            float side = 1.0 - smoothstep(0.6, 0.9, Ng.y);
             float cover = 1.0 - smoothstep(0.06, 1.0, t);
             if (cover > 0.0) {
-                vec3 soil = textureGrad(u_albedo[9], wposr.xz * 0.45, gp_dx, gp_dy).rgb * vec3(0.95, 0.85, 0.68);
+                vec3 soil = textureGrad(u_albedo[9], gp_unfold(wposr, ground.above, true).xz * 0.45, gp_dx, gp_dy).rgb * vec3(0.95, 0.85, 0.68);
                 vec3 up = vec3(0.0, 1.0, 0.0);
                 if (have_soil) {
                     soil = mix(soil, col, max(near_k, bare));
@@ -1294,7 +1219,7 @@ void main() {
         float fine = tnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3);
         float bare;
         g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos, fine, gp_mh, cam_dist, gp_z, gg, gp_self, gp_shade, bare));
-        if (g_veg_solid) {      // (the moss of a trunk's or a boulder's foot, over what the paste left)
+        if (g_veg_solid || (gp_self && int(vTexParams.y - 0.5) == -9)) {      // (the moss of a trunk's or a rock's foot, over what the paste left)
             float n3 = tnoise(vWorldPos.xz * 1.9 + vWorldPos.y * 1.3 + 4.0);
             float moss_w = (1.0 - smoothstep(0.10, gp_self ? 0.95 : 1.50, gg.above)) * smoothstep(0.42, 0.74, n3) *
                            (gp_self ? smoothstep(0.15, 0.80, N.y) : 0.65);

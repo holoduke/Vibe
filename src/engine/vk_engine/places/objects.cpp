@@ -406,7 +406,7 @@ void PropsSys::objects_poll() {
     }
     ObjectsState& O = *eng.objects_;
     // THE OPEN GROUND'S OUTCROPS (2026-12-12, agent "ground", round 2; docs/ARCHITECTURE.md "The open ground close up,
-    // round 2"). Rock breaking the surface of a field: a boulder of the rock kit (assets/rocks/kit.rockf boulder_s* / _m* /
+    // round 2"). Rock breaking the surface of a field: a boulder of the rock kit (assets/rocks/boulders.rockf boulder_s* / _m* /
     // _l1 / _l3, with its own bake - rock_piece), half sunk into the ground, wherever the open ground's cells say an
     // outcrop is (engine/ground_cells.h - the twin of shaders/ground_relief_cells.glsl, where the terrain draws the
     // collar of earth round it, the grass leaves its gap and the debris lays stones round its foot). A layer of 32 m

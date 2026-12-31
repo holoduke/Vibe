@@ -338,6 +338,20 @@ vec2 sea_at(uint PB, vec2 xz) {           // x the sea's weight 0..1, y the wate
     return mix(mix(a, b, fr.x), mix(c, d, fr.x), fr.y);
 }
 
+// HOW CLOSE A ROCK'S FOOT IS, 0..1, at a point whose ground is at h (the tops picture's texel tv): beside the rock what its picture says
+// (rock_formations_gpu.cpp kBeside), and over the part of it that is in the ground by how deep it lies.
+float rock_beside(vec2 tv, float h) {
+    if (tv.g > 0.25) return tv.r > h + 0.03 ? 0.0 : 1.0 - smoothstep(0.1, 1.4, h - tv.r);
+    return tv.r > h + 0.35 ? clamp(5.0 * tv.g, 0.0, 1.0) : 0.0;
+}
+float rock_beside_at(vec2 xz, float h) {
+    vec2 th = texelFetch(u_tops, ivec2(1, 0), 0).rg;
+    if (th.g != 77.0) return 0.0;
+    ivec2 tt = ivec2(floor((xz - texelFetch(u_tops, ivec2(0, 0), 0).rg) / th.r));
+    if (tt.x < 1 || tt.y < 2 || any(greaterThanEqual(tt, textureSize(u_tops, 0) - 1))) return 0.0;
+    return rock_beside(texelFetch(u_tops, tt, 0).rg, h);
+}
+
 // The sea's kinds (P_CAP.w): 4 sea grass, 5 kelp, 6 a fish shoal, 7 a gull, 8 a kelp raft. One
 // candidate -> at most one record. The weed and the rafts are turned to face the shore (scatter.vert
 // sways them along it, the waves' way: sea_life.glsl); the animals get a phase in the turn. Colours:
@@ -878,6 +892,9 @@ void carpet_place(uint PB, uint idx) {
             w = max(w, 0.45 * (1.0 - smoothstep(1.1, 2.0, od)) * smoothstep(0.28, 0.45, Nn.y));      // (round 2: 0.45, was 0.8 - a ring of stones on a green meadow)
         }
     }
+    // (at a rock's foot: what has come off it, small stones and now and then a block, thinning out over two metres)
+    float foot_k = h > wl + 0.4 ? rock_beside_at(xz, h) : 0.0;
+    if (foot_k > 0.0) w = max(w, 0.85 * foot_k * foot_k * smoothstep(0.30, 0.50, Nn.y) * mix(1.0, 0.45, smoothstep(0.10, 0.25, sz)));
     // (2026-12-24: the home tile's bare patches - no lawn, off the castle's yard and the shore - the same small stones)
     if (home && h > wl + 4.0) {
         float out_m = max(abs(xz.x), abs(xz.y));
@@ -918,7 +935,7 @@ void carpet_place(uint PB, uint idx) {
     // the stony country's few.
     if (block) {
         float steep = smoothstep(0.68, 0.78, Nn.y) * (1.0 - smoothstep(0.80, 0.90, Nn.y)) * mix(0.20, 0.45, smoothstep(50.0, 75.0, h));
-        w = max(max(0.85 * broken_k, steep * stretch), max(0.10 * w, 0.25 * hole)) * smoothstep(0.02, 0.10, max(w, max(broken_k, steep)));
+        w = max(max(0.85 * max(broken_k, 0.35 * foot_k * foot_k), steep * stretch), max(0.10 * w, 0.25 * hole)) * smoothstep(0.02, 0.10, max(w, max(broken_k, steep)));
         w *= 1.0 - smoothstep(0.15, 0.4, trl.x);
     }
     // (the summer snow: none under it; winter's cover: fewer, the small ones under it)
@@ -951,7 +968,7 @@ void carpet_place(uint PB, uint idx) {
     }
     w = max(w, hole * hole * (block ? 0.25 : 1.0));
     if (w <= 0.01 && !alone) return;
-    float clump = max(max(scp_clump(xz), hole), 0.45 * bare_w);
+    float clump = max(max(scp_clump(xz), hole), max(0.45 * bare_w, 0.6 * foot_k));
     if (!alone && keep_h >= scp_keep_share(w, mix(clump, max(clump, 0.6 + 0.35 * smoothstep(0.9, 1.0, rbk.x)), rbk.x))) return;
     // (round 3: paved and built ground - car parks, roads, floors. Up to 96 tests against the frame's hard list, so asked
     //  last, of the few candidates that become stones - it stood before the weight and the keep share, which turn nearly
@@ -1809,6 +1826,7 @@ void main() {
                               ground_h(xz - vec2(0.0, e)) - ground_h(xz + vec2(0.0, e))));
     // On a rock formation: where the ground lies on its top (the material's rule) the blade
     // stands on the top; where the rock is bare nothing grows through it.
+    float beside = 0.0;      // (a rock's foot: what grows there stands in its lee, longer)
     {
         vec2 th = texelFetch(u_tops, ivec2(1, 0), 0).rg;
         if (th.g == 77.0) {
@@ -1816,6 +1834,7 @@ void main() {
             ivec2 tt = ivec2(floor((xz - texelFetch(u_tops, ivec2(0, 0), 0).rg) / th.r));
             if (tt.x >= 0 && tt.y >= 1 && tt.x < tn.x && tt.y < tn.y) {
                 vec2 tv = texelFetch(u_tops, tt, 0).rg;
+                beside = rock_beside(tv, h);
                 if (tv.g > 0.25 && tv.r > h + (rim ? 0.05 : 0.25)) {
                     if (tv.g < 0.75) return;
                     h = tv.r;
@@ -1940,6 +1959,7 @@ void main() {
     // THE WILD GRASS IS NO CARPET (2026-12-30): long and short patches side by side; dead clumps among them (step 7), clover in the short ones.
     const float wild = P_CAP.w > 0.5 && P_CAP.w < 1.5 && hkind == 0 && !planted ? (1.0 - mown) * (1.0 - kept) : 0.0;
     if (wild > 0.0) size *= mix(1.0, grass_long(xz), wild);
+    if (beside > 0.0 && P_CAP.w > 0.5 && P_CAP.w < 1.5 && hkind == 0 && !planted) size *= 1.0 + 0.55 * beside * h_sqrt(f + 17.0) * (1.0 - kept);
     if (hkind > 0) size *= heath_size(heath_k);      // (smaller plants where a drift frays out)
     if (planted && dkind < 0) size *= 0.76 + 0.19 * h_sqrt(f + 5.0);
     else if (hkind == 0) size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);

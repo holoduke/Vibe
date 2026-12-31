@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "engine/cliff_assets.h"
+#include "engine/giant_boulders.h"
 #include "engine/rock_folds.h"
 #include "engine/sea_cliffs.h"
 #include "engine/terrain.h"
@@ -285,6 +286,64 @@ TEST_CASE("the mountains' walls: meshes, bake and the shader's list ship togethe
     std::string list = "const int kRkVary[" + std::to_string(rockf::kVaryCount) + "] = int[" + std::to_string(rockf::kVaryCount) + "](";
     for (int i = 0; i < rockf::kVaryCount; ++i) list += (i ? ", " : "") + std::to_string(rockf::kVary[i].over ? -rockf::kVary[i].from - 1 : rockf::kVary[i].from);
     std::ifstream in(root + "shaders/rock_breaker.glsl"); std::stringstream ss; ss << in.rdbuf(); INFO(list); CHECK(ss.str().find(list + ");") != std::string::npos);
+}
+
+// THE BOULDERS, STACKS AND OUTCROPS (engine/cliff_assets.h kBoulderKit): the pieces the world asks for by name, on a root, the giants no wider than they
+// are given room for; their bake and pictures, and the shader's two numbers, with them.
+TEST_CASE("the scanned boulders: meshes, bake, pictures and the shader's numbers ship together", "[seacliff][rock][rock_rule][boulders]") {
+    const std::string root = VIBE_SOURCE_DIR "/";
+    std::ifstream mesh(root + rockf::kBoulderKit, std::ios::binary), bake(root + rockf::kBoulderBake, std::ios::binary), photo(root + rockf::kBoulderPhoto, std::ios::binary),
+        breaker(root + rockf::kBreakerBake, std::ios::binary), walls(root + rockf::kScanPhoto, std::ios::binary);
+    REQUIRE(starts(mesh, "RKF2"));
+    REQUIRE(word(mesh) == uint32_t(rockf::kBoulders));
+    std::vector<std::string> names;
+    for (int i = 0; i < rockf::kBoulders; ++i) {
+        char label[25]{};
+        REQUIRE(mesh.read(label, 24).good());
+        names.push_back(label);
+        CAPTURE(names.back());
+        REQUIRE(word(mesh) == 3);
+        uint32_t prev = 1000000; float top = 0.0f;
+        for (int l = 0; l < 3; ++l) {
+            const auto nv = word(mesh), ni = word(mesh);
+            REQUIRE(nv > 0); REQUIRE(ni > 0); REQUIRE(ni < prev); REQUIRE(ni % 3 == 0); prev = ni;
+            float b[6]; REQUIRE(mesh.read(reinterpret_cast<char*>(b), sizeof(b)).good());
+            mesh.seekg(32LL * nv + 4LL * ni, std::ios::cur);
+            CAPTURE(l, b[1], b[4]);
+            CHECK(b[1] < -0.10f * b[4]);                                      // (it stands in the ground, not on it)
+            if (l == 0) top = b[4]; else CHECK(std::abs(b[4] - top) < 0.04f * top + 0.03f);      // (no level lower or higher than the nearest: it would pop)
+            for (int k = 0; k < giants::KindCount; ++k)
+                if (names.back() == giants::name(k)) CHECK(0.5f * std::max(b[3] - b[0], b[5] - b[2]) < 1.08f * giants::reach(k));
+        }
+        mesh.seekg(16, std::ios::cur);
+        const auto nx = word(mesh), ny = word(mesh), nz = word(mesh);
+        REQUIRE(nx * ny * nz > 0);
+        mesh.seekg(int64_t(nx) * ny * nz, std::ios::cur);
+    }
+    REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(root + rockf::kBoulderKit)));
+    for (const char* n : { "giant_whole", "giant_tall", "giant_slab", "giant_split", "giant_fallen", "giant_burst", "buttress", "pillars", "stack", "cleft", "overhang", "arch", "pile", "outcrop",
+                           "boulder_l1", "boulder_l2", "boulder_l3", "boulder_l4", "boulder_m1", "boulder_m2", "boulder_m3", "boulder_m4", "boulder_s1", "boulder_s2", "boulder_s3", "boulder_s4",
+                           "sea_boulder1", "sea_boulder2", "sea_boulder3", "sea_skerry", "sea_crag", "sea_group" }) { CAPTURE(n); CHECK(std::count(names.begin(), names.end(), n) == 1); }
+    REQUIRE(starts(bake, "RKB1"));
+    const auto dim = word(bake), layers = word(bake), mips = word(bake);
+    REQUIRE(word(bake) == uint32_t(rockf::kBoulders)); REQUIRE(dim == 512); REQUIRE(layers == uint32_t(rockf::kBoulders) * 3 + 2);
+    uint64_t bytes = 20 + 4 * uint64_t(rockf::kBoulders);
+    for (uint32_t m = 0; m < mips; ++m) bytes += uint64_t(layers) * (dim >> m) * (dim >> m);
+    CHECK(std::filesystem::file_size(root + rockf::kBoulderBake) == bytes);
+    // (the breaker pattern alone: twice the size of the kits' bakes, two layers, no piece)
+    REQUIRE(starts(breaker, "RKB1")); CHECK(word(breaker) == 2 * dim); CHECK(word(breaker) == 2); CHECK(word(breaker) == mips); CHECK(word(breaker) == 0);
+    // (the pictures: of the walls' size and levels, as they lie in one array)
+    REQUIRE(starts(photo, "RKP1")); REQUIRE(starts(walls, "RKP1"));
+    const auto size = word(photo), pm = word(photo), pl = word(photo); CHECK(size == word(walls)); CHECK(pm == word(walls));
+    CHECK(pl == uint32_t(rockf::kBoulderOwn + (rockf::kBoulders - rockf::kBoulderOwn + 3) / 4)); CHECK(word(photo) == uint32_t(rockf::kBoulders)); CHECK(word(photo) == uint32_t(rockf::kBoulderOwn));
+    bytes = 24; for (uint32_t m = 0; m < pm; ++m) bytes += uint64_t(pl) * ((size >> m) / 4) * ((size >> m) / 4) * 24;
+    CHECK(std::filesystem::file_size(root + rockf::kBoulderPhoto) == bytes);
+    std::ifstream in(root + "shaders/rock_breaker.glsl"); std::stringstream ss; ss << in.rdbuf();
+    // (those scattered over the home land: the shader's list the header's; the random sequence that lays them counts on every third being a flat one)
+    std::string list = "const int kRkScattered[" + std::to_string(rockf::kScatteredCount) + "] = int[" + std::to_string(rockf::kScatteredCount) + "](";
+    for (int i = 0; i < rockf::kScatteredCount; ++i) { list += (i ? ", " : "") + std::to_string(rockf::kScattered[i].piece); CHECK(rockf::kScattered[i].flat == (i % 3 == 1)); CHECK(rockf::kScattered[i].piece < rockf::kBoulders); }
+    CHECK(ss.str().find(list + ");") != std::string::npos);
+    CHECK(ss.str().find("kRkBoulders = " + std::to_string(rockf::kBoulders) + ".0, kRkBoulderOwn = " + std::to_string(rockf::kBoulderOwn) + ".0,") != std::string::npos);
 }
 
 // THE ROCK'S BEDS (engine/rock_folds.h): the shaders draw the folds the walls are turned to; gentle everywhere, one way over a hundred metres.

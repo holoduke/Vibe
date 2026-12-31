@@ -741,7 +741,7 @@
                     g_rf_rough = mix(.90,.42,1.0-smoothstep(.02,.16,vUv.x));
                 }
             }
-        } else if (KIT_BUILD && is_mesh_draw && pc.grass_params.z > 0.5 && ((int(vTexParams.y - 0.5) <= -9 && int(vTexParams.y - 0.5) >= -13) || int(vTexParams.y - 0.5) == -18 || int(vTexParams.y - 0.5) == -19)) {
+        } else if (KIT_BUILD && is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) <= -9 && int(vTexParams.y - 0.5) >= -13) {
             // A ROCK FORMATION (vk_engine/rock_formations.h; material: rock_form.glsl). The mesh's
             // uv is the unwrap of the piece's BAKE (rock_breaker.glsl rk_bake; pc.color.a - 2 = the
             // piece): the sculpt's normal, height, ambient occlusion and the ground's weight on its
@@ -753,7 +753,7 @@
             // A package's bedrock already has metre-scale fractures. Keep its
             // grain at the physical scan size even from across the harbour.
             bool bedrock = int(vTexParams.y - 0.5) == -13;
-            // (a scanned cliff wall: its photograph and fine normal; the tiling scan is only its grain where the photograph
+            // (a scanned cliff wall or boulder: its photograph and fine normal; the tiling scan is only its grain where the photograph
             //  runs out of texels - further off than 25 m it is not read at all)
             bool  rf_scan = !bedrock && rk_is_scan(pc.color.a - 2.0);
             float rf_near = rf_scan ? 1.0 - smoothstep(9.0, 25.0, cam_dist) : 1.0;
@@ -836,20 +836,6 @@
                 rf.h = clamp(rf.h + 0.25 * rk_bm * (1.0 - clamp(rf_ng.y, 0.0, 1.0)), 0.0, 1.0);
                 vec3 rock = rf_colour(vWorldPos, rf_ng, rf.nrm, rf, rb.ao, rf_curv) * rk_tone;
                 vec3 tinted = rk_gradient(vWorldPos, rock, 1.0 - clamp(rf_ng.y, 0.0, 1.0), scene.water_params.y);
-                int rf_brk = int(vTexParams.y - 0.5);
-                if (rf_brk <= -18) {
-                    // A BREAK NOT LONG AGO (giant_boulders.h fresh): the two faces that were one inside the block a while back
-                    // - make_formations.py g_split, g_fallen_half: where they lie in the piece - have no lichen, moss or
-                    // weathered skin yet: clean, paler stone with the scan's grain, its upper edge already dulled.
-                    vec3 on = normalize(transpose(mat3(pc.model)) * rf_ng), op = vObjectPos;
-                    float brk = rf_brk == -18 ? (1.0 - smoothstep(1.3, 2.1, abs(op.x - 0.4 + 0.22 * op.z))) * smoothstep(0.50, 0.78, abs(on.x))
-                                              : (1.0 - smoothstep(0.7, 1.3, abs(op.z - 0.4 + 0.10 * op.y))) * smoothstep(0.45, 0.75, on.z) * smoothstep(0.1, 0.7, op.y);
-                    brk *= 1.0 - 0.6 * smoothstep(0.55, 0.85, rf_vn(vWorldPos.xz * 0.9 + vWorldPos.y * 0.7));
-                    vec3 mR = max(textureLod(u_albedo[kRfRock], vec2(0.5), 12.0).rgb, vec3(0.02));
-                    float gr = clamp(dot(rf.alb / mR, vec3(0.333)), 0.55, 1.55);
-                    vec3 clean = mix(vec3(0.340, 0.332, 0.315), vec3(0.135, 0.140, 0.152), brunaBare(vWorldPos)) * gr * mix(0.80, 1.08, rf.h) * mix(0.72, 1.0, rb.ao);
-                    tinted = mix(tinted, clean, 0.88 * brk);
-                }
                 albedo = (bedrock ? mix(rock, tinted, 0.36) : tinted) * vColor;
             }
             if (RK_ON(RK_ACCUM)) {
@@ -885,6 +871,7 @@
                 //  it looked like a bowl filled with mud, 2026-12-28)
                 B *= mix(0.22, 1.0, smoothstep(0.9, 2.6, rf_hgt));
                 if (rf_scan && pc.color.a - 2.0 > gfx.scan.x + gfx.scan.y - 0.5) B *= 0.30;      // (a mountain's wall lies back more than it was photographed, and its ledges are metres deep: whole slopes of it lay under earth)
+                B *= smoothstep(0.38, 0.62, rf_ng.y);             // (no soil on a steep side: it was drawn out into pale stripes down it)
                 if (rf_sand) B *= 0.35;                           // (slickrock and caprock are mostly bare: a little sand in the hollows of the tops only)
                 if (B > 0.004) {
                     vec3  tg_col, tg_n; float tg_h;

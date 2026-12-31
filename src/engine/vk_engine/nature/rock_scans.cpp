@@ -4,7 +4,8 @@
 // and tops rock_bake.cpp's; these two are what makes the wall a photograph from a few metres on.
 //
 // The file (kScanPhoto): "RKP1", then size, mips, layers, pieces, pieces with a layer of their own (u32), then every layer's colour,
-// mip by mip, then every layer's normal. The last kScanSmall + kScanBlocks pieces lie four to a layer.
+// mip by mip, then every layer's normal. The last kScanSmall + kScanBlocks pieces lie four to a layer. After the walls' layers come the
+// small stones' picture, the mountains' ground and the boulders' own (kBoulderPhoto).
 // Without the file, or without the formats, gfx.scan says there are none and the walls wear the tiling rock scan.
 //   VIBE_NO_ROCK_SCANS=1   without them, to compare
 #include "engine/vk_engine.h"
@@ -46,24 +47,28 @@ void RocksSys::init_rock_scans(int first, int n) {
         ok = ok && bytes.size() == 24 + VkDeviceSize(h[2]) * (per[0] + per[1]);
         if (!ok) log::warnf("[rocks] %s missing or not understood - the cliff walls have no photographs (tools/rocks/make_scan_cliffs.py makes it)", rockf::kScanPhoto);
     }
-    // The small stones' picture and the mountains' ground, one more layer each of the same size and formats; plain grey without the file.
-    static constexpr int kMore = 2;
-    static constexpr struct { const char* file; const char* without; } kLayer[kMore] = {
-        { rockf::kStonePhoto, "the small stones are plain (tools/rocks/make_stones.py makes it)" }, { rockf::kFacePhoto, "the mountains' steep ground is plain (tools/rocks/mountain_face.py makes it)" } };
+    // The small stones' picture, the mountains' ground and the boulders' pictures: more layers of the same size and formats; plain grey without the file.
+    static constexpr int kMore = 3;
+    static constexpr uint32_t kBoulderLayers = uint32_t(rockf::kBoulderOwn + (rockf::kBoulders - rockf::kBoulderOwn + 3) / 4);
+    static constexpr struct { const char* file; const char* without; uint32_t layers; } kLayer[kMore] = {
+        { rockf::kStonePhoto, "the small stones are plain (tools/rocks/make_stones.py makes it)", 1 }, { rockf::kFacePhoto, "the mountains' steep ground is plain (tools/rocks/mountain_face.py makes it)", 1 },
+        { rockf::kBoulderPhoto, "the boulders are plain (tools/rocks/scan_boulders.py makes it)", kBoulderLayers } };
     std::vector<uint8_t> more[kMore];
     for (int i = 0; ok && i < kMore; ++i) {
         std::vector<uint8_t>& p = more[i];
         uint32_t g[5] = {};
-        const bool there = segpack::read_file_or_packed(kLayer[i].file, p) && p.size() == 24 + per[0] + per[1] && std::memcmp(p.data(), "RKP1", 4) == 0;
+        const VkDeviceSize colour = per[0] * kLayer[i].layers, all = colour + per[1] * kLayer[i].layers;
+        const bool there = segpack::read_file_or_packed(kLayer[i].file, p) && p.size() == 24 + all && std::memcmp(p.data(), "RKP1", 4) == 0;
         if (there) std::memcpy(g, p.data() + 4, sizeof(g));
-        if (!there || g[0] != h[0] || g[1] != h[1] || g[2] != 1) {
+        if (!there || g[0] != h[0] || g[1] != h[1] || g[2] != kLayer[i].layers) {
             log::warnf("[rocks] %s missing or not understood - %s", kLayer[i].file, kLayer[i].without);
-            p.assign(size_t(24 + per[0] + per[1]), 0);
-            for (VkDeviceSize b = 24; b < 24 + per[0]; b += 8) { p[b] = p[b + 2] = 0x10; p[b + 1] = p[b + 3] = 0x84; }
-            for (VkDeviceSize b = 24 + per[0]; b < p.size(); b += 8) p[b] = p[b + 1] = 128;
+            p.assign(size_t(24 + all), 0);
+            for (VkDeviceSize b = 24; b < 24 + colour; b += 8) { p[b] = p[b + 2] = 0x10; p[b + 1] = p[b + 3] = 0x84; }
+            for (VkDeviceSize b = 24 + colour; b < p.size(); b += 8) p[b] = p[b + 1] = 128;
         }
     }
-    const uint32_t layers = h[2] + uint32_t(kMore);
+    uint32_t layers = h[2];
+    for (const auto& l : kLayer) layers += l.layers;
     // (a card with less than 6 GB for the game does without the largest level, as the bakes do: rock_bake.cpp)
     uint32_t skip = 0;
     if (ok && h[1] > 1) {
@@ -109,7 +114,12 @@ void RocksSys::init_rock_scans(int first, int n) {
         VkBuffer stage = VK_NULL_HANDLE; VmaAllocation sa = nullptr; VmaAllocationInfo info{};
         vk_check(vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &sa, &info), "cliff photographs' staging");
         std::memcpy(info.pMappedData, bytes.data() + 24 + (k ? per[0] * h[2] : 0), size_t(per[k] * h[2]));
-        for (int i = 0; i < kMore; ++i) std::memcpy(static_cast<uint8_t*>(info.pMappedData) + per[k] * (h[2] + uint32_t(i)), more[i].data() + 24 + (k ? per[0] : 0), size_t(per[k]));
+        uint8_t* to = static_cast<uint8_t*>(info.pMappedData) + per[k] * h[2];
+        for (int i = 0; i < kMore; ++i) {
+            const VkDeviceSize n = per[k] * kLayer[i].layers;
+            std::memcpy(to, more[i].data() + 24 + (k ? per[0] * kLayer[i].layers : 0), size_t(n));
+            to += n;
+        }
         vmaFlushAllocation(eng.allocator_, sa, 0, VK_WHOLE_SIZE);
         std::vector<VkBufferImageCopy> regs;
         VkDeviceSize off = 0;
@@ -153,7 +163,7 @@ void RocksSys::init_rock_scans(int first, int n) {
         si.maxLod = VK_LOD_CLAMP_NONE;
         vk_check(vkCreateSampler(eng.device_, &si, nullptr, &B.scan_sampler), "cliff photographs' sampler");
         B.scan = glm::vec4(float(first), float(n), float(h[4]), float(side(skip)));
-        log::infof("[rocks] the scanned cliff walls' photographs: %u pieces from %d on, with the small stones' and the mountains' %u layers of %u (%.1f MB)", h[3], first, layers, side(skip), double(held) / (1024.0 * 1024.0));
+        log::infof("[rocks] the scanned rocks' photographs: %u wall pieces from %d on; with the small stones', the mountains' and the boulders' %u layers of %u (%.1f MB)", h[3], first, layers, side(skip), double(held) / (1024.0 * 1024.0));
     }
     // (always written: without the photographs the bake's own array, never read then)
     for (int k = 0; k < 2; ++k) {

@@ -19,11 +19,14 @@
 #include "engine/tree_roots.h"
 #include "engine/garden.h"
 #include "engine/rock_rule.h"       // (the rule for rocks in groups: few, apart, low)
-#include "engine/slab_beds.h"       // (the slab rock: its beds, the pavements' sizes)
+#include "engine/slab_beds.h"       // (the pavements' sizes)
+#include "engine/cliff_assets.h"    // (the scattered boulders: which pieces of the kit)
+#include "engine/rock_kit_file.h"
 #include "engine/vk_engine/rock_formations.h"     // (rockf::structure_at: the region's bedding, for the boulders' beds)
 #include "engine/vk_engine/rock_sandstone.h"      // (rockf::sand_ground: no trees in the sandstone country)
 #include "engine/road_clear.h"        // (THE rule that keeps rocks off every road)
 
+#include <meshoptimizer.h>
 #include <glm/geometric.hpp>
 #include <glm/common.hpp>
 
@@ -48,51 +51,43 @@
 namespace vibe {
 #include "engine/world_props_meshes.inl"   // mesh builders for trees, bushes and rocks (conifer, broadleaf, pine, shrub, slab rock)
 
-// Boulders sculpted and baked in Blender (tools/rocks/make_rocks.py):
-// four meshes per rock; vertex uv = position in the bake atlas. Stored the
-// way the vegetation vertex format wants it: u = atlas u, v = 4 (the rock
-// material) + 0.45 * atlas v.
-static std::vector<std::array<game::LevelMesh, kVegLods>> load_baked_rocks() {
+// The scattered boulders' shapes: photo-scanned pieces of the boulder kit (engine/cliff_assets.h kScattered), about 2 m across and with
+// their ground line at the origin. Vertex uv as the vegetation's format wants it: u the picture's, v = 4 (the rock material) + 0.45 of
+// the picture's. The kit has three levels; the fourth is the last again, a quarter of it.
+static std::vector<std::array<game::LevelMesh, kVegLods>> load_scanned_rocks() {
     std::vector<std::array<game::LevelMesh, kVegLods>> rocks;
-    std::ifstream f;
-    for (const char* p : { "assets/rocks/rocks.qrock", "../assets/rocks/rocks.qrock" }) {
-        f.open(p, std::ios::binary);
-        if (f.good()) break;
-        f.close(); f.clear();
-    }
-    if (!f.good()) return rocks;
-    char magic[4]{};
-    uint32_t n = 0;
-    f.read(magic, 4);
-    f.read(reinterpret_cast<char*>(&n), 4);
-    if (std::memcmp(magic, "QRK1", 4) != 0 || n == 0 || n > 64) return rocks;
-    rocks.resize(n);
-    for (uint32_t r = 0; r < n; ++r)
+    const auto number = [](int piece) { for (int k = 0; k < rockf::kScatteredCount; ++k) if (rockf::kScattered[k].piece == piece) return k; return -1; };
+    std::vector<rockf::FilePiece> kit;
+    if (!rockf::read_kit(rockf::kBoulderKit, kit, [&](int i, const std::string&) { return number(i) >= 0; }) || int(kit.size()) != rockf::kBoulders) return rocks;
+    rocks.resize(size_t(rockf::kScatteredCount));
+    for (int k = 0; k < rockf::kScatteredCount; ++k) {
+        rockf::FilePiece& P = kit[size_t(rockf::kScattered[k].piece)];
+        const glm::vec3 e = P.lod[0].bmax - P.lod[0].bmin;
+        const float size = (rockf::kScattered[k].flat ? 2.3f : 2.0f) / std::max(e.x, e.z);
         for (int l = 0; l < kVegLods; ++l) {
-            uint32_t nv = 0, ni = 0;
-            f.read(reinterpret_cast<char*>(&nv), 4);
-            f.read(reinterpret_cast<char*>(&ni), 4);
-            if (!f.good() || nv > 400000 || ni > 2400000) { rocks.clear(); return rocks; }
-            std::vector<float> v(size_t(nv) * 8);
-            f.read(reinterpret_cast<char*>(v.data()), std::streamsize(v.size() * 4));
-            game::LevelMesh& m = rocks[r][size_t(l)];
-            m.idx.resize(ni);
-            f.read(reinterpret_cast<char*>(m.idx.data()), std::streamsize(size_t(ni) * 4));
-            if (!f.good() || ni % 3 != 0 || std::any_of(m.idx.begin(), m.idx.end(), [nv](uint32_t i) { return i >= nv; })) { rocks.clear(); return rocks; }      // (whole triangles on vertices that exist: a bad file read past the vertex buffer)
+            game::LevelMesh& m = rocks[size_t(k)][size_t(l)];
+            if (l < rockf::kFileLevels) m = std::move(P.lod[size_t(l)]);
+            else {
+                m = rocks[size_t(k)][size_t(l - 1)];
+                const float weight[5] = { 0.3f, 0.3f, 0.3f, 0.5f, 0.5f };
+                std::vector<uint32_t> idx(m.idx.size());
+                idx.resize(meshopt_simplifyWithAttributes(idx.data(), m.idx.data(), m.idx.size(), &m.verts[0].p.x, m.verts.size(), sizeof(game::LevelVertex),
+                                                          &m.verts[0].n.x, sizeof(game::LevelVertex), weight, 3, nullptr, m.idx.size() / 12 * 3, 0.2f, 0, nullptr));
+                m.idx = std::move(idx);
+                continue;
+            }
             m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-            for (uint32_t i = 0; i < nv; ++i) {
-                const float* q = &v[size_t(i) * 8];
-                push_v(m, { glm::vec3(q[0], q[1], q[2]), glm::normalize(glm::vec3(q[3], q[4], q[5]) + glm::vec3(1e-9f)),
-                            q[6], 4.0f + 0.45f * glm::clamp(q[7], 0.0f, 1.0f) });
+            for (game::LevelVertex& v : m.verts) {
+                v.p *= size; v.v = 4.0f + 0.45f * glm::clamp(v.v, 0.0f, 1.0f);
+                m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p);
             }
         }
-    log::infof("[veg] %u baked rocks loaded (assets/rocks)", n);
+    }
     return rocks;
 }
 
 std::vector<VegArchetype> build_veg_archetypes(int seed) {
-    const auto baked_rocks = load_baked_rocks();
-    int baked_next = 0;
+    auto scanned_rocks = load_scanned_rocks();
     std::vector<VegArchetype> out;
     std::mt19937 rng{ uint32_t(seed) };
     std::uniform_real_distribution<float> U(0.0f, 1.0f);
@@ -193,40 +188,18 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
         for (int l = 0; l < kVegLods; ++l) build_river_shrub(a.lods[l], seed, alder, H, l);
         finish(a); out.push_back(std::move(a));
     }
-    // Rock LOD meshes: the surface of rock_sdf.glsl's shape function without
-    // its finest detail (cracks / grain are added per pixel in cube.frag by
-    // evaluating the same function at the mesh surface). Real geometry: the
-    // same mesh is drawn, casts the ray-traced shadow and is collided with.
-    // 20480 / 5120 / 1280 / 80 triangles.
-    const Ico rock_l0 = make_ico(5), rock_l1 = make_ico(4);
-    for (int v = 0; v < 8; ++v) {                      // rocks (species 3)
+    // THE SCATTERED BOULDERS, photo-scanned; without their file, blocks broken along a handful of planes (radius along a direction = the SOFT
+    // minimum of the distances to 13 random planes: flat faces meeting in rounded arrises), so that the world still has its rocks.
+    const Ico rock_l0 = make_ico(4), rock_l1 = make_ico(3);
+    for (int v = 0; v < rockf::kScatteredCount; ++v) {                      // rocks (species 3)
         VegArchetype a; a.species = 3;
-        // Deterministic in the variant index: shaders/rock_sdf.glsl evaluates
-        // the same function (rock_params) for the per-pixel detail.
-        float sd = 3.7f + 6.1f * float(v);
-        float strata = (v % 2 == 0) ? 0.55f : 0.0f;
-        float amp = 0.26f + 0.1f * glm::fract(float(v) * 0.37f);
-        if (v % 3 == 1) {                              // slab formation (rock_params: strata < 0)
-            for (int l = 0; l < kVegLods; ++l) build_slab_rock(a.lods[l], sd);
+        if (!scanned_rocks.empty()) {
+            for (int l = 0; l < kVegLods; ++l) a.lods[l] = std::move(scanned_rocks[size_t(v)][size_t(l)]);
+            a.baked = v;
             finish(a); out.push_back(std::move(a));
             continue;
         }
-        // Boulders: the Blender-sculpted ones when they are there.
-        if (baked_next < int(baked_rocks.size())) {
-            for (int l = 0; l < kVegLods; ++l) a.lods[l] = baked_rocks[size_t(baked_next)][size_t(l)];
-            a.baked = baked_next++;
-            finish(a); out.push_back(std::move(a));
-            continue;
-        }
-        // A boulder is what is left of a block broken along a handful of
-        // planes: radius along a direction = the SOFT minimum of the
-        // distances to 13 random planes (soft = worn edges) - flat faces
-        // meeting in rounded arrises, like fractured rock, instead of a
-        // noise-displaced ball. Star-shaped by construction, so pushing an
-        // icosphere out to it always gives a valid closed mesh. On top: a
-        // little low-frequency swelling, mid-scale lumps, and for the
-        // layered variants (v % 3 == 2) recessed bedding joints.
-        (void)strata; (void)amp;
+        const float sd = 3.7f + 6.1f * float(v);
         const int np = 13;
         glm::vec3 pn[13]; float ph[13];
         {
@@ -240,8 +213,6 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
                 ph[k] = 0.62f + 0.36f * PU(pr);
             }
         }
-        const bool layered = (v % 3) == 2;
-        const glm::vec3 bedN = glm::normalize(glm::vec3(0.18f * std::sin(sd), 1.0f, 0.18f * std::cos(sd)));
         auto shape = [&](glm::vec3 d) {
             const float ks = 13.0f;
             float acc = std::exp(-ks * 1.30f);
@@ -253,18 +224,9 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
             r *= 1.0f + 0.14f * (fbm(d * 1.4f + glm::vec3(sd), 3) - 0.5f);
             glm::vec3 q = d * r;
             q += d * ((fbm(q * 4.3f + glm::vec3(sd), 3) - 0.5f) * 0.07f);          // mid-scale lumps
-            if (layered) {
-                // Bedding: slightly tilted layers; the joints between them
-                // are weathered back a few centimetres.
-                const float bcoord = glm::dot(q, bedN) * 3.4f + 0.5f * fbm(q * 0.9f + glm::vec3(sd * 1.7f), 2);
-                const float fr = bcoord - std::floor(bcoord);
-                const float joint = 1.0f - glm::smoothstep(0.0f, 0.10f, fr) * (1.0f - glm::smoothstep(0.86f, 1.0f, fr));
-                const glm::vec3 lateral = q - bedN * glm::dot(q, bedN);
-                q -= lateral * (0.075f * joint);
-            }
             return glm::vec3(0.0f, 0.35f, 0.0f) + q;
         };
-        const Ico* ic[kVegLods] = { &rock_l0, &rock_l1, &ultra, &lo };
+        const Ico* ic[kVegLods] = { &rock_l0, &rock_l1, &hi, &lo };
         for (int l = 0; l < kVegLods; ++l) {
             LevelMesh& m = a.lods[l];
             for (const glm::vec3& d : ic[l]->v) push_v(m, { shape(glm::normalize(d)), glm::normalize(d), 0.0f, 4.0f });
@@ -606,7 +568,8 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         const auto& pool = by_species[3];
         size_t pi = variant >= 0 ? size_t(variant) % pool.size()
                                  : size_t(u() * float(pool.size())) % pool.size();
-        if (variant < 0 && pi % 3 == 1) pi = (pi + 1) % pool.size();
+        if (variant < 0 && rockf::kScattered[pi % size_t(rockf::kScatteredCount)].flat) pi = (pi + 1) % pool.size();
+        const bool flat = rockf::kScattered[pi % size_t(rockf::kScatteredCount)].flat;
         int ai = pool[pi];
         float gy = h_at(x, z);
         const float rot = u() * 6.2831853f;
@@ -614,10 +577,10 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         // (2026-12-24: on a slope the share under the MIDDLE left the downhill side in the air: the base goes under the lowest
         //  ground beneath its rim, at most nine tenths of the rock below its middle's ground)
         float rim_low = gy;
-        if (!kOldRocks && variant < 0) {
+        if (!kOldRocks && (variant < 0 || flat)) {
             float& low = rim_low;
             for (int k = 0; k < 8; ++k) {
-                const float a = 0.7853982f * float(k), r = 0.62f * rockrule::footprint(pi % 3 == 1, s);
+                const float a = 0.7853982f * float(k), r = 0.62f * rockrule::footprint(flat, s);
                 low = std::min(low, h_at(x + r * std::cos(a), z + r * std::sin(a)));
             }
             sink = rockrule::slope_sink(sink, (gy - low) / std::max(s * ysq, 0.05f));
@@ -639,7 +602,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         //  the castle car park from outside its keep-out discs: rock_rule.h reaches_into. After the u() calls above, so
         //  the random sequence - and every tree after the rocks - stays as it was.)
         {
-            const float fr = rockrule::footprint(pi % 3 == 1, s);
+            const float fr = rockrule::footprint(flat, s);
             if (rockrule::reaches_into(P.keep_out, x, z, fr) || PL.blocked(props_layer, x, z, fr)) {
                 if (rocks_kept_off++ < 16) log::infof("[rock] left out at (%.1f, %.1f): footprint %.1f m reaches into a kept-clear place", double(x), double(z), double(fr));
                 return;
@@ -660,8 +623,8 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         // the field the cliff walls and formations follow): turned so its beds' dip runs down the
         // region's dip and TILTED by it (up to 50 degrees; .z of rot_arch_phase is the tilt for a
         // rock - veg.vert, cube.frag's rock branch and the ray-tracing instance in rt.cpp take it).
-        // Sunk by what the tilt lifts. The limestone pavements' slabs stay level.
-        if (pi % 3 != 1) {
+        // Sunk by what the tilt lifts. The bare rock in the turf stays level.
+        if (!flat) {
             const glm::vec3 F = rockf::structure_at(x, z);
             const float tilt = kOldRocks ? std::min(F.y, glm::radians(50.0f))
                                          : rockrule::tilt(F.y, rk_hash(x, z, 2.0f));
@@ -670,40 +633,29 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
             vi.pos_scale.y -= 0.35f * s * std::sin(tilt);
         }
         out.push_back(vi);
-        rock_fp_add(x, z, rockrule::footprint(pi % 3 == 1, s));
-        if (pi % 3 == 1) {
-            // Slab formation: one collider per bed, so the steps are steps.
-            const float c = std::cos(rot), sn = std::sin(rot);
-            for (const SlabBed& b : slab_beds(3.7f + 6.1f * float(pi))) {
-                const float top = y0 + (0.35f + b.yc + b.th + 0.018f) * s * ysq;
-                const float bot = std::min(gy, y0) - 1.0f;
-                // The bed is an irregular rotated polygon; world colliders are
-                // axis-aligned boxes. Cover it with a grid of boxes whose
-                // centres lie inside the polygon (finer for big pavements), so
-                // you stand where the rock is and nowhere else.
-                const int N = (s > 3.0f && ysq < 0.45f) ? 4 : (s > 1.6f ? 3 : 2);
-                const float R = 1.35f * b.r * s, cell = R / float(N);
-                for (int gz = 0; gz < N * 2; ++gz)
-                    for (int gx = 0; gx < N * 2; ++gx) {
-                        const float wx = (float(gx) + 0.5f) * cell - R, wz = (float(gz) + 0.5f) * cell - R;
-                        // world offset -> rock-local (inverse rotation), unit scale
-                        const glm::vec2 l = glm::vec2(c * wx + sn * wz, -sn * wx + c * wz) / s - b.off;
-                        bool in = true;
-                        for (int k = 0; k < 5 && in; ++k)
-                            // cell OVERLAPS the bed (centre within the polygon grown by ~half a cell)
-                            in = glm::dot(l, glm::vec2(std::cos(b.ang[k]), std::sin(b.ang[k]))) <= b.rad[k] + 0.35f * cell / s;
-                        if (!in) continue;
-                        cols.push_back({ glm::vec3(x + wx - cell * 0.5f, bot, z + wz - cell * 0.5f),
-                                         glm::vec3(x + wx + cell * 0.5f, top, z + wz + cell * 0.5f) });
-                    }
-
+        rock_fp_add(x, z, rockrule::footprint(flat, s));
+        if (flat) {
+            // Bare rock in the turf: one walks over it. Boxes over its plan, each as high as the rock is there (the mean of what looks up).
+            const int N = s > 3.6f ? 8 : 6;
+            const float R = 1.15f * s, cell = 2.0f * R / float(N), c = std::cos(rot), sn = std::sin(rot);
+            std::vector<glm::vec2> sum(size_t(N * N), glm::vec2(0.0f));
+            for (const auto& v : arch[size_t(ai)].lods[1].verts) {
+                if (v.n.y < 0.35f) continue;
+                const int i = int((s * (c * v.p.x - sn * v.p.z) + R) / cell), j = int((s * (sn * v.p.x + c * v.p.z) + R) / cell);
+                if (i >= 0 && j >= 0 && i < N && j < N) sum[size_t(j * N + i)] += glm::vec2(y0 + s * ysq * v.p.y, 1.0f);
+            }
+            for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+                const glm::vec2 q = sum[size_t(j * N + i)];
+                const float wx = x - R + cell * float(i), wz = z - R + cell * float(j), top = q.x / std::max(q.y, 1.0f);
+                if (q.y < 1.0f || top < h_at(wx + 0.5f * cell, wz + 0.5f * cell) + 0.03f) continue;
+                cols.push_back({ glm::vec3(wx, std::min(gy, y0) - 1.0f, wz), glm::vec3(wx + cell, top, wz + cell) });
             }
             return;
         }
         // Test aid: VIBE_LOG_ROCKS=1 lists the larger boulders near the castle.
         { static const bool kLog = std::getenv("VIBE_LOG_ROCKS") != nullptr; static int shown = 0;
           if (kLog && s > 1.6f && std::abs(x) < 160.0f && std::abs(z) < 160.0f && shown++ < 12)
-              log::infof("[rock] baked %d at (%.1f, %.1f, %.1f) scale %.2f", arch[size_t(ai)].baked, x, gy, z, s); }
+              log::infof("[rock] scan %d at (%.1f, %.1f, %.1f) scale %.2f", arch[size_t(ai)].baked, x, gy, z, s); }
         float he = s * 0.72f;
         cols.push_back({ glm::vec3(x - he, gy - road_rock::buried, z - he),
                          glm::vec3(x + he, gy + s * ysq * 1.1f * (kOldRocks ? 1.0f : 1.0f - sink), z + he), road_rock::boulder });

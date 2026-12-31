@@ -1,4 +1,4 @@
-// The rock kit's bake (tools/rocks/make_formations.py -> assets/rocks/kit_bake.bin) on
+// The rock kits' bakes (tools/rocks: scan_boulders.py, make_scan_cliffs.py, make_formations.py) on
 // the GPU: one array texture of two-channel block-compressed layers with mips, at scene
 // binding 63 (shaders/rock_breaker.glsl u_rock_bake):
 //   three layers a piece  - (normal x, normal z), (normal y, height), (occlusion, the ground's
@@ -51,7 +51,7 @@ void RocksSys::init_rock_bake() {
     uint32_t hdr[4] = { 4, 1, 1, 0 };                    // size, layers, mips, pieces
     bool ok = false;
     if (fmt_ok && !std::getenv("VIBE_NO_ROCK_BAKE_FILE")) {
-        if (BakeReader fp2; segpack::read_file_or_packed("assets/rocks/kit_bake.bin", fp2.bytes)) {
+        if (BakeReader fp2; segpack::read_file_or_packed(rockf::kBreakerBake, fp2.bytes)) {
             char magic[4];
             ok = fp2.read(magic, 1, 4) == 4 && std::memcmp(magic, "RKB1", 4) == 0 && fp2.read(hdr, 4, 4) == 4 &&
                  hdr[0] >= 64 && hdr[0] <= 4096 && (hdr[0] & (hdr[0] - 1)) == 0 && hdr[1] >= 1 && hdr[1] <= 256 && hdr[2] >= 1 && hdr[2] <= 8 &&
@@ -100,15 +100,14 @@ void RocksSys::init_rock_bake() {
     const bool sand = worn && !std::getenv("VIBE_NO_SANDSTONE");
     struct LayerKit { const char* path; const char* name; bool enabled; };
     const LayerKit kits[] = {
+        {rockf::kBoulderBake, "boulder", true},
         {"assets/shore/shore_bake.bin", "shore", !std::getenv("VIBE_NO_SHORE_KIT")},
         {rockf::kScanBake, "cliff", cliffs},
         {rockf::kVaryBake, "mountain wall", cliffs && rockf::cliff_vary_loaded()},      // (rock_cliffs.cpp load_cliff_kit read its meshes right after the cliffs')
         {"assets/rocks/river_bake.bin", "river rock", river},
         {"assets/rocks/worn_bake.bin", "water-worn", worn},
         {"assets/rocks/sand_bake.bin", "sandstone", sand},
-        {"assets/rocks/sea_bake.bin", "sea rock", sand && !std::getenv("VIBE_NO_SEA_ROCKS")},
-        {"assets/rocks/giants_bake.bin", "giant boulder", sand && !std::getenv("VIBE_NO_SEA_ROCKS") && !std::getenv("VIBE_NO_GIANT_BOULDERS")},
-        {"assets/river/banks_bake.bin", "river bluff", sand && !std::getenv("VIBE_NO_SEA_ROCKS") && !std::getenv("VIBE_NO_GIANT_BOULDERS")},
+        {"assets/river/banks_bake.bin", "river bluff", sand},
     };
     int scan_first = 0, scan_n = 0;                        // (the scanned cliff walls' pieces: rock_scans.cpp has their photographs)
     for (const auto& [bake_path, label, wanted] : kits) {
@@ -204,7 +203,7 @@ void RocksSys::init_rock_bake() {
         data.assign(16, 0);
         data[0] = data[1] = data[8] = data[9] = 128;
         B.range.clear();
-        log::warnf("[rocks] assets/rocks/kit_bake.bin %s - the rock kit has no bake and steep rock no breaker pattern (tools/rocks/make_formations.py makes it)",
+        log::warnf("[rocks] %s %s - the rocks have no bake and steep rock no breaker pattern (tools/rocks/make_scan_cliffs.py makes it)", rockf::kBreakerBake,
                    fmt_ok ? "missing or not understood" : "cannot be used: no two-channel block format on this GPU");
     }
     // THE VRAM BUDGET: with less than 6 GB of video memory for the game (a smaller card, or other

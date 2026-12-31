@@ -1026,7 +1026,7 @@ void WorldTexturesSys::early_texture_prep() {
     g_tex_start_only = false;
     g_early_img.clear();
     for (const char* p : { "assets/foliage/timber.png", "assets/church/grave_stone.png", "assets/church/stained_glass.png",
-                           "assets/foliage/plant_atlas.png", "assets/character/soldier_atlas.jpg", "assets/rocks/rocks_bake.png",
+                           "assets/foliage/plant_atlas.png", "assets/character/soldier_atlas.jpg",
                            "assets/rocket/hull.png", "assets/rocket/concrete.png", "assets/shop/goods.png",
                            // (2026-12-12, agent "perf4": the shopping centre's three pictures too - 0.55 s of serial decoding in the textures step)
                            "assets/places/roadside.jpg", "assets/places/mall/tex/granite.png", "assets/places/mall/tex/atlas.png", "assets/places/mall/tex/brand.png",
@@ -1084,7 +1084,7 @@ void WorldTexturesSys::load_foliage_textures() {
     struct Pre { unsigned char* px = nullptr; int w = 0, h = 0, c = 0; };
     std::vector<std::pair<std::string, std::future<Pre>>> pre;
     for (const char* tail : { "timber.png", "../church/grave_stone.png", "../church/stained_glass.png",
-                              "plant_atlas.png", "../character/soldier_atlas.jpg", "../rocks/rocks_bake.png",
+                              "plant_atlas.png", "../character/soldier_atlas.jpg",
                               "../character/people_face.jpg", "../character/people_face_n.jpg", "../character/people_atlas_n.png" }) {
         std::string p = resolve(tail);
         if (p.empty()) continue;
@@ -1513,15 +1513,6 @@ void WorldTexturesSys::load_foliage_textures() {
             } else {
                 log::errorf("[people] %s did not decode (%s) - every MetaHuman is drawn with the grey placeholder (no eye whites, grey skin)", p.c_str(), stbi_failure_reason() ? stbi_failure_reason() : "?");
             }
-        }
-    }
-    // Rock bake atlas (tools/rocks): in the normal-map slot next to the character atlas.
-    if (std::string p = resolve("../rocks/rocks_bake.png"); !p.empty()) {
-        int w = 0, h = 0, c = 0;
-        if (unsigned char* px = stbi_load(p.c_str(), &w, &h, &c, 4)) {
-            put(eng.normal_textures_[kTexSoldier], px, w, h, VK_FORMAT_R8G8B8A8_UNORM, "rocks/rocks_bake");
-            stbi_image_free(px);
-            ++loaded;
         }
     }
     // Vegetation cover over the ground (terrain_raymarch.frag darkens the soil
