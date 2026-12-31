@@ -187,7 +187,9 @@ vibe_shader(cube_gbuf_terrain.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY
 # cube.frag reading each part's constants from a record by gl_InstanceIndex instead of push constants.
 vibe_shader(cube_batch.vert cube.vert STAGE vert DEFS -DVIBE_PART_BATCH=1 NOTE "batched mesh parts")
 vibe_shader(cube_batch.frag cube.frag STAGE frag DEFS -DVIBE_PART_BATCH=1 NOTE "batched mesh parts")
-vibe_shader(cube_gbuf_batch.frag cube.frag STAGE frag DEFS -DVIBE_PART_BATCH=1 -DVIBE_GBUFFER_ONLY=1 -DVIBE_OBJECT_ONLY=1 NOTE "batched mesh parts")
+vibe_shader(cube_gbuf_batch.frag cube.frag STAGE frag DEFS -DVIBE_PART_BATCH=1 -DVIBE_GBUFFER_ONLY=1 -DVIBE_OBJECT_ONLY=1 -DVIBE_ROCK_ELSEWHERE=1 NOTE "batched mesh parts")
+# ... and the rock among them (formations, cliff walls, a place's bedrock) by itself: 80 registers a pixel for 128, a quarter of the size.
+vibe_shader(cube_gbuf_rock_batch.frag cube.frag STAGE frag DEFS -DVIBE_PART_BATCH=1 -DVIBE_GBUFFER_ONLY=1 -DVIBE_OBJECT_ONLY=1 -DVIBE_ROCK_ONLY=1 NOTE "batched rock")
 vibe_shader(cube_depth_batch.frag cube_depth.frag STAGE frag DEFS -DVIBE_PART_BATCH=1 NOTE "batched mesh parts")
 # Deferred lighting that reads a hit triangle's corners (VK_KHR_ray_tracing_position_fetch): the true
 # normal at a bounce / reflection hit (light_port.cpp). Bound when the GPU has it.

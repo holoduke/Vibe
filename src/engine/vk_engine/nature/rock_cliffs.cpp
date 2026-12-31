@@ -72,7 +72,7 @@ constexpr float kLoad = rock_lod::wall_load(false), kHeadlandLoad = rock_lod::wa
 constexpr float kLeanTan = 0.46630766f;                 // tan 25 degrees: the pieces' plane leans back this much (make_formations.py CLIFF_TL)
 constexpr float kNominal = 1.1344640f;                   // 65 degrees: the slope a piece is made for
 constexpr float kMaxTilt = 0.2617994f;                   // 15 degrees
-constexpr size_t kMaxSlots = 3400;
+constexpr size_t kMaxSlots = 5200;       // (3400 until 2026-12-31: the way ahead needs room of its own - rock_lod.h ahead_distance)
 constexpr int kPerCell = 140;
 constexpr int kMargin = 8;                               // samples read round the cell (16 m) so a face across its border is measured whole
 constexpr int kMinFace = 16;                             // a face of fewer steep samples gets no walls
@@ -134,7 +134,12 @@ struct Job {
 std::unordered_map<uint64_t, float> g_deferred;
 glm::vec2 g_settled(1e9f);
 glm::vec4 g_settled_second(0.0f);      // (the next shot's eye it was settled with)
-Job g_job;
+Job g_jobs[3];                                            // (one is started and one taken a frame at most: a frame's own work stays what it was)
+bool in_work(int cx, int cz) {
+    for (const Job& j : g_jobs) if (j.live && !j.stale) for (const Request& c : j.cells) if (c.cx == cx && c.cz == cz) return true;
+    return false;
+}
+bool any_work() { return g_jobs[0].live || g_jobs[1].live || g_jobs[2].live; }
 // Cells whose ground changed under them: their walls stand until the new ones are there (until 2026-12-29 they went at once, and as one
 // came near the sea cliffs, whose finer ground streams in then, 300 m of them stood bare and got their rock back a block at a time).
 std::unordered_set<uint64_t> g_old;
@@ -773,9 +778,11 @@ bool coastal_cell(int cx, int cz) {
 }
 float release_range(int cx, int cz) { return rock_lod::wall_free(coastal_cell(cx, cz)); }
 
-float cell_dist(int cx, int cz, glm::vec3 eye) {      // (from the eye, or from a scene's next shot: stream_director.h Second)
+float cell_dist(int cx, int cz, glm::vec3 eye) {      // (from the eye and its way ahead, or from a scene's next shot: stream_director.h Second)
     const glm::vec2 m((float(cx) + 0.5f) * kCell, (float(cz) + 0.5f) * kCell);
-    return director::the().second.nearest(eye, [&](glm::vec3 e) { return glm::distance(m, glm::vec2(e.x, e.z)); });
+    const director::Director& dir = director::the();
+    const float d = rock_lod::ahead_distance(m.x - eye.x, m.y - eye.z, dir.lead.x, dir.lead.z);
+    return dir.second.on ? std::min(d, glm::distance(m, glm::vec2(dir.second.at.x, dir.second.at.z))) : d;
 }
 
 }  // namespace
@@ -857,8 +864,8 @@ void cliff_ground_changed(float x0, float z0, float x1, float z1) {
         ++it;
     }
     g_settled = glm::vec2(1e9f);
-    if (g_job.live) for (auto c : g_job.cells)
-        if (over(c.cx, c.cz)) g_job.stale = true;
+    for (Job& j : g_jobs) if (j.live) for (auto c : j.cells)
+        if (over(c.cx, c.cz)) j.stale = true;
 }
 
 bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
@@ -872,7 +879,7 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     });
     const glm::vec2 here(eye.x, eye.z);
     const director::Second& second = director::the().second;
-    if (!g_job.live && glm::distance(here, g_settled) < 12.f && g_settled_second == second.key()) return changed;
+    if (!any_work() && glm::distance(here, g_settled) < 12.f && g_settled_second == second.key()) return changed;
     for (auto it = g_deferred.begin(); it != g_deferred.end();) {
         const int cx = int(int32_t(it->first >> 32)), cz = int(int32_t(it->first));
         const float d = cell_dist(cx, cz, eye);
@@ -890,13 +897,13 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
         it = g_cells.erase(it);
     }
     // a cell made on the worker: its walls into slots (unless the camera has gone on since)
-    if (g_job.live) {
-        if (g_job.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return changed;
-        g_job.live = false;
-        auto batch = g_job.fut.get();
-        const bool stale = g_job.stale; g_job.stale = false;
+    for (Job& job : g_jobs) {
+        if (!job.live || job.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
+        job.live = false;
+        auto batch = job.fut.get();
+        const bool stale = job.stale; job.stale = false;
         for (size_t j = 0; !stale && j < batch.size(); ++j) {
-            const auto [cx0, cz0] = g_job.cells[j];
+            const auto [cx0, cz0] = job.cells[j];
             const uint64_t key = cell_key(cx0, cz0);
             const float d_new = cell_dist(cx0, cz0, eye);
             const bool again = g_old.contains(key);
@@ -966,13 +973,17 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
                 }
             }
         }
+        break;                                             // (the others' next frame)
     }
+    Job* idle = nullptr;
+    for (Job& j : g_jobs) if (!j.live) idle = &j;
+    if (!idle) return changed;
     // Give the nearby cells first use of the worker. Farther away, take
     // adjacent missing cells in the same 128 m square in one pass.
     const int radius = int(std::ceil(kHeadlandLoad / kCell)) + 1;
     auto missing = [](int x, int z) {
         const auto key = cell_key(x, z);
-        return (!g_cells.contains(key) || g_old.contains(key)) && !g_deferred.contains(key);
+        return (!g_cells.contains(key) || g_old.contains(key)) && !g_deferred.contains(key) && !in_work(x, z);
     };
     float best = 1e30f; int bx = 0, bz = 0;
     // (round the camera first, but every other time round the next shot's place: while the camera flies something is always missing round it)
@@ -981,8 +992,12 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     for (const glm::vec3 from : { turn ? second.at : eye, second.on && !turn ? second.at : eye }) {
     if (best < 1e29f) break;
     const int ex = int(std::floor(from.x / kCell)), ez = int(std::floor(from.z / kCell));
-    for (int dz = -radius; dz <= radius; ++dz)
-        for (int dx = -radius; dx <= radius; ++dx) {
+    // (the way ahead's cells too: how many more on each side)
+    const glm::vec3 lead = director::the().lead;
+    const float way = std::min(1.0f, rock_lod::kLeadMost / std::max(std::hypot(lead.x, lead.z), 1.0f));
+    const int ax = int(std::round(lead.x * way / kCell)), az = int(std::round(lead.z * way / kCell));
+    for (int dz = -radius + std::min(az, 0); dz <= radius + std::max(az, 0); ++dz)
+        for (int dx = -radius + std::min(ax, 0); dx <= radius + std::max(ax, 0); ++dx) {
             const int cx = ex + dx, cz = ez + dz;
             const float d = cell_dist(cx, cz, eye);
             if (d > kHeadlandLoad) continue;
@@ -995,22 +1010,23 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
             best = score; bx = cx; bz = cz;
         }
     }
-    if (best > 1e29f) { g_settled = here; g_settled_second = second.key(); return changed; }
+    if (best > 1e29f) { if (!any_work()) { g_settled = here; g_settled_second = second.key(); } return changed; }
     g_settled = glm::vec2(1e9f);
-    g_job.cells = {{bx, bz}};
+    Job& job = *idle;
+    job.cells = {{bx, bz}};
     const int side = best < 224.f ? 1 : 2;
     const int x0 = bx & -side, z0 = bz & -side;
     for (int z = z0; z < z0 + side; ++z)
         for (int x = x0; x < x0 + side; ++x)
             if ((x != bx || z != bz) && missing(x, z) &&
                 cell_dist(x, z, eye) <= rock_lod::wall_load(coastal_cell(x, z)))
-                g_job.cells.push_back({x, z});
+                job.cells.push_back({x, z});
     const float pad = float(kMargin) * kGrid + 30.0f;
     Env env = env_for(glm::vec2(float(x0) * kCell - pad, float(z0) * kCell - pad),
                       glm::vec2(float(x0 + side) * kCell + pad, float(z0 + side) * kCell + pad));
     if (!env.ground) return changed;
-    g_job.live = true;
-    g_job.fut = std::async(std::launch::async, [env = std::move(env), cells = g_job.cells] {
+    job.live = true; job.stale = false;
+    job.fut = std::async(std::launch::async, [env = std::move(env), cells = job.cells] {
         jobs::Background bg;
         std::vector<CellOut> batch;
         batch.reserve(cells.size());
@@ -1023,7 +1039,7 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
 
 // THE CHART WAS LEFT (a jump, a drive into the next one): what is being made reads the ground of a chart the engine is no longer in, so it is
 // thrown away when it comes. Nobody waits for it - four cells are up to half a second (2026-12-30: that stood in the first frame of a jump).
-void cliff_leave() { if (g_job.live) g_job.stale = true; }
+void cliff_leave() { for (Job& j : g_jobs) if (j.live) j.stale = true; }
 
 void cliff_rechart(glm::ivec2 tiles, bool drop) {
     cliff_leave();
@@ -1050,7 +1066,7 @@ void cliff_rechart(glm::ivec2 tiles, bool drop) {
 }
 
 void cliff_wait() {
-    if (g_job.live) { g_job.fut.wait(); g_job.live = false; g_job.fut = {}; }
+    for (Job& j : g_jobs) if (j.live) { j.fut.wait(); j.live = false; j.fut = {}; }
 }
 
 size_t guests_set(const std::string& owner, const std::vector<Guest>& rocks) {

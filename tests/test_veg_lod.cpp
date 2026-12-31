@@ -1143,6 +1143,12 @@ TEST_CASE("a close tree can lose the offscreen crown only above the last visible
 TEST_CASE("visible plant colour, thinning and cross-fade occupy independent fields", "[veglod]") {
     using namespace veglod;
     CHECK(veg_draw_pack(1.f, 0.f, 0u, 0.f) == 1023u); // solid rock cluster
+    // A loose rock far off ends by its size in the picture, step by step (cluster_cull.comp).
+    CHECK(rock_far_hide(5.0f) == 0.f);
+    CHECK(rock_far_hide(400.f) == 0.f);
+    CHECK(rock_far_hide(3.0f) == 32.f);
+    CHECK(rock_far_hide(.1f) == 32.f);
+    for (float px = 5.f; px > 3.f; px -= .01f) CHECK(rock_far_hide(px - .01f) - rock_far_hide(px) <= 1.f);
     CHECK(veg_draw_pack(1.f, 1.f, 31u, 1.f) == 0xffffffffu);
     for (unsigned i = 0; i <= 1023; ++i) {
         const float detail = i / 1023.f;

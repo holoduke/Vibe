@@ -20,6 +20,9 @@ VEG_DRAW_FN float veg_draw_stand(uint v)  { return float(v >> 24u) / 255.f; }
 // Two levels blending: the share each shows, f = the finer one's weight. Together over 1 all the way: a crown never thins out half way.
 VEG_DRAW_FN float veg_share(float finer, float f) { float s = 1.7f * (finer > 0.5f ? f : 1.0f - f); return s < 1.0f ? s : 1.0f; }
 
+// A loose rock's thinning out (0 whole .. 32 gone) by how many pixels it is across.
+VEG_DRAW_FN float rock_far_hide(float px) { float f = (5.0f - px) * 16.0f; return f <= 0.0f ? 0.0f : f >= 32.0f ? 32.0f : float(uint(f)); }
+
 #undef VEG_DRAW_FN
 #ifdef __cplusplus
 }

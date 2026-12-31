@@ -8,7 +8,7 @@
         // their normal isn't world-aligned; terrain skips because it has
         // its own raymarched normal path.
         int spom_h_idx = height_idx_for_albedo(albedo_idx_raw);
-        bool spom_path = KIT_BUILD && use_albedo && spom_h_idx >= 0 && !obj_space &&
+        bool spom_path = KIT_BUILD && !ROCK_BUILD && use_albedo && spom_h_idx >= 0 && !obj_space &&
                          !is_terrain && !is_mesh_draw &&
                          ((albedo_idx_raw != 5 && albedo_idx_raw != 6) || N.y > 0.9);
         if (spom_path) {
@@ -672,7 +672,7 @@
                         N = normalize(N + normalize(br_round_n) - spom_face_n);
                 }
             }
-        } else if (KIT_BUILD && is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) == -14) {
+        } else if (KIT_BUILD && !ROCK_BUILD && is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) == -14) {
             // Cut banks. The survey stores height over the local water and
             // depth below the roots, including where the river descends.
             vec3 p = vWorldPos;
@@ -741,7 +741,7 @@
                     g_rf_rough = mix(.90,.42,1.0-smoothstep(.02,.16,vUv.x));
                 }
             }
-        } else if (KIT_BUILD && is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) <= -9 && int(vTexParams.y - 0.5) >= -13) {
+        } else if (ROCK_BUILD || (KIT_BUILD && ROCK_HERE && is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) <= -9 && int(vTexParams.y - 0.5) >= -13)) {
             // A ROCK FORMATION (vk_engine/rock_formations.h; material: rock_form.glsl). The mesh's
             // uv is the unwrap of the piece's BAKE (rock_breaker.glsl rk_bake; pc.color.a - 2 = the
             // piece): the sculpt's normal, height, ambient occlusion and the ground's weight on its
