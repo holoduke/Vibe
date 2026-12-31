@@ -835,6 +835,17 @@ starts").** What the text below says of falls in the main run and in the gorge i
   drawn out into a stripe, sides that thin and come apart over a metre and more. White water scatters the light in itself: its normal follows the pattern
   only a quarter as much as clear water's, or the whole fall is satin. The hash is on whole numbers: a `fract` one gave two neighbouring cells different
   corners on the card, and the fall had level cuts through it. `tools/water/fall_preview.cpp` draws it without the game.
+- **A fall's edge is not a ruler** (2026-12-31). Over 1.2 m of drop the lip sags into notches, up to 0.45 m in a brook and 0.6 m in a river: `lip_dip` in
+  `water_course.cpp`, `wc_fall_lip` in `water_course.glsl` (keep in step), and the thrown sheet starts from the same number (`wc::lip_sag`). In a brook one
+  or two broad boulders stand in the edge (`rock_formations.cpp place_stream_boulders`; a wider one goes under a boulder that does not reach the bed). The
+  sheet has a gap behind them that closes toward the foot, and a rock in a fall has no wake (`pier_current`). `clear_fall_beds` cuts the bed 0.32 m clear
+  of the face, 1.25 m at most. A river's chute is white by how far down it the water is, not by the slope alone: on the level treads of its ledges the
+  white stopped, pale lines right across the fall (`wt_chute`). `VIBE_LOG_SPRAY=1` names every sheet and its width.
+- **Two ends of a segment that must hold.** At the foot the slope fades out with the face, and the falling look ends by the height over the pool, or both run on
+  over the level water as a band with ruled edges. The place along a segment stays under 1: at 1 its number was the next segment's.
+- **A small step in the water's surface is a wall of water** (`terrain_rm_main_hit.glsl`). Beside a rock in a fall the surface jumps by a few centimetres. The
+  search ends on such a jump, and used to go on to the level over the bed: the upper pool drawn through the fall as thin dark lines. Under 0.6 m the ray
+  now stops there.
 - **The water is looked for along the eye's own ray** (2026-12-31, `terrain_rm_main_hit.glsl` `rd_eye`, `wt_ground`). `rm_patch_hit` bends the ray on to the
   ground it draws, up to 30 cm off the mesh. The water before that ground was searched along the bent ray and shaded along the straight one: every rock of
   the bed stood in the water's shape - glass spikes at a fall's foot, false ripples in a still pool. What is searched after the ground takes `rd_eye`; the

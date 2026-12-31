@@ -95,6 +95,17 @@ static void fall_lip(int j, float lat, float hw, float drop, float L, float& a, 
     const float hs = (std::min)(0.25f * L, 0.5f + 0.3f * drop) * (1.0f - x * x);
     a = std::clamp(L - fl - 0.9f + shift - hs, 0.5f, (std::max)(L - fl - 0.02f, 0.5f));
 }
+// THE LIP SAGS (2026-12-31, the owner: "looks not so nice eh, the water"). It bends in the plan, but every metre of it lay at one
+// height: a ruled line, a weir. Water draws down before it goes over, deepest where most of it goes: notches of up to 0.45 m (a
+// river's 0.6 m) in the last metre and a half before the face, given back on the way down it. The bed follows, as it hangs under
+// the surface; the thrown sheet leaves from there (water_spray.cpp). A small step has none. (water_course.glsl wc_lip_sag, keep in step)
+static float lip_dip(int j, float lat, bool big, float drop) {
+    if (drop <= 1.2f) return 0.0f;
+    const float n = n1(big ? lat * 0.36f + float(j) * 2.3f : lat * 0.85f + float(j) * 2.3f);
+    return (std::min)(0.16f * drop, big ? 0.6f : 0.45f) * sstep(0.25f, 0.75f, n);
+}
+// How much of the dip there is at x, for a face that begins at a (nothing at the segment's own start).
+static float dip_at(float x, float a, bool big) { return sstep(a - (std::min)(big ? 2.5f : 1.5f, a), a, x); }
 // A CHUTE IS A STAIR OF LEDGES (2026-12-24, fourth round: "waterfalls better looking"): water down a slope of bedrock does not slide
 // on one smooth ramp, it drops from ledge to ledge, each at its own height from place to place, and bursts on every one. 0..1 down
 // the face at t. (water_course.glsl wc_cascade, keep in step)
@@ -125,15 +136,19 @@ float seg_surface(const Course& c, const Run& R, int k, float u, float L, float 
         const float t = std::clamp((fx - a) / fl, 0.0f, 1.0f);
         if (calm) *calm = fx < a ? sstep(0.05f, 1.1f, a - fx) : sstep(0.0f, 0.9f, fx - a - fl);      // (water_course.glsl wc_lip_calm)
         if (drop > 1.2f) {
+            const float dip = lip_dip(lip_index(R, k), lat, std::abs(c.pts[size_t(k) + 1].w) > 7.0f, drop) * dip_at(fx, a, std::abs(c.pts[size_t(k) + 1].w) > 7.0f);
             slope = drop * (3.2f * t - 1.8f * t * t) / fl;
-            if (R.big()) slope *= 1.0f - sstep(0.0f, 0.8f, fx - a - fl);      // (a river's face ends anywhere along its segment: the pool below it is level)
+            // (the pool below the face is level. 2026-12-31: a brook's too - its slope stayed the face's to the segment's end, and the falling water's
+            //  look lay on the pool as a band with two ruled edges)
+            slope *= 1.0f - sstep(0.0f, R.big() ? 0.8f : 0.45f, fx - a - fl);
             const float plain = t * t * (1.6f - 0.6f * t), ck = R.big() ? chute_of(fl) : 0.0f;
             if (ck > 0.0f) {
                 const float kj = float(lip_index(R, k)), e = 0.01f, t0 = (std::max)(t - e, 0.0f), t1 = (std::min)(t + e, 1.0f);
                 if (t > 0.0f && t < 1.0f) slope = glm::mix(slope, (std::max)(drop * (cascade(drop, t1, lat, kj) - cascade(drop, t0, lat, kj)) / (t1 - t0) / fl, 0.5f * drop / fl), ck);
-                return s0 - drop * glm::mix(plain, cascade(drop, t, lat, kj), ck);
+                const float y = glm::mix(plain, cascade(drop, t, lat, kj), ck);
+                return s0 - drop * y - dip * (1.0f - y);
             }
-            return s0 - drop * plain;
+            return s0 - drop * plain - dip * (1.0f - plain);
         }
         slope = drop * 6.0f * t * (1.0f - t) / fl;
         return s0 - drop * t * t * (3.0f - 2.0f * t);
@@ -347,7 +362,7 @@ static At seg_at(const Course& c, const Run& R, glm::vec2 wp, int bk, float bu, 
     r.dist = std::sqrt(best);
     const glm::vec2 dirv = (b - a) / (std::max)(L, 1e-4f);
     r.lat = glm::dot(wp - a, glm::vec2(-dirv.y, dirv.x));
-    r.seg = float(bk) + bu;
+    r.seg = float(bk) + (std::min)(bu, 0.9999f);      // (water_course.glsl: never the next segment's number)
     float calm = 1.0f;
     r.surf = seg_surface(c, R, bk, bu, L, r.lat, r.slope, &wp, &calm);
     {
@@ -438,6 +453,10 @@ static float river_bar(const Course& c, const At& A) {
 void lip_at(const Course& c, int k, float lat, float& a, float& fl) {
     const glm::vec4 P0 = c.pts[size_t(k)], P1 = c.pts[size_t(k) + 1];
     fall_lip(lip_index(run_of(c, k), k), lat, std::abs(P1.w), P0.z - P1.z, glm::distance(glm::vec2(P0), glm::vec2(P1)), a, fl);
+}
+float lip_sag(const Course& c, int k, float lat) {
+    const float hw = std::abs(c.pts[size_t(k) + 1].w);
+    return lip_dip(lip_index(run_of(c, k), k), lat, hw > 7.0f, c.pts[size_t(k)].z - c.pts[size_t(k) + 1].z);
 }
 int river_crags(const Course& c, int k, Crag out[4]) {      // (river_rock's own numbers)
     const Run R = run_of(c, k);
@@ -636,7 +655,8 @@ int clear_fall_beds(const Course& st, std::vector<float>& heights, int stride, g
                 if (!water.on || water.dist > water.half_w || std::abs(water.seg-float(k)) > 1.05f) continue;
                 const float y = glm::mix(glm::mix(heights[i], heights[i+1], u),
                                          glm::mix(heights[i+stride], heights[i+stride+1], u), v);
-                deficit = std::max(deficit, y-water.surf+.16f);
+                // (0.32 m, 2026-12-31: with 0.16 the ground's own relief let a fold of it through the sheet, a dark sliver)
+                deficit = std::max(deficit, y-water.surf+.32f);
             }
             if (deficit <= .001f) continue;
             const size_t c = size_t(z-z0)*side+(x-x0);
@@ -648,7 +668,7 @@ int clear_fall_beds(const Course& st, std::vector<float>& heights, int stride, g
             const glm::vec2 p(origin.x+float(x)*cell, origin.y+float(z)*cell);
             const auto water = at(st,p);
             if (!water.on || water.dist > water.half_w) continue;
-            heights[size_t(z)*stride+x] -= std::min(.8f,dy);
+            heights[size_t(z)*stride+x] -= std::min(1.25f,dy);      // (0.8 m and the lip's own notches, 0.45: lip_dip)
             ++adjusted;
         }
     }

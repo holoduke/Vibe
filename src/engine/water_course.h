@@ -123,6 +123,8 @@ float wet_reach(const At& A);
 // block in terrain_rm_main_water.glsl).
 // The lip of the fall that segment k ends in, `lat` m across: where its face begins (a, m along the segment) and how long it is (fl).
 void lip_at(const Course& c, int k, float lat, float& a, float& fl);
+// How far (m) the water has sunk under its level above that fall where it goes over, `lat` m across: the notches in its edge.
+float lip_sag(const Course& c, int k, float lat);
 constexpr float kRiverPace = 1.15f;      // m/s: a RIVER's current on the level (a brook's 0.75; terrain_rm_main_water.glsl, the same)
 float flow_speed(const At& A);
 // Whether wp lies on one of a river's gravel islands, `over` metres or more over the water.

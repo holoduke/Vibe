@@ -404,7 +404,7 @@
         vec3 Pb = obj_stream || t_water > 0.0 ? ro + rd * t_wend : wt_ground;
         float ye = ro.y + rd.y * t_wend;
         // (one copy of the stream in the code: the ray's end, the point the walk back starts from, then the halvings)
-        float Sb = obj_stream_y, ta = 0.0, tb = t_wend, ta0 = 0.0, Sc = 0.0, tm = t_wend;
+        float Sb = obj_stream_y, ta = 0.0, tb = t_wend, ta0 = 0.0, Sc = 0.0, tm = t_wend, Sa = -1e9;      // (Sa, Sc: the surface at ta and at tb)
         bool  over_water = false;
         float fa = 0.0, fb = 0.0;      // (how far the ray is over the surface at ta, > 0, and at tb, < 0)
         int   side = 0;
@@ -420,9 +420,9 @@
                 continue;
             }
             float fm = Pm.y - Sm;
-            if (i == 1) { if (!(fm > 0.0)) break; over_water = true; fa = fm; }
+            if (i == 1) { if (!(fm > 0.0)) break; over_water = true; fa = fm; Sa = Sm; }
             else if (abs(fm) < 0.002) { tb = tm; Sc = Sm; break; }
-            else if (fm > 0.0) { ta = tm; fa = fm; if (side == 1) fb *= 0.5; side = 1; }
+            else if (fm > 0.0) { ta = tm; fa = fm; Sa = Sm; if (side == 1) fb *= 0.5; side = 1; }
             else { tb = tm; Sc = Sm; fb = fm; if (side == -1) fa *= 0.5; side = -1; }
             // (2026-12-24: down to 3 mm, not a fixed 10 halvings. A flat ray's interval is 50 m and more: ten left 5 cm
             //  along it, which on a river fall's sheer face is over the 8 cm asked for below - every other band of
@@ -440,7 +440,10 @@
                 // (a crossing at the edge of the stream's water - where its surface stops - is no
                 //  surface: the ray came in from the side under a bank. No water drawn there.)
                 vec3  Pc = ro + rd * tb;
+                // (2026-12-31: or the surface steps up there by less than 0.6 m, water on both sides - beside a rock in a fall, say: a small wall
+                //  of water, and the ray is on it. Sent on to Sb's level it drew the upper pool through the fall, thin dark lines)
                 if (abs(Pc.y - Sc) < 0.08) { t_water = tb; wt_stream_y = Sc; }
+                else if (tb - ta < 0.03 && Sa > Pc.y - 0.6) { t_water = tb; wt_stream_y = Pc.y; }
                 else {
                     // (2026-11-27, the owner's straight edge by the rapid: VIBE_DEBUG_STREAM_EDGE painted these
                     //  pixels magenta - the bed lies under the water, but the search ended on a JUMP in the

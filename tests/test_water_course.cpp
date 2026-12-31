@@ -54,7 +54,7 @@ TEST_CASE("Wave displacement ramps up across the join at a waterfall foot", "[wa
         CHECK(w.relief >= 0.f);
         CHECK(w.relief <= 1.f);
         if (i>-100) CHECK(std::abs(w.relief-previous)<.025f);
-        if (i==0) CHECK(std::abs(w.relief-.5f)<.001f);
+        if (i==0) CHECK(w.relief >= .5f);      // (the level water below the face has its waves back before the join, 0.9 m from the face's end)
         previous = w.relief;
     }
     CHECK(previous == 1.f);
@@ -121,7 +121,7 @@ TEST_CASE("Waterfall cells respect the drawn surface without eroding the banks",
         const auto water = wc::at(c,origin+glm::vec2(x,z));
         const int i = z*n+x;
         CHECK(grid[i] <= before[i]);
-        CHECK(grid[i] >= before[i] - .8f);
+        CHECK(grid[i] >= before[i] - 1.26f);
         if (!water.on || water.dist > water.half_w) CHECK(grid[i] == before[i]);
     }
 }
@@ -584,4 +584,27 @@ TEST_CASE("the station river's falls are no even weirs, and a boat finds a way p
     CHECK(plunge > 100);
     CHECK(chute > 100);
     CHECK(islands > 6);
+}
+
+TEST_CASE("A fall's edge has notches, and the surface stays one piece through them", "[water]") {
+    auto c = make_course();
+    for (int i = 0; i < int(c.pts.size()); ++i) c.pts[size_t(i)] = { 6.f * float(i), 0.f, i < 9 ? 40.f : 37.f, i == 9 ? -3.f : 3.f };
+    float most = 0.f, least = 1.f;
+    for (float z = -2.6f; z <= 2.6f; z += .1f) {
+        const float dip = wc::lip_sag(c, 8, z);
+        CHECK(dip >= 0.f);
+        CHECK(dip <= .45f);
+        most = std::max(most, dip); least = std::min(least, dip);
+        float before = wc::at(c, { 48.5f, z }).surf;
+        for (float x = 48.51f; x < 56.f; x += .01f) {
+            const float y = wc::at(c, { x, z }).surf;
+            CHECK(y <= before + 1e-3f);           // (down all the way ...)
+            CHECK(before - y < .12f);             // (... and no jump)
+            before = y;
+        }
+        CHECK(std::abs(before - 37.f) < .02f);
+    }
+    CHECK(most - least > .1f);
+    c.pts[9].z = 39.4f;      // (a small step: none)
+    CHECK(wc::lip_sag(c, 8, .7f) == 0.f);
 }
