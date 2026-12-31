@@ -5454,3 +5454,26 @@ TEST_CASE("a hold asked over the network ends by itself", "[npc][talkhold]") {
     run(w, 12.0f);
     CHECK(glm::distance(w.state()[size_t(id)].pos, at) > 0.5f);      // (nobody spoke any more: he walks on)
 }
+
+// A GATE AND ITS GUARDS (2026-12-31): a site with guards was taken for an airbase, with two more on the way between its buildings. The launch site's
+// gate and the power station have none: the two stood in each other on the first node, in the middle of the road, for good.
+TEST_CASE("npc: nobody stands about at a site that has nothing for him to do", "[npc][gate]") {
+    for (const char* nav : { "launch_gate/gate.nav", "power_station/station.nav" }) {
+        const glm::vec3 at(1500.0f, 36.0f, 830.0f);
+        npc::World w;
+        REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
+        REQUIRE(w.add_site((std::string(VIBE_SOURCE_DIR "/levels/city/places/") + nav).c_str(), at));
+        w.set_road(ring_road());
+        w.populate(20261231u, 0);
+        w.set_eyes({ at });
+        for (float t = 0.0f; t < 20.0f; t += npc::kStep) w.update(npc::kStep);
+        const auto& v = w.state(); int seen = 0;
+        const auto there = [&](const npc::View& p) { return p.kind == npc::Kind::Person && !p.hidden && glm::distance(p.pos, at) < 250.0f; };
+        for (size_t i = 0; i < v.size(); ++i) {
+            if (!there(v[i])) continue;
+            ++seen;
+            for (size_t j = i + 1; j < v.size(); ++j) if (there(v[j])) { CAPTURE(nav, i, j, v[i].pos.x - at.x, v[i].pos.z - at.z); CHECK(glm::distance(v[i].pos, v[j].pos) > 0.3f); }
+        }
+        CHECK(seen >= 4);      // (the guards are at their posts)
+    }
+}

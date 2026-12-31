@@ -70,3 +70,15 @@ value is left as the clip has it, beyond it a part of the excess stays: the swin
   table, `VIBE_OLD_ARMS=1` (the game too) shows the clips as they are.
 - Who stands, waits, talks or listens (`npc/stand_life.h`) needed none of it: measured the same day, no wrist over 42 degrees, no upper arm over 40 to the side. `[standarms]` holds that.
 - `VIBE_NPC_CAM=jog,2.6,75,1.1,0.95` shows somebody who runs and is no soldier; `VIBE_TEST_BLAST=1650,575,380` with the player at (1618, 43.5, 540) makes the people of the service station run (a filmed run does not pass `VIBE_TEST_FIRE` on).
+
+## Against the back of a seat (2026-12-31)
+
+A guest in the diner's booth leaned through its back: the sitting clips hold the neck 19 to 33 cm behind the hips (made on a chair with a low, soft back), the booth's back stands
+upright 12 cm behind the seat. Now the back of what somebody sits on is measured, and he leans against that.
+
+- `systems/seat_back.h` (`people/seat_back.cpp`): three rays into the still solids behind the seat, at 20, 34 and 48 cm up. Inside a box (furniture whose solid is one block): an upright
+  back 12 cm behind. Nothing there: 17 cm, about as the clips have it. In a vehicle: 20 cm, leaning. It looks again every 2 s while it finds nothing (a place's solids load later than its people).
+- `anim/seat_rest.h` is the reckoning (`surface`, `over`, `turn`), `CharacterAnimator::seat_rest_layer` (`life_layers.cpp`, after the clips) turns the hips, the spine and the chest forward by no more
+  than what is through the back, **each with that turn taken out again in what it carries**: turned as one piece he tipped 20 cm forward over the table. The face comes no lower than level, and hands that lay
+  in the lap stay there.
+- `tests/anim/test_free_arms.cpp` `[seatlean]`: every sitting clip against five backs (`VIBE_TEST_SEAT=1` prints the table). `VIBE_LOG_SEAT_BACK=1` says what each back was found to be, `VIBE_NO_SEAT_BACK=1` is as before.

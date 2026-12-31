@@ -15,6 +15,7 @@
 // its own state in the animator, and never snaps: every weight is eased. What fits the body to
 // the world comes after it (the callers: feet, the seat's hips, hands on a weapon or a wheel).
 #include "anim/character_animator.h"
+#include "anim/seat_rest.h"
 #include "anim/free_arm.h"
 #include "anim/live_hands.h"
 #include "anim/look_split.h"
@@ -95,6 +96,7 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
     posture_layer(in, sitting);                                   // a
     if (in.first_person || in.lod > 2) return;
     clip_layer(in, dt);                                           // b
+    seat_rest_layer(in, dt, sitting);
     if (in.lod > 1) return;
 
     // Conversation and weather are independent of clip phase. Keep the
@@ -447,6 +449,56 @@ void CharacterAnimator::clip_layer(const CharacterAnimationInput& in, float dt) 
         if (k > 1e-4f) pose_[j].r = blend_kept(pose_[j].r, next_[j].r, k, layer_pa_[j], layer_pb_[j], fresh);
     }
     layer_eff_ = layer_prev_eff_ = w;
+}
+
+// The trunk against the back of the seat (seat_rest.h): pelvis, small of the back, chest, neck, each turned forward as far as the next joint would be in
+// it; the legs stay, the face does not sink, hands that lie in the lap stay in it.
+void CharacterAnimator::seat_rest_layer(const CharacterAnimationInput& in, float dt, bool sitting) {
+    const bool on = sitting && in.action_warp_full && in.back_rest_at >= 0.0f;
+    if (seat_rest_w_ < 0.0f || in.teleported) seat_rest_w_ = on ? 1.0f : 0.0f;
+    seat_rest_w_ += ((on ? 1.0f : 0.0f) - seat_rest_w_) * (1.0f - std::exp(-dt / 0.18f));
+    if (!on || seat_rest_w_ < 1e-3f) return;
+    namespace sr = seatrest;
+    const IAnimationRuntime& rt = *set_.runtime; const Rig& rig = rt.rig();
+    const int hips = rig[Role::Hips], s0 = rig[Role::Spine], s2 = rig[Role::Spine2], neck = rig[Role::Neck], head = rig[Role::Head];
+    if (hips < 0 || s0 < 0 || s2 < 0 || neck < 0 || head < 0) return;
+    const auto at = [&](int j) { return glm::vec3(model_[size_t(j)][3]); };
+    const auto pitch = [&] { return std::asin(std::clamp(-model_[size_t(head)][2].y, -1.0f, 1.0f)); };      // (the face over the level)
+    rt.local_to_model(*ctx_, pose_, model_);
+    const glm::vec3 h0 = at(hips); const float face = pitch();
+    const int hand[2] = { rig[Role::LeftHand], rig[Role::RightHand] }; const glm::vec3 lay[2] = { at(hand[0]), at(hand[1]) };
+    const sr::Back b{ in.back_rest_at + std::max(sr::kHipsDeep - in.back_rest_at, 0.0f), in.back_rest_lean };      // (npc_world.cpp brings the hips forward by as much)
+    bool any = false;
+    // (a bone comes forward and what is above it goes with it upright, as it was: the small of the back straightens, nobody bows)
+    const auto step = [&](int j, int c, float flesh, bool upright) {
+        const glm::vec3 p = at(j) - h0, q = at(c) - h0;
+        const float a = seat_rest_w_ * sr::turn(b, p.y + sr::kHipsOver, p.z, q.y - p.y, q.z - p.z, flesh);
+        if (a < 1e-4f) return;
+        any = true;
+        rotate_in_model(j, rot_x(-a)); rt.local_to_model(*ctx_, pose_, model_);
+        if (j == hips) for (const Role leg : { Role::LeftUpLeg, Role::RightUpLeg }) rotate_in_model(rig[leg], rot_x(a));
+        if (upright) rotate_in_model(c, rot_x(a));
+        rt.local_to_model(*ctx_, pose_, model_);
+    };
+    step(hips, s0, sr::kLow, true);
+    step(s0, s2, sr::kChest, true);
+    step(s2, neck, sr::kNeck, false);
+    if (!any) return;
+    // (the face: it goes down with the trunk no further than level)
+    const float now = pitch(), want = std::clamp(0.0f, std::min(face, now), std::max(face, now));
+    if (want - now > 1e-3f) {
+        rotate_in_model(neck, rot_x(0.4f * (want - now))); rt.local_to_model(*ctx_, pose_, model_);
+        rotate_in_model(head, rot_x(0.6f * (want - now))); rt.local_to_model(*ctx_, pose_, model_);
+    }
+    // (hands in the lap: under 12 cm over the hips they stay where they lay, from 22 cm up they go with the trunk)
+    const int arm[2][2] = { { rig[Role::LeftArm], rig[Role::LeftForeArm] }, { rig[Role::RightArm], rig[Role::RightForeArm] } };
+    for (int s = 0; s < 2; ++s) {
+        const float low = 1.0f - smooth01((lay[s].y - h0.y - 0.12f) / 0.10f);
+        if (low < 1e-3f || arm[s][0] < 0 || arm[s][1] < 0) continue;
+        const glm::vec3 is = at(hand[s]); const glm::quat wrist = pose_[size_t(hand[s])].r;
+        fit_limb(arm[s][0], arm[s][1], hand[s], is + (lay[s] - is) * low, nullptr); pose_[size_t(hand[s])].r = wrist;      // (the hand goes with its forearm)
+    }
+    rt.local_to_model(*ctx_, pose_, model_);
 }
 
 // d: a gesture. One arm is solved from its rest to a place on the body (the side of the head,

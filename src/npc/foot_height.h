@@ -67,6 +67,19 @@ inline float path_height(float sim, float ground, float solid, float was = 1e9f)
     return s_ok ? solid : g_ok ? ground : sim;
 }
 
+// IN A FLOOR (2026-12-31: a visitor of the launch site walked across its terrace in it to the knees). People are about before the solids of a place
+// are loaded: with none under him a walker is put on the ground (above) - and when the terrace is there it is 0.45 m over his feet: no step, and
+// so taken for furniture, for good. What tells the two apart is how far it goes: a bed or a table ends within kFloorWide on one side, a floor is
+// there at the same height all round. `top(dx, dz)`: the solid top beside him, looked for from kSunkMost over his feet. Returns his height.
+constexpr float kSunkMost = 0.70f, kFloorWide = 0.60f, kFloorEven = 0.06f;
+template <class Top> inline float out_of_floor(float y, Top&& top) {
+    const float t = top(0.0f, 0.0f);
+    if (t - y <= kStepUp || t - y > kSunkMost) return y;
+    for (int k = 0; k < 4; ++k)
+        if (std::abs(top(k == 0 ? kFloorWide : k == 1 ? -kFloorWide : 0.0f, k == 2 ? kFloorWide : k == 3 ? -kFloorWide : 0.0f) - t) > kFloorEven) return y;
+    return t;
+}
+
 // ... followed over time: `shown` is where the feet were drawn a frame ago (kNoSolid: not drawn yet).
 inline float foot_follow(float shown, float want, float dt) {
     if (shown <= kNoSolid * 0.5f || std::abs(want - shown) > kFootReach) return want;      // (new here, or a jump of a level: at once)

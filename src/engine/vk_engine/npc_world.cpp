@@ -14,6 +14,7 @@
 #include "engine/vk_engine/systems/sound_env.h"
 #include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/hold_on.h"
+#include "engine/vk_engine/systems/seat_back.h"
 #include "engine/vk_engine/systems/through_traffic.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/rest.h"
@@ -2407,6 +2408,7 @@ void NpcsSys::npc_pose(float dt) {
         bool bc_calm_arms = false;       // (... its talker: the listening loop's arms laid over half - engine/talk_calm.h)
         bool live_stand = false; int talk_to = -1; npc::facelife::Chat fchat; int chat_with = -1;      // (HOW PEOPLE STAND, TALK AND LISTEN - npc/stand_life.h; whom he looks at)
         const char* seat_over = nullptr; float seat_at = -1.0f;      // (... what lies over it from the spine up, and where in it)
+        float seat_back_at = -1.0f, seat_back_lean = 0.0f;      // (... and what is behind him: systems/seat_back.h)
         bool live_seat = false;          // (HOW PEOPLE SIT, TALK AND LISTEN - npc/seat_life.h)
         bool beach_at = false;           // (at something with friends on the beach: people/beach_play.h)
         uint8_t pastime = 0;                  // (npc::pastime::Kind: what he does while he stands about)
@@ -3308,7 +3310,15 @@ void NpcsSys::npc_pose(float dt) {
             vibe::fn_part([&] {
             if (loop_seat) {
                 in.action_warp = true; in.action_warp_full = true;
-                in.action_hips = glm::vec3(glm::inverse(rf.model) * glm::vec4(v.pos + glm::vec3(0.0f, 0.10f, 0.0f), 1.0f));
+                // (the back of the seat, a wall or nothing: anim/seat_rest.h. VIBE_NO_SEAT_BACK=1: as the clips lean, to compare)
+                static const bool kNoBack = std::getenv("VIBE_NO_SEAT_BACK") != nullptr;
+                float ahead = 0.0f;
+                if (v.style != 1 && !kNoBack) {
+                    const auto back = eng.sys<SeatBackSys>().seat_back(v, on_bus(eng.npc_views_, size_t(&v - eng.npc_views_.data()), eng.frame_number_), dt);
+                    in.back_rest_at = seat_back_at = back.at; in.back_rest_lean = seat_back_lean = back.lean;
+                    ahead = std::max(anim::seatrest::kHipsDeep - back.at, 0.0f);
+                }
+                in.action_hips = glm::vec3(glm::inverse(rf.model) * glm::vec4(v.pos + glm::vec3(0.0f, 0.10f, 0.0f) + fwd * ahead, 1.0f));
                 in.velocity = in.desired_velocity = glm::vec3(0.0f);
                 // AT THE BAR: the forearms on this counter. The bar clips (bar_sit / bar_talk /
                 // bar_idle) were made with a counter of the generator's own - higher and further off:
@@ -4441,7 +4451,7 @@ void NpcsSys::npc_pose(float dt) {
             } else if (loop_seat && (v.style == 2 || v.style == 3)) {
                 // at a table: the places do not say where its edge is - a diner's table (0.75 m high, its near edge a
                 // forearm in front of the seat: 0.32 m) is taken; only its top (the hands, the knees under it)
-                limbworld::chair_back(lw, to, v.pos, fwd, right);
+                limbworld::chair_back(lw, to, v.pos, fwd, right, seat_back_at, seat_back_lean);
                 to.box(lw, v.pos - up * 0.11f, glm::vec3(0.19f, 0.025f, 0.19f), right, up, -fwd, lb::kLegs);      // (the chair's seat - 6 cm lower since guns2: the thighs lie ON a seat, they are not pushed out of its top)
                 to.box(lw, v.pos + fwd * 0.67f + up * 0.275f, glm::vec3(0.6f, 0.025f, 0.35f), right, up, -fwd, lb::kArms | lb::kLegs | lb::kTop);
             } else if (at_desk) {
@@ -4468,7 +4478,7 @@ void NpcsSys::npc_pose(float dt) {
                 if (ahead > 0.1f && ahead < 0.6f && over > 0.8f && over < 1.3f)
                     to.box(lw, v.aim + fwd * 0.30f - up * half_h, glm::vec3(1.2f, half_h, 0.30f), right, up, -fwd, lb::kArms | lb::kTop);
             } else if (loop_seat || (a.seated && !at_desk)) {
-                limbworld::chair_back(lw, to, v.pos, fwd, right);
+                limbworld::chair_back(lw, to, v.pos, fwd, right, seat_back_at, seat_back_lean);
                 to.box(lw, v.pos - up * 0.11f, glm::vec3(0.19f, 0.025f, 0.19f), right, up, -fwd, lb::kLegs);     // (a chair's seat, under the thighs - 6 cm lower since guns2, as at a table)
             }
             });

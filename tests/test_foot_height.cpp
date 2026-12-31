@@ -251,3 +251,16 @@ TEST_CASE("feet: a walker on a navmesh path keeps his feet on the real floor - a
     CHECK(path_height(13.0f, 10.0f, 13.2f) == Catch::Approx(13.2f));          // (a storey up: its floor, not the ground under it)
     CHECK(path_height(13.0f, 10.0f, kNoSolid) == Catch::Approx(13.0f));
 }
+
+TEST_CASE("foot height: who stands in a floor that came after him gets out of it, not onto a bed", "[npc][footheight]") {
+    const auto terrace = [](float, float) { return 36.45f; };
+    CHECK(out_of_floor(36.0f, terrace) == Catch::Approx(36.45f));
+    CHECK(out_of_floor(36.45f, terrace) == Catch::Approx(36.45f));                                                      // (on it)
+    CHECK(out_of_floor(35.0f, terrace) == Catch::Approx(35.0f));                                                        // (far under it: another level)
+    const auto bed = [](float dx, float dz) { return std::abs(dx) < 0.33f && std::abs(dz) < 0.95f ? 10.43f : 10.0f; };
+    CHECK(out_of_floor(10.0f, bed) == Catch::Approx(10.0f));
+    const float c = std::sqrt(0.5f);
+    CHECK(out_of_floor(10.0f, [&](float x, float z) { return bed(c * x - c * z, c * x + c * z); }) == Catch::Approx(10.0f));      // (across)
+    CHECK(out_of_floor(36.0f, [](float dx, float) { return dx > -0.3f ? 36.45f : 36.0f; }) == Catch::Approx(36.0f));            // (beside its edge, on the ground)
+    CHECK(out_of_floor(10.0f, [](float, float) { return kNoSolid; }) == Catch::Approx(10.0f));
+}

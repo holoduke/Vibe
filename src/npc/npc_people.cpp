@@ -806,7 +806,7 @@ void World::Impl::wake_zones() {
         if (near_ == zn.awake) continue;
         zn.awake = near_;
         for (Agent& a : agents) {
-            if (a.kind != Kind::Person || int(a.zone) != int(z) + 1) continue;
+            if (a.kind != Kind::Person || int(a.zone) != int(z) + 1 || a.no_place) continue;
             if (companion.riding && companion.id==a.resident+1) continue;
             if (a.rider && a.tr>=2) continue;      // (in the train, wherever that is)
             if (near_) {
@@ -2489,8 +2489,16 @@ bool World::Impl::nav_walk(Agent& a, Task& t, float dt) {
     // lies under him where he is now - after his steering and the crowd's moved him. Not on the last bit off the mesh.
     static const bool no_floor = std::getenv("VIBE_NO_PATH_FLOOR") != nullptr;      // (as before 2026-12-10, to compare)
     if (ground_h && !no_floor && !(last && a.nav_tail))
-        a.pos.y = path_height(a.pos.y, stop_floor(glm::vec2(a.pos.x, a.pos.z), ground_h(a.pos.x, a.pos.z)), floor_top ? floor_top(a.pos) : kNoSolid, y_was);
+        feet_on_path(a, y_was);
     return true;
+}
+
+// Who walks by the navmesh, his feet: on what lies under him on the path's level (foot_height.h path_height) - and out of a floor that was
+// not there yet when he was put on the ground under it (out_of_floor: looked for eight times less often, each in his turn).
+void World::Impl::feet_on_path(Agent& a, float y_was) const {
+    a.pos.y = path_height(a.pos.y, stop_floor(glm::vec2(a.pos.x, a.pos.z), ground_h(a.pos.x, a.pos.z)), floor_top ? floor_top(a.pos) : kNoSolid, y_was);
+    if (floor_top && (steps + int(&a - agents.data())) % 8 == 0)
+        a.pos.y = out_of_floor(a.pos.y, [&](float dx, float dz) { return floor_top(a.pos + glm::vec3(dx, kSunkMost + 0.05f - kFootProbeUp, dz)); });
 }
 }  // namespace vibe::npc
 

@@ -623,6 +623,9 @@ struct CharacterAnimationInput {
     // walked along its path). action_warp_full: the hips are at action_hips for the whole
     // clip, not carried there over it (somebody who sits, eating: every loop on the seat).
     bool      action_in_place = false, action_warp_full = false;
+    // THE BACK OF THE SEAT (seat_rest.h; with action_warp_full): how far behind the seat's point its back is at the seat's height (m) and
+    // the tangent it leans back with; the trunk comes up to it, never through it. seat_rest.h kNoBack: nothing there to lean on. < 0: not known.
+    float     back_rest_at = -1.0f, back_rest_lean = 0.0f;
     // DANCES (2026-12-31, the owner: "in the beach people dance the arms are sometimes too far behind"). action_fade > 0: this clip is a closed loop
     // danced on without end. Into it from anything else: out of the pose he had. When it starts over nothing is blended (it was, with the arms' speed carried on: they overshot by up to half a metre every
     // four seconds), and from one dance into another the old one goes on while the new one comes in over that many seconds - never an arm thrown on
@@ -943,6 +946,7 @@ private:
     void ease_free_arms(const CharacterAnimationInput& in, float dt, float free);      // (what a loose arm never does: anim/free_arm.h)
     void posture_layer(const CharacterAnimationInput& in, bool sitting);
     void clip_layer(const CharacterAnimationInput& in, float dt);
+    void seat_rest_layer(const CharacterAnimationInput& in, float dt, bool sitting);
     void gesture_layer(const CharacterAnimationInput& in, float dt, bool alive, bool sitting, bool moving);
     void look_layer(const CharacterAnimationInput& in, float dt, bool busy, bool moving, bool sitting);
     void hold_look(const CharacterAnimationInput& in, float dt);      // the held look (head_look_*): life_layers.cpp
@@ -1239,6 +1243,7 @@ private:
     std::vector<glm::quat> layer_pa_, layer_pb_;
     glm::quat gest_pa_[3]{}, gest_pb_[3]{};
     float     layer_prev_eff_ = 0.0f, gest_prev_w_ = 0.0f;
+    float     seat_rest_w_ = -1.0f;      // how much of seat_rest_layer is in (-1: from the first frame)
     float     layer_eff_ = 0.0f;                       // the weight of the clip layer this frame (0: not there)
     float     hips_shift_ = 0.0f;                      // metres the layers moved the hips sideways this frame
     float     warp_carry_t_ = 0.0f;                    // seconds since the warp's carry began to be let go

@@ -387,8 +387,7 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
             const float y=a.pos.y;
             bool arrived=false;
             walk_toward(a,target,dt,arrived,final ? .4f : .32f,final ? std::min(v,.4f+d*1.5f) : v);
-            if (ground_h) a.pos.y=path_height(a.pos.y,stop_floor(escape::flat(a.pos),ground_h(a.pos.x,a.pos.z)),
-                                              floor_top ? floor_top(a.pos) : kNoSolid,y);
+            if (ground_h) feet_on_path(a,y);
             if (arrived) { ++a.nav_i; there=final; }
         } else if (!a.route.empty()) {
             bool arrived = false;
