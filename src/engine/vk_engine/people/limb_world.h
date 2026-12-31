@@ -33,9 +33,11 @@ struct Into {
 
 // A chair's back, for the arms (2026-12-24: who talked with the elbows drawn back had them inside the backrest, the arm cut in two): from the
 // seat point `at` up, 20 cm behind it and leaning 10 degrees. On a bench without a back it only keeps the elbows beside the body.
-inline void chair_back(anim::limb::World& w, const Into& to, glm::vec3 at, glm::vec3 fwd, glm::vec3 right) {
-    const glm::vec3 up = glm::vec3(0.0f, 0.985f, 0.0f) - fwd * 0.174f, back = -fwd * 0.985f - glm::vec3(0.0f, 0.174f, 0.0f);
-    to.box(w, at - fwd * 0.20f + up * 0.30f + back * 0.10f, glm::vec3(0.32f, 0.32f, 0.10f), right, up, back, anim::limb::kArms);
+// `far_back`, `lean`: where that back really is (systems/seat_back.h: metres behind the seat's point, the tangent it leans back with); < 0: not known.
+inline void chair_back(anim::limb::World& w, const Into& to, glm::vec3 at, glm::vec3 fwd, glm::vec3 right, float far_back = -1.0f, float lean = 0.176f) {
+    if (far_back < 0.0f) far_back = 0.20f;
+    const glm::vec3 up = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - fwd * lean), back = glm::normalize(-fwd - glm::vec3(0.0f, lean, 0.0f));
+    to.box(w, at - fwd * far_back + up * 0.30f + back * 0.10f, glm::vec3(0.32f, 0.32f, 0.10f), right, up, back, anim::limb::kArms);
 }
 
 // A car's seat: the cushion under the hips (for the legs), the door on `side` (+1 the hip frame's right, -1 its

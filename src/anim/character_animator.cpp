@@ -327,7 +327,7 @@ void CharacterAnimator::reset() {
     gest_ = Gesture::None; gest_side_ = 1; gest_t_ = gest_dur_ = gest_w_ = 0.0f; fidget_left_ = 6.0f;
     gesture_seq_ = look_id_ = 0; gest_look_yaw_ = gest_look_pitch_ = hips_shift_ = 0.0f; sit_w_ = -1.0f;
     hlook_w_ = hlook_wv_ = hlook_yaw_ = hlook_yaw_v_ = hlook_pitch_ = hlook_pitch_v_ = hlook_eye_yaw_ = hlook_eye_pitch_ = 0.0f; hlook_set_ = false;
-    layer_prev_eff_ = gest_prev_w_ = 0.0f;
+    layer_prev_eff_ = gest_prev_w_ = 0.0f; seat_rest_w_ = -1.0f;
     layer_pa_.assign(pose_.size(), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)); layer_pb_ = layer_pa_;
     weapon_fire_offset_ = glm::mat4(1.0f);
     stand_hips_ = set_.stand_hips;

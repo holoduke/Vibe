@@ -403,8 +403,8 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
 5. **The cut and the sound**: `tools/video/cut.py` (what is heard at each place, chapters), `python tools/video/film.py sheet | sound | film | times | dips | flashes` (`flashes`: what is before the lens for a picture or two, a tree flown through).
    The score is arranged to the scenes (`cut.py SCORE`: its parts by their bars; a part goes on where its chords allow it); Neo City's night has a piece of its own, made by
    `tools/video/neo_music.py` (dark synthesizers, the same 120 a minute, D minor to the score's D major). When the scenes' times change, look at both.
-   The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its drop on the first picture of the dance floor, the
-   cuts on its bars, the end on a beat with an echo). A file in the repository's host stays under 100 MiB, so the bitrate follows from the length: 2.3 Mbit/s for 5:34. At that rate 1080p in H.264 fell to blocks in the forests (VMAF 48 on eight pieces of the take); AV1 keeps it (71 and up), and the H.264 one is 720p (59).
+   The film ends to the club's own music, not the score: `CLUB` and `BAR` in `cut.py` (its break of eight bars under the name and the way down the stair, `clubWay`; its drop on the first
+   picture of the dance floor, the cuts on its bars, the end on a beat with an echo). A file in the repository's host stays under 100 MiB, so the bitrate follows from the length: 2.3 Mbit/s for 5:34. At that rate 1080p in H.264 fell to blocks in the forests (VMAF 48 on eight pieces of the take); AV1 keeps it (71 and up), and the H.264 one is 720p (59).
 6. **The closing card and the cover**: `python tools/video/cards.py title`, `python tools/video/cards.py poster <frame.png> <m:ss>`.
 
 Then: a new `?v=` tag, the length and the chapters' seconds in `README.md` and `docs/video/index.html`.

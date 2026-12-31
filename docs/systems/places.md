@@ -825,6 +825,8 @@ under a footprint), cached per person and smoothed; not on roads, floors or the 
 is the old rule; `VIBE_LOG_NPC_FLOAT=1` measures against the same close land. Tests: tag `[feet]` in `tests/test_foot_height.cpp`. Bodies lying on the ground: the next paragraph (2026-12-04, fourth round). NOT done: the player (his feet are set in the
 reserved `player*.cpp`), pictures at boot height.
 
+**Out of a floor that has no way on it (2026-12-31).** A visitor crossed the launch site's terrace 45 cm deep: his way is on the ground there, the terrace is a solid over it. `npc/foot_height.h` `out_of_floor`: who walks a way and has the top of a solid between his soles and 70 cm over them, flat for 60 cm about him, is put on it (`npc_people.cpp` `feet_on_path`, looked at every eighth step; tests `[footheight]`). And the staff of a site that has guards but nothing for staff to do (the launch gate, the power station) stay away (`no_place`): the two of them stood in each other on the road for good (`tests/test_npc.cpp` `[gate]`).
+
 **Bodies on the land as drawn (2026-12-04, fourth round; `ragdoll.cpp` "A BODY LIES ON THE LAND AS DRAWN" and "THE
 CAUSE OF BODIES SINK", `npc/foot_height.h` `lying_lift`, tests `[feet]`).** The third round's body that "sank 27 cm
 with the close-up rule, 0.4 cm with the old one" was traced with a test body at (1500, 900) (`VIBE_TEST_RAGDOLL`,

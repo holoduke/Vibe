@@ -568,7 +568,13 @@ void World::populate(uint32_t seed, int traffic) {
         for (int spot : of_kind(w.spots, "sentry")) add(Guard, -1, spot);
         const std::vector<int> brief = shuffled(of_kind(w.seats, "brief"));
         for (size_t i = 0; i < brief.size() && i < brief.size() / 3; ++i) add(Pilot, brief[i], -1);
-        if (base) for (int i = 0; i < 2; ++i) add(Floater, -1, -1);
+        // (only where there is somewhere to go: a gate or a power station has guards and no rooms - the two stood in each other on its first
+        //  node, in the middle of the road, for good. They keep their numbers, for the saves and for everybody made after them; 2026-12-31)
+        if (base) for (int i = 0; i < 2; ++i) {
+            const size_t me = w.agents.size(); add(Floater, -1, -1);
+            bool any = false; for (const char* k : { "rail", "window", "coffee", "wall", "terrace", "point" }) any |= !of_kind(w.spots, k).empty();
+            if (w.agents.size() > me) w.agents.back().no_place = !any;
+        }
         // a squad at physical training: one on every "drill" spot
         for (int sp : of_kind(w.spots, "drill")) add(Drill, -1, sp);
         // THE POLICE STATION AND THE PRISON (2026-12-13; npc/station_fleet.h site_text - its spots are made of the place's

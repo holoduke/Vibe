@@ -174,6 +174,7 @@ struct Agent {
     int tennis_partner = -1;
     uint8_t zone = 0;                    // ... and which site that is (0: the first site, the road)
     bool asleep = false;                 // ... nobody is near that site: it is not there
+    bool no_place = false;               // ... nor ever: made for a site that has nothing for him to do; only his number is kept (npc.cpp populate_zone)
     int car = -1;                        // a traveller's car (agent index)
     int car_seat = 0;                    // which seat of it: 0 the driver's, 1 beside, 2 behind
     float timer = 0.0f;
@@ -389,6 +390,7 @@ struct World::Impl {
     class NavQuery* nav = nullptr; uint64_t nav_zones = 0;
     World::NavCount nav_n;
     bool nav_walk(Agent& a, Task& t, float dt);           // (npc_people.cpp: false - the graph's way instead)
+    void feet_on_path(Agent& a, float y_was) const;      // (npc_people.cpp: a navmesh walker's height)
     glm::vec3 origin{0.0f};
     float turn_c = 1.0f, turn_s = 0.0f, turn = 0.0f;      // (a site read turned: add_site_text)
     glm::vec3 at_site(glm::vec3 p) const { return turn == 0.0f ? p + origin : origin + glm::vec3(turn_c * p.x - turn_s * p.z, p.y, turn_s * p.x + turn_c * p.z); }

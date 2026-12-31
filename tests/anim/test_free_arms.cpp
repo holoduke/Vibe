@@ -8,6 +8,7 @@
 #include "anim/free_arm.h"
 #include "anim/pedestrian_motion.h"
 #include "anim/person_style.h"
+#include "anim/seat_rest.h"
 #include "fixtures.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -141,4 +142,41 @@ TEST_CASE("real asset: the arms and hands of people who stand, talk and listen",
         CAPTURE(name); CHECK(r.chin.hi < 20.0f); for (int h = 0; h < 2; ++h) { CHECK(r.wrist[h].hi < 42.0f); CHECK(r.out[h].hi < 40.0f); }
     }
     CHECK(found > 10);
+}
+
+// HOW FAR BACK A SEATED PERSON'S TRUNK GOES (anim/seat_rest.h; docs/animation/hands.md "Against the back of a seat"). 2026-12-31: a diner's guest "sat back"
+// right through the back of the booth. Every way of sitting (npc/seat_life.h) with what may lie over it, as the crowd plays them, on a seat of each kind.
+// VIBE_TEST_SEAT=1 prints the table: cm behind the hips' joint (least, most), and how deep the body's own back is in what is behind it.
+TEST_CASE("real asset: the trunk of people on a seat rests against its back, never in it", "[anim][animator][asset][seatlean]") {
+    const AnimationSet* set = crowd(); if (!set) return;
+    const IAnimationRuntime& rt = *set->runtime; const Rig& rig = rt.rig(); const bool say = std::getenv("VIBE_TEST_SEAT") != nullptr;
+    // (as the clips are; a diner's booth, straight up 12 cm behind the seat's point; a chair; a stool or a bench without a back)
+    const seatrest::Back backs[4] = { { -1.0f, 0.0f }, { 0.12f, 0.0f }, { 0.20f, 0.17f }, { seatrest::kNoBack, 0.0f } };
+    const char* legs_all[] = { "kimodo_seat_back", "kimodo_seat_cross", "table_eat", "table_drink", "table_talk", "table_idle" };
+    const char* over_all[] = { "", "kimodo_seat_back", "kimodo_seat_lap", "kimodo_seat_arms", "kimodo_live_talk_a", "kimodo_live_listen_a", "kimodo_live_listen_b", "kimodo_live_listen_laugh" };
+    const Role R[3] = { Role::Spine, Role::Spine2, Role::Neck }; const float F[3] = { seatrest::kLow, seatrest::kChest, seatrest::kNeck };
+    for (const seatrest::Back& b : backs) for (const char* legs : legs_all) for (const char* top : over_all) {
+        const ClipId clip = rt.find_clip(legs), lay = *top ? rt.find_clip(top) : kNoClip;
+        if (clip == kNoClip || (*top && (lay == kNoClip || std::string(legs).rfind("kimodo", 0) != 0))) continue;
+        CharacterAnimator a(*set); CharacterAnimationInput in; in.dt = 1.0f / 30.0f; in.held = HeldItem::None; in.variation = 7919u; in.individuality = 1.0f; in.grounded = true; in.fidgets = 0.0f;
+        in.ground_height = [](void*, float, float) { return 0.0f; }; in.action_clip = clip; in.action_warp = true; in.action_warp_full = true; in.action_hips = glm::vec3(0.0f, 0.55f, 0.0f); in.life_on_clip = true;
+        in.back_rest_at = b.at; in.back_rest_lean = b.lean;
+        if (lay != kNoClip) { in.layer_clip = lay; in.layer_mask = LayerMask::UpperBody; in.layer_weight = 1.0f; }
+        Range back[3], deep[3], face, step, wrist[2]; glm::vec3 was(0.0f); const float dur = rt.clip(clip).duration;
+        for (int i = 0; i < 30 * 12; ++i) {
+            in.action_time = std::fmod(float(i) * in.dt, dur); a.update(in); if (i < 45) continue;
+            const auto m = a.model(); const auto at = [&](Role r) { return glm::vec3(m[size_t(rig[r])][3]); }; const glm::vec3 h = at(Role::Hips);
+            const seatrest::Back q{ std::max(b.at, seatrest::kHipsDeep), b.lean };      // (npc_world.cpp brings the hips forward)
+            for (int k = 0; k < 3; ++k) { const glm::vec3 p = at(R[k]) - h; back[k].add(100.0f * p.z); deep[k].add(100.0f * (p.z + F[k] - seatrest::surface(q, p.y + seatrest::kHipsOver))); }
+            face.add(57.3f * std::asin(std::clamp(-m[size_t(rig[Role::Head])][2].y, -1.0f, 1.0f)));
+            if (i > 45) step.add(100.0f * glm::length(at(Role::Neck) - h - was));
+            was = at(Role::Neck) - h;
+            for (int s = 0; s < 2; ++s) { const auto& H = set->hand[s]; wrist[s].add(swivel::wrist_bend_deg(at(s ? Role::RightForeArm : Role::LeftForeArm), at(s ? Role::RightHand : Role::LeftHand), glm::vec3(m[size_t(H.finger[1][0])][3]))); }
+        }
+        if (say) std::printf("%5.2f %-17s %-24s spine %3.0f %3.0f  chest %3.0f %3.0f  neck %3.0f %3.0f  deep %5.1f %5.1f %5.1f  face %3.0f %3.0f %3.0f  step %4.1f  wrists %3.0f %3.0f\n", double(b.at), legs, top, double(back[0].lo), double(back[0].hi),
+            double(back[1].lo), double(back[1].hi), double(back[2].lo), double(back[2].hi), double(deep[0].hi), double(deep[1].hi), double(deep[2].hi), double(face.lo), double(face.mean()), double(face.hi), double(step.hi), double(wrist[0].hi), double(wrist[1].hi));
+        if (b.at < 0.0f) continue;
+        CAPTURE(legs, top, b.at); CHECK(deep[0].hi < 3.0f); CHECK(deep[1].hi < 1.5f); CHECK(deep[2].hi < 1.5f); if (*legs == 'k') CHECK(back[2].lo > -8.0f);      // (... and nobody bows over the table for it)
+        CHECK(step.hi < 4.0f);
+    }
 }
