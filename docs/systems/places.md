@@ -4010,10 +4010,11 @@ vibe-place 2                      the format (a newer one is refused: an old bui
 id <word>                         its name: its files are pkg:<id>/<file>; its place in <x>.places has the same id
 version <n>                       of two copies of an id the higher stands (a tie: the fetched one)
 places <file>   col <file>   roads <file>   nav <file>   traffic <file>
-box <name> <x0> <z0> <x1> <z1> [top <y>]
+box <name> <x0> <z0> <x1> <z1> [top <y>] [foot <y>]
                                   a box on the ground in the place's frame; `plot` is always there (the outline).
                                   `box plot ..` gives it in the manifest: for a place whose outline is a rule in
-                                  code (`shape code`: a pit, an airfield), the box its distances count from
+                                  code (`shape code`: a pit, an airfield), the box its distances count from.
+                                  `foot <y>`: it hangs in the air - from under it too it is that far off, and it has no picture on the land (the satellite)
 stream <name> <file> read <m> free <m> [from <box>] [after <stream>] [below <m>]
                                   a model file: read on a worker within `read` of the box, given back beyond `free`;
                                   `below <m>`: not read from the air - only while the eye is no more than <m> over

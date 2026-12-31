@@ -95,6 +95,15 @@ streets, ground, walking routes and people. (A fourth place made the same way, `
 
 - `tools/planet/neo_plan.py`: the plan of each (streets, towers, water, trees). `tools/planet/neo_towers.py`: fourteen new designs - bloom, sail, honey, terra,
   arena, spiral, halo, frame, pagoda, cocoon, hive and three rows of narrow houses. `tools/planet/make_neo.py`: writes it all.
+- **No house twice** (2026-12-31; "buildings in Neo City are sometimes too repetitive .. they must be unique"). Every tower and every row of houses in the four quarters
+  is a design of its own: 31 new ones stand where a design stood a second or third time (`tools/planet/neo_more.py`, `neo_more2.py`; plots in `highmill_plan.py` PLOTS and
+  `neo_plan.py`). They differ in outline first (woven, fanned, stepped, folded, pierced, dissolving, wound), then in what they are made of (copper, brick, stone, terracotta,
+  white steel, glass in five colours: `glass_t` `_h` `_k` `_s` `_r`), then in their light. One more plot is one more design. When making one:
+  - Trees and hedges are the game's own plants (`plant()` in `neo_more.py` writes `plant` lines into the `.col`), some 5000 in all: real leaves, and cheaper than leaves of triangles.
+  - What is thin (rails, rings, bars) goes in the set `p` (drawn within 120 m, not in the ray scene); `s` stays under some 35 000 triangles, `l1` under 10 000, `l2` under 5000.
+  - A material with `glow` shows its own base colour when lit: a white one glows white whatever the glow says (the coral's `pore_a` `_m` `_v`).
+  - A low tower costs more than a high one, seen from the hill: the open sky behind it has clouds in it.
+  - Cost against the city as it was (GPU, 2560 x 1440, nine views): seven within -0.16 .. +0.14 ms, one +0.27, one (straight up between two towers, 6 ms) +0.46.
 - **The kit** (`assets/kits/neo/`): every design that more than one quarter uses lies there once; a package names it with `pkg:neo_kit/<file>`.
 - The road from home meets three places: the city's avenue (`highmill_plan.py` AVENUE) and the first point of the street `gate` of the northern two. When that road is
   made anew, move those three points onto it and remake their roads.
@@ -318,3 +327,11 @@ has its shops read. A new design needs nothing for it but its own files; one fil
 - **A place's levelled ground stops at a neighbour's road** (`sector_roads_make.cpp Neighbours::undo`): the paved entrance filled the small valley the
   road from home runs through, and 60 m of that road lay under grass. Under a road named by `meets` the land stays what that road was made on, with a bank of 6 m.
 
+## The satellite (2026-12-31)
+
+"VIBE-1" hangs 64 km over the open sea before the home tower (2400, 64000, 4700 in home coordinates): 62 m from wing tip to wing tip, a body in crinkled gold foil, white radiators, five panels of cells a
+side, a 9 m dish, booms and thrusters. The film comes down past it; in the game one meets it on the rocket's way up, or falling from space. `tools/planet/satellite.py` writes all of it
+(`assets/sectors/satellite`, 60 000 triangles close by, 1 200 from afar).
+
+It is a place like any other, with two differences. Its line in `root.sectors` says `high 64000`: only who is over 32 km up is told of it, so on the ground it costs nothing at all. Its `box plot` has a
+`foot`, so that it is as far off from below as it is, and it gets no picture on the land. At that height a spot on the planet is known to 4 mm: what lies on something else in this model lies 2 cm over it.

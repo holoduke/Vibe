@@ -25,6 +25,7 @@ place 2-14-8153-8192 neo-airport 1 neo-airport name "Neo City Airport"
 place 2-14-8155-8192 neo-fork 1 neo-fork name "-"
 # (the lamps along the road from the city to it: tools/planet/neo_way.py)
 place 2-14-8154-8190 neo-way 1 neo-way name "-"
+place 2-12-2048-2049 satellite 1 satellite high 64000 name "-"
 overview root.cards
 place 2-12-2038-2049 brook-farm 1 brook-farm name "Brook Farm"
 

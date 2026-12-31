@@ -21,7 +21,7 @@ design honey   model pkg:neo_kit/honey.mesh col pkg:neo_kit/honey.col
 design cocoon  model pkg:neo_kit/cocoon.mesh col pkg:neo_kit/cocoon.col
 design sail    model pkg:neo_kit/sail.mesh col pkg:neo_kit/sail.col
 design halo    model pkg:neo_kit/halo.mesh col pkg:neo_kit/halo.col
-design capsule model pkg:neo_kit/capsule.mesh col pkg:neo_kit/capsule.col
+design vase    model pkg:neo_kit/vase.mesh col pkg:neo_kit/vase.col
 design stall   model pkg:neo_kit/stall.mesh col pkg:neo_kit/stall.col
 design terrace model pkg:neo_kit/terrace.mesh col pkg:neo_kit/terrace.col
 design shelter model pkg:neo_kit/shelter.mesh col pkg:neo_kit/shelter.col
@@ -35,7 +35,7 @@ plot honey    0 0 0  168 0 -32 4
 plot cocoon   0 1 0  162 0 40 5
 plot sail     0 0 0  -72 0 91 6
 plot halo     0 1 0  -8 0 95 7
-plot capsule  0 2 0  66 0 91 8
+plot vase     0 0 0  66 0 91 8
 plot stall    0 0 1  -26 0 95 9
 plot stall    0 0 0  -2 0 -3 10
 plot stall    0 0 0  50 0 13 11
@@ -85,7 +85,6 @@ sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along 161.0 
 sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along 155.2 3.4 33.2  168.8 3.4 33.2  168.8 3.4 46.8  155.2 3.4 46.8  155.2 3.4 33.2
 sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along -81.0 3.4 86.4  -63.0 3.4 86.4  -63.0 3.4 95.6  -81.0 3.4 95.6  -81.0 3.4 86.4
 sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along -13.6 3.4 89.4  -2.4 3.4 89.4  -2.4 3.4 100.6  -13.6 3.4 100.6  -13.6 3.4 89.4
-sound pkg:neo_kit/sound/bar.ogg level 0.30 full 4 hear 16 tone 7000 along 60.8 3.4 85.8  71.2 3.4 85.8  71.2 3.4 96.2  60.8 3.4 96.2  60.8 3.4 85.8
 roomlights 230 330
 
 material glass_b         -93 0.82 0.80 0.86
@@ -186,6 +185,7 @@ material shelf_glow      -1 1.0 0.66 0.30 glow 0.30 0.145 0.036 day
 material bloom           -1 0.80 0.16 0.50
 material band_l          24 0.74 0.73 0.71 tile 3.0
 material r_white         -1 0.50 0.50 0.49
+material glass_s         -92 1.00 0.98 0.95
 material lake            -87 0.010 0.022 0.022
 colour 1 glass  -92 0.52 0.92 0.88
 colour 1 bronze -2 0.62 0.64 0.66

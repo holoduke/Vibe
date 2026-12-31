@@ -830,7 +830,7 @@ struct VulkanEngine::PackageStreamState {
         const glm::vec4 b = P.boxes[size_t(box)];
         const float d = pkg_levels::rect_distance(eye.x, eye.z, b.x, b.y, b.z, b.w);
         const place_package::Box& B = P.p->boxes[size_t(box)];
-        return B.has_top ? glm::length(glm::vec2(d, std::max(eye.y - (P.base.y + B.top), 0.0f))) : d;
+        return B.has_top || B.has_foot ? glm::length(glm::vec2(d, std::max({ B.has_top ? eye.y - (P.base.y + B.top) : 0.0f, B.has_foot ? P.base.y + B.foot - eye.y : 0.0f, 0.0f }))) : d;
     }
 };
 

@@ -42,7 +42,7 @@ overview root.cards
 
 | Line | What it says |
 |---|---|
-| `place <sector> <id> <version> <address> [reach <m>] [name ".."]` | A place stands there. The address is a folder: beside this file, or a full address on any server. |
+| `place <sector> <id> <version> <address> [reach <m>] [high <m>] [name ".."]` | A place stands there. The address is a folder: beside this file, or a full address on any server. `high`: it hangs that far over the sea (a satellite) and is fetched by who is up there; its `box plot` then has a `foot`. |
 | `road <sector> <id> <version> <address>` | A piece of a road between two places: `vibe_sectors link` writes these. |
 | `village <sector> [kind oasis\|coast\|farm\|mountain] [houses n] [name ".."]` | The planet's own village, to your wishes. |
 | `empty <sector>` | Leave this land alone. |

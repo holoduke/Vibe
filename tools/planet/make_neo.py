@@ -7,12 +7,14 @@ import math, os, random, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit_lib as K
 import highmill_lib as lib, highmill_plan as plan, highmill_ground as ground_, highmill_street as street_
-import neo_plan as neo, neo_towers as towers, neo_airhall as air
+import neo_plan as neo, neo_towers as towers, neo_more as more, neo_more2 as more2, neo_airhall as air
 import highmill_sound as sound_
 import make_highmill as mk
 
 NEW = 'bloom sail honey terra arena spiral halo frame pagoda cocoon hive rowa rowb rowc'.split()
-DESIGNS = dict(mk.DESIGNS); DESIGNS.update({n: getattr(towers, n) for n in NEW}); DESIGNS.update(airhall=air.airhall, airtower=air.airtower)      # (the airport's: neo_airhall.py)
+MORE = 'vase origami rack arches moongate shards drum ladder cubes'.split()      # (no house twice: neo_more.py; the valley's five of them are make_highmill.py's)
+MORE2 = 'fold tulip canala canalb canalc shells trio thread harp flame plates coral wells book pearl helix drape'.split()
+DESIGNS = dict(mk.DESIGNS); DESIGNS.update({n: getattr(towers, n) for n in NEW}); DESIGNS.update({n: getattr(more, n) for n in MORE}); DESIGNS.update({n: getattr(more2, n) for n in MORE2}); DESIGNS.update(airhall=air.airhall, airtower=air.airtower)      # (the airport's: neo_airhall.py)
 ROADS = 'r_asphalt r_dirt r_verge r_paint r_rail r_post r_black r_red r_glint'.split()      # (the roads' materials: vibe_sectors writes them itself)
 FRONT = {0: (0, 1), 1: (1, 0), 2: (0, -1), 3: (-1, 0)}
 

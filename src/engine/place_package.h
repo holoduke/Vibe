@@ -72,7 +72,7 @@
 // FORMAT 2 (2026-12-09): A PLACE IN SEVERAL DETAIL LEVELS, STREAMED (vk_engine/places/package_stream.cpp). A package
 // with `stream` lines is not put into the level's meshes: nothing of its models is read at start-up. A group of a
 // streamed model is `<set>.<material>[@<metres>]` (`@`: fine detail, drawn only that near).
-//   box <name> <x0> <z0> <x1> <z1> [top <y>]
+//   box <name> <x0> <z0> <x1> <z1> [top <y>] [foot <y>]
 //                                a box on the ground in the place's own frame (from its `at`; `top`: its roof, so
 //                                that the distance counts height over it). `plot` is always there: the outline's box
 //                                (`box plot ..` in a manifest replaces it: a place whose outline is a rule in code - a
@@ -192,7 +192,7 @@ struct Material {
     float inside = -1.0f;
     glm::vec3 inside_at{0.0f};
 };
-struct Box { std::string name; float x0 = 0, z0 = 0, x1 = 0, z1 = 0; bool has_top = false; float top = 0; };
+struct Box { std::string name; float x0 = 0, z0 = 0, x1 = 0, z1 = 0; bool has_top = false; float top = 0; bool has_foot = false; float foot = 0; };      // (`foot`: it hangs in the air - from below too it is that far off)
 struct Stream {
     std::string name, file; float read = 0, free_m = 0; int box = 0, after = -1;
     float below = 0;                        // `below <m>`: read only while the eye is no more than this over the box's top (0: from any height)

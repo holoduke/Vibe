@@ -533,30 +533,30 @@ link d19 e19
 link e19 g19_17
 link e19 g21_17
 spot porch19 -9.50 0.03 104.30 3.14
-node d20 67.50 0.03 101.60
-node e20 67.50 0.00 106.50
+node d20 67.75 0.03 101.92
+node e20 68.60 0.00 106.74
 link d20 e20
 link e20 g25_17
 link e20 g27_17
-spot porch20 67.50 0.03 100.90 3.14
-node d21 67.50 0.03 80.40
-node e21 67.50 0.00 75.50
+spot porch20 67.63 0.03 101.23 2.97
+node d21 67.75 0.03 80.08
+node e21 68.60 0.00 75.26
 link d21 e21
+link e21 g24_14
 link e21 g28_14
-link e21 g29_13
-spot porch21 67.50 0.03 81.10 -0.00
-node d22 64.50 0.03 80.40
-node e22 64.50 0.00 75.50
+spot porch21 67.63 0.03 80.77 0.17
+node d22 64.25 0.03 80.08
+node e22 63.40 0.00 75.26
 link d22 e22
 link e22 g24_14
 link e22 g28_14
-spot porch22 64.50 0.03 81.10 -0.00
-node d23 64.50 0.03 101.60
-node e23 64.50 0.00 106.50
+spot porch22 64.37 0.03 80.77 -0.17
+node d23 64.25 0.03 101.92
+node e23 63.40 0.00 106.74
 link d23 e23
 link e23 g25_17
 link e23 g27_17
-spot porch23 64.50 0.03 100.90 3.14
+spot porch23 64.37 0.03 101.23 -2.97
 node j0 190.50 0.00 -52.50
 link g36_2 j0
 link j0 g37_3

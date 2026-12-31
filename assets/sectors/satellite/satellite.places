@@ -1,0 +1,5 @@
+# The satellite over Vibe City (tools/planet/satellite.py): it stands on nothing, 64 km up.
+place satellite
+  shape rect 2366 4686 2434 4714
+  at 2400 64000.000 4700
+  order 1
