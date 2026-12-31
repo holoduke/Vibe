@@ -7,9 +7,11 @@
 # `ramp`: time that runs faster for a while: [(picture of its run, how many of them go into one of the film's), ..].
 # `fine`: how many of its run's pictures a 60th of a second is cut into (with `ramp`: time that goes slower for a while: crash_cut.py).
 # A flight (one_take.py flight): `s` seconds, all one way, from how the one ends to how the next begins. `via`: points it goes through; `ka`, `kb`: how long it holds on to the way it leaves,
-# comes in (1; less: a tighter turn there); `leave`, `come`: that way, told (heading, pitch: degrees); `high`: how far over the straight line; `look`: where to, up or down (degrees, or
-# [(how far along, degrees) ..]); `clear`, `rim`: how high over the land it keeps, and how fast it gets there (metres; a metre);  `fov`: its lens; `up`, `dn`: what part of it gets faster, slower (.5, .5); `hours`: how many the sun goes on (else to the next scene's; less than 0: back, so
+# comes in (1; less: a tighter turn there); `leave`, `come`: that way, told (heading, pitch: degrees); `high`: how far over the straight line (`most`: at most so many times that, over a hill in its way: not up into the clouds); `look`: where to, up or down (degrees, or
+# [(how far along, degrees) ..]); `clear`, `rim`: how high over the land it keeps, and how fast it gets there (metres; a metre);  `up`, `dn`: what part of it gets faster, slower (.5, .5); `hours`: how many the sun goes on (else to the next scene's; less than 0: back, so
 # that no night comes between); tail, lead: pictures of it in the scenes' own runs; skip: from this height to that one in no time (a roof it goes through: a black picture otherwise).
+# Where it looks is one curve from inside the one scene into the other (steer): `give`, `take`: how many pictures of the scene before and after it may have for that (34, 26); `aside`: how far off its
+# way it may look (45 degrees); `lean`: into its bends (7 degrees); `fov`: its lens (76). A scene `stiff=1`: none of its pictures; `trim`: so many pictures off its end.
 # (`fall=1`: the old way, out and in again, for the one that comes from space. `whip`: no flight but the head thrown round.)
 # In `more`: {clock:<picture of the run>} is the film's clock then.
 # (No picture may go dark for a moment and light up again: the owner sees every one. `film.py dips` looks for them.)
@@ -39,19 +41,19 @@ SCENES = [
       at=(float(ROUTE[0]), float(ROUTE[1]) + 1.6, float(ROUTE[2]), 0, 0),
       more=f'VIBE_NO_WILDLIFE=1;VIBE_TEST_CAR=46;VIBE_TEST_JEEP_AT={ROUTE[0]},{ROUTE[2]};VIBE_TEST_DRIVE_GO=600;VIBE_TEST_DRIVE=file:20:tools/video/tunnel.route;VIBE_FILM_PUSH=tools/video/tunnel.push;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in TUN_FLAMES) + ';cfg:exposure_speed_up=3;' + DRIVE),
  dict(name='neoCity', under=1, move='neoCity', cut=(NEO_FIRST, NEO_FIRST + 1 + int(60 * NEO_LONG)), hour=NEO_HOUR, far_in=800, far_out=800, at=(-22666, 51.4, -1900, 0, 0)),      # the city of towers through a day and a night (held: what is small there - the shops' goods, stools, lamps, people - comes with him)
- dict(name='neoAir', move='neoAir', drive=1, till=2600, cut=None, hour=9.0, held=0, under=1, far_in=300, far_out=60, at=(-23740, 61, 330, 0, 0), more='VIBE_FILM_JET=1;VIBE_TEST_CHARTER=2,outneo,30'),      # its airport: one of the charter's aircraft goes
+ dict(name='neoAir', move='neoAir', drive=1, till=2600, cut=None, trim=30, hour=9.0, held=0, under=1, far_in=300, far_out=60, at=(-23740, 61, 330, 0, 0), more='VIBE_FILM_JET=1;VIBE_TEST_CHARTER=2,outneo,30'),      # its airport: one of the charter's aircraft goes
  *CRASHES,
  dict(name='overHarbour', move='overHarbour', cut=None, hour=16.05, far_in=240, far_out=240, at=(2190, 27, 4470, 0, 0)),
  dict(name='overIsland', move='overIsland', cut=None, hour=16.1, far_in=240, far_out=200, at=(3500, 46, 830, 0, 0)),
  dict(name='overCastle', move='overCastle', cut=None, hour=16.15, far_in=120, far_out=120, at=(0, 36, 40, 0, 0)),
  dict(name='dirtRace', move='dirtRace', drive=1, engine='banger', cut=None, till=2600, hour=16.2, held=0, far_out=30, at=(1355, 78, 2350, 0, 0), more='VIBE_TEST_RACE=run;VIBE_TEST_JEEP_VIEW=0'),
- dict(name='riverRace', under=1, move='riverRace', drive=1, engine='apex8 bang=' + ':'.join(f'{a},{b}' for a, b in RACE_FLAMES), loud=1, cut=None, till=4400, hour=16.4, held=0, far_out=40, at=(634, 61, -3576, -1.42, -0.07), more='VIBE_NO_CAR_DAMAGE=1;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in RACE_FLAMES) + ';VIBE_TEST_RACE=northbank-apex;VIBE_TEST_RACE_COUNT=20;VIBE_TEST_JEEP_VIEW=0'),
+ dict(name='riverRace', under=1, move='riverRace', drive=1, engine='apex8 bang=' + ':'.join(f'{a},{b}' for a, b in RACE_FLAMES), loud=1, cut=None, trim=90, till=4400, hour=16.4, held=0, far_out=40, at=(634, 61, -3576, -1.42, -0.07), more='VIBE_NO_CAR_DAMAGE=1;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in RACE_FLAMES) + ';VIBE_TEST_RACE=northbank-apex;VIBE_TEST_RACE_COUNT=20;VIBE_TEST_JEEP_VIEW=0'),
  dict(name='barEve', move='barEve', cut=(760, 1140), hour=19.4, far_in=24, far_out=16, at=(2040, 26, 2690, 0, 0), more='VIBE_TEST_BEACH=21.6,1;VIBE_TEST_BEACH_FULL=1'),
  dict(name='bowling', move='bowling', cut=(1120, 1420), hour=[(0, 19.6), (.2, 19.6), (.9, 31), (1, 31)], far_in=10, far_out=6, at=(485, 58, 1651, 0, 0), more='VIBE_TEST_PARTY_LOOK=1;VIBE_TEST_PARTY_HOUR=22.6;VIBE_TEST_PARTY_ROLL=3,{clock:1011}'),
  dict(name='boarding', move='boarding', cut=(860, 1130), hour=10.2, far_out=14, at=(1330, 67, -500, 0, 0), more='VIBE_TEST_REGIONAL=174'),
  dict(name='jetLake', move='jetLake', drive=1, till=1300, cut=(840, 1240), hour=17.4, held=0, far_out=30, at=(1400, 44, 940, 0.738, 0.22), more='VIBE_TEST_PILOT=100,3;VIBE_TEST_PILOT_CAM=3;VIBE_TEST_PILOT_PATH=140,0.34|315|-2900,7100,330|-2830,5020,313|-1200,4760,312|1400,4300,340|3000,3000,340'),
  dict(name='rocket', move='rocket', cut=(700, 1100), hour=18.9, far_out=70, at=(1440, 37.7, 905, 0, 0), more='VIBE_TEST_ROCKET=1', cam='VIBE_TEST_ROCKET_CAM=1', eye='rocketRide'),
- dict(name='chute', drive=1, waves=1, cut=(200, 440), hour=14.2, held=0, far=14, at=(1550, 76, 730, 1.14, -0.05), more='VIBE_TEST_ROCKET_UP=9.35;VIBE_TEST_DROP=210;VIBE_TEST_TPS=1;BODY=1;VIBE_TEST_PLAY=218:A|319:-'),
+ dict(name='chute', drive=1, waves=1, cut=(200, 410), hour=14.2, held=0, far=14, at=(1550, 76, 730, 1.14, -0.05), more='VIBE_TEST_ROCKET_UP=9.35;VIBE_TEST_DROP=210;VIBE_TEST_TPS=1;BODY=1;VIBE_TEST_PLAY=218:D|319:-'),
  dict(name='mega', under=1, cut=(590, 765), hour=14.4, then_own=1, far_in=40, at=(2700, 1, 4800, 0, 0), more='VIBE_TEST_MEGALODON=3,592,46,9,0.94;VIBE_TEST_SHARK_PREY=1;VIBE_TEST_SHARK_EATS=1',
       cam='=VIBE_FILM_CAM=0:1:w:2700,-0.6,4800,2694,-3.0,4792,78|608:1.7:we0.6s3:2700,-0.6,4800,2694,-3.0,4792,78/2700,-0.6,4800,2702.9,-3.0,4790.4,78|742:5:ws5:2700,-0.6,4800,2702.9,-3.0,4790.4,78/2700,-0.7,4800.4,2702.9,-3.0,4790.4,78'),
 ]
@@ -62,26 +64,26 @@ FLIGHTS = {
  ('apartment', 'sports'): dict(s=2.4, look=-24, high=0, clear=12),      # down round the tower to the field
  ('sports', 'carPark'): dict(s=2.4, look=-14),                          # (round the foot of the tower)
  ('carPark', 'boat'): dict(s=4.4, tail=56, lead=130, look=[(.3, -6), (.6, -8)], high=260),      # out over the coast and along it
- ('boat', 'powerRound'): dict(s=3.4, tail=60, look=-7),
+ ('boat', 'powerRound'): dict(s=3.4, tail=60, look=-7, give=44),
  ('powerRound', 'hike'): dict(s=4.7, lead=70, look=-6),                 # over the woods to the mountain
  ('hike', 'tunThrough'): dict(s=5.5, lead=64, look=-9),                 # through the clouds, half a day on, and down again
- ('tunThrough', 'neoCity'): dict(s=5.0, tail=60, lead=60, look=-7),     # from the road into the air, over the last hills and the crest before the city
+ ('tunThrough', 'neoCity'): dict(s=5.0, tail=60, lead=60, look=-7, give=80, most=1.2),     # from the road into the air, over the last hills and the crest before the city
  ('neoCity', 'neoAir'): dict(s=3.0, tail=60, lead=60, look=-8),
- ('neoAir', CRASHES[0]['name']): dict(s=5.0, tail=40, lead=50, look=-7, ka=.5, clear=45, rim=.3),      # home again
- (CRASHES[0]['name'], CRASHES[1]['name']): dict(s=1.5, tail=45, lead=45, look=-10, high=14),
- (CRASHES[1]['name'], CRASHES[2]['name']): dict(s=2.6, tail=40, lead=50, look=-8, high=60),
- (CRASHES[2]['name'], CRASHES[3]['name']): dict(s=1.0, tail=24, lead=36, high=0, look=-14, tau=.1),
- (CRASHES[3]['name'], CRASHES[4]['name']): dict(s=1.0, tail=18, lead=42, high=0, look=-16, tau=.1),
- (CRASHES[4]['name'], 'overHarbour'): dict(s=3.4, tail=40, look=-7),
+ ('neoAir', CRASHES[0]['name']): dict(s=4.5, tail=40, lead=50, look=-7, ka=.5, clear=45, rim=.3),      # home again
+ (CRASHES[0]['name'], CRASHES[1]['name']): dict(s=1.5, tail=45, lead=45, look=-10, high=14, give=38),
+ (CRASHES[1]['name'], CRASHES[2]['name']): dict(s=2.6, tail=40, lead=50, look=-8, high=60, give=40),
+ (CRASHES[2]['name'], CRASHES[3]['name']): dict(s=1.5, tail=24, lead=36, high=0, look=-14, give=40),
+ (CRASHES[3]['name'], CRASHES[4]['name']): dict(s=1.5, tail=18, lead=42, high=0, look=-16, give=38),
+ (CRASHES[4]['name'], 'overHarbour'): dict(s=3.4, tail=40, look=-7, give=64),
  ('overHarbour', 'overIsland'): dict(s=3.2, look=-6),
  ('overIsland', 'overCastle'): dict(s=3.4, look=-6),
  ('overCastle', 'dirtRace'): dict(s=3.4, look=-9),
  ('dirtRace', 'riverRace'): dict(s=3.9, tail=60, look=-7),
- ('riverRace', 'barEve'): dict(s=4.4, tail=60, look=-7, more='VIBE_NO_NPC=1'),      # along the coast into the evening
+ ('riverRace', 'barEve'): dict(s=5.9, tail=60, look=-7, take=40, leave=(172, 50), more='VIBE_NO_NPC=1'),      # along the coast into the evening
  ('barEve', 'bowling'): dict(s=3.0, more='VIBE_TEST_PARTY_HOUR=22.6', look=-9),
  ('bowling', 'boarding'): dict(s=4.0, tail=66, look=-6, skip=(58.2, 73.0), more='VIBE_TEST_REGIONAL=183;VIBE_TEST_PARTY_HOUR=22.6'),   # (the night went over inside: from the black behind the pins to over the trees, in the morning)
  ('boarding', 'jetLake'): dict(s=4.0, tail=60, lead=56, look=-5, more='VIBE_TEST_REGIONAL=192'),     # to the mountain and its lake, the day running
  ('jetLake', 'rocket'): dict(s=3.4, tail=64, look=-7),
  ('rocket', 'chute'): dict(s=4.4, tail=100, hours=-4.7, look=-8, more='VIBE_TEST_ROCKET_UP=8.9'),          # up with it, from the evening back into the day, down with him
- ('chute', 'mega'): dict(s=2.8, tail=75, look=-14, come=(323, -20), more='VIBE_TEST_ROCKET_UP=16.85'),
+ ('chute', 'mega'): dict(s=3.3, tail=75, look=-14, come=(323, -20), more='VIBE_TEST_ROCKET_UP=16.85'),
 }
