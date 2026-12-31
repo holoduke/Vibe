@@ -3195,6 +3195,32 @@ TEST_CASE("real asset: a dancer's fingers move with the beat on the animated bod
     if (out) std::fclose(out);
 }
 
+// Every clip's hand goes on along its arm. (2026-12-31, the owner: "check hands of dancing people. The wrists are weird": the takes said "forward" for where a hand
+// points, and all nineteen dances were cooked with the hand across the arm.)
+TEST_CASE("real asset: a dancer's hand goes on where his forearm points", "[anim][animator][asset][hands][dancewrist]") {
+    AnimationSet set;
+    const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/"; std::string why;
+    if (!set.load((dir + "soldier.qanim").c_str(), &why, (dir + "player_motion.qanim").c_str())) { WARN("the clips are not loaded (" << why << "): skipped"); return; }
+    const IAnimationRuntime& rt = *set.runtime; auto ctx = rt.create_context(1);
+    std::vector<Transform> p(size_t(rt.skeleton().size())); std::vector<glm::mat4> m(p.size());
+    int dances = 0; float worst = 0.0f;
+    for (ClipId c = 0; c < rt.num_clips(); ++c) {
+        const std::string name = rt.clip(c).name; if (!name.starts_with("dancer_")) continue;
+        ++dances; float sum[2] = {}, most[2] = {}; int n = 0;
+        for (float t = 0.0f; t < rt.clip(c).duration; t += 1.0f / 30.0f, ++n) {
+            rt.sample(*ctx, 0, c, t, p); rt.local_to_model(*ctx, p, m);
+            for (int h = 0; h < 2; ++h) {
+                const glm::vec3 elbow(m[size_t(rt.rig()[h ? Role::RightForeArm : Role::LeftForeArm])][3]), wrist(m[size_t(rt.rig()[h ? Role::RightHand : Role::LeftHand])][3]), knuckle(m[size_t(set.hand[h].finger[1][0])][3]);
+                const float b = ::vibe::anim::swivel::wrist_bend_deg(elbow, wrist, knuckle); sum[h] += b; most[h] = std::max(most[h], b);
+            }
+        }
+        INFO(name << ": the wrist bent " << sum[0] / float(n) << " / " << sum[1] / float(n) << " degrees on average, at most " << most[0] << " / " << most[1]);
+        if (std::getenv("VIBE_TEST_HAND_DUMP")) std::printf("%-20s %5.1f %5.1f  most %5.1f %5.1f\n", name.c_str(), double(sum[0] / float(n)), double(sum[1] / float(n)), double(most[0]), double(most[1]));
+        CHECK(std::max(most[0], most[1]) < 35.0f); worst = std::max(worst, std::max(most[0], most[1]));
+    }
+    CHECK(dances == 19); CHECK(worst > 1.0f);
+}
+
 TEST_CASE("living hands: everybody's own, never quite still, never a jump, no finger bent backwards", "[anim][hands]") {
     const float dt = 1.0f / 60.0f;
     std::vector<float> middle; int fiddled = 0;

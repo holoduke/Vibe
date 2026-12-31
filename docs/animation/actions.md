@@ -606,6 +606,11 @@ break music of a known tempo; annotations CC BY 4.0, `docs/credits.md`). `tools/
 - **The beat** is known, not looked for: `LoopParams::given_bpm / given_first / given_beats` (`anim/offline/beat_loop.h`). The music's beat falls
   0.15 of a beat after a take's first picture (where the hips of the house and hip-hop takes are lowest, over all takes).
 - **On the floor** (`engine/bar_crowd.h`, tests `[barcrowd]`): never more than 1.27 x off the tempo a dance was danced to; closing time has no double time.
+- **The hands** (2026-12-31, the owner: "check hands of dancing people. The wrists are weird"). The takes track the body down to the wrists only. Their
+  BVH named the direction a hand points in as "forward" for want of a joint after it, and the cook lays the game's hand along that direction: all 19
+  dances had the hand bent across the arm. Now it is "on along the forearm" (`dance_takes.py ENDS`), hanging up to some 12 degrees (`loose`); the test
+  `[dancewrist]` measures the bend of every dance. The bar's dancers have the club's living hands on top (`engine/party_hands.h`: calm dances a
+  slow opening and closing, the others a give on the beat).
 - Left out after cooking: a sliding step whose planted foot moved 12 cm/s. The others: 0.4 to 9 cm/s (the log of the cook).
 - Judged in the game (`VIBE_TEST_BEACH=21.6,1`, `VIBE_TEST_BEACH_FULL=1`), from three sides and close by.
 

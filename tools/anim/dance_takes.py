@@ -91,12 +91,22 @@ def upright(R):
     _, h = lean(R); k = float(np.clip(h + 4, -40, 40))
     for j in ('Neck', 'Head'): R[:, IX[j]] = R[:, IX[j]] @ turn(k * .5)
     b, h2 = lean(R); print(f'   lean {a:.0f} -> {b:.0f} degrees, the head looks {h:.0f} -> {h2:.0f}'); return R
+def loose(R, g=.22):
+    """The takes know no hands (the wrists never turn): a hand hangs a little from its forearm, up to some 12 degrees, instead of being a board on it."""
+    R = R.copy(); P, W = places(R, np.zeros((len(R), 3)))
+    for s in 'LR':
+        e, w = IX[s + '_Elbow'], IX[s + '_Wrist']; f = P[:, w] - P[:, e]; f /= np.linalg.norm(f, axis=1)[:, None]; h = f - [0, g, 0]; h /= np.linalg.norm(h, axis=1)[:, None]
+        ax = np.cross(f, h); sn = np.linalg.norm(ax, axis=1); by = rot(ax / np.maximum(sn, 1e-9)[:, None] * np.arctan2(sn, (f * h).sum(1))[:, None]); R[:, w] = np.swapaxes(W[:, e], 1, 2) @ by @ W[:, e] @ R[:, w]
+    return R
+# (which way a limb's last piece goes on: the cook lays the game's hand along it. It was "forward" for all of them, and every dancer's hand stood across his arm - the
+#  owner, 2026-12-31: "check hands of dancing people. The wrists are weird")
+ENDS = {'L_Wrist': (.09, 0, 0), 'R_Wrist': (-.09, 0, 0), 'Head': (0, .12, 0)}
 def write_bvh(out, R, t):
     kids = {j: [k for k in range(22) if PAR[k] == j] for j in range(22)}; order = []; L = ['HIERARCHY']
     def put(j, d):
         order.append(j); tab = '\t' * d; o = OFF[j]; L.append(f"{tab}{'ROOT' if j == 0 else 'JOINT'} {J[j][0]}\n{tab}{{\n{tab}\tOFFSET {o[0]:.6f} {o[1]:.6f} {o[2]:.6f}\n{tab}\tCHANNELS " + ('6 Xposition Yposition Zposition ' if j == 0 else '3 ') + 'Zrotation Yrotation Xrotation')
         for k in kids[j]: put(k, d + 1)
-        if not kids[j]: L.append(f'{tab}\tEnd Site\n{tab}\t{{\n{tab}\t\tOFFSET 0 0 0.08\n{tab}\t}}')
+        if not kids[j]: x = ENDS.get(J[j][0], (0, 0, .08)); L.append(f'{tab}\tEnd Site\n{tab}\t{{\n{tab}\t\tOFFSET {x[0]:g} {x[1]:g} {x[2]:g}\n{tab}\t}}')
         L.append(tab + '}')
     put(0, 0); y = np.arcsin(np.clip(-R[..., 2, 0], -1, 1)); e = np.degrees(np.stack([np.arctan2(R[..., 1, 0], R[..., 0, 0]), y, np.arctan2(R[..., 2, 1], R[..., 2, 2])], -1))
     L += ['MOTION', f'Frames: {len(R)}', f'Frame Time: {1 / FPS:.7f}']; open(out, 'w', newline='\n').write('\n'.join(L) + '\n' + '\n'.join(' '.join(f'{v:.5f}' for v in t[f]) + ' ' + ' '.join(f'{v:.4f}' for j in order for v in e[f, j]) for f in range(len(R))) + '\n')
@@ -113,7 +123,7 @@ if __name__ == '__main__':
     elif what == 'make':
         os.makedirs(sys.argv[3], exist_ok=True); L = []
         for name, n, a, b in CHOSEN:
-            R, t = take(z, n); bpm = tempo(n); print(name); write_bvh(f'{sys.argv[3]}/{name}.bvh', upright(calm(R)), gaussian_filter1d(t, 1.3, axis=0, mode='nearest')); L.append(f'{name} {bpm} {a + LATE:g} {b} {n}')
+            R, t = take(z, n); bpm = tempo(n); print(name); write_bvh(f'{sys.argv[3]}/{name}.bvh', loose(upright(calm(R))), gaussian_filter1d(t, 1.3, axis=0, mode='nearest')); L.append(f'{name} {bpm} {a + LATE:g} {b} {n}')
         open(f'{sys.argv[3]}/list.txt', 'w', newline='\n').write('\n'.join(L) + '\n'); print(len(L), 'takes in', sys.argv[3])
     elif what == 'sheet':
         from PIL import Image, ImageDraw

@@ -3973,6 +3973,12 @@ void NpcsSys::npc_pose(float dt) {
         });
         }
         vibe::fn_part([&] {
+        // (the beach bar's dancers have living hands too, 2026-12-31: engine/party_hands.h, on the bar's own beat)
+        if (bc_dance[k].clip >= 0 && bc_time >= 0.0f && loop_nm == barcrowd::kDances[bc_dance[k].clip].name) {
+            const party::Kind kind = barcrowd::kDances[bc_dance[k].clip].level == 0 ? party::Kind::Calm : party::Kind::Groove; const double beats = eng.sys<BeachSys>().beach_party_now().beat.beats;
+            in.free_hands = true;
+            for (int h = 0; h < 2; ++h) { const party::hands::Hand f = party::hands::dancing(v.id, h, kind, beats); in.free_hand[h] = f.pose; in.free_flex[h] = f.flex; in.free_aside[h] = f.aside; }
+        }
         if (beach_at) {
             glm::vec3 at;
             in.has_look_at = beachplay::look(eng.npc_views_, v, life_now, at);
