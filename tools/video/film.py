@@ -99,7 +99,7 @@ def sound():
         bar4 += bars; was = None if neo else first + bars
     env = np.ones(need)      # (cut.py DUCK: it sinks under some pieces and is back with the next)
     for name, t, at, n, _ in pieces():
-        if name == 'take' and at in DUCK: i = int((t - FILM0 + 9.23) * SR); env[i:i + int(n * SR)] = DUCK[at]
+        if name == 'take' and at in DUCK: late, left = DUCK[at]; i = int((t - FILM0 + 9.23) * SR); env[i + int(late * SR):i + int(n * SR)] = left
     r = int(.4 * SR); c = np.cumsum(np.concatenate([np.ones(r), env])); score = score[:need] * ((c[r:] - c[:-r]) / r)[:need, None]
     score = score[:int((end - FILM0 + 9.23) * SR)]; put(out, score, FILM0 - 9.23, -3.3, 9.0, .06)
     k = load(song); k = k[int((drop - lead) * bar):int((drop + after) * bar + bar / 4)]; put(out, ending(k, BAR / 4), end, level, .02, .5)

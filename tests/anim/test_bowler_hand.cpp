@@ -127,3 +127,49 @@ TEST_CASE("bowler: every person's fingers are in the holes and the other hand li
     INFO(bodies << " bodies; " << most[0] << " " << whose[0] << ", " << most[1] << " " << whose[1] << ", " << most[2] << " " << whose[2] << ", " << most[3] << " " << whose[3]);
     CHECK(bodies > 40); CHECK(most[0] < 0.014f); CHECK(most[1] < 0.007f); CHECK(most[2] < 0.007f); CHECK(most[3] < 0.006f);
 }
+
+// THE SWING (2026-12-31, the owner: "further improve bowling ball throw animation"): on everybody's own bones the arm is long from the push away until the ball is let go, it comes up
+// behind as high as the shoulder, it is never slower on the way down than a tick before, and the ball leaves the hand close over the boards.
+TEST_CASE("bowler: a long arm swings the ball up behind the shoulder and lets it go close over the boards, whoever throws", "[bowler][swing]") {
+    const auto& r = rig(); const auto& set = r.set; const auto& rt = *set.runtime; const auto& k = bp::take(rt, 0); REQUIRE(k.ok());
+    const ClipId clip = rt.find_clip(bp::kClip[0]); REQUIRE(clip >= 0); const auto& R = rt.rig(); const bool say = std::getenv("VIBE_BOWLER_REPORT") != nullptr, all = say && std::atoi(std::getenv("VIBE_BOWLER_REPORT")) > 1;
+    std::vector<std::string> who{ "" };
+    if (FILE* f = std::fopen((kDir + "people_mh/cast.txt").c_str(), "rb")) {
+        char line[256]; while (std::fgets(line, sizeof(line), f)) { char w[64]; int id, tile; if (std::sscanf(line, "mh %d %63s %d", &id, w, &tile) == 3) who.push_back(w); }
+        std::fclose(f);
+    }
+    int bodies = 0; const auto deg = [](glm::vec3 v) { return glm::degrees(std::atan2(-v.z, -v.y)); };
+    struct { float bent = 0.0f, off = 0.0f, top = 0.0f, high = 0.0f, low = 1.0f, wrist = 0.0f; float broke[2]{}; std::string b, o, t, h; } worst;
+    for (const std::string& w : who) {
+        std::vector<glm::vec3> g; if (!w.empty() && !body(w, g)) continue;
+        const bg::Grip& G = bg::of(set, 200 + bodies++, g, 1.0f);
+        CharacterAnimator a(set); CharacterAnimationInput in; in.dt = 1.0f / 60.0f; in.ground_height = [](void*, float, float) { return 0.0f; };
+        in.eye_local = glm::vec3(0.0f, 1.66f, -0.11f); in.held = HeldItem::None; in.body_rest = g; in.action_clip = clip; in.action_in_place = true;
+        for (int i = 0; i < 40; ++i) { bp::put(in, bp::swung(k, 0.0f, G), 0.08f); a.update(in); }
+        float bent = 0.0f, off = 0.0f, back = 0.0f, at_wrist = 0.0f, broke[2]{};
+        for (int i = 0; i <= int(party::kThrowS * 60.0f) - 3; ++i) {
+            const float t = float(i) / 60.0f; const bp::Held h = bp::swung(k, t, G); in.action_time = t; bp::put(in, h, 0.03f); a.update(in);
+            if (i % 3) continue;
+            const hold_probe::Out o = hold_probe::drawn(set, a, g, false);
+            const auto P = [&](Role q) { return o.P[size_t(R[q])]; };
+            const glm::vec3 sh = P(Role::RightArm), el = P(Role::RightForeArm), wr = P(Role::RightHand), arm = wr - sh;
+            const float b = glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(el - sh), glm::normalize(wr - el)), -1.0f, 1.0f))), d = glm::distance(sh, G.own[0]->at(G.own[0]->shoulder, t)), e = glm::distance(wr, G.own[0]->at(G.own[0]->wrist[1], t));
+            if (t > 1.30f) broke[0] = std::max(broke[0], o.wrist_deg[0]);      // (the other hand, once it is off the ball)
+            broke[1] = std::max(broke[1], o.wrist_deg[1]);
+            if (t > 1.35f && t < party::kThrowRelease) { bent = std::max(bent, b); off = std::max(off, d); at_wrist = std::max(at_wrist, e); back = std::min(back, deg(arm)); }
+            if (all || (say && w.empty() && i % 6 == 0)) std::printf("%-6s %.2f  hips %.3f  shoulder %.2f (%.0f mm off)  ankles %.3f %.3f  toes %.3f %.3f  arm %4.0f deg, bent %3.0f, wrist %.2f (%.0f mm off), left %.2f %.2f %.2f  ball's foot %.2f  hands to forearms %.0f %.0f\n", w.c_str(), double(t), double(P(Role::Hips).y), double(sh.y), double(d) * 1e3,
+                double(P(Role::LeftFoot).y), double(P(Role::RightFoot).y), double(P(Role::LeftToe).y), double(P(Role::RightToe).y), double(deg(arm)), double(b), double(wr.y), double(e) * 1e3,
+                double(P(Role::LeftHand).x - P(Role::LeftArm).x), double(P(Role::LeftHand).y - P(Role::LeftArm).y), double(P(Role::LeftHand).z - P(Role::LeftArm).z), double(h.ball.y - kR), double(o.wrist_deg[0]), double(o.wrist_deg[1]));
+        }
+        const float foot = bp::swung(k, party::kThrowRelease, G).ball.y - kR;
+        if (say) std::printf("%-10s bent %3.0f deg, shoulder %3.0f mm off, wrist %3.0f, back to %4.0f deg, the ball leaves %.2f m over the boards\n", w.c_str(), double(bent), double(off) * 1e3, double(at_wrist) * 1e3, double(back), double(foot));
+        for (int s = 0; s < 2; ++s) worst.broke[s] = std::max(worst.broke[s], broke[s]);
+        if (bent > worst.bent) { worst.bent = bent; worst.b = w; } if (off > worst.off) { worst.off = off; worst.o = w; } if (back > worst.top || bodies == 1) { worst.top = back; worst.t = w; }
+        if (foot > worst.high) { worst.high = foot; worst.h = w; } worst.low = std::min(worst.low, foot); worst.wrist = std::max(worst.wrist, at_wrist);
+    }
+    INFO(bodies << " bodies; bent " << worst.bent << " " << worst.b << ", shoulder off " << worst.off << " " << worst.o << ", wrist off " << worst.wrist << ", back only to " << worst.top << " " << worst.t << ", the ball let go " << worst.low << " .. " << worst.high << " " << worst.h << ", the wrists bent " << worst.broke[0] << " and " << worst.broke[1]);
+    CHECK(bodies > 40); CHECK(worst.bent < 24.0f); CHECK(worst.wrist < 0.02f); CHECK(worst.top < -78.0f); CHECK(worst.low > 0.02f); CHECK(worst.high < 0.25f);
+    CHECK(worst.broke[0] < 35.0f); CHECK(worst.broke[1] < 34.0f);      // (neither wrist is ever broken)
+    // (one swing: from its top to the ball's leaving the arm only gets faster, but for the last tenth)
+    float was = 0.0f; for (float t = 2.10f; t < 2.50f; t += 0.02f) { const float v = bowler_take::swing(t + 0.02f).deg - bowler_take::swing(t).deg; CHECK(v > was - 0.35f); was = v; }
+}

@@ -251,6 +251,7 @@ add_executable(vibe_tests
     test_flora.cpp
     test_kept_ground.cpp
     test_film_cam.cpp
+    test_flown_path.cpp
     test_forest_stand.cpp
     test_climate.cpp
     test_wild_trees.cpp

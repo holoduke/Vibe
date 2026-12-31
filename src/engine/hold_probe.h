@@ -117,6 +117,7 @@ inline Out drawn(const anim::AnimationSet& set, const anim::CharacterAnimator& a
         if (a.tuning.clav_drop_max >= 0.0f) L.clav_floor[s] = clav_ref[s] - a.tuning.clav_drop_max;
     }
     const float hand_w[2] = { a.hand_pin(0), a.hand_pin(1) };
+    for (int s = 0; s < 2; ++s) L.beyond[s] = a.hand_beyond(s);
     if (own) build_fit::fit_pose(o.R, o.P, Pc, rest, g, L, hand_w);
     glm::vec3 held_p[2]{}; glm::mat3 held_r[2]{}; float held_w[2] = { 0.0f, 0.0f };
     for (int s = 0; s < 2; ++s) {

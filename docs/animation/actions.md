@@ -549,6 +549,14 @@ shoulder, the slide, the ball let go beside the sliding shoe at 2.6 s, the arm u
   - The first guess: `vibe_anim_tests "[.fit]"` works it out on one person and prints it, with the holes for the model (`tools/party/party_props.py ball_with_holes`). Another size of ball: put both in.
   - `[bowler]` holds it there for every person of the cast, as he is *drawn* (`VIBE_BOWLER_REPORT=1` prints a line each): fingers at most 14 mm beside a hole's middle where they go in, most under 2 mm.
   - What was left was the wrist: the collarbone that gave a little in `build_fit::fit_pose` took the held hand's turn along, up to 9 degrees. A held hand now keeps it, whatever it holds.
+- **The swing (2026-12-31; the owner: "further improve bowling ball throw animation").** The clip is made again: the hips deeper into the slide, the trunk 40 - 50 degrees forward, the trailing leg long behind the other, the
+  left arm out to the side. The generator still bends the bowling arm - by 60 degrees as the ball left the hand - and on another body its wrists' places are the wrong ones. So from the push away until the arm is up before
+  him the hand hangs from *that person's own* shoulder on a straight arm, by the angle of a table: `people/bowler_take.h` (`kSwing`: ahead, past the leg, as high behind as the shoulder at 2.07 s, fastest at the boards, let
+  go 14 degrees past straight down, up to 130). `bowler_take::read` puts the clip on a body's own joints; `bowler_grip::Grip::own` keeps it.
+  - At the bottom of the swing the hand gives by 25 degrees under the ball (`kGives`). Both hands are led to the clip's end: its own wrists were bent by 65 - 77 degrees all that time.
+  - A hand held to a point was bent to it on the canonical skeleton's arm first, and a person whose arms are longer never got there: their elbow stood at 60 degrees. `CharacterAnimator::hand_beyond` tells how far the
+    point lies past that arm, and `build_fit::fit_pose` goes on to it (only with `hold_exact`).
+  - `[bowler][swing]` holds it for all 55 bodies: elbow under 24 degrees, back beyond -78, the wrist within 2 cm of its place (2 mm now), no wrist bent by more than 35, the ball let go under 0.25 m over the boards.
 - **Remake**: `kimodo_act.py --set bowling --out <dir> --count 6 --seeds 0,1`, `soma_to_smplh.pl`, `vibe_animcook --kimodo-pack <dir> assets/character/soldier.qanim assets/character/bowl_motion.qanim`.
 
 ## What people do while they stand about (2026-12-23)

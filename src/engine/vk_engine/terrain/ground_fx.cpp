@@ -260,6 +260,7 @@ void GroundSys::gfx_lsd_capture(VkCommandBuffer cmd) {
         // (a cliff wall neither: it lies on ground as steep as itself, which has that rock's colour and all its detail of its
         //  own. Laid over it, the wall's one mean tone made flat grey plates of the crags from the air - 2026-12-28)
         if (rockf::cliff_wall_piece(gp->rock_piece)) continue;
+        if (gp->buried) continue;      // (a road's tunnel: from 600 m its tube lay as a white ribbon up over the mountain it goes through, 2026-12-31)
         if (gp->tex_normal == -11 && gp->tex_albedo == 9) continue;      // (the river's bluff, rock_formations_gpu.cpp look 6: a wall seen from its side - in 4 m cells it was a white rim on the land round it)
         if (car || gp->car_mini || gp->tex_albedo == -3 || gp->emissive.a > 0.5f || !gp->mesh.vertex_buffer) continue;
         parts.push_back(gp);

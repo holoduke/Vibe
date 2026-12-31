@@ -6,11 +6,13 @@
 // drawn: tests/anim/test_bowler_hand.cpp.
 #include "anim/hand_wear.h"
 #include "engine/party_centre.h"
+#include "engine/vk_engine/people/bowler_take.h"
 
 #include <glm/glm.hpp>
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <span>
 #include <unordered_map>
 
@@ -28,6 +30,7 @@ struct Grip {
     glm::vec3 middle = kMiddle, side{ 0.0514f, 0.026f + kR, 0.0f };      // the ball's middle: in the bowling hand; in a hand flat against it
     glm::mat3 turn{ 1.0f };                                                        // the ball in the bowling hand's frame, its holes at the fingers
     anim::HandPose in = kIn, flat[2]{ kFlat, kFlat };
+    std::shared_ptr<const bowler_take::Take> own[2];      // the throw and the taking of the ball, on his own bones (none: the skeleton's)
 };
 // The ball turned so that its holes are where the fingers' ends are: its own y goes out between them, z to the thumb's (the model's: tools/party/party_props.py ball_with_holes)
 inline glm::mat3 ball_in_hand() {
@@ -109,7 +112,9 @@ inline const Grip& of(const anim::AnimationSet& set, int build, std::span<const 
     const int key = build * 1000 + int(std::clamp(size, 0.5f, 2.0f) * 100.0f + 0.5f);
     if (const auto it = made.find(key); it != made.end()) return it->second;
     const auto& rt = *set.runtime; const std::span<const glm::vec3> j = g.size() >= size_t(rt.skeleton().size()) ? g : std::span<const glm::vec3>(rt.skeleton().rest_pos);
-    if (!anim::whole_hand(set.hand[0]) || !anim::whole_hand(set.hand[1])) return made[key] = Grip{};
-    return made[key] = fit(Fingers(set.hand[1], 1, rt.rig()[anim::Role::RightHand], j), Fingers(set.hand[0], 0, rt.rig()[anim::Role::LeftHand], j), kR / std::clamp(size, 0.5f, 2.0f));
+    Grip& G = made[key];
+    if (anim::whole_hand(set.hand[0]) && anim::whole_hand(set.hand[1])) G = fit(Fingers(set.hand[1], 1, rt.rig()[anim::Role::RightHand], j), Fingers(set.hand[0], 0, rt.rig()[anim::Role::LeftHand], j), kR / std::clamp(size, 0.5f, 2.0f));
+    for (int i = 0; i < 2; ++i) G.own[i] = std::make_shared<const bowler_take::Take>(bowler_take::read(rt, i, j));
+    return G;
 }
 }  // namespace vibe::bowler_grip

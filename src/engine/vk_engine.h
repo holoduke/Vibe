@@ -2064,6 +2064,7 @@ private:
         glm::vec4 emissive{0.0f};     // rgb, a = 1 full-emissive
         float show_m = 0.0f;          // LevelMesh::show_m: fine detail, drawn only within this many metres (part_lod.h)
         bool  untraced = false;       // LevelMesh::untraced: no ray-tracing structure is made for it
+        bool  buried = false;         // LevelMesh::buried: under the ground, not on the far ground's picture of what stands on it
         float point_lamp = 0.0f;      // LevelMesh::point_lamp: lamps of this size (m) with their own glow sprite
         VkAccelerationStructureKHR blas = VK_NULL_HANDLE;
         VkBuffer blas_buf = VK_NULL_HANDLE;

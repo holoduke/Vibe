@@ -8,6 +8,7 @@
 #include "engine/sector_logic.h"
 #include "engine/sector_roads.h"
 #include "engine/sector_roads_make.h"
+#include "engine/sector_tunnel.h"
 #include "engine/terrain.h"
 #include "engine/world_places.h"
 #include "npc/npc.h"
@@ -112,6 +113,11 @@ TEST_CASE("place roads: smooth, not too steep, on the ground made for them, and 
     const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / 100000.0;
     WARN("a question on a road: " << ns << " ns (" << hits << " on it, " << sum << ")");
     CHECK(ns < 2000.0);
+}
+
+TEST_CASE("place roads: what lies in the mountain is known by its material, and the road outside is not", "[sector][roads][tunnel]") {
+    for (const char* m : { "t_far", "t_vault", "t_base", "t_kerb", "r_tunnel" }) { INFO(m); CHECK(sector_roads::tunnel_material(m)); }
+    for (const char* m : { "", "r_asphalt", "r_paint", "r_verge", "t_", "vault", "material" }) { INFO(m); CHECK_FALSE(sector_roads::tunnel_material(m)); }
 }
 
 TEST_CASE("place roads: cars stay on them, on their own side, and turn round at the ends", "[sector][roads][npc]") {

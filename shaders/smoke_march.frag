@@ -246,10 +246,14 @@ float sv_density(vec3 p, float grain, out At A, out float smooth_d) {
     //  grid keeps what is left - so the cloud does not thin where the tracers end, and its life is the grid's)
     smooth_d = mix(smooth_d, max(dt, 0.5 * smooth_d), wt);
     g_tint = mix(g_tint, vec3(1.0) - 0.3 * (vec3(1.0) - g_tint), wt);
-    // (the kinds after that: the grid's part of what is drawn here by the grid's kinds, the tracers' part by their own dust)
+    // (the kinds after that: the grid's part of what is drawn here by the grid's kinds, the tracers' part by their own dust.
+    //  2026-12-31: by how much each of them puts into the density returned below. The grid has no kind where it is empty, and in the
+    //  half metre in which the box gives over to it that nothing counted as white smoke: a white plume in a dirt racer's brown
+    //  dust each time the box moved up after the car, six times a second)
     float dg = max(max(dt, 0.5 * d), 1e-5);
+    float gs = clamp((d * (1.0 - wt) + 0.5 * d * wt) / max(mix(d, dg, wt), 1e-5), 0.0, 1.0);
     vec3 trk = g_want_kind && (SV.kinds.x > 0.5 || SV.kinds.y > 0.5) ? sv_kind_tint(vec2(clamp(tr.y / max(tr.x, 1e-6), 0.0, 1.0), 0.0)) : vec3(1.0);
-    g_tint *= mix(g_kind, mix(trk, g_kind, clamp(0.5 * d / dg, 0.0, 1.0)), wt);
+    g_tint *= mix(trk, g_kind, gs);
     g_flame *= mix(1.0, clamp(d / dg, 0.0, 1.0), wt);      // (the tracers carry no flame)
     return mix(d, max(dt, 0.5 * d), wt);
 }

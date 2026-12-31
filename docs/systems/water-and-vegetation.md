@@ -1313,6 +1313,8 @@ the rest sliding back. Test: `[water]` in `tests/test_surf.cpp`.
   water along the line (refraction, a dark body, a bright rim): `compose.frag` `uw_line` / `uw_edge`.
 - **The surface from below**: `terrain_rm_main_hit.glsl` "THE WAVES SEEN FROM BELOW" searches the waves' height along the ray;
   `terrain_rm_main_water.glsl` `cam_under` shades it (Snell's window, small ripples, the mirror with the bed in it).
+  In the tenth of a second in which the lens goes under, the surface is nearer than the nearest thing that is drawn: `compose.frag` fills in
+  what it is from below (the mirror of the depths, the sky straight overhead); it was black there (2026-12-31).
 - **The water's light**: `uw_sigma` (extinction), `uw_veil` (scattered light of a sight line, in closed form), `uw_lines` (caustics).
   compose adds the caustics on what faces up, the shafts and the flakes. The scene is drawn smaller than the window: the depths round
   a pixel are mixed by what the water lets through, else every near thing has a pale outline.

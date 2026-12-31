@@ -47,6 +47,7 @@
 #include "engine/gpu_particles.h"
 #include "engine/fire_plume.h"
 #include "engine/highway.h"
+#include "engine/sector_tunnel.h"
 #include "engine/terrain.h"
 #include "engine/globe.h"
 #include "engine/log.h"
@@ -82,6 +83,7 @@ struct CarFx {
     float load[4] = { 1.0f, 1.0f, 1.0f, 1.0f };      // each wheel's load against its share at rest
     float dust_acc[4] = {};         // (an NPC car's dust as particles, where the volume does not reach)
     float smoke_now = 0.0f;         // how hard its tyres smoke (the wake's vortons are shed only then)
+    float dust_now = 0.0f;          // how much dust its wheels throw up (a flame in the middle of that hardly shows)
     float mass_now = 0.0f;          // the most smoke mass one of its tyres gave off this second (VIBE_LOG_SMOKE)
     // VIBE_LOG_SMOKE
     uint32_t emitted = 0;
@@ -230,6 +232,7 @@ float CarCrashSys::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 ax
         const int sk = J.surf_kind[w] != 0 ? J.surf_kind[w] : 4;      // (not hard but not told: a remote player's car - its ground is not simulated here)
         const car_smoke::GroundDust gd = car_smoke::ground_dust(sk, on_dirt_road(g.x, g.z), J.water_depth);
         auto du = car_smoke::dust_step(in, car_smoke::dust_wet(sk, in.wet, eng.env_->ws.melt), gd.loose);
+        F.dust_now = std::max(F.dust_now, du.mass);
         // Keep the following driver's view readable when all four cars
         // throw dust together. Sliding wheels still throw the heavier plume.
         if (&J!=eng.jeep_ && du.mass>0 && banger::is_banger_dir(J.dir)) {
@@ -398,6 +401,10 @@ void CarCrashSys::car_smoke_tick(float dt) {
             if (const auto v = eng.car_voices_.find(&c); v != eng.car_voices_.end()) eng.world_sound_->engine_bang(v->second, f.size);
             if (log_on) log::infof("[smoke] race flame %.2f%s at frame %llu (%s, gear %d, %.0f rpm, load %.2f, %.0f km/h)", double(f.size), f.rich ? " rich" : "", static_cast<unsigned long long>(eng.frame_number_), c.dir.c_str(), in.gear, double(c.st.rpm), double(in.load), double(glm::length(vel) * 3.6f));
         }
+        // (what it lights goes by the day: at noon a flame as long as a hand shows, and lights nothing - not a thirtieth either: in dust close by that still beat the sun. As bright as at night it turned the whole cloud of dust behind a
+        //  dirt racer blue for a tenth of a second at every change of gear - the owner, 2026-12-31: "smoke of dirtcar race is a bit flickery for the front car". A tunnel is dark by day too)
+        const auto tube = sector_roads::near_tubes().get();
+        const float seen = tube && tube->in(glm::vec3(c.st.body[3]) + glm::vec3(0.0f, 0.5f, 0.0f)) ? 1.0f : lamp_k;
         if (F.burn_t <= 0.0f) return;
         F.burn_t -= dt;
         const float s = F.burn.size * c.flames;
@@ -416,7 +423,9 @@ void CarCrashSys::car_smoke_tick(float dt) {
             b.flame_emitter = vel;
             b.vel = vel + dir * (2.0f + 3.5f * s); b.vel_jit = 0.35f; b.speed_jit = 0.0f;
             b.size = p.r * (0.8f + 1.5f * s); b.size_jit = 0.25f; b.life = 0.065f; b.life_jit = 0.3f;
-            b.opacity = 0.55f + 0.45f * s; b.floor_y = floor_y;
+            // (in the dust its own wheels throw up it is a glimmer: the dust streams away over it, and as bright as on a clean track it was drawn out along
+            //  that stream into a white plume two metres long, for a tenth of a second at a time)
+            b.opacity = (0.55f + 0.45f * s) * glm::mix(1.0f, 0.10f, glm::smoothstep(0.02f, 0.15f, F.dust_now)); b.floor_y = floor_y;
             gpup::emit(b);
             if (F.burn.rich && f.size > 0.0f) {       // (unburnt drops thrown out, alight)
                 gpup::Burst k; k.kind = gpup::Spark; k.count = 2; k.pos = mouth; k.vel = vel + dir * 8.0f; k.cone = 0.88f; k.speed_jit = 0.6f;
@@ -424,11 +433,11 @@ void CarCrashSys::car_smoke_tick(float dt) {
                 gpup::emit(k);
             }
         }
-        if (!lit || de > 70.0f) return;
+        if (!lit || de > 70.0f || seen < 0.01f) return;
         LightIn l;
         l.pos = mid / float(lit) + vel * dt + glm::normalize(out) * (0.18f + 0.25f * s);
         l.reach = 5.0f + 3.0f * s; l.size = 0.10f; l.falloff = 2.0f;
-        l.col = (F.burn.rich ? glm::vec3(1.0f, 0.62f, 0.34f) : glm::vec3(0.22f, 0.40f, 1.0f)) * (9.0f * s * (0.75f + 0.5f * r01()));
+        l.col = (F.burn.rich ? glm::vec3(1.0f, 0.62f, 0.34f) : glm::vec3(0.22f, 0.40f, 1.0f)) * (9.0f * s * (0.75f + 0.5f * r01()) * seen);
         l.flags = de < 25.0f ? kVlShadow | kVlFire : kVlSprite;
         light_list_add(l);
     };
@@ -626,7 +635,7 @@ void CarCrashSys::car_smoke_tick(float dt) {
                     const glm::vec3 lp = glm::vec3(B * glm::vec4(c->tail[s], 1.0f)) + back * 0.25f;
                     lamps.push_back({ glm::distance(lp, eye), glm::vec4(lp, brake ? 4.5f : 3.0f), glm::vec4(glm::vec3(1.0f, 0.05f, 0.03f) * ((brake ? 1.6f : 0.4f) * lamp_k), 0.0f), back });
                 }
-            if (F.pop_t > 0.0f) lamps.push_back({ 0.0f, glm::vec4(pipe[1] + back * 0.4f, 4.0f), glm::vec4(F.pop_col * (30.0f * F.pop_t * std::max(lamp_k, 0.15f)), 0.0f) });
+            if (F.pop_t > 0.0f && lamp_k > 0.01f) lamps.push_back({ 0.0f, glm::vec4(pipe[1] + back * 0.4f, 4.0f), glm::vec4(F.pop_col * (30.0f * F.pop_t * lamp_k), 0.0f) });
         }
         // ---- the wake: behind a car that moves through its own smoke the air turns about upright axes, one way
         //      then the other (what pulls a drift's smoke into curls behind the tail)
@@ -643,7 +652,7 @@ void CarCrashSys::car_smoke_tick(float dt) {
                 car_smoke::vorton_add(g_vortons, q, gpup::kMaxVortons);
             }
         }
-        F.smoke_now *= std::exp(-3.0f * dt);
+        F.smoke_now *= std::exp(-3.0f * dt); F.dust_now *= std::exp(-3.0f * dt);
         if (log_on && c == eng.jeep_ && eng.frame_number_ % 60 == 0) {
             log::infof("[smoke] %s: tyre heat %.1f %.1f %.1f %.1f (smokes from %.1f), smoking %.2f, mass %.2f; exhaust shimmer %.2f, load %.2f, %.0f km/h; %u particles in the last second; %zu vortons; wheel loads %.2f %.2f %.2f %.2f",
                        c->dir.c_str(), double(F.tyre[0].heat), double(F.tyre[1].heat), double(F.tyre[2].heat), double(F.tyre[3].heat), double(car_smoke::kSmokePoint),

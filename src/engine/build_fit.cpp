@@ -279,7 +279,7 @@ float fit_pose(std::span<glm::mat3> R, std::span<glm::vec3> Pb, std::span<const 
     for (int s = 0; s < 2; ++s) {
         const int h = L.arms[s].end;
         if (h < 0 || h >= n || !hand_w || hand_w[s] <= 0.0f) continue;
-        const glm::vec3 want = glm::mix(P[size_t(h)], P[size_t(h)] / std::max(drawn, 0.5f), seat); const glm::mat3 turn = R[size_t(h)];
+        const glm::vec3 want = glm::mix(P[size_t(h)], P[size_t(h)] / std::max(drawn, 0.5f), seat) + L.beyond[s]; const glm::mat3 turn = R[size_t(h)];
         most = std::max(most, clav_reach(R, Pb, L, s, glm::mix(Pb[size_t(h)], want, std::min(hand_w[s], 1.0f))));
         // (and the hand keeps its turn: the collarbone that gave took it along, up to 9 degrees - a bowler's fingers beside the holes; 2026-12-29)
         most = std::max(most, hold(R, Pb, L.arms[s], want, turn, hand_w[s], L.below[2 + s]));

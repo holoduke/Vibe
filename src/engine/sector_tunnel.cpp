@@ -2,6 +2,7 @@
 // sector_tunnel_portal.cpp.
 #include "engine/sector_tunnel.h"
 #include "engine/sector_tunnel_kit.h"
+#include "engine/sector_roads_land.h"
 
 namespace vibe::sector_roads {
 using namespace kit;
@@ -25,6 +26,8 @@ Portal portal(const Where& place, float u, float f) {
 }  // namespace
 
 NearTubes& near_tubes() { static NearTubes t; return t; }
+
+bool tunnel_material(std::string_view name) { return !name.empty() && std::string_view(kTunnelLines).find("material " + std::string(name) + " ") != std::string_view::npos; }
 
 bool bored(const Line& l, float u) { return std::any_of(l.bores.begin(), l.bores.end(), [&](const Bore& b) { return u > b.a && u < b.b; }); }
 
