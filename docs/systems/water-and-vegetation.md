@@ -845,7 +845,8 @@ starts").** What the text below says of falls in the main run and in the gorge i
   piece. A brook's low steps have the falling look from 0.2 - 0.34 m of drop up, as their sheets do (`wfall`), and mirror nothing over the whole face; the
   pattern lies along the lip for every kind of fall (one block, `fall_water`). A brook's face is lit by the way the water goes (`wt_rope_n`), not by the way
   each bend of the lip faces, and with half the sheet's contrast (`wt_rope_sh`): the picture's smoothing draws this layer out, not the sheet before it. A
-  low step is clear green over its lip and white at its foot. The boil at the foot has bright heads and grey hollows (`wt_boil`, `wt_boil_n`).
+  low step is clear green over its lip and white at its foot, and its sheet is whole (it falls too short to tear; its thin places are clear water, no
+  holes on to the pool behind). The boil at the foot has bright heads and grey hollows (`wt_boil`, `wt_boil_n`).
   `fx_ribbon.frag` kind 14: the sheet's light goes over from its outer to its inner side instead of turning over along a line, and the foam cushion is
   thicker where it is looked through at a flat angle. Cost: nothing on running water, 0.2 ms of the frame with falls across the picture.
   `VIBE_NO_CURTAIN=1` shows the face without its sheets.

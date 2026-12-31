@@ -283,7 +283,9 @@ void main() {
         N = normalize(N + V * max(0.08 - dot(N, V), 0.0));
         float white = air * mix(0.45, 1.0, look.x);
         // (solid on the bend - the clear water there showed what lies under it - and rags of water with air between below)
-        float a = mix(1.0, look.x, smoothstep(0.02, 0.20, t));
+        // (a low step's is whole all the way: it falls too short to tear. Its thin places are clear water, `white`; as holes they showed the
+        //  pool behind it, dark corners that came and went - 2026-12-31)
+        float a = mix(1.0, look.x, small ? 0.08 : smoothstep(0.02, 0.20, t));
         a *= fall_edge(vUv.x, t, fw.body, lat, time - tt);      // (vUv.x: metres to the sheet's nearer side)
         // (rolling in over the water - v = -0.1 per metre before the lip: fading in from 3 m, slowly at first, solid from
         //  0.6 m before it, the clumps ahead of the rest)
