@@ -1278,7 +1278,16 @@ void main() {
         }
         if (imp_nrm.a > 0.5 && vEmissive.a > 0.01 && vEmissive.a < 0.5) albedo = season_leaf(albedo, (vEmissive.a - 0.05) / 0.40);
     }
-    if (is_mesh_draw && DRAW_GRASS.z > 0.5 && !use_albedo && !veg_imp) {
+    bool twig = GPU_PLANT && g_card_tex.a >= 0.0 && vObjectNormal.z >= kVegTwig;      // (a bare twig in winter: wood from here on)
+    if (twig) {
+        // Its normal is the crown's: laid over, so that snow lies here and there on a twig and not on whole boughs of them - and turned to the eye, as
+        // the side one sees of any round thing is.
+        albedo = g_card_tex.rgb; g_veg_solid = true;
+        vec3 eye = normalize(scene.camera_pos.xyz - vWorldPos);
+        N = N * vec3(1.0, 0.45, 1.0) + vec3(0.0, 0.9 * smoothstep(0.62, 0.80, tnoise(vObjectPos.xz * 5.0 + vObjectPos.y * 3.7)), 0.0);
+        N = normalize(N + eye * (0.35 - min(dot(N, eye), 0.0)));
+    }
+    else if (is_mesh_draw && DRAW_GRASS.z > 0.5 && !use_albedo && !veg_imp) {
         bool  card = GPU_PLANT && g_card_tex.a >= 0.0;      // (a leaf card: vShellBase carries what is the same all over its spray - veg.vert)
         float big  = card ? vShellBase.z : tnoise(vWorldPos.xz * 0.07 + vec2(3.1, 7.7));
         vec3 hue = mix(vec3(0.85, 1.05, 0.80), vec3(1.15, 0.95, 1.10), big);

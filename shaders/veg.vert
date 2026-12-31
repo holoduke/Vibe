@@ -105,6 +105,7 @@ void main() {
     vec3  Pl = inPosition, Nl = inNormal;
     float windW = inUv.x;
     vec3  card_uvk = vec3(0.0);
+    bool  twig = false;          // a leaf card in winter: its bare twig
     float card_more = 0.0;       // (16 x the sprays along a card's side less one: veg_leaf.glsl veg_card_tile)
     vec3  card_org = vec3(0.0);      // a leaf card: the point it grows from (the pivot of its tumble)
     // Continuous-LOD tree elements (eztree.h). Each carries a priority; it
@@ -131,7 +132,15 @@ void main() {
         // moment as winter comes in (and they come back the same way). (2026-12-31: the bushes with them - but a garden's, and holly, gorse
         // and juniper; engine/veg_rt_slots.h sheds() is the same rule)
         if (species.w > 0.5 && (species.w < 1.5 || (species.w < 2.5 && I.rot_arch_phase.z >= -0.5)) && (matRaw == 7 || (matRaw & 1) == 0 || matRaw == 15))
-            g *= 1.0 - smoothstep(tone * 0.6, tone * 0.6 + 0.4, scene.season.w);
+        {
+            // ... and what stays of it is its twig (veg_leaf.glsl veg_twig): it comes out as the last leaf goes.
+            // (By the card's own whole number, the same at its four corners to the bit. `tone` is not: it is made of a difference, and corners that
+            //  disagreed on "a twig or nothing" left a card with a corner that has no data - blue sparks and long pale stripes against the sky.)
+            float own = fract(q * 0.6180339), gone = own * 0.6;
+            twig = own < kTwigShare && scene.season.w > gone + 0.3;
+            g *= twig ? smoothstep(gone + 0.3, gone + 0.4, scene.season.w) : 1.0 - smoothstep(gone, gone + (own < kTwigShare ? 0.3 : 0.4), scene.season.w);
+            if (twig) tone = fract(q * 0.7548777);
+        }
         // Two levels of a plant blending: each has its share of the sprays, and a spray grows or shrinks at a moment of its own (veg_leaf.glsl veg_share).
         if (fd > 0.0) {
             float at = 0.75 * fract(tone * 5.31 + 0.2);
@@ -142,6 +151,7 @@ void main() {
         // g = 0, so the card is a point. Out of the view at once - the wind, the crown's
         // normal and the colours below were worked out for nothing, in both passes.
         if (g <= 0.0) { gl_Position = vec4(2.0, 2.0, dz_buf(2.0), 1.0); return; }
+        if (twig) comp = min(comp, 1.5);      // (no crown to keep closed: a twig keeps its size)
         Pl = origin + inNormal * (g * comp);
         card_org = origin;
         // A CARD THAT STANDS FOR FOUR SHOWS FOUR (2026-12-30, "groups of leaves are solid blobs"): a tree further off is drawn with fewer sprays, each of
@@ -151,7 +161,7 @@ void main() {
         float sprays = clamp(floor(comp * min(species.y * 2.0 * I.pos_scale.w / 9.0, 1.0) + 0.25 + 0.5 * fract(tone * 7.13)), 1.0, 4.0);
         card_uvk = vec3(vec2(mod(corner, 2.0), floor(corner * 0.5 + 0.01)) * sprays, (matRaw == 7 ? 0.0 : float(matRaw - 8)) + 0.05 + 0.9 * tone);   // z = atlas cell + tone
         card_uvk.z = floor(card_uvk.z * 64.0) / 64.0 + 0.5 / 64.0;
-        card_more = 16.0 * (sprays - 1.0);
+        card_more = 16.0 * (sprays - 1.0) + (twig ? kVegTwig : 0.0);
         Nl = vec3(0.0, 1.0, 0.0);
         mat0 = 7;
     } else if (matRaw == 8) {                    // branch tube: thins to nothing
@@ -166,7 +176,8 @@ void main() {
         float diameter = 2.0 * r * I.pos_scale.w / max(pxm, 1e-5);
         bool pine = species.w < 0.5;
         // One just under a pixel is drawn a pixel wide (2026-12-30): a line, not a row of dots - without it the outer sprays hung in the air.
-        g *= pine ? smoothstep(0.12, 0.45, diameter) : smoothstep(0.24, 0.42, diameter);
+        // (a leaf tree in winter: no leaves to hide the end of a limb, and its twigs hang on the thin ones)
+        g *= pine ? smoothstep(0.12, 0.45, diameter) : smoothstep(0.24 - 0.18 * scene.season.w, 0.42 - 0.2 * scene.season.w, diameter);
         float wide = max(1.0, 0.9 / max(diameter, 0.2));
         Pl = inPosition - inNormal * (r * (1.0 - g * wide));
         mat0 = 0;
@@ -411,7 +422,7 @@ void main() {
     {
         float kind = species.w;
         // (garden plants - phase under -0.5, garden_world.cpp - are evergreen: no seasonal colour)
-        if (kind > 0.5 && kind < 2.5 && I.rot_arch_phase.z > -0.5 && (matRaw == 2 || matRaw == 3 || matRaw == 5 || matRaw == 7 || (matRaw >= 9 && !needleCard)))      // (gorse, juniper, holly: evergreen bushes)
+        if (!twig && kind > 0.5 && kind < 2.5 && I.rot_arch_phase.z > -0.5 && (matRaw == 2 || matRaw == 3 || matRaw == 5 || matRaw == 7 || (matRaw >= 9 && !needleCard)))      // (gorse, juniper, holly: evergreen bushes)
             vEmissive.a = 0.05 + 0.40 * fract(sin(dot(I.pos_scale.xz, vec2(12.9898, 78.233))) * 43758.5453);
         if (own_tone > 0 && (mat0 == 7 || mat0 == 5 || matRaw == 2 || matRaw == 3)) vEmissive.a = 0.05 + 0.40 * (1.046 + 0.025 * float(own_tone - 1) + 0.02 * hj);      // (garden.h tone_code)
     }

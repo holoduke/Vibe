@@ -136,7 +136,59 @@ vec3 veg_card_tile(vec3 card, inout vec2 dx, inout vec2 dy) {
     if (h >= 4.0) { p = -p; dx = -dx; dy = -dy; }
     return vec3(p + 0.5, card.z);
 }
+// A BARE TWIG (2026-12-31): what a leaf card shows once its tree has let its leaves go. The limbs stopped where the leaves began, and a wood in winter
+// was a stand of spikes. Drawn, not photographed: a bent stem, side twigs left and right of it by turns, and twiglets on those, each found by folding the
+// card onto the nearest one - sharp from a hand's breadth, and nothing to load. Lines thinner than a pixel are a pixel wide and there are as
+// many fewer of them, each shrinking back at a distance of its own: the crown keeps its density and does not turn into dots.
+// (precise: the depth pass and the colour pass each work this out and must come to the same pixels.)
+// card.z = kVegTwig + (as veg_card_tile): the card is ONE twig however many sprays it stood for.
+// (n: across the line, on the card: a card seen from its side is a pixel or two wide, and one width for every direction filled it from edge to edge)
+vec2 veg_twig_line(float d, float w, vec2 n, vec2 dx, vec2 dy, float h) {      // x coverage, y how much of its length is left
+    precise float px = max(0.8 * (abs(dot(n, dx)) + abs(dot(n, dy))), 1e-5);
+    if (px > 0.12) return vec2(0.0);
+    precise float share = clamp(2.7 * w / px, 0.0, 1.0);
+    precise vec2 r = vec2(clamp((max(w, 0.27 * px) - d) / px + 0.5, 0.0, 1.0), smoothstep(0.75 * h, 0.75 * h + 0.25, share));
+    return r;
+}
+vec4 veg_twig(vec3 card, vec2 dx, vec2 dy) {
+    card.z -= kVegTwig;
+    precise float n = 1.0 / (floor(card.z * 0.0625) + 1.0);
+    precise float k = floor(fract(card.z) * 64.0);                      // (this card's number)
+    precise vec2 p = card.xy * n;
+    dx *= n; dy *= n;
+    // (a card seen from its side: its side twigs fall over each other in stripes - it keeps its stem)
+    precise float face = smoothstep(0.03, 0.10, abs(dx.x * dy.y - dx.y * dy.x) / max(dot(dx, dx) + dot(dy, dy), 1e-12));
+    precise float x = p.x - 0.5 - p.y * 0.13 * sin(2.4 * p.y + 1.7 * k), y = p.y;
+    precise vec4 hk = fract(sin(k * vec4(12.9898, 78.233, 37.719, 4.581) + 1.0) * 43758.5453);
+    // the stem
+    precise vec2 s0 = veg_twig_line(abs(x), mix(0.0046, 0.0014, y), vec2(1.0, 0.0), dx, dy, 0.3 * hk.x);
+    precise float a = y < 0.72 + 0.26 * s0.y ? s0.x : 0.0;
+    // the side twigs, 42 degrees off it and bent up: which of them passes nearest here
+    precise float right = step(0.0, x), ax = abs(x);
+    precise float q = y - ax * (0.92 + 0.9 * ax);
+    const float gap = 0.155;
+    precise float off = 0.13 + 0.078 * right, i = clamp(floor((q - off) / gap + 0.5), 0.0, 5.0);
+    precise vec4 h = fract(sin((i * 2.0 + right + 7.0 * k + 1.0) * vec4(12.9898, 78.233, 37.719, 4.581)) * 43758.5453);
+    precise float root = off + i * gap + (h.x - 0.5) * 0.06, l = ax * 1.42;
+    precise float d1 = (q - root + ax * 0.34 * (h.w - 0.5) + 0.006 * sin(26.0 * l + 9.0 * h.x)) * 0.70;      // (each at an angle of its own, none quite straight)
+    precise float len = (0.52 - 0.36 * root) * (0.55 + 0.6 * h.y);
+    precise vec2 across = vec2(0.71 - 1.42 * right, 0.70);
+    precise vec2 s1 = veg_twig_line(abs(d1), mix(0.0030, 0.0011, clamp(l / len, 0.0, 1.0)), across, dx, dy, h.z);
+    s1.y *= face;
+    if (l < len * s1.y) a = max(a, s1.x);
+    // the twiglets on it
+    precise float fore = step(0.0, d1), ad = abs(d1), q2 = l - ad * 1.05;
+    const float gap2 = 0.072;
+    precise float off2 = 0.055 + 0.036 * fore, j = max(floor((q2 - off2) / gap2 + 0.5), 0.0);
+    precise vec4 h2 = fract(sin((j * 2.0 + fore + 11.0 * i + 5.0 * right + 3.0 * k + 2.0) * vec4(12.9898, 78.233, 37.719, 4.581)) * 43758.5453);
+    precise float root2 = off2 + (j + (h2.x - 0.5) * 0.5) * gap2;
+    precise vec2 s2 = veg_twig_line(abs(q2 - root2 + 0.3 * (h2.w - 0.5) * ad) * 0.69, 0.0011, 0.707 * (across + (1.0 - 2.0 * fore) * vec2(across.y, -across.x) * (2.0 * right - 1.0)), dx, dy, h2.z);
+    if (root2 < len * s1.y * 0.96 && ad * 1.45 < 0.105 * (0.35 + h2.y) * s2.y) a = max(a, s2.x);
+    // (young wood: brown to a reddish grey, the older stem darker)
+    return vec4(mix(vec3(0.115, 0.090, 0.072), vec3(0.150, 0.105, 0.086), clamp(l * 3.0, 0.0, 1.0)) * (0.75 + 0.5 * hk.y), a);
+}
 vec4 veg_card_sample(sampler2D atlas, vec3 card, vec2 dx, vec2 dy) {
+    if (card.z >= kVegTwig) return veg_twig(card, dx, dy);
     card = veg_card_tile(card, dx, dy);
     vec2 span = abs(dx) + abs(dy);
     float width = max(span.x, span.y);

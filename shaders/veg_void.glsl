@@ -31,3 +31,5 @@ bool veg_spray_void(vec3 root, bool shading, out vec2 air) {
 
 // The foliage sheets' cells: the odd ones are needle trees', but for 7 - the shrubs' leaves (tools/foliage/make_leaf_sprays.py).
 bool veg_needle_cell(float cell) { return mod(floor(cell), 2.0) > 0.5 && floor(cell) != 7.0; }
+// A leaf card in winter shows its bare twig (veg.vert picks it, veg_leaf.glsl veg_twig draws it): the mark on the card's number, and the share of the cards.
+const float kVegTwig = 64.0, kTwigShare = 0.62;
