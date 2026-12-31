@@ -912,17 +912,23 @@ void main() {
     // THE EYE AT OR UNDER THE SURFACE (2026-12-25; underwater.glsl THE LENS). The level above is the still water's; round
     // the eye the waves' own height (water_swell.x) counts, and each pixel starts from its place on the lens: over the
     // surface it looks through the air and cannot meet the water going up, under it it cannot meet it going down.
-    bool wt_lens_under = false, wt_lens_near = false;
+    bool wt_lens_under = false, wt_lens_near = false; float wt_lens_h = 1.0;
 #if !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
     if (water_on) {
         float lv = scene.water_params.y + scene.water_swell.x, up = ro.y - lv;
         wt_lens_near = abs(up) < 1.5 && scene.eye_water.y < 0.5;      // (not over a stream: that is found by its own search)
-        wt_lens_under = uw_lens_height(up, ro.xz, rd, uw_unpack_slope(scene.water_body.w), scene.water_params.w) < 0.0;
+        wt_lens_h = uw_lens_height(up, ro.xz, rd, uw_unpack_slope(scene.water_body.w), scene.water_params.w);
+        wt_lens_under = wt_lens_h < 0.0;
         if (wt_lens_near) {
+            // (no still water ahead of this ray: wl_plane gives the datum then, and the sea lies a metre under that - between the still level and a crest the surface was
+            //  looked for 0.75 m too high, and jumped into place the moment the eye sank under the still level, 2026-12-31)
+            if (t_water_plane <= 0.0) water_y = scene.water_params.y + (!rm_far_chart() && brunaLakeZone(ro.xz) ? brunaLakeRise : scene.eye_water.x);
             if (wt_lens_under) {
                 if (rd.y <= 0.0) t_water_plane = -1.0;
                 else if (up > -1.0 || t_water_plane <= 0.0) t_water_plane = max(-up, 0.02) / max(rd.y, 1e-3);
             } else if (up < 0.0 && rd.y > 0.0) t_water_plane = -1.0;
+            // (the eye itself is under already, this pixel's place on the lens is not: the water it looks down on begins there)
+            else if (up <= 0.0 && rd.y < -1e-3) t_water_plane = kUwLens + max(wt_lens_h, 0.004) / -rd.y;
             else if (t_water_plane <= 0.0 && rd.y < -1e-3 && ro.y < water_y) t_water_plane = max(up, 0.02) / -rd.y;      // (a trough: the eye in the air under the still level)
         }
     }

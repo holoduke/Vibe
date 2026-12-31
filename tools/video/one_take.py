@@ -47,9 +47,9 @@ class Core:
             k = np.array(s['ramp'], float); self.parts = []; i = 0
             while i < len(self.f): m = min(max(1, int(round(float(np.interp(self.f[i], k[:, 0], k[:, 1]))))), len(self.f) - i); self.parts.append(m); i += m
         self.pics = len(self.parts); self.pic = np.concatenate([q + (np.arange(m) + .5) / m - .5 for q, m in enumerate(self.parts)])      # (which picture of the film each of its run's is in)
-        # A STRETCH LEFT OUT, seen by nobody (a long tunnel, the car before the lens, all as it was): jump (from this picture of its run, to that one), laid over each other there
+        # A STRETCH LEFT OUT, seen by nobody (a long tunnel, the car before the lens, all as it was): jump (from this picture of its run, to that one), laid over each other there - by ten pictures, or as many as a third number says
         self.jump = None
-        if s.get('jump'): a, b = (int(v - self.f[0]) for v in s['jump']); n = len(self.f) - (b - a); self.jump, self.pics, self.parts = (a, b), n, [1] * n; self.pic = np.r_[np.arange(a), np.full(b - a, a), np.arange(a, n)].astype(float)
+        if s.get('jump'): a, b = (int(v - self.f[0]) for v in s['jump'][:2]); n = len(self.f) - (b - a); self.jump, self.pics, self.parts = (a, b), n, [1] * n; self.pic = np.r_[np.arange(a), np.full(b - a, a), np.arange(a, n)].astype(float)
     def end(self, last):
         """How it is at that end, and how it changes there (a second)."""
         i, g = (-1, slice(-9, None)) if last else (0, slice(0, 9)); far = self.s.get('far_out' if last else 'far_in', self.far[i])
@@ -303,7 +303,7 @@ def plan(names=None):
         more = re.sub(r'\{clock:(\d+)\}', lambda m: f'{CLOCK + (start + (when[int(m[1]) - first] if int(m[1]) >= first else int(m[1]) - first)) / FPS:.3f}', more)
         gotten = f"VIBE_FILM_TRACK={T}/{s['name']}.got;" if s.get('drive') else ''      # (`check` lays it beside the plan)
         shots.append(f"{s['name']} {' '.join(f'{v:g}' for v in p)} {first} {N} {held} {more}{gotten}VIBE_FILM_PATH={T}/{s['name']}.path;cfg:time_of_day={float(hour[0]) % 24:.3f}")
-        seq.append(dict(clip=s['name'], start=start, frames=pre + c.pics + post, parts=[q0] * pre + c.parts + [q1] * post if s.get('ramp') else 1, scene=at, core=c.pics, first=first, **({'jump': [P0 + c.jump[0], P0 + c.jump[1]]} if c.jump else {}))); at += c.pics
+        seq.append(dict(clip=s['name'], start=start, frames=pre + c.pics + post, parts=[q0] * pre + c.parts + [q1] * post if s.get('ramp') else 1, scene=at, core=c.pics, first=first, **({'jump': [P0 + c.jump[0], P0 + c.jump[1]], 'over': (*s['jump'], 10)[2]} if c.jump else {}))); at += c.pics
         if i < len(F):
             o, m, path = F[i]; a, b = min(int(o.get('tail', 30)), m // 2), m - min(int(o.get('lead', 34)), m - m // 2); t = np.arange((b - a) * PARTS) / PARTS + a + 1 - .5 + .5 / PARTS      # (picture k: what the shutter saw round the time k)
             if b > a:
@@ -367,7 +367,7 @@ def film_it(out, size='1920x1080'):
     def smear(a, wide):
         wide = int(wide) | 1; c = np.cumsum(LIN[np.pad(a, ((0, 0), (wide // 2 + 1, wide // 2), (0, 0)), 'edge')], axis=1, dtype=np.float64); return GAMMA[np.clip((c[:, wide:] - c[:, :-wide]) / wide * 4095 + .5, 0, 4095).astype(np.uint16)]
     while n < total:
-        while k < len(seq) and seq[k]['start'] <= n: live.append((seq[k], frames_of(seq[k]['clip'], seq[k]['parts'], W, H, seq[k].get('jump')), max(0, n - seq[k]['start']))); k += 1
+        while k < len(seq) and seq[k]['start'] <= n: live.append((seq[k], frames_of(seq[k]['clip'], seq[k]['parts'], W, H, seq[k].get('jump'), seq[k].get('over', 10)), max(0, n - seq[k]['start']))); k += 1
         pic = None; keep = []
         for q, g, skip in live:
             for _ in range(skip): next(g, None)

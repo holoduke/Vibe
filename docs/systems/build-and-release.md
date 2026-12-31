@@ -394,7 +394,10 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      behind it. *The boat* is the last scene: class `Sink` lets go of it, the way it has on runs out and it goes under; there comes the megalodon, 70 m off dead ahead of the *look* (`VIBE_TEST_MEGALODON`: it used to be placed by the
      player's heading, who sat with his back to it). *The road out of the tunnel* (class `Road`): a car's height over it at first, then 60 m up within seven seconds, the road rounded over 60 and then 220 m, so a bend that is
      seen is not flown; its speed is what it goes over the ground, not along the road. *Before the race* the river's gorge, 3.5 m over the water (`river_race`), and of the race only the seconds behind and beside the red car.
-     Trees are not in the plan: one that hangs over the river is passed by a few metres to the side (a key's third number).
+     Trees are not in the plan: one that hangs over the river is passed by a few metres to the side (a key's third number). The same goes for a scene that opens in a wood: when the woods
+     were made taller (2026-12-31) the second and the third crash, the castle and the flight out of the bowling hall began inside a crown; their first keys, and the hall's `skip=`, now lie over the tops
+     (`film.py flashes` on the laid film finds them: a picture or two of leaves). What a scene sets for its place, the flight into it must set too (`more=` in `FLIGHTS`): the beach bar stood empty and
+     dark until eight pictures before its scene. `jump=(from, to, 0)` leaves pictures out without laying the two ends over each other.
    - **Behind the car, past it and out** (the owner: "when behind the car the camera should go faster, then the car go out of the tunnel, continue following the road quickly, then fly to the new city"): he goes
      down through the gears and is off, the camera pulls out, goes by him on the other lane and runs out into the light and along the road by itself (`Road`: as fast as the bends let it, higher and higher, till it
      flies). Everything at the speed it happens: a kilometre and a half of tunnel is too long for that, so `jump=(from, to)` leaves out the middle, where every ring looks like the last, the one laid over the other.

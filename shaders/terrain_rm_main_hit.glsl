@@ -634,10 +634,17 @@
     }
 #endif /* ! VIBE_LITE */
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
-    // (a crossing between the eye and the pixel's own place on the lens is behind the glass)
-    if (wt_lens_near && t_water > 0.0 && t_water < kUwLens && wt_lens_under != (ro.y < scene.water_params.y + scene.water_swell.x)) {
-        t_water = -1.0;
-        if (t < 0.0) RM_NO_SURFACE;
+    if (wt_lens_near) {
+        // (a crossing between the eye and the pixel's own place on the lens is behind the glass - unless both are under)
+        bool eye_in = ro.y < scene.water_params.y + scene.water_swell.x, thrown = t_water > 0.0 && t_water < kUwLens && !(wt_lens_under && eye_in);
+        if (thrown) t_water = -1.0;
+        // (this pixel's place on the lens is over the water: what it looks down on begins right behind the glass. In the picture the eye goes under in, the crest before it
+        //  was met a few centimetres off, nearer than anything is drawn, and the bare sea bed stood there - a large dark patch over the line, 2026-12-31)
+        if (!wt_lens_under && t_water <= 0.0 && (thrown || eye_in) && rd.y < -1e-3) {
+            float tl = kUwLens + max(wt_lens_h, 0.004) / -rd.y;
+            if (t <= 0.0 || tl < t) t_water = tl;
+        }
+        if (thrown && t < 0.0 && t_water < 0.0) RM_NO_SURFACE;
     }
 #endif
     // Both the depth grid and the ray search now have their final hit.

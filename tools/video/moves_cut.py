@@ -245,7 +245,7 @@ def over_island(t):
     f = 700; k = [(0, 3452, 26, 1130, 3494, 44, 850, 68), (.8, 3520, 44, 990, 3500, 52, 826, 70), (1.6, 3560, 74, 836, 3488, 58, 800, 74), (2.4, 3500, 92, 706, 3400, 72, 720, 76), (3.2, 3376, 104, 664, 3180, 80, 640, 76)]
     return film(None, f, int(3.0 * FPS), [(World([(f + FPS * a[0], *a[1:], 0) for a in k], soft=14), None)], shake=.4, lean=.5)
 def over_castle(t):
-    f = 700; k = [(0, 160, 96, -76, 0, 36, 0, 68), (.9, 78, 72, -66, -14, 34, 6, 70), (1.8, 4, 54, -40, -22, 32, 26, 76), (2.6, -44, 52, 10, 10, 30, 60, 76), (3.4, -34, 62, 74, 90, 34, 170, 74)]
+    f = 700; k = [(0, 160, 110, -76, 0, 36, 0, 68), (.9, 78, 79, -66, -14, 34, 6, 70), (1.8, 4, 54, -40, -22, 32, 26, 76), (2.6, -44, 52, 10, 10, 30, 60, 76), (3.4, -34, 62, 74, 90, 34, 170, 74)]
     return film(None, f, int(3.2 * FPS), [(World([(f + FPS * a[0], *a[1:], 0) for a in k], soft=14), None)], shake=.4, lean=.5)
 
 MOVES = {'space': space, 'boat': boat, 'carPark': car_park, 'powerRound': power_round, 'hike': hike, 'neoAir': neo_air, 'overHarbour': over_harbour, 'overIsland': over_island, 'overCastle': over_castle, 'ship': ship, 'neoCity': neo_city, 'crater': crater, 'barEve': bar, 'apartment': apartment, 'sports': sports, 'harbour': harbour, 'bowling': bowling, 'boarding': boarding, 'coastOne': coast_one, 'rocket': rocket, 'riverRace': river_race, 'cliffsRaven': cliffs_raven, 'tunThrough': tunnel_through, 'jetLake': jet_lake, 'dirtRace': dirt_race}

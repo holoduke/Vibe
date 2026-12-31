@@ -26,7 +26,7 @@ SCORE = [(4, 24),                 # out in space, down past the satellite, the r
 NEO = ('tools/video/neo.ogg', 2.0, -5.4)            # (its first beat is so many seconds into the file; dB)
 # THE FILM IS ONE TAKE between the opening and the name (tools/video/one_take.py; its scenes: one_take_cut.py): the clip `take`, cut nowhere. What is heard at
 # each place, from .4 s before the camera is there until .4 s before it is at the next; its own sound (cars, the air of the flights) is take.wav.
-UNDER, BITE = 8.3, 12.5             # the last scene's seconds: the lens goes under water, the megalodon has it
+UNDER, BITE = 8.0, 12.5             # the last scene's seconds: the lens goes under water, the megalodon has it
 AT = {
  'space': ('space', 'From space', ['beep -30 @5.2', 'beep -32 @5.75', 'beep -30 @7.9', '@city_air -13 @11.5']),
  'apartment': ('island', 'Island life', ['@city_air -17']),
