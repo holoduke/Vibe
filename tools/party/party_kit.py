@@ -8,7 +8,7 @@ from mesh_parts import MeshParts
 exec(open(os.path.join(ROOT, 'tools', 'doors', 'door_lib.py')).read())
 exec(open(os.path.join(ROOT, 'tools', 'paint', 'paint_lib.py'), encoding='utf-8').read())
 TAU = 2 * math.pi
-OUT = os.path.join(ROOT, 'assets', 'places', 'afterglow'); os.makedirs(OUT, exist_ok=True)
+OUT = os.path.join(ROOT, 'levels', 'city', 'places', 'afterglow'); os.makedirs(OUT, exist_ok=True)
 RNG = random.Random(61)
 G, COL, OUTL, INL, SHEL, PADS, TXT, BAYS, RIG = {}, [], [], [], [], [], [], [], []
 SET = ['s']; NEAR = [0]

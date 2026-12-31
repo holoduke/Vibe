@@ -38,6 +38,7 @@ layout(set = 0, binding = 41, std430) readonly buffer LvTiles {
 #include "dl_rays.glsl"
 #include "dl_vis.glsl"
 #define VL_SET 0
+#define VL_SPECKS 1      // (light_list.glsl: a mirror ball's specks)
 #define VL_BINDING 26
 #define VL_REUSE_BINDING 31
 #define VL_SPEC_LOBE 1      // (the lighting pass's lobe weight - light_list.glsl vl_lobe_from_gbuffer)

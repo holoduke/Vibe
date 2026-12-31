@@ -3,8 +3,11 @@
 #include "engine/party_centre.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <string>
 
 using namespace vibe;
 
@@ -20,6 +23,24 @@ TEST_CASE("the party centre's rig is all there", "[party]") {
     int club = 0, top = 0, hall = 0;
     for (const auto& c : r.cast) { club += c.zone == party::Zone::Club; top += c.zone == party::Zone::Top; hall += c.zone == party::Zone::Hall; }
     REQUIRE(club > 50); REQUIRE(top > 60); REQUIRE(hall > 40);
+}
+
+TEST_CASE("the mirror balls over the club's way in hang clear of everybody's head", "[party]") {
+    // the treads as tools/party/party_shell.py stair() lays them: 33 risers, a landing of 1.3 m half way (z from -18.4 down to -28.8), then the lobby's floor
+    const auto floor_at = [](float z) {
+        const float d = -z - 18.4f, run = (10.4f - 1.3f) / 32.0f, rise = 5.7f / 33.0f; if (d <= 0.0f) return 0.30f;
+        float y = 0.0f; for (int i = 1; i < 33; ++i) { y += i == 16 ? run + 1.3f : run; if (d < y) return 0.30f - rise * float(i); } return -5.40f; };
+    float least = 1e9f; size_t corners = 0;
+    for (const char* part : { "", ".2" }) {
+        std::ifstream f(std::string("levels/city/places/afterglow/afterglow_balls") + part + ".mesh", std::ios::binary); REQUIRE(f.good());
+        std::string line; while (std::getline(f, line)) {
+            if (line.empty() || (line[0] != '-' && (line[0] < '0' || line[0] > '9'))) continue;
+            char* e = nullptr; std::strtof(line.c_str(), &e); const float y = std::strtof(e, &e), z = std::strtof(e, &e); least = std::min(least, y - floor_at(z)); ++corners; }
+    }
+    REQUIRE(corners > 300000); CAPTURE(least); REQUIRE(least > 2.3f);
+    // the great ball is a thing the game turns: its place in the code is the generator's
+    std::ifstream py("tools/party/party_balls.py"), cpp("levels/city/code/party_centre.cpp"); std::stringstream a, b; a << py.rdbuf(); b << cpp.rdbuf();
+    REQUIRE(a.str().find("LOBBY_BALL = (24.0, 36.2, CH - 1.42, .64)") != std::string::npos); REQUIRE(b.str().find("kLobbyBall{ 24.0f, -2.04f, -36.2f }") != std::string::npos); REQUIRE(b.str().find("kLobbyBallR = 0.64f") != std::string::npos);
 }
 
 TEST_CASE("the club opens at night, the lanes by day", "[party]") {

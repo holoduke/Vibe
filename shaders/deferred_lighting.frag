@@ -154,6 +154,7 @@ vec3 sample_sky(vec3 dir) {
 // Every local light near the player and its grid of cell lists (lights.cpp; scene.lp_flags bit 16):
 // binding 26.
 #define VL_SET 0
+#define VL_SPECKS 1      // (light_list.glsl: a mirror ball's specks)
 #define VL_BINDING 26
 #define VL_REUSE_BINDING 31          // (the light tree's neighbour reuse: last frame's picks - lights.cpp light_reuse_buffer)
 #define VL_SPEC_LOBE 1      // (light_list.glsl: lamps weighed by this pixel's own lobe - "towerlight")

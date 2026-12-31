@@ -6064,6 +6064,13 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `levels/
   move. A thing's front looks to its frame's -y: a bench at `s` (-1, 1) beside a table is turned by `-s * pi / 2`, not `+s`.
 - **Below, round the hall** (`party_rooms.py`): the foyer behind the street door, the stair in a shaft of its own under a sloping ceiling, the lobby with the
   cloakroom and the seats, the toilets on both sides of the stair. `art(frame, k, width, z)` hangs one of the ten pictures of `tex/gallery.jpg`.
+- **The river of mirror balls** (2026-12-31, `party_balls.py`, mesh `afterglow_balls.mesh`, drawn within 26 m of the cellar): eleven hundred balls under a black mirror, an eddy
+  in the foyer, two strands that wind round each other down the stair, a spiral in the lobby round one great ball that turns. `River.throw` throws the big ones
+  first, none in another; `place(x, y)` is the drawing: how strong the stream is there and how far a ball may hang. A ball is flat panes (material -8, a true mirror), each
+  a hair out of true: that, and small bulbs between them, is the glitter. 310 000 triangles, no colliders; whoever changes `place` keeps 2.3 m over every
+  tread (`tests/test_party_centre.cpp`). The great ball's place stands in `party_balls.py` and in `party_centre.cpp` (`kLobbyBall`).
+- **A mirror ball's specks** are one light (`kVlSpecks`, `state/lights.h`; `light_list.glsl vl_specks`): some hundreds of small beams round the turning ball, summed exactly like
+  a sprite, no shadow ray, kept in the room by the box in `dir`. The dance floor's ball has it too, in place of ten small lights.
 - **The ground**: the club stands in a pit the terrace cuts 6.9 m deep (`afterglow_cellar`). The paved plot is one `deck` footprint: nothing grows on it.
   The access road starts opposite the shooting range's: a crossroads. `GATE` in `party_shell.py` is where it arrives.
 - **Texture slots** 73 - 79 (`kTexParty`): lane boards, carpet, glazed tile, velvet, wall paintings, and a sheet of 25 cells (posters, arcade screens, food), 79 the wall pictures (eight upright 2:3, two wide 2:1).

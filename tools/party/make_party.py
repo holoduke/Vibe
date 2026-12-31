@@ -6,6 +6,7 @@
 # Output (levels/city/places/afterglow; place.pkg, .places and .roads are written by hand):
 #   afterglow.mesh      sets s (the shell), p (what stands outside), m (what the lit rooms look like from far)
 #   afterglow_in.mesh   sets l (lobby, arcade, pool), b (bowling), t (top floor)       afterglow_club.mesh   set c
+#   afterglow_balls.mesh  set v: the mirror balls under the ceiling of the club's way in (party_balls.py)
 #   afterglow_dyn.mesh  what the game moves (levels/city/code/party_centre.cpp): pins, balls, the show's lamps, the lit floor
 #   afterglow.col .doors .paint .rig    engine/party_centre.h explains the rig's lines
 # THE PLOT: 140 (x) by 120 m, the origin in its middle on the ground. X east, Y north, Z up; the game: x = X, y = Z, z = -Y.
@@ -14,12 +15,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 bpy.ops.wm.read_factory_settings(use_empty=True)
 HERE = os.path.dirname(os.path.abspath(__file__))
-for f in ('party_kit.py', 'party_props.py', 'party_shell.py', 'party_rooms.py', 'party_bowling.py', 'party_show.py', 'party_dj.py', 'party_club.py', 'party_top.py'):
+for f in ('party_kit.py', 'party_props.py', 'party_shell.py', 'party_rooms.py', 'party_bowling.py', 'party_show.py', 'party_dj.py', 'party_club.py', 'party_top.py', 'party_balls.py'):
     exec(compile(open(os.path.join(HERE, f), encoding='utf-8').read(), f, 'exec'))
-site(); shell(); ground_floor(); bowling(); club(); club_street(); top_floor(); moving(); moving_bar(); moving_dj()
+site(); shell(); ground_floor(); bowling(); club(); club_street(); top_floor(); moving(); moving_bar(); moving_dj(); river_of_balls()
 write_mesh('afterglow.mesh', lambda g: g[:2] in ('s.', 'p.', 'm.'))
 write_mesh('afterglow_in.mesh', lambda g: g[:2] in ('l.', 'b.', 't.'))
 write_mesh('afterglow_club.mesh', lambda g: g[:2] == 'c.')
+write_mesh('afterglow_balls.mesh', lambda g: g[:2] == 'v.')
 write_mesh('afterglow_dyn.mesh', lambda g: g[:2] == 'd.')
 write_sidecars()
 write_doors(os.path.join(OUT, 'afterglow.doors'), "Afterglow's doors (tools/party/make_party.py)")

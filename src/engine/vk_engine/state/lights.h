@@ -94,6 +94,7 @@ static_assert(sizeof(VlRegion) % 16 == 0, "std430 array stride");
 enum : uint32_t { kVlShadow = 1u, kVlGlow = 2u, kVlDipped = 4u, kVlSkip = 8u, kVlSprite = 16u,
                   kVlFine = 32u,        // (kVlFine: a set light over small things - its shadow ray starts 8 mm off the surface, deferred_lighting.frag)
                   kVlMatte = 64u,       // (kVlMatte: a set light from behind its subject - no highlight, deferred_lighting.frag)
+                  kVlSpecks = 256u,     // a turning mirror ball's specks of light (light_list.glsl vl_specks): dir = half the room's sides round the lamp (nothing beyond), cos_inner = its turn (radians)
                   kVlFire = 128u };     // flame volume, no opaque lamp fixture (fire_shadow.glsl)
 
 // A light for this frame's list (lights.cpp turns them into VlLight).
