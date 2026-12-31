@@ -1217,7 +1217,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         // KEPT GROUND (engine/kept_ground.h): the turf's small plants, on a mown lawn fewer and lower; along what the mower
         // does not reach - a wall, a kerb, a fence's foot: nothing grows a step away - the unmown edge's docks and nettles.
         kept = max(near_kept(u_near, xz - g_nf_org), mown);
-        g_grc_kept = kept;
+        g_grc_kept = max(kept, 0.9 * green_valley(xz));
         lawn = mown;
         verge = near_verge(nfa, kept);
         grows = verge >= 0.0 ? verge_tuft(xz, verge) : smoothstep(0.25, 0.75, nfa) * (1.0 - smoothstep(0.35, 0.8, tr.x));
@@ -1509,7 +1509,7 @@ void main() {
     float brunaTurf = 0.;
     bool planted = !home && near_lawn(u_near, xz - g_nf_org);
     float kept = home ? 0.0 : near_kept(u_near, xz - g_nf_org);      // (beside roads, between buildings: engine/kept_ground.h)
-    g_grc_kept = kept;
+    g_grc_kept = max(kept, 0.9 * green_valley(xz));
     // (a flower field is mown there as well, 2026-12-30: the coast's yellow meadow stood against the kerb and the fence of the police station)
     if (hkind == 0 && P_CAP.w > 1.5 && P_CAP.w < 2.5) { fieldw *= 1.0 - kept; if (fieldw <= 0.02) return; }
     float verge = -1.0;                // 0..1 across a road's verge
@@ -1752,7 +1752,7 @@ void main() {
             brunaTurf=brunaUnderstory(xz,h0,fl_grid(xz).x);
         if (hkind == 0 && P_CAP.w < 1.5) verge = near_verge(nfa, kept);      // (the turf)
         shore_k = shore_turf(xz, h0 - pc.misc.z);
-        grows = shore_k * (planted || hkind > 0 || nf_range() ? 1.0 : max(max(.54*brunaTurf, hill_turf(h0)),1.0 - smoothstep(52.0, 70.0, h0 > 52.0 ? h0 - 40.0 * stonyHeadland(xz.x, xz.y) : h0))) *      // (the long range: its bake says where the turf ends)
+        grows = shore_k * (planted || hkind > 0 || nf_range() ? 1.0 : max(max(.54*brunaTurf, hill_turf(h0)),1.0 - smoothstep(52.0, 70.0, h0 > 52.0 ? h0 - max(40.0 * stonyHeadland(xz.x, xz.y), kValleyLow * green_valley(xz)) : h0))) *      // (the long range: its bake says where the turf ends)
                 (verge >= 0.0 ? verge_tuft(xz, verge) : smoothstep(0.25, 0.75, nfa)) * fieldw * (1.0 - smoothstep(0.05, 0.6, root));
     } else {
         if (!home) return;
@@ -1915,7 +1915,7 @@ void main() {
             line=0.; // the lowland dry band doesn't apply here
         }
         if (nf_range() && nf_inside(xz)) { keep = 1.0; line = 0.0; }
-        if (P_CAP.w > 0.5 && P_CAP.w < 2.5 && home && hkind == 0) keep *= max(1.0 - smoothstep(55.0, 75.0, h), hill_turf(h));      // (not the debris: needles lie where no grass grows)
+        if (P_CAP.w > 0.5 && P_CAP.w < 2.5 && home && hkind == 0) keep *= max(1.0 - smoothstep(55.0, 75.0, h > 55.0 ? h - kValleyLow * green_valley(xz) : h), hill_turf(h));      // (not the debris: needles lie where no grass grows)
     }
     // Winter (P_FADE2.z = the snow cover, 0..1): the sheet of snow lies 9 - 64 cm deep
     // (snow_depth.glsl), so short grass is under it and long grass

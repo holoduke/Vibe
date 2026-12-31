@@ -599,7 +599,8 @@
         vec2 tq = abs(pos.xz);
         float out_k = smoothstep(kHeightmapSide * 0.5 - 170.0, kHeightmapSide * 0.5 - 10.0, max(tq.x, tq.y));
         float wl = scene.water_params.y;
-        float turf = out_k * smoothstep(wl + 1.2, wl + 2.6, pos.y) * (1.0 - smoothstep(52.0, 70.0, pos.y)) *
+        float gvale = green_valley(pos.xz);
+        float turf = out_k * smoothstep(wl + 1.2, wl + 2.6, pos.y) * (1.0 - smoothstep(52.0, 70.0, pos.y - kValleyLow * gvale)) *
                      (1.0 - smoothstep(0.25, 0.60, 1.0 - nor.y));
         float land_s = turf > 0.0 && !rm_far_chart() ? rm_stony(pos) * (1.0 - g_rm_tidy) : 0.0;      // (the rich rocky stretches: stony_land.glsl)
         if (land_s > 0.0) {
@@ -628,6 +629,7 @@
             turfc *= 1.0 + 0.32 * warp.y;
             if (t < 400.0) turfc *= 1.0 + 0.40 * (tile_noise2(pos.xz, 1.9, vec2(0.0)) - 0.5) * (1.0 - smoothstep(120.0, 400.0, t));
             if (t < 60.0) turfc *= 1.0 + 0.16 * (tile_noise2(pos.xz, 11.0, vec2(0.0)) - 0.5) * (1.0 - smoothstep(18.0, 60.0, t));
+            turfc = valley_green(turfc, pos.xz, gvale);
             if (turf_dry > 0.2) turfc = dry_grass(turfc, turf_dry, turf_n);
             turfc *= mix(vec3(1.0), g_gl_turf_k, g_rm_tidy * g_gl_turf_w);      // (... its floor close by: the matted leaves of the lawn's scan, not the open land's soil)
             mate = mix(mate, turfc, turf * mix(0.85, 0.97, g_rm_tidy) * (1.0 - rm_washed));

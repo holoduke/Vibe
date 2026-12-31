@@ -38,7 +38,7 @@
 #include "engine/terrain.h"
 #include "engine/water_course.h"
 #include "engine/highway.h"
-#include "engine/trails.h"
+#include "engine/stream_keep.h"
 #include "engine/ramp_wall.h"
 #include "engine/airfield.h"
 #include "engine/quarry.h"
@@ -332,9 +332,7 @@ void SitesSys::init_world() {
             }
             wc::build_streams(courses, eng.rt_.water_level, [&](float x, float z) {
                 return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? hm.sample_world(x, z) : world_ground_height_natural(x, z, eng.rt_.water_level, 9);
-            }, [wl = eng.rt_.water_level](float x, float z) { return wl + water_level_off(x, z); }, [](float x, float z) {
-                return world_highway_distance(x, z) < 26.0f || trails::home().within(x, z, 14.0f) || world_track_works(x, z, 12.0f);      // (its gravel flats and clefts keep off roads, trails and what is built)
-            });      // (it ends at the river's level where it meets it: the river falls - water_fx.cpp)
+            }, [wl = eng.rt_.water_level](float x, float z) { return wl + water_level_off(x, z); }, stream_keep_quiet);      // (it ends at the river's level where it meets it: the river falls - water_fx.cpp)
             // VIBE_DUMP_STREAMS=<file>: every point of the streams as laid (x z surface half width), to compare with what
             // vibe_roadbake --near lays for the walking trails.
             if (const char* df = std::getenv("VIBE_DUMP_STREAMS")) {

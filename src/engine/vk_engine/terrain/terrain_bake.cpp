@@ -337,7 +337,7 @@ void TerrainDataSys::terrain_bake_signature(const SceneUBO& d) {
         add(key, sizeof(key));
     }
     group();
-    addv(d.stream_info); for (const glm::vec4& f : d.stream_pts) addv(f); for (const glm::vec4& f : d.stream_cdepth) addv(f); for (const glm::vec4& f : d.stream_shape) addv(f);      // (the stream's channel is cut into the ground: engine/water_course.h)
+    addv(d.stream_info); for (const glm::vec4& f : d.stream_pts) addv(f); for (const glm::vec4& f : d.stream_cdepth) addv(f); for (const glm::vec4& f : d.stream_shape) addv(f); for (const glm::vec4& f : d.stream_pools) addv(f); addv(d.stream_green);      // (the stream's channel is cut into the ground: engine/water_course.h)
     group();
     // (the profiling sweep's "shadows off" bits - 4, 8, 16, 32 - are the light's, not the ground's: with them in the key
     //  such a step measured the cache being made again)

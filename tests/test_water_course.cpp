@@ -340,6 +340,7 @@ TEST_CASE("a brook has clefts, flats of cobbles and rocky stretches, none near a
     d.name = "brook"; d.guide = { { 600.0f, 2.0f }, { 0.0f, 0.0f } }; d.points = 120; d.hw0 = 2.8f; d.hw1 = 4.4f; d.shaped = glm::vec2(1.0f);
     const auto near_road = [](float x, float) { return x > 120.0f && x < 170.0f; };
     int narrow = 0, flat = 0, rocky = 0, quiet = 0, dry = 0, deep = 0;
+    std::vector<float> slopes;
     for (int seed = 0; seed < 4; ++seed) {
         // (a course's place in the file is its seed: plain ones before it)
         std::vector<wc::CourseDef> defs;
@@ -358,6 +359,14 @@ TEST_CASE("a brook has clefts, flats of cobbles and rocky stretches, none near a
             if (near_road(m.x, m.y)) { CHECK(A.tight < .3f); CHECK(A.broad < .01f); CHECK(!c.rocky[size_t(k)]); }
             narrow += A.tight > .9f; flat += A.broad > .9f; rocky += c.rocky[size_t(k)];
             quiet += A.tight + A.broad < .2f && !c.rocky[size_t(k)];
+            // the ground's steepness (as the 1 m grid draws it), across and along the course: over 70 degrees no picture of the ground fits on it
+            if (!step)
+                for (float o = -14.f; o < 14.f; o += 1.f) {
+                    const glm::vec2 w = m + nrm * o;
+                    const float g = wc::carve(c, ground(w.x, w.y), w), gx = wc::carve(c, ground(w.x + 1.f, w.y), w + glm::vec2(1.f, 0.f)), gz = wc::carve(c, ground(w.x, w.y + 1.f), w + glm::vec2(0.f, 1.f));
+                    const float s = std::hypot(gx - g, gz - g);
+                    slopes.push_back(s);
+                }
             // the ground goes on evenly from the water up the side: no step but the course's own
             float before = wc::carve(c, ground(m.x, m.y), m);
             for (float side : { -1.f, 1.f }) {
@@ -373,6 +382,9 @@ TEST_CASE("a brook has clefts, flats of cobbles and rocky stretches, none near a
             }
         }
     }
+    std::sort(slopes.begin(), slopes.end());
+    CHECK(slopes[slopes.size() * 999 / 1000] < 2.2f);
+    CHECK(slopes.back() < 3.0f);      // (71 degrees)
     CHECK(narrow > 5);
     CHECK(flat > 10);
     CHECK(rocky > 15);
@@ -497,11 +509,31 @@ TEST_CASE("the station river climbs evenly from the sea to the mountains' foot, 
     const wc::Course& c = wc::rivers();
     REQUIRE(c.ok);
     const wc::Run M = c.runs[0];
+    int ledges = 0;
     for (int k = M.first + 1; k <= M.last; ++k) {
         const glm::vec4 a = c.pts[size_t(k) - 1], b = c.pts[size_t(k)];
         INFO("point " << k - M.first << " at " << b.x << ", " << b.y);
-        CHECK(b.w > 0.f);      // (no fall)
-        CHECK((a.z - b.z) / glm::distance(glm::vec2(a), glm::vec2(b)) < .012f);
+        // (2026-12-31, after the owner's picture: between two points it stands in pools behind ledges a boat can not pass and a person steps over)
+        const bool pools = float(k - M.first) > M.pools.x + 1.2f && float(k - M.first) < M.pools.y - 1.2f;
+        ledges += b.w < 0.f;
+        if (b.w < 0.f) { CHECK(pools); CHECK(a.z - b.z < .9f); CHECK(a.z - b.z > .4f); }
+        else CHECK((a.z - b.z) / glm::distance(glm::vec2(a), glm::vec2(b)) < .012f);
+    }
+    CHECK(ledges >= 6);
+    // a pool is level, open water with a deep way through it, and a sill of rock stands across the river at its end but for one gap
+    for (int k = M.first + int(M.pools.x) + 2; k < M.first + int(M.pools.y) - 2; ++k) {
+        const glm::vec4 a = c.pts[size_t(k)], b = c.pts[size_t(k) + 1];
+        INFO("pools, point " << k - M.first << " at " << a.x << ", " << a.y);
+        const glm::vec2 d = glm::normalize(glm::vec2(b) - glm::vec2(a)), n(-d.y, d.x);
+        const float hw = std::abs(b.w);
+        int dry = 0, open = 0, all = 0; float deepest = 1e9f;
+        for (float o = -.9f * hw; o <= .9f * hw; o += .5f) {
+            const glm::vec2 p = b.w < 0.f ? wc::lip_point(c, k, o, -.4f) : .5f * (glm::vec2(a) + glm::vec2(b)) + n * o;
+            const float g = wc::carve(c, a.z + 6.f, p) - a.z;
+            ++all; dry += g > .02f; open += g < -.12f; deepest = std::min(deepest, g);
+        }
+        if (b.w < 0.f) { CHECK(float(dry) > .45f * float(all)); CHECK(open >= 6); }
+        else CHECK(deepest < -1.2f);
     }
     CHECK(c.pts[size_t(M.first)].z > 70.f);
     // the falls are in the two arms, up in the mountains

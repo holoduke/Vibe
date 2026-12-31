@@ -426,7 +426,7 @@
                     // The stream: the reference game's rule, 0.75 m/s on the level + 3 x the sine
                     // of the surface's fall (a step's face runs at up to 4.5), slower at the banks.
                     float sn = wt_sl / sqrt(1.0 + wt_sl * wt_sl);
-                    speed = min((wt_st.big ? 1.15 + 0.9 * wt_st.tight + 0.35 * wt_st.broad : 0.75 + 0.6 * wt_st.tight + 0.4 * wt_st.broad) + 3.0 * sn, 4.5) * (1.0 - 0.5 * smoothstep(0.4, 1.0, wt_st.dist / max(wt_st.hw, 0.1)));      // (a river's pace: water_course.h kRiverPace)
+                    speed = min((wt_st.big ? 1.15 + 0.9 * wt_st.tight + 0.35 * wt_st.broad - 0.55 * wt_st.pool : 0.75 + 0.6 * wt_st.tight + 0.4 * wt_st.broad) + 3.0 * sn, 4.5) * (1.0 - 0.5 * smoothstep(0.4, 1.0, wt_st.dist / max(wt_st.hw, 0.1)));      // (a river's pace: water_course.h kRiverPace)
                     riv_k = wt_st.big ? wt_river_out(wpos.xz, wt_st.dist / max(wt_st.hw, 0.1)) : 1.0;      // (out in the bay it is the sea's)
                     // (2026-12-26: its surface runs down onto the sea's: the look goes over to the sea's before it, not in a straight line where they meet)
                     if (wt_st.big) riv_k *= smoothstep(0.03, 0.75, wt_stream_y - scene.water_params.y);
@@ -693,7 +693,7 @@
                     //  whole level pool above it, and the cloud then ended in a straight line where the segment did)
                     if (wt_in_stream) {
                         float ss = wt_st.sslope / sqrt(1.0 + wt_st.sslope * wt_st.sslope);
-                        wt_riv_speed = (min((wt_st.big ? 1.15 + 0.9 * wt_st.tight + 0.35 * wt_st.broad : 0.75 + 0.6 * wt_st.tight + 0.4 * wt_st.broad) + 3.0 * ss, 4.5) + 1.5 * wt_st.foot) * (1.0 - 0.5 * smoothstep(0.4, 1.0, wt_st.dist / max(wt_st.hw, 0.1)));
+                        wt_riv_speed = (min((wt_st.big ? 1.15 + 0.9 * wt_st.tight + 0.35 * wt_st.broad - 0.55 * wt_st.pool : 0.75 + 0.6 * wt_st.tight + 0.4 * wt_st.broad) + 3.0 * ss, 4.5) + 1.5 * wt_st.foot) * (1.0 - 0.5 * smoothstep(0.4, 1.0, wt_st.dist / max(wt_st.hw, 0.1)));
                     } else wt_riv_speed = speed;
                     wt_riv_B = 0.25 * pow(clamp((vB - 0.9) / 2.2, 0.0, 1.0), 1.5) + 0.35 * smoothstep(0.15, 0.6, wt_sl) * wt_sk;      // (wt_sl is 0 off the stream)
                     // (2026-11-27: the river's B by its Froude number, not its speed alone - water at

@@ -312,6 +312,8 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   stream_near;       // water_course.glsl wc_near_cell
     uvec4  stream_cells[256];
     vec4   eye_water;         // the water at the eye: x the still level over the datum (water_level.glsl), y 1 = a stream's (terrain_raymarch.frag THE LENS)
+    vec4   stream_green;      // the box (x0, z0, x1, z1) round all pools and their banks (green_valley)
+    vec4   stream_pools[8];   // water_course.glsl: per course the points (from its first) between which it is pools and ledges: from, to, -, - (0, 0: nowhere)
     vec4   stream_shape[8];   // water_course.glsl: per course its quiet half width at the spring and the mouth (0: one shape all along), a narrow passage below z of it, a gravel flat above w
     vec4   layout_end;
 } scene;
@@ -847,6 +849,20 @@ vec3 upland_soil(vec3 soil, float upland, float exposure) {
 // The metres from p to the stream's line (every point of it), `reach` when it is further than that.
 float stream_dist(vec2 p, float reach) {
     return sqrt(stream_line_d2(p, reach));
+}
+// A GREEN VALLEY (2026-12-31): 0..1 on the banks of the river's pools (wc::Run::pools). The land there lies above where the meadows end elsewhere
+// (52 - 70 m), but the water keeps it green: what grows is asked at the height of a lowland, kValleyLow lower, and is of a fresher green.
+const float kValleyLow = 34.0;
+float green_valley(vec2 p) {
+    vec4 B = scene.stream_green;
+    float in_m = min(min(p.x - B.x, p.y - B.y), min(B.z - p.x, B.w - p.y));
+    if (in_m <= 0.0) return 0.0;
+    return smoothstep(0.0, 50.0, in_m) * (1.0 - smoothstep(40.0, 74.0, stream_dist(p, 90.0) + 26.0 * (tile_noise2(p, 1.0 / 37.0, vec2(11.0)) - 0.5)));
+}
+vec3 valley_green(vec3 col, vec2 p, float gv) {
+    if (gv <= 0.0) return col;
+    float n = tile_noise2(p, 0.11, vec2(5.0)) * 0.6 + tile_noise2(p, 0.47, vec2(2.0)) * 0.4;
+    return mix(col, mix(vec3(0.052, 0.098, 0.026), vec3(0.098, 0.138, 0.030), n), gv * mix(0.72, 0.50, n));
 }
 float grass_alt_dry_k(float y, float line, float wob, float stream_d, float over_water) {
     float d = smoothstep(line - 36.0, line - 4.0, y + (wob - 0.5) * 14.0);

@@ -114,7 +114,9 @@ constexpr int kSeaRows = 1 + kSeaN * kSeaN / 2;
 // THE BANK ROWS (2026-12-14, engine/river_bank.h; tuft_place.comp via river_bank.glsl rb_at): the stream segments near the eye, after
 // the flora grid - row 0 (n, -, -, -), then 3 rows a segment. Their start in the species table's row 3 (.w).
 constexpr int kBankRows = 1 + 3 * rbank::kSegs;
-using PlantTable = glm::vec4[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows + kBankRows + heath::kPlaceRows];      // (.. and the heath of the place near by: engine/heath.h, its start in the species table's row 6 .w)
+// THE GREEN VALLEY (scene_ubo.glsl green_valley, for the placement, which has no scene block): its box, then the pools' points two a row.
+constexpr int kGreenPts = 32, kGreenRows = 1 + kGreenPts / 2;
+using PlantTable = glm::vec4[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows + kBankRows + kGreenRows + heath::kPlaceRows];      // (.. and the heath of the place near by: engine/heath.h, its start in the species table's row 6 .w)
 static_assert(sizeof(PlantTable) <= 65536, "vkCmdUpdateBuffer size limit");
 static_assert(sizeof(VkDrawIndexedIndirectCommand) == 5 * sizeof(uint32_t));
 VkBuffer pg_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, bool host, VmaAllocation& alloc, void** mapped) {
@@ -1120,13 +1122,24 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
                     const float speed = rbank::speed_of(std::max(A.z - Bp.z, 0.0f) / L);
                     spec[BR + 1 + 3 * nb]     = glm::vec4(A.x, A.y, Bp.x, Bp.y);
                     spec[BR + 2 + 3 * nb]     = glm::vec4(A.z, Bp.z, 0.5f * (std::abs(A.w) + std::abs(Bp.w)), depth);
-                    spec[BR + 3 + 3 * nb]     = glm::vec4(turn, speed, (R.big() ? 1.0f : 0.0f) + 0.5f * wc::shape_of(R, float(k), std::abs(A.w), A.z - st.pts[size_t(R.last)].z).y,
-                                                              wc::shape_of(R, float(k + 1), std::abs(Bp.w), Bp.z - st.pts[size_t(R.last)].z).y);      // (z: 1 a river, + half of how much of a gravel flat it is at a; w: that at b)
+                    spec[BR + 3 + 3 * nb]     = glm::vec4(turn, speed, (R.big() ? 1.0f : 0.0f) + (R.pools.y > 0.0f && float(k - R.first) >= R.pools.x && float(k - R.first) < R.pools.y ? 2.0f : 0.0f) + 0.5f * wc::shape_of(R, float(k), std::abs(A.w), A.z - st.pts[size_t(R.last)].z).y,
+                                                              wc::shape_of(R, float(k + 1), std::abs(Bp.w), Bp.z - st.pts[size_t(R.last)].z).y);      // (z: 1 a river, + half of how much of a gravel flat it is at a; w: that at b; 2 more: pools and ledges, no gravel)
                     ++nb;
                 }
             }
-            spec[BR] = glm::vec4(float(nb), 0.0f, 0.0f, 0.0f);
-            spec[3].w = nb > 0 ? float(BR) : 0.0f;
+            const int GV = BR + kBankRows;      // (the heath's rows are the table's last)
+            int ng = 0;
+            glm::vec4 box(1e9f, 1e9f, -1e9f, -1e9f);
+            for (const wc::Run& R : st.runs)      // (one line of points: one river's pools)
+                for (int k = R.first + int(R.pools.x), from = ng; from == 0 && place && st.ok && globe::current().home && R.pools.y > R.pools.x && k <= (std::min)(R.first + int(R.pools.y), R.last) && ng < kGreenPts; ++k, ++ng) {
+                    const glm::vec2 p(st.pts[size_t(k)]);
+                    glm::vec4& row = spec[GV + 1 + ng / 2];
+                    if (ng & 1) { row.z = p.x; row.w = p.y; } else row = glm::vec4(p, p);
+                    box = glm::vec4((glm::min)(glm::vec2(box), p - 95.0f), (glm::max)(glm::vec2(box.z, box.w), p + 95.0f));      // (descriptors.cpp stream_green, the same)
+                }
+            spec[GV] = box;
+            spec[BR] = glm::vec4(float(nb), ng > 1 ? float(GV) : 0.0f, float(ng), 0.0f);
+            spec[3].w = nb > 0 || ng > 1 ? float(BR) : 0.0f;
         }
         // (the cars near the eye: kCarRows above - the players' and parked cars, and the traffic's that have a model)
         {

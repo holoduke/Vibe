@@ -36,6 +36,7 @@ struct Run {
     // A COURSE'S SHAPE FOLLOWS ITS WIDTH (At::tight, broad): x, y its quiet half width at the spring and the mouth (0: it does not), z a
     // narrow passage below this share of it, w a gravel flat above that one. scene_ubo.glsl stream_shape, the same.
     glm::vec4 shape{ 0.0f };
+    glm::vec2 pools{ 0.0f };            // POOLS AND LEDGES between these two of its points, counted from its first (At::pool; 0, 0: none). scene_ubo.glsl stream_pools
     float depth0 = 0.75f, depth1 = 1.8f;
     glm::vec4 bb{ -1e9f, -1e9f, 1e9f, 1e9f };
 };
@@ -64,6 +65,7 @@ struct CourseDef {
     // A RIVER (`river <name>`, 2026-12-24): every point given, x z level half width (< 0: a fall ends there) - no search.
     std::vector<glm::vec4> given;
     std::vector<uint8_t> rocky;         // (per given point: the word `boulders` behind it)
+    glm::vec2 pools{ 0.0f };            // the line `pools <from> <to>`: Run::pools
     glm::vec2 shaped{ 0.0f };           // the line `shaped <half width at the first point> <at the last>`: Run::shape (a searched course: its `width`)
     float reach = kBoxPad;
 };
@@ -125,6 +127,10 @@ struct At {
     float tight = 0.0f;                 // 1 in a narrow passage: deep, quick water between walls of rock as high as the land stands there
     float rocky = 0.0f;                 // 1 where blocks lie along both banks (Course::rocky)
     float broad = 0.0f;                 // 1 on a gravel flat: shallow threads of water round low bars of stones, in the middle as at the sides
+    // POOLS AND LEDGES (2026-12-31, after the owner's picture of a river under a mountain): level, dark pools one behind the other, each held by a
+    // low sill of rock right across the river with one gap the water goes down through (a `fall` of less than a metre in the file); low
+    // tables of rock with grass on them, as islands and as points of the banks; no gravel.
+    float pool = 0.0f;
 };
 At at(const Course& c, glm::vec2 wp);
 // How far from the centre line the stream's water can reach at A (its bank's foot + the bank up
@@ -135,6 +141,8 @@ float wet_reach(const At& A);
 // block in terrain_rm_main_water.glsl).
 // The lip of the fall that segment k ends in, `lat` m across: where its face begins (a, m along the segment) and how long it is (fl).
 void lip_at(const Course& c, int k, float lat, float& a, float& fl);
+// The point `past` metres down from that lip, `lat` m across (in a bend the lip runs along the joint's bisector, not straight across).
+glm::vec2 lip_point(const Course& c, int k, float lat, float past = 0.0f);
 // How far (m) the water has sunk under its level above that fall where it goes over, `lat` m across: the notches in its edge.
 float lip_sag(const Course& c, int k, float lat);
 constexpr float kRiverPace = 1.15f;      // m/s: a RIVER's current on the level (a brook's 0.75; terrain_rm_main_water.glsl, the same)

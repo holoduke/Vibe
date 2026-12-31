@@ -187,3 +187,21 @@ place track_pit_paving
   shape rect 1356.1 2285.9 1362.7 2291.2
   clear props 1
   ground sink 0.40 feather -0.8 -0.3
+
+# THE RIVER'S POOLS UNDER THE MOUNTAIN (2026-12-31; home.streams `pools`): open, grassy banks - the wood stands back from the water and thins out
+# toward it, single trees in front.
+place river_pools
+  order 410
+  shape disc -6573 -3386 51
+  shape disc -6507 -3397 46
+  shape disc -6453 -3444 42
+  shape disc -6397 -3499 42
+  shape disc -6345 -3540 43
+  shape disc -6296 -3593 55
+  shape disc -6239 -3644 56
+  shape disc -6190 -3684 45
+  shape disc -6120 -3697 46
+  shape disc -6051 -3659 50
+  shape disc -5989 -3623 49
+  shape disc -5928 -3606 44
+  woods 0 34

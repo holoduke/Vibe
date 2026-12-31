@@ -4,6 +4,27 @@
 // (turn toward the left of the flow (rad/m), current (m/s), 1 a river + 0.5 x its gravel flat at a, that at b).
 #ifndef RIVER_BANK_GLSL
 #define RIVER_BANK_GLSL
+// scene_ubo.glsl green_valley, from the table's rows (KEEP IN STEP): par[B].y = where they start (0: none), z how many points, two a row after the box.
+float tile_noise2(vec2 wp, float k, vec2 off);
+const float kValleyLow = 34.0;
+float green_valley(vec2 p) {
+    uint B = uint(par[3].w + 0.5);
+    if (B == 0u || par[B].y < 0.5) return 0.0;
+    uint G = uint(par[B].y + 0.5);
+    vec4 X = par[G];
+    float in_m = min(min(p.x - X.x, p.y - X.y), min(X.z - p.x, X.w - p.y));
+    if (in_m <= 0.0) return 0.0;
+    float d2 = 8100.0;
+    int n = int(par[B].z + 0.5);
+    vec2 a = par[G + 1u].xy;
+    for (int i = 1; i < n; ++i) {
+        vec4 r = par[G + 1u + uint(i >> 1)];
+        vec2 b = (i & 1) == 1 ? r.zw : r.xy, ab = b - a, dv = p - (a + ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0));
+        d2 = min(d2, dot(dv, dv));
+        a = b;
+    }
+    return smoothstep(0.0, 50.0, in_m) * (1.0 - smoothstep(40.0, 74.0, sqrt(d2) + 26.0 * (tile_noise2(p, 1.0 / 37.0, vec2(11.0)) - 0.5)));
+}
 float rb_width(float size, float inner, float ny) {
     float s = clamp(size, 0.3, 3.0);
     float w = (1.4 + 0.9 * s) * (1.0 + 0.8 * max(inner, 0.0)) * (1.0 - 0.6 * max(-inner, 0.0)) * (0.4 + 0.6 * smoothstep(0.55, 0.90, ny));
@@ -43,6 +64,7 @@ vec2 rb_at(vec2 xz, float h, float ny) {
     float nz = 0.6 * scp_noise(xz, 0.35, vec2(31.0, 7.0)) + 0.4 * scp_noise(xz, 1.3, vec2(3.0, 61.0));
     // (A RIVER - rbank::river_stony: by the height over the water alone - its bar runs out flat and wide, its cut bank stands up)
     // (A GRAVEL FLAT, 2026-12-31: every flood washes it - stones over its whole width and up to the flood line, and nothing grows)
+    if (S2.z > 2.5) return vec2(0.0, max(hab / 0.35, -3.0));      // (pools and ledges: grass to the water, no gravel)
     bool river = S2.z > 0.75;
     float flat_k = mix(2.0 * (S2.z - (river ? 1.0 : 0.0)), S2.w, bt);
     if (river) {

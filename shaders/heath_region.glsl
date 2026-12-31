@@ -156,6 +156,7 @@ float heath_place_hue(float hue, float place_open) { return mix(hue, 0.70 + 0.30
 vec3  heath_place_colour(vec3 c, int kind, float place_open) { return kind > 1 ? c : c * mix(vec3(1.0), kind == 0 ? vec3(1.20, 0.72, 2.90) : vec3(1.45, 1.40, 2.25), smoothstep(0.0, 0.25, place_open)); }
 const float kHeathPlaceFull = 0.36;      // so much further it closes than the wild heath does: a ribbon with a frayed rim, few gaps in it
 
+float green_valley(vec2 p);      // (scene_ubo.glsl; the placement's own: river_bank.glsl)
 float heath_open(vec2 p) {
     float o = 0.0;
     if (p.x > 840.0 && p.x < 1260.0 && p.y > -10.0 && p.y < 440.0) {
@@ -180,7 +181,7 @@ float heath_open(vec2 p) {
         o = heath_air_open(p);           // THE AIRFIELD'S HILLS
     } else {
         vec2 mine = heath_place(p);
-        o = max(wild_heath_open(p) * (1.0 - mine.y), mine.x);
+        o = max(wild_heath_open(p) * (1.0 - mine.y) * (1.0 - green_valley(p)), mine.x);
     }
     return o;
 }
