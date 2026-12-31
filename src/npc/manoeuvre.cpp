@@ -164,42 +164,55 @@ void PlanGrid::block_space(const VehicleSpace& space, uint32_t self, float y, fl
     }
 }
 
+// The metres' squares (in cells) from every cell to the nearest one that is marked: down the columns in two sweeps - whole rows at a
+// time, which the compiler does eight cells at once -, then each row's lower envelope. (2026-12-31: the columns were envelopes too,
+// at twice the time for the same numbers.) `mark[i] == want`: the cells to be near to. A row that asks nothing (`ask`) is left out.
+template <class Row> static void squares_to(const std::vector<uint8_t>& mark, uint8_t want, int n, std::vector<double>& col, const Row& row) {
+    const size_t sn = size_t(n);
+    constexpr double kNone = 1e12;
+    std::vector<int> away(sn, 1 << 20);      // (cells up to the last marked one; 1 << 20: none yet)
+    for (size_t y = 0; y < sn; ++y) {
+        const uint8_t* m = &mark[y * sn]; double* c = &col[y * sn];
+        for (size_t x = 0; x < sn; ++x) { away[x] = m[x] == want ? 0 : away[x] + 1; c[x] = double(away[x]); }
+    }
+    std::fill(away.begin(), away.end(), 1 << 20);
+    for (size_t y = sn; y-- > 0;) {
+        const uint8_t* m = &mark[y * sn]; double* c = &col[y * sn];
+        for (size_t x = 0; x < sn; ++x) { away[x] = m[x] == want ? 0 : away[x] + 1; const double k = std::min(c[x], double(away[x])); c[x] = k >= double(1 << 20) ? kNone : k * k; }
+    }
+    std::vector<double> d(sn, 0.0), z(sn + 1, 0.0);
+    std::vector<int> v(sn, 0);
+    for (size_t y = 0; y < sn; ++y) row(int(y), [&] { edt1d(&col[y * sn], d.data(), n, v.data(), z.data()); return d.data(); });
+}
+
 void PlanGrid::finish() {
     const int n = n_;
-    dist_.assign(size_t(n) * size_t(n), 0.0f);
     const size_t sn = size_t(n);
-    std::vector<double> f(sn, 0.0), d(sn, 0.0), z(sn + 1, 0.0), col(sn * sn, 0.0);
-    std::vector<int> v(sn, 0);
-    // columns, then rows
-    for (int x = 0; x < n; ++x) {
-        for (int y = 0; y < n; ++y) f[size_t(y)] = surf_[size_t(y) * size_t(n) + size_t(x)] == kSurfNoGo ? 0.0 : 1e12;
-        edt1d(f.data(), d.data(), n, v.data(), z.data());
-        for (int y = 0; y < n; ++y) col[size_t(y) * size_t(n) + size_t(x)] = d[size_t(y)];
-    }
-    for (int y = 0; y < n; ++y) {
-        edt1d(&col[size_t(y) * size_t(n)], d.data(), n, v.data(), z.data());
-        for (int x = 0; x < n; ++x) dist_[size_t(y) * size_t(n) + size_t(x)] = float(std::min(std::sqrt(d[size_t(x)]) * double(cell_), 1000.0));
-    }
+    dist_.assign(sn * sn, 0.0f); sdist_.assign(sn * sn, 0.0f);
+    std::vector<double> col(sn * sn, 0.0);
+    std::vector<uint8_t> nogo(sn * sn, 0);
+    for (size_t i = 0; i < sn * sn; ++i) nogo[i] = surf_[i] == kSurfNoGo ? 1 : 0;
+    const auto metres = [&](double d2) { return std::sqrt(d2) * double(cell_); };
+    squares_to(nogo, 1, n, col, [&](int y, const auto& run) {
+        const double* d = run();
+        for (int x = 0; x < n; ++x) dist_[size_t(y) * sn + size_t(x)] = float(std::min(metres(d[x]), 1000.0));
+    });
     // (THE DEPTH, 2026-12-05: the same field with free_box's pockets as no-go again, and inside every no-go the distance to
     //  the nearest free cell, negative - the search's measure of getting OUT of what it stands in: PlanSearch::step)
-    {
-        std::vector<uint8_t> nogo(sn * sn, 0);
-        for (size_t i = 0; i < sn * sn; ++i) nogo[i] = surf_[i] == kSurfNoGo ? 1 : 0;
+    if (freed_.empty()) sdist_ = dist_;
+    else {
         for (int i : freed_) nogo[size_t(i)] = 1;
-        auto edt2 = [&](bool to_nogo, std::vector<double>& out) {
-            out.assign(sn * sn, 0.0);
-            for (int x = 0; x < n; ++x) {
-                for (int y = 0; y < n; ++y) f[size_t(y)] = (nogo[size_t(y) * sn + size_t(x)] != 0) == to_nogo ? 0.0 : 1e12;
-                edt1d(f.data(), d.data(), n, v.data(), z.data());
-                for (int y = 0; y < n; ++y) col[size_t(y) * sn + size_t(x)] = d[size_t(y)];
-            }
-            for (int y = 0; y < n; ++y) { edt1d(&col[size_t(y) * sn], d.data(), n, v.data(), z.data()); for (int x = 0; x < n; ++x) out[size_t(y) * sn + size_t(x)] = std::sqrt(d[size_t(x)]) * double(cell_); }
-        };
-        std::vector<double> to_ng, to_free;
-        edt2(true, to_ng); edt2(false, to_free);
-        sdist_.assign(sn * sn, 0.0f);
-        for (size_t i = 0; i < sn * sn; ++i) sdist_[i] = float(std::min(nogo[i] ? -to_free[i] : to_ng[i], 1000.0));
+        squares_to(nogo, 1, n, col, [&](int y, const auto& run) {
+            const double* d = run();
+            for (int x = 0; x < n; ++x) sdist_[size_t(y) * sn + size_t(x)] = float(std::min(metres(d[x]), 1000.0));
+        });
     }
+    squares_to(nogo, 0, n, col, [&](int y, const auto& run) {
+        const uint8_t* m = &nogo[size_t(y) * sn];
+        if (std::find(m, m + n, uint8_t(1)) == m + n) return;      // (nothing in this row to get out of)
+        const double* d = run();
+        for (int x = 0; x < n; ++x) if (m[x]) sdist_[size_t(y) * sn + size_t(x)] = float(std::min(-metres(d[x]), 1000.0));
+    });
     // (the square's edge is the end of what is known: nobody plans out of it)
     for (int y = 0; y < n; ++y)
         for (int x = 0; x < n; ++x) {
@@ -574,10 +587,7 @@ bool Manoeuvre::may_build() {
 }
 int Manoeuvre::ask(std::shared_ptr<const PlanGrid> grid, const PlanRequest& rq) {
     auto j = std::make_unique<Job>();
-    j->ticket = next_++;
-    const auto t0 = std::chrono::steady_clock::now();
-    j->search.begin(std::move(grid), rq);
-    j->ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    j->ticket = next_++; j->grid = std::move(grid); j->rq = rq;      // (begun in the next tick: the step that painted the square has done its share)
     const int t = j->ticket;
     jobs_.push_back(std::move(j));
     ++st_.asked; st_.waiting = int(jobs_.size()); st_.most_waiting = std::max(st_.most_waiting, st_.waiting);
@@ -593,6 +603,7 @@ void Manoeuvre::cancel(int ticket) {
     ready_.erase(ticket);
     for (size_t i = 0; i < jobs_.size(); ++i) if (jobs_[i]->ticket == ticket) { jobs_.erase(jobs_.begin() + long(i)); break; }
 }
+constexpr int kBeginNodes = 700;      // (what the beginning of a search costs - the flood from its goal, 0.9 ms - in nodes of the search)
 void Manoeuvre::tick() {
     grids_left_ = grids_tick_;
     ++now_;
@@ -609,8 +620,9 @@ void Manoeuvre::tick() {
     while (budget > 0 && !jobs_.empty()) {
         if (turn_ >= jobs_.size()) turn_ = 0;
         Job& j = *jobs_[turn_];
-        const int before = j.search.expanded();
         const auto j0 = std::chrono::steady_clock::now();
+        if (j.grid) { j.search.begin(std::move(j.grid), j.rq); j.grid.reset(); budget = std::max(budget - kBeginNodes, 1); }
+        const int before = j.search.expanded();
         const bool fin = j.search.step(std::min(budget, 800));
         j.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - j0).count();
         const int used = j.search.expanded() - before;

@@ -995,6 +995,9 @@ One car's step cost 9 - 13 ms every seven seconds: a commuter that was stuck ask
 
 - **Ground heights** are asked on the workers (`PlanLand::parallel`, given `jobs::parallel_for`): 3.5 -> 1 ms. The same square, cell for cell (`test_manoeuvre.cpp`).
 - **The colliders by place** (`people/security_world.cpp` `solid_grid`) are four lists, each sorted again only when one of its own changed. It was one list of 58 000, sorted again for every bush that streamed in; the first sorting (3 ms) is done at the start.
+- **The square again, 2026-12-31**: 5 ms of one step -> 2.6, the same squares and plans. The distance field's columns are two plain sweeps over whole rows instead of envelopes
+  (`manoeuvre.cpp squares_to`, 1.0 -> 0.5 ms); the lanes know the ground every 24 of their points cover (`Lane::box`, 0.4 - 0.9 -> 0.1); a search begins in the step after its square
+  was painted (`Manoeuvre::tick`, 0.9 ms). A test drive at 40 m/s down the middle of the road hits the traffic and stands there burning: look at a picture before believing its passes.
 - Finding it: `VIBE_LOG_NPC_COST=1` gives each system's mean and worst step, `VIBE_LOG_PLAN=1` says what each square took to paint.
 
 ## What stuttered in a drive (2026-12-29)

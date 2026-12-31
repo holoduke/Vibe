@@ -290,7 +290,7 @@ public:
     const std::unordered_map<uint32_t, std::shared_ptr<const Plan>>& shown() const { return shown_; }
 
 private:
-    struct Job { int ticket; PlanSearch search; double ms = 0.0; };
+    struct Job { int ticket; PlanSearch search; double ms = 0.0; std::shared_ptr<const PlanGrid> grid; PlanRequest rq; };      // (grid: not begun yet)
     struct Proven { std::shared_ptr<const Plan> plan; int age = 0; };
     std::vector<std::unique_ptr<Job>> jobs_;
     std::unordered_map<int, std::shared_ptr<const Plan>> ready_;      // (null: failed)
