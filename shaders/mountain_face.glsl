@@ -23,7 +23,14 @@ void mf_side(vec2 q, float fp, out vec3 c, out vec3 n) {
     const float layer = gfx.scan.z + ceil((gfx.scan.y - gfx.scan.z) * 0.25 - 0.01) + 1.0;      // (the layer after the small stones': rock_scans.cpp)
     // (the beds bend over a hundred metres: level rows of pieces were a ripple over a whole mountain)
     q += vec2(12.0, 26.0) * (vec2(rs_vn(q.yx * vec2(0.013, 0.004) + 7.0), rs_vn(q * vec2(0.010, 0.004))) - 0.5);
-    float lod = log2(max(0.6 * fp * gfx.scan.w / 48.0, 1.0));      // (fp is told generously)
+    // (0.6 fp is a pixel of the picture as it is drawn; under an upscaler, which finds finer detail over the frames, as much finer as every other
+    //  texture is read. Without that the rock was a blur beside sharp ground from 100 m on - 2026-12-31. Not in the baked picture: nothing gathers there)
+#ifdef VIBE_BAKE
+    const float finer = 0.0;
+#else
+    float finer = RM_TEX_BIAS;
+#endif
+    float lod = max(log2(0.6 * fp * gfx.scan.w / 48.0) - finer, 0.0);
     c = vec3(0.0); n = vec3(0.0);
     float sum = 0.0;
     for (int k = 0; k < 2; ++k) {
@@ -44,7 +51,7 @@ void mf_side(vec2 q, float fp, out vec3 c, out vec3 n) {
     }
     c /= sum;
     vec2 g = abs(fract(q / 16.0 + 0.31 * rs_vn(q * 0.03)) * 2.0 - 1.0);
-    float lod2 = log2(max(0.6 * fp * gfx.scan.w / 8.0, 1.0));
+    float lod2 = max(log2(0.6 * fp * gfx.scan.w / 8.0) - finer, 0.0);
     float l = dot(textureLod(u_scan_col, vec3(g, layer), lod2).rgb, vec3(0.3333)) / 0.22;
     c *= mix(1.0, clamp(l, 0.3, 1.9), 0.6);
     n = normalize(n);
@@ -82,6 +89,15 @@ void mountain_face(vec3 p, vec3 N, float fp, out vec3 alb, out vec3 grad) {
     } else ph = vec3(1.0);
     alb = mf_tone(p, smoothstep(0.15, 0.6, 1.0 - abs(N.y)) * (1.0 - smoothstep(0.5, 1.8, fp))) * ph;      // (nor the beds' stripes from afar, one every 15 m)
     grad = -1.35 * lean;
+}
+// THE SAME ROCK BELOW THE MOUNTAINS (2026-12-31, the owner: "make sure that the rocks ... still have proper blending at various distances"). Between two
+// walls on a hill of 60 or 90 metres lay the old grey, a blurred cloud with straight edges among sharp rock. From afar only (80 to 160 m): close by, on
+// a road's cutting, the picture's clefts were dark stripes across the bank. Not on the sea cliffs nor the volcano's cone, whose rock is another.
+float rock_low_share(vec3 p, float t) {
+    float k = smoothstep(80.0, 160.0, t);
+    if (k > 0.0 && scene.globe_info.x <= 0.5) k *= smoothstep(2550.0, 3400.0, distance(p.xz, brunaCentre));
+    if (k > 0.0) k *= 1.0 - smoothstep(0.0, 0.35, scl_zone(p.xz));
+    return k;
 }
 #endif
 #endif

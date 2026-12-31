@@ -104,18 +104,28 @@
     // A MOUNTAIN'S STEEP FACE FROM AFAR (2026-12-31): the picture is laid out from above, and down a slope of 50 or 60 degrees its texels are drawn out
     // into brush strokes. The rock there is one cheap picture seen from in front (mountain_face.glsl): it is laid over once more, per pixel. Not
     // where snow lies in the picture (nothing else up there is that bright), nor far off, where it is a mean colour anyway.
-    if (rm_baked && !water_only && pos.y > 100.0 && t > 14.0 && t < 1800.0 && hw_pave < 0.1) {
-        float mk = mountain_share(pos) * smoothstep(14.0, 30.0, t) * (1.0 - smoothstep(1300.0, 1800.0, t)) * (1.0 - smoothstep(0.24, 0.38, dot(mate, vec3(0.3333))));
+    // Below the mountains the same, from further off and on steeper faces: from 53 degrees on, where the palette is rock already (rock_low_share). And the
+    // slopes just under either limit keep the colour of the picture, moss, earth or stone, and take the light and dark and the relief of the
+    // rock: they were the smears between the sharp faces. Nothing is looked up for ground that is not steep in the picture.
+    if (rm_baked && !water_only && (pos.y > 100.0 || (nor.y < 0.80 && t > 80.0)) && t > 14.0 && t < 1800.0 && hw_pave < 0.1) {
+        float mk = smoothstep(14.0, 30.0, t) * (1.0 - smoothstep(1300.0, 1800.0, t)) * (1.0 - smoothstep(0.24, 0.38, dot(mate, vec3(0.3333))));
         vec3  mn;
         if (mk > 0.01 && rm_bake_macro_n(pos, t, mn, 0.4)) {
             if (g_patch_steep > 0.0) mn = normalize(mix(mn, g_patch_n, g_patch_steep));
-            mk *= smoothstep(0.27, 0.43, 1.0 - mn.y + 0.10 * (tile_noise2(pos.xz, 0.09, vec2(6.0)) - 0.5));
-            if (mk > 0.01) mk *= (1.0 - smoothstep(0.0, 0.35, sand_ground(pos.xz))) * (rm_dry_on() ? 1.0 - smoothstep(0.3, 0.5, rm_dry(pos.xz)) : 1.0);
-            if (mk > 0.01) {
-                vec3 mf_alb, mf_grad;
-                mountain_face(pos, mn, t * 2.0 * scene.viewport.w, mf_alb, mf_grad);
-                mate = mix(mate, mf_alb, 0.92 * mk);
-                nor  = normalize(mix(nor, normalize(mn - mf_grad), 0.85 * mk));
+            float ms = 1.0 - mn.y + 0.10 * (tile_noise2(pos.xz, 0.09, vec2(6.0)) - 0.5);
+            if (ms > 0.16) {
+                float hi = mountain_share(pos), lo = hi < 0.99 ? rock_low_share(pos, t) : 0.0;
+                mk *= (1.0 - smoothstep(0.0, 0.35, sand_ground(pos.xz))) * (rm_dry_on() ? 1.0 - smoothstep(0.3, 0.5, rm_dry(pos.xz)) : 1.0);
+                float md = mk * max(hi * smoothstep(0.16, 0.28, ms), lo * smoothstep(0.28, 0.42, ms));       // (its light and dark)
+                mk *= max(hi * smoothstep(0.27, 0.43, ms), lo * smoothstep(0.40, 0.56, ms));                 // (its colour)
+                if (md > 0.01) {
+                    vec3 mf_alb, mf_grad;
+                    mountain_face(pos, mn, t * 2.0 * scene.viewport.w, mf_alb, mf_grad);
+                    float mf_l = clamp(dot(mf_alb, vec3(0.3333)) / dot(kMountainRock, vec3(0.3333)), 0.45, 1.8);
+                    mf_alb *= pow(mf_l, -0.3);                                   // (calmer: read as sharp as this it was salt and pepper beside the walls)
+                    mate = mix(mate * mix(1.0, mf_l, 0.65 * md), mf_alb, 0.92 * mk);
+                    nor  = normalize(mix(nor, normalize(mn - mf_grad), 0.85 * max(mk, 0.7 * md)));
+                }
             }
         }
     }
@@ -839,12 +849,15 @@
                     mountain *= 1.0 - smoothstep(0.0, 0.35, sand_ground(pos.xz));
                     steep = mix(steep, smoothstep(0.27, 0.43, 1.0 - g_slope_n.y + 0.10 * (tile_noise2(pos.xz, 0.09, vec2(6.0)) - 0.5) + 0.05 * (nD.a - 0.5)), mountain);
                 }
+                bool old_rock = mountain < 0.99;      // (what the photographed rock covers whole is not worked out)
+#else
+                const bool old_rock = true;
 #endif
                 if (steep > 0.01) {
                     rm_cliff = steep * dw;
                     rm_cliff_sand = smoothstep(0.0, 0.35, sand_ground(pos.xz));     // (full in the country: its 28 m noise let the grey rock through - fourth pass)
                     // (the grey rock's own colour is worked out only where some of it shows: on pure sandstone nothing of it is left)
-                    if (rm_cliff_sand < 0.999) {
+                    if (rm_cliff_sand < 0.999 && old_rock) {
                         // beds: bands a metre or two thick along the region's bedding (rock_structure.glsl:
                         // level, dipping or upright), their line wandering along the face
                         float along = dot(pos.xz, vec2(0.071, 0.053));
@@ -857,7 +870,7 @@
                     // The breaker pattern and the colour strip by altitude, shared with the rock
                     // formations (rock_breaker.glsl): a formation and the cliff behind it carry the same beds.
                     vec3 fr_g = vec3(0.0);
-                    {
+                    if (old_rock) {
                         float rk_bm;
                         vec3  rk_tone = rk_breaker(pos, nor, t, fp, rm_cliff_grad, rk_bm);
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)

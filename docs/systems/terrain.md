@@ -561,6 +561,14 @@ The same flight then had 6 late walls over 12 pixels in one run and none in the 
 
 **Rock has a shader of its own** (`cube_gbuf_rock_batch.frag`: `cube.frag` with `VIBE_ROCK_ONLY`). Nearly all of its cost was the pixel shader, not its triangles: the shader for every object asks each pixel about paint, glass, cloth and some twenty kits. The rock build needs 80 registers for 128 and is 420 kB for 1.84 MB. `mesh_part_cull.comp` puts rock (flag 64, `PartCullState::rock`) on a list of its own that is drawn right after the others. Pass `w_castle` at 3440 x 1400: hills 1.11 to 0.47 ms, cliff by the coast road 2.00 to 0.90, coast road 1.37 to 0.63. The pictures are the same. Until its pipeline is there, and in the forward pass, rock is drawn by the general shader. `VIBE_ROCK_LEVEL=0/1/2` gives every rock one of its three meshes, to compare them.
 
+**The slope between the walls** (2026-12-31). The ground's picture is laid out from above, so a steep slope showed it in brush strokes, or as a blurred grey cloud with straight edges between two sharp walls. `terrain_rm_main_ground.glsl` lays the mountains' photographed rock (`mountain_face.glsl`) over a baked pixel. Three changes:
+
+- It is read as finely as every other texture under an upscaler (`RM_TEX_BIAS`); it was a step or more too coarse.
+- Slopes just under its limit keep their own colour, moss, earth or stone, and take the rock's light, dark and relief (`md`).
+- Below 100 m it does the same from 80 to 160 m off and from 53 degrees on, where the palette is rock already (`rock_low_share`). Not closer: on a road's cutting its clefts were dark stripes.
+
+Cost: 0.08 ms in `w_terrain_read` with a mountain in view. Shimmer over seven frames is unchanged (0.70). Views: `300,190,-300,0.9,-0.12,14` and `G687,60,804,-0.18,-0.2,14`; `VIBE_ROCK_FAR=40` takes the walls away to show the slope.
+
 ## Rock contacts
 
 The formation material sets `g_gp_self_rock` in `cube_main_surfaces.glsl`. Use that flag in `cube.frag` because both ordinary formations and aircraft paint use normal index -9. Loose boulders take the earlier vegetation mesh path. Both paths use `ground_paste.glsl` to sample the ground beneath the rock and reject highway paving. The terrain bake already stores a world-space normal.
