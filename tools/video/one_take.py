@@ -214,8 +214,9 @@ def steer(ca, cb, n, path, o):
         H = h + turn * (i + round((a1 - hm) / turn))
         for j in (-1, 0, 1):
             Y = yb + turn * (j + round((a1 - b0) / turn))
-            for pull in (0, .03, .3, 1, 3, 10, 40):
+            for pull in o.get('pulls', (0, .03, .3, 1, 3, 10, 40)):
                 y = np.degrees(line(ya, Y, H, pull)); off = np.abs(y - np.degrees(H))      # (looking back while it dashes on: the worst of all)
+                if o.get('short') and abs(y[-1] - y[0]) > 185: continue      # (the short way round, whatever it does on the way)
                 c = hard(y) / 160 + np.abs(rate(y)).max() / 160 + .7 * swings(y, 2.0) + (fast * np.clip(off - o.get('aside', 45), 0, 130)).sum() / 25 + max(0, abs(y[-1] - y[0]) - 200) / 120
                 if best is None or c < best[0]: best = (c, y, pull, H)
     c, yaw, pull, H = best; best = None; k = o.get('look', -8); k = k if np.ndim(k) == 0 else float(np.mean([v for _, v in k])); 

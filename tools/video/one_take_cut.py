@@ -23,23 +23,23 @@ NEO_FIRST, NEO_LONG = 900, 24.0      # (the city's flight: the picture of its ru
 _u = np.linspace(0, 1, 251); _s = _u * NEO_LONG; _e = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
 NEO_HOUR = list(zip(_u, np.where(_s < 12, sun(17.9, 24.0, _e((_s - .3) / 5.6)), sun(24.0, 32.8, _e((_s - NEO_LONG + 6.6) / 6.5)))))
 exec(open('tools/video/crash_cut.py', encoding='utf8').read())      # crash()
-# (the race car's flames: he lifts, the gears go down one after the other, and off he goes)
-TUN = (1048, 1345, 1467, 2466, 1682, 2132)      # (the pictures `plan` names: he is in, he lifts, he is slowest, he is out; from where to where the middle is left out)
-TUN_FLAMES = [(TUN[1] + a, b) for a, b in [(5, .8), (16, .45), (27, .95), (41, .5), (52, 1), (66, .6)]] + [(TUN[2] + a, b) for a, b in [(3, 1), (38, .8), (84, .7), (139, .75)]] + [(TUN[3] - 70, .7), (TUN[3] - 40, .8), (TUN[3] - 12, .5)]
+# (the race car's flames)
+TUN = (1828, 2704)      # (the pictures `plan` names: he is in, the camera is out)
+TUN_FLAMES = [(TUN[0] + a, b) for a, b in [(-300, .6), (-292, .3), (-150, .7), (-141, .35), (118, .85), (127, .5), (212, 1), (222, .6)]]      # (as he changes up)
 RACE_FLAMES = [(2522, .7), (2531, .35), (2546, .55), (2565, .4), (2582, .72), (2601, .35), (2640, .5), (2668, .62)]      # (and in the race: he brakes for the first corner, the camera behind his pipes)
-TRIM_END = 69      # (what is left of the boat's run after the megalodon's bite)
+TRIM_END = 80      # (what is left of the boat's run after the megalodon's bite)
 SCENES = [
  dict(name='space', move='space', cut=None, hour=8.9, far_out=60000, at=(1700, 60, 4080, 0, 0), more='VIBE_TEST_WEATHER_SEQ=3:clear;cfg:cloud_res=0.5'),      # (from 9000 km to the satellite, tools/planet/satellite.py; the flight after it is the rest of the way down)
- dict(name='apartment', move='apartment', cut=(700, 1096), hour=9.0, far_in=24, far_out=44),
+ dict(name='apartment', move='apartment', cut=(700, 1481), hour=9.0, far_in=700, far_out=44),
  dict(name='sports', move='sports', drive=1, cut=(1400, 1860), hour=9.1, at=(1636, 68, 4053, 3.0, 0), more='VIBE_FILM_BALL=1'),
  dict(name='carPark', move='carPark', cut=None, hour=9.2, far_in=60, far_out=90, at=(1757, 68, 4060, 3.1, 0)),
  dict(name='powerRound', move='powerRound', cut=None, hour=9.9, far_in=220, far_out=1500, at=(1705, 32, -3850, 0, 0)),
  dict(name='hike', move='hike', drive=1, till=1560, cut=None, hour=10.6, held=0, far_in=9, far_out=900, at=(-2682.0, 200, 1666.8, 3.14, 0),
       more='VIBE_TEST_TPS=1;VIBE_TEST_WEAPON=3;cfg:player_mh=1;VIBE_FILM_WALK=260:walk:-2682.0,1666.8/-2686.0,1673.7/-2689.9,1680.6/-2693.7,1687.6/-2690.3,1694.6/-2691.4,1702.4/-2693.8,1710.1/-2691.2,1717.2/-2696.2,1722.7/-2703.1,1726.7/-2710.3,1730.1/-2711.1,1736.4/-2716.1,1741.9/-2723.1,1745.7',
       cam='VIBE_FILM_CAM=0:60:pe0.25:4.5,1.3,-11,0,2.9,3,62'),
- dict(name='tunThrough', under=1, move='tunThrough', drive=1, engine=f'comet27 tunnel={TUN[0]},{TUN[3]} gear=0,{TUN[1] + 6},5:{TUN[1] + 6},{TUN[1] + 27},4:{TUN[1] + 27},{TUN[1] + 52},3:{TUN[1] + 52},{TUN[2]},2:{TUN[2]},{TUN[2] + 83},1 whine=1.2 pitch=1.26 near=13 bang=' + ':'.join(f'{a},{b}' for a, b in TUN_FLAMES), cut=None, till=3400, hour=[(0, 11.3), (1, 11.6)], held=0, far_out=140, jump=TUN[4:],
+ dict(name='tunThrough', under=1, move='tunThrough', drive=1, engine=f'comet27 tunnel={TUN[0]},{TUN[1]} whine=1.2 pitch=1.26 near=13 bang=' + ':'.join(f'{a},{b}' for a, b in TUN_FLAMES), cut=None, till=3260, hour=[(0, 11.3), (1, 11.6)], held=0, far_out=140,
       at=(float(ROUTE[0]), float(ROUTE[1]) + 1.6, float(ROUTE[2]), 0, 0),
-      more=f'VIBE_NO_WILDLIFE=1;VIBE_TEST_CAR=46;VIBE_TEST_JEEP_AT={ROUTE[0]},{ROUTE[2]};VIBE_TEST_DRIVE_GO=600;VIBE_TEST_DRIVE=file:20:tools/video/tunnel.route;VIBE_FILM_PUSH=tools/video/tunnel.push;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in TUN_FLAMES) + ';cfg:exposure_speed_up=3;' + DRIVE),
+      more=f'VIBE_NO_WILDLIFE=1;VIBE_TEST_CAR=46;VIBE_TEST_JEEP_AT={ROUTE[0]},{ROUTE[2]};VIBE_TEST_DRIVE_GO=600;VIBE_TEST_DRIVE=file:20:tools/video/tunnel.route;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in TUN_FLAMES) + ';cfg:exposure_speed_up=3;' + DRIVE),
  dict(name='neoCity', under=1, move='neoCity', cut=(NEO_FIRST, NEO_FIRST + 1 + int(60 * NEO_LONG)), hour=NEO_HOUR, far_in=800, far_out=800, at=(-22666, 51.4, -1900, 0, 0)),      # the city of towers through a day and a night (held: what is small there - the shops' goods, stools, lamps, people - comes with him)
  dict(name='neoAir', move='neoAir', drive=1, till=2600, cut=None, trim=30, hour=9.0, held=0, under=1, far_in=300, far_out=60, at=(-23740, 61, 330, 0, 0), more='VIBE_FILM_JET=1;VIBE_TEST_CHARTER=2,outneo,30'),      # its airport: one of the charter's aircraft goes
  *CRASHES,
@@ -55,12 +55,12 @@ SCENES = [
  dict(name='rocket', move='rocket', cut=(700, 1100), hour=18.9, far_out=70, at=(1440, 37.7, 905, 0, 0), more='VIBE_TEST_ROCKET=1', cam='VIBE_TEST_ROCKET_CAM=1', eye='rocketRide'),
  dict(name='chute', drive=1, waves=1, cut=(200, 410), hour=14.2, held=0, far=14, at=(1550, 76, 730, 1.14, -0.05), more='VIBE_TEST_ROCKET_UP=9.35;VIBE_TEST_DROP=210;VIBE_TEST_TPS=1;BODY=1;VIBE_TEST_PLAY=218:D|319:-'),
  dict(name='boat', under=1, move='boat', drive=1, waves=1, cut=None, trim=TRIM_END, jump=(1454, 1455, 0), till=1900, hour=14.4, held=0, far_in=12, at=(1864, 1.6, -1106, 0, 0),      # (at full speed when the camera comes; it lets go of the boat, goes under water and the megalodon has it: cut on its bite. jump: the one picture in which the water next to the lens comes out dark)
-      more='VIBE_TEST_BOAT=520,1,1,0,9;VIBE_TEST_BOAT_AT=1858,-1100,0;BODY=1;VIBE_TEST_MEGALODON=3,1485,70,22,0.08;VIBE_TEST_SHARK_PREY=1;VIBE_TEST_SHARK_EATS=1'),
+      more='VIBE_TEST_BOAT=520,1,1,0,9;VIBE_TEST_BOAT_AT=1858,-1100,0;BODY=1;VIBE_TEST_MEGALODON=3,1400,70,22,0.08;VIBE_TEST_SHARK_PREY=1;VIBE_TEST_SHARK_EATS=2,0.3,0'),
 ]
 FLIGHTS = {
  # (the owner, 2026-12-31: "in a lot of cases the camera shortly moves backwards and then suddenly fast forwards to the new location. Not nice. Move in one dir action": each goes on as its
  # scene ends, over as a ball that is thrown - "I like the parabolic movement to the airplane. Things like that, use it more" - and comes in as the next one begins)
- ('space', 'apartment'): dict(fall=1, s=4.2, down=-62, tail=40, look=[(.2, -84), (.45, -72), (.7, -30), (.86, -11)], tip_in=.5, clear=0),      # down upon the town, and flat out to the window
+ ('space', 'apartment'): dict(s=5.2, via=[(2035, 5200, 2350)], high=0, clear=0, look=-62, lean=4, give=10, take=60, aside=180, pulls=(0,), short=1),      # straight down upon the town, the picture upright all the way, and out of it toward the tower
  ('apartment', 'sports'): dict(s=2.4, look=-24, high=0, clear=12),      # down round the tower to the field
  ('sports', 'carPark'): dict(s=2.4, look=-14),                          # (round the foot of the tower)
  ('carPark', 'powerRound'): dict(s=4.4, tail=56, lead=70, look=[(.3, -6), (.6, -8)], high=260),      # out over the coast and along it

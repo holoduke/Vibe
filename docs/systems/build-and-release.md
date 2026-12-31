@@ -380,7 +380,7 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      tunnel in three seconds, its lamps streaks); its engine is heard as fast without a higher pitch. A drive's own speeds: a route file's fourth number (places.md).
      `VIBE_FILM_FLAMES="<frame>,<size>;..."` lets the race car's exhausts flame when the film needs it (in the game it is chance), and `bang=` gives each its crack.
      **The long road was made anew?** Then the film's drives lie beside it: `python tools/video/routes.py` lays them on it as it is now (`tunnel.route`: what the race car
-     drives; `tunnel.push`: where it is pushed on or held back, `VIBE_FILM_PUSH`; `tunnel.road`: the camera's own way beyond the tunnel) and says where the tunnel's mouths are (`MOUTHS` in `moves_cut.py`); then the test drive.
+     drives; `tunnel.road`: the camera's own way beyond the tunnel) and says where the tunnel's mouths are (`MOUTHS` in `moves_cut.py`); then the test drive.
    - **Neo City's part** (2026-12-30, the owner: "update promo video with new city"): out of the tunnel, along the road and over the crest before the city, round all of the city and
      through it (`neo_city`: every key of it was laid beside the boxes of all the buildings). Its trains go by the film's clock like everything else; `PHASE` in `tools/planet/neo_line.py` is the offset
      of their timetable that brings one under the camera at the lakes. As long as the pictures from `tunThrough` to `neoAir` stay as many, none of the other scenes has to be filmed again.
@@ -398,6 +398,16 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      were made taller (2026-12-31) the second and the third crash, the castle and the flight out of the bowling hall began inside a crown; their first keys, and the hall's `skip=`, now lie over the tops
      (`film.py flashes` on the laid film finds them: a picture or two of leaves). What a scene sets for its place, the flight into it must set too (`more=` in `FLIGHTS`): the beach bar stood empty and
      dark until eight pictures before its scene. `jump=(from, to, 0)` leaves pictures out without laying the two ends over each other.
+   - **Eight more** (2026-12-31, late, the owner's list; film58). *The opening*: `space` begins 17 500 km off with the whole earth, goes round the satellite, and the flight after it falls nearly straight down
+     (`FLIGHTS` options: `aside` where the bend lies, `pulls=(0,)` no pull of the look, `short=1` never the long way round); `apartment` stops 1200 m off the tower, so that it is seen from its foot to its mast, comes low
+     toward it and goes up and in by the window in one long throw. *The mountain road* before the tunnel (class `Along`): a kilometre and a half of it behind the car, nearer and nearer. *The tunnel*: the car goes on as it does and the
+     camera pulls out, passes it and is faster every moment (class `Road`; it starts with the car's own speed: with less, the car seemed to jump away). *The dive* (class `Sink`): one movement, never faster again and
+     never still. *The megalodon* comes at 100 pictures after the camera lets go, so the eye is not alone in empty water for long; it bites with its mouth, not its nose (`npc/shark.h` `mouth`), and
+     `VIBE_TEST_SHARK_EATS=2,0.3,0` lets the camera look on down its throat. The scene ends on the first black picture (`TRIM_END`). *The bus on the coast road* (`intro.seq`, shot 6): low behind it with the rock close on
+     the right, into the sunrise.
+   - **One clock for a picture** (2026-12-31, the owner: "person is falling and legs are twisting"): what goes by the world's time (a bowler, the crane, the lava, wind and water) was read at the *end* of a
+     picture, when the film's clock had already run on by what that picture took to draw; a slow one put everybody 0.2 s ahead and the next one back. `FilmSys::hold` holds the clock for the whole
+     picture. And `character_animator.cpp` no longer takes one such hop for speed when it blends out of it (test `[bowler][hop]`: no foot off the ground by it).
    - **Behind the car, past it and out** (the owner: "when behind the car the camera should go faster, then the car go out of the tunnel, continue following the road quickly, then fly to the new city"): he goes
      down through the gears and is off, the camera pulls out, goes by him on the other lane and runs out into the light and along the road by itself (`Road`: as fast as the bends let it, higher and higher, till it
      flies). Everything at the speed it happens: a kilometre and a half of tunnel is too long for that, so `jump=(from, to)` leaves out the middle, where every ring looks like the last, the one laid over the other.
