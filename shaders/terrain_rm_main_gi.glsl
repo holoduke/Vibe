@@ -492,13 +492,16 @@
         }
     }
     vec3 col = mate * lin + gi_indirect;
+    vec3 rr_light = lin + gi_indirect / max(mate, vec3(1e-3));      // (all the light on it, the rays' noise with it: g_rr_albedo below)
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_BAKE)
     // Snow: what the sun does in it, and single crystals that flash. (snow_surface.glsl)
     if (mate.g > 0.42 && hw_pave < 0.5) {
         float sw = snow_of(mate) * (1.0 - hw_pave) * (1.0 - sand_cov);
         if (sw > 0.01) {
             vec3 sunl = scene.sun_color.rgb * (scene.sun_color.a * sha * cl_sh);
-            col += mate * sunl * snow_light(n_macro, nor, -rd, sunDir, g_snow_press) * sw;
+            vec3 in_snow = sunl * snow_light(n_macro, nor, -rd, sunDir, g_snow_press) * sw;
+            col += mate * in_snow;
+            rr_light += in_snow;
             float spx = t * 1.5 * scene.viewport.w;
             if (t < 30.0 && dif > 0.02)
                 col += sunl * (2.4 * sw * (1.0 - smoothstep(9.0, 30.0, t)) * snow_glint(pos, nor, -rd, sunDir, spx));
@@ -720,6 +723,12 @@
     // ao_shaped drives the AO contour, so the 'AO darkness' slider
     // tunes the curve and 'AO final strength' tunes how much that
     // curve actually shows up on screen.
+#if !defined(VIBE_WATER) && !defined(VIBE_BAKE)
+    if ((scene.rt_flags.x & 2) != 0) {
+        g_rr_albedo = clamp(col / max(rr_light, vec3(1e-4)), vec3(0.0), vec3(1.0));
+        g_rr_normal = nor;
+    }
+#endif
     col *= sl_ao_final(ao_shaped);      // (surface_light.glsl)
     // From the air: beyond the range of the occlusion and shadow terms above the ground
     // was fully lit, a step brighter than the land near the camera (snow went to plain

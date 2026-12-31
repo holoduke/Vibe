@@ -80,6 +80,19 @@ hold it at a slant too.
 
 All but the light and the spindrift runs in the baked ground, once per texel. The water and the light builds of the shader keep the old rule (the water build is at the compiler's limit).
 
+## Shadow edges without grain: what the ground tells Ray Reconstruction (2026-12-31)
+
+In winter the soft edge of every shadow on snow was a grey speckle. The sun's rays carry noise that changes every frame, and Ray Reconstruction is there to take it out. It does
+so by dividing the picture by the colour it is told the surface has. The ground is lit in its own shader, and `rr_guides.comp` told it the *lit* picture as that colour
+(`color_as_albedo`), with a constant normal: so the noise counted as texture, on all ground. Soil and stones hid it, snow did not.
+
+The ground now hands over its own colour and normal: `g_rr_albedo` (`terrain_rm_main_gi.glsl`) is the finished colour divided by the light that carries the noise (`rr_light`), so
+glints, foam and wet sheen stay in it as detail. It goes into the G-buffer's colour and normal, which nothing else reads of a lit material, with `.a` = 1/3 as the mark.
+What is laid over the ground afterwards must change that colour too, or its edges are taken for light: `paint.frag` (road paint) and `gpu_decal_apply.comp` (marks, blood) do.
+
+Measured on held views: the change from frame to frame is 44 % smaller on half-shaded snow and 14 % smaller on a forest floor, steps one can see 60 % fewer; the detail of eleven
+kinds of ground is within 1 to 5 %; no cost. Without Ray Reconstruction nothing changed: there the noise stands still on the ground on purpose (`terrain_rm_sun.glsl`).
+
 ## Deep snow, waded through (2026-12-30)
 
 The owner: "absolutely make snow super nice". Until now winter's snow was a few centimetres everywhere and only within 26 m of the eye, and feet left flat prints in it. Now it lies 10 to 60 cm deep, and whoever walks through it makes a furrow.

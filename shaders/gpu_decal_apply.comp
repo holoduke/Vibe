@@ -288,6 +288,7 @@ void main() {
                 if (pre) {
                     vec4 s = texelFetch(u_scene, pix, 0);
                     sc = vec4(s.rgb * (albedo / 0.2), s.a);
+                    if (g1.a > 0.17) g0.rgb = clamp(g0.rgb * (albedo / 0.2), vec3(0.02), vec3(1.0));      // (the ground's colour as Ray Reconstruction is told it: rr_guides.comp)
                 } else {
                     sc = texelFetch(u_scene, pix, 0);
                     g0.rgb = albedo;
