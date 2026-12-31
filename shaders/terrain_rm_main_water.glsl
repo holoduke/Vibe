@@ -846,8 +846,12 @@
                             wt_aer = max(wt_aer, wfall * mix(0.4, 0.9, broken));           // (the air in it: opaque, pale - no looking through)
                             // (2026-11-28: the body was still laced - bubble walls with holes - and mixed at 75-95 %,
                             //  so the trees behind the eye showed in it as a mirror. The reference's body is opaque.)
-                            wt_fall_k = max(wt_fall_k, wfall * mix(mix(0.36, 0.72, broken), 1.0, torn));
-                            wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * ((s2 - 0.5) * 0.6 * wfall));      // (the strands ripple the sheet across)
+                            wt_fall_k = max(wt_fall_k, wfall * mix(mix(0.60, 0.85, smoothstep(0.03, 0.5, dfall)), 1.0, torn));
+                            // (lit and shaded as the curtain before it, which leaves it bare at the sides: it was one flat pale wedge there - 2026-12-31)
+                            wt_rope = wfall; wt_rope_w = mix(mix(0.60, 0.85, broken), 1.0, torn);
+                            wt_rope_sh = 0.35 + 1.45 * look.y * look.y;
+                            wnor = normalize(mix(wnor, normalize(vec3(0.75 * rv.x, 0.66, 0.75 * rv.y)), 0.82 * wfall));
+                            wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * (clamp(fw.slope.x * 0.20, -0.4, 0.4) * wfall));      // (the strands ripple the sheet across)
                         }
                         // A RIVER'S CHUTE (2026-12-24; the owner: "ugly lines, make it more realistic"). A brook's strands spread
                         // over twenty metres of smooth slope read as marbled plastic: wide soft bands in two flat tones. White water
@@ -876,7 +880,7 @@
                             if (side_k > 0.02 && side_k < 0.98) {
                                 const FallWater f2 = fall_water(side_k < 0.5 ? wt_st.fx + 57.0 : wt_st.lat, tfall, wave_t, 9.81 * tfall, px);
                                 const float k2 = min(side_k, 1.0 - side_k);
-                                fw.body = mix(fw.body, f2.body, k2); fw.clump = mix(fw.clump, f2.clump, k2); fw.grain = mix(fw.grain, f2.grain, k2); fw.slope = mix(fw.slope, f2.slope, k2);
+                                fw.body = mix(fw.body, f2.body, k2); fw.grain = mix(fw.grain, f2.grain, k2); fw.slope = mix(fw.slope, f2.slope, k2);
                             }
                             // HOW MUCH WATER GOES OVER HERE (the curtain's own rule): tongues that stay where they are, thin veils between them
                             const float flow = mix(1.0, fall_flow(wt_st.lat, floor(wt_st.seg), wave_t), smoothstep(0.4, 1.0, wt_st.slope));
@@ -895,7 +899,7 @@
                             // (white water scatters the light in itself: it has little of the shine and shade of the smooth body under it -
                             //  with the whole of it the face was folded satin)
                             wnor = normalize(mix(wnor, normalize(vec3(0.75 * rv.x, 0.66, 0.75 * rv.y)), 0.82 * wrope));
-                            wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * (clamp(fw.slope.x * 0.45, -0.6, 0.6) * wrope));
+                            wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * (clamp(fw.slope.x * 0.20, -0.4, 0.4) * wrope));
                         }
                         float wland = wt_st.foot * smoothstep(1.0, 1.8, scene.stream_pts[max(int(wt_st.seg), wt_st.rng.x + 1) - 1].z - scene.stream_pts[max(int(wt_st.seg), wt_st.rng.x + 1)].z);
                         if (wland > 0.0) {
@@ -2838,11 +2842,7 @@
                     // The open sea uses its own foam below, so it can skip both cell searches.
                     if (wt_seak < 1.0) {
                         vec2  fq = wpos.xz + vec2(wave_t * 0.06, -wave_t * 0.04) + (lap_n - 0.5) * 0.25;
-                        float c1 = foam_cells(fq * 3.2 + 0.15 * sin(wave_t * 0.7 + fq.yx * 2.0));
-                        float c2 = foam_cells(fq * 8.5 + 7.3);
-                        float wall1 = 1.0 - smoothstep(0.04 + 0.22 * thick, 0.16 + 0.55 * thick, c1);
-                        float wall2 = 1.0 - smoothstep(0.03 + 0.15 * thick, 0.14 + 0.40 * thick, c2);
-                        lace = max(wall1, 0.75 * wall2 * mix(0.4, 1.0, wall1 + thick));
+                        lace = wt_foam_lace_at(fq * 0.7 + 0.03 * sin(wave_t * 0.7 + fq.yx * 2.0), thick);
                     }
                     // THE SEA'S FOAM (2026-12-01, "the foam on the beach reads as polka dots"): the cell walls
                     // above (Voronoi F1 thresholds) left round holes of equal size everywhere - a lake's lace
@@ -3216,7 +3216,11 @@
         //  meets the stone - the last 12 cm of water over it - thicker where the water runs fast)
         if (wt_ob_t > 0.0 && wt_riv_k > 0.001) {
             float cr = (1.0 - smoothstep(0.015, 0.12, wt_ob_d)) * (1.0 - smoothstep(0.08, 0.6, wt_ob_t));
-            float cn = noise2(wpos.xz * 6.0 - wt_riv_flow * (2.0 * mod(wave_t, 120.0))) * 0.6 + noise2(wpos.xz * 15.0 + 7.0) * 0.4;
+            // (carried in two phases of 1.5 s: moved on by the whole clock x a current that is another at every pixel, the froth was
+            //  drawn out within a minute into a comb of fine lines over every stone just under the surface, 2026-12-31)
+            float cc = wave_t / 1.5, c0 = fract(cc), c1 = fract(cc + 0.5);
+            float cn = mix(noise2(wpos.xz * 6.0 - wt_riv_flow * (3.0 * c1) + 7.3 * floor(cc + 0.5)), noise2(wpos.xz * 6.0 - wt_riv_flow * (3.0 * c0) + 5.1 * floor(cc)), 1.0 - abs(1.0 - 2.0 * c0)) * 0.6
+                     + noise2(wpos.xz * 15.0 + 7.0) * 0.4;
             wt_obs_foam = max(wt_obs_foam, cr * smoothstep(0.35, 0.65, cn) * mix(0.45, 0.9, smoothstep(0.5, 2.5, wt_riv_speed)));
         }
         if ((wt_riv_k > 0.001 && (wt_rB > 0.001 || wt_obs_foam > 0.01)) || wt_sw_white > 0.001 || wt_fall_k > 0.001 || wt_rope > 0.001) {

@@ -10,76 +10,65 @@
 //    changed over by the speed (fw_level), as a mip chain is. Nothing is stretched into a line;
 //  - its place across is bent by a slow and a quick sway which grow on the way down.
 // Plain enough to be compiled as C++ too: tools/water/fall_preview.cpp draws it without the game.
-float fw_h(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, vec2(p.y, p.x) + 33.33); return fract((p.x + p.y) * p.x * 7.13 + p.y * 3.77); }
+// (2026-12-31: in whole numbers. It was fract(p * 0.1031) and so on: a cell's corner reached from below and from above is the same
+//  number, but the card works out `i + 1` its own way each time, and after a few minutes of clock the last digits that
+//  differ there were the whole answer - the pattern was cut and shifted at every cell's edge, level lines right across a fall)
+float fw_h(vec2 p) {
+    uint h = uint(int(p.x)) * 374761393u + uint(int(p.y)) * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return float(h ^ (h >> 16)) * 2.3283064e-10;
+}
 float fw_n(vec2 p) {
     vec2 i = floor(p), f = p - i;
     f = f * f * (vec2(3.0) - 2.0 * f);
     return mix(mix(fw_h(i), fw_h(i + vec2(1.0, 0.0)), f.x), mix(fw_h(i + vec2(0.0, 1.0)), fw_h(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-// Clumps: one to a cell, somewhere in it, a round head below and a tail above (c grows upward: later water).
-float fw_clumps(vec2 p) {
-    vec2 i = floor(p);
-    float m = 0.0;
-    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
-        vec2 g = i + vec2(float(x), float(y));
-        float r = fw_h(g + vec2(7.0, 3.0));
-        vec2 d = p - g - vec2(fw_h(g), fw_h(g + vec2(19.0, 41.0)));
-        d.x /= mix(0.34, 0.62, r) * (d.y > 0.0 ? max(1.0 - 0.75 * d.y, 0.12) : 1.0);
-        d.y /= d.y > 0.0 ? 1.05 : 0.30;
-        m = max(m, (1.0 - smoothstep(0.15, 1.0, length(d))) * mix(0.55, 1.0, r));
-    }
-    return m;
-}
 struct FallWater {
     float body;      // how much water there, 0..1 (its mean some 0.5)
-    float clump;     // the dense heads
-    float grain;     // the froth's own grain
+    float grain;     // the froth's own grain, 0..1
     vec2  slope;     // the body's slope across and down the fall, for its light
 };
-// How the octave changes over with the speed v (m/s): the cell's length down the fall is v / f seconds, wanted `len` metres.
-float fw_mass(vec2 q, float f, float sd) { return fw_n(vec2(q.x, q.y * f) + vec2(sd, sd * 1.7)); }
-float fw_body(float lat, float c, float t, float v, float px, out float clump, out float grain) {
-    float amp = min(0.10 + 0.75 * t, 0.9);
-    float x = lat + amp * 0.75 * (fw_n(vec2(lat * 0.55 + 3.0, c * 1.1)) - 0.5) + amp * 0.42 * (fw_n(vec2(lat * 1.9 + 11.0, c * 3.1)) - 0.5);
+// TORN AT EVERY SIZE (2026-12-31). Until now: two broad noises bent by half a metre, with egg-shaped clumps cut out of them. Smooth
+// shapes with smooth outlines, and the light polished them: the falls were folded satin. White water has no outline at any size. Five
+// sizes of it now, each some 2.3 times finer than the last (0.9 m to 3 cm across, two to four times as long), the finer three
+// as ropes (a ridge along the middle of each), bent only a little. `fine` 0 leaves the last two out: what the light needs.
+float fw_rope(vec2 p) { float n = fw_n(p); return 1.0 - abs(2.0 * n - 1.0) * 1.25; }
+float fw_level(vec2 q, float f, float sd, float k3, float k4, float k5, out float grain) {
+    float n2 = fw_n(vec2(q.x * 2.3, q.y * f * 0.62) + vec2(sd + 5.0, 2.0));
+    float r3 = k3 > 0.0 ? mix(0.5, fw_rope(vec2(q.x * 5.3 + 1.1 * n2, q.y * f * 1.15) + vec2(sd + 9.0, 4.0)), k3) : 0.5;
+    float r4 = k4 > 0.0 ? mix(0.5, fw_rope(vec2(q.x * 12.4 + 1.5 * n2 + 0.7 * r3, q.y * f * 2.4) + vec2(sd + 2.0, 12.0)), k4) : 0.5;
+    grain = k5 > 0.0 ? mix(0.5, fw_n(vec2(q.x * 30.0 + 3.0 * n2 + 1.0 * r4, q.y * f * 6.0) + vec2(sd + 3.0, 6.0)), k5) : 0.5;
+    return 0.30 * fw_n(vec2(q.x * 0.95, q.y * f * 0.30) + vec2(sd, sd * 1.7)) + 0.27 * n2
+         + 0.20 * r3 + 0.14 * r4 + 0.09 * grain;
+}
+// How the octave changes over with the speed v (m/s): a cell's length down the fall is v / f seconds.
+float fw_body(vec2 q, float v, float px, bool fine, out float grain) {
     float lv = max(log2(max(v, 0.8)), -0.3), l0 = floor(lv), w = smoothstep(0.15, 0.85, lv - l0);
-    float mass = 0.0, mid = 0.0;
-    clump = 0.0; grain = 0.0;
-    float kc = 1.0 - smoothstep(0.16, 0.45, px), kg = 1.0 - smoothstep(0.02, 0.06, px);
-    for (int i = 0; i < 2; ++i) {
-        float wi = i == 0 ? 1.0 - w : w, f = exp2(l0 + float(i)), sd = (l0 + float(i)) * 13.0;
-        if (wi <= 0.0) continue;
-        // (cells some 1.7, 0.55, 0.36 and 0.06 m across; twice as long)
-        mass  += wi * fw_mass(vec2(x * 0.60, c), f * 0.36, sd);
-        mid   += wi * mix(0.5, 0.55 * fw_n(vec2(x * 1.8, c * f * 0.95) + vec2(sd + 5.0, 2.0)) + 0.45 * fw_n(vec2(x * 4.3 + 0.5 * mid, c * f * 2.2) + vec2(sd + 9.0, 4.0)), kc);
-        if (kc > 0.0) {      // (torn by the finer water about them: ragged heads, no drops drawn with a pen)
-            float fr = fw_n(vec2(x * 6.5, c * f * 3.4) + vec2(sd + 2.0, 12.0)) - 0.5, fs = fw_n(vec2(x * 3.1, c * f * 1.6) + vec2(sd + 8.0, 14.0)) - 0.5;
-            vec2 cp = vec2(x + 0.30 * fs + 0.16 * fr, c * f + 0.42 * fs + 0.30 * fr);
-            float big = fw_clumps(vec2(cp.x * 1.35, cp.y * 0.62) + vec2(sd, 31.0)), small = fw_clumps(vec2(cp.x * 3.4, cp.y * 1.7) + vec2(sd, 57.0));
-            clump += wi * kc * clamp(max(big, 0.85 * small) * (0.62 + 0.9 * (fr + 0.45)), 0.0, 1.0);
-        }
-        grain += wi * mix(0.5, 0.6 * fw_n(vec2(x * 15.0, c * f * 8.5) + vec2(sd + 3.0, 6.0)) + 0.4 * fw_n(vec2(x * 34.0, c * f * 20.0) + vec2(sd + 1.0, 8.0)), kg);
-    }
-    return clamp(0.40 * mass + 0.40 * mid + 0.26 * clump + 0.20 * (grain - 0.5), 0.0, 1.0);
+    float k3 = 1.0 - smoothstep(0.06, 0.16, px), k4 = fine ? 1.0 - smoothstep(0.025, 0.07, px) : 0.0, k5 = fine ? 1.0 - smoothstep(0.010, 0.030, px) : 0.0;
+    float g0 = 0.5, g1 = 0.5, b0 = 0.0, b1 = 0.0;
+    if (w < 1.0) b0 = fw_level(q, exp2(l0), l0 * 13.0, k3, k4, k5, g0);
+    if (w > 0.0) b1 = fw_level(q, exp2(l0 + 1.0), (l0 + 1.0) * 13.0, k3, k4, k5, g1);
+    grain = mix(g0, g1, w);
+    return clamp(mix(b0, b1, w), 0.0, 1.0);
 }
 // lat: metres across; t: seconds since the lip; now; v: its speed; px: a pixel's size there in metres.
 FallWater fall_water(float lat, float t, float now, float v, float px) {
     FallWater F;
     now = mod(now, 512.0);      // (a clock hours long has no milliseconds left in it: the pattern went down in rows)
-    px = max(px, 0.009 * v);      // (what falls further than its own size from one picture to the next is a blur, to the eye too)
-    float c = now - t, cl, gr, e = max(0.05, px);
-    F.body = fw_body(lat, c, t, v, px, F.clump, F.grain);
-    F.slope = vec2(0.0, (fw_body(lat, c - e / max(v, 1.0), t, v, px, cl, gr) - F.body) / e);
-    float cx = 0.55 * 1.8;      // (across: the two broad sizes only)
-    F.slope.x = (fw_n(vec2((lat + e) * cx + 71.0, c * 1.6)) - fw_n(vec2(lat * cx + 71.0, c * 1.6))) / e;
+    float c = now - t, amp = min(0.10 + 0.75 * t, 0.9), gr;
+    vec2  q = vec2(lat + amp * 0.34 * (fw_n(vec2(lat * 0.55 + 3.0, c * 1.1)) - 0.5) + amp * 0.13 * (fw_n(vec2(lat * 1.9 + 11.0, c * 3.1)) - 0.5), c);
+    F.body = fw_body(q, v, px, true, F.grain);
+    float e = max(0.06, px), b = fw_body(q, v, px, false, gr);
+    F.slope = vec2(fw_body(q + vec2(e, 0.0), v, px, false, gr) - b, fw_body(q - vec2(0.0, e / max(v, 1.0)), v, px, false, gr) - b) / e;
     return F;
 }
 // (x: how much of what is behind it hides; y: its light, 1 a full clump in the open). `flow`: fall_flow; t: seconds since the lip.
 vec2 fall_look(FallWater F, float flow, float t) {
     float torn = smoothstep(0.05, 0.75, t);
-    float need = mix(mix(0.16, 0.36, torn), mix(0.02, 0.17, torn), flow);      // (the veils let the ledge through between their clumps, the tongues hardly)
-    float cover = smoothstep(need, need + mix(0.16, 0.26, torn), F.body + 0.10 * (F.grain - 0.5));
-    float up = clamp(0.5 - 0.055 * F.slope.y - 0.035 * F.slope.x, 0.0, 1.0);      // (lit from above: the heads bright, the hollows under them grey)
-    float lit = mix(0.40, 0.92, smoothstep(0.20, 0.72, F.body)) * mix(0.72, 1.24, up) * mix(0.90, 1.10, F.grain) + 0.07 * F.clump;
+    float need = mix(mix(0.20, 0.38, torn), mix(0.05, 0.22, torn), flow);      // (the veils let the ledge through between their clumps, the tongues hardly)
+    float cover = smoothstep(need, need + mix(0.14, 0.27, torn), F.body);
+    float up = clamp(0.5 - 0.11 * F.slope.y - 0.075 * F.slope.x, 0.0, 1.0);      // (lit from above: the heads bright, the hollows under them grey)
+    float lit = mix(0.40, 1.02, smoothstep(0.33, 0.64, F.body)) * mix(0.70, 1.26, up) * mix(0.84, 1.14, F.grain);
     return vec2(cover * mix(0.80, 1.0, flow), lit);
 }
 // How much water goes over this stretch of the ledge: tongues a metre or three wide which stay where they are, thin veils between.

@@ -618,6 +618,9 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy, float ko) 
         if (r2 > reach * reach) continue;
         float r = sqrt(r2);
         float down = dot(d, fdir), lat = dot(d, ac);
+        // (what is carried by the clock goes at the STONE'S own current, one number for all its water: with the pixel's, a little other
+        //  at every one, the collar, the foam lines and the eddies were drawn out by the minute into a comb of fine lines, 2026-12-31)
+        float Us = max(scene.river_piers_u[i >> 2][i & 3], 0.15);
         // (potential flow round a cylinder)
         // (2026-11-27, "faint rings round the big rocks": it was cut at r = a - from 2 U at the flanks to the
         //  plain current inside -, a seam in the carried pattern all round the circle, which is wider than
@@ -652,7 +655,7 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy, float ko) 
             float th = acos(clamp(-down / max(r, 1e-3), -1.0, 1.0));      // 0 at the front, pi in the lee
             float band = exp(-max(ring, 0.0) / cw) * smoothstep(-0.45 * a - 0.1, -0.05 * a, ring);
             if (band > 0.01) {
-                float sa = th * a - (1.4 * U + 0.2) * t;                  // (along the stone's side, drifting round it)
+                float sa = th * a - (1.4 * Us + 0.2) * t;                  // (along the stone's side, drifting round it)
                 // (the two flanks' patterns blended over a fifth of the radius across the middle line - a hard
                 //  switch on the sign of lat was a seam at the stone's nose and in its lee)
                 float cnR = noise2(vec2(sa * 3.2 + 17.0 + float(i) * 5.3, ring * 7.0)) * 0.65 + noise2(vec2(sa * 8.5 + 5.0, ring * 15.0 + float(i))) * 0.35;
@@ -698,7 +701,7 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy, float ko) 
             float Ll = a * (6.0 + 4.0 * U) + 4.0;
             float off = a * (1.0 - 0.35 * smoothstep(0.0, Ll, down)), lw = 0.10 + 0.02 * down + 0.05 * a;
             if (down < 2.0 * Ll && abs(abs(lat) - off) < 0.5 * (0.3 + 0.05 * down) + 3.2 * lw) {      // (within their wander and their width)
-                float sd = down - 0.9 * U * t;
+                float sd = down - 0.9 * Us * t;
                 float wv = (noise2(vec2(sd * 0.25, float(i) * 3.1)) - 0.5) * (0.3 + 0.05 * down);
                 float e1 = lat - off - wv, e2 = lat + off - wv;
                 // (2026-11-29: each line its own break-up - it was picked by sign(lat), and far down, where the two
@@ -716,16 +719,16 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy, float ko) 
         }
         // the eddies: a vortex street behind it
         float D = 2.0 * a;
-        float Tsh = D / (0.21 * U);
+        float Tsh = D / (0.21 * Us);
         float ph = t / Tsh;
         float base = floor(ph);
         for (int j = 0; j < 6; ++j) {
             float nj = base - float(j);
             float age = (ph - nj) * Tsh;
             float side = (mod(nj, 2.0) < 0.5) ? 1.0 : -1.0;
-            vec2  c = P.xy + fdir * (a + 0.8 * U * age) + ac * (side * 0.33 * D);
+            vec2  c = P.xy + fdir * (a + 0.8 * Us * age) + ac * (side * 0.33 * D);
             vec2  e = p - c;
-            float R = 0.55 * a + 0.12 * U * age + 0.2;
+            float R = 0.55 * a + 0.12 * Us * age + 0.2;
             float er2 = dot(e, e);
             if (er2 > 9.0 * R * R) continue;
             float er = sqrt(er2);
@@ -737,7 +740,7 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy, float ko) 
             //  pattern is carried for up to 4 s, and a spin that fast wound it into rings of fine
             //  stripes round every stone. The eddy shows through the slope and its foam spiral.)
             float ang = atan(e.y, e.x);
-            float spiral = 0.5 + 0.5 * sin(2.0 * ang + side * (er / R) * 5.0 - side * t * 2.5 * U);
+            float spiral = 0.5 + 0.5 * sin(2.0 * ang + side * (er / R) * 5.0 - side * t * 2.5 * Us);
             o.foam = max(o.foam, sw * abs(str) * smoothstep(0.55, 0.95, spiral) * 0.3 * vis);
         }
     }
@@ -767,15 +770,33 @@ float wt_flow_streaks(float across, float along, float px) {
 // turns an amount into coverage: two sizes of cells (38 and 14 cm), carried with the current in
 // two phases (2 s cycle), broken into patches where thin, and the mean coverage where a pixel is
 // larger than the cells (no sparkle far off).
-float wt_foam_lace_at(vec2 q, float thick) {
-    // (2026-11-28, the owner: "the foam parts must be way smaller" - 38 and 14 cm cells were half-metre blots
-    //  seen from the bank; now 19 and 7 cm, the size of the bubbles' walls in real froth)
-    float c1 = foam_cells(q * 5.2);
-    float c2 = foam_cells(q * 14.0 + 7.3);
-    float wall1 = 1.0 - smoothstep(0.04 + 0.22 * thick, 0.16 + 0.55 * thick, c1);
-    float wall2 = 1.0 - smoothstep(0.03 + 0.15 * thick, 0.14 + 0.40 * thick, c2);
-    return max(wall1, 0.75 * wall2 * mix(0.4, 1.0, clamp(wall1 + thick, 0.0, 1.0)));
+// (2026-12-31, the owner: "looks not so nice, the water": the cells were near-equal polygons with straight walls of one width -
+//  a net laid on the pool. Now: bubbles of very different size (each has its own radius: the wall between two is an arc, not a
+//  line), bent by a slow and a fine noise, walls that swell, thin out and break, and the small bubbles only by the walls: a hole is
+//  open water.)
+float foam_bubbles(vec2 p, float w) {      // how far from the wall between the two nearest bubbles: 0 on it
+    vec2 ip = floor(p), fp = fract(p) - 0.5;
+    float f1 = 9.0, f2 = 9.0;
+    for (int j = -1; j <= 1; ++j)
+    for (int i = -1; i <= 1; ++i) {
+        vec2 g = vec2(float(i), float(j));
+        vec3 r = peb_h3(ip + g + 113.0);
+        float d = length(g + 0.8 * (r.xy - 0.5) - fp) - w * r.z;
+        if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+    }
+    return f2 - f1;
 }
+float wt_foam_lace_at(vec2 q, float thick) {
+    vec3  n = noised(q * 1.7 + 3.1);
+    q += 0.20 * n.yz + 0.028 * noised(q * 8.0 + 23.0).yz;
+    float k = 0.45 + 1.1 * n.x;
+    float c1 = foam_bubbles(q * 4.1, 0.42);
+    float w1 = (1.0 - smoothstep(0.0, (0.13 + (0.55 + 0.45 * thick) * thick) * k, c1)) * smoothstep(0.08 - 0.5 * thick, 0.40 - 0.5 * thick, n.x);
+    float by = 1.0 - smoothstep(0.05, (0.42 + 0.9 * thick) * k, c1);
+    float w2 = by > 0.0 ? 1.0 - smoothstep(0.02, 0.20 + 0.7 * thick, foam_bubbles(q * 12.5 + 7.3, 0.36)) : 0.0;
+    return max(w1 * (0.35 + 0.65 * w1), 0.8 * w2 * by);
+}
+float wt_foam_lace_mean(float thick) { return 0.19 + (0.72 - 0.18 * thick) * thick; }      // (its mean cover: what a pixel larger than the bubbles shows)
 // FOAM AS PART OF THE WATER (2026-11-27). The reference shades its river foam as
 // 1.5 soft saturate(T F - 0.015 (1 - F) + 0.1 F^3): F the solver's foam (its particles are 7 mm spheres
 // in the G-buffer on top), T a bubble-and-streak foam TEXTURE carried by the current in two phases, so a
@@ -852,7 +873,7 @@ float wt_foam_lace(vec2 p, vec2 flow, float amt, float t, float px) {
     vec2 q0 = p - flow * (ph0 * 2.0) + pm_hash2(floor(cyc) + 41.0) * 9.0;
     vec2 q1 = p - flow * (ph1 * 2.0) + pm_hash2(floor(cyc + 0.5) + 53.0) * 9.0;
     float far = smoothstep(0.02, 0.06, px);          // (a pixel over a third of the small cells)
-    float lace = 0.30 + 0.55 * thick;                // (about the lace's mean coverage)
+    float lace = wt_foam_lace_mean(thick);
     // (2026-11-29, the owner: "i dont see these foam textures anymore ... bring that back, was really nice": the
     //  lace is the foam's own cell walls again, as on 2026-11-28 - today's ridged veins, then the thresholded
     //  foam texture, lost it)

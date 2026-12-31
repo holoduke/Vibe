@@ -96,21 +96,6 @@ float peb_layer(vec2 p, float cell, float dens, float layer_id, float hf, inout 
     }
     return h;
 }
-// Foam lace: distance between the nearest and second-nearest cell point
-// (small on the walls between cells). Foam sits on those walls and the
-// cell centres are open water - the net of bubbles real surf leaves.
-float foam_cells(vec2 p) {
-    vec2 ip = floor(p), fp = fract(p);
-    float f1 = 9.0, f2 = 9.0;
-    for (int j = -1; j <= 1; ++j)
-    for (int i = -1; i <= 1; ++i) {
-        vec2 g = vec2(float(i), float(j));
-        vec2 o = g + peb_h3(ip + g + 113.0).xy - fp;
-        float d = dot(o, o);
-        if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
-    }
-    return sqrt(f2) - sqrt(f1);
-}
 // Lake / river bed: a bed of closely packed pebbles (after "Raymarching
 // Pebbles", shadertoy wlsBRX: a pebble height field, shaded with its slope,
 // darkened in the crevices between the stones, with a wet highlight).
