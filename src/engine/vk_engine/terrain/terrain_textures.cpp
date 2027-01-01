@@ -7,6 +7,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/sites.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/highway.h"
@@ -941,6 +942,16 @@ void TerrainDataSys::init_grass_mask_texture() {
                 if (s > -4.0f && s < L + 4.0f && std::abs(u) < 5.0f)
                     eng.grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2] = 0;
             }
+    }
+
+    // (nor on the castle's stone staircase, to its walls' outer face)
+    if (const stone_stairs::Run& st = eng.sys<SitesSys>().stairs_; !st.empty()) {
+        const float cell = kWorldSide / float(dim);
+        const auto at = [&](float v) { return std::clamp(int((v + 0.5f * kWorldSide) / cell), 0, dim - 1); };
+        for (int mz = at(st.z0); mz <= at(st.z1); ++mz)
+            for (int mx = at(st.x0); mx <= at(st.x1); ++mx)
+                if (stone_stairs::distance(st, (float(mx) + 0.5f) * cell - 0.5f * kWorldSide, (float(mz) + 0.5f) * cell - 0.5f * kWorldSide) < 0.1f)
+                    eng.grass_mask_data_[(size_t(mz) * size_t(dim) + size_t(mx)) * 2] = 0;
     }
 
     eng.sys<PlantsSys>().veg_cut_grass_rings();      // (bare soil round the trees' feet, when the trees are placed already - vegetation.cpp)

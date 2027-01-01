@@ -1,0 +1,6 @@
+# THE STONE STAIRCASE from the castle's car park down to the stone bridge.
+# Written by tools/castle/make_castle_stairs.py: home coordinates.
+place castle_stairs
+  shape rect 71.37 324.28 99.90 334.00
+  at 86.000 42.000 328.000
+  clear rocks 2

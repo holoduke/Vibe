@@ -413,7 +413,7 @@ Face measure_face(const Env& env, glm::vec3 p, glm::vec2 down, float st) {
 // By blocks of the line, each of the cell its first point lies in: the same wherever one comes from.
 constexpr float kCutLow = 2.4f, kCutOff = 0.45f, kCutHigh = 5.0f;      // m: a wall; rock off the asphalt; up to this over the road
 constexpr float kCutRow = 5.6f;                             // m: a higher wall is laid in rows, for a larger piece's photograph is too coarse for somebody who walks past it
-constexpr float kCutFlat = 0.80f;                          // the share of a cut face's width between its two ends (cut_faces.py Face)
+constexpr float kCutFlat = 0.735f;                         // the share of a cut face's width between its two ends (cut_faces.py Face; its width with the joint's wandering)
 constexpr int   kCutBlock = 24;                            // points of the line (48 m)
 // WHICH ROADS: all of them, where they were cut into a hill (the owner: "make it part of procedural algorithm. There are more places. Like road near race circuit.
 // Also cuts through mountains. So algorithm must detect it"). What tells a cutting from a bank of earth is the ground itself: it starts to climb at the verge, by more
@@ -623,8 +623,22 @@ void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) 
             const float clear = R.clear_at(line(m + 2.0f)), least = R.least_at(line(m + 2.0f));
             float off = lane ? clear : std::max(foot_off / feet - (row ? 0.35f + 0.45f * large : 0.5f), least);      // (the larger a face, the deeper its hollows: an upper one lay with half of its rock inside the hill)
             if (!lane && row == 0) off = std::min(off, clear);
-            if (!lane && last_off > 0.0f) off = std::max(std::clamp(off, last_off - 0.45f, last_off + 0.45f), least);
-            const float steep = std::atan2(first.drop, std::max(first.deep, 0.5f));
+            // ONE WALL, NOT A ROW OF PANELS: how far off the road it stands and how steeply, as the ground has it over some twenty metres round the face, so that the next one
+            // stands in the same plane. (each by the two metres it began at, and up to half a metre and eight degrees apart: every seven metres an upright edge with its
+            // shadow. The owner: "vertical cuts ... looks a bit unnatural")
+            float steep = std::atan2(first.drop, std::max(first.deep, 0.5f));
+            if (!lane) {
+                float w_all = 0.0f, foot_all = 0.0f, steep_all = 0.0f;
+                for (float q = -8.0f; q <= 15.0f; q += 2.0f) {
+                    const At a = see(line(m + q));
+                    const float w = a.drop < 0.5f * kCutLow ? 0.0f : 1.0f - std::abs(q - 3.5f) / 13.0f;
+                    w_all += w; foot_all += w * a.foot; steep_all += w * std::atan2(a.drop, std::max(a.deep, 0.5f));
+                }
+                if (w_all > 0.0f) {
+                    off = std::max(foot_all / w_all - (row ? 0.35f + 0.45f * large : 0.5f), least); if (row == 0) off = std::min(off, clear);
+                    steep = steep_all / w_all;
+                }
+            }
             // (the size and the place that leave most of it standing: a smaller face, or one a step further into the hill, has less of a ledge to hide)
             const float most = std::clamp(std::min(0.95f * drop + 0.6f, 6.9f * large * (0.90f + 0.16f * h01(hash_u(h, 2u, 1u)))) / C.H, 0.62f, 1.18f * large);
             Inst in; float in_back = 0.0f, stands = -1e9f, W = C.W, over = 0.0f, best_of = -1e9f;
@@ -636,18 +650,18 @@ void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) 
                     const float rest = (end - m) / (kCutFlat * C.W * t.scale);
                     t.scale = std::max(t.scale * rest / std::ceil(rest - 0.02f), 0.60f);
                 }
-                const float back = 0.35f * float(trial % 3), w = C.W * t.scale;
+                const float back = lane ? 0.35f * float(trial % 3) : 0.0f, w = C.W * t.scale;
                 const float from = std::min(m, end - kCutFlat * w);          // (the last of a block ends with it: the next block begins with one of its own)
                 const glm::vec3 l = on_line(from), r = on_line(from + kCutFlat * w), c = on_line(from + 0.5f * kCutFlat * w);
                 const glm::vec2 along = glm::normalize(glm::vec2(r.x - l.x, r.z - l.z) + glm::vec2(1e-5f, 0.0f)), nrm = glm::vec2(-along.y, along.x) * side;
                 t.yaw = std::atan2(-nrm.x, -nrm.y) + 0.05f * (h01(hash_u(h, 3u, 1u)) - 0.5f);
-                t.tilt = (lane ? glm::radians(8.5f) : std::clamp(steep - kNominal + 0.05f, glm::radians(8.5f), glm::radians(17.0f))) + glm::radians(3.5f * h01(hash_u(h, 4u, 1u)));                    // (from the 65 degrees the piece was made for)
+                t.tilt = (lane ? glm::radians(8.5f) : std::clamp(steep - kNominal + 0.05f, glm::radians(8.5f), glm::radians(17.0f))) + glm::radians((lane ? 3.5f : 1.0f) * h01(hash_u(h, 4u, 1u)));                    // (from the 65 degrees the piece was made for)
                 const glm::vec2 right(std::cos(t.yaw), -std::sin(t.yaw));
                 t.roll = std::atan2((r.y - l.y) * (glm::dot(right, along) > 0.0f ? 1.0f : -1.0f), kCutFlat * w) + 0.03f * (h01(hash_u(h, 5u, 1u)) - 0.5f);      // (its joints and its crest climb with the road)
                 const float y0 = row ? low / feet : c.y;
                 t.pos = glm::vec3(c.x + nrm.x * (off + 1.0f), y0 - 0.3f, c.z + nrm.y * (off + 1.0f));
                 // out to the line, its foot in the verge
-                const float want = off + 0.10f + 0.22f * h01(hash_u(h, 6u, 1u)) + back;
+                const float want = off + 0.10f + (lane ? 0.22f : 0.10f) * h01(hash_u(h, 6u, 1u)) + back;
                 for (int turn = 0; turn < 2; ++turn) {
                     const glm::mat4 M = transform(t);
                     float nearest = 1e9f;
@@ -674,6 +688,8 @@ void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) 
                 float let = 0.0f;
                 if (!o.empty()) { std::sort(o.begin(), o.end()); let = std::max(o[size_t(0.95f * float(o.size() - 1))] + 0.12f, 0.0f); }
                 t.pos.y -= let;
+                // (it leans: let down, its face would stand as much further back as it leans over that height, a step at either side)
+                if (!lane) { const float back_by = let * std::tan(std::max(glm::radians(25.0f) - t.tilt, 0.0f)); t.pos.x -= nrm.x * back_by; t.pos.z -= nrm.y * back_by; }
                 const float up = C.H * t.scale - 0.25f - let, good = up - 0.5f * back - (last[0] >= 0 ? 1.6f * std::abs(back - last_back) : 0.0f) - 0.35f * let;      // (one deep in the ground is rock that is drawn for nobody)
                 if (good > best_of) { best_of = good; in_back = back; in = t; stands = up; W = w; over = let; }
                 if (trial == 0 && let < 0.4f && last_back < 0.3f) break;
@@ -688,8 +704,8 @@ void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) 
             bool kept = false;
             for (size_t q = 0; q < C.skin.size() && !kept; q += 7) kept = in_a_road(glm::vec3(M * glm::vec4(C.skin[q], 1.0f)), P[size_t(line(m))].y, off - 0.25f - R.half(line(m)));
             for (int q = 0; q < 5 && taken && !kept; ++q) { const glm::vec3 f = glm::vec3(M * glm::vec4((-0.4f + 0.2f * float(q)) * C.W, 0.3f * C.H, -0.3f * C.H * kLeanTan - 0.6f, 1.0f)); kept = taken(f.x, f.z, -1.2f); }
-            if (verbose) log::infof("[cuttings] %s block %d side %d CUT %d at %.0f m: wall %.1f m high; %s %.1f m wide (size %.2f) at (%.1f, %.1f, %.1f), let down %.1f m, %.1f m of it stand%s", id.c_str(), b, side > 0.0f ? 1 : 0, row, double(m), double(drop),
-                                    K.name.c_str(), double(W), double(in.scale), double(in.pos.x), double(in.pos.y), double(in.pos.z), double(over), double(stands), kept ? " - kept out" : "");
+            if (verbose) log::infof("[cuttings] %s block %d side %d CUT %d at %.0f m: wall %.1f m high; %s %.1f m wide (size %.2f) at (%.1f, %.1f, %.1f), let down %.1f m, %.1f m of it stand; %.2f m off, leaning %.1f, turned %.1f%s", id.c_str(), b, side > 0.0f ? 1 : 0, row, double(m), double(drop),
+                                    K.name.c_str(), double(W), double(in.scale), double(in.pos.x), double(in.pos.y), double(in.pos.z), double(over), double(stands), double(off), double(glm::degrees(in.tilt)), double(glm::degrees(in.yaw)), kept ? " - kept out" : "");
             if (kept || stands < 1.9f) { m += 2.0f; last_off = -1.0f; continue; }
             in.reach = rock_lod::wall_reach(std::max(C.W, C.H) * in.scale);
             walls.push_back(in);

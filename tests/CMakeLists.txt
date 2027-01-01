@@ -298,6 +298,7 @@ add_executable(vibe_tests
     test_road_field_window.cpp
     test_road_bake.cpp
     test_castle_island.cpp
+    test_stone_stairs.cpp
     test_road_clear.cpp
     test_ramp_wall.cpp
     test_road_joins.cpp

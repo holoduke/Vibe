@@ -506,10 +506,12 @@ other mountains its maybe more rocks not cut"; "make it part of procedural algor
   ground beside such a road climbs slowly, so its rock stands further off, behind a strip of grass. What keeps rocks off the road (`clear rocks` of its own place) does not count for the
   rock it was dug through (`Env::beside`). Streets inside a place are not looked at.
 - **What stands there**: six faces (`tools/rocks/cut_faces.py`, 1.5 min; `assets/cliffs/cut.rockf`, `cut_bake.bin`, `cut_photo.bin`; `cliff_assets.h kCut`), 7 to 9 m wide, from three photographed
-  walls of fractured rock: what stands out is sheared off to one steep plane, the halves of the drilled holes run down it, the crest is stepped, and behind it lies a ledge. One kind of rock for about a hundred
+  walls of fractured rock: what stands out is sheared off to one steep plane, the crest is stepped, and behind it lies a ledge. (No drill grooves: a real cutting has them, 80 cm apart, but as pale upright stripes on every wall they "look a bit unnatural", the owner.) One kind of rock for about a hundred
   metres (two blocks): the finely shattered photograph, or the two that broke into blocks turn about - mixed by chance the cutting looked like a row of panels from across the valley. They stand
-  edge to edge along ONE line, a block of 48 m filled exactly (the last of a block, moved back to end with it, lay in one plane with its neighbour: black combs). That line follows the foot of
+  edge to edge, each running into the next along a crooked joint (`cut_faces.py WANDER`), along ONE line, a block of 48 m filled exactly (the last of a block, moved back to end with it, lay in one plane with its neighbour: black combs). That line follows the foot of
   the ground's own wall, half a metre before it: behind it nothing of them was to be seen. Half a metre off a lane's asphalt; behind the verge, the lamps and the signs of a highway.
+  Beside a highway the faces follow the wall's line and lean AVERAGED over some 23 m: each by its own measure, one stood out before the next and their edges made dark upright steps. For the same
+  reason every face has the same ledge behind it (`cut_faces.py BACK`, 6.8 m), and one that is let down to reach the hill is moved forward by what its lean would take it back.
 - **A deep cutting goes up in steps**: over 14 m and 70 degrees up to six rows, each on the ledge of the one below and larger than it (nobody stands close to it). Above them, and wherever the
   ground is not a cutting, the rock is the natural one.
 - **Close by** (`rock_breaker.glsl rk_scan`): where the photograph runs out of texels the fine normal keeps its broad forms and the rock's own grain takes over (`RkScan.near`); where a picture is

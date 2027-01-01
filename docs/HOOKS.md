@@ -132,7 +132,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_DUMP_GRASS` | `engine/vk_engine/terrain/terrain_textures.cpp` | VIBE_DUMP_GRASS=<x>,<z>: the grass mask's presence round that place, 3 m apart (0..255), to the log. | Grass mask: the slope is never the saved one (2026-11-25) |
 | `VIBE_DUMP_HEIGHTS` | `engine/vk_engine/game_loop_test.cpp` |  | Leaving the planet (state: 2026-11-18) |
 | `VIBE_DUMP_HIKER_POSE` | `engine/vk_engine/people/hiker_gear.cpp` | VIBE_DUMP_HIKER_POSE=<file>: the hikers' mean pose as they walk, every bone against the upper spine - what make_gear.py lays the straps over | Hikers keep to the trails, in hiking clothes (2026-12-25) |
-| `VIBE_DUMP_HOME_GROUND` | `engine/vk_engine/places/world.cpp` |  | Step R: the castle's surroundings are packages (2026-12-13, agent "pkg4") |
+| `VIBE_DUMP_HOME_GROUND` | `engine/vk_engine/places/world.cpp` |  | The stone staircase from the castle's car park to the stone bridge (2027-01-01) |
 | `VIBE_DUMP_IMPOSTORS` | `engine/vk_engine/places/world_textures.cpp` | test hook: the colour atlas as a raw RGBA file | Checks on 21 December 2026 |
 | `VIBE_DUMP_LEVEL` | `engine/vk_engine/net/net_audit.cpp` |  | Round 2 (2026-12-03, protocols 27 to 29): seen with two instances, more in the server module, the level in a file |
 | `VIBE_DUMP_MAP` | `engine/vk_engine/places/power_lines.cpp`, `engine/vk_engine/places/world.cpp` |  | The castle lane: one lane of asphalt along the river, its bridge, rocks and car park (2026-11-25) |
@@ -750,7 +750,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_PIER_GRID` | `engine/vk_engine/core/descriptors.cpp` |  |  |
 | `VIBE_NO_PIPELINE_CACHE` | `engine/vk_engine/core/pipelines_setup.cpp`, `engine/vk_engine/loader_screen.cpp` |  | Shader size |
 | `VIBE_NO_PIT_LANE` | `engine/highway.cpp`, `levels/city/code/city_roads.cpp` | VIBE_NO_PIT_LANE=1: the race track's pit lane is not laid as dirt (the pit stands as before 2026-12-07's ground) | The ground as drawn, the race track's pit lane, the spotters' terrace (2026-12-07, agent "ground") |
-| `VIBE_NO_PLACE` | `engine/vk_engine/npc_world.cpp`, `engine/island_traffic.cpp`, `engine/place_package.cpp` +4 | VIBE_NO_PLACE=<id>[,<id>..] or a `without` line of world_sources.txt | In the engine |
+| `VIBE_NO_PLACE` | `engine/vk_engine/npc_world.cpp`, `engine/island_traffic.cpp`, `engine/place_package.cpp` +4 | VIBE_NO_PLACE=<id>[,<id>..] or a `without` line of world_sources.txt | The stone staircase from the castle's car park to the stone bridge (2027-01-01) |
 | `VIBE_NO_PLACE_PACKAGES` | `engine/vk_engine/npc_world.cpp`, `engine/bus_line.cpp`, `engine/island_traffic.cpp` +7 | VIBE_NO_PLACE_PACKAGES=1: no place package's model or sidecar is placed (their outlines and ground are in the level file all the same) | The plane spotters' viewpoint (item 18) |
 | `VIBE_NO_PLACE_STREAM` | `engine/vk_engine/places/castle_mesh.cpp` |  | Places stream (2026-12-04, second round of the start-up work) |
 | `VIBE_NO_PLACE_TRAFFIC` | `engine/place_traffic.cpp` | VIBE_NO_PLACE_TRAFFIC=1: nobody drives to the packages with a traffic file | The specification (format 2; `engine/place_package.h` is the reader, tests `[package]` `[pkglevels]`) |
@@ -948,7 +948,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_DUSK` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/render/environment.cpp` | of it: the meadow and the snow stood day-bright under a black sky. VIBE_OLD_DUSK=1: as before.) | World sound and live engines (2026-11-30) |
 | `VIBE_OLD_EYES` | `engine/vk_engine/render/light_port.cpp` |  | People who look like people; what people carry (2026-11-27) |
 | `VIBE_OLD_FACES` | `engine/vk_engine/people/face_morph.cpp` | VIBE_OLD_FACES=1: the expression alone, left and right the same, as before 2027-01-01 | Faces: moods, lips, lids, left and right (2027-01-01) |
-| `VIBE_OLD_FACE_MIX` | (not committed yet) `engine/vk_engine/people/face_mix.cpp` | VIBE_OLD_FACE_MIX=1: everybody with the cast's own fifty heads, as before 2027-01-01 (to compare) | A face from many, and body types (2027-01-01) |
+| `VIBE_OLD_FACE_MIX` | `engine/vk_engine/people/face_mix.cpp` | VIBE_OLD_FACE_MIX=1: everybody with the cast's own fifty heads, as before 2027-01-01 (to compare) | A face from many, and body types (2027-01-01) |
 | `VIBE_OLD_FLYOVERS` | `engine/vk_engine/places/bridges.cpp` | VIBE_OLD_FLYOVERS=1: the interchange's flyovers as plain box girders with a thin railing, as before 2026-12-22 (a before / after picture) | Flyovers, piers and walls |
 | `VIBE_OLD_GIVEWAY` | `npc/commute.cpp` |  |  |
 | `VIBE_OLD_HANDBRAKE` | `engine/cage_car.cpp` | VIBE_OLD_HANDBRAKE=1: the handbrake as before 2026-12-05 (the kind's whole torque, the engine left on the locked rear wheels, the axles held together) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |

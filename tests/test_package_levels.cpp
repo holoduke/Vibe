@@ -871,7 +871,7 @@ TEST_CASE("places from code: each package holds the solids, bays, lamps and mark
         // the gate: its walls, columns, booths and barrier housings, both sides
         { "launch_gate", "gate.col", "box", 8 },        { "launch_gate", "gate.col", "nograss", 1 },
         // the castle's car park: the slab, five kerbs, eighteen pieces of the bell mouth's, two lamp posts, the board
-        { "castle_car_park", "slab.col", "box", 27 },   { "castle_car_park", "slab.col", "light", 2 },    { "castle_car_park", "slab.col", "pad", 1 },
+        { "castle_car_park", "slab.col", "box", 28 },   { "castle_car_park", "slab.col", "light", 2 },    { "castle_car_park", "slab.col", "pad", 1 },
         { "castle_car_park", "castle_car_park.col", "bay", 16 },
         // the pit: the piece's 80 boxes and its slab in ten strips; two lamps; its frame and the game's sixteen spots
         { "race_pit", "pit.col", "box", 90 },           { "race_pit", "pit.col", "light", 2 },            { "race_pit", "pit.col", "frame", 1 },

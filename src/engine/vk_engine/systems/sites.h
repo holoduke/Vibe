@@ -1,6 +1,7 @@
 #pragma once
 // places/sites.cpp, places/landmarks.cpp, places/residential.cpp, places/world.cpp, places/works_depot.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
+#include "engine/stone_stairs.h"
 
 namespace vibe {
 
@@ -24,6 +25,7 @@ template<> struct VulkanEngine::Sys<SitesSysTag> : SysBase {
     void init_landmarks();
     void destroy_landmarks();
     void landmark_parts(std::vector<const CastleMeshGpu*>& out);
+    stone_stairs::Run stairs_;                            // (the castle stairs' line: what the land and the plants keep to - engine/stone_stairs.h)
     void castle_grounds_marks(const Heightmap& hm);      // (places/world.cpp: the castle's surroundings' lanterns, bridge and towers, from their packages)
     // Shoreside, the residential quarter, is the place package `shoreside` (package_stream.cpp); its behaviour: places/residential.cpp.
     void      resi_test_walk(InputFrame& in);      // VIBE_TEST_RESI_WALK: the player walks a house's tour (residential.cpp)

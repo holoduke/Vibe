@@ -9,9 +9,10 @@
 # at other mountains it's maybe more rocks not cut". A natural wall (make_scan_cliffs.py) leans, bulges and overhangs. A cutting does not:
 #   sheared    blasted and barred down to one steep plane: what stood out of it is gone (SHEAR), what broke off behind it along a joint is missing -
 #              the photograph's own blocks and joints, in their own place;
-#   drilled    where the rock stayed whole the halves of the holes it was blasted by are left: upright grooves, three feet apart (`drill`);
+#              (until the evening of that day the halves of the drilled holes ran down it, upright grooves 80 cm apart as on a real cutting: pale stripes
+#              on every wall, "looks a bit unnatural")
 #   its crest  steps down along the joints, block by block; behind it a ledge runs back into the hill (`Face`), the ground's on top of it;
-#   its ends   turn back into the hill, so that one face stands beside the next like the two sides of a joint.
+#   its ends   turn back into the hill, and wander to and fro with the height, all of them alike (WANDER): one face runs into the next along a crooked joint.
 # Two faces a photograph, one of them its mirror image with another crest; src/engine/cliff_assets.h kCut has the same list (tests/test_sea_cliffs.cpp).
 # They stand in the axes of the other walls: x along it, y up, z out of it, the wall's plane leaning back 25 degrees; rock_cliffs.cpp road_cut stands
 # them steeper.
@@ -31,8 +32,10 @@ CUT = [("cut_a1", 0, 0, 101, 0.10), ("cut_a2", 0, 1, 131, 0.20), ("cut_b1", 1, 0
 LODS = (26000, 6500, 1300)
 S, B, G, MIPS = 2048, 512, 1024, 5      # the photograph's side, the bake's, the grid the faces are measured on, the bake's levels
 SHEAR, LEFT = 0.48, 0.07                # what stands out over this share of the relief is sheared off, all but so much of it
-FACE, STRETCH = 0.82, 2.9               # the share of the picture that is the face; the rest is the ledge, drawn out so far
+FACE, BACK = 0.82, 6.8                  # the share of the picture that is the face; the rest is the ledge, drawn out to so many metres, the same for every piece: one whose ledge
+                                        # did not reach the hill was let down by three metres, and as it leans it stood a metre behind its neighbour - dark upright edges all along the wall
 LEDGE = np.radians(13.0)                # the ledge climbs so steeply, in the piece's axes (rock_cliffs.cpp stands it up by some 9 degrees more)
+WANDER = 0.75                           # the joint between two faces: so many metres from its furthest left to its furthest right, all pieces the same
 STEREO = 0.75                           # (rock_breaker.glsl rk_scan)
 
 
@@ -57,23 +60,15 @@ def photograph(folder, name, side, deep, seed):
     h += 0.05 * noise(xx / 2.1, yy / 1.7, seed + 1) * ease(-0.30, -0.10, h)                                # (no wall is flat as a table)
     w = 0.025; over = w * np.logaddexp(0.0, h / w); h = h - (1.0 - LEFT) * over                   # (sheared off, the edge a little rounded)
     whole = ease(-0.05, 0.015, h)                                                                 # (where the plane was reached)
-    # the halves of the drilled holes
-    rng = np.random.default_rng(seed); g = np.zeros((S, S)); rad = 0.050; x = 0.35 + 0.4 * rng.random()
-    while x < side - 0.3:
-        lean = 0.02 * (rng.random() - 0.5); dx = (xx - x - lean * yy) / rad; s0 = 0.2 + 2.8 * rng.random(); s1 = s0 + 2.2 + 3.2 * rng.random()
-        hole = np.sqrt(np.maximum(1.0 - dx * dx, 0.0)) * ease(s0, s0 + 0.06, yy) * ease(s1, s1 - 0.06, yy) * (rng.random() < 0.85)
-        cut = np.maximum(h + 1.1 * rad * hole - 0.015, 0.0) * (hole > 0)                          # (into the plane: rock that broke off deeper has nothing left of it)
-        g = np.maximum(g, hole * ease(0.004, 0.022, cut)); h -= cut; x += 0.78 + 0.12 * (rng.random() - 0.5)
-    hx, hy = slope(h); keep = 1.0 - 0.60 * g; ex, ey = hx + 1.10 * fx * keep, hy + 1.10 * fy * keep
+    hx, hy = slope(h); ex, ey = hx + 1.10 * fx, hy + 1.10 * fy
     # the colour: one brightness, one tint (the place gives the rock's), the wide light and dark mostly evened out
     c = linear(im("diffuse.jpg")[:, :, :3] / 255.0); c = down(c, S); Y = luma(c); my = Y.mean(); tint = c.mean((0, 1)) / my
     wide = gaussian_filter(Y, 0.6 / px, mode="wrap"); c = c / tint ** 0.85 * ((my / wide) ** 0.7)[:, :, None]
     ao = down(im("ao.jpg") / 255.0, S); ao = ao if ao.ndim == 2 else ao[:, :, 0]
     c *= (0.50 + 0.50 * np.clip(ao / np.quantile(ao, 0.7), 0.0, 1.1))[:, :, None]
-    k = 0.55 * g[:, :, None]; c = c * (1 - k) + k * 1.12 * c.mean((0, 1)); c *= (1.0 + 0.18 * ease(0.0, 0.45, g) * (1 - ease(0.5, 0.9, g)) - 0.25 * ease(0.7, 1.0, g))[:, :, None]      # (crushed smooth and pale, its back in the shade)
     c *= 0.22 / luma(c).mean()
-    print("%s: %.1f m, its relief by the normals %.2f m, laid as %.2f; cut: 5 %% lies %.2f m in, %.0f %% on the plane, %.1f %% drilled" %
-          (name, side, own, deep, -np.quantile(h, 0.05), 100 * whole.mean(), 100 * (g > 0.1).mean()), flush=True)
+    print("%s: %.1f m, its relief by the normals %.2f m, laid as %.2f; cut: 5 %% lies %.2f m in, %.0f %% on the plane" %
+          (name, side, own, deep, -np.quantile(h, 0.05), 100 * whole.mean()), flush=True)
     return dict(side=side, h=h, c=c, e=(ex, ey), ao=ao / np.quantile(ao, 0.8), raw=raw)
 
 
@@ -91,7 +86,7 @@ class Face:
         crest = FACE * A * (1.0 - self.steps * fall) - 0.10 * np.abs(noise(x / 0.33, np.full(n, 3.7), k + 2))
         X, T = np.meshgrid(x, t); C = crest[None, :]
         turn = ease(-0.16, 0.34, T - C)                                          # (over the edge)
-        full = np.radians(65.0); phi = full + (LEDGE - full) * turn; step = dt * (1.0 + (STRETCH - 1.0) * ease(0.1, 0.6, T - C))
+        full = np.radians(65.0); phi = full + (LEDGE - full) * turn; far = ease(0.1, 0.6, T - C); step = dt * (1.0 + np.maximum((BACK - (A - C)) / np.maximum((far * dt).sum(0, keepdims=True), 0.3), 0.0) * far)
         y = np.cumsum(np.sin(phi) * step, 0) - 0.5 * np.sin(phi) * step; z = -(np.cumsum(np.cos(phi) * step, 0) - 0.5 * np.cos(phi) * step)
         # (the steps of the crest die out behind it: drawn straight back they lay over the whole ledge like planks)
         b = ease(0.10, 0.75, T - C); y, z = [v * (1 - b) + b * gaussian_filter1d(v, 0.6 / dt, axis=1, mode="nearest") for v in (y, z)]
@@ -103,7 +98,9 @@ class Face:
         side = np.clip((np.abs(X) - end + 0.56) / 0.56, 0, 1); side = side * side * (1.6 - 0.6 * side); out = out - 2.6 * side
         if relief:
             h = self.ph["h"]; h = h if n == S else down(h, n); out = out + h * (1.0 - 0.5 * turn) * (1.0 - 0.6 * side)
-        P = np.stack([X, y + ny * out, z + nz * out], 2)
+        up = y / 1.0                                                                  # (by the height, so that two faces side by side wander together)
+        slide = WANDER * (noise(up / 2.6, np.full_like(up, 9.1), 55) + 0.35 * noise(up / 0.8, np.full_like(up, 2.3), 56)) * ease(0.18 * W, 0.40 * W, np.abs(X)) * (-1.0 if self.over else 1.0)
+        P = np.stack([X + slide, y + ny * out, z + nz * out], 2)
         if self.over: P = P * np.array([-1.0, 1.0, 1.0])
         self.turn, self.sides = turn, side
         return P

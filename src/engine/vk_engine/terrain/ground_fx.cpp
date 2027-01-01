@@ -15,6 +15,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/sites.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -389,6 +390,7 @@ enum GfxKind { kMoss = 1, kDamp = 2, kDirt = 3, kOil = 4, kLitter = 5, kCrack = 
 //     now and then a crack on the keep's walls;
 //   * the stone bridge's two ends: moss and damp round the abutments (their faces are not
 //     known here: boxes that take any face);
+//   * the castle's stone staircase (places/castle_stairs): moss where step and wall meet and at the walls' feet, damp;
 //   * the service station's forecourt: dirt and oil stains; the castle car park: dirt, oil and
 //     mud at its entrance (the nearest thing to a field gateway the land has).
 // It goes into the GPU decal store's authored slots whenever it is made again (gpu_decals.cpp);
@@ -463,6 +465,22 @@ void GroundSys::gfx_decals_frame() {
                         glm::vec3(dir.x, 0.0f, dir.y) * 3.0f, glm::vec3(-dir.y, 0.0f, dir.x) * 2.0f, glm::vec3(0.0f, 1.2f, 0.0f), 0.6f, 0.2f);
                 }
             }
+            // the stone staircase from the car park to that bridge (engine/stone_stairs.h): moss in the corner of step and wall, where nobody
+            // treads, and along the walls' outer feet; damp down a wall here and there
+            if (const std::vector<stone_stairs::Mark>& st = eng.sys<SitesSys>().stairs_.m; st.size() > 2 && in_reach(st[st.size() / 2].x, st[st.size() / 2].z))
+                for (size_t i = 1; i + 2 < st.size(); i += 3) {
+                    const glm::vec3 c(st[i].x, st[i].y, st[i].z), e(st[i + 1].x, st[i + 1].y, st[i + 1].z), along = glm::normalize(e - c);
+                    const glm::vec3 side = glm::normalize(glm::vec3(-along.z, 0.0f, along.x));
+                    for (float s : { -1.0f, 1.0f }) {
+                        const float h = gfx_hash(c.x, c.z, s), in = st[i].half - stone_stairs::kWall;
+                        const glm::vec3 n = side * s, foot = c + n * in;
+                        add(foot + glm::vec3(0.0f, 0.10f + 0.12f * h, 0.0f), kMoss, along * 0.85f, n * 0.22f, glm::vec3(0.0f, 0.22f + 0.16f * h, 0.0f), 0.35f + 0.35f * gfx_hash(c.z, s, c.x), 0.2f);
+                        add(foot - n * (0.10f + 0.10f * h), kMoss | kOmni, along * 0.85f, glm::vec3(0.0f, 0.22f, 0.0f), -n * (0.20f + 0.16f * h), 0.25f + 0.35f * h, 0.2f);      // (thickest at the wall)
+                        if (h < 0.4f) add(foot + glm::vec3(0.0f, 0.30f, 0.0f), kDamp, along * 0.7f, n * 0.22f, glm::vec3(0.0f, 0.42f, 0.0f), 0.75f, 0.8f);
+                        const glm::vec3 o = c + n * (st[i].half + 0.02f);
+                        add(glm::vec3(o.x, eng.sample_terrain_height(o.x + 0.4f * n.x, o.z + 0.4f * n.z) + 0.22f, o.z), kMoss, glm::vec3(along.x, 0.0f, along.z) * 0.85f, n * 0.25f, glm::vec3(0.0f, 0.34f, 0.0f), 0.9f, 0.2f);
+                    }
+                }
             // the castle car park (terrain.h kCastlePark): dirt, oil, mud at its entrance
             if (in_reach(0.5f * (kCastlePark[0] + kCastlePark[2]), 0.5f * (kCastlePark[1] + kCastlePark[3]))) {
                 for (int i = 0; i < 14; ++i) {
