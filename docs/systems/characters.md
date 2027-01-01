@@ -1842,3 +1842,31 @@ be read there, the blur of the skin adds to it).
 `player_body.cpp base_people_look`: the change of skin, brows, lips, nose and hair colour that made one identity into many (`mh_people.cpp portrait`) went only to people in their own clothes: two officers on a corner were twins. Now
 uniforms have it too (not the General, the escort and the bartender, who are somebody), and everybody is up to 3 % taller or shorter and 4 % broader or slimmer. Hair goes grey only where it was going grey.
 `VIBE_OLD_CAST=1`: as before.
+
+## A face from many, and body types (2027-01-01)
+
+The owner: "can we make a human system to have randomized faces, body types etc? It's a bit too similar right now". The cast has 54 identities
+on 50 heads; a street of thirty people showed the same ones several times. Nobody new was made: each person is now put together from the cast,
+by his number - the same on every machine and every time he is seen.
+
+- **The skin** (`src/engine/face_mix.h recipe`): all heads share one picture layout, so a person can wear the skin of another of the same sex,
+  with the hair colour that goes with it (a third keep their own). Head and body skin are one tile: both change.
+- **The face**: nose, jaw with the mouth, and cheeks with the brow each come from somebody, most of them from whose skin he has, so creases lie
+  where the face has them. `tools/character/face_fields.py` writes `assets/people_mh/faces.mix`: per head a field "how far from the mean
+  face" over the mean face's place, and one that goes from a place on this head to the mean one. `facemix::bake` makes of a
+  recipe one small field of moves over a box round the head; `shaders/face_mix.glsl` reads it in `cube_skin.vert` for the head, eyes, teeth, brows
+  and beard, before the expressions and the bones. The eyes go one way as a whole and at most 2 mm; nothing goes further than 12.5 mm.
+- **The haircut**: that of somebody else of the same sex, carried over from head to head by a second field, or cropped (13 % of the men). Who has hair
+  on chain bones or braids keeps it to himself. With a hat or a helmet: his own, cut for it. A hair file's beard comes after the
+  hair of the head (`.qfb`), so a beard is worn or left out on its own.
+- **The body** (`src/engine/body_type.h`): more or less fat (belly, flanks, hips, seat, thighs, upper arms, neck) and muscle
+  (shoulders, chest, back, arms, calves), as the trade asks: a soldier slim and strong, an officer up to a little heavy, a passer-by anything.
+  A third field over the body at rest, straight out from its middle and as much for the clothes as for the skin: what lay outside
+  stays outside (`tests/test_body_type.cpp`). Hands, shoes and joints stay. The ray-traced copy (`skin_rt.comp`) has the same field; the limb guard, a free
+  arm and a resting hand know his thickness (`FaceMixSys::flesh`). A full body has a full face.
+- **On the card**: `people/face_mix.cpp`, scene binding 91, 192 people of 146 KB; a worker bakes one when he is first drawn, until then he is as
+  the cast made him. Row 93 of the palette says where his fields are.
+- **Who stays himself**: the General, his escort, the bartender who talks, the player.
+- **Uniforms**: trousers under an officer's or a medic's shirt are dyed navy or green whatever cloth they are (`people.glsl`), with dark socks; six more
+  of the cast wear a sewn police shirt (`wardrobe.json`).
+- To compare: `VIBE_OLD_FACE_MIX=1` (the cast as it is).

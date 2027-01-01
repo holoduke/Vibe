@@ -29,6 +29,7 @@
 #include <string_view>
 #include <vector>
 
+namespace vibe::build_fit { struct Trunk; }
 namespace vibe::anim::limb {
 
 // The points within r of the box c + s u0 h0 + t u1 h1 + w u2 h2 (s, t, w in [-1, 1]; u orthonormal; any h may be 0).
@@ -100,6 +101,8 @@ bool fit_body(const BodySpec& spec, std::span<const MeshView> meshes, const Skel
 
 // ---- what is around ----
 struct World {
+    const Body* own = nullptr;                       // this person's flesh, where it is not his build's (engine/body_type.h)
+    const build_fit::Trunk* own_trunk = nullptr;     // ... and his trunk, for a free arm (engine/build_fit.h)
     static constexpr int kMax = 12;
     int   n = 0;
     Shape shape[kMax]{};                 // in the pose's model space

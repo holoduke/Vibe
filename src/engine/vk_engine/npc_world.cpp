@@ -13,6 +13,7 @@
 #include "engine/vk_engine/people/cast_lineup.h"
 #include "engine/vk_engine/people/phone_prop.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/face_mix.h"
 #include "engine/vk_engine/systems/stances.h"
 #include "npc/stand_pick.h"
 #include "engine/vk_engine/systems/sound_env.h"
@@ -4590,6 +4591,7 @@ void NpcsSys::npc_pose(float dt) {
         if (a.lod < 3 && (a.seated || in.action_warp)) lw.drawn = people_look(a.person, a.dress).height;      // (on a seat: the drawn hips on it - build_fit.h seat_shift)
         if (lw.weight > 0.0f) { vibe::fn_part([&] {
             const PersonLook L = people_look(a.person, a.dress);
+            if (const FaceMixSys::Flesh* own = a.person ? eng.sys<FaceMixSys>().flesh(L) : nullptr) { lw.own = &own->body; lw.own_trunk = &own->trunk; }
             limbworld::Into to{ glm::inverse(rf.model * glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width))) };
             const glm::vec3 up(0.0f, 1.0f, 0.0f), right(std::cos(v.yaw), 0.0f, std::sin(v.yaw));
             namespace lb = anim::limb;

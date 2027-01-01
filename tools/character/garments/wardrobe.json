@@ -244,14 +244,44 @@
    }
   },
   "medic": {
-   "about": "(2026-12-09, agent cast2) A paramedic's uniform: the wearer's own top and trousers in high-vis yellow-green and dark green, the reflective bands drawn by the shader (people.glsl, L3.a -1). For the job only.",
+   "about": "A paramedic's uniform: the made fitted shirt in high-vis yellow-green over the wearer's own trousers in dark green (2027-01-01; until then the wearer's own top dyed - one in a strap top, one in a ruffled blouse), the reflective bands drawn by the shader (people.glsl, L3.a -1). For the job only.",
    "weight": 1,
    "for": "medic",
+   "keep": [
+    "_shs_",
+    "shoes",
+    "$bottom"
+   ],
    "palette": {
-    "top": "hivis_medic",
     "bottom": "medic_trousers"
    },
-   "garments": []
+   "garments": [
+    {
+     "pattern": "fitted_shirt",
+     "print": "plain",
+     "kind": "top",
+     "palette": "hivis_medic",
+     "tint": "0.500,0.660,0.030",
+     "over": [
+      "kit:$bottom"
+     ]
+    }
+   ],
+   "under": {
+    "mi_body": [
+     "made_",
+     "_shs_",
+     "shoes",
+     "$bottom"
+    ],
+    "$bottom": [
+     "fitted_shirt"
+    ]
+   },
+   "under_out": {
+    "mi_body": 0.03,
+    "$bottom": 0.03
+   }
   },
   "worker": {
    "about": "(2026-12-09, agent cast2) A worker's uniform: the wearer's own top in high-vis orange, work trousers dark navy, the bands (L3.a -2) and a hard hat (the kit's helmet shape, white or yellow). For the job only. The hair under the hat is left out of the outfit's own hair file (2026-12-10, agent kit).",
@@ -902,21 +932,9 @@
     "bottom": "btm_shorts"
    }
   },
-  {
-   "who": "jurgen",
-   "raw": "c_jurgen",
-   "outfit": "medic"
-  },
-  {
-   "who": "vivian",
-   "raw": "c_vivian",
-   "outfit": "medic"
-  },
-  {
-   "who": "etta",
-   "raw": "c_etta2",
-   "outfit": "medic"
-  },
+  {"who": "jurgen", "raw": "c_jurgen", "outfit": "medic", "set": {"bottom": "cargopants"}},
+  {"who": "vivian", "raw": "c_vivian", "outfit": "medic", "set": {"bottom": "yogaakn"}},
+  {"who": "etta", "raw": "c_etta2", "outfit": "medic", "set": {"bottom": "sweatpants"}},
   {
    "who": "walter",
    "raw": "c_walter",
@@ -965,11 +983,7 @@
     "bottom": "khaosmdf503"
    }
   },
-  {
-   "who": "henrik",
-   "raw": "c_henrik",
-   "outfit": "medic"
-  },
+  {"who": "henrik", "raw": "c_henrik", "outfit": "medic", "set": {"bottom": "jeansmcf"}},
   {
    "who": "henrik",
    "raw": "c_henrik",
@@ -981,11 +995,7 @@
     "tint": "0.55,0.58,0.62"
    }
   },
-  {
-   "who": "lukas",
-   "raw": "c_lukas",
-   "outfit": "medic"
-  },
+  {"who": "lukas", "raw": "c_lukas", "outfit": "medic", "set": {"bottom": "jeans_slm"}},
   {
    "who": "lukas",
    "raw": "c_lukas",
@@ -1019,11 +1029,7 @@
     "tint": "0.15,0.30,0.18"
    }
   },
-  {
-   "who": "ruben",
-   "raw": "c_ruben",
-   "outfit": "medic"
-  },
+  {"who": "ruben", "raw": "c_ruben", "outfit": "medic", "set": {"bottom": "jeans_slm"}},
   {
    "who": "ruben",
    "raw": "c_ruben",
@@ -1073,11 +1079,7 @@
     "bottom": "arcj_shorts"
    }
   },
-  {
-   "who": "ilse",
-   "raw": "c_ilse",
-   "outfit": "medic"
-  },
+  {"who": "ilse", "raw": "c_ilse", "outfit": "medic", "set": {"bottom": "khaosmdf503"}},
   {
    "who": "ilse",
    "raw": "c_ilse",
@@ -1124,11 +1126,7 @@
     "bottom": "jeans_slm"
    }
   },
-  {
-   "who": "yara",
-   "raw": "c_yara",
-   "outfit": "medic"
-  },
+  {"who": "yara", "raw": "c_yara", "outfit": "medic", "set": {"bottom": "jeans_slm"}},
   {
    "who": "marta",
    "raw": "c_marta",
@@ -1415,6 +1413,14 @@
   {"who": "victor", "raw": "c_victor", "outfit": "overall"},
   {"who": "etta", "raw": "c_etta2", "outfit": "overall"},
   {"who": "sanne", "raw": "c_sanne", "outfit": "overall"},
-  {"who": "jurgen", "raw": "c_jurgen", "outfit": "overall"}
+  {"who": "jurgen", "raw": "c_jurgen", "outfit": "overall"},
+  {"who": "dominic", "raw": "c_dominic2", "outfit": "shirt_long", "set": {"bottom": "jeans_slm", "print": "plain", "palette": "shirt", "tint": "0.30,0.34,0.42"}},
+  {"who": "ruben", "raw": "c_ruben", "outfit": "shirt_long", "set": {"bottom": "jeans_slm", "print": "plain", "palette": "shirt", "tint": "0.30,0.34,0.42"}},
+  {"who": "dominic", "raw": "c_dominic2", "outfit": "police", "set": {"bottom": "jeans_slm"}},
+  {"who": "ruben", "raw": "c_ruben", "outfit": "police", "set": {"bottom": "jeans_slm"}},
+  {"who": "theo", "raw": "c_theo", "outfit": "police", "set": {"bottom": "khaosmdf503"}},
+  {"who": "henrik", "raw": "c_henrik", "outfit": "police", "set": {"bottom": "jeansmcf"}},
+  {"who": "marta", "raw": "c_marta", "outfit": "police", "set": {"bottom": "jeansmth"}},
+  {"who": "etta", "raw": "c_etta2", "outfit": "police", "set": {"bottom": "sweatpants"}}
  ]
 }

@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1554 hooks.
+1555 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -948,6 +948,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_DUSK` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/render/environment.cpp` | of it: the meadow and the snow stood day-bright under a black sky. VIBE_OLD_DUSK=1: as before.) | World sound and live engines (2026-11-30) |
 | `VIBE_OLD_EYES` | `engine/vk_engine/render/light_port.cpp` |  | People who look like people; what people carry (2026-11-27) |
 | `VIBE_OLD_FACES` | `engine/vk_engine/people/face_morph.cpp` | VIBE_OLD_FACES=1: the expression alone, left and right the same, as before 2027-01-01 | Faces: moods, lips, lids, left and right (2027-01-01) |
+| `VIBE_OLD_FACE_MIX` | `engine/vk_engine/people/face_mix.cpp` | VIBE_OLD_FACE_MIX=1: everybody with the cast's own fifty heads, as before 2027-01-01 (to compare) | A face from many, and body types (2027-01-01) |
 | `VIBE_OLD_FLYOVERS` | `engine/vk_engine/places/bridges.cpp` | VIBE_OLD_FLYOVERS=1: the interchange's flyovers as plain box girders with a thin railing, as before 2026-12-22 (a before / after picture) | Flyovers, piers and walls |
 | `VIBE_OLD_GIVEWAY` | `npc/commute.cpp` |  |  |
 | `VIBE_OLD_HANDBRAKE` | `engine/cage_car.cpp` | VIBE_OLD_HANDBRAKE=1: the handbrake as before 2026-12-05 (the kind's whole torque, the engine left on the locked rear wheels, the axles held together) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |

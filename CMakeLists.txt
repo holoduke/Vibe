@@ -600,6 +600,8 @@ add_library(vibe_core STATIC
     src/engine/release_data.cpp
     src/engine/face_morph_data.cpp
     src/engine/mh_people.cpp
+    src/engine/face_mix.cpp
+    src/engine/body_type.cpp
     src/engine/sway.cpp
     src/engine/build_fit.cpp
     src/engine/frustum.cpp
@@ -1036,6 +1038,7 @@ add_library(vibe_engine STATIC
     src/engine/level_swap.cpp
     src/engine/vk_engine/people/talk.cpp
     src/engine/vk_engine/story/story_atlas.cpp
+    src/engine/vk_engine/people/face_mix.cpp
     src/engine/vk_engine/people/works_world.cpp
     src/engine/vk_engine/places/residential.cpp
     src/engine/vk_engine/places/tier_pool.cpp

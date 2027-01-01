@@ -154,7 +154,7 @@ float LimbsSys::limb_guard_weight(glm::vec3 c) const {
 void LimbsSys::limb_guard_apply(std::vector<glm::vec3>& joints, int build, const anim::limb::World* world) {
     if (!eng.limb_guard_ || !eng.limb_guard_->on || !world || world->weight <= 0.0f) return;
     LimbGuardState& G = *eng.limb_guard_;
-    const anim::limb::Body& B = G.body[build > 0 && build < kPeopleBuilds && G.body[build].ok ? build : 0];
+    const anim::limb::Body& B = world->own ? *world->own : G.body[build > 0 && build < kPeopleBuilds && G.body[build].ok ? build : 0];
     if (!B.ok) return;
     const auto t0 = std::chrono::steady_clock::now();
     anim::limb::Stats st;
