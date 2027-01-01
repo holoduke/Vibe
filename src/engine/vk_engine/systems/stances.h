@@ -1,0 +1,41 @@
+#pragma once
+// people/stances.cpp: how people stand - the table of postures, each outfit as the hands find it, who stands how. A system of the
+// engine (engine/systems.h).
+#include "anim/stance.h"
+#include "engine/vk_engine.h"
+#include "engine/vk_engine/state/people.h"
+
+#include <atomic>
+#include <future>
+#include <memory>
+
+namespace vibe {
+
+using StancesSys = VulkanEngine::Sys<struct StancesSysTag>;
+
+template<> struct VulkanEngine::Sys<StancesSysTag> : SysBase {
+    using SysBase::SysBase;
+    ~Sys();
+
+    struct Worn { anim::stance::Hull hull; bool skirt = false; std::atomic<bool> ready{false}; };      // an identity in one of its outfits
+    void init();                                  // (when the people are loaded: the outfits are measured on a thread of their own)
+    void shutdown();
+    bool ok() const { return postures_ > 0; }
+    const anim::stance::Table& table() const { return table_; }
+    size_t postures() const { return postures_; }
+    const Worn* worn(const PersonLook& look) const;                            // null: not measured (yet), or no MetaHuman
+    bool pockets(const PersonLook& look) const;
+    // Which row somebody stands in who waits, listens or (talks) speaks; -1: none.
+    struct Stands { int row = -1; bool left = false, phone = false; uint8_t free = 3; };      // (free: which hands may do something else, 1 left, 2 right)
+    Stands stands(const npc::View& v, const PersonLook& look, double clock, bool listens, bool talks);
+    void ask(anim::CharacterAnimationInput& in, const Stands& s, const PersonLook& look, uint32_t who) const;
+    bool free_arms(int row) const;
+
+private:
+    anim::stance::Table table_; size_t postures_ = 0;
+    struct Known { bool ok = false; uint32_t key = 0, cast = 0; Stands s; };
+    std::vector<Known> known_;
+    std::unique_ptr<Worn[]> worn_; std::future<void> measuring_; std::atomic<bool> stop_{false};
+};
+
+}  // namespace vibe

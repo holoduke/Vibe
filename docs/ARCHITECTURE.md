@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2027-01-01. [How people stand](animation/standing.md): 65 postures solved on the body that is drawn (`assets/character/stances.txt`, `anim/stance.h`, `anim/stance_layer.h`, `npc/stand_pick.h`), the measures they come from, and how a hand has a phone (`anim/phone_grip.h`, `vk_engine/people/phone_prop.h`).
 - 2027-01-01. [A shootout in the street](systems/gameplay.md#a-shootout-in-the-street-hiding-coming-up-leaning-out-2027-01-01): how somebody in a fight holds himself (`npc/cover_stance.h`), the eight places behind a car (`npc/nav_query.h` `car_cover`), the pose (`vk_engine/npc_world.cpp`).
 - 2026-12-30. [The charter: three aircraft between home's airfield and Neo City's airport](systems/charter.md): flown by their forces (`npc/jet_body.h`, `npc/jet_pilot.h`, `npc/charter.h`), in the world by `CharterSys` (`vk_engine/places/charter_*.cpp`); the airport is places of files only (`assets/sectors/neo-airfield`, `neo-airport`; `tools/planet/neo_airport.py`, `neo_airhall.py`).
 - 2026-12-30. [A helmet, gloves and an overall for whoever drives an open race car](systems/racing-and-flight.md) (`tools/character/make_race_helmet.py`, `player_body.cpp` `open_racer`, `people.glsl` `people_race_wear`, `skin_data.h` `kOwnRow`) and [hands that hold a steering wheel](animation/hands.md#a-hand-on-a-steering-wheel) (`anim/hand_wear.h` `rim_grip`, `own_hand`).

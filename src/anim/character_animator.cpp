@@ -614,6 +614,7 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
         for (int i=0; i<2; ++i) motion_time_[i] = motion_weight_[i] = 0.f;
     dbg_.search_ms = 0.0f;
     grip_pin_[0] = grip_pin_[1] = 0.0f;
+    if (standing_ && (in.seated || in.swimming || !in.stance.row || in.action_clip < 0)) stand_over(dt);
     inline_w_[0] = inline_w_[1] = 0.0f;
     elbow_weight_ = 0.0f;
     right_clav_lift_ = tuning.clav_lift_max;
@@ -848,7 +849,7 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
                 }
             }
             rt.local_to_model(*ctx_, pose_, model_);
-        } else if (!in.seated && !swims) for (int s = 0; s < 2; ++s) shoulder_up(in, s);      // (arms() does it for the others)
+        } else if (!in.seated && !swims && !standing_so()) for (int s = 0; s < 2; ++s) shoulder_up(in, s);      // (arms() does it for the others)
     }
     else {
     float ground_dist = 1e9f;
@@ -1251,6 +1252,7 @@ void CharacterAnimator::free_hand_at(const CharacterAnimationInput& in, int side
             p = s.pose; say_flex = s.flex; say_aside = s.aside; lies = w.to * (1.0f - w.w[sense::kChin]);
         }
     }
+    if (const float own = stance_fingers(side, p); own > 0.0f) { say_flex *= 1.0f - own; say_aside *= 1.0f - own; lies *= 1.0f - own; }      // (a posture's own: stance.h fingers)
     // (running: the hands close, loosely. 2026-12-31: they were a fist, four fingers rolled in)
     if (!in.free_hands && pace > 1.6f) p = mix(p, shapes::kShape[shapes::kRun], 0.85f * std::clamp((pace - 1.6f) / 1.2f, 0.0f, 1.0f));
     for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) p.curl[f][j] = std::clamp(p.curl[f][j] + drag * (j == 1 ? 0.8f : 0.5f), -0.10f, 1.6f);
@@ -1264,6 +1266,7 @@ void CharacterAnimator::free_hand_at(const CharacterAnimationInput& in, int side
 }
 
 void CharacterAnimator::action(const CharacterAnimationInput& in) {
+    if (in.stance.row && stand(in)) return;      // (a posture: stance_layer.cpp)
     const IAnimationRuntime& rt = *set_.runtime;
     const Rig& rig = rt.rig();
     const SkeletonDef& sk = rt.skeleton();

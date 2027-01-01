@@ -104,6 +104,7 @@ struct VulkanEngine::PeopleState {
     football_audio::Calls match_calls;
     tennis_audio::Courts tennis;
     Mesh sports_kit{}; // shared rackets, weights and ball, allocated on first use
+    Mesh phone{};      // people/phone_prop.h, allocated on first use
     struct Detail {
         SkinMesh* target;
         std::string path;

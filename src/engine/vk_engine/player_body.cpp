@@ -20,6 +20,7 @@
 #include "engine/vk_engine/systems/arrest.h"
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/limbs.h"
+#include "engine/vk_engine/systems/stances.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/faces.h"
 #include "engine/vk_engine/systems/pilot.h"
@@ -114,6 +115,7 @@ struct BuildFitIn {
     float elbow_weight = 0.0f;
     glm::vec3 beyond[2]{};      // (a held hand's point beyond the canonical arm: build_fit.h Limbs::beyond)
     const float* tip_w[2] = { nullptr, nullptr }; glm::vec3 tip_at[2]{};      // (a hand whose FINGERTIPS lie on something: the point and which tips - the DJ's; CharacterAnimator::shape_weights)
+    float own_legs = 0.0f, own_arms = 0.0f, guard = 1.0f;       // (a posture worked out on this body: anim/stance_layer.cpp - its own feet and hands are where they belong; the limb guard's share)
     float inl[2] = { 0.0f, 0.0f }, inl_top[2] = { 0.0f, 0.0f };      // (each elbow put where the forearm lines up with the held hand, and how high it may go: build_fit.h inline_elbow)
 };
 thread_local const BuildFitIn* t_build_fit = nullptr;
@@ -673,6 +675,7 @@ void BodySys::pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnima
         fit.clav_lift = a.tuning.clav_lift_max;
         fit.right_clav_lift = a.right_clav_lift();
         fit.elbow_weight = a.elbow_clearance_weight();
+        fit.own_legs = a.own_legs(); fit.own_arms = a.own_arms(); fit.guard = a.guard_share();
         // (the elbows where the forearms line up with a rifle's hands, on this body's own arms - build_fit.h inline_elbow)
         for (int s = 0; s < 2; ++s) { fit.inl[s] = a.arm_inline(s); fit.inl_top[s] = a.arm_inline_top(s); }
         for (int s = 0; s < 2; ++s) if (a.shape_on(s)) { fit.tip_w[s] = a.shape_weights(s); fit.tip_at[s] = a.shape_grip(s); }
@@ -1653,6 +1656,8 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
                         for (int x = eng.body_bones_[j].parent; x >= 0; x = eng.body_bones_[size_t(x)].parent) if (x == f.L.clav[s]) { f.below_clav[s].push_back(int(j)); break; }
             return f;
         }();
+    // (how much each hand is held to a place: a grip, a counter - or its own body, in a posture)
+    const float hand_w[2] = { t_build_fit ? std::max(t_build_fit->hand[0], t_build_fit->own_arms) : 0.0f, t_build_fit ? std::max(t_build_fit->hand[1], t_build_fit->own_arms) : 0.0f };
     if ((g || seated) && t_build_fit) {
         build_fit::Limbs L = F.L;
         for (int k = 0; k < 4; ++k) L.below[k] = F.below[k];
@@ -1669,13 +1674,23 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
         thread_local std::vector<glm::vec3> rest;
         rest.resize(nb);
         for (size_t i = 0; i < nb; ++i) rest[i] = eng.body_bones_[i].head;
-        build_fit::fit_pose(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, std::span<const glm::vec3>(eng.body_P_.data(), nb), rest,
-                            g ? std::span<const glm::vec3>(g->data(), nb) : std::span<const glm::vec3>(rest), L, t_build_fit->hand, drawn, seat);
+        std::span<const glm::vec3> clip(eng.body_P_.data(), nb);
+        if (t_build_fit->own_legs > 0.0f || t_build_fit->own_arms > 0.0f) {      // (what it is fitted to is its own: the ankles and the wrists of the posture on THIS body)
+            thread_local std::vector<glm::vec3> mine; mine.assign(eng.body_P_.begin(), eng.body_P_.begin() + ptrdiff_t(nb)); clip = mine;
+            for (int s = 0; s < 2; ++s) {
+                if (const int f = F.L.legs[s].end; f >= 0 && size_t(f) < nb) mine[size_t(f)].y = glm::mix(mine[size_t(f)].y, rest[size_t(f)].y + eng.body_Pb_[size_t(f)].y - (g ? (*g)[size_t(f)].y : rest[size_t(f)].y), t_build_fit->own_legs);
+                if (const int h = F.L.arms[s].end; h >= 0 && size_t(h) < nb && hand_w[s] > 0.0f) mine[size_t(h)] = glm::mix(eng.body_Pb_[size_t(h)], mine[size_t(h)], std::min(1.0f, t_build_fit->hand[s] / hand_w[s]));
+            }
+        }
+        build_fit::fit_pose(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, clip, rest,
+                            g ? std::span<const glm::vec3>(g->data(), nb) : std::span<const glm::vec3>(rest), L, hand_w, drawn, seat);
     }
     // NO LIMB INSIDE A BODY OR WHAT IT TOUCHES (people/limb_guard.cpp): the pose's turns and joints corrected in place
     lylog("fit", eng.body_Pb_);
     mark_arms(1);
-    if (eng.limb_guard_pending_) eng.sys<LimbsSys>().limb_guard_apply(eng.body_Pb_, build, eng.limb_guard_pending_);
+    if (eng.limb_guard_pending_ && t_build_fit && t_build_fit->guard < 1.0f) {      // (a posture: its hands lie on the body already; on their way there they are guarded)
+        if (t_build_fit->guard > 0.0f) { thread_local anim::limb::World some; some = *eng.limb_guard_pending_; some.weight *= t_build_fit->guard; eng.sys<LimbsSys>().limb_guard_apply(eng.body_Pb_, build, &some); }
+    } else if (eng.limb_guard_pending_) eng.sys<LimbsSys>().limb_guard_apply(eng.body_Pb_, build, eng.limb_guard_pending_);
     // Keep an animated shoe from passing through a hard tread. Bend the
     // knee on its current plane and carry the toes with the ankle. Never
     // pull down a swinging foot or move the other leg to correct this one.
@@ -1710,14 +1725,14 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
         const glm::vec3 rx = glm::normalize(eng.body_R_[size_t(kHips)] * glm::vec3(1.0f, 0.0f, 0.0f)), hp = eng.body_Pb_[size_t(kHips)];
         for (int s = 0; s < 2 && !kNoHang; ++s) {
             const int hj = F.L.arms[s].end;
-            if (hj < 0 || size_t(hj) >= nb || hj != kHand0[s] || t_build_fit->hand[s] > 0.0f) continue;
+            if (hj < 0 || size_t(hj) >= nb || hj != kHand0[s] || t_build_fit->hand[s] > 0.0f || t_build_fit->own_arms >= 1.0f) continue;
             const float sg = s == 0 ? -1.0f : 1.0f;
             const glm::vec3 clip_w = eng.body_P_[size_t(hj)] + (eng.body_Pb_[size_t(kHips)] - eng.body_P_[size_t(kHips)]);      // (the clip's wrist, carried with this body's hips)
             const float d = sg * glm::dot(eng.body_Pb_[size_t(hj)] - hp, rx), d_clip = sg * glm::dot(clip_w - hp, rx);
             const float lim = std::max(d_clip + 0.02f, eng.limb_guard_->trunk[build].a[0] + 0.035f);
             const float low = glm::smoothstep(0.02f, 0.12f, hp.y + 0.05f - eng.body_Pb_[size_t(hj)].y);      // (hanging: the wrist under the hips)
             if (d > lim && low > 0.0f)
-                build_fit::reach(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, F.L.arms[s], eng.body_Pb_[size_t(hj)] - rx * (sg * (d - lim)), low, F.below[2 + s]);
+                build_fit::reach(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, F.L.arms[s], eng.body_Pb_[size_t(hj)] - rx * (sg * (d - lim)), low * (1.0f - t_build_fit->own_arms), F.below[2 + s]);
         }
     }
     // HUMAN JOINT RANGES (anim/joint_limits.h; 2026-12-08): the very last step on the pose that is drawn - after the look,
@@ -1736,8 +1751,8 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
     if (kLimits && kHandHold && t_build_fit && int(eng.frame_number_) >= kGripFrom)
         for (int s = 0; s < 2; ++s) {
             const int hj = F.L.arms[s].end;
-            if (hj < 0 || size_t(hj) >= nb || t_build_fit->hand[s] <= 0.0f) continue;
-            held_w[s] = std::min(t_build_fit->hand[s], 1.0f); held_p[s] = eng.body_Pb_[size_t(hj)]; held_r[s] = eng.body_R_[size_t(hj)];
+            if (hj < 0 || size_t(hj) >= nb || hand_w[s] <= 0.0f) continue;
+            held_w[s] = std::min(hand_w[s], 1.0f); held_p[s] = eng.body_Pb_[size_t(hj)]; held_r[s] = eng.body_R_[size_t(hj)];
         }
     if (kLimits) {
         static const anim::limits::Joints J = [&] {
@@ -3169,6 +3184,7 @@ void BodySys::init_people() {
     log::infof("[boot] character detail on demand: %u meshes, %.1f MiB deferred uploads",
                pending,double(deferred_bytes)/(1u<<20));
     eng.sys<FacesSys>().init_face_morph();          // (the full-detail heads' face shapes: people/face_morph.cpp)
+    eng.sys<StancesSys>().init();                   // (how people stand: people/stances.cpp)
     eng.sys<LimbsSys>().init_limb_guard();          // (each build's shapes for "no limb inside a body": people/limb_guard.cpp)
 }
 
@@ -3181,7 +3197,7 @@ void BodySys::destroy_people() {
     if (!eng.people_) return;
     PeopleState& P = *eng.people_;
     P.workers.reset();
-    destroy_mesh(eng.allocator_, P.sports_kit);
+    destroy_mesh(eng.allocator_, P.sports_kit); destroy_mesh(eng.allocator_, P.phone);
     auto kill = [&](SkinMesh& m) { destroy_mesh(eng.allocator_, m.rest); destroy_mesh(eng.allocator_, m.skin); m = SkinMesh{}; };
     for (auto& b : P.bodies) for (auto& o : b) for (SkinMesh& m : o) kill(m);
     for (auto& o : P.heads) for (SkinMesh& m : o) kill(m);

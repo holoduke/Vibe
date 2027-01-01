@@ -1,0 +1,73 @@
+#pragma once
+// WHICH POSTURE SOMEBODY STANDS IN (2027-01-01; the postures: assets/character/stances.txt, anim/stance.h). People hold an attitude for about
+// half a minute - some a quarter of one, some nearly a whole - and then take another (docs/animation/standing.md: 250 people who did not
+// know they were watched). Everybody has a few he comes back to, and mostly changes legs when he changes at all. As everything in
+// npc/stand_life.h: a function of the person's number and a clock, nothing is remembered. Tests: tests/test_stand_life.cpp.
+#include "anim/stance.h"
+#include "npc/stand_life.h"
+
+#include <algorithm>
+
+namespace vibe::npc::standlife {
+
+struct Ask {
+    uint32_t who = 0; double clock = 0.0;
+    bool tidy = false;             // in uniform: only the postures that fit one
+    bool woman = false, old = false, cold = false;
+    bool pockets = true;           // has trouser pockets
+    bool listens = false;          // ... to somebody who speaks: turned to him
+    bool phone = false;            // reads his phone
+    uint8_t busy = 0;              // hands that hold something already (1 left, 2 right)
+};
+struct Pick { int row = -1; bool left = false; uint32_t spell = 0; };
+
+// How long he holds one, seconds; and the number of the one he is in (the ends are not evenly spaced).
+inline float spell_for(uint32_t who) { const float a = chance(who, 521u); return 15.0f + 34.0f * a; }
+inline uint32_t spell_at(uint32_t who, double clock) {
+    const double x = clock / double(spell_for(who)) + double(chance(who, 522u)) + 2.0; const double f = std::floor(x);
+    const uint32_t n = uint32_t(int64_t(f));
+    return x - f < 0.55 * double(chance(who, n ^ 0x51A7u)) ? n - 1u : n;
+}
+inline anim::stance::Arm arm_of(const anim::stance::Stance& s, bool left, int side) { return (side == 0) == left ? s.arm_on : s.arm_off; }
+
+inline float liking(const anim::stance::Stance& s, const Ask& a, bool left, uint32_t row) {
+    using namespace anim::stance;
+    if (!(s.who & (a.tidy ? kTidy : kCasual))) return 0.0f;
+    if (a.phone != ((s.who & kPhone) != 0) || (!a.pockets && (s.who & kPockets)) || (a.listens && !(s.who & anim::stance::kListen))) return 0.0f;
+    if (!a.old && (s.who & kOld) && !(s.who & (kMan | anim::stance::kListen))) return 0.0f;
+    if (a.phone && !left) return 0.0f;                                   // (in the right hand: the left leg carries)
+    for (int k = 0; k < 2; ++k) if ((a.busy >> k & 1) && arm_of(s, left, k) != Arm::Hang) return 0.0f;
+    float w = s.often;
+    if (a.woman && (s.who & kMan) && !(s.who & kWoman)) w *= 0.2f;
+    if (!a.woman && (s.who & kWoman) && !(s.who & kMan)) w *= 0.12f;
+    if (s.who & kOld) w *= a.old ? 3.0f : 0.5f;
+    if (s.who & kCold) w *= a.cold ? 4.0f : 0.3f;
+    const float c = chance(a.who, row * 37u + 5u);                       // (his own few)
+    return w * (0.10f + 2.6f * c * c * c);
+}
+inline int draw(const anim::stance::Table& t, size_t rows, const Ask& a, bool left, float u) {
+    float all = 0.0f; for (size_t i = 0; i < rows; ++i) all += liking(t.rows[i], a, left, uint32_t(i));
+    if (all <= 0.0f) return -1;
+    float x = u * all; for (size_t i = 0; i < rows; ++i) { const float w = liking(t.rows[i], a, left, uint32_t(i)); if (w > 0.0f && (x -= w) <= 0.0f) return int(i); }
+    for (size_t i = rows; i-- > 0;) if (liking(t.rows[i], a, left, uint32_t(i)) > 0.0f) return int(i);
+    return -1;
+}
+// `rows`: how many of the table's are postures (the rest are theirs with the arms free to speak: with_talk).
+inline Pick pick(const anim::stance::Table& t, size_t rows, const Ask& a) {
+    Pick p; p.spell = spell_at(a.who, a.clock);
+    const auto leg = [&](uint32_t n) { return ((n ^ a.who) & 1u) != (chance(a.who, n ^ 0x1E6u) < 0.22f ? 1u : 0u); };      // (mostly the other leg than before)
+    const auto one = [&](uint32_t n, uint32_t again) { bool l = a.phone || leg(n); int r = draw(t, rows, a, l, chance(a.who, n * 5u + again + 31u)); if (r < 0) { l = !l; r = draw(t, rows, a, l, chance(a.who, n * 5u + again + 31u)); } return Pick{ r, l, n }; };
+    const Pick before = one(p.spell - 1u, 0u); p = one(p.spell, 0u);
+    for (uint32_t k = 1; k < 4 && p.row == before.row; ++k) p = one(p.spell, k);
+    return p;
+}
+// Every posture once more with the arms the clip's: somebody who listens with his arms folded and then speaks stays on his legs.
+inline size_t with_talk(anim::stance::Table& t) {
+    const size_t n = t.rows.size();
+    for (size_t i = 0; i < n; ++i) { anim::stance::Stance s = t.rows[i]; s.name = "talk:" + s.name; s.arm_on = s.arm_off = anim::stance::Arm::Clip; s.look_yaw = 0.0f; s.look_pitch = 0.0f; s.tilt = 0.0f; s.round *= 0.5f; s.shrug = 0.0f; t.rows.push_back(std::move(s)); }
+    return n;
+}
+// Does somebody who waits read his phone now? (at a stop, before a shop: about a third of the time, the old hardly)
+inline bool reads_phone(uint32_t who, double clock, bool old) { const uint32_t n = spell_at(who, clock); return chance(who, n ^ 0xF0E1u) < (old ? 0.06f : 0.16f + 0.34f * chance(who, 523u)); }
+
+}  // namespace vibe::npc::standlife

@@ -16,6 +16,7 @@
 // the world comes after it (the callers: feet, the seat's hips, hands on a weapon or a wheel).
 #include "anim/character_animator.h"
 #include "anim/seat_rest.h"
+#include "anim/stance_layer.h"
 #include "anim/free_arm.h"
 #include "anim/live_hands.h"
 #include "anim/look_split.h"
@@ -149,7 +150,7 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
     if (sit_w_ < 0.0f || in.teleported) sit_w_ = sitting ? 1.0f : 0.0f;
     sit_w_ += ((sitting ? 1.0f : 0.0f) - sit_w_) * (1.0f - std::exp(-dt / 0.25f));
     if (std::abs(shift_) > 1e-4f) {
-        const float sw = sit_w_, st = 1.0f - sit_w_;
+        const float sw = sit_w_, st = (1.0f - sit_w_) * (1.0f - (standing_ ? standing_->style : 0.0f));      // (a posture stands on one leg or both, and sways itself)
         if (sw > 1e-3f) {
             // (on a seat the hips stay: the trunk goes over to one side, the head stays up)
             rotate_in_model(rig[Role::Spine], rot_z(-0.030f * shift_ * sw));
@@ -392,7 +393,7 @@ void CharacterAnimator::posture_layer(const CharacterAnimationInput& in, bool si
         rotate_in_model(rig[Role::LeftArm], glm::angleAxis(-u.shoulders_back, kY));
         rotate_in_model(rig[Role::RightArm], glm::angleAxis(u.shoulders_back, kY));
     }
-    const float k = std::clamp(in.individuality, 0.0f, 1.5f);
+    const float k = std::clamp(in.individuality, 0.0f, 1.5f) * (1.0f - (standing_ ? standing_->style : 0.0f));      // (a posture has his own differences in it: stance.h own_of)
     if (k <= 0.0f) return;
     const PersonStyle& p = style_;
     // The back: rounded from the bottom up, the neck forward with it, the head lifted again by

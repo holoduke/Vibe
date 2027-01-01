@@ -194,6 +194,8 @@ its local variables and are not self-contained.
 | The soldiers' shadows | Ray traced for the nearest six: `vk_engine/render/body_rt.cpp` (`record_body_rt`, called from `rebuild_tlas`), `shaders/skin_rt.comp`. On the ground for all: `clutter_shadow.cpp` (`draw_skinned_shadows`), `shaders/skin_shadow.vert` |
 | Order of a frame's first steps (camera, poses, TLAS) | `frame.cpp`: `pose_characters_for_frame` runs before `submit_tlas_build` because the TLAS build skins the soldiers' ray-tracing copies |
 | What the animator is told about the local player; the bone palette; the animation debug overlay | `player_body.cpp`; the skinning itself: `shaders/cube_skin.vert` (pipelines in `pipelines_setup.cpp`, palette buffer = scene set binding 33 in `descriptors.cpp`) |
+| How people stand: the postures, each hand on what it lies on, the change from one to the next, who takes which; a phone in the hand | `assets/character/stances.txt`, `src/anim/stance.{h,cpp}`, `src/anim/stance_layer.{h,cpp}`, `src/npc/stand_pick.h`, `vk_engine/people/stances.cpp`, `src/anim/phone_grip.h`, `vk_engine/people/phone_prop.h`; `docs/animation/standing.md`; tests `[stance]`, `[phone]` |
+| The cast side by side, to look at (`VIBE_TEST_LINEUP`) | `vk_engine/people/cast_lineup.{h,cpp}` |
 | How a pose is made (order of layers, warps, feet, arms, recoil, reload) | `src/anim/character_animator.cpp`; tuning: `AnimTuning` in its header |
 | Which captured frame is played next | `src/anim/motion_matcher.cpp` (ground), `src/anim/airborne.cpp` (jumps, falls, landings) |
 | Where the hands hold the weapon, recoil and reload timing | `WeaponDef` in `src/anim/character_animator.h` |
