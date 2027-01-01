@@ -67,7 +67,7 @@ void World::Impl::brain_place() {
 // (a plan - npc/walk_path.h - that was not followed in a step is dropped: whatever he does now, it is not that walk)
 void World::Impl::step_person_at(Agent& a, float dt) {
     a.ped = false;
-    auto one = [&](float h) { a.wp_used = false; step_person(a, h); if (a.wp_on && !a.wp_used) drop_plan(a); };
+    auto one = [&](float h) { if (hop_step(a, h)) return; a.wp_used = false; step_person(a, h); if (a.wp_on && !a.wp_used) drop_plan(a); };
     if (dt <= 0.25f) { one(dt); return; }
     const bool moving = a.act != 0 || a.pose == Pose::Walk || a.pose == Pose::Run || !a.route.empty() || a.walk_v > 0.01f || a.role == Commuter || a.role == Runner
         || a.role == Hiker || a.role == Officer || a.taken || a.aside > 0.0f || a.leave > 0.0f;

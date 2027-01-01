@@ -440,7 +440,7 @@ void BodySys::init_player_body() {
 // The animation's style, without a rebuild: VIBE_ANIM_TUNE="name=value,name=value". Names:
 //   halflife (s, inertial blend)   run_speed (m/s the game's run is matched to in the capture)
 //   max_rate  max_stride  max_warp (rad)  lean (0 = none)  foot_ik  foot_lock  stride_warp  orient_warp
-//   hand_ik (0/1)   air (airborne pose strength)   air_sway   land_dip   reach_time (s)
+//   hand_ik (0/1)   air (airborne pose strength)   air_sway   land_dip   jump_pose   reach_time (s)
 //   search (s between searches)   lock_speed (m/s above which feet are not held)
 void BodySys::apply_anim_tuning(anim::AnimTuning& t) const {
     const char* s = std::getenv("VIBE_ANIM_TUNE");
@@ -469,6 +469,7 @@ void BodySys::apply_anim_tuning(anim::AnimTuning& t) const {
         else if (k == "air") t.airborne_pose_strength = v;
         else if (k == "air_sway") t.air_sway = v;
         else if (k == "land_dip") t.land_dip = v;
+        else if (k == "jump_pose") t.jump_pose = v;
         else if (k == "reach_time") t.air.reach_time = v;
         else if (k == "search") t.matcher.search_interval = v;
         else if (k == "turn_pivot") t.turn_pivot_time = v;          // (gait4: a turn about's plant pivot, seconds; 0 off)

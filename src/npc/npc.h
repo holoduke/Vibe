@@ -43,6 +43,7 @@
 #include "npc/walk_ahead.h"
 #include "npc/train_ride.h"
 
+namespace vibe::game { struct VaultPlan; }
 namespace vibe::npc {
 struct Regional;
 struct PadClearance;
@@ -66,8 +67,8 @@ enum class Pose : uint8_t {
 
 // Something a person does once, over a fixed time (the renderer plays a clip over it):
 enum class Act : uint8_t { None = 0, SitDown = 1, StandUp = 2, CarEnter = 3, CarExit = 4,
-                         PutDown = 5, PickUp = 6 };     // (what is carried, set down at View::aim / taken up from it)
-constexpr float kActTime[7] = { 0.0f, 3.2f, 2.6f, 3.6f, 3.4f, 1.7f, 1.6f };      // seconds each takes
+                         PutDown = 5, PickUp = 6, Hop = 7 };     // (what is carried, set down at View::aim / taken up from it)
+constexpr float kActTime[8] = { 0.0f, 3.2f, 2.6f, 3.6f, 3.4f, 1.7f, 1.6f, 2.0f };      // seconds each takes (Hop, over a rail or a fence - npc_hop.cpp -: View::style is which take, game/vault.h ClimbKind, View::aim the barrier's top)
 
 // WHAT PEOPLE CARRY (View::item: the low four bits are in the hands, the high four what this person
 // has set down where it is - on the table in front of its seat, on its desk, on the floor beside
@@ -659,7 +660,7 @@ public:
     // post: which post is its own (-1: a car of the beat); posted: it stands there (state 0: it can be sent).
     struct PoliceUnit { int id = -1; glm::vec3 pos{0.0f}; uint8_t state = 0; bool able = false, dead = false; Response type = Response::Patrol; int post = -1; bool posted = false; };
     void police_units(std::vector<PoliceUnit>& out, bool include_military = false) const;
-    bool equip_police(int id, Response type, const glm::vec3* report=nullptr);
+    bool equip_police(int id, Response type, const glm::vec3* report=nullptr, bool staged=false);      // (staged: a test's - in view too)
     // THE POLICE OFF THE COURSE (2026-12-03): every road as one network (npc/road_graph.h - the lines the ambulances
     // and the lorries plan on; the closed one is the course). With it police_send takes a place on ANY road: the car
     // leaves the course where its way does, drives there by the roads, stops at the road point nearest the place (its
@@ -710,6 +711,9 @@ public:
     // What stands off the road within r of a place (a tree, a rock, a wall): a car that goes round a hole in the
     // road over the verge and the grass (npc/hazard.h) keeps out of it. Unset: only the ground's level is looked at.
     void set_solid(std::function<bool(glm::vec3 p, float r)> solid);
+    // A rail, a low wall or a fence before somebody who stands at `feet` and goes `way` (unit) at `v` m/s: the plan over it (game/vault.h
+    // find_climb), or false (npc_hop.cpp). Unset: nobody goes over anything.
+    void set_barrier(std::function<bool(glm::vec3 feet, glm::vec2 way, float v, game::VaultPlan& plan)> barrier);
     // THE MANOEUVRE PLANNER (npc/manoeuvre.h): the one every vehicle system of the world asks for a way round what
     // stands, a turn in the road, a way back onto its route; stepped with this world (so many nodes a step). Other
     // systems (the ambulances, the lorries) are given it by the host. set_land: what the planner needs to know of

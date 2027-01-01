@@ -1429,7 +1429,7 @@ static bool dispatch_lane(Sim& w, glm::vec3 near, float back, int& dir, float& a
     return dir!=0;
 }
 
-bool World::equip_police(int id, Response type, const glm::vec3* report) {
+bool World::equip_police(int id, Response type, const glm::vec3* report, bool staged) {
     Impl& w = *d_;
     if (w.is_replica || id<0 || size_t(id)>=w.agents.size()) return false;
     Agent& c=w.agents[size_t(id)];
@@ -1438,7 +1438,7 @@ bool World::equip_police(int id, Response type, const glm::vec3* report) {
         c.officer<0 || size_t(c.officer)>=w.agents.size()) return false;
     Agent& crew=w.agents[size_t(c.officer)];
     if (crew.role!=Officer || !crew.hidden || crew.cm_state!=0 || crew.gone>0.f ||
-        (w.space && w.space->seen(c.pos,220.f))) return false;
+        (!staged && w.space && w.space->seen(c.pos,220.f))) return false;
     // The full island can have no free agent slots. Refit an unseen
     // reserve car and its own driver together, keeping their network IDs.
     c.look=type==Response::Armour ? kArmourLook : type==Response::MilitaryPolice ?
@@ -1587,6 +1587,7 @@ bool World::officer_gun(int id, bool out) {
     Agent& a = w.agents[size_t(id)];
     if (a.kind != Kind::Person || (a.role != Officer && a.role != Copper) || a.hidden || a.gone > 0.0f || a.car >= 0) return false;      // (Copper: the police station's officers on foot)
     if (!out) a.gun_out = false;
+    if (a.hop.active) { a.gun_out = out; a.hop_item = out ? uint8_t(Item::Pistol) : uint8_t(0); return true; }      // (over a rail, both hands on it: when he is down - npc_hop.cpp)
     const Item h = Item(a.item & 15);
     if (h != Item::None && h != Item::Pistol) return false;      // (a phone in his hand: his task's - the fight puts it away first)
     a.gun_out = out;
@@ -1821,7 +1822,7 @@ bool World::apply(const uint8_t* data, size_t size) {
         if (r.id >= n) return false;
         View& v = in[r.id];
         v.id = r.id; v.kind = Kind(r.bits & 1); v.pose = Pose((r.bits >> 1) & 7); v.hidden = (r.bits & 0x80) != 0; v.look = r.look; v.car = r.car; v.seat = uint8_t((r.bits >> 4) & 3);
-        v.act = Act((r.act & 7) <= uint8_t(Act::PickUp) ? (r.act & 7) : 0); v.item = r.item; v.mood = r.mood; v.style = uint8_t(r.act >> 3); v.act_t = float(r.act_t) * 0.05f;
+        v.act = Act(r.act & 7); v.item = r.item; v.mood = r.mood; v.style = uint8_t(r.act >> 3); v.act_t = float(r.act_t) * 0.05f;
         v.pos = glm::vec3(r.x, r.y, r.z); v.yaw = float(r.yaw) * 0.0001f; v.speed = float(r.speed) * 0.5f;
         v.aim = v.pos + glm::vec3(float(r.aim[0]), float(r.aim[1]), float(r.aim[2])) * 0.01f;
         if (!std::isfinite(v.pos.x) || !std::isfinite(v.pos.y) || !std::isfinite(v.pos.z) || uint8_t(v.pose) > uint8_t(Pose::Run)) return false;

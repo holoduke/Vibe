@@ -37,6 +37,7 @@
 #include "anim/posture.h"
 #include "anim/locomotion_balance.h"
 #include "anim/pedestrian_motion.h"
+#include "anim/jump_pose.h"
 #include "anim/player_motion.h"
 #include "anim/runtime.h"
 #include "anim/distant_pose.h"
@@ -434,6 +435,7 @@ struct AnimTuning {
     // Scales with the speed; aiming takes 80 % away. 0 = none. The caller moves its camera by
     // fp_camera_bob().
     float fp_camera_bob = 1.0f;
+    float jump_pose = 1.0f;              // the player from outside: push-off, knees up, and how much the legs give on landing (jump_pose.h)
     float airborne_pose_strength = 1.0f; // 0 = keep standing pose in the air (comparison)
     float air_sway = 1.0f;               // movement of the limbs through a long fall
     bool  shoulder_weapon = true;        // seen from outside, the rifle's butt is in the shoulder (off: where the player's own view has it)
@@ -1124,6 +1126,7 @@ private:
     glm::vec2    wide_off_[2] = { glm::vec2(0.0f), glm::vec2(0.0f) };      // each foot's stance-width offset (model xz), set in its swing (gait6)
     bool         level_ = true;                              // the ground 0.6 m around is level and no MotionBricks (lower_body; gait5/6)
     AirborneState air_;
+    jump::State   jump_;                       // a plain jump seen from outside (jump_pose.h)
     MatcherOutput cur_;                   // what the lower body is playing
     bool   started_ = false, have_good_ = false;
     float  prev_yaw_ = 0.0f, yaw_rate_ = 0.0f;

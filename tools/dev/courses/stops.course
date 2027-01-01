@@ -1,0 +1,7 @@
+# coming to a stand: out of a walk, a run, a sprint, sideways, back; he stands upright over his feet half a second after his last step
+origin 1606 66.2 4096
+case walk 8 0.0 -24 180 w1.5 0.6 3.4 90,2.9,0.45,0.25 7
+case run 8 0.0 -24 180 f1.2 0.6 3.2 90,2.9,0.45,0.25 7
+case sprint 8 0.0 -26 180 f1.3s1.3 0.6 3.4 90,2.9,0.45,0.25 7
+case side 5 0.0 -20 180 l1.1 0.6 2.8 180,2.9,0.45,0.25 7
+case back 8 0.0 -16 180 b1.1 0.6 2.8 90,2.9,0.45,0.25 7

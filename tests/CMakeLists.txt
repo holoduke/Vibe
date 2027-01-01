@@ -390,6 +390,7 @@ add_executable(vibe_anim_tests
     anim/test_vault_clip.cpp
     anim/test_footholds.cpp anim/test_stair_walk.cpp
     anim/test_swim_pose.cpp
+    anim/test_jump_pose.cpp
     anim/test_seat_body.cpp
     anim/test_future.cpp
     anim/test_lafan.cpp

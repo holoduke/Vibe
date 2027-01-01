@@ -643,13 +643,14 @@ void CustodySys::wanted_tick(float dt) {
         }
     }
     // (a shoot-out in the street, staged: so many patrol cars on the road round the player, the nearest that far off, and his level)
-    if (static const char* so = std::getenv("VIBE_TEST_SHOOTOUT"); so && authority) {      // VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>]: at that frame so many patrol cars stop on the road round the player, and he has that many stars
+    if (static const char* so = std::getenv("VIBE_TEST_SHOOTOUT"); so && authority) {      // VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>[,<soldiers>]]: at that frame so many patrol cars stop on the road round the player (the last so many of them with soldiers), and he has that many stars
         static int next = 0; static bool stars_on = false;
-        int at = 0, cars = 3, st = 3; float off = 30.0f; std::sscanf(so, "%d,%d,%d,%f", &at, &cars, &st, &off);
+        int at = 0, cars = 3, st = 3, mil = 0; float off = 30.0f; std::sscanf(so, "%d,%d,%d,%f,%d", &at, &cars, &st, &off, &mil);
         if (int(eng.frame_number_) >= at + 2 * next && next < cars) {
             const int id = eng.npc_->add_police(eng.player_.position, off + 9.0f * float(next / 2), true);
+            const bool army = id >= 0 && next >= cars - mil && eng.npc_->equip_police(id, npc::Response::MilitaryPolice, nullptr, true);
             if (id >= 0) W.test_stop.push_back(id);
-            log::infof("[wanted] test: patrol car %d of %d: unit %d", next + 1, cars, id);
+            log::infof("[wanted] test: %s car %d of %d: unit %d", army ? "soldiers'" : "patrol", next + 1, cars, id);
             ++next;
         }
         if (next >= cars && !stars_on) { stars_on = true; wt::State& s = W.players[self]; s.clear(); s.stars = std::clamp(st, 0, wt::kMaxStars); }
@@ -909,7 +910,8 @@ void CustodySys::wanted_tick(float dt) {
         // (an officer busy at a scene - armed.h busy_officer - is one of them, but keeps his task until he is called)
         const bool at_task = ar::busy_officer(v);      // (in the fight already, his view may show the task a frame longer)
         const bool busy = !A.fighting && at_task;
-        const bool able = (armed_view(v) || at_task) && v.pose != npc::Pose::Sit && v.act == npc::Act::None
+        const bool over = v.act == npc::Act::Hop;      // (going over a rail, npc_hop.cpp: still after him, but he neither aims nor fires)
+        const bool able = (armed_view(v) || at_task || over) && v.pose != npc::Pose::Sit && (v.act == npc::Act::None || over)
                           && npc::mood_of(v.mood) != npc::Mood::Flee && (A.fighting || npc::mood_of(v.mood) != npc::Mood::Hide);
         const bool soldier = is_soldier(v);
         const int unit=soldier ? eng.npc_->officer_car(int(i)) : -1;
@@ -988,7 +990,7 @@ void CustodySys::wanted_tick(float dt) {
                 aim_at = h->feet + glm::vec3(0.0f, 1.25f, 0.0f);
             }
             if (du.gun_out != A.drawn || (du.gun_out && !ar::gun_in_hands(v.item))) { if (eng.npc_->officer_gun(int(i), du.gun_out)) A.drawn = du.gun_out; }
-            if (du.aim && (tg || aim_at != glm::vec3(0.0f)) && v.pose != npc::Pose::Run) { W.aim_until[i] = std::max(W.aim_until[i], float(W.clock) + 0.3f); W.aim_at[i] = aim_at; }
+            if (du.aim && !over && (tg || aim_at != glm::vec3(0.0f)) && v.pose != npc::Pose::Run) { W.aim_until[i] = std::max(W.aim_until[i], float(W.clock) + 0.3f); W.aim_at[i] = aim_at; }
             if (tg && du.call) police_voice::note(police_voice::Note::Call, glm::vec3(tg->in_car ? 1.0f : 0.0f, 0.0f, 0.0f), uint32_t(i));      // (POLICE VOICES: his challenge, his "you're under arrest")
             if (tg && du.arrest_call) police_voice::note(police_voice::Note::ArrestCall, v.pos, uint32_t(i));
             if (tg && tg->local) {
@@ -1270,11 +1272,11 @@ void CustodySys::wanted_tick(float dt) {
         const auto& wound = atDoor ? solstice::room().cast.at(int(i)).injury : eng.npc_injury_[i];
         const bool crawling = wound.person(v.id,v.look) && wound.gait.low > .1f;
         if (tg && A.fighting) W.squad.post({ int(i), tg->id, v.pos, sees, (sees || od.suppress) && A.fired < npc::combat::kFiringS, od.move && !od.sidestep, sees ? se.target : A.brain.known ? A.brain.last : se.target, wound.person(v.id, v.look) ? std::min(1.0f, float(wound.damage) / 100.0f) : 0.0f, A.brain.unseen });
-        const bool fire = A.gun.tick(sp, dt, !crawling && (sees || (tg && (od.blind || od.suppress))) && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
+        const bool fire = A.gun.tick(sp, dt, !crawling && !over && (sees || (tg && (od.blind || od.suppress))) && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
         if (fire && !soldier && A.mag + 1 >= kPistolMag) { if (W.reload_until.size() < size_t(hotel_cast::limit)) W.reload_until.assign(size_t(hotel_cast::limit), -1.0f); W.reload_until[i] = float(W.clock) + kReloadS; }      // (the body's reload motion)
         if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; { glm::vec3 mp, md; if (eng.sys<NpcsSys>().npc_muzzle(uint32_t(i), mp, md)) gunfx_reload_begin(uint32_t(i) + 1u, mp - md * 0.14f - glm::vec3(0.0f, 0.07f, 0.0f), glm::vec3(0.0f), kReloadS, gunfx::Gun::Pistol, std::max(eng.sample_terrain_height(mp.x, mp.z), mp.y - 1.8f), false); } police_voice::note(police_voice::Note::Reload, v.pos, uint32_t(i)); if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
         if (sees && hostile) {
-            if (!A.fighting || !od.move || od.sidestep || od.may_fire) { W.aim_until[i] = float(W.clock) + kAimShow; W.aim_at[i] = tg->chest; }      // (his body faces the target; running from it: the way he runs)
+            if (!over && (!A.fighting || !od.move || od.sidestep || od.may_fire)) { W.aim_until[i] = float(W.clock) + kAimShow; W.aim_at[i] = tg->chest; }      // (his body faces the target; running from it: the way he runs)
             else W.aim_until[i] = -1.0f;
             A.held = kHoldFor;
             // (out of the fight - it has nobody now -: a soldier stands and turns to him; an officer on the hunt is turned by his own step: police_chase)

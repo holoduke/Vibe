@@ -3074,7 +3074,7 @@ void NpcsSys::npc_pose(float dt) {
         // (and nobody who runs from a shot - THE CROWD, npc/crowd.h; crouched while hiding)
         // (2026-12-09, agent cast2: and the guards at their posts - npc.h ARMED GUARDS, role_of: the rifle at low ready)
         const bool guard_post = v.pose == npc::Pose::Stand && v.style == npc::kStyleGuard && v.act == npc::Act::None && near_[k].car < 0;
-        const bool armed_soldier = (run || guard_post) && npc::dress_of(v.look) == npc::Dress::Soldier && npc::mood_of(v.mood) != npc::Mood::Flee;
+        const bool armed_soldier = (run || guard_post || v.act == npc::Act::Hop) && npc::dress_of(v.look) == npc::Dress::Soldier && npc::mood_of(v.mood) != npc::Mood::Flee;
         // (2026-12-10, WANTED: and whoever aims his rifle now - wanted_world.cpp -, and a police officer out of his car: npc/armed.h armed_now)
         // (2026-12-13: an officer with his HANDS FREE has the pistol in its holster - g_holster - and walks, runs and stands as
         //  anybody; it is in his hands only when his view says so, Item::Pistol - npc::World::officer_gun, npc/officer_duty.h.
@@ -3122,7 +3122,7 @@ void NpcsSys::npc_pose(float dt) {
         g_holster[size_t(body_of[k])] = (npc::is_police(v.look) && !eng.pistol_gltf_[0].empty()) ? ((armed && npc::Item(v.item & 15) != npc::Item::Rifle) ? uint8_t(2) : uint8_t(1)) : uint8_t(0);
         if (!armed) in.held = anim::HeldItem::None;     // (nothing in the hands)
         in.aiming = aims && (!hiding || fight_lift > 0.02f);      // (pinned, he stays down and holds it up over his cover)
-        in.arms_over_clip = armed && v.act == npc::Act::None;      // (the gun's arms over his walk / idle clip: character_animator.h)
+        in.arms_over_clip = armed && (v.act == npc::Act::None || v.act == npc::Act::Hop);      // (the gun's arms over his walk / idle clip: character_animator.h)
         in.holstered = holstering;
         // THE WEAPON HOLD (2026-12-10, agent "cops"; the owner: "their gun posture is really bad"). An armed person holds THE gun
         // that is drawn (the MR-7: draw_npc_bodies) as a player seen from outside does - tps.cpp held_weapon_def: its fore-end
@@ -3329,7 +3329,26 @@ void NpcsSys::npc_pose(float dt) {
         // really has (motion warping: character_animator.h action_*).
         static const char* kActClip[5] = { "", "sit_down", "stand_up", "car_enter", "car_exit" };
         const anim::IAnimationRuntime& rtm = *eng.anim_set_.runtime;
-        if (near_[k].car < 0 && v.act != npc::Act::None && v.act <= npc::Act::CarExit) {      // (PutDown / PickUp: no clip - the hands, below)
+        if (near_[k].car < 0 && v.act == npc::Act::Hop) { vibe::fn_part([&] {
+            // OVER A RAIL OR A FENCE (npc/npc_hop.cpp moves him, the height too): the take as the player plays it (player_body.cpp, climbs)
+            const game::ClimbTake& c = game::climb_take(game::ClimbKind(std::min(int(v.style), game::kClimbKinds - 1)));
+            const anim::ClipId clip = rtm.find_clip(c.clip);
+            if (clip < 0) return;
+            in.action_clip = clip; in.action_time = v.act_t; in.action_in_place = true;
+            in.has_look_at = false;
+            if (!a.unarmed) return;      // (a soldier keeps his rifle in both hands and jumps it)
+            in.hold_hands = (v.act_t > c.hand - 0.12f && v.act_t < c.leave ? 1 : 0) | (v.act_t > c.hand - 0.12f && v.act_t < c.right ? 2 : 0);
+            const glm::mat4 to_body = glm::inverse(rf.model);
+            const glm::vec3 side(std::cos(v.yaw), 0.0f, std::sin(v.yaw));
+            for (int h = 0; h < 2; ++h) {
+                if (!(in.hold_hands & (1 << h))) continue;
+                in.hold_grip[h] = glm::vec3(to_body * glm::vec4(v.aim + side * (h ? 0.25f : -0.27f) + glm::vec3(0.0f, 0.025f, 0.0f), 1.0f));
+                in.hold_fingers[h] = glm::normalize(glm::vec3(h ? -0.25f : 0.25f, -0.15f, -1.0f));
+                in.hold_palm[h] = glm::vec3(0.0f, -1.0f, 0.0f);
+                in.hold_curl[h] = 0.45f;
+            }
+            in.hold_halflife = 0.07f;
+        }); } else if (near_[k].car < 0 && v.act != npc::Act::None && v.act <= npc::Act::CarExit) {      // (PutDown / PickUp: no clip - the hands, below)
             const bool at_car = v.act == npc::Act::CarEnter || v.act == npc::Act::CarExit;
             const int own = at_car ? eng.sys<CarSeatsSys>().people_entry_clip(v.id, v.act == npc::Act::CarEnter) : -1;      // (the clip that kind of car wants)
             const anim::ClipId clip = own >= 0 ? anim::ClipId(own) : rtm.find_clip(kActClip[int(v.act)]);
