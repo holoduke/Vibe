@@ -1262,16 +1262,19 @@ TEST_CASE("places: home's file gives the station its ground and every place its 
     std::string err;
     REQUIRE(R.parse(ss.str(), &err));
     auto sstep = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
-    auto station_out = [](glm::vec2 wp, float b = 22.0f) {      // (b: the blend on its three walled sides - the woods' 22 m; the ground's is 2 m since 2026-12-07)
+    auto station_out = [](glm::vec2 wp, float b = 22.0f) {      // (b: the blend on its three walled sides - the woods' 22 m)
         const glm::vec2 c(0.5f * (kStationRect[0] + kStationRect[2]), 0.5f * (kStationRect[1] + kStationRect[3]));
         const glm::vec2 e(0.5f * (kStationRect[2] - kStationRect[0]), 0.5f * (kStationRect[3] - kStationRect[1]));
         const glm::vec2 q = glm::max(glm::abs(wp - c) - e, glm::vec2(0.0f));
         const float dx = q.x / (wp.x > c.x ? 5.0f : b), dz = q.y / b;
         return std::min(std::sqrt(dx * dx + dz * dz), 1.0f);
     };
+    // (the level that is walked on ends at the walls' outside, 1587.5 508.5 .. 581.5, in 10 cm - place station_terrace, 2027-01-01)
     auto station = [&](float h, glm::vec2 wp) {
-        if (std::abs(wp.x - 1614.5f) > 51.0f || std::abs(wp.y - 545.0f) > 61.0f) return h;
-        return glm::mix(kStationH, h, sstep(0.0f, 1.0f, station_out(wp, 2.0f)));
+        const glm::vec2 c(0.5f * (1587.5f + 1643.0f), 545.0f), e(0.5f * (1643.0f - 1587.5f), 36.5f);
+        const glm::vec2 q = glm::max(glm::abs(wp - c) - e, glm::vec2(0.0f));
+        const float dx = q.x / (wp.x > c.x ? 5.0f : 0.1f), dz = q.y / 0.1f;
+        return glm::mix(kStationH, h, sstep(0.0f, 1.0f, std::min(std::sqrt(dx * dx + dz * dz), 1.0f)));
     };
     auto tower_out = [](glm::vec2 wp) {
         auto out = [&](const float* r) {

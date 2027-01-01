@@ -61,13 +61,19 @@ place service_station         # the station, mart and diner on the coast highway
   clear rocks 12
   at 1616 41.825 545
   tag roadside
-  # (its plot stands on its own retaining walls over the slope: the ground the game walks on is
+  woods 6.6 22 east 5
+
+place station_terrace         # the level the service station is walked on
+  order 10
+  shape rect 1587.5 508.5 1643 581.5
+  tag roadside
+  # (the plot stands on its own retaining walls over the slope: the ground the game walks on is
   #  level here, the drawn ground is the slope - `unseen`. Toward the road, east, it gives way in 5 m.
   #  2026-12-07: 2 m at the walls - it was 22, and the walked ground then stood up to metres over the
   #  drawn slope round the plot; what is drawn on the ground takes the ground as drawn: terrain.h
-  #  world_drawn_ground_height.)
-  ground flat 41.825 blend 2 east 5 unseen
-  woods 6.6 22 east 5
+  #  world_drawn_ground_height. 2027-01-01: the outline is the walls' own outside now. It was the plot's, 1.5 m further out,
+  #  and with the 2 m nobody saw the walked ground hung up to 5 m over the grass beside the walls: bullets left holes in the air.)
+  ground flat 41.825 blend 0.1 east 5 unseen
 
 place launch_site             # the pad, its office and houses
   order 20

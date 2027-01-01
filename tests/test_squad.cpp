@@ -28,6 +28,39 @@ TEST_CASE("squad: one runs while the others fire, half of them at most", "[squad
     CHECK(q.look(77, 5u, glm::vec3(0)).may_run());                           // (alone)
 }
 
+TEST_CASE("squad: nobody fires past one of his own, and in the open they part until there is room", "[squad][fight]") {
+    const glm::vec3 foe(0, 0, -30);
+    CHECK(Squad::between(glm::vec3(0), foe, glm::vec3(0.2f, 0, -2)));
+    CHECK_FALSE(Squad::between(glm::vec3(0), foe, glm::vec3(1.2f, 0, -2)));      // (beside his line)
+    CHECK_FALSE(Squad::between(glm::vec3(0), foe, glm::vec3(0, 0, 2)));          // (behind him)
+    CHECK_FALSE(Squad::between(glm::vec3(0), foe, glm::vec3(0, -3, -6)));        // (down the slope: over his head)
+    CHECK_FALSE(Squad::between(glm::vec3(0), foe, glm::vec3(0, 0, -30)));        // (beside the target itself)
+    // Three who came round one corner, one behind the other, and nothing to hide behind.
+    Squad q;
+    Brain b[3];
+    glm::vec3 p[3] = { { 0, 0, 0 }, { 0.3f, 0, 1.2f }, { -0.1f, 0, 2.4f } };
+    bool past = false, kept = false;
+    const float dt = 0.05f;
+    for (float t = 0.0f; t < 6.0f; t += dt) {
+        q.begin();
+        glm::vec3 to[3];
+        for (int i = 0; i < 3; ++i) {
+            Sense s; s.hostile = s.sees = true; s.me = p[i]; s.target = foe; s.range = 60.0f;
+            s.team = q.look(i, 1u, p[i], &foe);
+            Order o = b[i].tick(s, dt);
+            if (o.want_cover) { b[i].cover(nullptr); o = b[i].tick(s, 0.0f); }
+            kept |= s.team.in_line;
+            past |= o.may_fire && s.team.in_line;
+            to[i] = o.move ? p[i] + glm::normalize(o.go - p[i]) * o.speed * dt : p[i];
+            q.post({ i, 1u, p[i], true, o.may_fire, o.move && !o.sidestep, foe });
+        }
+        for (int i = 0; i < 3; ++i) p[i] = to[i];
+    }
+    CHECK(kept); CHECK_FALSE(past);
+    for (int i = 0; i < 3; ++i) for (int j = i + 1; j < 3; ++j) CHECK(std::abs(p[i].x - p[j].x) > kTooNear);
+    for (int i = 0; i < 3; ++i) CHECK_FALSE(q.look(i, 1u, p[i], &foe).in_line);
+}
+
 TEST_CASE("squad: he stays in his cover until somebody fires for him, then goes", "[squad][fight]") {
     Brain b;
     Sense s; s.hostile = s.sees = true; s.target = glm::vec3(0, 0, -30); s.team.mates = 2;

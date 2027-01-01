@@ -179,6 +179,7 @@ struct Brain {
     bool      aside = false;        // ... and up: round its side (CoverPoint::step), not over it
     float     near_s = 0.0f;        // seconds he has been about there: close enough
     bool      kneels = false;       // in the open: this one makes himself small to fire
+    bool      parts = false;        // ... and he steps aside from one of his own (squad.h Team::room)
     bool      known = false;        // he knows where the target was ...
     glm::vec3 last{0.0f};           // ... there
     float     unseen = 0.0f;        // seconds since he last saw the target
@@ -351,7 +352,17 @@ struct Brain {
                 //  long on his way kept all the others standing beside their cars.)
                 if (!up && s.team.running > 0 && s.team.covering == 0 && suppress < 0.5f) rise(rnd(kPeekMin, kPeekMax));
                 if (up && !blind && suppress > kSuppressDown) sink();      // (pinned down)
-            } else { up = true; blind = false; }
+            } else {
+                up = true; blind = false;
+                // (nothing to hide behind: then not all on one spot. The gun stays up while he steps aside)
+                const bool room = glm::dot(s.team.room, s.team.room) > 0.0f;
+                parts = room && (parts || s.team.near_one || s.team.in_line) && t > 0.25f;
+                if (parts) {
+                    o.sidestep = o.move = true; o.speed = 1.5f; o.go = s.me + s.team.room * 1.2f;
+                    o.may_fire = s.sees; o.ready = true;
+                    break;
+                }
+            }
             const bool gun_only = up && blind;
             o.stance = gun_only ? Stance::Blind : covered_here ? stance_here() : kneels || suppress > 0.25f ? Stance::Over : Stance::None;
             if (covered_here && glm::dot(cover_at.step, cover_at.step) > 0.0f) {
@@ -399,6 +410,7 @@ struct Brain {
             o.move = true; o.go = search_to; o.speed = kWalkV; o.face = search_to;
             break;
         }
+        if (s.team.in_line && !o.blind) o.may_fire = o.suppress = false;      // (not past one of his own)
         o.st = st;
         return o;
     }
