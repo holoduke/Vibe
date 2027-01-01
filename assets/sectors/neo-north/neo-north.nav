@@ -917,3 +917,4 @@ spot terrace 135.90 0 97.42 0.10  143.00 14 28.00
 spot dogwalk -4.83 0 -129.90 0
 spot dogwalk 60.12 0 43.30 0
 spot sweep 135.90 0 -75.77 0
+post lanterns patrol 0 -92 the lantern quarter

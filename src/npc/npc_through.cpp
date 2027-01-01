@@ -164,7 +164,7 @@ int World::through_count() const {
 
 void World::Impl::through_make() {
     thru_first = int(agents.size()); thru_n = 0; thru_rng.s = 0x51A7u;
-    for (; thru_n < thru_want && agents.size() < size_t(kMaxAgents); ++thru_n) {
+    for (; thru_n < thru_want && agents.size() < size_t(kTownSlots); ++thru_n) {
         Agent c; c.kind = Kind::Car; c.cs = Parked; c.pose = Pose::Park; c.hidden = true; c.gone = 1.0f;
         c.pos = c.rear = glm::vec3(0.0f, -20000.0f, 0.0f);
         agents.push_back(c);
@@ -199,7 +199,7 @@ bool World::Impl::through_put(Agent& c, float u, int way) {
     through_driver(c);
     c.pos = p; c.yaw = yaw_of(d); c.rear = p - glm::vec3(d.x, 0.0f, d.y) * (kWheelbase * 0.5f);
     c.speed = 0.85f * c.v_want;
-    route_set(c, through->ahead(u, way, kStretch), 1, 0.0f, false);
+    route_set(c, through->ahead(u, way, kStretch), 1, 0.0f, 0.0f);
     c.call_route = kThrough;
     return true;
 }
@@ -214,7 +214,7 @@ bool World::Impl::through_next(Agent& c) {
     const bool round = (way > 0 ? through->last : through->first) == ThroughRoad::Turns;
     if (round ? room < sector_roads::kTurnIn + 6.0f : room < left + 20.0f) return false;      // (it is going round; or it has all there is)
     const float v = c.speed, lat = c.route_lat, lat_to = c.route_lat_to, held = c.route_held;
-    route_set(c, through->ahead(u + 6.0f * float(way), way, kStretch), 0, 0.0f, false);
+    route_set(c, through->ahead(u + 6.0f * float(way), way, kStretch), 0, 0.0f, 0.0f);
     c.call_route = kThrough; c.speed = v; c.route_lat = lat; c.route_lat_to = lat_to; c.route_held = held;
     return true;
 }
@@ -259,7 +259,7 @@ void World::Impl::through_end(Agent& c, float left) {
     corner(pts, A, on + glm::vec3(t.x, 0.0f, t.y) * glm::dot(flat(A) - flat(on), t), lane(10.0f));
     for (float a = 14.0f; a < 48.0f; a += 4.0f) pts.push_back(lane(a));
     const float v = c.speed;
-    route_set(c, pts, 0, 0.0f, false);
+    route_set(c, pts, 0, 0.0f, 0.0f);
     c.speed = v; c.call_route = 4; c.back_still_p = c.pos; c.back_still_t = 0.0f;      // (step_route: at the course again, one of the traffic)
 }
 
@@ -299,7 +299,7 @@ void World::Impl::through_turn_off(Agent& c, float& v) {
     const std::vector<glm::vec3> on = through->ahead(u + 4.0f * float(way), way, kStretch);
     pts.insert(pts.end(), on.begin(), on.end());
     const float speed = c.speed;
-    route_set(c, pts, 0, 0.0f, false);
+    route_set(c, pts, 0, 0.0f, 0.0f);
     c.speed = speed; c.call_route = kThrough; c.thru_off = false;
 }
 

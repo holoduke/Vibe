@@ -72,6 +72,7 @@
 #include "engine/restricted_areas.h"
 #include "engine/vk_engine/state/airfield.h"
 #include "npc/armed.h"
+#include "npc/security.h"
 #include "engine/solstice.h"
 #include "npc/combat_ai.h"
 #include "npc/officer_motion.h"
@@ -105,6 +106,8 @@ constexpr float kResend = 30.0f;           // a unit on its way is sent again wh
 constexpr float kRecall = 90.0f;           // an officer this far from his car is called back (the player drove off)
 constexpr float kFootFrom = 300.0f, kSlowV = 3.0f, kSlowS = 8.0f;   // a unit on its way within kFootFrom of him, slower than kSlowV
                                                                     // for kSlowS (held in traffic): it stops there and its officer runs on
+constexpr float kArmyNear = 3200.0f;       // m of road: soldiers at a post this near come from there; further off a reserve near the place is made ready
+constexpr float kFarOff = 1500.0f;         // m: nobody nearer than this is on his way: one more car joins out of sight
 constexpr int   kMaxAdded = 3;             // police cars added to the traffic by the hunt, at most
 constexpr float kAimShow = 2.5f;           // seconds an armed body keeps aiming after it last fired / saw its target
 constexpr float kHoldFor = 4.0f;           // seconds a soldier stays held after he last saw his target
@@ -165,6 +168,9 @@ struct WantedState {
     // Dispatch knows the reported incident and subsequent sightings only.
     std::unordered_map<uint32_t, glm::vec3> report;
     std::vector<Unit> units;                              // police cars on the hunt
+    const npc::World* world = nullptr;                    // (whose cars those are)
+    std::unordered_map<uint32_t, std::unordered_map<int, float>> road_m;      // how far each unit has to drive to each of them, as last looked up (npc.h police_metres)
+    std::vector<npc::SecUnit> sec;                        // (scratch)
     int added = 0; float add_t = 0.0f;
     float hunt_t = 0.0f, seen_t = 0.0f, log_t = 0.0f;
     float hunt_acc = 0.0f;                                // (the time since the last hunt tick: what its clocks count - not a fixed 0.2 s)
@@ -315,7 +321,7 @@ bool CustodySys::wanted_seen(glm::vec3 at, uint32_t who, int victim) {
 }
 
 void CustodySys::wanted_crime(uint32_t who, int crime, glm::vec3 at, int victim) {
-    if (off() || !eng.npc_ || eng.npc_->replica() || eng.sys<SectorPeopleSys>().here() || crime < 0 || crime >= int(wt::Crime::kCount)) return;
+    if (off() || !eng.npc_ || eng.npc_->replica() || (eng.sys<SectorPeopleSys>().here() && eng.npc_->posts().empty()) || crime < 0 || crime >= int(wt::Crime::kCount)) return;
     const auto offence = wt::Crime(crime);
     if (wt::needs_witness(offence)) {
         // Evaluate this exact event, not the last remembered sighting from a hunt.
@@ -551,6 +557,7 @@ void CustodySys::wanted_tick(float dt) {
     if (off() || !eng.npc_ || dt <= 0.0f) return;
     WantedState& W = ws();
     W.clock += double(dt);
+    if (W.world != eng.npc_.get()) { W.world = eng.npc_.get(); W.units.clear(); W.road_m.clear(); }      // (another place's people: places/sector_people.cpp)
     police_voice::tick(eng.world_sound_.get(), eng.npc_views_, eng.player_.eye_position(), eng.player_.forward(), eng.car_ear_vel_, dt, eng.frame_number_);      // (POLICE VOICES: the speakers follow their officers - every machine)
     if (W.armed.size() < size_t(hotel_cast::limit)) {
         W.armed.resize(size_t(hotel_cast::limit));
@@ -1274,6 +1281,9 @@ void CustodySys::wanted_tick(float dt) {
             const int want = wt::units_for(st);
             using Response=npc::Response;
             std::vector<std::pair<float, npc::World::PoliceUnit*>> cand;
+            // (THE CLOSEST, BY THE ROADS: a car a street away across the river is not near)
+            auto& road_m = W.road_m[t.id];
+            if (std::vector<float> m; eng.npc_->police_metres(report, pu, m)) for (size_t k = 0; k < pu.size(); ++k) road_m[pu[k].id] = m[k];
             for (auto& u : pu) {
                 if (std::find(taken.begin(), taken.end(), u.id) != taken.end()) continue;
                 const bool ours = std::any_of(W.units.begin(), W.units.end(), [&](const Unit& previous) {
@@ -1288,7 +1298,12 @@ void CustodySys::wanted_tick(float dt) {
                     along = delta.x * std::sin(car.yaw) - delta.z * std::cos(car.yaw);
                     speed = car.speed;
                 }
-                cand.push_back({wt::dispatch_cost(glm::length(delta), along, speed, ours), &u});
+                float away = glm::length(delta);
+                if (const auto m = road_m.find(u.id); u.state < 2 && m != road_m.end()) {
+                    if (m->second > 1e8f && !ours) continue;      // (no road goes there from where it is)
+                    if (m->second < 1e8f) away = std::max(away, npc::SecurityCentre::cost(m->second, u.posted));
+                }
+                cand.push_back({wt::dispatch_cost(away, along, speed, ours), &u});
             }
             std::sort(cand.begin(), cand.end(), [](const auto& a, const auto& b) {
                 return a.first!=b.first ? a.first<b.first : a.second->id<b.second->id;
@@ -1307,12 +1322,16 @@ void CustodySys::wanted_tick(float dt) {
             };
             for (Response type : {Response::MilitaryPolice,Response::Armour}) {
                 int need=wt::units_for(st,type);
-                for (auto& e : cand) {
-                    if (!need) break;
-                    if (!e.second || e.second->type!=type) continue;
-                    assign(e);
-                    --need;
-                }
+                // (the soldiers of the posts, when they can be there in two minutes; else a reserve is made ready; else those after all)
+                const auto real=[&](float within) {
+                    for (auto& e : cand) {
+                        if (!need) break;
+                        if (!e.second || e.second->type!=type || e.first>within) continue;
+                        assign(e);
+                        --need;
+                    }
+                };
+                real(kArmyNear);
                 for (auto& e : cand) {
                     if (!need) break;
                     auto* u=e.second;
@@ -1325,6 +1344,7 @@ void CustodySys::wanted_tick(float dt) {
                     assign(e);
                     --need;
                 }
+                real(1e9f);
             }
             for (auto& e : cand) {
                 if (sent==want) break;
@@ -1332,7 +1352,7 @@ void CustodySys::wanted_tick(float dt) {
             }
             // (fewer than wanted from three stars, or no inbound unit within the dispatch budget: one more joins the traffic out of
             //  sight - a new car, or in a full world a far one brought near - every 6 s at most)
-            const bool far_off = closest > 600.0f;
+            const bool far_off = closest > kFarOff;
             if (((sent < want && st >= 3) || far_off) && W.added < kMaxAdded && W.add_t <= 0.0f) {
                 W.add_t = 6.0f;
                 const int id = eng.npc_->add_police(report, 275.0f);
@@ -1347,6 +1367,14 @@ void CustodySys::wanted_tick(float dt) {
             if (!u.state && u.type!=npc::Response::Patrol && std::find(taken.begin(),taken.end(),u.id)==taken.end() &&
                 eng.npc_->equip_police(u.id,npc::Response::Patrol)) u.type=npc::Response::Patrol;
         W.units = keep;
+        // (and all of it on the radio: npc/radio.h)
+        npc::units_of(pu, W.sec);
+        for (const Target& t : targets) {
+            std::vector<int> on;
+            for (const Unit& un : W.units) if (un.who == t.id) on.push_back(un.id);
+            const auto at = W.report.find(t.id);
+            centre().hunt(t.id, stars_of(t.id), W.seen.count(t.id) > 0, at != W.report.end() ? at->second : t.eye, W.sec, on);
+        }
         vibe::fn_part([&] {
         for (Unit& un : W.units) {
             const Target* t = nullptr;

@@ -543,6 +543,36 @@ girls at the bar and beach, proper models with variations".
   sundress over the shorts crumpled in the drape (kit garments under a simulated skirt - sew.py); bikini briefs are the
   wearer's own shorts; the guards' turn to the player is this machine's own (each machine shows its own player).
 
+## The security centre: posts, who goes, the radio (2027-01-01)
+
+The owner: "cops and military personnel should also be stationed at various places. When in need for dispatch. Closest should go or multiple.
+Part of some central system", "we should have central security center. Later we can pick up device to listen to communication". One object,
+`npc::SecurityCentre` (`src/npc/security.h`; the game's: `CustodySys::centre()`, in `people/security_world.cpp`; the server has its own),
+knows every police and military unit, decides who goes where, and says all of it on the radio.
+
+- **Posts** (`npc/posts.h`, behaviour `npc/npc_posts.cpp`, tests `[posts]`). A post is a place where a car stands by with a crew of two on foot
+  beside it. The city's are in `levels/city/world/home.posts` (one line each: `post <id> patrol|mp|armour <x> <z> <name>`); a hosted place has
+  `post` lines in its `.nav` (written by `tools/planet/make_highmill.py nav` and `make_neo.py <quarter> nav`). The car's own place is looked for
+  at the start, one post a half second: on the verge of the road nearest to it, level, free, with a free way out ahead,
+  clear of bus stops and footways, and of every junction: 48 m, by a highway 115 m (it has turning lanes that long before one), 22 m when there is nothing better. The log
+  says where each stands (`[post] the harbour: unit 707 ...`) or why there is none. The two watch the road over the car, turn to each other now and then, a policeman
+  looks at his phone. Called, they run
+  to their car and it leaves with its siren on (within 60 m they go on foot); afterwards it drives back to its post. Who is shot is
+  replaced when nobody is there to see it.
+- **Numbers.** `kMaxAgents` is 768, of which the first `kTownSlots` (704) are the town's: the residents keep their numbers, so saved games do too.
+  A post takes three (the car, its driver, the mate), at the end.
+- **Who goes.** The nearest BY THE ROADS, not in a straight line (`World::police_metres`: one search over the road graph from the incident,
+  a few hundred nodes a step, `RoadGraph::Reach`). A post's car counts as 90 m further off (its crew has to get in). Something very bad (severity
+  `kTwoFrom` 0.85 and up) gets the two nearest. A unit on its way to something lesser can be turned to it; the lesser call goes to the next.
+- **The hunt** (`people/wanted_world.cpp`) takes its units from the same list: from four stars the soldiers of the nearest posts when they can be there
+  over the road within `kArmyNear` (3.2 km), else a reserve is made ready as before.
+- **The radio** (`npc/radio.h`, tests `[radio]`). Two nets, the police and the army. Everything that is ordered or reported is a `Message`: when, which net, who,
+  where, and the words ("Car 4, go to shots fired, near the harbour."). `radio::Log` keeps the last 64; a listener holds a mark and reads on from
+  there (`read(mark, f)`), so a device the player picks up needs nothing else. In the log: `[radio] police: ...`, `[radio] army: ...`.
+- **Neo City and its airport** have posts of their own (five police, two military); crimes count there and their police come. Their cars drive the quarter's
+  street loop.
+- Hooks: `VIBE_LOG_SECURITY=1`, `VIBE_NO_POSTS=1` (what they cost, by difference), `VIBE_TEST_INCIDENT=<frame>,<kind>,<x>,<z>,<severity>`.
+
 ## Military response
 
 The dispatch budget in `game/wanted.h` is one road vehicle per star. Four stars reserve one slot for a military police SUV. Five and six stars also reserve two slots for armoured carriers. Each military vehicle has one soldier who can dismount and join the ground search. The dispatcher fills missing slots with ordinary police while it waits for an available crew.

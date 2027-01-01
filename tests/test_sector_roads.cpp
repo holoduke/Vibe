@@ -130,7 +130,7 @@ TEST_CASE("place roads: cars stay on them, on their own side, and turn round at 
         REQUIRE(c.size() > 20); CHECK(glm::distance(c.front(), c.back()) < 0.01f);
         for (size_t i = 1; i < c.size(); ++i) CHECK(glm::distance(c[i], c[i - 1]) < 3.6f);
         sr::Field f; f.add(v[0], 8.0f);
-        npc::World w; w.configure_town({}, {}, npc::kMaxAgents); w.set_hikers(false);
+        npc::World w; w.configure_town({}, {}, npc::kTownSlots); w.set_hikers(false);
         w.set_ground([](float, float) { return 0.0f; }, [](float, float) { return true; });
         w.set_road(npc::road_along(c, v[0].limit, !loop));
         w.populate(9u, v[0].cars);

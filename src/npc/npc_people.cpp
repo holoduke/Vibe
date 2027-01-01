@@ -171,7 +171,7 @@ int World::Impl::partner_here(const Agent& a) const {
     if (a.resident < 0 || size_t(a.resident) >= population.hearts.size()) return -1;
     const int o = population.hearts[size_t(a.resident)];
     if (o < 0 || town::drawn(population.kin(a.resident, o, std::max(0, population.minute) / 1440)) < 0.9f) return -1;
-    const int slot = o % kMaxAgents;
+    const int slot = o % kTownSlots;
     if (size_t(slot) >= agents.size()) return -1;
     const Agent& b = agents[size_t(slot)];
     return b.resident == o && b.zone == a.zone && b.kind == Kind::Person && !b.asleep && !b.hidden && b.gone <= 0.0f ? slot : -1;
@@ -1257,6 +1257,7 @@ void World::Impl::step_runner(Agent& a, float dt) {
 }
 
 void World::Impl::respawn(Agent& a) {
+    if (a.kind == Kind::Car && a.post >= 0 && post_again(a)) return;      // (THE POSTS: npc_posts.cpp)
     // somebody new: a local, walking on to the site
     const uint8_t look = uint8_t(rng.pick(256));
     const Kind k = a.kind;

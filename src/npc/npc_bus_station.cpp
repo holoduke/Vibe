@@ -96,7 +96,7 @@ bool World::Impl::station_enter(Agent& c, int stop, float to) {
     const BusStation::Line* L = nullptr;
     for (const BusStation::Line* l : st.lines) if (station_bay_free(c, *l)) { L = l; break; }
     if (!L) { c.bus_last = stop; return false; }      // (full: it does not wait on the road for a bay)
-    route_set(c, L->in, 1, 0.0f, false);
+    route_set(c, L->in, 1, 0.0f, 0.0f);
     c.call_route = kBusIn; c.bus_next = stop; c.bus_held = 0.0f; c.still_t = c.jam = c.held = 0.0f; c.route_lat = 0.0f;
     return true;
 }
@@ -165,7 +165,7 @@ void World::Impl::station_step(Agent& c, float dt) {
         c.speed = 0.0f; c.route_held = 0.0f;
         if (bus_stands(c, dt)) return;
         bus_depart(c);
-        route_set(c, L->out, 1, 0.0f, false);
+        route_set(c, L->out, 1, 0.0f, 0.0f);
         c.call_route = kBusOut; c.bus_push = 0.0f;
     } else if (left < 4.0f) {
         float s = 0.0f, g = 0.0f, d = 1e9f;

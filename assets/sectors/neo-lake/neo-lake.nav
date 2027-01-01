@@ -594,3 +594,4 @@ spot terrace 81.77 0 -64.95 1.94  168.00 14 -32.00
 spot dogwalk -15.65 0 32.47 0
 spot dogwalk -48.12 0 -64.95 0
 spot sweep 135.90 0 54.12 0
+post lakes patrol 0 -44 the lakes

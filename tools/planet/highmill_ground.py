@@ -722,6 +722,7 @@ def nav(designs):
     for x, z, a in ((-17.8, -12.8, 1.2), (-17.8, 19.6, .9), (-17.8, 41.3, .8), (21.8, 19.6, -1.2), (21.8, 30.5, -.9), (21.8, 63, -.5), (-7, 73.8, .3), (11, 84.6, -.3), (-17.8, 73.8, .5), (21.8, 73.8, -.4)):      # looking at the pool, up at the dragon
         n = nearest((x, z)); q = N[n]; out.append('spot terrace %.2f 0 %.2f %.2f  %.2f 12 %.2f' % (q[0], q[1], a, q[0] + 30 * math.sin(a), q[1] - 30 * math.cos(a)))
     out += ['spot dogwalk %.2f 0 %.2f 0' % N[nearest(q)] for q in ((-93.0, -10.0), (86.0, 20.0), (-60, 280), (190, 30))]
+    out += ['post city-north patrol 0 -121 the city square', 'post city-south mp 0 118 the south side of Neo City']      # (src/npc/posts.h)
     open(os.path.join(plan.OUT, 'highmill.nav'), 'w', newline='\n').write('\n'.join(out) + '\n')
     # (what cannot be walked to from the square is said here)
     J = {}

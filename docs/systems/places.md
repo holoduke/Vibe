@@ -316,8 +316,8 @@ stars. The docks and lighthouse stay public. The approach follows the slope in
 `gannet.nav` places eleven soldiers at the docks, checkpoint, upper gate, courtyard and rear wall.
 Each `spot sentry` makes one armed guard with a permanent post. The NPC world activates the site
 near a player and the wanted system controls the soldiers in combat. The server loads the same
-posts from `levels/city/world/home.server.level`. The current capacity of 704 agents leaves slots for
-the other sites, hikers and airport passengers. Both peers must agree on the first commuter's ID.
+posts from `levels/city/world/home.server.level`. The town's 704 agents (`kTownSlots`) leave slots for
+the other sites, hikers and airport passengers; the police and soldiers at their posts come after them. Both peers must agree on the first commuter's ID.
 
 `levels/city/places/gannet/gannet.places` raises the headlands, grades the lighthouse path and cuts
 the approach through the seabed. The channel stamp keeps the waterway clear between the piers.

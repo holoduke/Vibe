@@ -4483,7 +4483,7 @@ void Commute::checkpoint(town::Continuity& state) const {
 void Commute::resume(const town::Population& p) {
     for (int k=0;k<int(d_->cars.size());++k) {
         auto& c=d_->cars[k];
-        const auto traits=p.character(kMaxAgents+k);
+        const auto traits=p.character(kTownSlots+k);
         c.factor=std::clamp(c.factor+.045f*(traits.risk-traits.discipline),.84f,1.08f);
         c.gap_t=std::clamp(c.gap_t+.24f*(traits.caution-traits.aggression),1.2f,2.f);
     }
@@ -4511,7 +4511,7 @@ void Commute::resume(const town::Population& p) {
 void Commute::update_drivers(const town::Population& p,float wet,float hour) {
     for (int k=0;k<int(d_->cars.size());++k) {
         auto& c=d_->cars[k];
-        const int id=kMaxAgents+k;
+        const int id=kTownSlots+k;
         c.conditions=driving_conditions(wet,darkness(hour),p.driver_strain(id));
         if (p.commuter(id)) {
             // (a place whose work begins in the evening: its people keep the hours of others, so much later)
@@ -4524,10 +4524,10 @@ void Commute::update_drivers(const town::Population& p,float wet,float hour) {
             c.rostered=true;
             c.working=working;
         }
-        c.sick_leave=p.on_leave(kMaxAgents+k,p.minute);
+        c.sick_leave=p.on_leave(kTownSlots+k,p.minute);
         // (what he feels like, each driver every couple of seconds: update_drivers comes once a second)
         if (c.rostered && (k+p.minute)%3==0) c.wish=int8_t(c.out_rest>0.f || c.convalescent || c.working ? -1 : outings::wish(p,id,hour,1.f-wet,c.work,d_->setup.sites));
-        c.convalescent=p.limping(kMaxAgents+k);
+        c.convalescent=p.limping(kTownSlots+k);
     }
 }
 int Commute::count() const { return int(d_->cars.size()); }
@@ -4598,7 +4598,7 @@ void Commute::views(std::vector<View>& out, int base) const {
         if (c.courier && c.phase==WalkIn && !d_->home_bay(c.bay) && !p.hidden &&
             !c.abandoned && c.scared<=0) p.item=uint8_t(Item::Box);
         if (c.rostered || c.tenant) {
-            p.civic.resident=kMaxAgents+uint32_t(k)+1;
+            p.civic.resident=kTownSlots+uint32_t(k)+1;
             p.civic.energy=1.f-.35f*c.conditions.caution;
             p.civic.job=uint32_t((c.tenant ? c.home : c.work)+1);
         }

@@ -47,6 +47,7 @@ public:
     void build(const std::vector<LineIn>& lines, float step = 8.0f);
     bool empty() const { return nodes_.empty(); }
     size_t size() const { return nodes_.size(); }
+    int    lines() const { return int(lines_.size()); }      // (a node with a line past these is of a turn from one road on to another)
     const Node& node(int i) const { return nodes_[size_t(i)]; }
     // The node nearest to p (on the ground plan); -1 when there are none. `d`: how far.
     int  nearest(glm::vec3 p, float* d = nullptr) const;
@@ -59,6 +60,21 @@ public:
     // (`partial` true; logged). Never a step off the roads: a vehicle with no legal way stops at the end of this
     // and waits / gives its job on (medic.cpp, quarry.cpp) - it does not drive across the land. False only for bad nodes.
     bool route_toward(int from, int to, std::vector<int>& path, bool& partial, float* length = nullptr) const;
+    // The way the line runs at node i (unit), whether it is driven that way only, and half its asphalt's width.
+    glm::vec2 way(int i) const;
+    bool  oneway(int i) const { const int l = nodes_[size_t(i)].line; return l >= 0 && size_t(l) < lines_.size() && lines_[size_t(l)].oneway; }
+    float half_width(int i) const { const int l = nodes_[size_t(i)].line; return l >= 0 && size_t(l) < lines_.size() ? lines_[size_t(l)].half_w : 3.0f; }
+    // HOW FAR IT IS TO ONE PLACE from every road point (m; 1e9: no way): one search outward from it, whoever asks - and as many points at a
+    // time as `step` is given, so that no frame waits for it. step: true when it is done.
+    class Reach {
+    public:
+        int  to = -1; bool done = false;
+        std::vector<float> m;
+        void start(const RoadGraph& g, int node);
+        bool step(const RoadGraph& g, int nodes);
+    private:
+        std::vector<std::pair<float, int>> q_;
+    };
     // The route's points moved onto the right-hand lane (a car's way along it).
     std::vector<glm::vec3> lane_points(const std::vector<int>& path) const;
     // How many separate pieces the network is in (tests, logs: 1 is what it should be).
@@ -86,7 +102,7 @@ private:
     struct Edge { int to; float len; };
     struct Ln { std::vector<glm::vec3> pts; bool closed = false; float half_w = 3.0f; bool oneway = false; };
     std::vector<Node> nodes_;
-    std::vector<std::vector<Edge>> adj_;
+    std::vector<std::vector<Edge>> adj_, back_;        // (back_: who leads to it)
     std::vector<Ln> lines_;
     std::vector<std::vector<glm::vec3>> ways_;         // (LineIn::way)
     void take_ways(std::vector<glm::vec3>& lane) const;

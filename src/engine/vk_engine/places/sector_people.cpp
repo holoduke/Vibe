@@ -74,7 +74,7 @@ void SectorPeopleSys::begin(std::vector<PkgPeople> all) {
         jobs::Background bg;
         const auto t0 = std::chrono::steady_clock::now();
         auto w = std::make_unique<npc::World>();
-        w->configure_town({}, {}, npc::kMaxAgents);      // (as many as there can be here, and nothing kept on the disk)
+        w->configure_town({}, {}, npc::kTownSlots);      // (as many as there can be here, and nothing kept on the disk)
         w->set_hikers(false);
         for (const Part& p : g.parts) if (!p.of.nav.empty()) {
             const res::Blob file = res::read(p.of.nav);

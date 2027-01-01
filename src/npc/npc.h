@@ -37,6 +37,7 @@
 #include "npc/town.h"
 #include "npc/outings.h"
 #include "npc/limits.h"
+#include "npc/posts.h"
 #include "npc/response.h"
 #include "npc/road_graph.h"
 #include "npc/walk_ahead.h"
@@ -655,7 +656,8 @@ public:
     // go, or the place is nowhere near its road. police_release: the call is over now (on its way: it patrols
     // again; at the scene: the officer gets back in).
     // dead: its driver or its officer was shot (or the car is gone) - it answers no call until somebody new has it.
-    struct PoliceUnit { int id = -1; glm::vec3 pos{0.0f}; uint8_t state = 0; bool able = false, dead = false; Response type = Response::Patrol; };
+    // post: which post is its own (-1: a car of the beat); posted: it stands there (state 0: it can be sent).
+    struct PoliceUnit { int id = -1; glm::vec3 pos{0.0f}; uint8_t state = 0; bool able = false, dead = false; Response type = Response::Patrol; int post = -1; bool posted = false; };
     void police_units(std::vector<PoliceUnit>& out, bool include_military = false) const;
     bool equip_police(int id, Response type, const glm::vec3* report=nullptr);
     // THE POLICE OFF THE COURSE (2026-12-03): every road as one network (npc/road_graph.h - the lines the ambulances
@@ -676,7 +678,7 @@ public:
     // in his hands. False: nobody like that.
     bool officer_gun(int id, bool out);
     // The police car a person is the officer of (its number), or -1.
-    int officer_car(int id) const;
+    int officer_car(int id) const;      // (... either of the two of a post's crew)
     // A UNIT HELD UP ON ITS WAY (in traffic, near the player): it stops where it is and is at its scene - its officer gets
     // out (police_chase then sends him on foot). False: not a unit on its way.
     bool police_stop(int id);
@@ -691,6 +693,14 @@ public:
     // the roads (set_road_lines) to `plan.road_end`, on the plot along the plan's ways. A car in its bay answers a call
     // from there (police_send). None of it without the road network.
     void set_police_station(const station::Setup& setup);
+    // THE POSTS (2027-01-01; npc/posts.h, npc_posts.cpp): before populate. Each is a police car or a soldiers' car with a crew of two that
+    // stands by its road until it is sent (police_send: they get in and drive off; to a place close by they go on foot), and comes back. A place
+    // from outside brings its own with its people (`post` lines of its nav). posts(): all there are.
+    void set_posts(std::vector<Post> posts);
+    const std::vector<Post>& posts() const;
+    // How far each of these units has to drive to `to`, by the roads (m; 1e9: it cannot get there). False: not known yet, ask again next step -
+    // the roads are searched once for a place, whatever the number of units, a little at a time.
+    bool police_metres(glm::vec3 to, const std::vector<PoliceUnit>& units, std::vector<float>& out);
     // What each police car has to do with the station: 0 nothing (on its beat), 1 on its way home, 2 on the plot driving
     // to its bay, 3 in its bay, 4 backing out of it, 5 driving out to the road. `bay`: the one it has (-1: none).
     struct StationCar { int id = -1; uint8_t depot = 0; int bay = -1; glm::vec3 pos{0.0f}; float yaw = 0.0f; };

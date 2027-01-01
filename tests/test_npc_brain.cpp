@@ -756,7 +756,7 @@ TEST_CASE("town: households, work and unfinished encounters survive loading", "[
     p.init(13,10000,8);
     p.parties[8]=p.parties[9]={8,9,Group::Couple};
     CHECK(p.address(8)==p.address(9));
-    CHECK(p.address(8)!=p.address(8+npc::kMaxAgents));
+    CHECK(p.address(8)!=p.address(8+npc::kTownSlots));
     CHECK(p.destination(8,Routine::Work)==int((p.job(8)-1)/16));
     CHECK(p.encounter(8,11,true,1)==Story::Dispute);
     Population q;
@@ -1189,7 +1189,7 @@ TEST_CASE("town: the fleet keeps the same shift for driving, work, pay and catch
         p->minute=3*1440;
     }
     for (int k=0;k<16;++k) {
-        const int id=npc::kMaxAgents+k;
+        const int id=npc::kTownSlots+k;
         const int start=shift_start(k);
         CHECK_FALSE(a.on_duty(id,0,(start-1)/60.f));
         CHECK(a.on_duty(id,0,start/60.f));

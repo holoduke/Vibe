@@ -752,7 +752,7 @@ void World::Impl::snapshot(std::vector<View>& out) {
         commute->views(out, kMaxAgents);
         if (!population.continuity.people.empty())
             for (size_t i=kMaxAgents+1;i<out.size();i+=2)
-                if (population.limping(kMaxAgents+int((i-kMaxAgents)/2))) out[i].mood|=0x40;
+                if (population.limping(kTownSlots+int((i-kMaxAgents)/2))) out[i].mood|=0x40;
     }
     // (what is shown of each: a car carried on from its last step - show_car; somebody on foot over his own interval)
     // Only walkers who actually fell need a clock. A second knockdown,
@@ -823,6 +823,7 @@ void World::Impl::step() {
     }
     }
     { cost::Scope cs_(cost::Traffic);
+    post_tick(kStep);         // (THE POSTS, npc_posts.cpp)
     station_tick(kStep);      // (THE POLICE STATION, npc_station.cpp: whose patrol is over)
     through_tick(kStep);
     for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (a.kind == Kind::Car && (!a.regional || (a.shaken>0 && a.gone<=0)) && brain.due(aslot[i])) { step_car(a, brain.dt(aslot[i])); vs_publish(a); } }

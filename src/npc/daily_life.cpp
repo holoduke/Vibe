@@ -93,9 +93,9 @@ void Population::pair_interests() {
 
 int Population::guest(int id,int time) const {
     const auto& h=history[id];
-    const auto& group=parties[id%kMaxAgents];
+    const auto& group=parties[id%kTownSlots];
     const int head=household(id);
-    const bool reserved=!homes.empty() && id>=kMaxAgents && id<2*kMaxAgents;
+    const bool reserved=!homes.empty() && id>=kTownSlots && id<2*kTownSlots;
     const int family=group.last>group.leader && group.leader>=0 && !reserved ?
         (id==head ? head+1 : head) : -1;
     const int friendId=int(h.friend_id)-1;
@@ -184,7 +184,7 @@ void Population::settle(int id,int until) {
     // one in household time before computing workplaces or destinations.
     // Longer absences still replay every crossed day in chronological order.
     const bool driver=commuter(id);
-    const int startWork=driver ? shift_start(id-kMaxAgents)-offset : StartWork;
+    const int startWork=driver ? shift_start(id-kTownSlots)-offset : StartWork;
     const int finishWork=driver ? startWork+510 : FinishWork;
     if (first==until/1440) {
         const int base=first*1440+offset;
