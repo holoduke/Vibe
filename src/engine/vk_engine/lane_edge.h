@@ -4,8 +4,8 @@
 // Along every road line that is not the coast highway (highway.h: lines 1..; today the castle
 // lane) a wall of stones stands on the verge wherever the ground beside the road falls away -
 // decided from the ground itself (make()), so it stays right when the road is moved. The
-// stations and where a wall is wanted are a few numbers a station, made once; the stones are
-// made a 120 m stretch at a time by whoever streams roadside objects (highway_furniture.cpp)
+// stations and where a wall is wanted are a few numbers a station, made once; the wall
+// is laid (from a photographed one: tools/rocks/lane_wall.py) a 120 m stretch at a time by whoever streams roadside objects (highway_furniture.cpp)
 // and freed again out of sight.
 
 #include "game/level.h"

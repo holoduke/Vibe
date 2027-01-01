@@ -1600,6 +1600,7 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
         { kTexCast,    "Concrete046", "1K" },       // (cast concrete's grain: bridge_finish.glsl)
         { kTexWoodFloor,     "Ground023", "1K" },          // (a wood's floor: leaves ...
         { kTexWoodFloor + 1, "forest_leaves_04", "1K" },   //  ... and needles)
+        { kTexLaneWall, "lane_wall", "2K" },       // (a narrow road's dry-stone wall: lane_edge.cpp)
     };
     auto resolve = [](const std::string& tail) -> std::string {
         const std::string roots[] = {
@@ -2191,6 +2192,7 @@ void WorldTexturesSys::bake_terrain_materials() {
         { TM_ROCK,  kTexCast,  "cast/placeholder" },
         { TM_DIRT,  kTexWoodFloor,     "floor/placeholder" },
         { TM_DIRT,  kTexWoodFloor + 1, "floor/placeholder" },
+        { TM_ROCK,  kTexLaneWall, "lane/placeholder" },
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).

@@ -23,6 +23,7 @@ add_executable(vibe_tests
     test_sector_logic.cpp
     test_sector_register.cpp
     test_settlements.cpp
+    test_lane_wall.cpp
     test_sector_roads.cpp
     test_sector_link.cpp
     test_sector_scenery.cpp

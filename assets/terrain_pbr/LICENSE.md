@@ -27,6 +27,7 @@ required: https://docs.ambientcg.com/license/). The folder name is the asset id 
 | Concrete046 (1K) | the skin of a cast concrete wall: pinholes, board marks | the interchange's walls, flyovers and piers (slot 95). Its stains and green cast divided out by `tools/textures/make_cast_scan.py` |
 | Ground023 (1K) | fallen leaves | the floor under broadleaf trees (slot 96); prepared by `tools/textures/make_forest_scans.py` |
 | forest_leaves_04 (1K) | fallen needles and small leaves | the floor under conifers (slot 97). From Poly Haven ("Forest Leaves 04", https://polyhaven.com/a/forest_leaves_04, CC0 1.0); prepared by the same script |
+| lane_wall (2K) | a dry-stone wall, 8 m of it, with its relief as triangles (`lane_wall.bin`) | the low wall beside narrow roads (slot 98). Made from Poly Haven's "Stone Wall" (https://polyhaven.com/a/stone_wall, CC0 1.0) by `tools/rocks/lane_wall.py` |
 
 The four bed sets were downloaded 2026-11-26 as the site's `<id>_1K-JPG.zip` archives; only the
 colour, GL normal, displacement, roughness and ambient-occlusion maps are kept.
