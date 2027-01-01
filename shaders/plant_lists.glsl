@@ -20,7 +20,9 @@
 #define PL_SCRAP_COUNT 2
 #define PL_REEF_FIRST (PL_SCRAP_FIRST + PL_SCRAP_COUNT)
 #define PL_REEF_COUNT 14
-#define PL_DRAWS ((PL_REEF_FIRST + PL_REEF_COUNT) * 3 + 8)
+#define PL_ROCK_FIRST (PL_REEF_FIRST + PL_REEF_COUNT)      // what hangs over the rock (engine/rock_plants.h)
+#define PL_ROCK_COUNT 3
+#define PL_DRAWS ((PL_ROCK_FIRST + PL_ROCK_COUNT) * 3 + 8)
 #define PL_CAP0  (PL_DRAWS * 5)
 #define PL_MISS0 (PL_DRAWS * 6)
 #define PL_WORDS (PL_DRAWS * 7)

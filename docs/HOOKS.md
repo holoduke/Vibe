@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1545 hooks.
+1547 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -427,6 +427,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_ROAD_PROBE` | `engine/vk_engine/places/highway_furniture.cpp` | VIBE_LOG_ROAD_PROBE=1: once, every road walked - the land as drawn against the road's surface, and steps under a car's wheels (bridges.cpp road_probe_log) | The south highway and its interchange (2026-11-30) |
 | `VIBE_LOG_ROCKET_NET` | `levels/city/code/rocket.cpp` |  | Weapons, deaths, aircraft, the rocket on the network (2026-11-27) |
 | `VIBE_LOG_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_cliffs.cpp` +3 | Test aid: VIBE_LOG_ROCKS=1 lists the larger boulders near the castle. | Kestrel Court: marks, paint, the west gate (2026-12-11, agent "mall5") |
+| `VIBE_LOG_ROCK_PLANTS` | `engine/vk_engine/nature/rock_plants.cpp` |  | Plants that hang over the rock (2027-01-01) |
 | `VIBE_LOG_ROCK_POPS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | VIBE_LOG_ROCK_POPS=1: every rock that comes, goes or changes its mesh while it is over 4 pixels on the screen, and how tall it is there | Distant cliffs |
 | `VIBE_LOG_SANDSTONE` | `engine/vk_engine/nature/rock_sandstone.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_LOG_SCENE_WALK` | `engine/vk_engine/player_body.cpp` | VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pos... | The intro, part 2: the tower, the flashback (2026-12-13, agent "story2") |
@@ -800,6 +801,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_ROCK_BAKE_FILE` | `engine/vk_engine/nature/rock_bake.cpp` |  |  |
 | `VIBE_NO_ROCK_BREAKER` | `engine/vk_engine/nature/rock_bake.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_FORMATIONS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/player/animlab.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_NO_ROCK_PLANTS` | `engine/vk_engine/nature/rock_plants.cpp` |  | Plants that hang over the rock (2027-01-01) |
 | `VIBE_NO_ROCK_RELIEF` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_ROCK_RELIEF=1: rock and scree with round 2's relief - no deeper displacement, no near march of their scans (terrain_rm_heightfield.glsl gnd_scan_relief) | The open ground close up, round 3: the rock's relief, marched round the eye (2026-12-12, agent "ground") |
 | `VIBE_NO_ROCK_SCANS` | `engine/vk_engine/nature/rock_scans.cpp` |  | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_NO_ROCK_TOPS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |

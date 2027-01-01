@@ -78,6 +78,7 @@ void main() {
     // In view? (a plant is at most ~2 m in any direction)
     float r = 1.6 * max(scale, 0.6) + 0.5;
     vec3 c = base + vec3(0.0, 0.6 * scale, 0.0);
+    if (sp >= uint(PL_ROCK_FIRST)) { c = base - vec3(0.0, 0.9 * scale, 0.0); r = 1.45 * scale + 0.4; }      // (it hangs: engine/rock_plants.h)
     for (int p = 0; p < 6; ++p)
         if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
     // Behind a wall, a hill, a rock?

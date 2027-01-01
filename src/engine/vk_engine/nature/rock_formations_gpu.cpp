@@ -16,6 +16,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/buried.h"
 #include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
@@ -166,6 +167,7 @@ void RocksSys::rockf_poll() {
     }
     if (!rockf_here()) {
         R.tiled = false;
+        eng.sys<PlantsSys>().rock_plants_leave();
         if (!R.draw.empty()) { R.draw.clear(); R.tris = 0; std::fill(R.lod.begin(), R.lod.end(), rock_lod::State{}); ++eng.hw_gen_; }
         rockf_drop_colliders();
         // (a cliff cell still being made read the home chart's ground: it is dropped when it comes, else
@@ -343,6 +345,7 @@ void RocksSys::rockf_poll() {
     }
     if (R.all_dirty) {
         R.all_dirty = false;
+        ++R.list_gen;
         R.candidates_at = glm::vec3(1e9f);
         CPU_SCOPE("+rockf-relist");
         const std::vector<rockf::Inst>& F = rockf::instances();
@@ -435,6 +438,7 @@ void RocksSys::rockf_poll() {
     const std::vector<rockf::Inst>& I = R.all;
     if (I.empty()) return;
     { CPU_SCOPE("+rockf-tops"); rockf_tops_poll(); }
+    { CPU_SCOPE("+rockf-plants"); eng.sys<PlantsSys>().rock_plants_poll(I, R.list_gen, ground); }
     if (buried::on() && eng.frame_number_ % 500 == 499) buried::report();
     const glm::vec3 eye = eng.player_.eye_position();
     const uint32_t now = uint32_t(eng.frame_number_);

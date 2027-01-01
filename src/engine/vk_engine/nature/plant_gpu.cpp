@@ -136,6 +136,7 @@ VkBuffer pg_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, 
 }
 static_assert(ScatterSet::kForestFloor == PL_FLOOR_FIRST && ScatterSet::kFloorKinds == PL_FLOOR_COUNT);
 static_assert(ScatterSet::kRoadScraps == PL_SCRAP_FIRST && ScatterSet::kScrapKinds == PL_SCRAP_COUNT);
+static_assert(ScatterSet::kRockPlants == PL_ROCK_FIRST && ScatterSet::kRockKinds == PL_ROCK_COUNT);
 static_assert(kDrawCount == PL_DRAWS, "shaders/plant_lists.glsl PL_DRAWS");
 static_assert(sizeof(VkDrawIndexedIndirectCommand) * PL_DRAWS == PL_CAP0 * sizeof(uint32_t));
 
@@ -205,6 +206,7 @@ void PlantsSys::init_plant_gpu() {
             eng.pg_->list_worst[size_t(sp) * kLevels + size_t(l)] =
                 eng.scatter_.plant_count[sp] + (sp == 15 ? eng.pg_->tuft_room : sp == 17 ? eng.pg_->turf_room : sp == 18 ? eng.pg_->meadow_room :
                                             sp == ScatterSet::kPlumeSpecies ? eng.pg_->plume_room : sp == ScatterSet::kHeatherSpecies ? eng.pg_->heather_room :
+                                            sp >= ScatterSet::kRockPlants ? (sp == ScatterSet::kRockPlants ? 22000u : 4000u) :      // (rock_plants.cpp)
                                             sp >= ScatterSet::kReef ? eng.pg_->reef_room[sp - ScatterSet::kReef] :
                                             sp >= ScatterSet::kForestFloor ? eng.pg_->debris_room :
                                             (sp >= 45 || sp < 15) ? eng.pg_->flora_room : sp >= scarpet::kSpecies0 ? eng.pg_->carpet_room : sp >= 30 ? eng.pg_->sea_room[sp - 30] : sp >= 19 ? eng.pg_->debris_room : 0u);
@@ -237,7 +239,7 @@ void PlantsSys::init_plant_gpu() {
     plant_lists_make(eng.allocator_, *eng.pg_);
     // (in GPU memory, refreshed each frame with vkCmdUpdateBuffer: the shader reads it per plant)
     eng.pg_->spec_buf = pg_buffer(eng.allocator_, sizeof(PlantTable), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, eng.pg_->spec_alloc, nullptr);
-    eng.pg_->inst_buf = pg_buffer(eng.allocator_, VkDeviceSize(total) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, eng.pg_->inst_alloc, nullptr);
+    eng.pg_->inst_buf = pg_buffer(eng.allocator_, VkDeviceSize(total + ScatterSet::kRockPlantRoom) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, eng.pg_->inst_alloc, nullptr);
     eng.pg_->inst_gen = 0;
 
     VkDescriptorSetLayoutBinding b[17]{};       // (10: the rock formations' tops from above - rock_formations_gpu.cpp)
@@ -486,6 +488,7 @@ void PlantsSys::write_plant_hiz_binding() {
 
 void PlantsSys::destroy_plant_gpu() {
     eng.pg_->drawn = false;
+    rock_plants_stop();
     if (eng.pg_->pipeline) vkDestroyPipeline(eng.device_, eng.pg_->pipeline, nullptr);
     if (eng.pg_->layout) vkDestroyPipelineLayout(eng.device_, eng.pg_->layout, nullptr);
     if (eng.pg_->module) vkDestroyShaderModule(eng.device_, eng.pg_->module, nullptr);
@@ -781,6 +784,8 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
         PlantTable spec{};
         for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp)
             spec[sp] = glm::vec4(float(eng.scatter_.plant_first[sp]), float(eng.scatter_.plant_count[sp]), eng.plant_max_d(sp), 0.0f);
+        for (int q = 0, at = int(eng.pg_->total); q < ScatterSet::kRockKinds; at += int(eng.pg_->rock_count[q]), ++q)      // (they follow the others in the buffer)
+            spec[ScatterSet::kRockPlants + q] = glm::vec4(float(at), float(eng.pg_->rock_count[q]), eng.plant_max_d(ScatterSet::kRockPlants + q), 0.0f);
         // The numbers the game keeps per kind of plant and per quality setting (they are not in
         // its shaders): chosen here.
         struct Kind {
@@ -1198,6 +1203,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
         {   // (and the plants set by hand)
             float most = 0.0f;
             for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) if (eng.scatter_.plant_count[sp] > 0) most = std::max(most, eng.plant_max_d(sp));
+            if (eng.pg_->rock_count[0] + eng.pg_->rock_count[1] + eng.pg_->rock_count[2] > 0) most = std::max(most, eng.plant_max_d(ScatterSet::kRockPlants));
             high = out_of_sight(most);
         }
         for (int k = 0; k < kGrassKinds; ++k) {
@@ -1358,6 +1364,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
         vkCmdPipelineBarrier2(cmd, &before);
         vkCmdUpdateBuffer(cmd, eng.pg_->spec_buf, 0, sizeof(spec), spec);
     }
+    rock_plants_record(cmd);      // (rock_plants.cpp: a new list of what hangs over the rock, behind them)
     // The plants themselves, when the CPU has rewritten them (a crater, the surface they stand on).
     if (eng.pg_->total > 0 && eng.pg_->inst_gen != eng.scatter_.plant_gen) {
         VkBufferCopy ic{ 0, 0, VkDeviceSize(eng.pg_->total) * sizeof(ScatterInstance) };
@@ -1383,13 +1390,14 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
     const float ppr = float(eng.swapchain_extent_.height) / (2.0f * std::tan(glm::radians(80.0f) * 0.5f));
     pc.cam = glm::vec4(fv.eye_pos, ppr);
     const bool occl = !std::getenv("VIBE_NO_PLANT_OCCL");
-    pc.params = glm::vec4(float(eng.pg_->total), float(ScatterSet::kPlantSpecies), occl ? eng.occl_mode_ : 0.0f, ScatterSet::kPlantFarLod);      // (.z the occlusion mode: occlusion_begin)
+    const uint32_t plants = eng.pg_->total + eng.pg_->rock_count[0] + eng.pg_->rock_count[1] + eng.pg_->rock_count[2];
+    pc.params = glm::vec4(float(plants), float(ScatterSet::kPlantSpecies), occl ? eng.occl_mode_ : 0.0f, ScatterSet::kPlantFarLod);      // (.z the occlusion mode: occlusion_begin)
     pc.prev_vp = eng.veg_cull_prev_vp_;
     pc.hiz = glm::vec4(float(eng.veg_hiz_w_), float(eng.veg_hiz_h_), float(eng.veg_hiz_mips_), ScatterSet::kPlantFarLod2);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.pg_->pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.pg_->layout, 0, 1, &eng.pg_->set, 0, nullptr);
     vkCmdPushConstants(cmd, eng.pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-    if (eng.pg_->total > 0 && !high) vkCmdDispatch(cmd, (eng.pg_->total + 127) / 128, 1, 1);
+    if (plants > 0 && !high) vkCmdDispatch(cmd, (plants + 127) / 128, 1, 1);
 
     static const bool log_grass = std::getenv("VIBE_LOG_GRASS") != nullptr;
     // ---- The automatic grass: placed now, into the same lists (tuft_place.comp) ----

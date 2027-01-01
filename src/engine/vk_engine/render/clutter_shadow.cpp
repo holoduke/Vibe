@@ -372,6 +372,9 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             if (layer == 1 && pg_->flora_room > 0) {
                 for (int sp : flora::kSpecies) sys<PlantsSys>().draw_plants_gpu(cmd, sp, 2);
             }
+            // (what hangs over the rock, engine/rock_plants.h: it shades the face behind it)
+            if (layer <= 1)
+                for (int k = 0; k < ScatterSet::kRockKinds; ++k) sys<PlantsSys>().draw_plants_gpu(cmd, ScatterSet::kRockPlants + k);
             // THE STONE CARPET (species 37..44, 2026-12-13): the stones' shadows on the ground and on each other - every
             // level (round 2, the owner: "make sure pebbles are casting and receiving shadows"; round 1 left out the smallest
             // on the screen), in the near map and the 64 m map (tuft_shadow.vert: tilted and sunk as scatter.vert draws them;

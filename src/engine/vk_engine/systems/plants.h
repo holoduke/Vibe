@@ -1,6 +1,7 @@
 #pragma once
 // nature/plant_gpu.cpp, nature/tree_shadows.cpp, nature/veg_stream.cpp, nature/veg_zones.cpp, nature/vegetation.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/rock_formations.h"
 
 namespace vibe {
 
@@ -30,6 +31,14 @@ template<> struct VulkanEngine::Sys<PlantsSysTag> : SysBase {
     void      wv_nf_poll();      // the baked ground around the camera for the world's grass (frame start)
     void      wv_plants_set(const std::string& owner, const std::vector<garden::Spot>& spots);      // (veg_stream.cpp) a far package's planting, in the streamed woods' cells (home coordinates)
     void init_plant_gpu();
+    // (rock_plants.cpp) What hangs over the rock: engine/rock_plants.h.
+    void rock_plants_poll(const std::vector<rockf::Inst>& all, uint32_t gen, const rockf::Ground& ground);
+    void rock_plants_leave();
+    void rock_plants_stop();
+    void rock_plants_record(VkCommandBuffer cmd);
+    struct Stage { VkBuffer buf = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; void* map = nullptr; uint64_t frame = 0; };
+    Stage rock_stage_[3];
+    int   rock_stage_at_ = 0;
     void destroy_plant_gpu();
     void write_plant_hiz_binding();
     void cull_plants(VkCommandBuffer cmd);
@@ -78,7 +87,7 @@ template<> struct VulkanEngine::Sys<PlantsSysTag> : SysBase {
     VkPipeline scatter_pipeline(int species) const {
         using S = ScatterSet;
         if (species >= S::kStoneSpecies0 && species <= S::kStoneSpecies1) return stones_.pipeline;
-        const bool grass = species == 15 || species == 17 || species == 18 || species == S::kPlumeSpecies || species == S::kHeatherSpecies;
+        const bool grass = species == 15 || species == 17 || species == 18 || species == S::kPlumeSpecies || species == S::kHeatherSpecies || species == S::kRockPlants;
         return grass ? blades_.pipeline : eng.scatter_plant_pipeline_;
     }
 };

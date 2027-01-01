@@ -856,6 +856,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/lane_edge.cpp
     src/engine/vk_engine/nature/rock_formations.cpp
     src/engine/vk_engine/nature/rock_formations_gpu.cpp
+    src/engine/vk_engine/nature/rock_plants.cpp
     src/engine/vk_engine/places/shop_goods.cpp
     src/engine/vk_engine/places/garden_world.cpp
     src/engine/vk_engine/nature/rock_cliffs.cpp
@@ -1116,6 +1117,7 @@ add_library(vibe_engine STATIC
     src/engine/terrain_clod.cpp
     src/engine/grass.cpp
     src/engine/scatter.cpp
+    src/engine/rock_plants.cpp
     src/engine/road.cpp
     src/engine/highway.cpp
     src/engine/road_paint.cpp

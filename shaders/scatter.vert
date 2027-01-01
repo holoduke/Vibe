@@ -58,6 +58,8 @@ layout(set = 0, binding = 45) uniform sampler3D u_wind;                // the wi
 // The sea's life (parts 31..35): weed in the waves, fish, gulls, rafts (sea_life.glsl).
 layout(set = 0, binding = 52) uniform sampler2DArray u_ww_disp;        // the wind sea's four FFT cascades' displacement (water_sim.cpp; xyz, y = height)
 #include "sea_life.glsl"
+// What hangs over the rock (parts 15 and 78: rock_plants.glsl).
+#include "rock_plants.glsl"
 // A KELP RAFT (part 35) rides the water: the sea's level, the wind sea's cascades at the vertex (the
 // same pictures the drawn sea is made of - water_grid.vert) and the swell at the eye (water_swell.x;
 // its waves are 120 - 400 m long, so within a raft's reach of the eye it is nearly the same).
@@ -78,7 +80,7 @@ void main() {
     float plant_sway = inUv.y;
     // (11 .. 13: the heath - a plume stalk, a heather sprig (woody: it moves half as much), a plume grass's leaf; 14: a meadow's stalk with its spike of flowers)
     bool  heath_part = int(inUv.x + 0.5) >= 11 && int(inUv.x + 0.5) <= 14;
-    if (int(inUv.x + 0.5) == 8 || int(inUv.x + 0.5) == 10 || heath_part) plant_sway = fract(inUv.y * 32.0) / 0.98 * (int(inUv.x + 0.5) == 12 ? 0.5 : 1.0);        // grass blade: free tip
+    if (int(inUv.x + 0.5) == 8 || int(inUv.x + 0.5) == 10 || int(inUv.x + 0.5) == 15 || heath_part) plant_sway = fract(inUv.y * 32.0) / 0.98 * (int(inUv.x + 0.5) == 12 ? 0.5 : 1.0);        // grass blade: free tip
     else if (int(inUv.x + 0.5) >= 3) plant_sway = floor(inUv.y * 32.0) / 32.0 + 0.25 * fract(inUv.y * 32.0) / 0.98;
     // (76, 77: a photographed leaf or flower - its uv is all picture, it sways by its height: engine/scatter_photo_meshes.inl photo_sway)
     if (int(inUv.x + 0.5) == 76 || int(inUv.x + 0.5) == 77) plant_sway = clamp(inPos.y * 2.2, 0.0, 1.0);
@@ -116,6 +118,13 @@ void main() {
     const bool carpet = false;
 #endif
     if (carpet) { placed = true; scale = abs(scale); }
+    // WHAT HANGS OVER THE ROCK (engine/rock_plants.h): placed on the CPU, its record the edge it hangs at; its colour the grass's or its photo's.
+#ifdef VIBE_STONES
+    const bool hang = false;
+#else
+    bool hang = rp_part(inUv.x);
+#endif
+    if (hang) tint = mix(vec3(0.085, 0.190, 0.042), vec3(0.185, 0.285, 0.068), inRotTint.w);
     // THE WILD FLORA (2026-12-13; tuft_place.comp flora_place): the flowers, ferns, shrubs it places in the lists of the hand-placed
     // plants come with a negative size and their dissolve packed into the red (as the tufts'); they shrink by it.
     bool  flora = !tuft && !debris && !sea && !carpet && scale < 0.0;
@@ -182,7 +191,7 @@ void main() {
     // Plants on raymarched terrain: rise with its close-range ground
     // relief (whole turns of `rot` = lift in 4 mm steps, scatter.cpp),
     // faded over the same 10 - 26 m as terrain_raymarch.frag.
-    if (pc.grass_params.w > 0.5)
+    if (pc.grass_params.w > 0.5 && !hang)
         base.y += max(floor(rot / 6.2831853), 0.0) * 0.004 * (1.0 - smoothstep(10.0, 26.0, dist));
     float max_d = max(pc.grass_params.x, 10.0);
     // Smooth shrink over the last 25% so the cull never pops; small
@@ -201,7 +210,7 @@ void main() {
         float ph = fract(sin(dot(base.xz, vec2(12.9898, 78.233))) * 43758.5453);
         fade *= smoothstep(thin - 0.10, thin + 0.02, ph + 0.02) * (1.0 + 0.6 * thin);
         // Winter: the flowers and the water lilies have died back - they bloomed on the ice (2026-12-29). The reeds stand, as straw (scatter.frag).
-        if (!tuft && !debris && !sea && !carpet && !(tint.r > 0.28 && tint.r < 0.5 && tint.g > 0.3 && tint.b < 0.25 && tint.g < tint.r * 1.25))
+        if (!tuft && !debris && !sea && !carpet && !hang && !(tint.r > 0.28 && tint.r < 0.5 && tint.g > 0.3 && tint.b < 0.25 && tint.g < tint.r * 1.25))
             fade *= 1.0 - smoothstep(0.25, 0.60, scene.season.w);
     }
     vCullKill = (fade < 0.03) ? 1.0 : 0.0;
@@ -283,7 +292,11 @@ void main() {
         else if (sea_part >= 61) world = sl_reef_grown(sea_part, lpos, wnormal, inUv.y, base, scale, rot, tt);
         else { world = sl_raft(lpos, base, scale, rot); wnormal = normalize(R * inNormal); }
     }
-    if (tuft) {
+    if (hang) {
+        wnormal = inNormal;
+        world = rp_bend(lpos, wnormal, base, scale * fade, rot, inRotTint.y, inRotTint.z, pc.grass_params.z,
+                        pc.color.z * wind_gust(base.xz, normalize(pc.color.xy + vec2(1e-4, 0.0)), pc.grass_params.z));
+    } else if (tuft) {
         wnormal = inNormal;
         bool gone;
         world = tuft_cd(lpos, wnormal, base, scale * fade, rot, clamp(plant_sway, 0.0, 1.0), floor(inUv.y * 32.0), dist,
@@ -299,7 +312,7 @@ void main() {
         }
     }
     // Other plants: wind sway weighted by uv.y (0 at the root, 1 at the tips).
-    if (!tuft && !debris && !sea && !carpet && plant_sway > 0.0) {
+    if (!tuft && !debris && !sea && !carpet && !hang && plant_sway > 0.0) {
         float t = pc.grass_params.z;
         float ph = dot(base.xz, vec2(0.37, 0.23));
         vec2 wd = normalize(vec2(0.8, 0.45));
@@ -309,7 +322,7 @@ void main() {
     }
     // Broadleaf herbs and flowers use the same persistent, height-gated
     // footprint field as blades. Keep roots anchored and shorten as they bend.
-    if (!tuft && !debris && !sea && !carpet &&
+    if (!tuft && !debris && !sea && !carpet && !hang &&
         pc.emissive.w > 0.5 && dist < 48.0 && int(inUv.x+0.5) != 9) {
         vec2 uv = (base.xz - pc.emissive.xy)*pc.emissive.z;
         if (all(greaterThan(uv,vec2(0))) && all(lessThan(uv,vec2(1)))) {

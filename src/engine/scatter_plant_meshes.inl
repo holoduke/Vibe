@@ -4,7 +4,7 @@
 namespace {
 
 // (a photographed leaf: scatter_photo_meshes.inl)
-constexpr float kPhotoLeaf = 76.0f, kPhotoFlower = 77.0f;
+constexpr float kPhotoLeaf = 76.0f, kPhotoFlower = 77.0f, kHangLeaf = 78.0f;
 void photo_leaf(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int id, glm::vec3 foot, glm::vec3 dir, float len,
                 float droop, float roll, int segs, float fold, float wide = 1.0f, float part = kPhotoLeaf);
 

@@ -121,7 +121,7 @@ void main() {
     const bool carpet = false, blade = false;
     int part = int(vUv.x + 0.5);
     bool gravel = part == 22 || part == 26 || part == 27;
-    bool photo = part == 76 || part == 77;      // (a photographed leaf or flower)
+    bool photo = part >= 76 && part <= 78;      // (a photographed leaf or flower)
 #endif
     vec3 wpos = vWorldPos;
     if (!carpet) {
@@ -312,7 +312,8 @@ void main() {
     //  plume grass's leaf. Blades in how they stand, move and are lit; what they show is drawn below.)
     bool  plume = blade && part == 11, sprig = blade && part == 12, hleaf = blade && part == 13;
     bool  spike = blade && part == 14;      // (the meadow's stalk with its spike of small yellow flowers, a card: scatter_plant_meshes.inl build_meadow)
-    if (plume || sprig || hleaf || spike) stalk_u = float(part) - 8.0;
+    if (plume || sprig || hleaf || spike || part == 15) stalk_u = float(part) - 8.0;
+    bool  hang = part == 15 || part == 78;      // (what hangs over the rock: rock_plants.glsl - its foot is its top)
     if (blade) part = 8;
     // (dissolve + 2: the instance's colour is the plant's own - scatter.vert, tuft_place.comp THE HEATH)
     float dis = vRotSeed.y;
@@ -904,11 +905,11 @@ void main() {
             if (card.a < mix(kPlantCut[l0], kPlantCut[l0 + 1], clamp(lod - float(l0), 0.0, 1.0))) discard;
             albedo = card.rgb;
             float ph = fract(sin(dot(floor(vInst.xz * 64.0), vec2(12.9898, 78.233))) * 43758.5453);
-            if (part == 76) albedo *= mix(vec3(0.98, 1.05, 0.95), vec3(1.42, 1.32, 1.05), ph);
+            if (part != 77) albedo *= mix(vec3(0.98, 1.05, 0.95), vec3(1.42, 1.32, 1.05), ph);
             else if (vColor.b > max(vColor.r, vColor.g) * 1.15) albedo = vColor * (dot(card.rgb, vec3(0.5, 0.45, 0.05)) * 1.9);
             else albedo *= mix(0.92, 1.12, ph);
-            if (!gl_FrontFacing) albedo *= part == 76 ? vec3(1.12, 1.15, 1.10) : vec3(0.92);
-            part = part == 76 ? 3 : 4;
+            if (!gl_FrontFacing) albedo *= part != 77 ? vec3(1.12, 1.15, 1.10) : vec3(0.92);
+            part = part != 77 ? 3 : 4;
         }
         // (the reeds: dead leaves in winter, half of it in autumn)
         if (reed && (part == 0 || part == 3)) albedo = mix(albedo, dot(albedo, vec3(0.3, 0.5, 0.2)) * vec3(2.05, 1.50, 0.86), max(0.92 * scene.season.w, 0.45 * scene.season.z));
@@ -941,6 +942,7 @@ void main() {
         // washed out by the bright sun after tone mapping.
         vec3 outw = normalize(vec3(rel.x, 0.55 * rl + 0.02 * sc, rel.y));
         N = normalize(mix(N, outw, 0.88 * k));
+        if (hang) { h01 = 1.0; k *= 0.5; }
         if (part >= 31) h01 = 1.0;                                     // (the sea's life: its own shading above)
         albedo *= mix(1.0, mix(0.55, 1.05, smoothstep(-0.8, 0.7, side)), k) * mix(0.62, 1.0, h01);
         // THE PLUME GRASS AGAINST THE LIGHT: a seed head is a cloud of fine hairs - it takes the light from wherever it
@@ -966,6 +968,12 @@ void main() {
         float zone = (blade ? 0.09 : 0.14) * clamp(vInst.w, 0.4, 2.5);
         float rb = 1.0 - smoothstep(0.0, zone, wpos.y - vInst.y);
         if (photo) rb *= 0.35;      // (low plants: they would be all foot)
+        if (hang) rb = 0.0;
+        if (hang && blade) {      // (last year's blades among them, most in the lower layers; every blade yellower toward its end)
+            float bh = fract(sin(floor(vUv.y * 32.0) * 12.9898 + vInst.x * 0.37 + vInst.z * 0.61) * 43758.5453), t = clamp(fract(vUv.y * 32.0) / 0.98, 0.0, 1.0);
+            vec3 straw = vec3(0.265, 0.205, 0.098) * (0.65 + 0.55 * fract(bh * 7.3)) * mix(0.6, 1.0, t);
+            albedo = mix(albedo, straw, bh > 0.70 ? 0.85 : 0.35 * smoothstep(0.55, 1.0, t));
+        }
         vec3 gcl;
         if (rb > 0.001 && sc_ground_colour(vInst.xz, vDistToCam, gcl)) {
             const vec3 kLumR = vec3(0.212671, 0.71516, 0.072169);
