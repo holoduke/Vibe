@@ -24,6 +24,7 @@
 #ifndef GROUND_PASTE_GLSL
 #define GROUND_PASTE_GLSL
 
+#include "nm_height.glsl"
 #include "ground_sample.glsl"
 #include "ground_relief_colour.glsl"
 
@@ -158,7 +159,7 @@ bool gp_top_material(vec3 wp, float dist, out vec3 col, out float h, out vec3 n)
     float land;
     if (gp_bake(wp, dist, true, true, col, h, n, land)) return true;
     vec2  suv = wp.xz * 0.45;
-    vec4  sn = textureGrad(u_normal[9], suv, gp_dx, gp_dy);
+    vec4  sn = nm_ground_grad(9, suv, gp_dx, gp_dy);
     vec3  sa = textureGrad(u_albedo[9], suv, gp_dx, gp_dy).rgb / max(textureLod(u_albedo[9], suv, 12.0).rgb, vec3(0.02));
     h = sn.a;
     col = gr_loam() * clamp(sa, vec3(0.5), vec3(1.7)) * mix(0.70, 1.08, smoothstep(0.15, 0.85, sn.a));
@@ -270,7 +271,7 @@ float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, f
             else g_nrm = normalize(slope + vec3(g_nrm.x, 0.0, g_nrm.z));
         } else {
             vec2 suv = wu.xz * 0.45;
-            vec4 sn = textureGrad(u_normal[9], suv, gp_dx, gp_dy);
+            vec4 sn = nm_ground_grad(9, suv, gp_dx, gp_dy);
             vec3 sa = textureGrad(u_albedo[9], suv, gp_dx, gp_dy).rgb / max(textureLod(u_albedo[9], suv, 12.0).rgb, vec3(0.02));
             g_h = sn.a;
             vec3 rockc = self_rock ? albedo : vec3(0.16, 0.15, 0.135) * clamp(sa, vec3(0.6), vec3(1.5));

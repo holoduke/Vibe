@@ -64,6 +64,7 @@ layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight th
 #include "plant_cards_cut.glsl"   // the photographed leaves and flowers: the same for theirs (tools/foliage/make_plant_cards.py)
 #include "sea_life.glsl"       // the sea's life (parts 31..35): sl_sea_level
 
+#include "nm_height.glsl"      // nm_ground_grad: a scan's normal and its height
 #include "ground_sample.glsl"
 #include "stone_scan.glsl"      // THE STONE CARPET's photographs
 #include "strand_place.glsl"    // ... and each stone's build
@@ -185,9 +186,9 @@ void main() {
                     vec3 q = op + vRotSeed.y, w = sc_n * sc_n, t = vec3(0.0), bump = vec3(0.0);
                     w *= w; w *= step(0.04, w); w /= w.x + w.y + w.z;
                     float hs = 0.0;
-                    if (w.x > 0.0) { vec4 s = textureGrad(u_normal[7], q.zy, opx.zy, opy.zy); t += w.x * textureGrad(u_albedo[7], q.zy, opx.zy, opy.zy).rgb; bump += w.x * vec3(0.0, 0.5 - s.y, s.x - 0.5); hs += w.x * s.a; }
-                    if (w.y > 0.0) { vec4 s = textureGrad(u_normal[7], q.xz, opx.xz, opy.xz); t += w.y * textureGrad(u_albedo[7], q.xz, opx.xz, opy.xz).rgb; bump += w.y * vec3(s.x - 0.5, 0.0, 0.5 - s.y); hs += w.y * s.a; }
-                    if (w.z > 0.0) { vec4 s = textureGrad(u_normal[7], q.xy, opx.xy, opy.xy); t += w.z * textureGrad(u_albedo[7], q.xy, opx.xy, opy.xy).rgb; bump += w.z * vec3(s.x - 0.5, 0.5 - s.y, 0.0); hs += w.z * s.a; }
+                    if (w.x > 0.0) { vec4 s = nm_ground_grad(7, q.zy, opx.zy, opy.zy); t += w.x * textureGrad(u_albedo[7], q.zy, opx.zy, opy.zy).rgb; bump += w.x * vec3(0.0, 0.5 - s.y, s.x - 0.5); hs += w.x * s.a; }
+                    if (w.y > 0.0) { vec4 s = nm_ground_grad(7, q.xz, opx.xz, opy.xz); t += w.y * textureGrad(u_albedo[7], q.xz, opx.xz, opy.xz).rgb; bump += w.y * vec3(s.x - 0.5, 0.0, 0.5 - s.y); hs += w.y * s.a; }
+                    if (w.z > 0.0) { vec4 s = nm_ground_grad(7, q.xy, opx.xy, opy.xy); t += w.z * textureGrad(u_albedo[7], q.xy, opx.xy, opy.xy).rgb; bump += w.z * vec3(s.x - 0.5, 0.5 - s.y, 0.0); hs += w.z * s.a; }
                     vec3  tm = textureLod(u_albedo[7], vec2(0.5), 12.0).rgb;
                     float g  = clamp(dot(t, vec3(0.3333)) / max(dot(tm, vec3(0.3333)), 0.02), 0.45, 1.7);
                     grain *= mix(1.0, g * mix(0.72, 1.08, smoothstep(0.15, 0.5, hs)), dk * (worn ? 0.55 : 0.8));

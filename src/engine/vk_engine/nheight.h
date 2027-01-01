@@ -14,7 +14,10 @@
 // shader needs to know which slots are split, and a slot can be split or not without touching a shader.
 // Scene set binding 74, one per texture slot (VulkanEngine::kTextureCount). Streamed by need with the normal maps.
 //
-// VIBE_NO_HEIGHT_SPLIT=1: the heights stay in the normal maps' alpha (the old way; for A/B pictures).
+// THE GROUND'S PHOTO SCANS (2027-01-01, load_terrain_pbr_overrides) are always split, and their shaders read the height from here alone
+// (nm_height.glsl nm_ground*). The water bed's sets have their roughness in g beside it.
+//
+// VIBE_NO_HEIGHT_SPLIT=1: the other surfaces' heights stay in the normal maps' alpha (the old way; for A/B pictures).
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
 

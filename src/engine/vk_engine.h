@@ -755,15 +755,12 @@ private:
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.
     static constexpr int kTexRock  = kFileTextureCount + 0;  // 7
-    static constexpr int kTexGrass = kFileTextureCount + 1;  // 8 (stylized PNG)
+    static constexpr int kTexGrass = kFileTextureCount + 1;  // 8
     static constexpr int kTexDirt  = kFileTextureCount + 2;  // 9
     static constexpr int kTexSand  = kFileTextureCount + 3;  // 10
     static constexpr int kTexSnow  = kFileTextureCount + 4;  // 11
-    // 12: the OLD procedural grass texture. probe_grass overwrites
-    // slot 8 with the stylized PNG, but this slot keeps the
-    // procedurally-baked grass material intact -- cube.frag's splat
-    // lerps between slot 12 (no grass blades here) and slot 8 (grass
-    // blades grow here), gated by the grass eligibility mask.
+    // 12: the mesh terrain's rocky ground where no grass grows (world_textures.cpp load_mesh_terrain_textures); a
+    // stand-in until that renderer is used.
     static constexpr int kTexProcGrass = kFileTextureCount + 5;  // 12
     // 13/14: ambientCG roof tiles (castle tower roofs) and cobblestone
     // paving (terrain road). Procedural placeholders, overridden by
@@ -819,15 +816,7 @@ private:
     //   [1] PaintedBricks001  (albedo idx 4) — keep walls
     //   [2] Tiles130          (albedo idx 5) — courtyard floor
     //   [3] Tiles074          (albedo idx 6) — keep interior floor
-    //   [4] rocky-rugged      (albedo idx 8 / kTexGrass) -- terrain grass
-    //                           band material. Also sampled by
-    //                           terrain_tess.tese for vertex displacement.
-    // Bumped 5 -> 6: slot 5 holds the rocky-rugged height map so the
-    // tess vertex displacement on the grass band can bump the actual
-    // visible stones (slot 12 albedo is rocky-rugged) instead of the
-    // grass height-map's high-freq noise (slot 4) where no stones are
-    // visible. cube.frag's grass-band SPOM lerps between slot 4 (grass)
-    // and slot 5 (rocky) by the grass mask.
+    //   [4] nothing;  [5] the mesh terrain's rocky ground (world_textures.cpp load_mesh_terrain_textures)
     static constexpr int kSpomMaterialCount = 6;
     TextureSlot spom_height_textures_[kSpomMaterialCount]{};
 

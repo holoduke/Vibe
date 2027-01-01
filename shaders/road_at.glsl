@@ -4,8 +4,9 @@
 #ifndef ROAD_AT_GLSL
 #define ROAD_AT_GLSL
 #include "scan_cell.glsl"
+#include "nm_height.glsl"    // nm_ground: a ground scan's normal and its height (two textures)
 #include "normal_map.glsl"   // nm_full: a two-channel normal map's blue put back
-// One of the photo-scanned ground sets at `uv`: normal + height (u_normal[idx]) and colour
+// One of the photo-scanned ground sets at `uv`: normal (u_normal[idx]), height (u_nheight[idx]) and colour
 // (u_albedo[idx]).
 // ---- Anti-tiling for the tiled ground scans (the reference game's remedy) ----
 // A scan laid out as a plain repeat shows its tile as a grid. So the plane is cut into cells of
@@ -44,7 +45,7 @@ RmAt rm_at(vec2 uv, float lod) {
 vec4 rm_at_normal(int idx, RmAt A, float lod) {
     vec4 n = vec4(0.0);
     for (int i = 0; i < A.n; ++i) {
-        vec4 s = textureLod(u_normal[idx], A.uv[i], lod);
+        vec4 s = nm_ground(idx, A.uv[i], lod);
         s.xyz = nm_full(s.xyz);
         vec2 v = s.xy - 0.5, cs = A.cs[i];
         n += vec4(vec2(cs.x * v.x + cs.y * v.y, cs.x * v.y - cs.y * v.x) + 0.5, s.zw) * A.w[i];

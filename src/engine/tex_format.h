@@ -58,6 +58,10 @@ Traits analyse(const unsigned char* rgba, int w, int h);
 
 // The name says it is a normal map ("normal", "_nor", "_nrm", or "_n" at the end of the stem / before the hash).
 bool label_says_normal(const char* label);
+// "..._pair": TWO CHANNELS KEPT AS THEY ARE, r and g, in BC5 (2027-01-01) - a height with a roughness beside it, or a normal map of
+// which the shaders read x and y only. (A normal map by name has x and y divided by the normal's length first, so that the rebuilt z is
+// right; the ground's photo scans are not of unit length - grass 0.74 on average - and their slopes came out steeper.) b and a are lost.
+bool label_says_pair(const char* label);
 
 // The format to try first (a texpack::kFormat* id) - the choice rule, before any measuring.
 uint32_t first_choice(const Traits& t, bool srgb, bool label_normal);
@@ -85,7 +89,7 @@ Cover cover_for(const char* label);
 void keep_cover(std::vector<uint8_t>& level, int w, int h, const Cover& c, const std::vector<float>& want);
 std::vector<float> cover_of(const uint8_t* rgba, int w, int h, const Cover& c);
 std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool srgb, uint32_t format,
-                                 uint32_t& mips, Quality& q, int threads = 0, int effort = 0, const Cover& cover = {});
+                                 uint32_t& mips, Quality& q, int threads = 0, int effort = 0, const Cover& cover = {}, bool pair = false);
 
 // The whole rule: the first choice, measured; BC7 when it fails; RGBA8 when BC7 fails too.
 struct Cooked {

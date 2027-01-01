@@ -82,6 +82,8 @@ On 23 December 2026 the waves became higher (1.5 m in a sea breeze, was 1.15 m),
 
 The surf is one function, `su_at` in [water_surf.glsl](../../shaders/water_surf.glsl), with a CPU twin in [surf_wave.h](../../src/engine/surf_wave.h). Keep the two in step. Since 22 December 2026:
 
+- A bank steeper than sand can lie is no beach: from a slope of 0.35 to 0.85 the run-up falls to a fifth (`su_run_up`, CPU twin
+  `surf_wave.h run_up`; 2027-01-01). Before, the sheet climbed a harbour's bank two metres up and stood there as a white wall.
 - The swash runs up the sand in lobes a few metres wide (`SuPl.lobe`, 0.70 to 1.30 of the even run-up) with a finer scallop on them, and the front is ragged by a few tenths of a metre.
 - The splash off a crest is a ragged row of spouts (`fx_ribbon.frag`, curtain with tint.z 2.3). A bullet or a body in the water keeps the single crown (tint.z 2.0): one arch on a wave looked like a white tent.
 - The sheet lies on the sand as drawn. Its height comes from the smoothed bed, so sand a few centimetres higher used to cut it off. The hit lifts it by that difference (up to 25 cm, measured from the still sea's level) and it ends only where its own thickness does. Near the waterline the shading takes the depth from the sheet's function, not from the hit, so both sides of the still sea's level look alike. A breaker's foam and roll fade over the last 13 cm of depth, like its height; they used to stop at depth 0 and drew a straight seam there.

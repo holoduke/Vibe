@@ -16,6 +16,7 @@
 //
 // Needs before it: scene_ubo.glsl, u_normal[] (and u_albedo[] unless RF_HEIGHT_ONLY).
 
+#include "nm_height.glsl"      // nm_ground: the scan's normal and its height
 #include "scan_cell.glsl"
 #include "rock_structure.glsl"   // the region's bedding: the colour's beds follow it (rf_colour)
 #include "sandstone_region.glsl" // the white sandstone's palette and its level strata (rf_sand_colour)
@@ -62,12 +63,12 @@ void rf_cell(vec2 cell, vec2 uv, vec2 dx, vec2 dy, float w, inout vec3 alb, inou
     // (the mip of the LONG side of the footprint: heights that jump from pixel to pixel comb
     //  the displacement grid into stripes at a slant - ssdm_height.frag)
     float fp = max(length(dx), length(dy)) * float(textureSize(u_normal[kRfRock], 0).x);
-    nh += vec4(0.0, 0.0, textureLod(u_normal[kRfRock], u, log2(max(fp, 1.0)) + 0.5).a, 1.0) * w;
+    nh += vec4(0.0, 0.0, nm_ground_h(kRfRock, u, log2(max(fp, 1.0)) + 0.5), 1.0) * w;
 #else
     vec2 gx = vec2(cs.x * dx.x - cs.y * dx.y, cs.y * dx.x + cs.x * dx.y);
     vec2 gy = vec2(cs.x * dy.x - cs.y * dy.y, cs.y * dy.x + cs.x * dy.y);
     alb += textureGrad(u_albedo[kRfRock], u, gx, gy).rgb * w;
-    vec4 s = textureGrad(u_normal[kRfRock], u, gx, gy);
+    vec4 s = nm_ground_grad(kRfRock, u, gx, gy);
     vec2 v = s.xy - 0.5;
     nh += vec4(cs.x * v.x + cs.y * v.y, cs.x * v.y - cs.y * v.x, s.a, 1.0) * w;
 #endif

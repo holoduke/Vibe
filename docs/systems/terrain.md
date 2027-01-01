@@ -506,7 +506,8 @@ other mountains its maybe more rocks not cut"; "make it part of procedural algor
   ground beside such a road climbs slowly, so its rock stands further off, behind a strip of grass. What keeps rocks off the road (`clear rocks` of its own place) does not count for the
   rock it was dug through (`Env::beside`). Streets inside a place are not looked at.
 - **What stands there**: six faces (`tools/rocks/cut_faces.py`, 1.5 min; `assets/cliffs/cut.rockf`, `cut_bake.bin`, `cut_photo.bin`; `cliff_assets.h kCut`), 7 to 9 m wide, from three photographed
-  walls of fractured rock: what stands out is sheared off to one steep plane, the halves of the drilled holes run down it, the crest is stepped, and behind it lies a ledge. They stand
+  walls of fractured rock: what stands out is sheared off to one steep plane, the halves of the drilled holes run down it, the crest is stepped, and behind it lies a ledge. One kind of rock for about a hundred
+  metres (two blocks): the finely shattered photograph, or the two that broke into blocks turn about - mixed by chance the cutting looked like a row of panels from across the valley. They stand
   edge to edge along ONE line, a block of 48 m filled exactly (the last of a block, moved back to end with it, lay in one plane with its neighbour: black combs). That line follows the foot of
   the ground's own wall, half a metre before it: behind it nothing of them was to be seen. Half a metre off a lane's asphalt; behind the verge, the lamps and the signs of a highway.
 - **A deep cutting goes up in steps**: over 14 m and 70 degrees up to six rows, each on the ledge of the one below and larger than it (nobody stands close to it). Above them, and wherever the
@@ -516,6 +517,11 @@ other mountains its maybe more rocks not cut"; "make it part of procedural algor
 - **The bakes of all kits were 12 pieces off for a day** (from the mountains' walls on, 2026-12-31): `rock_bake.cpp` reads them seconds before the meshes come, and asked whether the mountains' walls were
   loaded. It was told no, left their bake out, and the mountains, the river's, the worn, the sandstone's and the bluff's rocks wore the relief of others. Both readers ask for the files now
   (`cliff_vary_there`, `cliff_cut_there`), the log warns when the numbers differ, and `[cut]` counts the files.
+- **Winter at a cutting** (2027-01-01): what the plough throws aside lies against the foot of the rock, half a metre up, however steep the land is there
+  (`terrain_rm_main_ground.glsl` "the plough's bank"); on the rock itself the drift is a soft fillet and does not take the rock's facets (`cube.frag` "the snow runs up the foot",
+  `deferred_lighting.frag` `SNOW_NG`).
+- **The road's distance near the feet** (`road_field.glsl` `rm_hw_dh`, `rm_hw_s`; 2027-01-01): within 18 m the four texels are blended in the shader. The hardware's weights have 8 bits:
+  steps of 2 cm, which made a saw's teeth along every painted line, crack and ploughed edge. No cost to be measured (9.96 / 9.95 ms, 11.73 / 11.35 ms).
 - `VIBE_NO_CUT_ROCK=1`: the cuttings as before; `VIBE_NO_ROAD_CUT=1`: natural rock in them; `VIBE_LOG_CUTTINGS=1`: every road with its blocks, and how long the looking took.
 
 #### The boulders are photographed rock too, and the walls grow out of the hill (2026-12-31)

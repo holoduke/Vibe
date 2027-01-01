@@ -219,6 +219,8 @@ bool label_says_normal(const char* label) {
     return l.size() >= 2 && l.compare(l.size() - 2, 2, "_n") == 0;
 }
 
+bool label_says_pair(const char* label) { return lower(label).find("_pair") != std::string::npos; }
+
 uint32_t first_choice(const Traits& t, bool srgb, bool label_normal) {
     if (!srgb && t.grey) return texpack::kFormatBC4;
     if (!srgb && label_normal && t.unit_normal) return texpack::kFormatBC5;
@@ -286,7 +288,7 @@ void keep_cover(std::vector<uint8_t>& level, int w, int h, const Cover& c, const
 }
 
 std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool srgb, uint32_t format,
-                                 uint32_t& mips, Quality& q, int threads, int effort, const Cover& cover) {
+                                 uint32_t& mips, Quality& q, int threads, int effort, const Cover& cover, bool pair) {
     init_once();
     if (threads <= 0) threads = std::max(1, int(std::thread::hardware_concurrency()));
     mips = texpack::full_mip_count(uint32_t(w), uint32_t(h));
@@ -313,8 +315,9 @@ std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool s
         if (format == texpack::kFormatBC5) {
             // x and y of the UNIT normal are what is kept (the level itself stays as averaged: the next
             // one is made from it): the shader's rebuilt z then gives the direction the stored texel had.
+            // (A pair - label_says_pair - goes in as it is.)
             unit = lvl;
-            unit_normals(unit);
+            if (!pair) unit_normals(unit);
             encode_level(unit.data(), lw, lh, format, srgb, effort, dst, threads);
             if (m == 0) q = measure(unit.data(), lw, lh, format, dst);
             continue;
@@ -328,9 +331,10 @@ std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool s
 Cooked cook(const char* label, const unsigned char* rgba, int w, int h, bool srgb, int threads, int effort, bool rgba_levels) {
     Cooked c;
     const Cover cover = cover_for(label);
-    const uint32_t first = first_choice(analyse(rgba, w, h), srgb, label_says_normal(label));
+    const bool pair = !srgb && label_says_pair(label);
+    const uint32_t first = pair ? uint32_t(texpack::kFormatBC5) : first_choice(analyse(rgba, w, h), srgb, label_says_normal(label));
     if (first != texpack::kFormatBC7) {
-        c.data = encode_mips(rgba, w, h, srgb, first, c.mips, c.q, threads, effort, cover);
+        c.data = encode_mips(rgba, w, h, srgb, first, c.mips, c.q, threads, effort, cover, pair);
         if (passes(first, c.q, label, srgb)) { c.format = first; return c; }
         c.tried = first; c.tried_q = c.q;
     }

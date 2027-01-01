@@ -183,6 +183,34 @@ TEST_CASE("texformat: a normal map with its height in the alpha, split in two th
     CHECK(hgt.empty());
 }
 
+TEST_CASE("texformat: a pair of channels goes in as it is, a normal map as the unit normal's", "[texformat]") {
+    // (2027-01-01, the ground's photo scans: their normals are shorter than 1, and the ground reads x and y alone)
+    auto n = normal_map(64, 64);
+    for (size_t i = 0; i < n.size(); i += 4)      // (0.85 as long: short enough to tell, not so short that the cook takes it for something else)
+        for (int c = 0; c < 3; ++c) n[i + c] = uint8_t((float(n[i + c]) - 127.5f) * 0.85f + 128.0f);
+    auto slope_of = [&](const char* label) {      // (the mean of |x| and |y| over the picture, as the GPU would read it)
+        const texfmt::Cooked c = texfmt::cook(label, n.data(), 64, 64, false, 2);
+        REQUIRE(c.format == texpack::kFormatBC5);
+        const auto back = texfmt::decode_level(c.format, c.data.data(), 64, 64);
+        double s = 0.0;
+        for (size_t i = 0; i < back.size(); i += 4) s += std::abs(back[i] - 127.5) + std::abs(back[i + 1] - 127.5);
+        return s;
+    };
+    double want = 0.0;
+    for (size_t i = 0; i < n.size(); i += 4) want += std::abs(n[i] - 127.5) + std::abs(n[i + 1] - 127.5);
+    CHECK(slope_of("scan_slope_pair") / want == Catch::Approx(1.0).margin(0.02));
+    CHECK(slope_of("scan_normal") / want > 1.1);
+    CHECK(texfmt::label_says_pair("Rocks024S_relief_pair"));
+    CHECK_FALSE(texfmt::label_says_pair("Rocks024S_relief"));
+    // a height with a roughness beside it: both come back
+    auto hr = height_map(64, 64);
+    for (size_t i = 0; i < hr.size(); i += 4) hr[i + 1] = uint8_t(255 - hr[i] / 2);
+    const texfmt::Cooked c = texfmt::cook("scan_relief_pair", hr.data(), 64, 64, false, 2);
+    CHECK(c.format == texpack::kFormatBC5);
+    CHECK(c.q.psnr[0] > 35.0);
+    CHECK(c.q.psnr[1] > 35.0);
+}
+
 TEST_CASE("texformat: the cook keeps a normal map as two channels, a height as one, busy colour as BC1", "[texformat]") {
     const auto n = normal_map(64, 64), hm = height_map(64, 64), col = busy_colour(64, 64), sky = slow_gradient(64, 64);
     texfmt::Cooked c = texfmt::cook("test/normal", n.data(), 64, 64, false, 2);

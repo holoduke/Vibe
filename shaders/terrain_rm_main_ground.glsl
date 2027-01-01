@@ -301,7 +301,7 @@
                 vec4  kk = b < 2 ? k0 : k1;
                 float us = (rockw > 0.5 ? 0.30 : 0.45) * sc;
                 vec2  gx = (b < 2 ? gx0 : gx1) * us, gy = (b < 2 ? gy0 : gy1) * us;
-                vec4  nf = rm_slope_turn(textureGrad(u_normal[ix], uv, gx, gy), kk), nc = rm_slope_turn(textureLod(u_normal[ix], uv, lc), kk);
+                vec4  nf = rm_slope_turn(nm_ground_grad(ix, uv, gx, gy), kk), nc = rm_slope_turn(nm_ground(ix, uv, lc), kk);
                 vec3  af = textureGrad(u_albedo[ix], uv, gx, gy).rgb / mM, ac = textureLod(u_albedo[ix], uv, lc).rgb / mM;
                 // (the bake's rule for the scan's tint and its pits, rm_det_tint below, a little stronger: 0.55 there)
                 vec3  tf = clamp(mix(vec3(1.0), af, 0.8), vec3(0.45), vec3(1.8)) * mix(0.62, 1.10, smoothstep(0.15, 0.85, nf.a));
@@ -479,19 +479,19 @@
             vec2  dtex  = (Vt.xy / Vt.z) * pom_D * layer;
             vec2  uvc   = rm_road_uv;
             float curD  = 0.0;
-            float hh    = textureLod(u_normal[kRmMatRoad], uvc, rm_road_lod).a;
+            float hh    = nm_ground_h(kRmMatRoad, uvc, rm_road_lod);
             for (int i = 0; i < 24; ++i) {
                 if (i >= steps || curD >= 1.0 - hh) break;
                 uvc -= dtex;
                 curD += layer;
-                hh = textureLod(u_normal[kRmMatRoad], uvc, rm_road_lod).a;
+                hh = nm_ground_h(kRmMatRoad, uvc, rm_road_lod);
             }
             vec2  lo = uvc + dtex;   float dLo = max(curD - layer, 0.0);
             vec2  hi = uvc;          float dHi = curD;
             for (int b = 0; b < 4; ++b) {
                 vec2  mid  = (lo + hi) * 0.5;
                 float dMid = (dLo + dHi) * 0.5;
-                if (dMid < 1.0 - textureLod(u_normal[kRmMatRoad], mid, rm_road_lod).a) { lo = mid; dLo = dMid; }
+                if (dMid < 1.0 - nm_ground_h(kRmMatRoad, mid, rm_road_lod)) { lo = mid; dLo = dMid; }
                 else                                                                    { hi = mid; dHi = dMid; }
             }
             rm_road_uv = (lo + hi) * 0.5;
@@ -503,13 +503,13 @@
                 float occ = 0.0;
                 for (int i = 1; i <= 6; ++i) {
                     float ts = float(i) / 6.0;
-                    float sh = textureLod(u_normal[kRmMatRoad], rm_road_uv + span * ts, rm_road_lod).a;
+                    float sh = nm_ground_h(kRmMatRoad, rm_road_uv + span * ts, rm_road_lod);
                     occ = max(occ, (sh - (h0 + (1.0 - h0) * ts)) * (1.0 - ts));
                 }
                 rm_road_vis = mix(1.0, 1.0 - smoothstep(0.0, 0.16, occ), clamp(pom_D / 0.035 * 1.5, 0.0, 1.0));
             }
         }
-        vec4 rn4 = textureLod(u_normal[kRmMatRoad], rm_road_uv, rm_road_lod);
+        vec4 rn4 = nm_ground(kRmMatRoad, rm_road_uv, rm_road_lod);
         vec3 rn = nm_unpack(rn4.xyz);
         rm_cob_h = rn4.a;
         // Old, hand-laid paving (close by; colour and height together - the colour's side is in
@@ -629,7 +629,7 @@
                 float pk = 0.045 * (1.0 - smoothstep(14.0, 30.0, t));          // 10 cm of relief per 2 m tile
                 float lodP = log2(max(t * 2.0 * scene.viewport.w * soilK * float(textureSize(u_albedo[kSoil], 0).x), 1.0));
                 for (int pi = 0; pi < 2; ++pi)
-                    uvS = pos.xz * soilK + vts * ((textureLod(u_normal[kSoil], uvS + soilO, lodP).a - 0.5) * pk);
+                    uvS = pos.xz * soilK + vts * ((nm_ground_h(kSoil, uvS + soilO, lodP) - 0.5) * pk);
             }
             // Round the eye the screen-space displacement is turned down (it moves the picture, and
             // a stone's side a metre away is 40 pixels of smear: ssdm_ground.frag). There the relief
@@ -648,12 +648,12 @@
                     vec2  duv = -vts * ((floor_here ? mix(0.038, 0.022, wf_pine) : 0.09) * soilK * nk) / float(kL);          // 9 cm of relief (leaves: 4, needles: 2), the soil's tiles a metre
                     vec2  uvc = pos.xz * soilK + soilO;
                     float dl = 0.0, dprev = 0.0;
-                    float hc = 1.0 - textureLod(u_normal[kSoil], uvc, lodP).a, hprev = hc;
+                    float hc = 1.0 - nm_ground_h(kSoil, uvc, lodP), hprev = hc;
                     for (int i = 0; i < kL && dl < hc; ++i) {
                         dprev = dl; hprev = hc;
                         dl += 1.0 / float(kL);
                         uvc += duv;
-                        hc = 1.0 - textureLod(u_normal[kSoil], uvc, lodP).a;
+                        hc = 1.0 - nm_ground_h(kSoil, uvc, lodP);
                     }
                     float a0 = hprev - dprev, a1 = dl - hc;
                     uvS = uvc - duv * (a1 / max(a0 + a1, 1e-4)) - soilO;
@@ -842,7 +842,7 @@
             if (fw > 0.01) {
                 vec2 uvF = pos.xz * 1.9 + vec2(3.1, 7.7);
                 float lodF = log2(max(fp * 1.9 * float(textureSize(u_albedo[kSoil], 0).x), 1.0));
-                vec4 nF = textureLod(u_normal[kSoil], uvF, lodF);
+                vec4 nF = nm_ground(kSoil, uvF, lodF);
                 vec3 aF = textureLod(u_albedo[kSoil], uvF, lodF).rgb / max(textureLod(u_albedo[kSoil], uvF, 12.0).rgb, vec3(0.02));
                 nD.xy = mix(nD.xy, (nD.xy - 0.5) + (nF.xy - 0.5) * 1.2 + 0.5, fw * (1.0 - rockw));
                 nD.a  = mix(nD.a, nD.a * (0.5 + nF.a), fw * (1.0 - rockw));
@@ -952,7 +952,7 @@
                 if (ms > 0.01 && t < 40.0) {
                     vec2  uvM = pos.xz * 0.85 + 0.3;
                     float lodM = log2(max(fp * 0.85 * float(textureSize(u_albedo[46], 0).x), 1.0));
-                    vec4  nM = textureLod(u_normal[46], uvM, lodM);
+                    vec4  nM = nm_ground(46, uvM, lodM);
                     float near = 1.0 - smoothstep(20.0, 40.0, t);
                     ms = mix(ms, rm_height_blend(nD.a, 0.25 + 0.6 * nM.a, ms), near);
                     mossy *= mix(vec3(1.0), clamp(textureLod(u_albedo[46], uvM, lodM).rgb / max(textureLod(u_albedo[46], vec2(0.5), 12.0).rgb, vec3(0.02)), vec3(0.3), vec3(2.2)), near);
@@ -999,7 +999,7 @@
         if (sp > 0.005) {
             // Where it thins out it lies in the joints first and the stones' tops stand clear of
             // it: the edge follows the cobbles, grain by grain, instead of fading over them.
-            float cob_h = rm_road.x > 0.001 ? textureLod(u_normal[kRmMatRoad], rm_road_uv, rm_road_lod).a * rm_road.x : 0.0;
+            float cob_h = rm_road.x > 0.001 ? nm_ground_h(kRmMatRoad, rm_road_uv, rm_road_lod) * rm_road.x : 0.0;
             float edge_n = (tile_noise2(pos.xz, 38.0, vec2(3.0)) - 0.5) * 0.05 * (1.0 - smoothstep(4.0, 14.0, t));
             sand_cov = smoothstep(0.0, mix(0.05, 0.30, smoothstep(6.0, 25.0, t)), sp - 0.015 - 0.20 * cob_h * (1.0 - smoothstep(10.0, 30.0, t)) + edge_n);
             vec3 n_s = nor;
@@ -1434,6 +1434,13 @@
                 snow_cov *= smoothstep(0.35, 0.7, n_s.y);
                 vec4 s_rel = vec4(0.0);
 #else
+                // THE PLOUGH'S BANK: what a plough throws aside lies against the foot of a cutting, however steep the rock - up to half a metre or
+                // so, as on the rock's own foot (cube.frag "the snow runs up the foot"). Without it a strip of green was left between the two.
+                if (t < 400.0 && g_snow_n.y < 0.80 && rm_hw_in(pos.xz)) {
+                    vec2  dh = rm_hw_dh(pos.xz);
+                    float foot = (1.0 - smoothstep(0.45, 0.85, pos.y - dh.y + 0.5 * (tile_noise2(pos.xz, 0.7, vec2(23.0)) - 0.5))) * (1.0 - smoothstep(12.0, 16.0, abs(dh.x)));
+                    g_snow_n = normalize(mix(g_snow_n, vec3(0.0, 1.0, 0.0), 0.8 * foot));
+                }
                 // Which slope holds snow is the landscape's matter, not a pebble's; where it ends: snow_edge.
                 float s_up = g_snow_n.y;
                 float s_px = t * 1.5 * scene.viewport.w;

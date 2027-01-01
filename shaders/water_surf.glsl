@@ -104,6 +104,10 @@ SuPl su_place(vec2 xz, const bool mark) {
     return p;
 }
 
+// How high a wave of height hv runs up a beach of slope b (m): 1.1 x its height, but on a flat beach no further than su_run metres up
+// the sand. A bank steeper than sand can lie is no beach: it throws the wave back, and only its foot is washed (2027-01-01: the sheet
+// climbed a harbour's bank two metres up, a white wall along the water). CPU twin: engine/surf_wave.h run_up.
+float su_run_up(float hv, float b) { return min(1.1 * hv, b * su_run(hv)) * mix(1.0, 0.20, smoothstep(0.35, 0.85, b)); }
 // The highest the swash's sheet can reach at this moment (m over the sea), on a beach no steeper than b: su_at's `ze` over its four
 // fronts (keep in step). For whoever wants to know that a place is dry before asking for the bed's height.
 float su_sheet_top(float b, float t, SuPl pl, float W) {
@@ -151,7 +155,7 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
         float Rw = R * pl.rw[j];
         // its run-up (m, vertically): 1.1 x the wave's height, but on a flat beach no further than
         // su_run metres up the sand (friction and the sand drinking it stop it there)
-        float Rv = min(1.1 * hv, b * su_run(hv)) * pl.lobe;
+        float Rv = su_run_up(hv, b) * pl.lobe;
         // A bore still has a trailing shoulder as the leading sheet runs up
         // the beach. Blend it out instead of dropping the whole wave at once.
         if (tau < kSuIn + 1.6) {
@@ -162,7 +166,7 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
             float d = D - Df;                                      // metres behind the front (+ seaward)
             // (the swash before this one: its mark stays soaked and dries as this front comes in)
             float hp = H0 * pl.hp[j];
-            float last = min(1.1 * hp, b * su_run(hp)) * pl.lobe;
+            float last = su_run_up(hp, b) * pl.lobe;
             s.peak = max(s.peak, last * (1.0 - u));
             // The last backwash can still be draining when its clock wraps.
             if (tau < 3.0 && z0 > -0.3 && z0 < last)

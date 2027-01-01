@@ -50,6 +50,7 @@
 #include "engine/vk_engine/systems/spotting.h"
 #include "engine/vk_engine/systems/airfield.h"
 #include "engine/vk_engine/systems/speedboats.h"
+#include "engine/vk_engine/systems/world_textures.h"
 #include "engine/vk_engine/state/cargo_ship.h"
 #include "engine/vk_engine/state/rock_fall.h"
 #include "engine/vk_engine/settings_types.h"
@@ -1283,7 +1284,10 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     // Lazy-build for the rasterised mesh/chunks/grass — only fires
     // the first time the user toggles a raymarch flag off (init
     // skips the build when raymarch is on to save VRAM).
-    if (!rt_.terrain_raymarch_enabled) sys<TerrainDataSys>().ensure_terrain_raster_built();
+    if (!rt_.terrain_raymarch_enabled) {
+        sys<TerrainDataSys>().ensure_terrain_raster_built();
+        sys<WorldTexturesSys>().load_mesh_terrain_textures();
+    }
     if (rt_.grass_enabled && !rt_.grass_raymarch_enabled) {
         sys<TerrainDataSys>().ensure_grass_raster_built();
     }
