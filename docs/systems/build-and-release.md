@@ -150,6 +150,10 @@ into `build_mac/` (its first lines say what to install), `tools/mac/play.sh` sta
   (shaders) `VIBE_METAL`: chosen by the compiler, never while the game runs.
 - `vulkan_no_rt.cpp` answers the ray tracing calls with nothing and keeps destroyed objects for a second; the shaders' ray queries are
   defined as "meets nothing" (`macos.cmake`). `platform.cpp` sets the lighter defaults.
+- **The baked ground is 1024 texels a level here, not 2048** (2027-01-01; `state/terrain_bake.h`, `state/ground_sun.h`, `VIBE_METAL` in
+  `terrain_rm_bake.glsl`, `ground_sample.glsl`, `scatter.frag`, `tuft_place.comp`: keep them the same). At a render height of 350 to 470 lines a
+  level is read to 3 - 4 m and was drawn to 7.7 m. M3 Pro, walking: the pass 3.5 -> 1.15 ms, 42 -> 54 frames a second. The pace by the card's
+  time (`bake_tiles.h Pace::tiles`) is off: the Mac has its own limit there, and both together filled the ground half as fast.
 - TAAU is the upscaler: its own shader there, with the camera's jitter as for DLSS and FSR (`upscale_plan.h external`).
 - Not there yet: the movie recorder and the films on Neo City's screens (`video_rec_off.cpp`, `video_play_off.cpp`).
 

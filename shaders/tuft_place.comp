@@ -673,9 +673,17 @@ float carpet_raised(uint PB, vec2 xz, float dd, float sz, vec3 Nn, vec3 to_eye) 
     if (B.x <= 0.0 || B.z < 0.5 || dd > 47.0) return -1.0;
     float l = floor(max(log2(max(dd / B.x, 1.0)), B.y));
     float out_m = max(abs(xz.x - pc.cam.x), abs(xz.y - pc.cam.z));
+#ifdef VIBE_METAL
+    l = max(l, ceil(log2(max(out_m, 0.01) / (0.45 * 7.68))));
+#else
     l = max(l, ceil(log2(max(out_m, 0.01) / (0.45 * 15.36))));
+#endif
     if (l > 6.0) return -1.0;
+#ifdef VIBE_METAL
+    float span = 7.68 * exp2(l);                      // (kBakeSize x kBakeTexel0: terrain_rm_bake.glsl)
+#else
     float span = 15.36 * exp2(l);                      // (kBakeSize x kBakeTexel0: terrain_rm_bake.glsl)
+#endif
     if (textureLod(u_gbake_m, vec3(xz / span, l), 0.0).a < 0.98) return -1.0;
     float r = 0.28 * sz, h = 0.0, low = 1.0;
     for (int i = 0; i < 5; ++i) {

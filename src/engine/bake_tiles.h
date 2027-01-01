@@ -37,7 +37,11 @@ struct Pace {
         const float one = ms * float(area) / float(texels);
         tile_ms = one > tile_ms ? one : tile_ms + (one - tile_ms) * 0.2f;
     }
+#ifdef __APPLE__      // (schedule() has this GPU's own, lower limit: both together filled the ground half as fast, and what is not there yet costs more)
+    int tiles() const { return 16; }
+#else
     int tiles() const { return tile_ms > 0.0f ? std::clamp(int(kBudgetMs / tile_ms), 1, 16) : 16; }
+#endif
     // The two levels before the feet, which come last: a tile a frame where nothing waits for them (level ground is read from the
     // coarser one meanwhile). But a steep bank right before the eye is worked out per pixel until both are whole, 3 to 13 ms of
     // every frame for 128 frames: then as many tiles as make up a good half of what the ground costs, four at most.
