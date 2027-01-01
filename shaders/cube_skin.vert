@@ -38,6 +38,19 @@ layout(set = 0, binding = 77, std430) readonly buffer FaceMorph {
     vec4 face_morph[];
 };
 
+// CLOTH THAT IS SIMULATED (people/drape_people.cpp, drape.comp): pc.grass_params.w = 2^23 + a slot. Its header says where the vertices'
+// particles are listed and where the particles are: how far from the skinned place and the cloth's normal there, the same last frame and
+// the normal it has now.
+layout(set = 0, binding = 92, std430) readonly buffer Drape {
+    vec4 drape[];
+};
+vec3 drape_normal(float packed) {
+    const vec2 e = unpackSnorm2x16(floatBitsToUint(packed));
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    return normalize(n);
+}
+
 layout(location = 0) out vec3 vNormal;
 layout(location = 1) flat out vec3 vColor;
 layout(location = 2) out vec3 vWorldPos;
@@ -118,7 +131,9 @@ void main() {
     // then per such vertex the two head vertices it follows and how far (engine/face_morph_data.h FaceBind): it takes the
     // head's deltas there, from the head's region of this frame (kBindVec4 + region x kMaxVerts x 3 - keep in step).
     uint fh = 0xFFFFFFFFu;
-    if (pc.grass_params.w > 4194303.5) {
+    const bool draped = pc.grass_params.w > 8388607.5;
+    if (draped) fm = -1;
+    else if (pc.grass_params.w > 4194303.5) {
         const uint v = uint(pc.grass_params.w - 4194304.0 + 0.5), tb = v >> 4u;
         const uint first = floatBitsToUint(face_morph[tb >> 2u][tb & 3u]);
         fm = -1;
@@ -267,6 +282,18 @@ void main() {
     }
     n = normalize(n);
     if (!has_prev) p_prev = p;
+    if (draped) {
+        const uvec4 at = floatBitsToUint(drape[int(pc.grass_params.w - 8388608.0 + 0.5)]);
+        const uint v = uint(gl_VertexIndex), two = floatBitsToUint(drape[at.x + (v >> 3u)][(v >> 1u) & 3u]);
+        const uint k = (v & 1u) == 0u ? two & 0xFFFFu : two >> 16u;
+        if (k != 0u) {
+            const vec4 a = drape[at.y + 2u * (k - 1u)], b = drape[at.y + 2u * (k - 1u) + 1u];
+            const vec3 n0 = drape_normal(a.w), n1 = drape_normal(b.w), h = n0 + n1;
+            p += a.xyz;
+            p_prev += has_prev ? b.xyz : a.xyz;
+            n = normalize(n - h * (dot(n, h) / max(1.0 + dot(n0, n1), 0.05)) + n1 * (2.0 * dot(n, n0)));      // (turned as the cloth turned there)
+        }
+    }
 
     gl_Position = pc.mvp * vec4(p, 1.0);
     const vec4 wp = pc.model * vec4(p, 1.0);

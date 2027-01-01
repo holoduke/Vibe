@@ -239,6 +239,7 @@ add_executable(vibe_tests
     test_face_morph.cpp
     test_mh_people.cpp
     test_face_mix.cpp
+    test_drape.cpp
     test_body_type.cpp
     test_sway.cpp
     test_build_fit.cpp

@@ -24,6 +24,7 @@
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/faces.h"
 #include "engine/vk_engine/systems/face_mix.h"
+#include "engine/vk_engine/systems/drape.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -244,6 +245,7 @@ bool BodySys::load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, b
     if (rt_only) return true;
     out.index_count = ni;
     out.vertex_count = nv;
+    if (mh && eng.people_ && std::strstr(file, "_body") && std::strstr(file, "_lod0.") && !std::strstr(file, "_body_fp")) eng.people_->body_files[&out] = path;
     if (defer) {
         eng.people_->detail.push_back({&out, std::move(path), std::move(bytes)});
         out.detail_slot = uint32_t(eng.people_->detail.size());
@@ -2224,8 +2226,11 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     pc.grass_params = glm::vec4(eng.mp_->draw && mh < 0 ? -eng.mp_->draw->face_pack : 0.0f,      // (a MetaHuman: no hand-made pushes - other landmarks; its jaw and lids are joints)
                                  float(palette), palette_prev >= 0 ? float(palette_prev + 1) : 0.0f, 0.0f);
     if (cap) pc.grass_params.x=float(body_bone("Head")+1);
+    // (his clothes simulated on the card, people/drape_people.cpp: .w says where how far they are from this pose)
+    pc.grass_params.w = mh >= 0 && !piece ? eng.sys<DrapeSys>().drawn(eng.mp_->draw, body) : 0.0f;
     vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     draw_mesh(*body, piece ? 4u : 0u);
+    if (pc.grass_params.w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     // (a full-detail head among the nearest faces: its face shapes - .w = 1 + its first vec4 in the shapes' output; face_morph.cpp)
     // (the player's own head, seen in a talk: it speaks - its slot goes by kOwnFaceId, people/face_morph.cpp)
     const uint32_t face_id = eng.mp_->draw ? (eng.mp_->draw->own ? kOwnFaceId : (person ? eng.mp_->draw->id : 0u)) : 0u;
@@ -3246,6 +3251,7 @@ void BodySys::init_people() {
     if (pending) P.workers=std::make_unique<startup::Queue>(std::thread::hardware_concurrency()>=8 ? 2 : 1,48);
     log::infof("[boot] character detail on demand: %u meshes, %.1f MiB deferred uploads",
                pending,double(deferred_bytes)/(1u<<20));
+    eng.sys<DrapeSys>().init();                     // (the nearest people's clothes, simulated: people/drape_people.cpp)
     eng.sys<FacesSys>().init_face_morph();          // (the full-detail heads' face shapes: people/face_morph.cpp)
     eng.sys<FaceMixSys>().init({ std::begin(g_mh_names), std::end(g_mh_names) });      // (everybody a face of his own: people/face_mix.cpp)
     eng.sys<StancesSys>().init();                   // (how people stand: people/stances.cpp)

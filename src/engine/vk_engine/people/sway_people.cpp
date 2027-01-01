@@ -118,6 +118,21 @@ bool LimbsSys::sway_ctx(uint32_t key, int build, uint32_t person, uint8_t dress,
     return true;
 }
 
+// Indoors the air stands still: whoever is under one of the places' roofs. A roof high over the ground is open at its sides
+// - a canopy, a bar's thatch: half the wind.
+float LimbsSys::open_air(glm::vec3 stands) const {
+    float air = 1.0f;
+    const bool away = eng.sys<SitesSys>().site_here();
+    for (const std::vector<Shelter>* list : { &eng.shelters_, &eng.site_shelters_ })
+        for (const Shelter& r : *list) {
+            if (list == &eng.site_shelters_ && !away) break;
+            if (stands.x < r.lo.x || stands.x > r.hi.x || stands.z < r.lo.y || stands.z > r.hi.y || stands.y > r.top) continue;
+            const float in = std::min({ stands.x - r.lo.x, r.hi.x - stands.x, stands.z - r.lo.y, r.hi.y - stands.z });
+            air = std::min(air, glm::mix(0.5f, 0.06f, glm::clamp(in / 3.0f, 0.0f, 1.0f)));      // (3 m from its edge nothing much is left)
+        }
+    return air;
+}
+
 void LimbsSys::sway_rows(int build, std::vector<glm::vec4>& rows) {
     const int mh = mh_of_build(build);
     if (!eng.sway_ || mh < 0 || !eng.sway_->any[mh]) return;
@@ -180,17 +195,7 @@ void LimbsSys::sway_rows(int build, std::vector<glm::vec4>& rows) {
         }
         const std::array<pk::Capsule, pk::kCaps> caps = pk::capsules(J, pk::girth(build) * ctx->wide * unit);
         sway::Env env;
-        // (indoors the air stands still: whoever is under one of the places' roofs. A roof high over the ground is open at its sides
-        //  - a canopy, a bar's thatch: half the wind)
-        float air = 1.0f;
-        const bool away = eng.sys<SitesSys>().site_here();
-        for (const std::vector<Shelter>* list : { &eng.shelters_, &eng.site_shelters_ })
-            for (const Shelter& r : *list) {
-                if (list == &eng.site_shelters_ && !away) break;
-                if (stands.x < r.lo.x || stands.x > r.hi.x || stands.z < r.lo.y || stands.z > r.hi.y || stands.y > r.top) continue;
-                const float in = std::min({ stands.x - r.lo.x, r.hi.x - stands.x, stands.z - r.lo.y, r.hi.y - stands.z });
-                air = std::min(air, glm::mix(0.5f, 0.06f, glm::clamp(in / 3.0f, 0.0f, 1.0f)));      // (3 m from its edge nothing much is left)
-            }
+        const float air = open_air(stands);
         L.air += (air - L.air) * std::min(ctx->dt * 2.0f, 1.0f);      // (no jolt at a door)
         env.wind = glm::vec3(eng.wind_vel_.x, 0.0f, eng.wind_vel_.z) * (S.wind * L.air);
         if (glm::distance(stands, eng.player_.eye_position()) > sway::kFarDetail) env.steps_max = sway::kStepsFar;
