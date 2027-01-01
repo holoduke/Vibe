@@ -43,6 +43,7 @@
 #include "npc/station_fleet.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -205,7 +206,7 @@ struct Agent {
     bool talk_hold = false; float talk_left = 0.0f; glm::vec3 talk_to{0.0f};   // TALKING to a player (World::hold, 2026-12-07): stands, turned to talk_to; its day waits
     // IN A FIGHT (World::fight, 2026-12-10): goes to fight_to at fight_v, crouched or not, facing fight_face; let go he walks back
     // to fight_home (fight_back) and his day goes on
-    bool fight = false, fight_back = false, fight_crouch = false, fight_homed = false, fight_through = false; uint8_t fight_stance = 0; glm::vec3 fight_to{0.0f}, fight_face{0.0f}, fight_home{0.0f}; float fight_v = 0.0f, fight_home_yaw = 0.0f; uint8_t fight_home_style = 0;
+    bool fight = false, fight_back = false, fight_crouch = false, fight_homed = false, fight_through = false; uint8_t fight_stance = 0; HeldUp held_up; glm::vec3 fight_to{0.0f}, fight_face{0.0f}, fight_home{0.0f}; float fight_v = 0.0f, fight_home_yaw = 0.0f; uint8_t fight_home_style = 0;
     uint8_t act = 0; float act_t = 0.0f; glm::vec3 aim{0.0f};      // an Act in progress (npc.h)
     glm::vec3 from{0.0f}; float settle = 1.0f;   // sitting down: where it stood, and how far down it is (0..1)
     uint8_t b_who = 0; uint16_t b_num = 0; bool b_away = false, b_leave = false;      // THE BEACH: who he is there (beachday::Who) and his number; at home; on his way home
@@ -333,7 +334,7 @@ struct Agent {
     foot_traffic::Choice foot_pass;
     glm::vec3 threat{0.0f};                            // where that was
     glm::vec2 hidden_from{0.0f};      // behind something (World::set_cover_spots): the way from there to it, level; 0: not
-    glm::vec3 safe{0.0f}; bool free_run = false;       // fleeing: where to (along `route` first, or straight over the land)
+    glm::vec3 safe{0.0f}; bool free_run = false, flee_due = false;       // (flee_due: he runs, and his turn to choose where comes in a later step - crowd_flee)   fleeing: where to (along `route` first, or straight over the land)
     uint32_t body = 0; int ring = -1; float stay = 0.0f;      // gathering: round which body, at which place of its ring, how long yet
     uint32_t looked = 0;                               // the body it last stood round (it does not come back to it)
     unease::State uneasy; bool wary = false;           // A PLAYER HE DOES NOT TRUST (npc/unease.h); wary: he only walks off, he does not run and hide
@@ -580,8 +581,17 @@ struct World::Impl {
     // (what is between a threat and an ear: at most kProbesPerStep sound probes a step, threats and flight together -
     //  a probe is 0.07 - 0.13 ms, and a bombing wave's blasts in one step asked 48 each: 9 ms steps; 2026-12-05)
     static constexpr int kProbesPerStep = 48;
-    static constexpr int kProbesForFlight = 16;   // (kept for those who flee: the threats of a step ask 32 at most)
     int probes_left = kProbesPerStep;
+    // How many choose where to run in one step (2027-01-01: about 0.4 ms each, and a first shot in a full street sent 23 at once - a
+    // picture 10 ms late just when one fires). The rest stand startled a few steps, or keep to the way they had.
+    static constexpr int kFleePerStep = 4;
+    int flee_left = kFleePerStep;
+    // (of a shot, the nearest kHearAtOnce are asked in its own step, the others that many a step after it - crowd.h worth_asking)
+    static constexpr int kHearAtOnce = 10;
+    struct Heard { Threat t; int who = -1; bool old_burst = false, air = false; };
+    std::vector<Heard> heard_later;
+    std::vector<std::array<crowd::Between, 3>> between;      // by agent: the last places he was asked about
+    bool crowd_hears(const Heard& h, float loss);            // (true: it frightened him)
     static constexpr int kEscapeRays = 192;   // short walkability checks shared by stranded runners
     int escape_rays = kEscapeRays;
     std::vector<std::pair<glm::vec3, float>> falls;      // where kill() made a Fall lately, and when (a body found there then is not one more)

@@ -497,6 +497,7 @@ void BodySys::apply_anim_tuning(anim::AnimTuning& t) const {
         else if (k == "arm_settle") t.arm_settle = v;                     // (2026-12-12, aimgrid2: a rifle arm's bones rolled as drawn; 0 = off)
         else if (k == "bore_to_point") t.bore_to_point = v;               // (2026-12-12, aimgrid3: shouldered, the bore through the aim point; 0 = the sight line)
         else if (k == "aim_line_down") t.aim_line_down = v;               // (2026-12-13, aimdown: radians the held gun's line goes down at most; < 0 = no limit)
+        else if (k == "fight_posture") t.fight_posture = v;               // (leaning into the gun: anim/posture_layer.cpp; 0 off)
         else if (k == "face_below_line") t.face_below_line = v;           // (2026-12-12, aimgrid5: radians the face may look under the line of sight, shouldered; < 0 = no floor)
         else log::warnf("[body] VIBE_ANIM_TUNE: unknown name '%s'", k.c_str());
     }

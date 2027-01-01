@@ -2841,6 +2841,44 @@ TEST_CASE("People stay behind cover on hearing another shot", "[npc][crowd]") {
     CHECK(sheltered<=48);
 }
 
+TEST_CASE("crowd: what stands between a shot and an ear is asked only when it matters, a few a step, and remembered", "[npc][crowd]") {
+    using namespace npc::crowd;
+    using npc::ThreatKind;
+    // not worth asking: then no loss at all would have frightened him
+    for (ThreatKind kind : { ThreatKind::Shot, ThreatKind::Blast, ThreatKind::Crash, ThreatKind::Fall })
+        for (float d = 2.0f; d < 1300.0f; d *= 1.35f) for (float fear = 0.0f; fear <= 1.0f; fear += 0.1f)
+            for (bool numb : { false, true }) for (bool old : { false, true }) {
+                const float db = kind == ThreatKind::Blast ? kBlastDb : kind == ThreatKind::Crash ? kCrashDb : kind == ThreatKind::Fall ? kFallDb : kShotDb;
+                if (worth_asking(kind, db, d, fear, numb, old)) continue;
+                for (float loss = 0.0f; loss < 50.0f; loss += 7.0f) {
+                    const float f = fear_of(kind, db, d, loss);
+                    const bool frightened = f >= 0.01f && rearms(fear, f) && !(f < kFlee && (numb || old));
+                    REQUIRE_FALSE(frightened);
+                }
+            }
+    // in a world: a burst of 30 s beside the site. Asked ten a step at most, and hardly again while nobody has moved
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
+    w.set_road(ring_road());
+    w.populate(7);
+    run(w, 9.0f);
+    int asked = 0, most = 0, total = 0;
+    w.set_hearing([&](glm::vec3, glm::vec3) { ++asked; return 20.0f; });
+    npc::Threat t; t.kind = ThreatKind::Shot; t.loud = kShotDb; t.pos = { 0.0f, 1.5f, -160.0f };
+    for (int i = 0; i < 300; ++i) {
+        asked = 0;
+        if (i % 2 == 0) w.threat(t);
+        run(w, 0.1f);
+        most = std::max(most, asked); total += asked;
+    }
+    INFO("asked " << total << " times, " << most << " in one step");
+    REQUIRE(total > 0);
+    REQUIRE(most <= 20);                 // (a step or two in one run)
+    REQUIRE(total < 300);
+    const auto c = w.crowd_count();
+    REQUIRE(c.fleeing + c.hiding + c.alert > 0);
+}
+
 TEST_CASE("crowd rules: fear by distance and by what is between, the moods it asks for, decay, spread", "[npc][crowd]") {
     using namespace npc::crowd;
     using npc::Mood; using npc::ThreatKind;

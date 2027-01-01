@@ -277,9 +277,17 @@ bool CustodySys::wanted_seen(glm::vec3 at, uint32_t who, int victim) {
     for (const Target& t : ws().targets) if (t.id == who) { doer = t.chest; has = true; break; }
     const int car = victim >= 0 && size_t(victim) < eng.npc_views_.size() ? int(eng.npc_views_[size_t(victim)].car) : -1;
     auto clear = [&](glm::vec3 a, glm::vec3 b) { return sight_clear(a, b, 0.25f); };
+    // (THE NEAREST FIRST, 2027-01-01: in the list's order the sight lines to people streets away were measured before the one to whoever
+    //  stood beside it - 5 ms in the picture of the shot. Whether anybody saw it comes out the same.)
+    std::vector<std::pair<float, int>> near_first;
     for (size_t i = 0; i < eng.npc_views_.size(); ++i) {
         if (int(i) == victim || int(i) == car || !wanted_standing(int(i))) continue;
-        const npc::View& v = eng.npc_views_[i];
+        const glm::vec3 d = eng.npc_views_[i].pos - at;
+        near_first.push_back({ glm::dot(d, d), int(i) });
+    }
+    std::sort(near_first.begin(), near_first.end());
+    for (const auto& [d2, i] : near_first) {
+        const npc::View& v = eng.npc_views_[size_t(i)];
         if (law::bystander_sees(v, at, clear) || (has && law::bystander_sees(v, doer, clear))) {
             if (lg()) log::infof("[wanted] seen by %s %d, %.0f m away", v.kind == npc::Kind::Car ? "the driver of car" : "person", int(i), double(glm::distance(v.pos, at)));
             return true;
@@ -1029,6 +1037,40 @@ void CustodySys::wanted_tick(float dt) {
             A.motion.update(od,se,A.brain.in_cover(v.pos),uint32_t(i),dt,W.routes,
                 [&](glm::vec3 from,glm::vec3 to) { return Q.raycast_walkable(from,to); },tg ? tg->id : 0u);
         } else A.motion={};
+        // VIBE_TEST_DASH=<frame>,<metres>,<x>,<z>: from that frame on every officer in the fight runs to and fro between two places that far
+        // apart, across the player's view of (x, z), the next one 5 m behind; at each end he is down, comes up (over his cover, round its
+        // left, its right, standing: by turns), goes down again (to film how he runs, stops, kneels and rises). Of each four ways the
+        // third he walks, aiming and firing, the fourth he runs at the player, firing.
+        static const char* dash = std::getenv("VIBE_TEST_DASH");
+        static float dash_m = 8.0f, dash_x = 0.0f, dash_z = 0.0f; static int dash_from = -1;
+        if (dash && dash_from < 0) std::sscanf(dash, "%d,%f,%f,%f", &dash_from, &dash_m, &dash_x, &dash_z);
+        if (dash && cop && od.fight && int(eng.frame_number_) >= dash_from) vibe::fn_part([&] {
+            namespace cb = npc::combat;
+            struct Run { size_t who; int leg = 0; float there = 0.0f; };
+            static std::vector<Run> runs;
+            size_t n = 0;
+            while (n < runs.size() && runs[n].who != i) ++n;
+            if (n == runs.size()) runs.push_back({ i });
+            Run& r = runs[n];
+            const glm::vec2 mid(dash_x, dash_z), to_me = glm::normalize(glm::vec2(eng.player_.position.x, eng.player_.position.z) - mid), side(-to_me.y, to_me.x);
+            static const glm::vec2 kTo[4] = { { -0.5f, 0.0f }, { 0.5f, 0.0f }, { -0.5f, 0.0f }, { 0.15f, 0.95f } };      // (across, toward the player)
+            const glm::vec2 at = mid - to_me * (5.0f * float(n)) + (side * kTo[r.leg & 3].x + to_me * kTo[r.leg & 3].y) * dash_m;
+            od.go = glm::vec3(at.x, v.pos.y, at.y); od.sidestep = false; od.may_fire = od.blind = false; od.speed = cb::kSprintV;
+            od.move = glm::distance(at, glm::vec2(v.pos.x, v.pos.z)) > 0.3f && r.there <= 0.0f;
+            const bool walks = (r.leg & 3) == 2;
+            if (r.leg & 2 && od.move) { od.speed = walks ? cb::kWalkV : cb::kRunV; od.may_fire = true; }
+            od.face = eng.player_.position;
+            const cb::Stance by_turn[4] = { cb::Stance::Over, cb::Stance::LowLeft, cb::Stance::LowRight, cb::Stance::None };
+            od.stance = walks && od.move ? cb::Stance::None : by_turn[r.leg & 3]; od.crouch = !(walks && od.move);
+            if (!od.move) {
+                r.there += dt;
+                const bool up = r.there > 1.2f && r.there < 2.7f;
+                od.crouch = !up;
+                od.may_fire = up;
+                if (r.there > 3.5f) { ++r.leg; r.there = 0.0f; }
+            }
+            A.path.clear(); A.path_req = 0; A.path_goal = od.go; A.path_i = 0;
+        });
         vibe::fn_part([&] {
         if (od.fight) {
             if (A.holding) { eng.npc_->hold(int(i), false); A.holding = false; }

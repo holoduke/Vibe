@@ -171,6 +171,7 @@ struct WeaponDef {
     float     recoil_stroke = 0.05f;     // metres the weapon comes back
     float     recoil_duration = 0.14f;
     float     recoil_pitch = 0.035f;     // radians the muzzle climbs
+    float     kick_flip = 0.0f, kick_rise = 0.0f;      // a pistol's shot, seen from outside: radians the muzzle flips about the wrists, and the arms rise about the shoulders (anim/pistol_kick.h; 0: the short kick above)
     float     reload_time = 2.3f;        // seconds (1.5 until 2026-12-13: too short for the pouch and the bolt)
     glm::vec3 reload_hand{0.10f, -0.42f, -0.16f};      // (weapon frame) the "pouch" for a body with no hips / left hip in its rig
     // THE RELOAD'S PHASES (2026-12-13, agent "reload"; CharacterAnimator::reload_phase(); docs/animation/reload.md): each is the
@@ -387,6 +388,7 @@ struct AnimTuning {
     float heel_ground = 0.9f;            // share of the higher ground behind the body a heel swung up there is not lifted by (downhill it went into the sprinter's hip)
     float sink_reach = 0.965f, sink_max = 0.06f;      // a held foot further off than this share of its leg brings the hips down to it (at most sink_max metres), up to a slow run
     float leg_soft_run = 0.02f;          // leg_soft more at a run
+    float run_fold = 1.78f;              // radians the trailing knee folds on the run at most, something in the hands (feet(); 0.30 more in a sprint)
     float step_plant = 0.84f;            // share of a step at which the foot is down: held in the world from there (1: as before, dragged along with the body for the rest of it)
     float slow_clip_stride = 1.35f;      // the stride a take that hardly travels (a pivot, a stop's last step) is stretched to at most (max_stride from 2 m/s on)
     float warp_halflife = 0.08f, warp_max_rate = 5.5f;      // the legs' turn to the travel: a spring, and no faster than this (rad/s)
@@ -438,6 +440,7 @@ struct AnimTuning {
     // (2026-12-12, aimgrid5) shouldered, seen from outside: the face (the head's forward) is kept no lower than the line of sight
     // less this (radians). < 0: no floor (as before: at a level aim the face pointed 46 degrees under the horizon).
     float ready_face = 1.0f;             // a player's gun down: the face lifted to where he looks (0 = as captured, 17 degrees down)
+    float fight_posture = 1.0f;          // leaning into the gun, the face along it (posture_layer.cpp; 0: as the pose comes)
     float face_below_line = 0.26f;       // (arms(): after the head's turn onto the sight, step f)
     bool  debug_head = false;            // (2026-12-12, aimgrid5) AnimDebug::head_stage: the head's pitch on the chest after each stage (VIBE_LOG_AIMHEAD)
     // (2026-12-12, aimgrid3) shouldered, seen from outside: the rifle turned about its rear sight until its BORE goes through the
@@ -526,7 +529,11 @@ struct CharacterAnimationInput {
     swim::Input swim;                    // ... and where the water is (anim/swim_pose.h, swim_layer.cpp)
     bool      wants_jump = false;
     float     crouch = 0.0f;             // 0 standing .. 1 lowest
+    float     stoop = 0.0f;              // radians the trunk is bent forward from the hips, the face kept up by half of it (npc/cover_stance.h)
     float     gun_lift = 0.0f, gun_back = 0.0f;      // m: the gun held higher than before the eyes, and nearer: over a cover he stays down behind (npc/cover_stance.h Blind)
+    bool      kneel = false;             // on one knee, the gun's side down (anim/kneel.h; the eye comes down with it: eye_local)
+    float     kneel_low = 0.0f;          // ... 0 upright on it .. 1 sat back on the heel
+    bool      look_quick = false;        // (what he looks at is found with a snap of the head: somebody under fire looks round)
     float     lean = 0.0f;               // the trunk leaned over to his right (+) or left, radians: out past a corner (npc/cover_stance.h)
     float     gravity = 25.0f;
     glm::vec3 eye_local{0.0f, 1.6f, 0.0f};             // the eye in model space (the weapon hangs on it)
@@ -798,6 +805,7 @@ struct CharacterAnimationInput {
     // variations"): seen from outside and neither aimed, fired in the last kOneHandAfter seconds nor reloaded, a gun without a stock is held in the
     // trigger hand alone and the other arm is the clip's. Which way: carry_hold(), another each time and now and then while he stands.
     bool      one_hand = false;
+    bool      one_hand_now = false;      // (at once, whatever he did with it before: an officer who runs to the next cover needs the arm)
     bool      first_person = false;
     bool      teleported = false;        // position jumped: drop every world-space memory
     // THE FRAME MOVED (2026-12-02): the caller placed the model somewhere else than it would have by the motion
@@ -1126,6 +1134,19 @@ private:
     float  lean_lp_ = 0.0f;
     bool   posture_init_ = false;
     void   posture_steady(const CharacterAnimationInput& in);
+    // on one knee (kneel_layer.cpp): how far down, where the feet and the knee stand in the world, where the feet came from
+    struct Kneel {
+        bool down = false; float u = 0.0f, low = 0.0f, low_v = 0.0f, yaw = 0.0f;
+        glm::vec3 foot[2]{}, knee{}, from[2]{};
+        float turn = -1.0f, old_yaw = 0.0f; glm::vec3 old_foot[2]{}, old_knee{};      // (turn >= 0: round to another way)
+    } kneel_;
+    void   kneel_layer(const CharacterAnimationInput& in, float speed);
+    void   posture_layer(const CharacterAnimationInput& in, glm::vec2 v_local, float speed);      // leaning into the gun (posture_layer.cpp)
+    float  fight_w_ = 0.0f, fight_wv_ = 0.0f, fight_turn_ = 0.0f, fight_turn_v_ = 0.0f;
+    float  kneel_squat_ = 0.0f;          // what he is crouched by (m) while he goes down on it and gets up
+    float     kick_gain_ = 1.0f;         // how hard the last shot threw it: less when the one before was just fired
+    glm::vec2 kick_left_{0.0f};          // what the shot before this one still had the gun up by
+    glm::vec2 kick_now() const;
   public:
     glm::quat chest_swing() const { return chest_swing_; }     // (tests)
   private:

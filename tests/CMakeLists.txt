@@ -392,7 +392,7 @@ add_executable(vibe_anim_tests
     anim/test_animlab.cpp
     anim/test_backbone.cpp
     anim/test_aim_grid.cpp
-    anim/test_pistol.cpp anim/test_free_arms.cpp
+    anim/test_pistol.cpp anim/test_kneel.cpp anim/test_fight_posture.cpp anim/test_free_arms.cpp
     anim/test_reload.cpp
     anim/test_floor_ground.cpp
     anim/test_injury.cpp

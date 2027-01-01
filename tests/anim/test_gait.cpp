@@ -717,10 +717,11 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
     const auto* sc = gait::find_scenario("moving_aim");
     REQUIRE(sc);
     std::vector<gait::Frame> active, baseline;
-    gait::Options off;
+    gait::Options off, on;
+    for (auto* o : {&off,&on}) o->tune.emplace_back("fight_posture",0.f);      // (it leans to what the layer left: another lean, the hips moved by another centimetre)
     off.tune.emplace_back("moving_aim",0.f);
     gait::run(set,*sc,&baseline,off);
-    gait::run(set,*sc,&active);
+    gait::run(set,*sc,&active,on);
     REQUIRE(active.size() == baseline.size());
     REQUIRE(active.size() == 480);
     for (int i=110; i<330; ++i) {

@@ -210,4 +210,19 @@ inline glm::vec2 run_round(glm::vec2 p, glm::vec2 u, float left, const glm::vec2
     return push == 0.0f ? u : glm::normalize(u + side * std::clamp(push, -1.5f, 1.5f));
 }
 
+// HE WALKS AND GETS NOWHERE (2027-01-01): a car pushes him back out of itself as far as he stepped. Told his speed, his legs ran on the
+// spot. `on` after 0.15 s in which he came less than a third of each step, off again when he gets on.
+struct HeldUp {
+    glm::vec2 from{ 0.0f };      // where he was before his last step
+    float step = 0.0f, t = 0.0f;
+    bool on = false;
+    bool tick(glm::vec2 now, float dt) {
+        if (step > 1e-4f) t = std::clamp(t + (glm::distance(now, from) < 0.35f * step ? dt : -dt), 0.0f, 0.15f);
+        if (t >= 0.149f) on = true;
+        else if (t <= 0.0f) on = false;
+        return on;
+    }
+    void stepped(glm::vec2 was, float m) { from = was; step = m; }
+};
+
 }  // namespace vibe::npc

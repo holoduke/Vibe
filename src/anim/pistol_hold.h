@@ -23,6 +23,8 @@ inline glm::vec3 service_muzzle() { return default_rifle().grip_r + glm::vec3(0.
 // The in-game grip and the animation tools use different ready poses, but
 // the same hand path and contact times for a reload.
 inline constexpr float reload_seconds = 2.2f;
+// A shot seen from outside (anim/pistol_kick.h, from a filmed one).
+inline constexpr float kKickFlip = 0.46f, kKickRise = 0.095f;
 inline void configure_reload(WeaponDef& w) {
     w.reload_time = reload_seconds;
     w.mag_well = w.grip_r + glm::vec3(0.0f, -0.085f, 0.015f);
@@ -60,11 +62,18 @@ inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     w.eye_relief = 0.54f;      // (0.44 until 2026-12-13: the elbows bent to 113 degrees - arms out means nearly straight)
     w.hip_fire_hold = 0.4f;
     w.recoil_stroke = 0.025f; w.recoil_duration = 0.12f; w.recoil_pitch = 0.11f;
+    w.kick_flip = kKickFlip; w.kick_rise = kKickRise;
     // the holster on the right hip, the draw, the reload (2026-12-13)
     w.holster = true;
     w.draw_time = 0.60f;
     configure_reload(w);
     return w;
+}
+
+// DOWN ON A KNEE, NOT AIMING: in both hands close to the chest, the muzzle a little up (filmed: nobody lets it hang between his feet).
+inline void close_to_chest(WeaponDef& w, float k) {
+    w.ready_shift = glm::mix(w.ready_shift, glm::vec3(0.0f, -0.06f, 0.12f), k);
+    w.ready_pitch = glm::mix(w.ready_pitch, 0.35f, k);
 }
 
 }  // namespace vibe::anim::pistol

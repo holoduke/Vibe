@@ -47,6 +47,14 @@ inline float trunk_lean_target(const TrunkLean& p, float speed, float forward) {
     return l * (p.side_share + (1.0f - p.side_share) * fwd);
 }
 
+// WITH A GUN UP OR FIRING (posture_layer.cpp; measured on film): the least the line from the hips to the neck leans forward (radians), at
+// `speed`, `forward` the part of it straight ahead. Standing and aiming 12 degrees, sidestepping 11, going back 9, a run 17, a sprint 23.
+inline float fight_lean(float speed, float forward) {
+    const float fwd = speed > 0.2f ? std::clamp(forward / speed, -1.0f, 1.0f) * std::min((speed - 0.2f) / 0.8f, 1.0f) : 0.0f;
+    const float run = std::clamp((speed - 2.0f) / 4.8f, 0.0f, 1.0f);
+    return 0.21f + (fwd > 0.0f ? 0.20f * run * fwd : 0.05f * fwd) - 0.02f * std::min(speed, 1.0f) * (1.0f - std::abs(fwd));
+}
+
 // Low-pass `lp` toward `q` with time constant `tau` (seconds) and return the fast part: q * inverse(lp).
 // (`lp` follows the shortest way round; a first call should start it at q.)
 inline glm::quat high_pass(glm::quat& lp, const glm::quat& q, float dt, float tau) {

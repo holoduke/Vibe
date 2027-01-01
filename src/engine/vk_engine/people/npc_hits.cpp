@@ -3,6 +3,7 @@
 // Event::NpcHit), the test hook that shoots somebody (npc_test_input), the network events about
 // the people and their cars (npc_event), and the blood (spawn_blood, blood_update).
 #include "engine/vk_engine/internal.h"
+#include "engine/cpu_prof.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/party.h"
@@ -145,12 +146,13 @@ bool InjurySys::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool hea
     hit = a + (b - a) * bt;
     const glm::vec3 dir = glm::normalize(b - a + glm::vec3(1e-6f, 0.0f, 0.0f));
     {   // (WANTED: somebody shot - three stars; an armed one, an officer or a soldier, four. A client's: the host counts it from its NpcHit)
+        CPU_SCOPE("+hit-crime");
         const npc::View& v = eng.npc_views_[size_t(best)];
         const bool armed = npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look);
         eng.sys<CustodySys>().wanted_crime(eng.net_ ? eng.net_->id() : 0u, armed ? 3 : 2, hit, best);
     }
     if (std::getenv("VIBE_LOG_NPC")) log::infof("[npc] body contact %d zone %d posed %d heavy %d",best,int(site.zone),int(posed),int(heavy));
-    npc_hit(best, hit, dir, true, site);
+    { CPU_SCOPE("+hit-body"); npc_hit(best, hit, dir, true, site); }
     if (eng.net_) {
         net::Event e{};
         e.kind = net::Event::NpcHit; e.from = eng.net_->id(); e.to = uint32_t(best); e.v = site.wire();

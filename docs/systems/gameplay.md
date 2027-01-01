@@ -1040,6 +1040,53 @@ they stood upright at the middle of its side, rose to their full height to fire 
   holds everybody with a gun in one stance. `VIBE_LOG_WANTED=1`: the trace line has where he goes and his stance.
 - Tests: `[squad]` (the places round a car, the stances, over and round by turns, the duck, firing blindly only when pinned), `[duty]` (the corner with a mover that stops short).
 
+### Measured on real film (2027-01-01)
+
+The owner: "running animations from one car to the other is weird ... the legs are flying too", "really focus on all kinds of animations ...
+use real video for reference". Public-domain footage of soldiers and officers at shoot-and-move training (range and barricade drills filmed
+from the side) and one track runner went through a pose tracker, and so did our own pictures of the same movement; the numbers stand side by
+side. Degrees; "elbow" and "knee" are how far bent (0 straight).
+
+| running from cover to cover | on film | before | now |
+|---|---|---|---|
+| trunk forward, first 0.8 s | 31 (24 - 39) | 18 | 24 |
+| trunk forward, running | 19 (bent low 27) | 17 | 20 |
+| trailing knee, most | 97 - 112 (track runner 131) | 125 - 127 | 105 |
+| straightest knee | 14 - 30 | 35 | 19 - 31 |
+| steps a second | 2.6 - 4.2 | 3.3 | 2.9 |
+| face below the level | 11 - 33 | 1 | 3 - 14 |
+
+- **The legs flew for two reasons**: a round past him put him in the sneaking cycle at a sprint's pace, and the recorded runs are athletes',
+  heel to seat. No crouch on the run any more (`cover_stance.h hold_of`), and the trailing knee folds no further than
+  `tuning.run_fold` with something in the hands (`character_animator.cpp feet`).
+- **Down on one knee** (`anim/kneel.h`, `kneel_layer.cpp`): on film nobody squats behind a barricade. He goes down on the knee of the gun's
+  side, the other foot flat ahead of it, the trunk 5 - 16 forward, and fires from there; behind something low he sits back on that heel.
+  The feet and the knee stay where they were put; when his body has to turn further than half a radian the feet follow after each other.
+- **Down, the pistol is close to the chest** in both hands, the muzzle a little up (`pistol_hold.h close_to_chest`), and he looks round him.
+- **Walking while he aims** he is nearly upright (2 - 5 forward), the knees soft, 2.2 steps a second.
+- **A pistol's shot** (`anim/pistol_kick.h`): the muzzle 30 up within 0.06 s and most of the way back at 0.12 s, the arms 5.5 up at
+  0.15 s, all of it over at 0.43 s; the head still. Before: 6 for a tenth of a second.
+- **He throws himself forward when he starts and sits up when he brakes** (`npc_world.cpp`, the fight's block), and now and then looks at who
+  fires at him while he runs.
+- **Leaning into the gun** (`anim/posture_layer.cpp`, `posture.h fight_lean`): on whatever pose comes in - a recorded clip, the motion model's -
+  the trunk is at least 12 degrees forward when he aims, 17 on a run, 23 in a sprint, and the face no higher than the line he aims along, at the
+  magazine while it is changed. Measured on our own pictures of the player, before and now:
+
+  | the player, third person | trunk before | now | face before | now |
+  |---|---|---|---|---|
+  | stands, aiming (pistol / rifle) | 2 / 4 back | 6 / 7 forward | 7 / 14 down | 12 / 14 down |
+  | walks, aiming | 3 forward / 7 back | 8 / 6 forward | 25 / 15 down | 25 / 16 down |
+  | runs, firing | 1 back | 7 / 8 forward | 1 / 23 UP | 8 / 3 down |
+  | steps aside, firing | 1 - 8 back | 1 - 5 forward | 2 - 12 down | 11 - 24 down |
+  | goes back, firing | 3 / 6 back | 2 forward | 27 / 9 down | 30 / 9 down |
+
+  The face at the sky while he ran and fired was the running pose's own head: the look that holds it lets go when the trigger is pulled.
+- **Shots in quick succession** throw the pistol 0.6 as far as a single one (`kick_gain_`).
+- **Going down out of a step** (`kneel_squat_`): what he was crouched by stays until the knee carries him, and he starts down while he still
+  brakes; the crouch was switched off in one frame and the hips jumped up 20 cm.
+- To see it: `VIBE_TEST_DASH` (four ways: run, run, walk and fire, run at him and fire) with the film camera's mode `f`; the player by `VIBE_TEST_PLAY` with mode `p`. `VIBE_LOG_TPS=1`: his lean and
+  face, every ten frames. Tests `[kneel]`, `[posture]` (prints the whole table).
+
 ## Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice")
 
 The owner: "at least 50 different police voices from various people. Put your hands up, You are under arrest etc. make

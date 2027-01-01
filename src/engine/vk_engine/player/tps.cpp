@@ -625,6 +625,7 @@ void BodySys::held_pistol_def(anim::WeaponDef& w) const {
     w.eye_relief = 0.44f;
     w.hip_fire_hold = 0.4f;
     w.recoil_stroke = 0.025f; w.recoil_duration = 0.12f; w.recoil_pitch = 0.11f;
+    w.kick_flip = anim::pistol::kKickFlip; w.kick_rise = anim::pistol::kKickRise;
     anim::pistol::configure_reload(w);
 }
 
@@ -688,7 +689,7 @@ void BodySys::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
     static const bool lg = std::getenv("VIBE_LOG_TPS") != nullptr || std::getenv("VIBE_TEST_TPS_AIM") != nullptr || std::getenv("VIBE_TEST_TPS_WALK") != nullptr;
     static const int shot_at = std::getenv("VIBE_TEST_TPS_SHOT") ? std::atoi(std::getenv("VIBE_TEST_TPS_SHOT")) : -1;
     const bool near_shot = shot_at >= 0 && int(eng.frame_number_) >= shot_at && int(eng.frame_number_) < shot_at + 12;
-    if ((lg || near_shot) && eng.body_animator_ && (eng.frame_number_ % 30 == 0 || near_shot)) {
+    if ((lg || near_shot) && eng.body_animator_ && (eng.frame_number_ % 10 == 0 || near_shot)) {
         const glm::vec3 m(eng.body_model_ * glm::vec4(eng.body_animator_->muzzle_position(), 1.0f));
         const glm::vec3 d = glm::normalize(glm::mat3(eng.body_model_) * eng.body_animator_->muzzle_direction());
         auto err = [&](glm::vec3 p) { const glm::vec3 t = p - m; const float l = glm::length(t); return l > 1e-3f ? glm::degrees(std::acos(glm::clamp(glm::dot(d, t / l), -1.0f, 1.0f))) : 0.0f; };
@@ -698,6 +699,13 @@ void BodySys::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
                    double(glm::degrees(wrap_pi(yaw - S.f.body_yaw))), double(glm::degrees(pitch)), double(S.f.aim_w), S.f.turning ? ", turning" : "", eng.body_aim_ ? ", raised" : ", at the hip",
                    double(glm::length(v)), glm::length(v) > 0.1f ? double(glm::degrees(std::atan2(v.x, -v.y))) : 0.0,
                    double(m.x), double(m.y), double(m.z), double(err(S.aim_smooth)), double(glm::distance(m, S.aim_smooth)), double(err(S.aim_point)), double(glm::distance(m, S.aim_point)));
+        {   // (how he holds himself: the trunk's lean from the hips to the neck, where the face points; degrees)
+            const auto& rig = eng.anim_set_.runtime->rig(); const auto md = eng.body_animator_->model();
+            const auto at = [&](anim::Role r) { return glm::vec3(md[size_t(rig[r])][3]); };
+            const glm::vec3 up = at(anim::Role::Neck) - 0.5f * (at(anim::Role::LeftUpLeg) + at(anim::Role::RightUpLeg)), face = glm::normalize(glm::mat3(md[size_t(rig[anim::Role::Head])]) * glm::vec3(0.0f, 0.0f, -1.0f));
+            log::infof("[tps] posture: frame %llu lean %.1f face %.1f pitch %.1f hips %.2f reload %.2f", static_cast<unsigned long long>(eng.frame_number_), double(glm::degrees(std::atan2(-up.z, up.y))), double(glm::degrees(std::asin(glm::clamp(face.y, -1.0f, 1.0f)))),
+                       double(glm::degrees(pitch)), double(at(anim::Role::Hips).y), double(eng.body_animator_->debug().reload));
+        }
         log::infof("[tps] sight: frame %llu shouldered %.2f; head pitch %+.1f deg, line of sight %+.1f deg (the head %.1f deg down from it); recoil %.2f; eye to the rear sight %.3f m (%.3f m off its line: %+.3f to the side, %+.3f up); butt to the shoulder pocket %.3f m (to the shoulder joint %.3f m); weapon %d",
                    static_cast<unsigned long long>(eng.frame_number_), double(eng.body_animator_->sight_weight()),
                    double(glm::degrees(eng.body_animator_->head_pitch())), double(glm::degrees(eng.body_animator_->sight_line_pitch())),

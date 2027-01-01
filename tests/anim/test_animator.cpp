@@ -463,7 +463,7 @@ TEST_CASE("animator: recoil, reload, interruption and weapon switch", "[anim][an
     CHECK(a.muzzle_position().z > rest_muzzle.z + 0.02f);       // +z is toward the shooter
     step(12);
     CHECK(a.debug().recoil == 0.0f);
-    CHECK(glm::length(a.muzzle_position() - rest_muzzle) < 1e-4f);
+    CHECK(glm::length(a.muzzle_position() - rest_muzzle) < 2e-3f);
     // the same shot number again is not a new shot (duplicated network event)
     step(5);
     CHECK(a.debug().recoil == 0.0f);

@@ -29,6 +29,8 @@ set(VIBE_ANIM_SOURCES
     src/anim/character_animator.cpp
     src/anim/life_layers.cpp
     src/anim/swim_layer.cpp
+    src/anim/kneel_layer.cpp
+    src/anim/posture_layer.cpp
     src/anim/hold_layer.cpp
     src/anim/footholds_layer.cpp
     src/anim/injury_layer.cpp

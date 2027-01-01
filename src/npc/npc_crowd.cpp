@@ -90,7 +90,8 @@ void World::Impl::crowd_take(Agent& a) {
     }
     a.act = 0; a.act_t = 0.0f; a.placed = 0;               // (what it had set down stays where it was)
     release(a);
-    a.tasks.clear(); a.route.clear();
+    a.tasks.clear(); a.route.clear(); a.free_run = a.flee_due = false;
+    a.nav_pts.clear(); a.nav_i = 0; a.nav_req = 0;
     a.pose = Pose::Stand; a.style = 0; a.stall_t = 0.0f; a.stall_d = 1e9f;
     if (a.role == Commuter && a.cm_state == 1) {           // (the seat on the bus it was walking to: given up)
         if (a.cm_bus >= 0 && a.cm_seat >= 0) agents[size_t(a.cm_bus)].bus_seats &= ~(1u << a.cm_seat);
@@ -111,6 +112,9 @@ void World::Impl::crowd_resume(Agent& a) {
 void World::Impl::crowd_flee(Agent& a) {
     const auto me=uint32_t(&a-agents.data());
     const bool retry=a.stuck_t>=1.f;
+    a.flee_due = flee_left <= 0 && !retry;
+    if (a.flee_due) return;      // (npc_impl.h kFleePerStep: crowd_step asks again)
+    --flee_left;
     escape::Choice plan(a.pos,a.threat,a.yaw,me,uint32_t(n_threats)+uint32_t(retry));
     const auto p=plan.start;
     const int here=nearest_node(a.pos,a.zone ? int(a.zone) : -1);
@@ -357,6 +361,13 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
         a.manner=0;
         if (a.mood_t>=glance && a.mood_t<glance+.46f && a.speed>2.f)
             a.manner=glm::dot(to_th,glm::vec2(std::cos(a.yaw),std::sin(a.yaw)))>0 ? 2 : 3;
+        if (a.flee_due) {
+            crowd_flee(a);
+            if (a.flee_due && !a.nav_req && a.nav_i >= a.nav_pts.size() && a.route.empty() && !a.free_run) {      // (no way yet: startled, where he is)
+                a.walk_v = a.speed = 0.0f; a.pose = Pose::Stand; a.manner = 1;
+                break;
+            }
+        }
         bool there = false;
         if (a.nav_req) {
             std::vector<glm::vec3> path;
@@ -480,9 +491,67 @@ void World::Impl::crowd_unease() {
     if (commute) commute->aimed_at(presence, dt);
 }
 
+// One of them hears it, with that much lost on the way: what it does to him.
+bool World::Impl::crowd_hears(const Heard& h, float loss) {
+    const Threat& t = h.t;
+    Agent& a = agents[size_t(h.who)];
+    const float dist = glm::distance(a.pos, t.pos);
+    float f = crowd::fear_of(t.kind, t.loud, glm::distance(a.pos + glm::vec3(0.0f, 1.6f, 0.0f), t.pos), loss);
+    if (t.kind==ThreatKind::Crash && a.resident>=0) {
+        const auto traits=population.character(a.resident);
+        f=std::min(crowd::kCrashMax,f*(1.f+.26f*(traits.caution-traits.confidence)));
+    }
+    if (h.air) f = std::min(f, crowd::kCrashMax);
+    if (h.old_burst && f < crowd::kFlee) return false;          // (a gun that has gone on for long: only who it is close to is frightened anew)
+    if (f < 0.01f || !crowd::rearms(a.fear, f) || (a.numb > 0.0f && f < crowd::kFlee)) return false;      // (much weaker than the fear it has, or worn out lately: got used to)
+    const glm::vec3 was = a.threat;
+    a.fear = crowd::add_fear(a.fear, f); a.since = 0.0f; a.threat = t.pos;
+    if (f >= crowd::kAlert) a.wary = false;               // (a real fright)
+    if (f >= crowd::kFlee) { a.close_t = 0.0f; a.numb = 0.0f; }      // (close: it counts, used to it or not)
+    const Mood m = crowd::react(a.fear, a.mood == Mood::Gather ? Mood::Calm : a.mood);
+    // Another shot from behind the same wall renews the fear
+    // without making the person abandon a good hiding place.
+    if (const auto to=escape::flat(t.pos-a.pos); a.mood==Mood::Hide && dist>4.f && glm::dot(a.hidden_from,to)>.6f*glm::length(to)) return true;      // (still behind his car, his tree)
+    if (a.mood==Mood::Hide && m==Mood::Flee && t.kind==ThreatKind::Shot &&
+        cover && probes_left>0 && dist>4.f) {
+        ++n_probes; --probes_left;
+        if (cover(t.pos,a.pos+glm::vec3(0,1.08f,0))) return true;
+    }
+    if (m != a.mood && !(a.mood == Mood::Gather && m == Mood::Calm)) crowd_set(a, m);
+    else if (a.mood == Mood::Flee && a.taken && glm::distance(was, t.pos) > 15.0f) crowd_flee(a);      // (from somewhere else now)
+    return true;
+}
+
 void World::Impl::crowd_threats() {
     escape_rays = kEscapeRays;
     probes_left = kProbesPerStep;          // (a new step: npc_impl.h)
+    flee_left = kFleePerStep;
+    int at_once = kHearAtOnce;
+    between.resize(agents.size());
+    const auto known_loss = [&](int who, glm::vec3 from, glm::vec3 ear) {
+        for (const crowd::Between& b : between[size_t(who)]) if (b.holds(from, ear, clock)) return b.loss;
+        return -1.0f;
+    };
+    const auto ask_loss = [&](int who, glm::vec3 from, glm::vec3 ear) {
+        auto& mine = between[size_t(who)];
+        crowd::Between& b = *std::min_element(mine.begin(), mine.end(), [](const auto& x, const auto& y) { return x.until < y.until; });
+        --probes_left;
+        b = { from, ear, std::max(hearing(from, ear), 0.0f), clock + crowd::Between::kKeepS };
+        return b.loss;
+    };
+    // (those of the steps before who have not been asked yet: the sound gets to them now)
+    size_t asked = 0;
+    for (; asked < heard_later.size() && at_once > 0; ++asked) {
+        const Heard h = heard_later[asked];
+        if (size_t(h.who) >= agents.size() || !hearing) continue;
+        const Agent& a = agents[size_t(h.who)];
+        const glm::vec3 ear = a.pos + glm::vec3(0.0f, 1.6f, 0.0f);
+        if (!crowd_can(a) || !crowd::worth_asking(h.t.kind, h.t.loud, glm::distance(ear, h.t.pos), a.fear, a.numb > 0.0f, h.old_burst)) continue;
+        float loss = known_loss(h.who, h.t.pos, ear);
+        if (loss < 0.0f) { --at_once; ++n_probes; loss = ask_loss(h.who, h.t.pos, ear); }
+        crowd_hears(h, loss);
+    }
+    heard_later.erase(heard_later.begin(), heard_later.begin() + std::ptrdiff_t(asked));
     for (const Threat& t : threats_in) {
         ++n_threats;
         const bool gun = t.kind == ThreatKind::Shot || t.kind == ThreatKind::Blast;
@@ -515,34 +584,18 @@ void World::Impl::crowd_threats() {
         std::sort(near.begin(), near.end());
         int heard = 0, probes = 0;
         for (size_t k = 0; k < near.size(); ++k) {
-            Agent& a = agents[size_t(near[k].second)];
+            const Agent& a = agents[size_t(near[k].second)];
+            const Heard h{ t, near[k].second, old_burst, air };
             const glm::vec3 ear = a.pos + glm::vec3(0.0f, 1.6f, 0.0f);
-            // (the nearest 48 are asked what is between while the step's probes for threats last - npc_impl.h kProbesPerStep; further ones are taken as half hidden)
-            const float loss = !hearing ? 0.0f : (k < 48 && probes_left > kProbesForFlight) ? (++probes, --probes_left, hearing(t.pos, ear)) : 10.0f;
-            float f = crowd::fear_of(t.kind, t.loud, glm::distance(ear, t.pos), loss);
-            if (t.kind==ThreatKind::Crash && a.resident>=0) {
-                const auto traits=population.character(a.resident);
-                f=std::min(crowd::kCrashMax,f*(1.f+.26f*(traits.caution-traits.confidence)));
+            if (!crowd::worth_asking(t.kind, t.loud, glm::distance(ear, t.pos), a.fear, a.numb > 0.0f, old_burst)) continue;
+            // (the nearest 48 are asked what is between, a few a step; further ones are taken as half hidden)
+            float loss = !hearing ? 0.0f : 10.0f;
+            if (hearing && k < 48) {
+                if (const float known = known_loss(h.who, t.pos, ear); known >= 0.0f) loss = known;
+                else if (at_once > 0) { --at_once; ++probes; loss = ask_loss(h.who, t.pos, ear); }
+                else if (heard_later.size() < 48) { heard_later.push_back(h); continue; }
             }
-            if (air) f = std::min(f, crowd::kCrashMax);
-            if (old_burst && f < crowd::kFlee) continue;          // (a gun that has gone on for long: only who it is close to is frightened anew)
-            if (f < 0.01f || !crowd::rearms(a.fear, f) || (a.numb > 0.0f && f < crowd::kFlee)) continue;      // (much weaker than the fear it has, or worn out lately: got used to)
-            ++heard;
-            const glm::vec3 was = a.threat;
-            a.fear = crowd::add_fear(a.fear, f); a.since = 0.0f; a.threat = t.pos;
-            if (f >= crowd::kAlert) a.wary = false;               // (a real fright)
-            if (f >= crowd::kFlee) { a.close_t = 0.0f; a.numb = 0.0f; }      // (close: it counts, used to it or not)
-            const Mood m = crowd::react(a.fear, a.mood == Mood::Gather ? Mood::Calm : a.mood);
-            // Another shot from behind the same wall renews the fear
-            // without making the person abandon a good hiding place.
-            if (const auto to=escape::flat(t.pos-a.pos); a.mood==Mood::Hide && near[k].first>4.f && glm::dot(a.hidden_from,to)>.6f*glm::length(to)) continue;      // (still behind his car, his tree)
-            if (a.mood==Mood::Hide && m==Mood::Flee && t.kind==ThreatKind::Shot &&
-                cover && probes_left>0 && near[k].first>4.f) {
-                ++probes; --probes_left;
-                if (cover(t.pos,a.pos+glm::vec3(0,1.08f,0))) continue;
-            }
-            if (m != a.mood && !(a.mood == Mood::Gather && m == Mood::Calm)) crowd_set(a, m);
-            else if (a.mood == Mood::Flee && a.taken && glm::distance(was, t.pos) > 15.0f) crowd_flee(a);      // (from somewhere else now)
+            heard += crowd_hears(h, loss) ? 1 : 0;
         }
         n_probes += probes;
         // the drivers: on the road the foot goes down; on the site they stop and duck

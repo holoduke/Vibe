@@ -172,7 +172,11 @@ TEST_CASE("cover: how he holds himself - down, over, round the corner", "[squad]
     }
     CHECK(hold_of(Stance::Left, false, true, false).lean < -0.3f); CHECK(hold_of(Stance::LowRight, false, true, false).lean > 0.3f);
     CHECK(hold_of(Stance::LowRight, false, false, false).lean == 0.0f);      // (no lean before he aims)
-    CHECK(hold_of(Stance::Over, false, false, true).crouch > 0.0f); CHECK(hold_of(Stance::None, false, false, true).crouch == 0.0f);
+    // on the run his hips stay up - under 0.5 or he sneaks at a run's pace, shot past or not - and his trunk goes forward
+    for (int i = 0; i < 8; ++i) {
+        const Hold r = hold_of(Stance(i), false, false, true), d = ducked(r, true);
+        CHECK(r.crouch < 0.12f); CHECK(d.crouch < 0.12f); CHECK(r.stoop > 0.05f); CHECK(d.stoop > r.stoop); CHECK(d.stoop < 0.65f);
+    }
 }
 
 TEST_CASE("squad: behind a car he comes up over it and round its corner, by turns, and is down in between", "[squad][fight]") {
@@ -195,6 +199,19 @@ TEST_CASE("squad: behind a car he comes up over it and round its corner, by turn
         else if (o.stance == Stance::LowLeft || o.stance == Stance::LowRight) ++round_it;
     }
     CHECK(over_it > 100); CHECK(round_it > 100); CHECK(down > 200);
+}
+
+TEST_CASE("who steps and is pushed back stands still, and walks on when he gets on", "[squad][fight]") {
+    vibe::npc::HeldUp h;
+    glm::vec2 at(0.0f);
+    const float dt = 1.0f / 60.0f;
+    int ran = 0;
+    for (int i = 0; i < 60; ++i) { if (!h.tick(at, dt)) ++ran; h.stepped(at, 0.07f); }      // (a car's side: back where he was each time)
+    CHECK(ran < 14);
+    CHECK(h.on);
+    for (int i = 0; i < 20; ++i) { h.tick(at, dt); h.stepped(at, 0.002f); at.x += 0.002f; }
+    CHECK_FALSE(h.on);
+    for (int i = 0; i < 60; ++i) { CHECK_FALSE(h.tick(at, dt)); h.stepped(at, 0.07f); at.x += 0.06f; }      // (a free run, a little pushed aside)
 }
 
 TEST_CASE("a round past his head makes him duck, one fired beside him or the other way does not", "[squad]") {

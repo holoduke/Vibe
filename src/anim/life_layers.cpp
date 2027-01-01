@@ -765,7 +765,7 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
     }
     if (in.look_id != look_id_) {
         look_id_ = in.look_id;
-        if (can_see) gaze_left_ = std::min(gaze_left_, 0.15f + 0.7f * rnd());      // (something new: it catches the eye soon)
+        if (can_see) gaze_left_ = in.look_quick ? 0.0f : std::min(gaze_left_, 0.15f + 0.7f * rnd());      // (something new: it catches the eye soon)
     }
     // A head is heavy and mostly in no hurry. Small shifts of attention are made with the
     // eyes; the head follows the larger ones, slowly, and holds for seconds. So: long rests,
@@ -820,6 +820,7 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
             gaze_left_ = moving ? 4.0f + 6.0f * rnd() : 3.0f + 6.0f * rnd();
         }
     }
+    if (in.look_quick && gaze_mode_ == 2) { gaze_half_ = 0.085f; gaze_left_ = std::min(gaze_left_, 0.5f); }
     if (gaze_mode_ == 3) {
         const float step = gaze_sweep_ * dt, d = gaze_sweep_to_ - gaze_yaw_t_;
         gaze_yaw_t_ += std::clamp(d, -step, step);

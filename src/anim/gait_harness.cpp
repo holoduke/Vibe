@@ -212,6 +212,7 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "max_lean_back") tu.max_lean_back = v;
     else if (k == "trunk_back_max") tu.trunk_back_max = v;
     else if (k == "moving_aim") tu.moving_aim = v;
+    else if (k == "fight_posture") tu.fight_posture = v;
     else if (k == "aim_performer") tu.aim_performer = int(std::clamp(v, 1.f, 4.f));
     else if (k == "balance_walk") tu.balance_walk = v != 0.f;
     else if (k == "foot_lock") tu.foot_lock = v != 0.0f;
