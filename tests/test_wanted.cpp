@@ -757,6 +757,17 @@ TEST_CASE("duty: the way to the other side of his own car goes round its nearer 
     // nothing in the way: no detour (the same side, and a goal away from the car)
     CHECK_FALSE(du::way_round_box(world(-1.8f, 0.0f), world(-1.8f, 6.0f), car, yaw, hl, hw, via));
     CHECK_FALSE(du::way_round_box(world(-1.8f, 0.0f), world(-9.0f, 3.0f), car, yaw, hl, hw, via));
+    // the mover stops 0.3 m short of every point he is sent to: round the corner all the same (2027-01-01: he stood there for good)
+    me = world(-1.2f, 0.5f);
+    for (int i = 0; i < 400; ++i) {
+        glm::vec3 to = goal;
+        if (du::way_round_box(me, goal, car, yaw, hl, hw, via)) to = via;
+        const glm::vec3 d = to - me;
+        const float l = glm::length(d);
+        if (l <= 0.3f) break;
+        me += d * (0.05f / l);
+    }
+    CHECK(glm::distance(me, goal) < 0.35f);
 }
 
 TEST_CASE("fight: barred on the way to a cover he fights where he stands, and does not run at it again at once", "[fight]") {

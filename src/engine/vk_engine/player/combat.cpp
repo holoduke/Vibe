@@ -328,12 +328,14 @@ void CombatSys::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifl
         // places it (the camera as last drawn x body_weapon_offset_), in third person the gun in the
         // body's hands (tps.cpp: the avatar's view x its fire offset). The basis above was built from the shot's direction
         // round the EYE: in third person that is the head, not the hands, and the gun's sway was not in it.
+        // (a film's or a story's camera elsewhere: his gun is where he stands, not before that lens - its flash hung in the picture)
+        const bool away = glm::distance(glm::vec3(eng.current_frame_view_.inv_view[3]), eng.player_.eye_position()) > 3.0f;
         if (!eng.mp_->remote_shot && !eng.shot_weapon_offset_) {
             const glm::vec4 mv(tip, 1.0f);
             if (eng.tps_ && eng.tps_->on && eng.tps_->body_ok) barrel = glm::vec3(eng.tps_->av.view_inv * eng.tps_->av.fire_offset * mv);
             // (first person: the camera as last drawn - player_.view_matrix() is the eye of the physics step, not the camera
             //  with its smoothing and bob: the beam started half a metre below the gun on the screen)
-            else barrel = glm::vec3(eng.current_frame_view_.inv_view * ((eng.body_animator_ && eng.game_.player_body) ? eng.body_weapon_offset_ : glm::mat4(1.0f)) * mv);
+            else if (!away) barrel = glm::vec3(eng.current_frame_view_.inv_view * ((eng.body_animator_ && eng.game_.player_body) ? eng.body_weapon_offset_ : glm::mat4(1.0f)) * mv);
             if (static const bool lg = std::getenv("VIBE_LOG_BOLT") != nullptr; lg) {
                 // (where the beam starts and where the gun was last drawn, on the last frame's screen: x, y -1..1, and depth)
                 const glm::mat4& V = eng.current_frame_view_.view;
@@ -356,7 +358,7 @@ void CombatSys::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifl
         else if ((eng.mp_->remote_shot ? eng.mp_->remote_pistol : eng.weapon_ == 3)) g = gunfx::Gun::Pistol;
         p.tracer_k = rifle ? gunfx_tracer(g, key) : 1.0f;
         if (!wanted_npc_firing()) {
-            const bool fp = !eng.mp_->remote_shot && !eng.shot_weapon_offset_ && !(eng.tps_ && eng.tps_->on && eng.tps_->body_ok);
+            const bool fp = !away && !eng.mp_->remote_shot && !eng.shot_weapon_offset_ && !(eng.tps_ && eng.tps_->on && eng.tps_->body_ok);
             const float fy = std::max(eng.sample_terrain_height(barrel.x, barrel.z), barrel.y - 1.8f);
             for (float dx : {-.015f,.015f}) {
                 gunfx_shot(shotgun ? barrel+dx*right : barrel, dir, g, fp, eng.current_frame_view_.view,

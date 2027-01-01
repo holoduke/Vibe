@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1534 hooks.
+1537 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1241,6 +1241,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_FAR_RAIN` | `engine/vk_engine/render/environment.cpp` | now and then. (VIBE_TEST_RAINBOW=<0..1>, VIBE_TEST_FAR_RAIN=<0..1>: held) | Weather that changes by itself (2026-12-25) |
 | `VIBE_TEST_FG_AUTO_OFF` | `engine/vk_engine/render/frame.cpp` |  | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
 | `VIBE_TEST_FG_TEARDOWN` | `engine/vk_engine.cpp` |  | RX 9070 XT, 20 December 2026 |
+| `VIBE_TEST_FIGHT` | `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_FIGHT=<frame>[,<k>]: from that frame on the player aims at the nearest (k-th) of those who fight him and fires bursts | A shootout in the street: hiding, coming up, leaning out (2027-01-01) |
 | `VIBE_TEST_FILL` | `engine/vk_engine/people/security_world.cpp` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_TEST_FIRE` | `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/core/settings.cpp` +1 | VIBE_TEST_FIRE=<n > 1>: one single shot at frame n instead. | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_TEST_FIRST_RUN` | `engine/vk_engine.cpp` |  |  |
@@ -1420,6 +1421,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_SHARK_PREY` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_SHIMMER` | `engine/vk_engine/render/lens_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_SHOOTDOWN` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/spacejets.cpp` | Test hook: VIBE_TEST_SHOOTDOWN=<s> downs every jet after <s> s of flight once it is within 450 m of the camera. |  |
+| `VIBE_TEST_SHOOTOUT` | `engine/vk_engine/people/wanted_world.cpp` | VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>]: at that frame so many patrol cars stop on the road round the player, and he has that many stars | A shootout in the street: hiding, coming up, leaning out (2027-01-01) |
 | `VIBE_TEST_SHOULDER` | `engine/vk_engine/player_body.cpp` | VIBE_TEST_SHOULDER=<frame>,<frame>..: the collarbones without their floor (as before 2026-12-10) until the first frame, with it until the next, and so on (be... | Shoulders at their height: the collarbones never sink to a held hand (2026-12-10, agent "shoulder") |
 | `VIBE_TEST_SIMPLE` | `engine/vk_engine/core/gfx_quality.cpp` |  | "Simplest shading": a measuring mode (2026-11-24) |
 | `VIBE_TEST_SIREN` | `engine/vk_engine/vehicles/car_audio.cpp`, `engine/vk_engine/npc_world.cpp` | tests: every police car's siren on, and it stays on | The trailer |
@@ -1438,6 +1440,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_SPOT_BUY` | `levels/city/code/spotting.cpp` | VIBE_TEST_SPOT_BUY=<frame>[,<n>]: buys at the counter from that frame on, one every 30 frames (tests) | The HUD's look (2026-12-07) |
 | `VIBE_TEST_SQUAD` | `npc/npc.cpp` | VIBE_TEST_SQUAD=1: the runners as one column of twelve, two abreast (the trailer) | The trailer |
 | `VIBE_TEST_STAGES` | `engine/vk_engine/player/tps.cpp` | VIBE_TEST_STAGES=<start>,<frames>:<weapon><f/t>[<orbit>][@<body>]/..: several views of the held weapon in one run (weapon, first or third person, the picture... | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
+| `VIBE_TEST_STANCE` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_STANCE=<n>[,1]: every officer with his pistol out holds himself so (npc/cover_stance.h Stance), 1: down behind his cover (pictures of each) | A shootout in the street: hiding, coming up, leaning out (2027-01-01) |
 | `VIBE_TEST_STEEP` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  |  |
 | `VIBE_TEST_STEP_OUT` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_RACE=run/quick/results/wreck/armed: a race at the dirt track run by hooks (levels/city/code/race_game.cpp); the camera's hold is off with it (and o... | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_TEST_STONE_CARPET` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/render/world_render.cpp` |  | The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2") |

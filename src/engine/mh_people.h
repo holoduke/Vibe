@@ -164,6 +164,7 @@ int shoe_colour(uint32_t person, uint32_t ctx, bool uniform);
 // The polish on a woman's nails (shaders/people_shoes.glsl people_nails, 1 .. kNailPolishes; 0 none): two in five, three in four for an evening
 // out, nobody in uniform.
 constexpr int kNailPolishes = 5;
+constexpr int kIssuedShoes = 6;      // (in the polish's place: shoes that come with a uniform, black all over)
 int nail_polish(uint32_t person, uint32_t ctx, bool female, bool uniform);
 
 // The numeric values are also used by people.glsl. Accent is a second dye

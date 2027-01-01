@@ -526,6 +526,7 @@ struct CharacterAnimationInput {
     swim::Input swim;                    // ... and where the water is (anim/swim_pose.h, swim_layer.cpp)
     bool      wants_jump = false;
     float     crouch = 0.0f;             // 0 standing .. 1 lowest
+    float     lean = 0.0f;               // the trunk leaned over to his right (+) or left, radians: out past a corner (npc/cover_stance.h)
     float     gravity = 25.0f;
     glm::vec3 eye_local{0.0f, 1.6f, 0.0f};             // the eye in model space (the weapon hangs on it)
     float     stand_eye_height = 1.6f;

@@ -185,14 +185,18 @@ struct Gun {
     float alert = 0.0f;      // seconds he keeps looking all round
     float cool = 0.0f;       // seconds to the next shot he may fire
     int   left = 0;          // shots left in this burst
+    float since = 1e9f;      // seconds since he last had him before him: up again from behind his cover he need not find him first
+    bool  knew = false;
     // `sees`: he is hostile to the target and sees it now. True: he fires this frame.
     bool tick(const Spec& sp, float dt, bool sees, Rng& r) {
         alert = std::max(alert - dt, 0.0f);
         cool = std::max(cool - dt, 0.0f);
-        if (!sees) { seen = 0.0f; left = 0; return false; }
+        if (!sees) { seen = 0.0f; left = 0; since += dt; return false; }
         alert = kAlertS;
+        if (seen <= 0.0f) knew = since < kAlertS;
+        since = 0.0f;
         seen += dt;
-        if (seen < sp.react_s || cool > 0.0f) return false;
+        if (seen < sp.react_s * (knew ? 0.45f : 1.0f) || cool > 0.0f) return false;
         if (left <= 0) left = sp.burst_min + int(r.next() * float(sp.burst_max - sp.burst_min + 1) * 0.9999f);
         --left;
         cool = left > 0 ? sp.shot_gap : r.range(sp.rest_min, sp.rest_max);

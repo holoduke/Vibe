@@ -38,6 +38,8 @@ struct GunFxState {
     // near misses: a faint streak where a round passed the head
     struct Near { glm::vec3 a{0.0f}, b{0.0f}; float age = 0.0f; };
     gunfx::Ring<Near, 8> nears;
+    struct Wisp { glm::vec3 pos{0.0f}, dir{0.0f}, vel{0.0f}; float seed = 0.0f, age = 0.0f, life = 1.0f, dense = 0.0f; };
+    gunfx::Ring<Wisp, 40> wisps;
 };
 GunFxState& gs() { static GunFxState s; return s; }
 bool lg() { static const bool l = std::getenv("VIBE_LOG_GUNFX") != nullptr; return l; }      // VIBE_LOG_GUNFX=1: once a second the live flashes, shots and strikes made
@@ -88,17 +90,9 @@ void gunfx_shot(glm::vec3 muzzle, glm::vec3 dir, gunfx::Gun g, bool view_space, 
         s.pistol = g == gunfx::Gun::Pistol;
         S.bits.push(s);
     }
-    if (!gpup::on()) return;
-    // the muzzle's smoke: a faint puff that hangs a moment (more of it builds up over a burst)
-    if (st.smoke > 0.0f && d_eye < gunfx::kSmokeNearM) {
-        gpup::Burst s; s.kind = gpup::Smoke; s.count = 2;
-        s.pos = muzzle + dir * 0.12f; s.pos_jit = glm::vec3(0.03f);
-        s.vel = dir * 0.9f + shooter_vel * 0.5f; s.vel_jit = 0.25f;
-        s.size = 0.03f; s.size_jit = 0.3f; s.life = 0.8f; s.life_jit = 0.3f;      // (smoke grows 0.5 m/s at birth: gpu_particles.comp kGrow)
-        s.color = glm::vec3(0.62f, 0.61f, 0.60f); s.opacity = 0.07f * st.smoke;
-        s.floor_y = floor_y;
-        gpup::emit(s);
-    }
+    // the muzzle's smoke: a wisp blown out along the shot, slowing, rising, thinning (more of them over a burst)
+    if (st.smoke > 0.0f && d_eye < gunfx::kSmokeNearM)
+        S.wisps.push({ muzzle, dir, shooter_vel, S.rng.next(), 0.0f, 0.75f + 0.5f * S.rng.next(), st.smoke });
 }
 
 bool gunfx_impact(glm::vec3 pos, glm::vec3 n, glm::vec3 incoming, int mat, float floor_y) {
@@ -171,6 +165,8 @@ void gunfx_tick(float dt, glm::vec3 eye) {
     S.eye = eye;
     S.flashes.each([&](gunfx::Flash& f) { f.age += std::max(0.0f, dt); });
     S.flashes.reap([](const gunfx::Flash& f) { return f.age >= gunfx::style_of(f.gun).life_s; });
+    S.wisps.each([&](GunFxState::Wisp& w) { w.age += std::max(0.0f, dt); });
+    S.wisps.reap([](const GunFxState::Wisp& w) { return w.age >= w.life; });
     if (lg()) {
         static float acc = 0.0f; acc += dt;
         if (acc >= 1.0f) { acc = 0.0f; log::infof("[gunfx] %zu flashes live; %d shots, %d strikes made", S.flashes.count(), S.shots, S.impacts); }
@@ -211,7 +207,8 @@ void gunfx_lights(const glm::mat4& inv_view) {
 void gunfx_draw(const glm::mat4& inv_view,
                 const std::function<void(glm::vec3, float, glm::vec3)>& billboard,
                 const std::function<void(const glm::vec3*, const float*, const float*, glm::vec3)>& strip3,
-                const std::function<float(glm::vec3, float, float)>& min_w) {
+                const std::function<float(glm::vec3, float, float)>& min_w,
+                const std::function<void(const glm::vec3*, float, float, float, bool)>& flame) {
     if (!gunfx_on()) return;
     GunFxState& S = gs();
     S.nears.each([&](const GunFxState::Near& n) {      // (a round that passed the head: a faint thin streak, a few hundredths of a second)
@@ -227,6 +224,23 @@ void gunfx_draw(const glm::mat4& inv_view,
         if (k <= 0.0f) return;
         const glm::vec3 p = world_pos(f, inv_view), d = world_dir(f, inv_view);
         const float sc = f.scale;
+        // BURNING GAS (2027-01-01: the discs and plain strips below bloomed into a yellow ball): a torn burst at the muzzle, the tongue
+        // along the shot, a jet out of each port - another shape every shot and every picture of it
+        if (st.gas) {
+            const float seed = f.rot * 3.7f + f.age * 31.0f, grow = 0.85f + 0.5f * (1.0f - k);
+            const glm::vec3 c = p + d * (st.core_r * 0.5f * sc);
+            flame(&c, min_w(c, st.core_r * 1.5f * sc * grow, 2.0f), k, seed, true);
+            const glm::vec3 t[2] = { p - d * 0.01f, p + d * (st.tongue_len * sc * f.stretch * grow) };
+            flame(t, min_w(p, st.tongue_w * 1.9f * sc, 1.2f), k, seed + 1.7f, false);
+            const glm::vec3 up0 = std::abs(d.y) < 0.95f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 u = glm::normalize(glm::cross(d, up0)), v = glm::cross(u, d);
+            for (int i = 0; i < st.rays; ++i) {
+                const float a = f.rot + 6.2831853f * float(i) / float(st.rays), h = 0.55f + 0.45f * std::fabs(std::sin(f.rot * 7.3f + float(i) * 2.1f));
+                const glm::vec3 j[2] = { p, p + glm::normalize(u * std::cos(a) + v * std::sin(a) + d * 0.35f) * (st.ray_len * sc * h * grow) };
+                flame(j, min_w(p, st.tongue_w * 1.1f * sc, 0.9f), k, seed + 2.3f * float(i + 2), false);
+            }
+            return;
+        }
         // the core: a hot disc just past the muzzle, and a soft halo round it
         const glm::vec3 c = p + d * (st.core_r * 0.6f * sc);
         const float r = min_w(c, st.core_r * sc * (0.65f + 0.35f * k), 2.0f);
@@ -258,6 +272,19 @@ void gunfx_draw(const glm::mat4& inv_view,
                 strip3(pts, ws, as, st.tint);
             }
         }
+    });
+}
+
+void gunfx_wisps(const std::function<void(glm::vec3, glm::vec3, float, float, glm::vec3)>& draw) {
+    gs().wisps.each([&](const GunFxState::Wisp& w) {
+        const float t = w.age, out = 1.0f - std::exp(-9.0f * t), off = 0.30f * (1.0f - std::exp(-2.5f * t));
+        const glm::vec3 up(0.0f, 1.0f, 0.0f), carried = w.vel * (0.3f * (1.0f - std::exp(-3.0f * t)) / 0.9f);
+        const float size = 0.6f + 0.6f * w.dense, turn = w.seed * 6.2831853f;
+        const glm::vec3 drift = glm::vec3(std::cos(turn), 0.0f, std::sin(turn)) * (0.12f * t);
+        const glm::vec3 a = w.pos + w.dir * (0.02f + off * size) + up * (0.30f * t * t) + carried + drift;
+        const glm::vec3 b = w.pos + w.dir * ((0.08f + 0.75f * out) * size) + up * (0.10f * t + 0.38f * t * t) + carried + drift * 1.6f;
+        const float wide = (0.030f + 0.13f * (1.0f - std::exp(-2.4f * t))) * size;
+        draw(a, b, wide * 0.8f, wide, { t / w.life, w.seed * 23.0f, 0.55f * w.dense });
     });
 }
 

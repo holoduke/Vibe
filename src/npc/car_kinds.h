@@ -105,6 +105,12 @@ inline int car_show_kind(uint8_t look) {
     }
     return k;
 }
+// How high a car's bonnet and its boot (or tail) are (m): what somebody crouched behind it can fire over (nav_query.h car_cover).
+inline void car_tops(int kind, float& bonnet, float& boot) {
+    constexpr float k[kCarKinds][2] = { {.82f,.95f}, {.95f,1.05f}, {1.12f,1.15f}, {.98f,1.45f}, {.97f,1.48f}, {1.10f,1.70f}, {1.20f,2.1f}, {.85f,.92f},
+                                        {2.1f,2.3f}, {1.20f,2.3f}, {2.1f,2.3f}, {2.6f,2.6f} };
+    bonnet = k[kind][0]; boot = k[kind][1];
+}
 // The look of a recovery truck (one livery for all of them), and an SUV's look moved to the nearest jeep slot.
 constexpr uint8_t kTowLook = uint8_t(kTowSlot * kCarKinds + kTruck);
 // Local emergency-service views share ambulance lights, never its body.

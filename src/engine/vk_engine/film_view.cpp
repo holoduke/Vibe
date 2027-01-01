@@ -22,6 +22,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace vibe {
+int wanted_fighter(glm::vec3 round, int k, const std::vector<npc::View>& views, glm::vec3& at);      // (people/wanted_world.cpp)
 namespace {
 const std::vector<film::Shot>& shots() {
     static const std::vector<film::Shot> s = [] {
@@ -184,6 +185,25 @@ bool VulkanEngine::film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, fl
             const bool new_one = last == 0 || glm::distance(at, a.p) > 60.0f;
             dir = new_one ? f : glm::normalize(dir + (f - dir) * 0.05f);
             at = glm::vec3(a.p.x, new_one ? a.p.y : at.y + a.velocity.y / 60.0f + (a.p.y - at.y) * 0.06f, a.p.z);
+            last = frame_number_;
+        }
+        k = film::sample(s, float(frame_number_));
+        const glm::vec3 right(-dir.z, 0.0f, dir.x);
+        auto put = [&](const glm::vec3& p) { return at + right * p.x + glm::vec3(0.0f, p.y, 0.0f) + dir * p.z; };
+        k.eye = put(k.eye); k.look = put(k.look);
+    } else if (s.mode == 'f') {
+        // (one of those who fight the player, chosen when the shot begins; ahead is toward the player, eased)
+        static int shot = -1, who = -1;
+        static glm::vec3 at{ 0.0f }, dir{ 0.0f, 0.0f, -1.0f };
+        static uint64_t last = 0;
+        if (shot != i || who < 0) { glm::vec3 p; who = wanted_fighter(player_.position, s.nth, npc_views_, p); last = 0; if (who >= 0) { shot = i; log::infof("[film] stays with person %d at (%.0f, %.0f)", who, double(p.x), double(p.z)); } }
+        if (who < 0 || size_t(who) >= npc_views_.size()) return false;
+        if (last != frame_number_) {
+            const glm::vec3 p = npc_views_[size_t(who)].pos;
+            const glm::vec3 to = (player_.position - p) * glm::vec3(1.0f, 0.0f, 1.0f);
+            const glm::vec3 f = glm::length(to) > 0.5f ? glm::normalize(to) : dir;
+            dir = last == 0 ? f : glm::normalize(dir + (f - dir) * 0.03f);
+            at = last == 0 ? p : at + (p - at) * 0.12f;
             last = frame_number_;
         }
         k = film::sample(s, float(frame_number_));

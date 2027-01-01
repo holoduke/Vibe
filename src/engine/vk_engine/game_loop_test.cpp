@@ -21,6 +21,7 @@
 #include "engine/region_tile.h"
 #include "engine/river_channel.h"   // (world_river_centre - VIBE_TEST_AT_RIVER)
 #include "engine/log.h"
+#include "npc/npc.h"
 #include "engine/net/net.h"          // (VIBE_TEST_LAN_ACT: the session's clock)
 namespace vibe { int world_river_course(const glm::vec2*& pts); }      // (engine/terrain.h: the river's polyline - VIBE_TEST_AT_RIVER)
 
@@ -38,6 +39,7 @@ namespace vibe { int world_river_course(const glm::vec2*& pts); }      // (engin
 #include <string>
 
 namespace vibe {
+int wanted_fighter(glm::vec3 round, int k, const std::vector<npc::View>& views, glm::vec3& at);      // (people/wanted_world.cpp)
 extern int g_vibe_near_mode;      // (core/descriptors.cpp: VIBE_NO_NEAR_OCC; a view of VIBE_TEST_VIEWS sets it)
 
 // Input that does not come from the player: the --autodemo walk, the VIBE_TEST_* hooks that
@@ -202,6 +204,20 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 if (*e == ',') std::sscanf(e + 1, "%f,%f", &turn, &pitch);
                 player_.yaw += glm::radians(turn) * frame_dt;
                 player_.pitch = glm::clamp(player_.pitch + glm::radians(pitch) * frame_dt, -1.4f, 1.4f);
+            }
+        }
+        // VIBE_TEST_FIGHT=<frame>[,<k>]: from that frame on the player fights back by himself: the view eases to the nearest (k-th) of
+        // the armed people who fight him, aimed, and he fires short bursts with a rest between them
+        if (static const char* tf = std::getenv("VIBE_TEST_FIGHT"); tf && state_ == State::Playing) {      // VIBE_TEST_FIGHT=<frame>[,<k>]: from that frame on the player aims at the nearest (k-th) of those who fight him and fires bursts
+            int from = 0, nth = 0; std::sscanf(tf, "%d,%d", &from, &nth);
+            glm::vec3 at;
+            if (int(frame_number_) >= from && wanted_fighter(player_.position, nth, npc_views_, at) >= 0) {
+                const glm::vec3 d = at + glm::vec3(0.0f, 1.25f, 0.0f) - player_.eye_position();
+                const float yaw = std::atan2(d.x, -d.z), pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+                player_.yaw += std::clamp(std::remainder(yaw - player_.yaw, 6.2831853f) * 0.10f, -0.06f, 0.06f); player_.pitch += (pitch - player_.pitch) * 0.10f;
+                const int beat = (int(frame_number_) - from) % 150;
+                in.alt_fire_held = true;
+                if (beat > 60 && beat < 100) { in.fire_held = true; in.fire = frame_number_ % 8 == 0; }
             }
         }
         // VIBE_DUMP_SOLIDS=<file>: every 500 frames, what stands solid and what is laid on the ground round the home -

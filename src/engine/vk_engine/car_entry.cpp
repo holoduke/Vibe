@@ -32,6 +32,7 @@
 #include "engine/vk_engine/state/car_entry.h"
 #include "npc/npc.h"
 #include "npc/car_handling.h"
+#include "npc/armed.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -497,7 +498,11 @@ void CarSeatsSys::people_entry(std::vector<npc::View>& views, float dt) {
         for (npc::View& o : views) if (o.id == it->first && o.kind == npc::Kind::Person) { v = &o; break; }
         if (P.enter || !v || v->hidden) { it = runs.erase(it); continue; }
         glm::vec3 d = P.at - v->pos; d.y = 0.0f;
-        const float left = glm::length(d) - dt * std::max(0.35f, 0.6f * std::abs(v->speed)), turn = std::remainder(P.yaw - v->yaw, 6.2831853f) * std::exp(-dt * 5.0f);
+        // (somebody with a gun in his hands hurries: at a stroller's pace an officer shuffled along his car for four seconds under fire,
+        //  while the simulation had him round the corner already)
+        const float pace = npc::armed::gun_in_hands(v->item) ? 3.2f : 0.35f;
+        if (pace > 1.0f && glm::length(d) > 0.25f && std::abs(v->speed) < pace) { v->speed = pace; v->pose = npc::Pose::Run; }
+        const float left = glm::length(d) - dt * std::max(pace, 0.6f * std::abs(v->speed)), turn = std::remainder(P.yaw - v->yaw, 6.2831853f) * std::exp(-dt * 5.0f);
         if (!(left > 0.01f) || left > 2.0f) { it = runs.erase(it); continue; }
         v->pos += d * (left / glm::length(d)); v->yaw += turn;
         P.at = v->pos; P.yaw = v->yaw;
