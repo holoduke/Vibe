@@ -11,6 +11,7 @@
 // draws, shadows and traces them like any other part (mesh_parts_now, castle_mesh.cpp), and
 // the screen-space displacement pass moves their pixels (LevelMesh::ssdm).
 // Home's chart only.
+#include "engine/cut_roads.h"
 #include "engine/sea_cliffs.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/buried.h"
@@ -221,7 +222,7 @@ void RocksSys::rockf_poll() {
         road->with_highways = false;
         // (the keep-out, given the boxes to keep clear of: the world's own for the placement here; a
         //  copy of those round a cell for the cliff walls, made on a worker: rock_cliffs.cpp)
-        R.keep_out = [road, ground](float x, float z, float r, const std::vector<collision::AABB>& boxes) {
+        R.keep_out = [road, ground](float x, float z, float r, const std::vector<collision::AABB>& boxes, const std::vector<std::string>* but) {
             // (the hand-made places that keep rocks off: levels/city/world/home.places, layer "rocks" -
             //  the castle, its car park, the station, the launch site, the airfield, the quarry
             //  were named here one by one; engine/world_places.h)
@@ -234,9 +235,9 @@ void RocksSys::rockf_poll() {
                 if (world_site_clearing(x, z)) return true;
                 if (rg.on) h = glm::vec2(rg.to_home(glm::dvec2(x, z)));
                 // (a place far out says where nothing wild grows: no rock comes out of a cut slope between its houses either)
-                if (rg.on && PL.woods(h.x, h.y) < 0.05f) return true;
+                if (rg.on && !but && PL.woods(h.x, h.y) < 0.05f) return true;
             }
-            if (PL.blocked(rocks_layer, h.x, h.y, r)) return true;
+            if (PL.blocking(rocks_layer, h.x, h.y, r, but)) return true;
             if (!road->empty() && (road->distance(x, z) < road->half_width + road->shoulder + 1.0f + r ||
                                    road->touches_paving(x,z,r))) return true;
             if (world_track_works(x, z, r + 1.0f)) return true;                // (nor on a cut track's earthwork: highway.h in_track_works)
@@ -248,7 +249,7 @@ void RocksSys::rockf_poll() {
             }
             return false;
         };
-        env.blocked = [this, ko = R.keep_out](float x, float z, float r) { return ko(x, z, r, eng.world_.aabbs); };
+        env.blocked = [this, ko = R.keep_out](float x, float z, float r) { return ko(x, z, r, eng.world_.aabbs, nullptr); };
         R.env_ok = true;
     }
     if (at_home && !rockf::placed()) {
@@ -301,7 +302,8 @@ void RocksSys::rockf_poll() {
             auto boxes = std::make_shared<std::vector<collision::AABB>>();
             for (const collision::AABB& a : eng.world_.aabbs)
                 if (a.max.x > lo.x && a.min.x < hi.x && a.max.z > lo.y && a.min.z < hi.y) boxes->push_back(a);
-            e.blocked = [ko = R.keep_out, boxes](float x, float z, float r) { return ko(x, z, r, *boxes); };
+            e.blocked = [ko = R.keep_out, boxes](float x, float z, float r) { return ko(x, z, r, *boxes, nullptr); };
+            if (e.roads = rockf::cliff_roads(); e.roads) e.beside = [ko = R.keep_out, boxes, roads = e.roads](float x, float z, float r) { return ko(x, z, r, *boxes, &roads->ids); };
             return e;
         };
         if (at_home) for (const auto& [owner, rocks] : rocks_wait) {

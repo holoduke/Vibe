@@ -27,9 +27,11 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
+namespace vibe::cut_roads { struct Near; }
 namespace vibe::rockf {
 
 constexpr int kLevels = 3;
@@ -79,6 +81,9 @@ struct Env {
     // The water's level at (x, z) where it is not the datum `water` (the sea 1 m under it, the river
     // falling to it: water_fx.cpp water_level_off); empty: `water` everywhere.
     std::function<float(float x, float z)> level;
+    // The roads between places round here (engine/cut_roads.h; none: the home network alone), and `blocked` for what stands beside one: a road's own clearing is no reason.
+    std::shared_ptr<const cut_roads::Near> roads;
+    std::function<bool(float x, float z, float r)> beside;
 };
 
 // The kit (once). False when the file is missing or not understood. `append`: a second kit
@@ -119,6 +124,9 @@ float cliff_steep_tan();
 using CliffEnvFor = std::function<Env(glm::vec2 lo, glm::vec2 hi)>;
 bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye);     // true when the slots changed
 void cliff_ground_changed(float x0, float z0, float x1, float z1);   // a height tile came / went there: its cells are made again (chart x, z)
+// The roads between places in the chart, all of them (package_stream.cpp pkg_lists_sync): beside one that was not there before the cells are made again. Main thread.
+void cliff_roads(std::shared_ptr<const cut_roads::Near> roads);
+std::shared_ptr<const cut_roads::Near> cliff_roads();
 void cliff_wait();
 void cliff_leave();                         // the engine left the chart: a cell being made is thrown away when it comes; nobody waits
 // The chart changed: by whole tiles (`tiles` > 0 in x or z: the new coordinates are that much smaller) the walls stay where they are on the

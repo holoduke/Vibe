@@ -68,6 +68,9 @@ TEST_CASE("places: disc, rect and code outlines with a margin and a reach", "[pl
     REQUIRE(R.blocked(L, 221.0f, 20.0f));
     REQUIRE(!R.blocked(L, 223.0f, 20.0f));
     REQUIRE(R.blocking(L, 221.0f, 20.0f)->id == "r");
+    const std::vector<std::string> but{ "r" }, other{ "somebody else" };
+    REQUIRE(R.blocking(L, 221.0f, 20.0f, 0.0f, &but) == nullptr);      // (leaving that one out)
+    REQUIRE(R.blocking(L, 221.0f, 20.0f, 0.0f, &other)->id == "r");
     REQUIRE(R.blocked(L, 510.5f, 9999.0f));                       // the code outline: anywhere along it
     REQUIRE(!R.blocked(L, 512.0f, 9999.0f));
     REQUIRE(!R.blocked(L, -3000.0f, -3000.0f));                   // (an outline named and not given blocks nothing)
@@ -1520,7 +1523,10 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(70.f,1450.f,-430.f) - 65.70f) < .001f);
     CHECK(std::abs(R.ground(60.f, 1455.f, -470.f) - 65.70f) < .001f);
     CHECK(std::abs(R.ground(70.f, 1478.f, -470.f) - 66.14f) < .001f);
-    CHECK(print == 74843067424509190ull);      // (2026-12-31: the river's pools keep the woods off their banks)
+    // The service station is level up to its walls' outside (1587.45, 508.45 .. 581.55), and not a step further: beside them is the slope that is drawn.
+    CHECK(R.ground(36.f,1588.f,545.f) == 41.825f); CHECK(R.ground(36.f,1587.3f,545.f) == 36.f);
+    CHECK(R.ground(36.f,1600.f,509.f) == 41.825f); CHECK(R.ground(36.f,1600.f,508.3f) == 36.f); CHECK(R.ground(36.f,1600.f,581.7f) == 36.f);
+    CHECK(print == 5449546905752987815ull);      // (2027-01-01: that strip round the station)
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

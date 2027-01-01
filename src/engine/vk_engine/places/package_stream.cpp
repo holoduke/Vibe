@@ -86,6 +86,8 @@
 #include "engine/place_plots.h"
 #include "engine/sector_tunnel.h"
 #include "engine/sector_bridge.h"
+#include "engine/cut_roads.h"
+#include "engine/vk_engine/rock_formations.h"
 #include "engine/place_poles.h"
 #include "engine/lamp_strength.h"
 #include "engine/prop_break.h"
@@ -1439,6 +1441,7 @@ void PackagesSys::pkg_lists_sync() {
     sector_roads::Field& road_floor = sector_road_floor();
     road_floor.clear(); S.road_surface.clear(); S.road_cars.clear(); S.road_pieces.clear();
     auto tubes = std::make_shared<sector_roads::Tubes>();
+    auto dug = std::make_shared<cut_roads::Near>();
     for (const uint32_t slot : S.side_in) {
         PackageStreamState::Pkg& P = S.pkgs[slot];
         if (!home) {
@@ -1479,6 +1482,7 @@ void PackagesSys::pkg_lists_sync() {
                 for (sector_roads::Mouth m : sector_roads::mouths(l)) { m.in = glm::normalize(glm::vec2(glm::mat3(P.X)[0].x * m.in.x + glm::mat3(P.X)[2].x * m.in.y, glm::mat3(P.X)[0].z * m.in.x + glm::mat3(P.X)[2].z * m.in.y)); m.at = to(m.at); tubes->mouths.push_back(m); }
                 // (what the cars between places drive: places/through_traffic.cpp. A piece of a road between places has a neighbour beyond its end)
                 const bool link = l.before || l.after;
+                if (link) cut_roads::add(*dug, l, P.id, to);      // (the rock beside it, where it was dug into a hill: nature/rock_cliffs.cpp)
                 if (!l.loop && !l.dirt && l.p.size() > 3) {
                     npc::RoadPiece q; q.turns = l.turn; q.link = link; q.p.reserve(l.p.size());
                     for (const glm::vec3& p : l.p) q.p.push_back(to(p));
@@ -1492,6 +1496,7 @@ void PackagesSys::pkg_lists_sync() {
         }
     }
     sector_roads::near_tubes().set(std::move(tubes));
+    rockf::cliff_roads(std::move(dug));
     S.blk_n[0] = eng.shelters_.size() - S.blk_at[0]; S.blk_n[1] = eng.drive_pads_.size() - S.blk_at[1];
     S.blk_n[2] = eng.home_grass_cuts_.size() - S.blk_at[2]; S.blk_n[3] = eng.home_grass_mown_.size() - S.blk_at[3];
     ++S.lists_gen;

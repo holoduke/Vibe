@@ -224,7 +224,9 @@ public:
     // Whether anything that claims `layer` lies within its margin + r of (x, z).
     bool blocked(int layer, float x, float z, float r = 0.0f) const;
     // ... and which (nullptr: nothing).
-    const Place* blocking(int layer, float x, float z, float r = 0.0f) const;
+    const Place* blocking(int layer, float x, float z, float r = 0.0f) const { return blocking(layer, x, z, r, nullptr); }
+    // ... leaving out the places of these names (a road's own rock stands in the road's own clearing: engine/cut_roads.h)
+    const Place* blocking(int layer, float x, float z, float r, const std::vector<std::string>* but) const;
 
     const std::vector<Place>& all() const { return places_; }
     const Place* find(std::string_view id) const;

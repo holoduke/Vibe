@@ -1099,6 +1099,7 @@ add_library(vibe_engine STATIC
     src/engine/sector_link.cpp
     src/engine/sector_scenery.cpp
     src/engine/sector_roads_beside.cpp
+    src/engine/cut_roads.cpp
     src/engine/sector_tunnel.cpp
     src/engine/sector_tunnel_kit.cpp
     src/engine/sector_tunnel_portal.cpp

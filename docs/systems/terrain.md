@@ -500,7 +500,11 @@ other mountains its maybe more rocks not cut"; "make it part of procedural algor
 - **Found, not listed** (`rock_cliffs.cpp`, rule 3b: `cut_blocks`, `CutLine`, `cutting_block`). Every line of the home road network is looked at every 2 m, both sides: a cutting is
   where the ground starts to climb at the verge by more than a third of a metre in half a metre and is over 2.4 m high before it eases. That is the castle road, the coast
   road's two stretches (the intro's bus, the airport), the race circuit's road almost whole, the quarry road, the mountain road, the power station's road and a few more:
-  about 1000 faces along 38 km. A new road gets its rock by itself. The roads of other sectors (`sector_roads.h`) have a network of their own and are not looked at yet.
+  about 1000 faces along 38 km. A new road gets its rock by itself. **The roads between places** (the one over the mountains, `sector_link.h`) come and go with their
+  packages: `engine/cut_roads.h` gives them to the rule as one set in the chart's coordinates, with points 2 m apart, half the width at each (a bend is wider), and the stretches
+  that stay shut (a tunnel, a bridge, 16 m before either). `package_stream.cpp pkg_lists_sync` hands it over, and the cells beside a road that was not there before are made again. The
+  ground beside such a road climbs slowly, so its rock stands further off, behind a strip of grass. What keeps rocks off the road (`clear rocks` of its own place) does not count for the
+  rock it was dug through (`Env::beside`). Streets inside a place are not looked at.
 - **What stands there**: six faces (`tools/rocks/cut_faces.py`, 1.5 min; `assets/cliffs/cut.rockf`, `cut_bake.bin`, `cut_photo.bin`; `cliff_assets.h kCut`), 7 to 9 m wide, from three photographed
   walls of fractured rock: what stands out is sheared off to one steep plane, the halves of the drilled holes run down it, the crest is stepped, and behind it lies a ledge. They stand
   edge to edge along ONE line, a block of 48 m filled exactly (the last of a block, moved back to end with it, lay in one plane with its neighbour: black combs). That line follows the foot of

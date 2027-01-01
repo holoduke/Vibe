@@ -694,16 +694,17 @@ bool Registry::hit(const Entry& e, float x, float z, float r) const {
     }
 }
 
-const Place* Registry::blocking(int layer, float x, float z, float r) const {
+const Place* Registry::blocking(int layer, float x, float z, float r, const std::vector<std::string>* but) const {
     if (layer < 0 || size_t(layer) >= layers_.size()) return nullptr;
     const Layer& L = layers_[size_t(layer)];
-    for (const Entry& e : L.codes) if (hit(e, x, z, r)) return &places_[e.place];
-    for (const Entry& e : L.big) if (hit(e, x, z, r)) return &places_[e.place];
+    const auto hits = [&](const Entry& e) { return hit(e, x, z, r) && !(but && std::find(but->begin(), but->end(), places_[e.place].id) != but->end()); };
+    for (const Entry& e : L.codes) if (hits(e)) return &places_[e.place];
+    for (const Entry& e : L.big) if (hits(e)) return &places_[e.place];
     if (L.grid.empty()) return nullptr;
     if (r <= kReach) {
         const auto it = L.grid.find(cell_key(cell_of(x), cell_of(z)));
         if (it == L.grid.end()) return nullptr;
-        for (const Entry& e : it->second) if (hit(e, x, z, r)) return &places_[e.place];
+        for (const Entry& e : it->second) if (hits(e)) return &places_[e.place];
         return nullptr;
     }
     // (a reach larger than the grid answers from one cell: the cells it covers)
@@ -712,7 +713,7 @@ const Place* Registry::blocking(int layer, float x, float z, float r) const {
         for (int cx = cell_of(x - g); cx <= cell_of(x + g); ++cx) {
             const auto it = L.grid.find(cell_key(cx, cz));
             if (it == L.grid.end()) continue;
-            for (const Entry& e : it->second) if (hit(e, x, z, r)) return &places_[e.place];
+            for (const Entry& e : it->second) if (hits(e)) return &places_[e.place];
         }
     return nullptr;
 }

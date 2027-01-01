@@ -749,7 +749,8 @@ private:
     static constexpr int kTexVerge           = 94;    // the soil beside a road (2026-12-27; assets/terrain_pbr/grass_path_2, tools/textures/make_verge_scan.py): terrain_rm_main_ground.glsl hw_soil
     static constexpr int kTexCast            = 95;    // the grain of cast concrete (2026-12-29; assets/terrain_pbr/Concrete046, tools/textures/make_cast_scan.py): bridge_finish.glsl
     static constexpr int kTexWoodFloor       = 96;    // the floor of a wood (2026-12-30; tools/textures/make_forest_scans.py): 96 fallen leaves (assets/terrain_pbr/Ground023), 97 needles (forest_leaves_04): wood_floor.glsl, terrain_rm_main_ground.glsl
-    static constexpr int kTerrainMatCount    = 91;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
+    static constexpr int kTexLaneWall        = 98;    // a narrow road's dry-stone wall (2027-01-01; assets/terrain_pbr/lane_wall, tools/rocks/lane_wall.py): places/lane_edge.cpp
+    static constexpr int kTerrainMatCount    = 92;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.
