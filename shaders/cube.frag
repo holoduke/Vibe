@@ -1258,7 +1258,12 @@ void main() {
             // (one ragged edge close by: half turned, the snow's own pattern from above decided, in upright stripes)
             float rag = tnoise(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 1.7) * 7.0) + 0.5 * tnoise(vec2(vWorldPos.x - vWorldPos.z, vWorldPos.y * 1.7) * 19.0);
             k = mix(k, smoothstep(0.42, 0.58, k + 0.30 * (rag - 0.75)), 1.0 - smoothstep(25.0, 60.0, cam_dist));
-            N = normalize(mix(N, normalize(gp_slope(gs) + vec3(0.0, 0.35, 0.0)), k * (1.0 - smoothstep(160.0, 220.0, cam_dist))));
+            // (the drift's own shape: a soft fillet that leans out from the stone, a little more the higher it reaches. The land's slope alone
+            //  was wrong under a cutting's wall - there it is the bank BEHIND the rock - and the snow lay in flat facets there, half of them
+            //  bare, like crumpled paper; 2027-01-01)
+            vec3 gsl = gp_slope(gs);
+            vec2 lean = gsl.xz * 0.5 * smoothstep(0.50, 0.80, gsl.y) + normalize(vNormal.xz + 1e-4) * 0.38 * clamp(over / max(reach, 0.05), 0.0, 1.0);
+            N = normalize(mix(N, normalize(vec3(lean.x, 1.0, lean.y)), k * (1.0 - smoothstep(160.0, 220.0, cam_dist))));
         }
     }
 #endif

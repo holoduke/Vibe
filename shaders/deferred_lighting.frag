@@ -847,9 +847,12 @@ void dl_main(ivec2 frag, float z_buf) {
     seed_stable = dls.seed;
     // Snow on a thing that stands still has the snow's own surface, as on the ground beside it, not the tiles' or planks' under it.
     const bool snow_still = wx_sc > 0.01 && wx_car < 0.0 && !foliage && !cpaint && (material_id == 1 || material_id == 16);
+    // (a drift at a stone's foot, cube.frag "the snow runs up the foot": its surface is turned up from the rock's, and the rock's own facets
+    //  are not seen in it - with them it was crumpled paper, 2027-01-01)
+    #define SNOW_NG normalize(mix(Ng, N, smoothstep(0.12, 0.35, N.y - Ng.y)))
     if (snow_still && cam_dist < 60.0) {
-        vec2 sr = snow_relief(world_pos.xz, cam_dist * 1.5 * scene.viewport.w, N.y).xy;
-        N = normalize(mix(N, normalize(mix(N, Ng, 0.7) - vec3(sr.x, 0.0, sr.y) * 0.7), wx_sc));
+        vec2 sr = snow_relief(world_pos.xz, cam_dist * 1.5 * scene.viewport.w, N.y).xy * smoothstep(0.25, 0.60, Ng.y);      // (laid from above: streaks on what stands upright)
+        N = normalize(mix(N, normalize(mix(N, SNOW_NG, 0.7) - vec3(sr.x, 0.0, sr.y) * 0.7), wx_sc));
     }
 
     // ---------------------------------------------------------------
@@ -2233,7 +2236,7 @@ void dl_main(ivec2 frag, float z_buf) {
         snow_l = snow_of(diff_albedo) * smoothstep(0.5, 0.8, N.y);
     if (snow_l > 0.01 && !leafy) {
         float px_s = cam_dist * 1.5 * scene.viewport.w;
-        vec3 in_snow = diff_albedo * snow_light(Ng, N, Vv, L, 0.0);
+        vec3 in_snow = diff_albedo * snow_light(SNOW_NG, N, Vv, L, 0.0);
         if ((snow_still || wx_sc <= 0.01) && cam_dist < 30.0 && ndl > 0.02)
             in_snow += vec3(2.4 * (1.0 - smoothstep(9.0, 30.0, cam_dist)) * snow_glint(world_pos, N, Vv, L, px_s));
         sun_term += in_snow * sl_sun(snow_l * term_fade * (1.0 - shadow) * sun_gate);

@@ -64,10 +64,12 @@ vec2 rm_hw_dh(vec2 wp) {             // x: signed distance to the centre line (t
 #if !defined(VIBE_LITE)
     // (2026-12-28: the hardware's bilinear weights have 8 bits: the distance goes in steps of 4 m / 256. On a steep bank, where the
     //  shelf meets land twenty metres higher or lower, each was a riser of 2 cm - the ground near by lay in slats, along the road.
-    //  Between the shelf's edge and its end, close to the eye, the four texels are blended here.)
+    //  Between the shelf's edge and its end, close to the eye, the four texels are blended here.
+    //  2027-01-01: and on the road itself round the feet - there the same steps were the teeth of a saw, two centimetres each, along every
+    //  painted line and where the plough left off.)
     float dq = abs((f.r * 65280.0 + f.g * 255.0) * (128.0 / 65535.0) - 64.0);
     vec2  dc = wp - scene.camera_pos.xz;
-    if (dq > 7.5 && dq < 36.0 && dot(dc, dc) < 1600.0) {
+    if (dq < 36.0 && dot(dc, dc) < (dq > 7.5 ? 1600.0 : 324.0)) {
         vec2  tp = uv * vec2(textureSize(u_normal[30], 0)) - 0.5, tb = floor(tp);
         ivec2 ti = ivec2(tb);
         tp -= tb;
@@ -126,7 +128,16 @@ vec2 rm_hw_dh(vec2 wp) {             // x: signed distance to the centre line (t
     return dh;
 }
 float rm_hw_s(vec2 wp) {             // metres along the road (from a reference that keeps the dashes' place)
-    vec3 f = textureLod(u_normal[31], (wp - scene.hw_info.xy) / scene.hw_info.w + 0.5, 0.0).rgb;
+    vec2 uv = (wp - scene.hw_info.xy) / scene.hw_info.w + 0.5;
+#if defined(VIBE_LITE)
+    vec3 f = textureLod(u_normal[31], uv, 0.0).rgb;
+#else
+    vec2  tp = uv * vec2(textureSize(u_normal[31], 0)) - 0.5, tb = floor(tp);      // (blended here, for the ends of the dashes: rm_hw_dh)
+    ivec2 ti = ivec2(tb);
+    tp -= tb;
+    vec3 f = mix(mix(texelFetch(u_normal[31], ti, 0), texelFetch(u_normal[31], ti + ivec2(1, 0), 0), tp.x),
+                 mix(texelFetch(u_normal[31], ti + ivec2(0, 1), 0), texelFetch(u_normal[31], ti + ivec2(1, 1), 0), tp.x), tp.y).rgb;
+#endif
     return (f.r * 16711680.0 + f.g * 65280.0 + f.b * 255.0 - 8388608.0) * 0.001;
 }
 

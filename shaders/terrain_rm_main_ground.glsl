@@ -1434,6 +1434,13 @@
                 snow_cov *= smoothstep(0.35, 0.7, n_s.y);
                 vec4 s_rel = vec4(0.0);
 #else
+                // THE PLOUGH'S BANK: what a plough throws aside lies against the foot of a cutting, however steep the rock - up to half a metre or
+                // so, as on the rock's own foot (cube.frag "the snow runs up the foot"). Without it a strip of green was left between the two.
+                if (t < 400.0 && g_snow_n.y < 0.80 && rm_hw_in(pos.xz)) {
+                    vec2  dh = rm_hw_dh(pos.xz);
+                    float foot = (1.0 - smoothstep(0.45, 0.85, pos.y - dh.y + 0.5 * (tile_noise2(pos.xz, 0.7, vec2(23.0)) - 0.5))) * (1.0 - smoothstep(12.0, 16.0, abs(dh.x)));
+                    g_snow_n = normalize(mix(g_snow_n, vec3(0.0, 1.0, 0.0), 0.8 * foot));
+                }
                 // Which slope holds snow is the landscape's matter, not a pebble's; where it ends: snow_edge.
                 float s_up = g_snow_n.y;
                 float s_px = t * 1.5 * scene.viewport.w;
