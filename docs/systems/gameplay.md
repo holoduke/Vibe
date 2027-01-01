@@ -1015,6 +1015,9 @@ they stood upright at the middle of its side, rose to their full height to fire 
   pistol up over it (`CharacterAnimationInput::gun_lift`, `gun_back`: moved after the sights are put before his eye, and never further than
   both arms hold it with bent elbows - at 0.40 m it hung in the air above his hands) and fires for a second or so at a
   quarter of his hit chance, 65 times in 100 instead of coming up. The round starts at the gun, not at his eye behind the car.
+- **Round each other, not through** (`avoid.h run_round`, used by a fight's runs in `npc_people.cpp`): whoever runs bends his line round people
+  within a shoulder's width of it, two who meet pass each to his own left, and he stops when somebody has his place. Two officers at one
+  car stood in each other before.
 - **Hit while he is down** he only flinches (`npc_hits.cpp`): the reeling clips stood him upright behind his cover.
 - **A round past his head** (`cover_stance.h passes_by`, `NpcsSys::shot_past`): under 0.9 m from the eye he ducks for half a second. Every
   machine makes it of the shots it sees; whether he goes on firing is `combat_ai.h shot_near`'s affair.

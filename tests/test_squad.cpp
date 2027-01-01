@@ -1,6 +1,7 @@
 // The armed people fight together (npc/squad.h, npc/combat_ai.h).
 #include <catch2/catch_test_macros.hpp>
 
+#include "npc/avoid.h"
 #include "npc/combat_ai.h"
 
 using namespace vibe::npc::combat;
@@ -237,4 +238,32 @@ TEST_CASE("pinned behind a bonnet he stays down and fires with the gun alone ove
         if (under_fire) CHECK(gun_only > 50); else CHECK(gun_only == 0);
         if (!under_fire) CHECK(upright > 200);
     }
+}
+
+TEST_CASE("a run in a fight goes round the others, and two who meet pass each other", "[squad][fight]") {
+    using vibe::npc::run_round;
+    const auto step = [](glm::vec2& p, glm::vec2 to, const glm::vec2* men, int n) {
+        const glm::vec2 d = to - p; const float L = glm::length(d);
+        if (L < 0.25f) return true;
+        p += run_round(p, d / L, L, men, n) * std::min(3.8f / 60.0f, L);
+        return false;
+    };
+    // past two who stand on his line: never nearer than half a metre, and he gets there, hardly later
+    for (float off : { 0.0f, 0.05f, -0.2f, 0.5f }) {
+        glm::vec2 p(0.0f), to(9.0f, 0.0f);
+        const glm::vec2 men[2] = { { 3.0f, off }, { 6.0f, -off } };
+        float near_by = 1e9f; int f = 0;
+        for (; f < 400 && !step(p, to, men, 2); ++f) for (const glm::vec2& m : men) near_by = std::min(near_by, glm::length(p - m));
+        CHECK(f < 200); CHECK(near_by > 0.5f);
+    }
+    // two who run at each other
+    glm::vec2 a(0.0f), b(8.0f, 0.02f);
+    float near_by = 1e9f; int f = 0; bool da = false, db = false;
+    for (; f < 400 && !(da && db); ++f) { const glm::vec2 a0 = a; da = step(a, { 8.0f, 0.0f }, &b, 1); db = step(b, { 0.0f, 0.0f }, &a0, 1); near_by = std::min(near_by, glm::length(a - b)); }
+    CHECK(f < 200); CHECK(near_by > 0.5f);
+    // somebody in his place: he stops before him
+    const glm::vec2 there(5.0f, 0.1f);
+    glm::vec2 p(0.0f);
+    for (int i = 0; i < 300; ++i) step(p, { 5.0f, 0.0f }, &there, 1);
+    CHECK(glm::length(p - there) > 0.5f);
 }

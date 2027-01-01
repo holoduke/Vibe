@@ -2032,12 +2032,25 @@ void World::Impl::step_person(Agent& a, float dt) {
                 pace=std::min({v,std::max(a.walk_v,0.f)+13.f*dt,brake});
             }
             const float st = std::min(pace*dt,dist);
-            glm::vec3 next = a.pos + glm::vec3(u.x, 0.0f, u.y) * st;
+            glm::vec2 go = u;
+            if (a.fight) {                 // (round the others, not through them: avoid.h run_round)
+                glm::vec2 men[8]; int n = 0;
+                for (const Agent& o : agents) {
+                    if (&o == &a || o.kind != Kind::Person || o.hidden || o.gone > 0.0f) continue;
+                    const glm::vec2 r(o.pos.x - a.pos.x, o.pos.z - a.pos.z);
+                    if (glm::dot(r, r) > 6.3f || std::abs(o.pos.y - a.pos.y) > 1.5f) continue;
+                    men[n] = glm::vec2(o.pos.x, o.pos.z);
+                    if (++n == 8) break;
+                }
+                if (n) go = run_round(glm::vec2(a.pos.x, a.pos.z), u, dist, men, n);
+                if (solid && go != u && go != glm::vec2(0.0f) && solid(a.pos + glm::vec3(go.x, 0.0f, go.y) * (st + 0.1f), 0.35f)) go = u;      // (a wall or the car's side there: straight on)
+            }
+            glm::vec3 next = a.pos + glm::vec3(go.x, 0.0f, go.y) * st;
             // (on the open land: its height, no climbing more than a step; on a floor - away from the land's height - level)
-            bool ok = true;
+            bool ok = go != glm::vec2(0.0f);
             if (ground_h) {
                 const float g0 = ground_h(a.pos.x, a.pos.z), g1 = ground_h(next.x, next.z);
-                if (std::abs(g0 - a.pos.y) < 0.5f) { next.y = g1; ok = std::abs(g1 - a.pos.y) <= 1.0f + 0.4f * st; }      // (a step: as an officer's, npc/officer_scene.h kOfficerStep)
+                if (std::abs(g0 - a.pos.y) < 0.5f) { next.y = g1; ok = ok && std::abs(g1 - a.pos.y) <= 1.0f + 0.4f * st; }      // (a step: as an officer's, npc/officer_scene.h kOfficerStep)
             }
             if (ok && solid && solid(next, 0.35f)) ok = false;
             if (ok) {
@@ -2047,7 +2060,7 @@ void World::Impl::step_person(Agent& a, float dt) {
                 const glm::vec2 face(a.fight_face.x - next.x, a.fight_face.z - next.z);
                 if (a.fight && a.pose == Pose::Walk && !(a.injury_limit > 0.f && a.injury_limit < .8f) && glm::dot(face, face) > 0.01f)
                     a.yaw += std::clamp(std::remainder(yaw_of(face) - a.yaw, 6.2831853f), -5.0f * dt, 5.0f * dt);
-                else a.yaw = yaw_of(u);
+                else a.yaw = go == u ? yaw_of(u) : a.yaw + std::clamp(std::remainder(yaw_of(go) - a.yaw, 6.2831853f), -9.0f * dt, 9.0f * dt);
             }
             else { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; if (!a.fight) { a.fight_back = false; a.style = a.fight_home_style; } }      // (on his way back and barred: his day goes on from here)
         } else {
