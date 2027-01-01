@@ -45,6 +45,19 @@ float meshHeight(vec2 worldXZ) {
     vec2 uv = clamp((worldXZ / kHeightmapSide) + vec2(0.5), 0.0, 1.0);
     return textureLod(u_terrain_height_full, uv, 0.0).r;
 }
+// THE SLOPE OF THE LAND A POINT LIES ON (2027-01-01), from the heights `e` metres to its left, right, back and front and its own, y. Beside a wall one
+// of the four is up on the rock, and the mean of both sides made a slope of level ground: a strip of road along a cutting, a grid's zigzag wide,
+// had no sun. Where the two sides of a point differ that much it belongs to the more level one.
+vec2 land_slope(vec4 h, float y, float e) {
+    vec2 a = (vec2(y) - h.xz) / e, b = (h.yw - vec2(y)) / e, k = smoothstep(vec2(0.35), vec2(1.0), abs(a - b));
+    return mix(0.5 * (a + b), mix(b, a, lessThan(abs(a), abs(b))), k);
+}
+vec3 meshLandNormal(vec3 pos) {
+    const float e = 1.5;
+    vec2 s = land_slope(vec4(meshHeight(pos.xz - vec2(e, 0.0)), meshHeight(pos.xz + vec2(e, 0.0)),
+                             meshHeight(pos.xz - vec2(0.0, e)), meshHeight(pos.xz + vec2(0.0, e))), pos.y, e);
+    return normalize(vec3(-s.x, 1.0, -s.y));
+}
 vec3 meshNormal(vec2 worldXZ) {
     const float e = 1.5;   // ≈ heightmap cell — smooth mesh-scale normal
     float hL = meshHeight(worldXZ - vec2(e, 0.0));

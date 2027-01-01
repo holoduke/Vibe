@@ -290,13 +290,15 @@ float nf_height_lin(vec2 wp) {
 }
 
 // The landscape's slope from that bake: the normal over 3 m, no stone or ripple in it. (0, 0, 0): not there.
-vec3 nf_land_n(vec2 wp) {
+vec3 nf_land_n(vec3 p) {
     vec4 h;
     RM_ONE_COPY for (int i = 0; i < 4; ++i) {
         float s = (i & 1) == 0 ? -1.5 : 1.5;
-        h[i] = nf_height_lin(wp + (i < 2 ? vec2(s, 0.0) : vec2(0.0, s)));
+        h[i] = nf_height_lin(p.xz + (i < 2 ? vec2(s, 0.0) : vec2(0.0, s)));
     }
-    return min(min(h.x, h.y), min(h.z, h.w)) > -1e8 ? normalize(vec3(h.x - h.y, 3.0, h.z - h.w)) : vec3(0.0);
+    if (min(min(h.x, h.y), min(h.z, h.w)) <= -1e8) return vec3(0.0);
+    vec2 s = land_slope(h, p.y, 1.5);      // (terrain_rm_height_tex.glsl)
+    return normalize(vec3(-s.x, 1.0, -s.y));
 }
 
 float terrainM(vec2 p) {
@@ -1432,6 +1434,14 @@ float rm_near_march(vec3 ro, vec3 rd, float t, vec3 p, vec2 gr) {
     }
     return t;
 }
+// The mesh's own face at this pixel, from how its point moves over the screen (x and z: dx, dy; its height: hx, hy). Beside a pixel that is not
+// ground that is anything, endless too: level then. (A normal of no number sent a few pixels' shadow ray 96 steps through the whole landscape's
+// formula, and the frame waited 8 ms for them.)
+vec3 rm_mesh_face(vec2 dx, vec2 dy, float hx, float hy) {
+    vec3  c = cross(vec3(dx.x, hx, dx.y), vec3(dy.x, hy, dy.y));
+    float l = length(c);
+    return l > 1e-12 && l < 1e12 ? c * ((c.y < 0.0 ? -1.0 : 1.0) / l) : vec3(0.0, 1.0, 0.0);
+}
 float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
     if (zg <= 0.0) return -1.0;
@@ -1467,6 +1477,9 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     //  picture drawn out down it. 2026-12-29. Near by only: farther off the mesh is coarser, and what stayed on it lay in the
     //  formula's own shade - the sunlit lips were eaten away in patches)
     float off = qr_in(p.xz) ? mix(0.05, 0.3, smoothstep(12.0, 28.0, t)) : 0.3;
+    // (2027-01-01: the foot and the crest of a road's cutting had it too, half a metre of verge hanging down the rock in streaks. There the mesh is
+    //  steep and the formula under it flat: rm_mesh_face. Close by, and not on a slope both agree on)
+    bool  lip = false;
     RM_ONE_COPY for (int n = 0; n < 17; ++n) {
         bool sides = side >= 0 && side < 4;
         float e = clamp(t * 0.02, 0.4, 4.0);
@@ -1476,7 +1489,17 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             hs[side] = h;
             if (++side < 4) continue;
             g_patch_n = normalize(vec3(hs.x - hs.y, 2.0 * e, hs.z - hs.w));
-            g_patch_steep = smoothstep(off, 2.6667 * off, abs(p.y - hp)) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
+            float lw = 1.0;
+            if (lip) {
+                // (level ground at the wall's foot or crest: the four heights lie nearly all to one side of the point's own; in the middle of
+                //  a wall half above, half below. Their slope alone does not tell: at the foot it is the wall's already)
+                float h0 = min(min(hs.x, hs.y), min(hs.z, hs.w)), h1 = max(max(hs.x, hs.y), max(hs.z, hs.w));
+                vec3  mesh_n = rm_mesh_face(sdx, sdy, shx, shy);      // (again, not kept: a shader's speed goes by what it holds)
+                float flat_w = smoothstep(0.10, 0.30, g_patch_n.y - mesh_n.y);
+                lw = max(max(flat_w, 1.0 - smoothstep(0.15, 0.35, min(hp - h0, h1 - hp) / max(h1 - h0, 0.05))), smoothstep(0.3, 0.8, abs(p.y - hp)));
+                g_patch_n = normalize(mix(g_patch_n, mesh_n, flat_w));
+            }
+            g_patch_steep = lw * smoothstep(off, 2.6667 * off, abs(p.y - hp)) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
             if (g_patch_steep <= 0.0) break;
         } else hp = h;
         if (n == 0) {
@@ -1486,6 +1509,7 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             vec3 e3 = rd * t;
             sdx = dFdx(e3.xz); sdy = dFdy(e3.xz);
             shx = dFdx(e3.y); shy = dFdy(e3.y);
+            if (off >= 0.3 && t < 28.0 && rm_mesh_face(sdx, sdy, shx, shy).y < 0.42) { lip = true; off = mix(0.05, 0.3, smoothstep(12.0, 28.0, t)); }
             if (abs(p.y - hp) <= off) break;
             side = 0;
             continue;

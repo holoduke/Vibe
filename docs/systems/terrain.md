@@ -571,6 +571,13 @@ Cost: 0.08 ms in `w_terrain_read` with a mountain in view. Shimmer over seven fr
 
 **A steep wall across the height grid** (2026-12-31). The land's own sun shadow (`calcShadow`) walks heights a metre apart. The edge of a road's cutting that runs across that grid is a row of teeth, and with the sun along the wall each tooth drew a black bar down it. `sh_wall_slack` lets steep or kinked ground cast only where it is thicker than the grid is unsure of: two reads 0.7 m to either side of the ray, only on a step that would darken the pixel, within 30 m of it and 400 m of the eye. A ray that goes into a wall is as before. Cost: at most 0.1 ms in `w_terrain_read`. Views: `G706,1.7,556,1.3,-0.25,14` and `660,60,570,1.75,-0.15` at 11, 14 and 16 hours. The formula (`VIBE_RM_SKIP=16384`) has teeth of its own there.
 
+**The foot of a road's cutting** (2027-01-01). Three things went wrong where level verge meets a wall that the height grid cannot follow (views: `G706,1.7,556,1.3,-0.25,14`, `G709,1.4,556,2.0,-0.5,14`):
+- *Half a metre of verge hung down the rock in streaks*, with black splinters in it. `rm_patch_hit` keeps a pixel on the mesh (and flags it as wall) only where the mesh is far off the formula. Close by, where the mesh itself is steep (`rm_mesh_face`, from the screen; over 65 degrees, or every river bank paid for it), it now does so from 5 cm on, for points at the foot or the crest: the four heights round such a point lie nearly all to one side of it. In the middle of a wall both agree, as before. The road's verge and fringe (`hw_verge`, `hw_fringe`) end at the wall.
+- *A dark zigzag on the edge line of the road.* It was no shadow. The large-scale slope (`n_macro`: does the land here face the sun?) came from heights 1.5 m to each side, and one of them was up on the wall. `land_slope` takes the more level of the two sides where they differ a lot.
+- *The frame waited 4 to 8 ms for the shadow ray there.* See "How far a shadow ray walks".
+
+Left: here and there a dark splinter a hand wide at the wall's foot; the shade in hollows (`terrainCavityAO`) has the grid's teeth on the verge.
+
 ## Rock contacts
 
 The formation material sets `g_gp_self_rock` in `cube_main_surfaces.glsl`. Use that flag in `cube.frag` because both ordinary formations and aircraft paint use normal index -9. Loose boulders take the earlier vegetation mesh path. Both paths use `ground_paste.glsl` to sample the ground beneath the rock and reject highway paving. The terrain bake already stores a world-space normal.
@@ -1194,6 +1201,13 @@ the direction the ground is moved in, the denoiser.
 and the formula only where the ray comes within 12 m of it.
 - *Measured* (RTX 4080, 3440 x 1400 at half scale, the whole frame, before -> after): a far view over the hills 12.57 -> 11.52 ms, on the volcano 11.84 -> 11.42, wood 13.60 -> 13.34,
   open ground and the headland the same. The pictures side by side: the same shadows (1 % of the pixels differ, leaves in the wind).
+- *Near pixels ask the land map too* (2027-01-01). Only pixels from 250 m on did. A ray that leaves home's map (a pixel 300 m from its edge, the sun beyond it) went on by the formula, however high
+  over the land. Measured (same card and size, with the wall's foot above) beside the river road's wall 22.1 -> 17.6 and 20.0 -> 16.5 ms, in winter 23.3 -> 20.6,
+  far hills 12.4 -> 11.0; mountains and town the same; one steep river bank in the wood +0.2.
+- **One broken pixel can cost the frame 8 ms.** A normal that is no number (a slope taken from the screen beside a pixel that is not ground) makes every comparison in the walk false: it never leaves, and
+  works the landscape out 96 times in a row. The card waits for it, with everything else done. How it shows: the cost does not follow the number of pixels, and painting the steps shows nothing. Found by leaving
+  out pixels by kind: endless or no number in the hit record, home or beyond, near or far.
+- *Tried and left out*: the walk in a pass of its own, in one shader or split into stored heights and formula. Both measure the same as in the ground's shader, to 0.05 ms.
 
 ## The ground close up: material layers (2026-12-09, agent "ground2")
 The owner: "work on terrain ground close-up. We need much better quality. How is the reference game doing this ... the

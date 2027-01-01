@@ -1050,10 +1050,14 @@
             hw_vout = 6.2 + 3.0 * clamp(0.72 * va * va * (3.0 - 2.0 * va) + 0.28 * vb, 0.0, 1.0);
         }
         hw_verge = 1.0 - smoothstep(hw_vout - 1.1, hw_vout + 0.5, ad + (tile_noise2(pos.xz, 0.9, vec2(0.0)) - 0.5) * 1.2);
+        // (2027-01-01: a cutting's wall is not verge: laid out from above, its gravel and grass hung down the foot of the rock in streaks)
+        float hw_wall = g_patch_steep * (1.0 - smoothstep(0.50, 0.70, g_patch_n.y));
+        hw_verge *= 1.0 - hw_wall;
         // [bomb 2026-12-03] a bomb's crater in the road: the asphalt is gone in it and broken into slabs round it
         // (crater_road_left, terrain_rm_shading_helpers.glsl) - the paint with it, it lies on the paving.
         if (scene.crater_info.x > 0.5) { float cl = crater_road_left(pos.xz); hw_pave *= cl; hw_verge *= min(1.0, cl + (1.0 - crater_cover(pos.xz))) * (1.0 - crater_cover(pos.xz)); }
         if (ad < hw_vout + 3.3 && hw_verge < 0.999) hw_fringe = 1.0 - smoothstep(hw_vout + 0.2, hw_vout + 0.5 + 1.3 / rm_hw_width(pos.xz), ad + (tile_noise2(pos.xz, 0.9, vec2(0.0)) - 0.5) * 1.2);
+        hw_fringe *= 1.0 - hw_wall;
         if (hw_pave + hw_verge > 0.001) {
             hw_s = rm_hw_s(pos.xz);
             hw_wk = rm_hw_width(pos.xz);
@@ -1510,11 +1514,11 @@
     // (a baked pixel at home: the home tile's baked heights, four texture reads 1.5 m apart. Measured:
     //  the patch mesh's own normal, rm_patch_coarse_n - four formula heights - made the close view
     //  7.0 ms instead of 3.0; the hit point's screen-space slope showed the mesh's facets.)
-    else if (by_prints || (rm_baked && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0))))) n_macro = meshNormal(pos.xz);
+    else if (by_prints || (rm_baked && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0))))) n_macro = meshLandNormal(pos);
     // Beyond home from the ground baked round the camera (2026-12-30: it was the fine normal there - under a low sun every ripple of
     // a snow bank had a black lee, and the ground worked out per pixel beside it had none). Only where the fine normal gives way to it.
     else if (sunDir.y < 0.45 || t > 40.0) {
-        vec3 land = nf_land_n(pos.xz);
+        vec3 land = nf_land_n(pos);
         if (land.y > 0.0) n_macro = land; else land_known = false;
     }
     else land_known = false;

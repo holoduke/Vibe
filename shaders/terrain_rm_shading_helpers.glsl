@@ -339,7 +339,9 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         // BEYOND THE BAKED KILOMETRE (2026-12-30): the hills out there had the whole formula for every step - 2.5 of the 2.8 ms of reading the
         // ground on a view over far hills. The land's heights every 16 m (land_map.glsl) say where the ray is well clear of them: there no step
         // can darken it. The shadow's edge is the formula's as before.
-        if (far_soft > 0.0 && !RMDBG(16384)) {
+        // (2027-01-01: for a receiver close by too. A ray from home's map walks the baked heights to the map's edge and went on by the formula from
+        //  there, be it a hundred metres over the land)
+        if (!RMDBG(16384)) {
             float lh = p.y - wm_land(p.xz) - kLandMapClear;
             if (lh < 1e8 && lh > max(t / k, max(min(wide, 0.3 * t), dune_sh * min(t, dune_to)))) {
                 if (RM_SH_CLEAR(lh)) break;
