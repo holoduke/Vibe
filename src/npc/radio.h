@@ -28,6 +28,7 @@ enum class Say : uint8_t { Report,       // the centre: what happened, and where
                            Sighted,      // he is in sight, and where
                            Lost,         // he is out of sight: searched for
                            Down,         // one of us is hit
+                           Help,         // a unit: hurt and alone, it asks for more
                            Backup,       // the centre: more are sent
                            Over,         // the centre: it is over, everybody back
                            Back };       // a unit: on its post again

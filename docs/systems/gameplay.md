@@ -1154,6 +1154,34 @@ side. Degrees; "elbow" and "knee" are how far bent (0 straight).
 - To see it: `VIBE_TEST_DASH` (four ways: run, run, walk and fire, run at him and fire) with the film camera's mode `f`; the player by `VIBE_TEST_PLAY` with mode `p`. `VIBE_LOG_TPS=1`: his lean and
   face, every ten frames. Tests `[kneel]`, `[posture]` (prints the whole table).
 
+### Thinking ahead: the way, hiding places, each his part (2027-01-01)
+
+The owner: "also work on the AI, path calculating. Hiding spots and strategies. When fighting with cops and military personnel". `npc/tactics.h`
+(no engine types; tests `[tactics]`), used by `npc/combat_ai.h` (one man), `npc/squad.h` (who does what) and `people/wanted_world.cpp` (the world).
+
+- **The way** (`pick_way`): from cover to cover there is more than one way - straight, past one point to either side of the middle, past two. Each is
+  measured: its length, and how many of its metres the target can see (a line every 3 m; the cars that stand there count as walls: `Block`,
+  `TownWorkSys::standing_cars`). A metre in his sight counts as 3.5. So they go round behind the parked cars, not across the square, when that
+  is not much further. None found: the navmesh's way, as before. One man a frame thinks, under a hundred lines.
+- **Hiding places** (`SearchBoard`): somebody they lost is not looked for at random. Every cover round the place where anybody saw him last, out of the searcher's
+  sight, goes on one list; the way he was running first, then near before far. Each takes one, goes there at a careful walk with the gun up,
+  looks round its corner, and it is off the list for all of them; so is a place somebody sees into on his way, and one that two of them could not reach. The
+  list grows outward, 3.5 m a second for the first five (he runs), then 1.3, to 60 m. Who is seen by somebody further off, or by a car, is known to all of
+  them two seconds later (`kRadioS`): they leave their places and run there. In the test's yard three men find somebody who sits still behind a shed in
+  13 s on average (15 at the worst); with the old random walk practically never within 90 s.
+- **Each his part** (`part_of`; a part once given is kept while it makes sense): two do the same; from three on one goes round on the side he is on already, until he
+  really stands 55 degrees round from the others, not once and then no more (four tries); from four one on each side. One with a clear view
+  stays where he is and keeps his gun on the place (`Watch`, kept 4 s after his view is gone: it changed hands every second); the others come closer from cover to cover.
+- **Not held up by small things.** Who bumps into something in a fight slips along it (`Impl::step_person`: 0.5, 1.0, 1.5 rad to one side, the same side while he is at it);
+  when he still gets no further he takes two steps aside and goes on (`steps aside at (...)` in the log). Who runs past the car that is his cover, to somewhere else, goes round it: only the
+  last 3 m to his own place beside it go straight (three officers ran to and fro in a corner of a forecourt, turned back by a cover they had long left).
+  A guard rail is solid along its own line only (`CustodySys::offroad_solid`; until 2027-01-01 each had a second one across it that nobody saw).
+- **Hurt and alone** he falls back to a cover further off, and calls for help: the security centre sends one unit more than the stars ask, for 45 s.
+- **He stops firing** (1.5 to 5 s): he reloads - that is when they run. A round past his head while he is up: the next time he comes up the other way.
+- **Soldiers and police differ.** A soldier fires at where the target was while his own run, and comes to 13 m; an officer does not fire at what he
+  does not see and stays at 20 m.
+- The log (`VIBE_LOG_WANTED=1`): `way of 24 m over 4 point(s), 3 m of it in his sight`, `his part: left`, `search for player 0: 17 place(s) ...`.
+
 ## Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice")
 
 The owner: "at least 50 different police voices from various people. Put your hands up, You are under arrest etc. make

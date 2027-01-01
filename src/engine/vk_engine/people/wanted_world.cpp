@@ -129,13 +129,16 @@ struct ArmedOne {
     bool heard = false; glm::vec3 heard_at{0.0f};      // (gunfire of a player's heard since the last frame: wanted_shot)
     float cov_t = 0.0f; bool covered = true;          // (his cover still between him and the target, looked at 4 times a second)
     npc::combat::State last_st = npc::combat::State::Idle;
+    npc::combat::Part last_part = npc::combat::Part::Press;
     float trace_t = 0.0f;                              // (VIBE_LOG_WANTED: an officer's line once a second)
     // AN OFFICER'S DUTY (npc/officer_duty.h): approach, warn at gunpoint, arrest, or the fight; his pistol out or holstered
     npc::duty::Duty duty; bool drawn = false;
     int mag = 0; float reload = 0.0f;                  // (shots since he last reloaded; seconds left of reloading - no shot meanwhile)
     float fired = 1e9f;                                // (seconds since his last shot: npc/squad.h)
     glm::vec3 last_to{0.0f};                           // (the trace's)
+    float way_wait = 0.0f, look_t = 0.0f;              // (another thinks his way out this frame: s waited; the next look round for hiding places)
     bool rounding = false;                             // (on his way round his own car's corner)
+    glm::vec3 dodge{0.0f}, dodged_at{1e9f}; float dodge_t = 0.0f; int dodges = 0;      // (something thin in his way that the navigation does not know - a lamp post: a step aside, left and right by turns, and on)
     glm::vec3 stuck_at{1e9f}; float stuck_t = 0.0f;    // (told to move and not moving: combat_ai.h Brain::blocked)
 };
 
@@ -158,6 +161,18 @@ struct WantedState {
     struct Counted { uint32_t who; int victim; double until; };
     std::vector<Counted> counted;                         // (whom a player has been charged for: once a person, not once a bullet)
     struct Call { uint32_t who; int victim; glm::vec3 from; double at; };
+    // WHERE EACH PLAYER WAS SEEN LAST, by anybody, and the hiding places round it they look into together (npc/tactics.h SearchBoard)
+    struct SeenAt { glm::vec3 pos{0.0f}, vel{0.0f}; double at = -1e9, since = -1e9; };      // (`since`: in somebody's sight without a break from then on)
+    std::unordered_map<uint32_t, SeenAt> seen_at;
+    void spot(uint32_t who, glm::vec3 p, glm::vec3 v) {
+        SeenAt& s = seen_at[who];
+        if (clock - s.at > 1.5) s.since = clock;
+        s.pos = p; s.vel = v; s.at = clock;
+    }
+    std::unordered_map<uint32_t, npc::combat::SearchBoard> boards;
+    std::unordered_map<uint32_t, double> shot_at, help;   // (his last shot; until when one more is sent after him: somebody called for help)
+    std::vector<npc::combat::Block> blocks;               // (the cars that stand round whoever thinks his way out this frame)
+    int ways_left = 0, looks_left = 0;                    // ... one a frame: no frame pays for more
     std::vector<Call> calls;                              // (armed people shot at with nobody else about: their own report, if they live to make it)
     std::unordered_map<uint32_t, wt::State> players;      // (the authority's: every player's level)
     std::unordered_map<uint32_t, wt::Arrest> arrests;
@@ -378,6 +393,7 @@ void CustodySys::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
     // car, or fired where an armed person or a police car sees it -: two stars at once, so the officers fire back
     // (game/wanted.h State::shot, npc/armed.h shot_passes). Every armed person within armed::kHearM looks all round.
     WantedState& W = ws();
+    W.shot_at[who] = W.clock;
     const glm::vec3 d = glm::normalize(dir + glm::vec3(1e-6f, 0.0f, 0.0f));
     auto clear_line = [&](glm::vec3 a, glm::vec3 b) { return sight_clear(a, b, 0.12f); };
     // Whom it is aimed at: his own eyes and ears make no witness. An armed one calls it in himself, if he is still up in a moment (W.calls).
@@ -409,7 +425,7 @@ void CustodySys::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
         if (i < W.armed.size()) {
             ArmedOne& A = W.armed[i];
             alert = A.gun.alert > 0.0f;
-            if (dist < ar::kHearM) { A.gun.alert = ar::kAlertS; A.heard = true; A.heard_at = origin - glm::vec3(0.0f, 1.6f, 0.0f); }      // (THE FIGHT: he knows where it came from)
+            if (dist < ar::kHearM) { A.gun.alert = ar::kAlertS; A.heard = true; A.heard_at = origin - glm::vec3(0.0f, 1.6f, 0.0f); if (W.clock - W.seen_at[who].at > 0.5) W.spot(who, A.heard_at, glm::vec3(0.0f)); }      // (THE FIGHT: he knows where it came from)
             if (ar::shot_passes(origin, d, c, 3.0f)) A.brain.shot_near();      // (under fire: combat_ai.h suppress)
             if (busy && (dist < kBusyCallM || ar::shot_passes(origin, d, c, ar::kShotNearM))) A.called = true;
         }
@@ -586,7 +602,8 @@ void CustodySys::wanted_tick(float dt) {
         static bool done = false;      // (from that frame on, once: a frame the tick did not run is not missed - guns3)
         if (!done && int(eng.frame_number_) >= at) { done = true; wt::State& s = W.players[self]; s.clear(); s.stars = std::clamp(st, 0, wt::kMaxStars); log::infof("[wanted] test: %d star(s) at frame %d", s.stars, at); }
     }
-    if (static const char* tg = std::getenv("VIBE_TEST_WANTED_GO"); tg) {      // VIBE_TEST_WANTED_GO=<frame>,<x>,<z>,<yaw>: the player put there at that frame
+    static const char* const go_to = std::getenv("VIBE_TEST_WANTED_GO");      // VIBE_TEST_WANTED_GO=<frame>,<x>,<z>,<yaw>[/<frame>,...]: the player put there at that frame; more of them: then there (seen, and gone)
+    for (const char* tg = go_to; tg; ) {
         int at = 0; float x = 0.0f, z = 0.0f, yaw = 0.0f;
         if (std::sscanf(tg, "%d,%f,%f,%f", &at, &x, &z, &yaw) >= 3 && int(eng.frame_number_) == at) {
             if (eng.jeep_driving() || eng.jeep_ride_ >= 0) eng.jeep_use(true);
@@ -594,6 +611,8 @@ void CustodySys::wanted_tick(float dt) {
             eng.player_.velocity = glm::vec3(0.0f); eng.prev_player_position_ = eng.player_.position; eng.player_.yaw = yaw; eng.player_.pitch = 0.0f;
             log::infof("[wanted] test: the player put at (%.0f, %.1f, %.0f) at frame %d", double(x), double(eng.player_.position.y), double(z), at);
         }
+        tg = std::strchr(tg, '/');
+        if (tg) ++tg;
     }
     // VIBE_TEST_GO_POLICE=<frame>[,<aside m>]: at that frame the local player's stars go and he is put that far (12 m) to the
     // right of the first police unit, facing it (with VIBE_TEST_INCIDENT_NEAR_POLICE: a scene beside him)
@@ -875,6 +894,7 @@ void CustodySys::wanted_tick(float dt) {
     }
     W.routes.begin();
     W.squad.begin();
+    W.ways_left = W.looks_left = 1;
     W.held.clear();
     for (size_t i = 0; i < W.armed.size(); ++i)
         if (W.armed[i].fighting && W.armed[i].brain.has_cover) W.held.push_back({ i, W.armed[i].brain.cover_at.pos });
@@ -939,7 +959,7 @@ void CustodySys::wanted_tick(float dt) {
                 }
                 sees = A.sight.seen();
             }
-            if (sees) seen_now[tg->id] = true;
+            if (sees) { seen_now[tg->id] = true; W.spot(tg->id, tg->eye - glm::vec3(0.0f, 1.6f, 0.0f), tg->vel); }
         }
         const bool hostile = tg && stars_of(tg->id) >= from;
         // ---- AN OFFICER'S DUTY (npc/officer_duty.h, 2026-12-13; the owner: officers "are not shooting or doing anything"):
@@ -977,9 +997,13 @@ void CustodySys::wanted_tick(float dt) {
         // ---- THE FIGHT (npc/combat_ai.h): where he goes, whether he may fire now
         npc::combat::Sense se;
         se.hostile = able && hostile;
-        se.mobile_officer=cop; se.run_fire = true;
+        se.mobile_officer=cop; se.run_fire = true; se.soldier = soldier;
+        if (const auto s = tg ? W.shot_at.find(tg->id) : W.shot_at.end(); s != W.shot_at.end()) se.quiet = float(W.clock - s->second);
         A.fired += dt;
         if (tg && A.fighting) se.team = W.squad.look(int(i), tg->id, v.pos);
+        // (ON THE RADIO: another further off, or a car, has had him in sight for a moment - kRadioS to say it: he knows where)
+        if (tg && A.fighting && !sees && !se.team.told)
+            if (const auto s = W.seen_at.find(tg->id); s != W.seen_at.end() && W.clock - s->second.at < 0.5 && W.clock - s->second.since > double(npc::combat::kRadioS)) { se.team.told = true; se.team.told_at = s->second.pos; }
         se.sees = sees; se.me = v.pos; se.range = sp.range;
         if (tg) se.target = tg->eye - glm::vec3(0.0f, 1.6f, 0.0f);
         se.heard = A.heard; se.heard_at = A.heard_at; A.heard = false;
@@ -1001,8 +1025,40 @@ void CustodySys::wanted_tick(float dt) {
             } else A.covered = !Q.line_clear(tg->eye, c.pos + glm::vec3(0.0f, c.low ? 0.6f : 1.4f, 0.0f));
         }
         se.covered = A.covered;
+        // ---- HE IS LOST: the hiding places round where he was seen last, one for each who searches (npc/tactics.h SearchBoard)
+        if (tg && A.fighting && !sees && (A.brain.st == npc::combat::State::Search || (A.brain.st == npc::combat::State::Fire && A.brain.unseen > npc::combat::kLostS - 0.5f))) vibe::fn_part([&] {
+            const auto s = W.seen_at.find(tg->id);
+            if (s == W.seen_at.end() || W.clock - s->second.at < 1.5) return;
+            npc::combat::SearchBoard& B = W.boards[tg->id];
+            if (B.began != s->second.at) B.trail(s->second.pos, s->second.vel, s->second.at);
+            if (W.looks_left > 0 && B.wants_places(W.clock)) {
+                --W.looks_left;
+                const float r = B.reach(W.clock);
+                W.covers.clear();
+                eng.sys<TownWorkSys>().cover_spots(B.last, r, W.covers);
+                B.add(W.covers, r, [&](glm::vec3 p) { return !Q.line_clear(eye, p + glm::vec3(0.0f, 0.7f, 0.0f)); });
+                if (lg()) log::infof("[wanted] search for player %u: %zu place(s) to hide within %.0f m of (%.1f, %.1f), %d not looked into", tg->id, B.places.size(), double(r), double(B.last.x), double(B.last.z), B.open());
+            }
+            if ((A.look_t -= dt) <= 0.0f) {
+                A.look_t = 0.2f;
+                B.look(int(i), v.pos, glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)), [&](glm::vec3 a, glm::vec3 b) { return Q.line_clear(a, b); });
+            }
+            if (const int k = B.next(int(i), v.pos, W.clock); k >= 0) {
+                se.look = true; se.look_face = B.places[size_t(k)].at; se.look_at = npc::combat::look_from(B.places[size_t(k)], v.pos);
+            }
+        });
         // The two hotel posts are rendered locally. They have no navigation agent to move.
         npc::combat::Order od = atDoor ? npc::combat::Order{} : A.brain.tick(se, dt);
+        if (od.looked && tg) W.boards[tg->id].done(int(i));
+        if (A.brain.calls_help) {      // (hurt, and alone: one unit more than his level has, for a while)
+            A.brain.calls_help = false;
+            if (tg) {
+                W.help[tg->id] = W.clock + 45.0;
+                const int car = eng.npc_->officer_car(int(i));
+                centre().help(car, soldier ? npc::Response::MilitaryPolice : npc::Response::Patrol, v.pos);
+                log::infof("[wanted] %s %zu is hurt and alone: he falls back and calls for help", soldier ? "soldier" : "officer", i);
+            }
+        }
         if (od.want_cover) {
             W.covers.clear();
             eng.sys<TownWorkSys>().cover_spots(v.pos, npc::combat::kCoverRadius, W.covers);
@@ -1048,7 +1104,7 @@ void CustodySys::wanted_tick(float dt) {
                         }
                     }
                     return false;
-                }, se.team.side, A.brain.closer);
+                }, se.team.side, A.brain.closer, A.brain.back);
             if (k >= 0) { W.covers[size_t(k)].step = step; W.covers[size_t(k)].top = top; W.covers[size_t(k)].over = over; }
             A.brain.cover(k >= 0 ? &W.covers[size_t(k)] : nullptr);
             if (k >= 0) W.held.push_back({ i, W.covers[size_t(k)].pos });
@@ -1106,7 +1162,25 @@ void CustodySys::wanted_tick(float dt) {
                     A.path_goal=glm::vec3(1e9f);
                     A.path.clear();
                     A.path_req=0;
-                } else if (!A.rounding && glm::distance(od.go, A.path_goal) > 1.5f) { A.path_req = Q.request_path(v.pos, od.go, 0.35f); A.path_goal = od.go; A.path.clear(); A.path_i = 0; }
+                } else if (!A.rounding && glm::distance(od.go, A.path_goal) > 1.5f) {
+                    // (THE WAY THAT IS SEEN LEAST - npc/tactics.h pick_way: behind what stands there, not across the open. One of them a
+                    //  frame thinks; who finds none that way asks the navigation.)
+                    const bool thinks = tg && npc::combat::flat_dist(v.pos, od.go) > 5.0f;
+                    if (thinks && W.ways_left <= 0 && A.way_wait < 0.2f) A.way_wait += dt;
+                    else {
+                        A.way_wait = 0.0f; A.path_goal = od.go; A.path.clear(); A.path_req = 0; A.path_i = 0;
+                        if (thinks && W.ways_left > 0) {
+                            --W.ways_left;
+                            W.blocks.clear();
+                            eng.sys<TownWorkSys>().standing_cars(0.5f * (v.pos + od.go), 0.5f * npc::combat::flat_dist(v.pos, od.go) + 20.0f, W.blocks);
+                            npc::combat::WithBlocks N(Q, W.blocks);
+                            npc::combat::Way w = npc::combat::pick_way(v.pos, od.go, sees ? tg->eye : A.brain.last + glm::vec3(0.0f, 1.55f, 0.0f), N, W.nav.ground);
+                            if (w.ok) { A.path = std::move(w.p); A.path_i = 1; }
+                            if (lg()) log::infof("[wanted] %s %zu: way (%.1f, %.1f) to (%.1f, %.1f): %.0f m over %zu point(s), %.0f m of it in his sight%s", soldier ? "soldier" : "officer", i, double(v.pos.x), double(v.pos.z), double(od.go.x), double(od.go.z), double(w.length), A.path.size(), double(w.open), w.ok ? "" : " - none found, the navigation's");
+                        }
+                        if (A.path.empty()) A.path_req = Q.request_path(v.pos, od.go, 0.35f);
+                    }
+                }
                 if (A.path_req && Q.path_ready(A.path_req, A.path)) { A.path_req = 0; A.path_i = A.path.size() > 1 ? 1 : 0; }
                 while (A.path_i + 1 < A.path.size() && glm::distance(glm::vec2(v.pos.x, v.pos.z), glm::vec2(A.path[A.path_i].x, A.path[A.path_i].z)) < 0.8f) ++A.path_i;
                 to = !od.sidestep && A.path_i < A.path.size() ? A.path[A.path_i] : od.go;
@@ -1122,7 +1196,7 @@ void CustodySys::wanted_tick(float dt) {
                             // Stay on the same local route until reaching the car.
                             // Resuming an older nav path at the bumper can turn
                             // the officer back towards the door he just left.
-                            if (A.brain.has_cover && A.brain.cover_at.vehicle == car) to = od.go;
+                            if (A.brain.has_cover && A.brain.cover_at.vehicle == car && npc::combat::flat_dist(od.go, A.brain.cover_at.pos) < 3.0f) to = od.go;      // (on his way to it - not when he runs elsewhere past it)
                             if (npc::duty::way_round_box(v.pos, od.go, cv.pos, cv.yaw, ck.half_l - 0.05f, ck.half_w - 0.12f, via)) {
                                 // (the way he had was made from where he was: past the corner it led him back, and he went to and fro
                                 //  between the two every picture, half a metre a second. From here a new one.)
@@ -1137,8 +1211,24 @@ void CustodySys::wanted_tick(float dt) {
                 }
                 // (BARRED: told to move and a second on the spot - combat_ai.h Brain::blocked: he fights from here)
                 if (glm::distance(v.pos, A.stuck_at) > 0.4f) { A.stuck_at = v.pos; A.stuck_t = 0.0f; }
-                else if ((A.stuck_t += dt) > 1.2f) {
-                    A.stuck_t = 0.0f; A.brain.blocked(cop); A.motion.blocked();
+                else A.stuck_t += dt;
+                if (glm::distance(v.pos, A.dodged_at) > 4.0f) A.dodges = 0;
+                if ((A.dodge_t -= dt) > 0.0f) to = A.dodge;
+                else if (A.stuck_t > 0.6f && A.dodges < 4 && !A.rounding && !od.sidestep) {
+                    glm::vec2 d(to.x - v.pos.x, to.z - v.pos.z);
+                    if (const float l = glm::length(d); l > 0.9f) {
+                        d /= l;
+                        const float side = (A.dodges & 1) == (int(i) & 1) ? 1.0f : -1.0f, wide = A.dodges < 2 ? 0.9f : 1.7f;
+                        if (!A.dodges) A.dodged_at = v.pos;
+                        ++A.dodges; A.stuck_t = 0.0f;
+                        A.dodge = v.pos + glm::vec3(-d.y * side - 0.25f * d.x, 0.0f, d.x * side - 0.25f * d.y) * wide; A.dodge_t = 0.35f + wide / std::max(od.speed, 1.0f);
+                        to = A.dodge;
+                        if (lg()) log::infof("[wanted] %s %zu steps aside at (%.1f, %.1f): something in his way", soldier ? "soldier" : "officer", i, double(v.pos.x), double(v.pos.z));
+                    }
+                }
+                if (A.stuck_t > 1.2f) {
+                    A.stuck_t = 0.0f; A.brain.blocked(cop); A.motion.blocked(); A.path_goal = glm::vec3(1e9f);
+                    if (tg && A.brain.st == npc::combat::State::Search) if (const auto b = W.boards.find(tg->id); b != W.boards.end()) b->second.give_up(int(i));
                     if (lg()) log::infof("[wanted] %s %zu is barred on his way at (%.1f, %.1f)", soldier ? "soldier" : "officer", i, double(v.pos.x), double(v.pos.z));
                 }
             } else { A.path_goal = glm::vec3(1e9f); A.path.clear(); A.path_req = 0; A.stuck_at = glm::vec3(1e9f); A.stuck_t = 0.0f; }
@@ -1162,11 +1252,12 @@ void CustodySys::wanted_tick(float dt) {
                        npc::combat::state_name(od.st), int(A.fighting), int(od.move), int(od.may_fire), int(W.aim_until[i] >= float(W.clock)), double(A.last_to.x), double(A.last_to.z), double(od.go.x), double(od.go.z), int(od.stance));
         }
         if (lg() && A.fighting && od.st != A.last_st) { log::infof("[wanted] %s %zu: %s", soldier ? "soldier" : "officer", i, npc::combat::state_name(od.st)); }
+        if (lg() && A.fighting && se.team.part != A.last_part) { log::infof("[wanted] %s %zu: his part: %s", soldier ? "soldier" : "officer", i, npc::combat::part_name(se.team.part)); A.last_part = se.team.part; }
         A.last_st = od.st;
         const auto& wound = atDoor ? solstice::room().cast.at(int(i)).injury : eng.npc_injury_[i];
         const bool crawling = wound.person(v.id,v.look) && wound.gait.low > .1f;
-        if (tg && A.fighting) W.squad.post({ int(i), tg->id, v.pos, sees, sees && A.fired < npc::combat::kFiringS, od.move && !od.sidestep, se.target });
-        const bool fire = A.gun.tick(sp, dt, !crawling && (sees || (tg && od.blind)) && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
+        if (tg && A.fighting) W.squad.post({ int(i), tg->id, v.pos, sees, (sees || od.suppress) && A.fired < npc::combat::kFiringS, od.move && !od.sidestep, sees ? se.target : A.brain.known ? A.brain.last : se.target, wound.person(v.id, v.look) ? std::min(1.0f, float(wound.damage) / 100.0f) : 0.0f, A.brain.unseen });
+        const bool fire = A.gun.tick(sp, dt, !crawling && (sees || (tg && (od.blind || od.suppress))) && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
         if (fire && !soldier && A.mag + 1 >= kPistolMag) { if (W.reload_until.size() < size_t(hotel_cast::limit)) W.reload_until.assign(size_t(hotel_cast::limit), -1.0f); W.reload_until[i] = float(W.clock) + kReloadS; }      // (the body's reload motion)
         if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; { glm::vec3 mp, md; if (eng.sys<NpcsSys>().npc_muzzle(uint32_t(i), mp, md)) gunfx_reload_begin(uint32_t(i) + 1u, mp - md * 0.14f - glm::vec3(0.0f, 0.07f, 0.0f), glm::vec3(0.0f), kReloadS, gunfx::Gun::Pistol, std::max(eng.sample_terrain_height(mp.x, mp.z), mp.y - 1.8f), false); } police_voice::note(police_voice::Note::Reload, v.pos, uint32_t(i)); if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
         if (sees && hostile) {
@@ -1180,6 +1271,7 @@ void CustodySys::wanted_tick(float dt) {
             }
         } else if (A.holding && (A.held -= dt) <= 0.0f) { eng.npc_->hold(int(i), false); A.holding = false; }
         if (od.blind && tg && hostile) { W.aim_until[i] = float(W.clock) + 0.25f; W.aim_at[i] = tg->chest; }      // (only the gun is up: it points where he knows him)
+        if (od.ready && !sees && tg && hostile) { W.aim_until[i] = float(W.clock) + 0.25f; W.aim_at[i] = od.face + glm::vec3(0.0f, 1.15f, 0.0f); }      // (he expects him there)
         if (!fire || !tg) continue;
         A.fired = 0.0f;
         // ---- a shot: hit or miss, the tracer, the sound, the flash; the others told
@@ -1191,9 +1283,15 @@ void CustodySys::wanted_tick(float dt) {
         glm::vec3 o = (body && body->drawn) ? body->eye : eye + fwd * 0.3f;
         if (glm::vec3 mp, md; od.blind && eng.sys<NpcsSys>().npc_muzzle(uint32_t(i), mp, md)) o = mp;      // (from his gun: his eye is behind the car)
         const int shows = shown(o, tg->eye, tg->chest, tg->in_car);      // (armed.h: his cover stops it)
-        const bool at_cover = shows == 0;
+        const bool at_cover = shows == 0 && !od.suppress;
         if (hit && ar::shown_k(shows) < 1.0f) hit = A.rng.next() < ar::shown_k(shows);
-        const glm::vec3 d = ar::shot_dir(o, ar::shown_at(shows, tg->eye, tg->chest), hit || at_cover, A.rng);
+        glm::vec3 d = ar::shot_dir(o, ar::shown_at(shows, tg->eye, tg->chest), hit || at_cover, A.rng);
+        if (od.suppress) {      // (at the place where he was, over what he is behind: nobody is seen, nobody is hit)
+            hit = false;
+            const glm::vec3 to = od.face + glm::vec3(1.6f * (A.rng.next() - 0.5f), 1.05f + 0.7f * A.rng.next(), 1.6f * (A.rng.next() - 0.5f));
+            d = glm::normalize(to - o + glm::vec3(1e-5f, 0.0f, 0.0f));
+            if (!Q.line_clear(o, o + d * std::min(4.0f, glm::distance(o, to)))) continue;      // (not into the wall before him)
+        }
         ++W.shots; W.hits += hit ? 1 : 0;
         // (the others armed near him hear it: they look all round - a guard with his back to the road turns)
         for (size_t j = 0; j < eng.npc_views_.size() && j < W.armed.size(); ++j)
@@ -1217,7 +1315,7 @@ void CustodySys::wanted_tick(float dt) {
             if (i < W.reload_until.size() && W.reload_until[i] >= float(W.clock) + kReloadS - 0.01f) e.v += 2.0f;
             eng.net_->send_event(e);
         }
-        if (lg()) log::infof("[wanted] %s %zu fires at player %u, %.0f m: %s", soldier ? "soldier" : "officer", i, tg->id, double(td), hit ? "HIT" : at_cover ? "his cover" : "miss");
+        if (lg()) log::infof("[wanted] %s %zu fires at player %u, %.0f m: %s", soldier ? "soldier" : "officer", i, tg->id, double(td), hit ? "HIT" : od.suppress ? "where he was" : at_cover ? "his cover" : "miss");
         if (!hit) continue;
         if (tg->local) wanted_player_hit(sp.damage, o, d);
         else if (eng.net_) {
@@ -1261,6 +1359,7 @@ void CustodySys::wanted_tick(float dt) {
         W.seen = seen_now;
         for (const Target& t : targets) {
             if (stars_of(t.id) <= 0) { W.report.erase(t.id); continue; }
+            if (W.seen.count(t.id)) W.spot(t.id, t.eye - glm::vec3(0.0f, 1.6f, 0.0f), t.vel);      // (a car's crew saw him: who is on foot hears it)
             if (W.seen.count(t.id) || !W.report.count(t.id))
                 W.report[t.id] = t.eye - glm::vec3(0.0f, 1.6f, 0.0f);
         }
@@ -1278,7 +1377,8 @@ void CustodySys::wanted_tick(float dt) {
             if (st <= 0) continue;
             const glm::vec3 report = W.report.at(t.id);
             if (st>=wt::kFighterStars && !W.air.active) W.air={t.id,{report.x,report.z},true};
-            const int want = wt::units_for(st);
+            const auto asked = W.help.find(t.id);
+            const int want = std::min(wt::kMaxStars, wt::units_for(st) + (asked != W.help.end() && asked->second > W.clock ? 1 : 0));
             using Response=npc::Response;
             std::vector<std::pair<float, npc::World::PoliceUnit*>> cand;
             // (THE CLOSEST, BY THE ROADS: a car a street away across the river is not near)

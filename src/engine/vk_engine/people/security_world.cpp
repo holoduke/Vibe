@@ -244,11 +244,13 @@ bool CustodySys::offroad_solid(glm::vec3 p, float r) const {
     eng.sys<RoadFurnitureSys>().hw_rail_boxes(p, r + 3.0f, rails);
     for (const auto& b : rails) {
         const glm::vec2 d(p.x - b.center.x, p.z - b.center.z);
+        if (b.center.y + b.half_extents.y < p.y + 0.45f || b.center.y - b.half_extents.y > p.y + 3.0f) continue;      // (as a collider's: another road's, below or above)
+        // (its own z along it, turned about the vertical: z = (sin, cos). Tried both ways round until 2027-01-01: every rail had another
+        //  across it that nobody saw, and who ran there stood against nothing.)
         const float cs_ = std::cos(b.yaw), sn = std::sin(b.yaw);
-        const glm::vec2 l(d.x * cs_ + d.y * sn, -d.x * sn + d.y * cs_);
+        const glm::vec2 l(d.x * cs_ - d.y * sn, d.x * sn + d.y * cs_);
         const float ex = std::max(std::abs(l.x) - b.half_extents.x, 0.0f), ez = std::max(std::abs(l.y) - b.half_extents.z, 0.0f);
-        const float fx = std::max(std::abs(l.y) - b.half_extents.x, 0.0f), fz = std::max(std::abs(l.x) - b.half_extents.z, 0.0f);
-        if (std::min(ex * ex + ez * ez, fx * fx + fz * fz) < r * r) return true;
+        if (ex * ex + ez * ez < r * r) return true;
     }
     for (const rockf::Inst& in : rockf::instances())
         if (in.piece >= 0 && in.hi.y > p.y + 0.3f && p.x > in.lo.x - r && p.x < in.hi.x + r && p.z > in.lo.z - r && p.z < in.hi.z + r) return true;
@@ -359,11 +361,8 @@ void CustodySys::security_tick(float dt) {
             std::vector<PhysicsWorld::OrientedBox> rails;
             eng.sys<RoadFurnitureSys>().hw_rail_boxes(c, half * 1.42f + 3.0f, rails);
             for (const auto& r : rails) {
-                // (offroad_solid tries a rail both ways round its yaw; so does this: the longer side along, and across)
-                npc::LandBox b; b.c = glm::vec2(r.center.x, r.center.z);
-                const float lo = std::min(r.half_extents.x, r.half_extents.z), hi = std::max(r.half_extents.x, r.half_extents.z);
-                b.yaw = r.yaw; b.hl = hi; b.hw = lo; out.push_back(b);
-                b.yaw = r.yaw + 1.5707963f; out.push_back(b);
+                npc::LandBox b; b.c = glm::vec2(r.center.x, r.center.z);      // (as offroad_solid: its own z along (sin, cos); a LandBox counts from (sin, -cos))
+                b.yaw = 3.1415927f - r.yaw; b.hl = r.half_extents.z; b.hw = r.half_extents.x; out.push_back(b);
             }
             for (const rockf::Inst& in : rockf::instances()) {
                 if (in.piece < 0 || in.hi.x < x0 || in.lo.x > x1 || in.hi.z < z0 || in.lo.z > z1) continue;

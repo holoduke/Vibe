@@ -50,6 +50,13 @@ const char* said_of(IncidentKind k) {
 }
 }  // namespace
 
+void SecurityCentre::help(int unit, Response type, glm::vec3 at) {
+    SecUnit u; u.id = unit; u.type = type;
+    const radio::Net net = radio::net_of(type);
+    send(net, radio::Say::Help, unit, at, (unit >= 0 ? name(u) + ": I" : std::string("I")) + " am hit, and alone, " + where(at) + ". I need help!");
+    send(net, radio::Say::Backup, -1, at, "All units: one of us is hurt, " + where(at) + ". The next nearest goes there now.");
+}
+
 void SecurityCentre::hunt(uint32_t who, int level, bool seen, glm::vec3 at, const std::vector<SecUnit>& units, const std::vector<int>& on_it) {
     using radio::Net; using radio::Say;
     const auto it = hunts_.find(who);

@@ -2,6 +2,7 @@
 // people/taxi_world.cpp, people/works_world.cpp, people/vehicle_space_world.cpp, people/nav_glue.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
 
+namespace vibe::npc::combat { struct Block; }
 namespace vibe {
 
 using TownWorkSys = VulkanEngine::Sys<struct TownWorkSysTag>;
@@ -17,6 +18,7 @@ template<> struct VulkanEngine::Sys<TownWorkSysTag> : SysBase {
     // thread, fed the players, the tiles' ground, the packages' bakes and the obstacles; the host's (or a game alone).
     void nav_tick(float dt);      // (npc_tick) feed it, the debug view's snapshot, its log
     void nav_debug_draw();      // (the HUD's pass) VIBE_NAV_DEBUG: the mesh, the paths, cover
+    void standing_cars(glm::vec3 c, float r, std::vector<npc::combat::Block>& out);      // every car that stands within r: the traffic's, the players', the parked ones
     void cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out);      // places to hide within r: walls, cars, trees
     npc::NavQuery* nav_query();      // the navmesh's queries (null: none yet) - the fight's, the people's
     void      works_tick(float dt, float fast);      // (npc_tick) the teams: made, fed the holes in the roads, stepped, sent; what they do to the ground

@@ -21,7 +21,8 @@ TEST_CASE("squad: one runs while the others fire, half of them at most", "[squad
     CHECK(t.may_run());
     CHECK_FALSE(q.look(0, 1u, glm::vec3(0)).may_run());                      // (nobody but himself fires)
     CHECK(q.look(0, 1u, glm::vec3(0)).side == 0);
-    CHECK(t.side == -1); CHECK(q.look(2, 1u, glm::vec3(8, 0, 0)).side == 0); CHECK(q.look(3, 1u, glm::vec3(12, 0, 0)).side == 1);
+    CHECK(t.side == 1); CHECK(q.look(2, 1u, glm::vec3(8, 0, 0)).side == 0); CHECK(q.look(3, 1u, glm::vec3(12, 0, 0)).side == -1);      // (each on the side he is on)
+    CHECK(q.look(0, 1u, glm::vec3(0)).part == Part::Watch);                  // (the one who sees him keeps his eye on him)
     Team two; two.mates = 3; two.covering = 1; two.running = 2;
     CHECK_FALSE(two.may_run());
     CHECK(q.look(77, 5u, glm::vec3(0)).may_run());                           // (alone)

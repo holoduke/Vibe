@@ -126,6 +126,8 @@ class SecurityCentre {
     const radio::Log& radio() const { return radio_; }
     // A HUNT, as it is now (every tick, while `who` is wanted and once after): its level, whether he is in sight, where he is or was last
     // seen, and the units that are on it. What changed since the last time is said on the radio.
+    // One of `unit` (-1: a soldier of no unit) is hurt and alone in the fight, and asks for more.
+    void help(int unit, Response type, glm::vec3 at);
     void hunt(uint32_t who, int level, bool seen, glm::vec3 at, const std::vector<SecUnit>& units, const std::vector<int>& on_it);
 
     // The unit could not take the order (the place is nowhere near a road it drives): the incident is closed

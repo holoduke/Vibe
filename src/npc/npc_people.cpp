@@ -2055,12 +2055,29 @@ void World::Impl::step_person(Agent& a, float dt) {
             }
             glm::vec3 next = a.pos + glm::vec3(go.x, 0.0f, go.y) * st;
             // (on the open land: its height, no climbing more than a step; on a floor - away from the land's height - level)
-            bool ok = go != glm::vec2(0.0f);
-            if (ground_h) {
-                const float g0 = ground_h(a.pos.x, a.pos.z), g1 = ground_h(next.x, next.z);
-                if (std::abs(g0 - a.pos.y) < 0.5f) { next.y = g1; ok = ok && std::abs(g1 - a.pos.y) <= 1.0f + 0.4f * st; }      // (a step: as an officer's, npc/officer_scene.h kOfficerStep)
+            const auto may_step = [&](glm::vec3& n) {
+                if (ground_h) {
+                    const float g0 = ground_h(a.pos.x, a.pos.z), g1 = ground_h(n.x, n.z);
+                    if (std::abs(g0 - a.pos.y) < 0.5f) { n.y = g1; if (std::abs(g1 - a.pos.y) > 1.0f + 0.4f * st) return false; }      // (a step: as an officer's, npc/officer_scene.h kOfficerStep)
+                }
+                return !(solid && solid(n, 0.35f));
+            };
+            bool ok = go != glm::vec2(0.0f) && may_step(next);
+            // SOMETHING STANDS THERE (a lamp post, a corner, a railing): along it, on one side - the same while he is at it - and on.
+            a.slip_t -= dt;
+            if (!ok && a.fight && go != glm::vec2(0.0f) && dist > 0.6f) {
+                const glm::vec2 on = go;
+                for (int k = 0; k < 2 && !ok; ++k) {
+                    for (const float w : { 0.5f, 1.0f, 1.5f }) {
+                        const float c = std::cos(w), s = std::sin(w) * a.slip;
+                        go = glm::vec2(on.x * c - on.y * s, on.x * s + on.y * c);
+                        next = a.pos + glm::vec3(go.x, 0.0f, go.y) * st;
+                        if ((ok = may_step(next))) break;
+                    }
+                    if (ok) a.slip_t = 1.0f;
+                    else { a.slip = -a.slip; if (a.slip_t > 0.0f) break; }      // (an inner corner: back the other way, from the next step)
+                }
             }
-            if (ok && solid && solid(next, 0.35f)) ok = false;
             if (ok) {
                 a.pos=next;
                 a.speed=a.walk_v=a.fight && a.role==Officer && dt>0.f ? st/dt : v;

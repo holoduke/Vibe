@@ -108,6 +108,7 @@ add_executable(vibe_tests
     test_posts.cpp
     test_wanted.cpp
     test_squad.cpp
+    test_tactics.cpp
     test_police_voice.cpp
     test_turn_round.cpp
     test_manoeuvre.cpp
