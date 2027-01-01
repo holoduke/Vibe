@@ -21,7 +21,10 @@
 #include "engine/upscale_inputs.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <future>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -51,15 +54,23 @@ static_assert(sizeof(DeferredLightingPC) == 256,
 // 3440 x 1440 under FSR 3 (2649 x 1094 drawn) those pixels cost the high-flight view 0.97 ms. Now a small variant of
 // the same file (DL_PASSTHRU: everything after those branches compiled out) runs first, shades exactly those pixels
 // and writes kDlMaskMarked into a D16 mask; the lighting pipeline is drawn after it with LESS against the mask,
-// early fragment tests, so a marked pixel never starts the big shader. Both draws get their depth from the
-// viewport (minDepth = maxDepth = kDlMaskMarked), the mask is cleared to 1. VIBE_DL_ONE_DRAW=1 skips the
+// early fragment tests, so a marked pixel never starts the big shader. VIBE_DL_ONE_DRAW=1 skips the
 // pass-through draw: the cleared mask lets the lighting pipeline run on every pixel, as before.
+//
+// ONE PROGRAM A KIND OF SURFACE (2027-01-01; docs/systems/rendering.md, same place). The first draw also marks what a lit pixel is:
+// a leaf or blade, ordinary material, or anything else (not written: the cleared 1). The lighting is then drawn once for each kind, EQUAL
+// against its mark (the draw's depth is the viewport's, minDepth = maxDepth = the mark), leaves and ordinary material with a program
+// that knows its material (deferred_lighting.frag kDlKind: a third to a half less time there). Those two are built in the background;
+// until they are ready the whole program draws their pixels. VIBE_DL_ONE_PROGRAM=1: always.
 namespace {
 constexpr VkFormat kDlMaskFormat = VK_FORMAT_D16_UNORM;
-constexpr float kDlMaskMarked = 0.5f;
+constexpr float kDlMaskOther = 1.0f, kDlMaskPlain = 0.4f, kDlMaskLeaf = 0.6f;      // (KEEP IN STEP with deferred_lighting.frag; multiples of 1 / 65535, so a D16 holds them as they are)
+constexpr struct { float mark; int constant; } kDlKinds[] = { { kDlMaskLeaf, 2 }, { kDlMaskPlain, 1 } };
 struct DlSplit {
     VkShaderModule frag = VK_NULL_HANDLE;
     VkPipeline pipeline = VK_NULL_HANDLE;      // the pass-through draw
+    VkPipeline kind[std::size(kDlKinds)]{};    // the lighting of one kind of surface
+    std::future<VkPipeline> kind_job[std::size(kDlKinds)];
     VkImage image = VK_NULL_HANDLE;            // the mask, render size (made at first use after a size change)
     VmaAllocation alloc = nullptr;
     VkImageView view = VK_NULL_HANDLE;
@@ -169,8 +180,8 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         deferred_lighting_frag_ = vkpipe::load_shader_module(device_, sd + variant);
 
         refl_tr_start(device_, pipeline_cache_, deferred_lighting_pipeline_layout_, g_rt.pos_fetch);
-        // THE PASS IN TWO DRAWS (record_deferred_lighting below): the lighting pipeline is tested against the pass-through
-        // mask - a pixel the pass-through draw marked (depth kDlMaskMarked) fails LESS and never starts the big shader.
+        // THE PASS IN TWO DRAWS (render_deferred_lighting below): the lighting pipelines are tested against the pass-through
+        // mask - only the pixels that hold the draw's own mark start its shader.
         vkpipe::GraphicsPipelineConfig cfg{};
         cfg.vert = deferred_lighting_vert_;
         cfg.frag = deferred_lighting_frag_;
@@ -179,7 +190,7 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         cfg.depth_format  = kDlMaskFormat;
         cfg.depth_test    = true;
         cfg.depth_write   = false;
-        cfg.depth_compare = VK_COMPARE_OP_LESS;
+        cfg.depth_compare = VK_COMPARE_OP_EQUAL;
         cfg.own_depth     = true;      // (the mask is no scene depth: the reversed-depth flip must not touch it)
         cfg.cull          = VK_CULL_MODE_NONE;
         cfg.vbindings.clear();
@@ -194,6 +205,12 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
             pc.depth_write = true;
             pc.depth_compare = VK_COMPARE_OP_ALWAYS;
             vkpipe::build_graphics_pipeline_startup(device_, pc, &s.pipeline);
+            static const bool one_program = std::getenv("VIBE_DL_ONE_PROGRAM") != nullptr;      // VIBE_DL_ONE_PROGRAM=1: every surface lit by the whole program, as before (to compare)
+            for (size_t k = 0; k < std::size(kDlKinds) && !one_program; ++k) {
+                vkpipe::GraphicsPipelineConfig kc = cfg;
+                kc.frag_constant = kDlKinds[k].constant;
+                s.kind_job[k] = vkpipe::build_graphics_pipeline_async(device_, kc, 1);
+            }
         }
     }
 
@@ -249,6 +266,11 @@ void VulkanEngine::destroy_deferred_lighting() {
     }
     {
         DlSplit& s = dl_split();
+        for (size_t k = 0; k < std::size(kDlKinds); ++k) {
+            if (s.kind_job[k].valid()) s.kind[k] = s.kind_job[k].get();
+            if (s.kind[k]) vkDestroyPipeline(device_, s.kind[k], nullptr);
+            s.kind[k] = VK_NULL_HANDLE;
+        }
         if (s.pipeline) vkDestroyPipeline(device_, s.pipeline, nullptr);
         if (s.frag) vkDestroyShaderModule(device_, s.frag, nullptr);
         s.pipeline = VK_NULL_HANDLE; s.frag = VK_NULL_HANDLE;
@@ -654,7 +676,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     vp.x = 0.0f; vp.y = 0.0f;
     vp.width  = static_cast<float>(render_extent_.width);
     vp.height = static_cast<float>(render_extent_.height);
-    vp.minDepth = kDlMaskMarked; vp.maxDepth = kDlMaskMarked;      // (both draws: every fragment's depth is the mark)
+    vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
     vkCmdSetViewport(cmd, 0, 1, &vp);
     VkRect2D sc{ {0, 0}, render_extent_ };
     vkCmdSetScissor(cmd, 0, 1, &sc);
@@ -749,8 +771,19 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, dl_split().pipeline);
                 vkCmdDraw(cmd, 3, 1, 0, 0);
                 if (prof_detail_) prof_mark(cmd, "deferred_lighting_mask");
+                DlSplit& s = dl_split();
+                for (size_t k = 0; k < std::size(kDlKinds); ++k) {
+                    if (s.kind_job[k].valid() && s.kind_job[k].wait_for(std::chrono::seconds(0)) == std::future_status::ready) s.kind[k] = s.kind_job[k].get();
+                    vp.minDepth = vp.maxDepth = kDlKinds[k].mark;
+                    vkCmdSetViewport(cmd, 0, 1, &vp);
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s.kind[k] ? s.kind[k] : deferred_lighting_pipeline_);
+                    vkCmdDraw(cmd, 3, 1, 0, 0);
+                    if (prof_detail_) prof_mark(cmd, k ? "deferred_lighting_plain" : "deferred_lighting_leaf");
+                }
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, deferred_lighting_pipeline_);
             }
+            vp.minDepth = vp.maxDepth = kDlMaskOther;
+            vkCmdSetViewport(cmd, 0, 1, &vp);
             vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
             break;

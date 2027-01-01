@@ -139,9 +139,12 @@ VkPipeline build_graphics_pipeline(VkDevice device, const GraphicsPipelineConfig
     }
     // Fragment stage is optional — depth-only shadow passes drop it so
     // the rasteriser writes only depth and no color.
+    const VkSpecializationMapEntry constant_at{ 0, 0, sizeof(int) };
+    const VkSpecializationInfo constant{ 1, &constant_at, sizeof(int), &cfg.frag_constant };
     if (cfg.frag) {
         stages[stage_count].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         stages[stage_count].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        if (cfg.frag_constant >= 0) stages[stage_count].pSpecializationInfo = &constant;
         stages[stage_count].module = cfg.frag;
         stages[stage_count].pName = "main";
         ++stage_count;
@@ -577,7 +580,8 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
         const ModuleInfo& m = fm.name.empty() ? vm : fm;
         const size_t outs = cfg.color_formats.empty() ? size_t(cfg.color_attachment_count) : cfg.color_formats.size();
         BuildEntry e;
-        e.key = (m.name.empty() ? std::string("unknown") : m.name) + ":" + std::to_string(outs) + (cfg.enable_vrs ? "v" : "");
+        e.key = (m.name.empty() ? std::string("unknown") : m.name) + ":" + std::to_string(outs) + (cfg.enable_vrs ? "v" : "") +
+                (cfg.frag_constant > 0 ? "c" + std::to_string(cfg.frag_constant) : std::string());
         e.label = plain_label(m.name);
         std::lock_guard<std::mutex> lk(g_q_mutex);
         times_load_locked();

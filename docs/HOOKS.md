@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1536 hooks.
+1537 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -124,6 +124,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_DLSS_FG` | `engine/vk_engine/render/dlss.cpp` |  | Working on it |
 | `VIBE_DLSS_RR_PRESET` | `engine/vk_engine/render/dlss.cpp` |  | Graphics quality rows (2026-11-23) |
 | `VIBE_DL_ONE_DRAW` | `engine/vk_engine/render/deferred_lighting.cpp` |  | Sky and pre-lit pixels skip the lighting shader (2026-12-20, "rplay") |
+| `VIBE_DL_ONE_PROGRAM` | `engine/vk_engine/render/deferred_lighting.cpp` | VIBE_DL_ONE_PROGRAM=1: every surface lit by the whole program, as before (to compare) | One program a kind of surface (2027-01-01) |
 | `VIBE_DOF_DEBUG` | `engine/vk_engine/render/post_fx.cpp` | VIBE_DOF_DEBUG=1: the depth of field's circles as colours (dof_comb.comp) | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_DUMP_DEFAULTS` | `engine/vk_engine/core/settings.cpp` | VIBE_DUMP_DEFAULTS=<file>: writes what a new installation starts with (the code's defaults, before any settings file is read) | "I want to change ..." -> open this |
 | `VIBE_DUMP_DELTA` | `engine/vk_engine/terrain/terrain_textures.cpp` | VIBE_DUMP_DELTA=<x>,<z>: the land's height above its baseline round that place, 3 m apart (cm), to the log. | Grass mask: the slope is never the saved one (2026-11-25) |
@@ -1439,7 +1440,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_SPOT_BUY` | `levels/city/code/spotting.cpp` | VIBE_TEST_SPOT_BUY=<frame>[,<n>]: buys at the counter from that frame on, one every 30 frames (tests) | The HUD's look (2026-12-07) |
 | `VIBE_TEST_SQUAD` | `npc/npc.cpp` | VIBE_TEST_SQUAD=1: the runners as one column of twelve, two abreast (the trailer) | The trailer |
 | `VIBE_TEST_STAGES` | `engine/vk_engine/player/tps.cpp` | VIBE_TEST_STAGES=<start>,<frames>:<weapon><f/t>[<orbit>][@<body>]/..: several views of the held weapon in one run (weapon, first or third person, the picture... | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
-| `VIBE_TEST_STANCE` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_STANCE=<n>[,1]: every officer with his pistol out holds himself so (npc/cover_stance.h Stance), 1: down behind his cover (pictures of each) | A shootout in the street: hiding, coming up, leaning out (2027-01-01) |
+| `VIBE_TEST_STANCE` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_STANCE=<n>[,1]: every officer with his pistol out holds himself so (npc/cover_stance.h Stance; 7 aims at the player too), 1: down behind his cover ... | A shootout in the street: hiding, coming up, leaning out (2027-01-01) |
 | `VIBE_TEST_STEEP` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  |  |
 | `VIBE_TEST_STEP_OUT` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_RACE=run/quick/results/wreck/armed: a race at the dirt track run by hooks (levels/city/code/race_game.cpp); the camera's hold is off with it (and o... | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_TEST_STONE_CARPET` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/render/world_render.cpp` |  | The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2") |

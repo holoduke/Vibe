@@ -38,6 +38,8 @@ VkShaderModule load_shader_module(VkDevice device, const std::string& spv_path);
 struct GraphicsPipelineConfig {
     VkShaderModule vert = VK_NULL_HANDLE;
     VkShaderModule frag = VK_NULL_HANDLE;
+    // The fragment shader's constant 0 (layout(constant_id = 0)): one source, a program for each value (deferred_lighting.cpp). < 0: none set.
+    int frag_constant = -1;
     // Optional tessellation stages. When both are set, the builder adds
     // the TESC/TESE stages, switches input-assembly topology to
     // PATCH_LIST, and emits a VkPipelineTessellationStateCreateInfo with

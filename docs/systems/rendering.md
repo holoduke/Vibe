@@ -173,9 +173,21 @@ The passes this touches are unchanged within the run-to-run spread (the sums mov
 The deferred lighting pass ([deferred_lighting.cpp](../../src/engine/vk_engine/render/deferred_lighting.cpp) `record_deferred_lighting`, [deferred_lighting.frag](../../shaders/deferred_lighting.frag)) is drawn in two full-screen draws inside one rendering:
 
 1. `deferred_lighting_pass.frag` (the same source with `DL_PASSTHRU`: everything after the pass-through branches is compiled out) runs on every pixel. `dl_pass_through` decides: the sky, and every pixel the visibility pass does not light either (`lv_lit_pixel`: the raymarched ground, self-lit panes, water, anything with no albedo). Those it shades as before (sky colour, flashlight beam, ground decals on water, haze on self-lit panes, the water overlay) and marks in a D16 mask at render size; the rest it discards.
-2. The lighting pipeline is drawn with a depth test (LESS) against the mask and `early_fragment_tests`: a marked pixel never starts the big shader. The shader is unchanged otherwise; its history and filter stores happen only on the pixels it lights, as before.
+2. The lighting pipeline is drawn with a depth test (EQUAL) against the mask and `early_fragment_tests`: a marked pixel never starts the big shader. The shader is unchanged otherwise; its history and filter stores happen only on the pixels it lights, as before.
 
-Both draws take their depth from the viewport (`minDepth = maxDepth = 0.5`), the mask is cleared to 1 each frame and not stored. It is made at first use after a size change (`destroy_depth_image` frees it). The material picture of `VIBE_RM_SKIP` (bit 536870912) sends every non-sky pixel to the lighting pipeline, which draws it. `VIBE_DL_ONE_DRAW=1` skips the first draw: the cleared mask lets the lighting pipeline run on every pixel, as before (to compare).
+The first draw writes its marks (`gl_FragDepth`), the lighting takes its depth from the viewport (`minDepth = maxDepth` = the mark it is after); the mask is cleared to 1 each frame and not stored. It is made at first use after a size change (`destroy_depth_image` frees it). The material picture of `VIBE_RM_SKIP` (bit 536870912) sends every non-sky pixel to the lighting pipeline, which draws it. `VIBE_DL_ONE_DRAW=1` skips the first draw: the cleared mask lets the lighting pipeline run on every pixel, as before (to compare).
+
+### One program a kind of surface (2027-01-01)
+
+Nearly every lit pixel is ordinary material (1) or a leaf or blade (2), and each carried the code for skin, hair, cloth, car paint, signs, brushed metal and road through its whole lighting. The first draw now marks those two kinds in the mask as well (0.2 done, 0.4 ordinary, 0.6 leaf; anything else is not written: 1), and the lighting is drawn once a kind, EQUAL against its mark. The same module is built three times with a different `layout(constant_id = 0) kDlKind`: with 1 or 2 the compiler knows the material and drops the rest (`GraphicsPipelineConfig::frag_constant`). The two small ones are built in the background; until they are ready the whole program draws their pixels. `VIBE_DL_ONE_PROGRAM=1`: always (to compare).
+
+| `deferred_lighting_main`, 3440 x 1400, owner's settings | before | after |
+|---|---|---|
+| field and trees (G300,1.7,900) | 1.17 | 0.95 |
+| yard with lamps (G532,2,1945) | 2.22 | 1.75 |
+| by the castle's chapel (G60,1.7,135) | 1.51 | 1.22 |
+
+Five views with the clock stopped: the same picture, as far as two runs of the same program are the same. A new look for one material goes behind its `material_id` as before, and costs the others nothing now.
 
 Why: the lighting shader is one large program, and a pixel that only hands its colour on still took one of its slots. At the owner's 3440 x 1440 under FSR 3 (2649 x 1094 drawn) that was 0.97 ms of the high-flight view. Measured (RTX 4080, [lighting performance](../LIGHTING_PERFORMANCE.md#the-owners-resolution-3440-x-1440-on-both-upscaler-paths-2026-12-20-rplay)): `deferred_lighting_main` on FSR 3 at 3440 x 1440 meadow 1.19 -> 0.90 ms, coast 4.70 -> 4.05, high flight 0.97 -> 0.61, forest 4.12 -> 4.23 (nearly all lit: the extra draw, within the noise). Mask memory: 5.8 MB at 2649 x 1094.
 

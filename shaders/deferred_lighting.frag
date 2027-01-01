@@ -42,6 +42,13 @@ layout(location = 0) out vec4 outColor;
 // pass-through variant - it discards and writes the mask, which must not happen for a discarded pixel.
 #ifndef DL_PASSTHRU
 layout(early_fragment_tests) in;
+// ONE PROGRAM A KIND OF SURFACE (2027-01-01; deferred_lighting.cpp DlKind). Nearly every lit pixel is ordinary material (1) or a leaf or blade (2), and
+// carried the code of skin, hair, cloth, car paint, signs, brushed metal and road through all of its lighting. The pass is drawn once for each: with
+// the constant 1 or 2 the compiler knows the material and drops the rest; 0: any surface. Same source, same picture.
+layout(constant_id = 0) const int kDlKind = 0;
+#else
+// (the mask: what the lighting's draws are tested against, KEEP IN STEP with deferred_lighting.cpp kDlMask*. Not written: any other surface.)
+const float kDlMaskMarked = 0.2, kDlMaskPlain = 0.4, kDlMaskLeaf = 0.6;
 #endif
 
 layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
@@ -594,15 +601,24 @@ void dl_main(ivec2 frag, float z_buf) {
     // albedo and material to discard a pixel that the lit draw will own.
     vec4 g0 = texelFetch(u_gbuffer0, frag, 0);
     vec3 albedo = g0.rgb;
-    int  material_id = surface_material(int(g0.a * 255.0 + 0.5));
 #ifdef DL_PASSTHRU
-    if ((int(scene.globe_info.w) & 1610612736) == 536870912 || lv_lit_pixel(material_id, albedo, z)) discard;
+    int  material_id = surface_material(int(g0.a * 255.0 + 0.5));
+    if ((int(scene.globe_info.w) & 1610612736) == 536870912) discard;
+    if (lv_lit_pixel(material_id, albedo, z)) {
+        if (material_id == 1) gl_FragDepth = kDlMaskPlain;
+        else if (material_id == 2 && texelFetch(u_gbuffer1, frag, 0).a > 0.83) gl_FragDepth = kDlMaskLeaf;
+        else discard;
+        outColor = vec4(0.0);      // (drawn over by its own program)
+        return;
+    }
     // Most forward-lit surfaces already have their final colour. main()
     // still composites water over them after this early return.
     if (scene.flash_pos.w <= 0.0 && material_id != 5 && (scene.lp_flags.x & kGiDbg) == 0) {
         outColor = vec4(texelFetch(u_scene_color, frag, 0).rgb, 0.0);
         return;
     }
+#else
+    int  material_id = kDlKind != 0 ? kDlKind : surface_material(int(g0.a * 255.0 + 0.5));
 #endif
     vec3 rel_pos = dl_relative(ndc, z_buf);
     vec3 world_pos = scene.camera_pos.xyz + rel_pos;
@@ -687,7 +703,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // gbuffer1.b: terrain = POM relief sun visibility, else roughness.
     // gbuffer1.a (2 bits): 1 = foliage, 2/3 = metal, 0 = dielectric.
     float relief_vis = (material_id == 3) ? g1.b : 1.0;
-    bool  leafy     = g1.a > 0.83;                          // leaves / needles
+    bool  leafy     = kDlKind == 2 || g1.a > 0.83;          // leaves / needles
     bool  foliage   = leafy || (g1.a > 0.17 && g1.a < 0.5);  // + bark / rocks of the vegetation
     bool  bark      = foliage && !leafy;                    // trunks, branches, rocks: solid
     vec3 N = octa_decode(g1.xy);
@@ -3139,6 +3155,9 @@ void main() {
     ivec2 px = ivec2(gl_FragCoord.xy);
     float z_buf = texelFetch(u_depth, px, 0).r;
     water_over(px, z_buf);
+#ifdef DL_PASSTHRU
+    gl_FragDepth = kDlMaskMarked;
+#endif
     dl_main(px, z_buf);
     if (g_over_t >= 0.0) {
         outColor.rgb = outColor.rgb * g_over_T + g_over;
