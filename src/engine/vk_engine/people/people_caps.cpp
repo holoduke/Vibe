@@ -87,7 +87,7 @@ void FacesSys::people_caps_fill(SceneUBO& d) {
         if (a && !a->corpse && a->person) {
             const PersonLook L = people_look(a->person, a->dress);
             bm = bm * glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width));
-            wide = L.width;
+            wide = L.width * bodytype::girth(L.shape);
         }
         const std::vector<glm::vec3>* g = build > 0 && build < kPeopleBuilds && eng.people_ && eng.people_->build_joints[build].size() >= eng.body_bones_.size()
                                         ? &eng.people_->build_joints[build] : nullptr;

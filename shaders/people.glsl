@@ -1060,6 +1060,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
          L3 = people_rows[base + kPeopleLookRow + 3], L4 = people_rows[base + kPeopleLookRow + 4];
     if (part <= 1) {                           // skin: the head's, the body's - the identity's tile of the skin atlas
         if (L3.a>3.5 && part==1 && g_people_rest.y<.37) return football_sock(L3.rgb,L2.rgb);
+        // (2027-01-01: bare ankles between an officer's or a medic's trousers and his shoes: dark socks, ribbed)
+        if (part == 1 && L3.a < -0.5 && L3.a > -3.5 && g_people_rest.y < 0.34) {
+            g_people_mat = 11; g_people_rough = 0.9;
+            float rib = 0.5 + 0.5 * cos(atan(g_people_rest.z + 0.02, abs(g_people_rest.x) - 0.11) * 46.0);
+            return vec3(0.016, 0.018, 0.026) * (0.75 + 0.5 * rib);
+        }
         int  id = int(L0.a + 0.5);
         vec2 as = mh_atlas_size(textureSize(u_albedo[kPeopleMhSlot], 0), kMhAtlasW);
         int  cols = max(int(as.x / kMhSkinTile.x), 1);
@@ -1162,7 +1168,16 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             return vec3(0.070, 0.078, 0.042) * (0.85 + 0.15 * step(0.5, fract(g_people_rest.y * 420.0)));      // (the webbing's ribs)
         }
         if (part == 11) return people_shoe_dye(c.rgb, people_rows[base + kPeopleLookRow + 5].a);
-        if (part == 10) return c.rgb;
+        // (2027-01-01: A UNIFORM'S TROUSERS whatever the cloth was: who wore jeans under a uniform's shirt was an officer in washed
+        //  blue denim. The garment's own folds and seams stay, in the force's navy or the ambulance's green; belt and bands as below.)
+        bool duty = part == 10 && L3.a < -0.5 && L3.a > -3.5 && g_people_rest.y < 1.07;
+        if (part == 10 && !duty) return c.rgb;
+        if (duty && L3.a < -2.5 && abs(g_people_rest.y - 1.005) < 0.026) { g_people_rough = 0.45; g_people_mat = 1; return vec3(0.018, 0.018, 0.02); }
+        if (duty) {
+            if (L3.a > -2.5 && max(step(abs(g_people_rest.y - 0.33), 0.026), step(abs(g_people_rest.y - 0.22), 0.026)) > 0.5) { g_people_rough = 0.32; g_people_mat = 1; return vec3(0.62, 0.63, 0.62); }
+            float fold = clamp(sqrt(dot(c.rgb, vec3(0.30, 0.59, 0.11)) / 0.11), 0.55, 1.45);
+            return (L3.a < -2.5 ? vec3(0.024, 0.029, 0.052) : L3.a < -1.5 ? vec3(0.030, 0.034, 0.050) : vec3(0.030, 0.095, 0.045)) * fold;
+        }
         // (2026-12-08, mh4c: a tinted garment's a = how much of the person's colour; where it is 0 - a print, a trim,
         //  stitching, a zipper, buttons - the rgb is the garment's own colour; the cook, make_mh_people.py "THE PERSON'S COLOURS")
         // (2026-12-09, agent cast2: a paramedic's and a worker's uniform - L3.a -1 / -2, player_body.cpp UNIFORMS - has the reflective

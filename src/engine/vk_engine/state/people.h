@@ -9,6 +9,7 @@
 // (player_body.cpp body_push_pose).
 
 #include "engine/vk_engine.h"
+#include "engine/body_type.h"
 #include "engine/football_audio.h"
 #include "engine/tennis_audio.h"
 #include "engine/mh_people.h"
@@ -34,6 +35,12 @@ struct PersonLook {
     // (THE DRESS RULES, engine/mh_people.h Ctx - for the self-check, player_body.cpp people_check)
     uint16_t ctx = 0;           // mhp::Ctx: where this person is seen (0: a job or a place the table does not rule)
     int8_t  mh_fit = 0;        // which of the identity's outfits (0 its first)
+    uint32_t face = 0;         // a face from many (engine/face_mix.h): whose number its recipe comes from; 0: the identity's own face
+    bool    hat = false;       // ... and his hair is cut for a hat or a helmet
+    int8_t  hair_of = kOwnHair; // ... whose haircut (an identity), kOwnHair, or kCropped: what is painted on the skin
+    bool    shaved = false;    // ... without the beard his own hair files have
+    bodytype::Type shape;      // ... and how much flesh he has more or less than the cast's body (engine/body_type.h)
+    static constexpr int8_t kOwnHair = -1, kCropped = -2;
     bool    off_rule = false;  // drawn as an (identity, outfit) pair assets/people_mh/wear.txt does not list for the context
     glm::vec4 row[6]{};
 };
@@ -92,6 +99,7 @@ constexpr int kPeopleHeads = 13;        // (8 .. 12: the women's - make_people.p
 constexpr int kPeopleFirstWoman = 8;
 constexpr uint32_t kLookRow = 62 * 3;    // the look block's first row in a character's palette region
 constexpr uint32_t kWoundRow = 64 * 3;   // then its wounds: two rows each (shaders/people.glsl people_wounds)
+constexpr uint32_t kFaceMixRow = 93 * 3; // his mixed face: 1 + its field's first texel (people/face_mix.cpp, shaders/face_mix.glsl)
 constexpr uint32_t kHelmetRow = 95 * 3;  // a race driver's helmet: the head's rows moved onto this build's head joint (written when drawn; the last before engine/sway.h's)
 constexpr uint32_t kRaceRow = 94 * 3;    // a race driver's clothes (shaders/people.glsl people_race_wear): the left wrist at rest and w 1 - 0 for everybody else -, the way to it from the elbow and the head joint's height
 

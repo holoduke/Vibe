@@ -36,6 +36,7 @@
 #include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/state/post_fx.h"
 #include "engine/vk_engine/story/story_atlas.h"
+#include "engine/vk_engine/systems/face_mix.h"
 #include "engine/highway.h"
 #include "engine/vk_engine/state/join_shots.h"
 #include "npc/npc.h"
@@ -608,6 +609,15 @@ void VulkanEngine::init_descriptors() {
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         all_bindings.push_back(x);
     }
+    // Binding 91 (people/face_mix.cpp; shaders/face_mix.glsl): everybody's mixed face - a field of moves a person.
+    {
+        VkDescriptorSetLayoutBinding x{};
+        x.binding = FaceMixSys::kBinding;
+        x.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        x.descriptorCount = 1;
+        x.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        all_bindings.push_back(x);
+    }
     // Binding 79 (story/story_atlas.h; shaders/skin_finish.glsl): the story's atlas - the intro lizard's skin and its stone's
     // scan, a 2D array of its own. A placeholder at start-up, the pictures when a story scene first loads its props:
     // rewritten while frames run, so UPDATE_AFTER_BIND (below).
@@ -762,6 +772,7 @@ void VulkanEngine::init_descriptors() {
         w.pBufferInfo = &bi;
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
         sys<FacesSys>().face_morph_create_output();       // (binding 77: face_morph.cpp)
+        sys<FaceMixSys>().create();                       // (binding 91: face_mix.cpp)
     }
     if (VkBuffer lb = light_list_buffer(allocator_)) {      // (binding 65: the light list - lights.cpp)
         VkDescriptorBufferInfo bi{ lb, 0, VK_WHOLE_SIZE };
@@ -780,6 +791,7 @@ void VulkanEngine::init_descriptors() {
 void VulkanEngine::destroy_descriptors() {
     sys<OutdoorSys>().weather_shelter_destroy();
     sys<FacesSys>().face_morph_destroy_output();
+    sys<FaceMixSys>().destroy();
     if (scene_desc_set_layout_) vkDestroyDescriptorSetLayout(device_, scene_desc_set_layout_, nullptr);
     if (scene_desc_pool_)       vkDestroyDescriptorPool(device_, scene_desc_pool_, nullptr);
     if (scene_ubo_buffer_)      vmaDestroyBuffer(allocator_, scene_ubo_buffer_, scene_ubo_alloc_);

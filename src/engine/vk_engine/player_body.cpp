@@ -23,6 +23,7 @@
 #include "engine/vk_engine/systems/stances.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/faces.h"
+#include "engine/vk_engine/systems/face_mix.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -1669,7 +1670,7 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
         static const int kSpine = body_bone("Spine"), kChest = body_bone("Spine2");
         if (kArmClear && g && eng.limb_guard_ && build > 0 && build < kPeopleBuilds) {
             L.spine = kSpine; L.chest = kChest;
-            L.trunk_clip = &eng.limb_guard_->trunk[0]; L.trunk_own = &eng.limb_guard_->trunk[build];
+            L.trunk_clip = &eng.limb_guard_->trunk[0]; L.trunk_own = eng.limb_guard_pending_ && eng.limb_guard_pending_->own_trunk ? eng.limb_guard_pending_->own_trunk : &eng.limb_guard_->trunk[build];
         }
         thread_local std::vector<glm::vec3> rest;
         rest.resize(nb);
@@ -1729,7 +1730,8 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
             const float sg = s == 0 ? -1.0f : 1.0f;
             const glm::vec3 clip_w = eng.body_P_[size_t(hj)] + (eng.body_Pb_[size_t(kHips)] - eng.body_P_[size_t(kHips)]);      // (the clip's wrist, carried with this body's hips)
             const float d = sg * glm::dot(eng.body_Pb_[size_t(hj)] - hp, rx), d_clip = sg * glm::dot(clip_w - hp, rx);
-            const float lim = std::max(d_clip + 0.02f, eng.limb_guard_->trunk[build].a[0] + 0.035f);
+            const build_fit::Trunk& own = eng.limb_guard_pending_ && eng.limb_guard_pending_->own_trunk ? *eng.limb_guard_pending_->own_trunk : eng.limb_guard_->trunk[build];
+            const float lim = std::max(d_clip + 0.02f, own.a[0] + 0.035f);
             const float low = glm::smoothstep(0.02f, 0.12f, hp.y + 0.05f - eng.body_Pb_[size_t(hj)].y);      // (hanging: the wrist under the hips)
             if (d > lim && low > 0.0f)
                 build_fit::reach(std::span<glm::mat3>(eng.body_R_.data(), nb), eng.body_Pb_, F.L.arms[s], eng.body_Pb_[size_t(hj)] - rx * (sg * (d - lim)), low * (1.0f - t_build_fit->own_arms), F.below[2 + s]);
@@ -2051,6 +2053,8 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     const bool person = eng.mp_->draw && eng.mp_->draw->person != 0 && eng.people_ && eng.people_->ok;
     PersonLook look = person ? people_look(eng.mp_->draw->person, eng.mp_->draw->dress) : people_soldier_look();
     const SkinMesh* extra[2] = { nullptr, nullptr };
+    uint32_t extra_from[2] = { 0, 0 }, extra_count[2] = { ~0u, ~0u };      // (which of its indices)
+    bool others_hair = false;
     // A METAHUMAN (engine/mh_people.h): by the build it was posed on - somebody of the NPC world, a player who chose one,
     // the local player's own body (player_mh). Its body in its outfit, its head and its hair; the colours of its look.
     const int pbuild = eng.mp_->draw ? int(eng.mp_->draw->build) : eng.player_build_;
@@ -2075,6 +2079,21 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
         if (const int oi = look.mh == mh ? mh_outfit_of_slot(look.outfit) : 0; !own_view && oi >= 1 && size_t(oi - 1) < eng.people_->mh_rig[mh].outfits.more.size() &&
                                                                                  eng.people_->mh_rig[mh].outfits.more[size_t(oi - 1)].hat)
             if (const auto* covered = level(eng.people_->mh_hat_hair[mh][oi - 1])) extra[0] = covered;
+        // ANOTHER'S HAIRCUT, A BEARD OR NONE (2027-01-01, engine/face_mix.h): a hair file's beard comes after the hair of the head, so
+        // either is drawn without the other. From afar (level 2) the two are one blob of a few hundred triangles.
+        if (!own_view && look.mh == mh && look.face && !look.hat && (look.hair_of != PersonLook::kOwnHair || look.shaved)) {
+            const FaceMixSys& faces = eng.sys<FaceMixSys>();
+            const SkinMesh* own_hair = extra[0];
+            const int own_level = own_hair ? int(own_hair - eng.people_->mh_hair[mh]) : 2;
+            if (look.hair_of >= 0) {
+                const SkinMesh* set = eng.people_->mh_hair[look.hair_of], *cut = level(set);
+                if (cut && look.female && lod > 0 && set[lod - 1].rest.vertex_buffer) cut = set + lod - 1;
+                if (cut) { extra[0] = cut; extra_count[0] = std::min(cut->index_count, faces.scalp(look.hair_of, int(cut - set))); others_hair = true; }
+            } else if (look.hair_of == PersonLook::kCropped) extra[0] = nullptr;
+            else if (own_hair) extra_count[0] = std::min(own_hair->index_count, faces.scalp(mh, own_level));      // (shaved)
+            if (own_hair && extra[0] != own_hair && !look.shaved && own_level < 2)
+                if (const uint32_t from = faces.scalp(mh, own_level); from < own_hair->index_count) { extra[1] = own_hair; extra_from[1] = from; extra_count[1] = own_hair->index_count - from; }
+        }
         // (his own eyes, his first outfit: the body whose sleeves end short of the wrists. VIBE_NO_FP_BODY=1: the body everybody sees)
         static const bool kNoFpBody = std::getenv("VIBE_NO_FP_BODY") != nullptr;      // VIBE_NO_FP_BODY=1: the player's own view draws the body everybody sees, not the one with the sleeves' ends pulled back (mh_<who>_body_fp_lod0)
         if (fpbody::use_own_eyes_body(own_view, eng.mp_->draw != nullptr, eng.people_->mh_body_fp[mh].index_count != 0, look.mh == mh && look.outfit != kOutfitTee, kNoFpBody)) body = &eng.people_->mh_body_fp[mh];      // (engine/fp_body.h: one rule, tested)
@@ -2106,7 +2125,7 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
         if (const SkinMesh* on = head ? level(eng.people_->race_helmet) : nullptr; on && kHead >= 0) {
             const glm::vec3 at = rest(kHead);
             for (int r = 0; r < 3; ++r) { const glm::vec4 h = rows[kHead * 3 + r]; rows[kHelmetRow + r] = glm::vec4(glm::vec3(h), glm::dot(glm::vec3(h), at) + h.w); }
-            extra[0] = nullptr; extra[1] = on;
+            extra[0] = nullptr; extra[1] = on; extra_from[1] = 0; extra_count[1] = ~0u;
         }
     }
     const int piece = eng.mp_->draw ? eng.mp_->draw->piece_drawn : 0;      // (a limb that came off, people/gore.cpp: the body's mesh alone)
@@ -2116,6 +2135,7 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     if (person) people_check(eng.mp_->draw->person, eng.mp_->draw->dress, look, pbuild);
     // the look block: six rows after the bones in this character's region (shaders/people.glsl)
     if (eng.body_palette_map_) std::memcpy(eng.body_palette_map_ + size_t(palette) + kLookRow, look.row, sizeof(look.row));
+    if (eng.body_palette_map_) eng.body_palette_map_[size_t(palette) + kFaceMixRow] = mh >= 0 && look.face ? eng.sys<FaceMixSys>().row(mh, look, lod) : glm::vec4(0.0f);
     // its wounds (avatar_wound): where each is now - its bone's row of this pose - and how old
     static_assert(kWoundRow + 6 <= kSkinBones * 3, "the palette region holds the wounds");
     if (eng.body_palette_map_) {
@@ -2153,13 +2173,15 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     }
     // (k: which of the body's meshes - another body's draw is indirect when the people's occlusion
     //  test has a slot for it this frame: chr_occl.cpp, 0 instances when hidden)
-    auto draw_mesh = [&](const SkinMesh& m, uint32_t k = 4u) {
+    auto draw_mesh = [&](const SkinMesh& m, uint32_t k = 4u, uint32_t from = 0u, uint32_t most = ~0u) {
+        const uint32_t count = std::min(m.index_count - from, most);
+        if (!count) return;
         const VkBuffer streams[2] = { m.rest.vertex_buffer, m.skin.vertex_buffer };
         const VkDeviceSize offs[2] = { 0, 0 };
         vkCmdBindVertexBuffers(cmd, 0, 2, streams, offs);
-        vkCmdBindIndexBuffer(cmd, m.rest.index_buffer, 0, VK_INDEX_TYPE_UINT32);
-        if (!eng.chr_occl_draw(cmd, eng.mp_->draw, k, m.index_count))
-            vkCmdDrawIndexed(cmd, m.index_count, 1, 0, 0, 0);
+        vkCmdBindIndexBuffer(cmd, m.rest.index_buffer, VkDeviceSize(from) * 4, VK_INDEX_TYPE_UINT32);
+        if (!eng.chr_occl_draw(cmd, eng.mp_->draw, k, count))
+            vkCmdDrawIndexed(cmd, count, 1, 0, 0, 0);
     };
     PushConstants pc{};
     // (somebody taller or broader than the soldier: the whole body, from the feet)
@@ -2217,12 +2239,13 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     if (head) draw_mesh(*head, 1u);
     if (fm_w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     // (a shaped MetaHuman's facial hair follows its face: the hair draw reads the head's deltas at the skin its cards grow from)
-    const float hair_w = (fm_w > 0.0f && mh >= 0 && extra[0]) ? eng.sys<FacesSys>().face_morph_gp_w(face_id, extra[0]) : 0.0f;
     for (uint32_t xi = 0; xi < 2; ++xi) {
         if (!extra[xi]) continue;
-        if (xi == 0 && hair_w > 0.0f) { pc.grass_params.w = hair_w; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
-        draw_mesh(*extra[xi], 2u + xi);
-        if (xi == 0 && hair_w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
+        const float hair_w = fm_w > 0.0f && mh >= 0 ? eng.sys<FacesSys>().face_morph_gp_w(face_id, extra[xi]) : 0.0f;
+        const bool others = xi == 0 && others_hair;      // (cube_skin.vert: from the head it was made for onto this one)
+        if (hair_w > 0.0f || others) { pc.grass_params.w = hair_w; pc.color.a = others ? 2.0f : 1.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
+        draw_mesh(*extra[xi], 2u + xi, extra_from[xi], extra_count[xi]);
+        if (hair_w > 0.0f || others) { pc.grass_params.w = 0.0f; pc.color.a = 1.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     }
     // Test hook: VIBE_BODY_CROWD=<n> draws the local body n more times in a block ahead
     // (the same pose): what n skinned characters cost the GPU (gpu-passes: w_viewmodel).
@@ -2675,6 +2698,28 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
             L.height = L.width = kOldSize ? g_mh_eye[k] / 1.73f : mhp::drawn_scale(g_mh_eye[k], g_mh_player_eye, game::Player::kBodyScale, game::Player::kBodyEyeHeight);
             L.row[0] = glm::vec4(0.0f, 0.0f, 0.0f, float(g_mh_tile[k]));   // (the identity: its tile of the skin atlas - people.glsl people_mh_surface)
             L.row[1] = glm::vec4(g_mh_cast[k].hair * v.range(0.9f, 1.1f), 1.0f);
+            // A PERSON FROM MANY (2027-01-01, engine/face_mix.h; the owner: "randomized faces ... it's a bit too similar right now"): on this
+            // body the skin and most of the face of another of the cast, the hair's colour that goes with it, somebody's haircut, a beard
+            // or none. Not who is somebody: the General, his escort, the bartender.
+            if (const FaceMixSys* mix = face_mix_live(); mix && !general && !escort && !talker) {
+                L.hat = d == npc::Dress::Soldier || (oi > 0 && fits.more[size_t(oi) - 1].hat);
+                if (facemix::Recipe r; mix->recipe(k, person, L.hat, r)) {
+                    L.face = person;
+                    if (const int s = mix->identity(r.skin); s >= 0 && s != k) {
+                        L.row[0].w = float(g_mh_tile[s]);
+                        L.row[1] = glm::vec4(g_mh_cast[s].hair * v.range(0.9f, 1.1f), 1.0f);
+                    }
+                    if (r.hair < 0) L.hair_of = (r.own >= 0 && mix->scalp(k, 0) > 0u) ? PersonLook::kCropped : PersonLook::kOwnHair;
+                    else if (const int h = mix->identity(r.hair); h >= 0 && h != k && g_mh_live[h]) L.hair_of = int8_t(h);
+                    L.shaved = !L.hat && !r.beard;
+                    // (and a body of his own: engine/body_type.h)
+                    const glm::vec3 h = glm::vec3(L.row[1]);
+                    const float lum = glm::dot(h, glm::vec3(0.30f, 0.59f, 0.11f)), grey = glm::smoothstep(0.16f, 0.34f, lum) * (1.0f - glm::smoothstep(0.10f, 0.30f, (h.r - h.b) / std::max(h.r, 1e-3f)));
+                    L.shape = bodytype::of(person, L.female, people_caps::g_mh_girth[k], grey,
+                                           sport ? bodytype::Trade::Sport : d == npc::Dress::Soldier ? bodytype::Trade::Soldier : job == mhp::kPolice ? bodytype::Trade::Police
+                                           : job == mhp::kWorker ? bodytype::Trade::Worker : d == npc::Dress::Beach ? bodytype::Trade::Beach : bodytype::Trade::Civilian);
+                }
+            }
             L.row[2] = glm::vec4(kTops[v.pick(10)] * v.range(0.85f, 1.15f), 0.0f);      // (a third colour: a jacket, an over-shirt)
             // (the reflective bands - people.glsl people_mh_surface, as the MakeHuman uniforms: -1 a paramedic, -2 a worker)
             L.row[3].w = job_outfit > 0 && job == mhp::kMedic ? -1.0f : job_outfit > 0 && job == mhp::kWorker ? -2.0f
@@ -3202,6 +3247,7 @@ void BodySys::init_people() {
     log::infof("[boot] character detail on demand: %u meshes, %.1f MiB deferred uploads",
                pending,double(deferred_bytes)/(1u<<20));
     eng.sys<FacesSys>().init_face_morph();          // (the full-detail heads' face shapes: people/face_morph.cpp)
+    eng.sys<FaceMixSys>().init({ std::begin(g_mh_names), std::end(g_mh_names) });      // (everybody a face of his own: people/face_mix.cpp)
     eng.sys<StancesSys>().init();                   // (how people stand: people/stances.cpp)
     eng.sys<LimbsSys>().init_limb_guard();          // (each build's shapes for "no limb inside a body": people/limb_guard.cpp)
 }

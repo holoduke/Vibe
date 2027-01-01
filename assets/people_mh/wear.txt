@@ -99,7 +99,7 @@ wear bar ava sundress 0.6 top 0.12 0.29 0.32
 wear bar mateo shirt 2.5
 wear bar man own 1.5
 wear bar oscar own 1
-wear bar dominic own 1
+wear bar dominic shirt_long 1 top 0.05 0.08 0.17 bottom 0.06 0.065 0.08
 wear bar walter shirt_rolled 1
 wear bar victor own 0.7
 # (cast3: freya, rosa, ava, ilse, finn, magnus, dario, lukas, henrik, ruben)
@@ -156,7 +156,9 @@ wear street lukas shirt 0.7 top 0.29 0.35 0.26 bottom 0.08 0.08 0.08
 wear street man own 2
 wear street oscar own 2
 wear street victor own 1.5
-wear street dominic own 1.5
+# (2027-01-01: his brown jacket was torn open under the arm - shirts of his own instead)
+wear street dominic shirt_long 1.5 top 0.20 0.085 0.045 bottom 0.05 0.065 0.11 fabric flannel 0.030 0.026 0.028
+wear street dominic shirt_long 0.9 top 0.30 0.36 0.30 bottom 0.17 0.14 0.10
 wear street walter own 1
 wear street walter shirt_rolled 1
 wear street jurgen own 1
@@ -168,6 +170,7 @@ wear street lukas own 2
 wear street finn own 1
 wear street ruben own 1.5
 wear street ruben shirt 1
+wear street ruben shirt_long 1.2 top 0.09 0.13 0.10 bottom 0.065 0.075 0.11 fabric flannel 0.33 0.30 0.22
 wear street theo own 2
 wear street theo shirt_rolled 1
 wear street dario shirt 1.5
@@ -221,7 +224,7 @@ wear office vivian own 2
 wear office grace own 2
 wear office jelena own 1
 wear office marta shirt 1 top 0.55 0.53 0.50 bottom 0.05 0.04 0.04
-wear office dominic own 2
+wear office dominic shirt_long 2 top 0.52 0.58 0.63 bottom 0.030 0.034 0.045 fabric oxford 0.10 0.17 0.30
 wear office walter shirt_rolled 2
 wear office walter shirt_long 1.1 top 0.42 0.50 0.57 bottom 0.023 0.034 0.05
 wear office ilse shirt 1.2 top 0.39 0.42 0.55 bottom 0.04 0.06 0.10
@@ -232,6 +235,7 @@ wear office man own 0.7
 wear office ilse own 2
 wear office yara own 1
 wear office ruben shirt 1
+wear office ruben shirt_long 1.2 top 0.60 0.61 0.60 bottom 0.032 0.036 0.048
 wear office lukas shirt_rolled 1
 
 wear office harper_off shirt 1.5 top 0.54 0.54 0.52 bottom 0.04 0.047 0.08 fabric oxford 0.12 0.17 0.29
@@ -292,7 +296,7 @@ wear hotel dario linen_m 1.6 top 0.05 0.08 0.17 bottom 0.70 0.69 0.65
 wear hotel dario linen_m 0.8 top 0.60 0.50 0.40 bottom 0.05 0.07 0.12
 wear hotel mateo linen_m 1.4 top 0.70 0.70 0.67 bottom 0.05 0.07 0.12
 wear hotel henrik linen_m 1.4 top 0.36 0.50 0.66 bottom 0.62 0.58 0.48
-wear hotel dominic own 1.4
+wear hotel dominic shirt_long 1.4 top 0.64 0.64 0.62 bottom 0.026 0.028 0.036
 wear hotel walter shirt_long 0.9 top 0.62 0.63 0.62 bottom 0.028 0.032 0.045
 wear hotel ruben shirt 0.8 top 0.029 0.055 0.076 fabric blossom 0.38 0.33 0.18
 
@@ -337,7 +341,7 @@ wear club finn shirt 1.2 top 0.02 0.035 0.10 bottom 0.018 0.019 0.024
 wear club magnus shirt 1.2 top 0.018 0.018 0.021 bottom 0.05 0.055 0.07
 wear club ruben shirt 1.2 top 0.015 0.07 0.055 bottom 0.018 0.019 0.024
 wear club henrik shirt_rolled 0.9 top 0.70 0.70 0.68 bottom 0.018 0.019 0.024
-wear club dominic own 1.4
+wear club dominic shirt_long 1.4 top 0.016 0.016 0.019 bottom 0.020 0.022 0.030
 
 # ---- the trails (2026-12-25): a day's walk - flannel, checked and plain shirts, sleeves rolled, alpine knits; earth colours, trousers
 # to the ground. Over them the rucksack of assets/hiking (tools/hiking/make_gear.py lays its straps over each of these outfits: a

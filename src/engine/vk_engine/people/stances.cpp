@@ -2,6 +2,7 @@
 // anim/stance.h and played by anim/stance_layer.cpp; who stands how is npc/stand_pick.h. Here: the table read, and every outfit of
 // the cast measured once - how far its cloth stands from the body all round, which is where a hand on a hip lies, and whether it
 // has trousers at all.
+#include "engine/vk_engine/systems/face_mix.h"
 #include "engine/vk_engine/systems/stances.h"
 
 #include "anim/character_animator.h"
@@ -147,6 +148,10 @@ void StancesSys::ask(anim::CharacterAnimationInput& in, const Stands& s, const P
 void StancesSys::shapes(anim::CharacterAnimationInput& in, const PersonLook& look) const {
     if (eng.limb_guard_ && look.build >= 0 && look.build < kPeopleBuilds && eng.limb_guard_->body[look.build].ok) in.stance.flesh = &eng.limb_guard_->body[look.build];
     if (const Worn* w = worn(look)) in.stance.hull = &w->hull;
+    if (const FaceMixSys::Flesh* own = eng.sys<FaceMixSys>().flesh(look)) {      // (a body of his own: engine/body_type.h)
+        in.stance.flesh = &own->body;
+        if (own->hull_fit.load(std::memory_order_acquire) == look.mh_fit) in.stance.hull = &own->hull;
+    }
     if (heads_ && look.mh >= 0 && look.mh < kMhIds && heads_[size_t(look.mh)].ready) in.stance.skull = &heads_[size_t(look.mh)].skull;
 }
 

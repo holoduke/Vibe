@@ -61,6 +61,8 @@ void sculpt(vec3 p, vec3 centre, vec3 radius, vec3 push, vec3 n, inout vec3 dp, 
     dn += (4.0 * w * dot(push, n)) * (q / radius);
 }
 
+#include "face_mix.glsl"
+
 // Three numbers -1 .. 1 of a face's key.
 vec3 face_numbers(uint key, uint k) {
     uvec3 h = uvec3(key) ^ (uvec3(0x59d21685u, 0xd94e38c7u, 0x9e3779b9u) * k);
@@ -149,6 +151,25 @@ void main() {
         const float scale = bone_rows[look + 4].w;
         if (inPosition.y > 1.59 * scale && inPosition.y < 1.82 * scale && any(notEqual(shape, vec3(0)))) {
             vec3 delta = portrait_shift(inPosition / scale, shape, rest_n) * scale;
+            rest.xyz += delta;
+            rest_prev.xyz += delta;
+        }
+        // A FACE FROM MANY (2027-01-01, engine/face_mix.h): the nose, the jaw and mouth, the cheeks and brow of other heads.
+        const int mixed = int(bone_rows[base + 93 * 3].x + 0.5) - 1;
+        if (mixed >= 0) {
+            vec3 at = inPosition / scale, delta = vec3(0.0);
+            if (pc.color.a > 1.5) { delta = field_shift(kHairBox, mixed + kFaceBox.n.x * kFaceBox.n.y * kFaceBox.n.z, at, rest_n); at += delta; }      // (somebody else's haircut, onto this head)
+            delta = (delta + face_mix_shift(mixed, at, rest_n)) * scale;
+            rest.xyz += delta;
+            rest_prev.xyz += delta;
+        }
+    }
+    // MORE FLESH OR LESS (engine/body_type.h): the skin, and the clothes and the hair over it, by the same field.
+    if (pc.tex_params.y == -8.0 && inUv.x >= 64.0) {
+        const int shaped = int(bone_rows[base + 93 * 3].y + 0.5) - 1;
+        const float scale = bone_rows[base + 62 * 3 + 4].w;
+        if (shaped >= 0 && inPosition.y < 1.69 * scale) {
+            const vec3 delta = field_shift(kBodyBox, shaped, inPosition / scale, rest_n) * scale;
             rest.xyz += delta;
             rest_prev.xyz += delta;
         }

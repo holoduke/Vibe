@@ -26,3 +26,4 @@ assets/people_mh/*.png filter=lfs diff=lfs merge=lfs -text
 *.navtiles binary
 assets/clouds/*.dat binary
 levels/city/places/tower/tower.mesh filter=lfs diff=lfs merge=lfs -text
+*.mix binary

@@ -15,6 +15,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/face_mix.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
@@ -189,8 +190,8 @@ void VulkanEngine::init_body_rt() {
     body_rt_index_addr_ = buffer_device_address(device_, body_rt_index_buf_);
 
     // The skinning pass.
-    VkDescriptorSetLayoutBinding lb[4]{};
-    for (uint32_t i = 0; i < 4; ++i) {
+    VkDescriptorSetLayoutBinding lb[5]{};
+    for (uint32_t i = 0; i < 5; ++i) {
         lb[i].binding = i;
         lb[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         lb[i].descriptorCount = 1;
@@ -198,10 +199,10 @@ void VulkanEngine::init_body_rt() {
     }
     VkDescriptorSetLayoutCreateInfo lci{};
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    lci.bindingCount = 4;
+    lci.bindingCount = 5;
     lci.pBindings = lb;
     vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &body_rt_set_layout_), "body rt set layout");
-    VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * kFrameOverlap };
+    VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5 * kFrameOverlap };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = kFrameOverlap;
@@ -215,10 +216,11 @@ void VulkanEngine::init_body_rt() {
         dai.descriptorSetCount = 1;
         dai.pSetLayouts = &body_rt_set_layout_;
         vk_check(vkAllocateDescriptorSets(device_, &dai, &body_rt_set_[s]), "body rt set");
-        VkDescriptorBufferInfo bi[4] = { { body_rt_rest_buf_, 0, VK_WHOLE_SIZE }, { body_rt_skin_buf_, 0, VK_WHOLE_SIZE },
-                                         { body_palette_buf_, 0, VK_WHOLE_SIZE }, { body_rt_out_buf_[s], 0, VK_WHOLE_SIZE } };
-        VkWriteDescriptorSet w[4]{};
-        for (uint32_t i = 0; i < 4; ++i) {
+        VkDescriptorBufferInfo bi[5] = { { body_rt_rest_buf_, 0, VK_WHOLE_SIZE }, { body_rt_skin_buf_, 0, VK_WHOLE_SIZE },
+                                         { body_palette_buf_, 0, VK_WHOLE_SIZE }, { body_rt_out_buf_[s], 0, VK_WHOLE_SIZE },
+                                         { sys<FaceMixSys>().buffer(), 0, VK_WHOLE_SIZE } };      // (everybody's own body: shaders/face_mix.glsl)
+        VkWriteDescriptorSet w[5]{};
+        for (uint32_t i = 0; i < 5; ++i) {
             w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[i].dstSet = body_rt_set_[s];
             w[i].dstBinding = i;
@@ -226,7 +228,7 @@ void VulkanEngine::init_body_rt() {
             w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             w[i].pBufferInfo = &bi[i];
         }
-        vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
+        vkUpdateDescriptorSets(device_, 5, w, 0, nullptr);
     }
     VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 28 };      // (skin_rt.comp PC: + the head's and the jaw's bones)
     VkPipelineLayoutCreateInfo pli{};
@@ -358,6 +360,8 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
                 ki = rt_body_kind_index(c.build, nullptr, c.outfit);
             }
         }
+        // (his own body, before he is drawn - or when he is not: behind the eye he still throws a shadow)
+        if (body_palette_map_) body_palette_map_[size_t(c.palette) + kFaceMixRow] = c.person && looks[k].face ? sys<FaceMixSys>().row(looks[k].mh, looks[k], 0) : glm::vec4(0.0f);
         kind[k] = kinds[ki];
         kind_no[k] = ki;
     }
