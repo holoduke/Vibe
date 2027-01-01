@@ -1228,3 +1228,24 @@ gives exactly nothing then, so the picture is the same (five views with the cloc
 - `VIBE_NO_PLAIN_COMPOSE=1`: the whole program for every frame.
 
 *Anything new in compose that shows only in some frames* belongs behind `!kPlain`, with its condition in `LensFxState::plain` or in `frame.cpp`.
+
+## Lamps by day (2027-01-01)
+
+In the yard at (532, 1945) at one in the afternoon the lamps were 1.0 of the 2.6 ms of `deferred_lighting_main`. Painted by what each pixel does:
+
+- *Thin edges choose for themselves.* Twigs, bars and blades that none of the four traced pixels round them is like walk the lights' whole tree. They are few
+  but everywhere, and the card works in groups of 32 pixels: one of them makes its group wait. With up to 256 lights in the world (any day; some nights) the
+  squares of 12 m round the eye now hold the short list of the lights that reach them (`engine/light_tree.h list_reach`, `light_list.glsl vl_square`): a few
+  tests in place of a walk, and exact, where the walk draws one light for a far cluster. Every shader that asks the tree gains by it. More than 16 in a
+  square, or a town at night: the tree, as before. 0.01 ms on the processor. `VIBE_NO_LIGHT_REACH=1`: as before.
+- *Leaves and grass in the sun traced four shadow rays* to lamps that gave them nothing one can see. The rule walls have had (a lamp under 1/250 of the daylight on
+  the spot is left out) holds for them too, at 1/80: among leaves no edge of it can show.
+
+| `deferred_lighting_main` | before | after |
+|---|---|---|
+| yard with lamps, day (G532,2,1945) | 2.61 | 2.22 |
+| by the castle's chapel, day (G60,1.7,135) | 1.66 | 1.50 |
+| launch site at night, 906 lights | 1.55 | 1.55 |
+
+*Tried, no gain:* marking only the squares no lamp reaches (most of a yard is in reach of one); writing down the strongest lamp beside the choice, to skip all at one look
+(single grains that face a lamp keep every group at work).

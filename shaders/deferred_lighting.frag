@@ -2498,7 +2498,9 @@ void dl_main(ivec2 frag, float z_buf) {
         bool  vl_ru_on = vl && vl_reuse_on();
         vec3  vl_spr_t;
         int tile_pick = -1;
-        if (vl && lv_sel_take(ivec2(gl_FragCoord.xy), world_pos, N, leafy, sh_i, sh_w, n_shade, vl_spr_t, tile_pick)) {
+        if (vl && vl_none(world_pos)) {
+            vl_ru_on = false;      // (most of a day's picture: no lamp anywhere near)
+        } else if (vl && lv_sel_take(ivec2(gl_FragCoord.xy), world_pos, N, leafy, sh_i, sh_w, n_shade, vl_spr_t, tile_pick)) {
             // (chosen by the visibility pass for this 2 x 2 - lv_sel_take; it also kept the pick for the reuse)
             point_term += diff_albedo * vl_spr_t;
             vl_ru_on = false;
@@ -2524,7 +2526,11 @@ void dl_main(ivec2 frag, float z_buf) {
         } else {
             n_shade = int(scene.lamp_info.y + 0.5);
         }
-        float faint_lamp = (material_id == 1 || road_mesh) && roughness > 0.35 && !foliage ? 0.004 * dot(sun_rad + 0.6 * ambient_combined, vec3(0.2126, 0.7152, 0.0722)) : 0.0;
+        // A LAMP BY DAY (2026-12-28; leaves, bark and grass since 2027-01-01): a room's or a sign's light that adds less than a two hundred and
+        // fiftieth to what the sun and the sky already give this dull surface - an eightieth among leaves and blades - changes no step of the
+        // picture: no shadow ray for it, no light.
+        float faint_lamp = foliage ? 0.012 : (material_id == 1 || road_mesh) && roughness > 0.35 ? 0.004 : 0.0;
+        if (faint_lamp > 0.0) faint_lamp *= dot(sun_rad + 0.6 * ambient_combined, vec3(0.2126, 0.7152, 0.0722));
         int   vl_pk_keep = vl_ru_on ? vl_pk : -1;      // (the neighbour reuse asks whether its pick was seen)
         for (int s = 0; s < n_shade; ++s) {
             VlLight Lr;
@@ -2566,8 +2572,6 @@ void dl_main(ivec2 frag, float z_buf) {
             bool skin_band = material_id == 4 && (pndl_raw <= 0.04 ||
                              vl_ign(gl_FragCoord.xy, scene.rt_flags.w * 13, 37.0 + float(s) * 3.0) < 1.0 - smoothstep(0.04, 0.32, pndl_raw));
             if (pndl <= 0.0 && !(material_id == 4 && pndl_raw > -0.2)) continue;
-            // A LAMP BY DAY (2026-12-28): a room's or a sign's light that adds less than a two hundred and fiftieth to what the
-            // sun and the sky already give this dull surface changes no step of the picture: no shadow ray for it, no light.
             if (faint_lamp > 0.0 && s != vl_pk_keep && dot(lc, vec3(0.2126, 0.7152, 0.0722)) * pndl * wmul < faint_lamp) continue;
             vec3 lpos = Lr.pos_reach.xyz;
             vec3 to = lpos - world_pos;

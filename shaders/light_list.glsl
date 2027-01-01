@@ -38,7 +38,7 @@ struct VlNode {
     ivec4 kids;       // x, y children (>= 0 a node, < 0 the light -(c + 1)), z lights below, w next after subtree
 };
 struct VlRegion {
-    vec4    head;     // x, y the grid's corner (chart x, z), z cell side (m)
+    vec4    head;     // x, y the grid's corner (chart x, z), z cell side (m), w with the tree: 1 a light reaches beyond the grid
     ivec4   head2;    // x lights, y cells a side, z refs, w cap per cell
     VlLight light[VL_MAX_LIGHTS];
     uvec2   cell[VL_GRID * VL_GRID];
@@ -302,7 +302,25 @@ void vl_walk_cluster(inout VlWalk W, int code, vec3 p, vec3 n, vec3 v, bool far_
         u = clamp(u, 0.0, 0.999999);
     }
 }
+// The lights that reach p's square of 12 m, listed by the processor (light_tree.h list_reach): x the first in vl_ref, y how many - 0: none
+// reaches p. false: not listed here (too many, or beyond the squares): the tree has the answer.
+bool vl_square(vec3 p, out uvec2 few) {
+    few = uvec2(0u);
+    int  r = vl_region();
+    vec4 h = vl_reg[r].head;
+    if (h.z <= 0.0 || vl_reg[r].head3.x <= 0) return false;
+    ivec2 c = ivec2(floor((p.xz - h.xy) / h.z));
+    if (any(lessThan(c, ivec2(0))) || any(greaterThanEqual(c, ivec2(VL_GRID)))) return h.w < 0.5;
+    few = vl_reg[r].cell[c.y * VL_GRID + c.x];
+    return few.y != 0xffffffffu;
+}
+bool vl_none(vec3 p) { uvec2 few; return vl_square(p, few) && few.y == 0u; }
 void vl_tree_walk(inout VlWalk W, vec3 p, vec3 n, vec3 v, bool far_px, int mode, float uc) {
+    uvec2 few;
+    if (vl_square(p, few)) {
+        for (uint k = 0u; k < few.y; ++k) vl_walk_leaf(W, vl_ref(few.x + k), 1.0, p, n, v, far_px, mode);
+        return;
+    }
     // CPU skip links preserve left-first order and the reservoir's RNG
     // sequence without a dynamically indexed stack per invocation.
     int code = vl_reg[vl_region()].head3.y;
