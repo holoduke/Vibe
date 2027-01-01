@@ -2856,6 +2856,10 @@ void dl_main(ivec2 frag, float z_buf) {
         float side = smoothstep(-0.7, 0.7, -N.y);
         vec3  all_round = scene.sun_color.rgb * scene.sun_color.a * clamp(L.y * 1.6, 0.0, 1.0) * 0.13 + scene.sky_color.rgb * 0.22;
         sky_fill += diff_albedo * vec3(0.90, 0.95, 1.05) * all_round * (0.25 + 0.75 * side) * ao_floored * smoothstep(0.0, 1.5, down) * smoothstep(0.0, 0.5, sky_vis);
+        // (and the sun's own light is spread by it: where it grazes, it fades out over a wide band and not along a line - under a shark's snout
+        //  every unevenness of the hide that just caught the sun was a pale spot with a hard rim, 2027-01-01)
+        float graze = 0.5 * (sqrt(ndl_raw * ndl_raw + 0.09) + ndl_raw) - ndl * term_fade;
+        sun_term += diff_albedo * sl_sun(graze * sun_gate * mix(1.0, 1.0 - shadow, smoothstep(0.04, 0.25, ndl_raw))) * ao_floored * smoothstep(0.0, 1.5, down) * smoothstep(0.0, 0.5, sky_vis);
     }
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
