@@ -382,6 +382,8 @@ add_executable(vibe_anim_tests
     anim/test_import.cpp
     anim/test_motion.cpp
     anim/test_animator.cpp
+    anim/test_finger_tracks.cpp
+    anim/test_cup_grip.cpp
     anim/test_net.cpp
     anim/test_posture.cpp
     anim/test_look_split.cpp

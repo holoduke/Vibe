@@ -88,6 +88,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/people/beach_play.h"      // (friends on the beach: their clips, the ball, the disc)
 #include "engine/vk_engine/people/tennis_pose.h"
 #include "engine/vk_engine/people/bowler_pose.h"
+#include "anim/cup_grip.h"
 #include "engine/vk_engine/people/party_play.h"      // (the party centre's guests and staff: their clips, the bowler's hand, the cue)
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
@@ -464,7 +465,7 @@ inline Hold carried(uint8_t item, glm::vec3 C, float drink, float look) {
         const glm::vec3 low = C + glm::vec3(0.17f, -0.30f, -0.23f), mouth = C + kCupAtMouth;
         const float d = drink * drink * (3.0f - 2.0f * drink);
         h.M = frame(glm::mix(low, mouth, d), 0.95f * d);
-        grip(h, 1, { 0.046f, -0.005f, 0.0f }, { -0.25f, 0.0f, -1.0f }, { -1.0f, 0.0f, 0.0f }, 0.9f);
+        grip(h, 1, anim::cup::kGrip, anim::cup::kForward, anim::cup::kPalm, .9f);
         break; }
     case npc::Item(kCigaretteItem): {      // (between two fingers: by the hip, up to the lips and down again; its filter end toward him)
         const glm::vec3 low = C + glm::vec3(0.27f, -0.36f, -0.15f), mouth = C + glm::vec3(0.022f, 0.292f, -0.178f);
@@ -3088,6 +3089,12 @@ void NpcsSys::npc_pose(float dt) {
             rf.eye += w; rf.view_inv[3] += glm::vec4(w, 0.0f);
         }
         in.body_rest = eng.people_ ? eng.people_->rest_of(a.build) : std::span<const glm::vec3>();      // (what he holds is held by HIS arms: character_animator.cpp arms "THE GUN COMES TO THE ARMS")
+        auto cup_pose = [&](float grasp) {
+            const int id = eng.people_ ? mh_of_build(a.build) : -1;
+            const std::string_view name = id >= 0 ? std::string_view(eng.people_->mh_name[id]) : std::string_view{};
+            in.hold_posed = true;
+            in.hold_pose[1] = anim::cup::pose(id, name, grasp);
+        };
         // (the soldiers on the run carry their rifles - only they: running is not being armed. A paramedic
         //  running to somebody wounded - npc/medic.h - had a rifle in his hands, 2026-12-01: the rifle went
         //  with the pose, not with who it is)
@@ -3569,6 +3576,8 @@ void NpcsSys::npc_pose(float dt) {
                     look = walking ? 0.0f : glm::clamp(std::min(ph / 0.6f, (up - ph) / 0.6f), 0.0f, 1.0f);
                 }
                 carry::Hold h = carry::carried(item, C, drink, look);
+                float cup_grasp = 1.f;
+                if (item == uint8_t(npc::Item::Cup)) sh.cup_lift = 1.f;
                 auto move = [](carry::Hold& x, const glm::mat4& D) {
                     x.M = D * x.M;
                     for (int s = 0; s < 2; ++s) {
@@ -3615,6 +3624,11 @@ void NpcsSys::npc_pose(float dt) {
                     const glm::vec3 place = glm::vec3(glm::inverse(rf.model) * glm::vec4(v.aim, 1.0f));
                     const glm::mat4 Md = carry::set_down(item, place);
                     const bool lies = v.act == npc::Act::PutDown ? u >= 0.5f : u < 0.5f;
+                    if (item == uint8_t(npc::Item::Cup)) {
+                        // Reach open, close on the stationary cup, then hand it to the moving palm.
+                        cup_grasp = lies ? glm::smoothstep(.72f, 1.f, reach) : 1.f;
+                        sh.cup_lift = lies ? 0.f : 1.f - glm::smoothstep(.82f, 1.f, reach);
+                    }
                     if (lies) { move(h, Md * glm::inverse(h.M)); if (reach < 0.3f) h.hands = 0; }
                     else {
                         glm::mat4 Mi = h.M;
@@ -3635,6 +3649,7 @@ void NpcsSys::npc_pose(float dt) {
                     move(h, M * glm::inverse(h.M)); h.read = u > 0.6f; in.hold_halflife = 0.17f;
                 }
                 in.hold_hands = h.hands;
+                if (item == uint8_t(npc::Item::Cup) && h.hands == 2) cup_pose(cup_grasp);
                 if (!act_item && (h.hands==1 || h.hands==2)) {
                     const float weight=item==uint8_t(npc::Item::Toolbox) ? .054f :
                                        item==uint8_t(npc::Item::Bag) ? .035f : 0.f;
@@ -4312,7 +4327,8 @@ void NpcsSys::npc_pose(float dt) {
                 in.hold_tuck[1]=glm::smoothstep(.16f,.92f,q.lift);
                 carry::Hold h;
                 h.M=carry::frame(center,.72f*q.sip);
-                carry::grip(h,1,{.046f,-.005f,0},{-.25f,0,-1},{-1,0,0},.9f);
+                carry::grip(h,1,anim::cup::kGrip,anim::cup::kForward,anim::cup::kPalm,.9f);
+                cup_pose(q.grasp);
                 in.hold_hands=2; in.hold_grip[1]=glm::mix(handRest,h.grip[1],q.reach);
                 in.hold_grip[1].y+=.12f*std::sin(q.reach*3.14159265f);
                 in.hold_curl[1]=.17f+.73f*q.grasp;
@@ -4861,14 +4877,22 @@ void NpcsSys::npc_pose(float dt) {
                 // grip. Follow it through the final body fit. During pickup and
                 // set-down hold_lean is zero and the authored path owns the item.
                 const bool handle = r.in.hold_hands==2 && r.in.hold_lean!=0.f && carry::has_handle(sh.item);
-                const float follow = handle ? 1.f : sh.cup_lift;
-                if (follow > 0 && a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
+                if (handle && a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
                     const int wrist=eng.sys<BodySys>().body_bone("RightHand"), knuckle=eng.sys<BodySys>().body_bone("RightHandMiddle1");
                     if (wrist >= 0 && knuckle >= 0 && size_t(std::max(wrist,knuckle)) < eng.body_Pb_.size()) {
                         const glm::vec3 palm=glm::mix(eng.body_Pb_[size_t(wrist)],eng.body_Pb_[size_t(knuckle)],.8f);
                         const glm::vec3 target=palm+r.in.hold_palm[1]*.028f;
-                        sh.M[3] += glm::vec4((target-r.in.hold_grip[1])*follow,0);
+                        sh.M[3] += glm::vec4(target-r.in.hold_grip[1],0);
                     }
+                }
+                if (sh.item == uint8_t(npc::Item::Cup) && sh.cup_lift > 0 && r.in.hold_hands == 2 &&
+                    a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
+                    const auto& hand = eng.anim_set_.hand[1];
+                    const int w = eng.anim_set_.runtime->rig()[anim::Role::RightHand];
+                    const int m = hand.finger[1][0], i = hand.finger[0][0], l = hand.finger[3][0];
+                    const auto& P = eng.body_Pb_;
+                    if (std::min({w, m, i, l}) >= 0 && size_t(std::max({w, m, i, l})) < P.size())
+                        anim::cup::follow(sh.M, sh.cup_lift, P[size_t(w)], P[size_t(m)], P[size_t(i)], P[size_t(l)]);
                 }
                 // (a phone: as the drawn hand has it, place and turn - at its grip's own place it was in the air whenever the hand was still on its way)
                 if ((sh.item == uint8_t(npc::Item::Phone) || sh.item == carry::kPhoneAtEar) && r.in.hold_hands == 2 && a.lod < 3 && a.palette >= 0 && sh.id == a.id) {

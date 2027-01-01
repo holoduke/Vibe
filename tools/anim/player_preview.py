@@ -97,6 +97,9 @@ def main():
     parser.add_argument('--performers', action='store_true', help='Compare four LaFAN1 performances from a v6 cook')
     parser.add_argument('--compare', type=Path, help='An earlier tester HTML with the same rig and scenarios')
     parser.add_argument('--baseline', action='store_true', help='Disable the new balance layer')
+    parser.add_argument('--mbricks', nargs='?', const=ROOT/'assets'/'mbricks', type=Path, metavar='DIR',
+                        help='Add MotionBricks takes of each movement (a report built with -DVIBE_GAIT_MBRICKS=ON; '
+                             'weights from tools/anim/mbricks_weights.sh)')
     args = parser.parse_args()
     scenes, tracks = [], {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -111,6 +114,7 @@ def main():
             with trace.open(newline='') as stream:
                 frames = [[r['clip']] + [float(r[k]) for k in
                           'yaw x y z contact_l contact_r lock_l lock_r pop switch floor_l floor_r'.split()]
+                          + [round(float(r.get('mbricks') or 0), 2)]
                           for r in csv.DictReader(stream)]
             with skin.open('rb') as stream:
                 n, scale = stream.readline().split()
@@ -163,6 +167,13 @@ def main():
                     name = f'{key}_take{i}'
                     tracks[name] = alternate(key, '--tune=aim_performer:'+str(i))
                     choices[name] = f'LaFAN1 · Capture {i}'
+            if args.mbricks:
+                # The model as the game's player has it (selective: stairs, slopes, crouch) and on every move.
+                for mode, label in ((1, 'MotionBricks · Selective (game default)'), (2, 'MotionBricks · Every move')):
+                    take = alternate(key, '--mbricks='+str(args.mbricks.resolve()), f'--mbricks-mode={mode}')
+                    if any(frame[-1] > 0 for frame in take['frames']):      # (never the model's: the same motion as above)
+                        tracks[f'{key}_mbricks{mode}'] = take
+                        choices[f'{key}_mbricks{mode}'] = label
             if args.library:
                 other = alternate(key, asset=args.library)
                 if other['skin'] != track['skin']:

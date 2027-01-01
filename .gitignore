@@ -1,4 +1,9 @@
 build/
+/build-gait/
+/build-mac/
+.DS_Store
+# Optional local finger bakes (tools/anim/handprior.py). Excluded from the release inventory.
+assets/character/*.qanim.hands
 build_rz/
 build_ship/
 build_debug/

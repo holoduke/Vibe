@@ -77,10 +77,13 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
     const IAnimationRuntime& rt = *set_.runtime;
     const Rig& rig = rt.rig();
     const float e = in.hold_halflife > 1e-4f ? 1.0f - std::exp(-dt * 0.69314718f / in.hold_halflife) : 1.0f;
+    // action() can mark the clip started before this layer receives its first target.
+    // A newly visible carrier already holds the item. Only ease an actual change of grip.
+    const bool first = !started_ || in.teleported || post_lod_ < 0 || post_lod_ == 3;
     bool any = false; hold_beyond_[0] = hold_beyond_[1] = glm::vec3(0.0f);
     for (int side = 0; side < 2; ++side) {
         const float want = (in.hold_hands >> side) & 1u ? 1.0f : 0.0f;
-        if (!started_ || in.teleported) hold_w_[side] = want;
+        if (first) hold_w_[side] = want;
         // (the grip is the caller's while the hand holds; letting go, the caller says nothing more of it -
         //  hold_grip was then the model's origin, and the arm was swung to the feet as it eased out: a
         //  hand 103 rad/s, a forearm 62 at a phone put away; 2026-12-02. It lets go from the last grip.)
@@ -88,7 +91,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         //  it in a jump - an item that changes, a cup that went from the mouth to the waist in one frame -
         //  moves the hand quickly, never in one frame)
         if (want > 0.0f) {
-            const bool fresh = hold_w_[side] <= 0.0f || !started_ || in.teleported || in.hold_exact || in.hold_point[side];      // (a pointing hand: the caller's path as it is - "press")
+            const bool fresh = first || hold_w_[side] <= 0.0f || in.hold_exact || in.hold_point[side];      // (a pointing hand: the caller's path as it is - "press")
             const float g = fresh ? 1.0f : 1.0f - std::exp(-dt * 0.69314718f / CharacterAnimationInput::kGripHalflife);
             auto dir = [&](glm::vec3 from, glm::vec3 to) { const glm::vec3 m = glm::mix(from, to, g); return glm::length(m) > 1e-4f ? glm::normalize(m) : to; };
             hold_grip_[side] = glm::mix(hold_grip_[side], in.hold_grip[side], g);

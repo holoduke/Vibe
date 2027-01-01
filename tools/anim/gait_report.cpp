@@ -1,6 +1,11 @@
 #include <chrono>
 #include "anim/gait_harness.h"
 #include "anim/lean_measure.h"
+#ifdef VIBE_GAIT_MBRICKS
+#include "anim/mbricks_model.h"
+#include "anim/mbricks_planner.h"
+#include <memory>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -20,7 +25,7 @@ static void export_frames(std::ostream& out,const AnimationSet& set,const std::v
         joints.push_back(j);
         for (auto axis : {"x","y","z"}) out << ',' << name << '_' << axis;
     }
-    out << ",walk_layer,run_layer\n" << std::fixed << std::setprecision(5);
+    out << ",walk_layer,run_layer,mbricks\n" << std::fixed << std::setprecision(5);
     int index=0;
     for (const auto& f : frames) {
         out << index++ << ',' << std::quoted(f.clip<0 ? "-" : set.runtime->clip(f.clip).name)
@@ -32,7 +37,7 @@ static void export_frames(std::ostream& out,const AnimationSet& set,const std::v
             const auto v=f.model[j];
             out << ',' << v.x << ',' << v.y << ',' << v.z;
         }
-        out << ',' << f.moving_aim[0] << ',' << f.moving_aim[1] << '\n';
+        out << ',' << f.moving_aim[0] << ',' << f.moving_aim[1] << ',' << f.base_weight << '\n';
     }
 }
 
@@ -73,6 +78,7 @@ int main(int argc, char** argv) {
     std::string only,frames_path,skin_path;
     bool face=false, details=false;
     gait::Options options;
+    std::string mbricks_dir;      // --mbricks[=DIR]: the MotionBricks model drives the body where the policy lets it (docs/animation/motionbricks.md)
     for (int i=2;i<argc;++i) {
         const std::string arg=argv[i];
         if (arg.starts_with("--motion-pack=")) continue;
@@ -93,6 +99,9 @@ int main(int argc, char** argv) {
         else if (arg=="--npc") options.player_tuning=options.player_layers=false;      // (what the NPC world's people run on)
         else if (arg=="--player") options.player_layers=true;      // (with the game's own player's weight layers)
         else if (arg.starts_with("--only=")) only=arg.substr(7);
+        else if (arg=="--mbricks") mbricks_dir="assets/mbricks";
+        else if (arg.starts_with("--mbricks=")) mbricks_dir=arg.substr(10);
+        else if (arg.starts_with("--mbricks-mode=")) options.base_mode=std::atoi(argv[i]+15);
         else if (arg.starts_with("--pivot=")) options.tune.emplace_back("turn_pivot_time",std::atof(argv[i]+8));
         else if (arg.starts_with("--blend=")) options.inertial_halflife=std::atof(argv[i]+8);
         else { std::fprintf(stderr,"Unknown option %s\n",argv[i]); return 1; }
@@ -100,6 +109,17 @@ int main(int argc, char** argv) {
     if (options.export_skin && (skin_path.empty() || frames_path.empty() || skin_path==frames_path)) {
         std::cerr << "Use --skin=FILE with --frames=CSV and --only=SCENARIO\n";
         return 1;
+    }
+    if (!mbricks_dir.empty()) {
+#ifdef VIBE_GAIT_MBRICKS
+        if (!mbricks::Model::files_present(mbricks_dir)) {
+            std::cerr << "No MotionBricks weights in " << mbricks_dir << " (tools/anim/mbricks_weights.sh fetches them)\n";
+            return 1;
+        }
+#else
+        std::cerr << "This report was built without MotionBricks: configure with -DVIBE_GAIT_MBRICKS=ON\n";
+        return 1;
+#endif
     }
     std::printf("scenario,slide_cm_s,switches_s,flips_s,pop_cm,turn_peak_deg,turn_p99_deg,flights,air_s,off_ground_s,max_drop_m,pop_joint,turn_joint,top_clip%s%s\n",
         details ? ",slide_pairs,planted_pct,slide_peak_cm_s,turn_peak_s,hip_rms_cm,step_width_cm,cross_pct,landings,longest_off_ground_s,peak_s,peak_side,peak_clip,peak_clip_s,ground_delta_m,contact_conflicts,contact_claims,heel_pairs,heel_cm_s,toe_pairs,toe_cm_s,cpu_ms,pop_s,pop_frames" : "", face ? ",face_up_deg,face_up_s" : "");
@@ -116,6 +136,30 @@ int main(int argc, char** argv) {
         if (!frames_path.empty() && sc.name!=only) continue;
         found=true;
         std::vector<gait::Frame> frames;
+#ifdef VIBE_GAIT_MBRICKS
+        // One planner per scenario (its clock and buffer start with the run), synchronous: the same motion every run.
+        std::unique_ptr<mbricks::Planner> planner;
+        if (!mbricks_dir.empty()) {
+            planner = std::make_unique<mbricks::Planner>(set, mbricks_dir, mbricks::Planner::default_threads(),
+                                                         std::string("assets/character/mbricks_targets.qanim"), true);
+            options.base_pose = [&planner](const gait::BaseTick& b) {
+                mbricks::PlannerInput pi;
+                pi.dt = b.in.dt;
+                pi.world_from_model = b.world_from_model;
+                pi.feet = b.in.position;
+                pi.facing_yaw = b.in.facing_yaw;
+                pi.velocity = b.in.velocity;
+                pi.desired_velocity = b.in.desired_velocity;
+                pi.crouch = b.in.crouch;
+                pi.allowed = b.allowed;
+                pi.preload = true;
+                pi.teleported = b.in.teleported;
+                pi.ground = b.ground;
+                pi.ground_user = b.ground_user;
+                return planner->tick(pi, b.shown);
+            };
+        }
+#endif
         const auto start = std::chrono::steady_clock::now();
         const auto m = gait::run(set, sc, frames_path.empty() && !face ? nullptr : &frames, options);
         const double ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
@@ -156,6 +200,15 @@ int main(int argc, char** argv) {
             std::printf(",%.2f,%.3f",up,at/60.f);
         }
         std::putchar('\n');
+#ifdef VIBE_GAIT_MBRICKS
+        if (planner) {
+            const auto& st = planner->stats();
+            std::fprintf(stderr, "[mbricks] %s: %s, %d calls (mean %.0f ms, max %.0f), %d late, %d hand-overs%s%s\n", sc.name.c_str(),
+                         st.state == mbricks::PlannerStats::Ready ? "ready" : "NOT RUNNING", st.calls, double(st.mean_ms), double(st.max_ms),
+                         st.late, st.handovers, st.why.empty() ? "" : ": ", st.why.c_str());
+            if (st.state != mbricks::PlannerStats::Ready) return 1;
+        }
+#endif
     }
     if (!found) { std::cerr << "No matching scenario. --frames requires an exact --only name.\n"; return 1; }
 }
