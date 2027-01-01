@@ -59,7 +59,7 @@ struct VulkanEngine::RockfState {
     glm::ivec2 tile{0};
     bool       tiled = true, at_home = true;
     // the keep-out (roads, station, castle, airfield, ...) given the boxes to keep clear of
-    std::function<bool(float, float, float, const std::vector<collision::AABB>&)> keep_out;
+    std::function<bool(float, float, float, const std::vector<collision::AABB>&, const std::vector<std::string>* but)> keep_out;      // (but: places whose clearing does not count)
     std::vector<rockf::Inst> all;
     struct Candidate { uint32_t index; float size, range, trace; };
     std::vector<Candidate> candidates;

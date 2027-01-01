@@ -1,4 +1,5 @@
 // A hosted place's own roads: engine/sector_roads.h (what they are) and sector_roads_make.h (the files made of them).
+#include "engine/cut_roads.h"
 #include "engine/globe.h"
 #include "engine/package_levels.h"
 #include "engine/place_package.h"
@@ -273,4 +274,38 @@ TEST_CASE("Neo City: its quarters read, and their streets begin on the road they
     const std::string pods = text("assets/kits/neo/pods.col"); int bays = 0;
     for (size_t a = pods.find("\npark "); a != std::string::npos; a = pods.find("\npark ", a + 1)) ++bays;
     CHECK(bays == 4); CHECK(text("assets/kits/neo/pods.mesh").find("pod_") == std::string::npos);      // (the paints of the cars that were part of the model)
+}
+
+TEST_CASE("cut rock: a road between places as the rule reads it", "[sector][roads][cut]") {
+    using namespace vibe;
+    sector_roads::Line l; l.name = "road"; l.half = 4.0f;
+    for (int i = 0; i <= 200; ++i) { l.p.push_back({ 2.6f * float(i), 0.1f * float(i), i % 2 ? 0.4f : 0.0f }); l.w.push_back(i > 100 ? 5.0f : 4.0f); }
+    l.before = glm::vec3(-2.6f, 0.0f, 0.0f);      // (another piece before it, a place's street behind it)
+    l.bores.push_back({ 200.0f, 260.0f, true, true });
+    const auto to = [](glm::vec3 p) { return p + glm::vec3(1000.0f, 50.0f, -300.0f); };
+    cut_roads::Road r;
+    REQUIRE(cut_roads::road_of(l, "a-road", to, r));
+    REQUIRE(r.p.size() == r.half.size());
+    REQUIRE(r.p.size() == r.shut.size());
+    CHECK(glm::distance(r.p.front(), to(l.p.front())) < 0.01f);
+    CHECK(glm::distance(r.p.back(), to(l.p.back())) < 0.01f);
+    for (size_t i = 1; i < r.p.size(); ++i) { const glm::vec3 d = r.p[i] - r.p[i - 1]; const float m = std::hypot(d.x, d.z); CHECK(m < cut_roads::kStep * 1.02f); CHECK(m > cut_roads::kStep * 0.9f); }
+    CHECK(r.half[10] == 4.0f);
+    CHECK(r.half[r.half.size() - 10] == 5.0f);
+    const auto shut = [&](float m) { return r.shut[size_t(m / cut_roads::kStep)] != 0; };
+    CHECK_FALSE(shut(2.0f)); CHECK_FALSE(shut(150.0f)); CHECK(shut(190.0f)); CHECK(shut(230.0f)); CHECK(shut(270.0f)); CHECK_FALSE(shut(300.0f));
+    CHECK(r.shut.back() != 0);
+    // every metre of it in one block, each block in the cell its first point lies in
+    cut_roads::Near n; cut_roads::add(n, l, "a-road", to);
+    REQUIRE(n.of.size() == 1);
+    std::vector<int> times(r.p.size(), 0);
+    for (const auto& [k, v] : n.blocks) for (const cut_roads::Block& b : v) {
+        CHECK(b.line == -1);
+        const glm::vec3& p = n.of[0].p[size_t(b.i0)];
+        CHECK(cut_roads::Near::key(p.x, p.z, n.cell) == k);
+        for (int i = b.i0; i < b.i1; ++i) ++times[size_t(i)];
+    }
+    for (size_t i = 0; i + 1 < times.size(); ++i) CHECK(times[i] == 1);
+    sector_roads::Line ring = l; ring.loop = true;
+    CHECK_FALSE(cut_roads::road_of(ring, "a-road", to, r));
 }

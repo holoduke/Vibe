@@ -45,6 +45,7 @@
 #include "engine/climate.h"
 #include "engine/globe.h"
 #include "engine/highway.h"
+#include "engine/cut_roads.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/sea_cliffs.h"
 #include "engine/seg_pack.h"
@@ -418,11 +419,11 @@ constexpr int   kCutBlock = 24;                            // points of the line
 // than a third of a right angle, and is over kCutLow high before it eases - a digger leaves earth at less. How far off the middle the rock stands goes by the road's
 // width: half a metre off a lane's asphalt, which has no room for more, and behind the verge, the lamps and the signs of a highway.
 constexpr float kCutFoot = 0.33f, kCutFootLane = 0.5f;      // m up in half a metre: where a wall begins; beside a lane, whose cutting is the road's own wall on the verge's edge
-struct CutBlock { int line, b, i0, i1; };                  // kCutBlock points of a lane's line, as many metres of any other
+using CutBlock = cut_roads::Block;                         // kCutBlock points of a lane's line, as many metres of any other
 // The blocks of every road by the cell their first point lies in: made once, for asking 33 roads of 12 000 points at every cell would be most of its work.
 void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls);
 const std::vector<CutBlock>& cut_blocks(float x0, float z0, const Env* env = nullptr) {
-    static const auto key = [](float x, float z) { return (int64_t(std::floor(x / kCell)) << 32) ^ int64_t(uint32_t(int(std::floor(z / kCell)))); };
+    static const auto key = [](float x, float z) { return cut_roads::Near::key(x, z, kCell); };
     static const auto all = [] {
         std::unordered_map<int64_t, std::vector<CutBlock>> m;
         for (int li = 0; li < highway::line_count(); ++li) {
@@ -469,26 +470,40 @@ const std::vector<CutBlock>& cut_blocks(float x0, float z0, const Env* env = nul
     const auto it = all.find(key(x0 + 0.5f * kCell, z0 + 0.5f * kCell));
     return it == all.end() ? none : it->second;
 }
+// ... and those of the roads between places (engine/cut_roads.h), which come and go.
+template <class F> void cut_blocks_of(const Env& env, float x0, float z0, F&& f) {
+    if (globe::current().home && highway::ready()) for (const CutBlock& B : cut_blocks(x0, z0, &env)) f(B);
+    if (const std::vector<CutBlock>* v = env.roads ? env.roads->in(x0 + 0.5f * kCell, z0 + 0.5f * kCell) : nullptr) for (const CutBlock& B : *v) f(B);
+}
 void cutting_walls(const Env& env, float x0, float z0, std::vector<Inst>& walls) {
     static const bool off = std::getenv("VIBE_NO_CUT_ROCK") != nullptr;       // the roads' cuttings as bare ground or the hill's own walls, as until 2027-01-01 (to compare)
-    if (off || !globe::current().home || !highway::ready()) return;
-    for (const CutBlock& B : cut_blocks(x0, z0, &env)) cutting_block(env, B, walls);
+    if (off) return;
+    cut_blocks_of(env, x0, z0, [&](const CutBlock& B) { cutting_block(env, B, walls); });
 }
 // A road as this rule sees it: where the ground beside it climbs into a wall, and how near to it rock may stand.
 struct CutLine {
     struct At { glm::vec2 c{0.0f}, n{0.0f}; float road = 0.0f, foot = 0.0f, deep = 0.0f, low = 0.0f, drop = 0.0f; };      // (foot: m from the line, deep: how far in the crest lies behind it)
+    const cut_roads::Road* away;      // (a road between places; else one of the home network)
     const std::vector<glm::vec3>& P;
     int li, n;
-    float wide, verge, clear, climbs, least, edge, step, per;
+    float wide, verge, clear, climbs, least, edge, step, per;      // (of a road between places: to be added to half its width at the point - clear_at ..)
     bool lane;
-    explicit CutLine(int line) : P(highway::line_points(line)), li(line), n(int(P.size())), wide(highway::line_width(line)), verge(highway::kVerge * wide), lane(wide < 0.5f && highway::road_id(line) == "castle_lane") {
+    CutLine(const Env& env, int line) : away(line < 0 ? &env.roads->of[size_t(-1 - line)] : nullptr), P(away ? away->p : highway::line_points(line)), li(line), n(int(P.size())),
+                                        wide(away ? 0.0f : highway::line_width(line)), verge(highway::kVerge * wide), lane(!away && wide < 0.5f && highway::road_id(line) == "castle_lane") {
         clear = lane ? 5.5f * wide + kCutOff : verge + 1.9f; climbs = lane ? kCutFootLane : kCutFoot;
         least = lane ? clear : wide > 0.8f ? clear - 0.4f : 5.5f * wide + 0.9f;      // (no rock nearer: a highway's lamps and signs, a smaller road's posts)
         edge = verge - 0.4f;
+        // (the ground beside one of those is level to 1.9 m from the asphalt and climbs slowly from there: sector_roads.cpp bank. Its posts and boards stand within 1.5 m)
+        if (away) { clear = 5.5f; least = 1.7f; edge = 1.5f; }
         step = glm::distance(glm::vec2(P[size_t(n / 2)].x, P[size_t(n / 2)].z), glm::vec2(P[size_t(n / 2) + 1].x, P[size_t(n / 2) + 1].z)); per = 1.0f / step;      // (a lane's points lie 2 m apart, a highway's 4)
     }
+    float half(int i) const { return away ? away->half[size_t(std::clamp(i, 0, n - 1))] : 0.0f; }
+    float clear_at(int i) const { return half(i) + clear; }
+    float least_at(int i) const { return half(i) + least; }
+    std::string id() const { return away ? away->id : highway::road_id(li); }
     At at(const Env& env, int i, float side, float up) const {      // (up: of the wall from that high on, a row further up)
         i = std::clamp(i, 1, n - 2);
+        const float edge = this->edge + half(i);
         At a;
         const glm::vec2 t = glm::normalize(glm::vec2(P[size_t(i) + 1].x - P[size_t(i) - 1].x, P[size_t(i) + 1].z - P[size_t(i) - 1].z) + glm::vec2(1e-6f, 0.0f));
         a.c = glm::vec2(P[size_t(i)].x, P[size_t(i)].z); a.n = glm::vec2(-t.y, t.x) * side; a.road = P[size_t(i)].y;
@@ -513,6 +528,7 @@ struct CutLine {
     }
     // (not at its two ends, where it runs into another road; nor on a bridge, under one, beside a ramp or where it widens for a lane or a bus)
     bool free_road(int i) const {
+        if (away) return !away->shut[size_t(std::clamp(i, 0, n - 1))];
         const float way0 = lane ? 70.0f : 24.0f;
         float dk;
         const glm::vec3& p = P[size_t(std::clamp(i, 0, n - 1))];
@@ -534,9 +550,9 @@ struct CutStrip { glm::vec2 c, n; float to, top, half; };
 void cut_strips(const Env& env, float x0, float z0, std::vector<CutStrip>& out) {
     for (int dz = -1; dz <= 1; ++dz)
         for (int dx = -1; dx <= 1; ++dx)
-            for (const CutBlock& B : cut_blocks(x0 + float(dx) * kCell, z0 + float(dz) * kCell)) {
-                const CutLine L(B.line);
-                if (L.lane) continue;                      // (its one row lies among the hill's own rock)
+            cut_blocks_of(env, x0 + float(dx) * kCell, z0 + float(dz) * kCell, [&](const CutBlock& B) {
+                const CutLine L(env, B.line);
+                if (L.lane) return;                        // (its one row lies among the hill's own rock)
                 for (int sd = 0; sd < 2; ++sd) {
                     const float side = sd ? 1.0f : -1.0f;
                     const int k = L.steps(env, B.i0, B.i1, side), by = std::max(int(std::lround(4.0f * L.per)), 1);
@@ -545,22 +561,26 @@ void cut_strips(const Env& env, float x0, float z0, std::vector<CutStrip>& out) 
                         if (a.drop >= 1.6f * kCutLow && L.free_road(i)) out.push_back({ a.c, a.n, a.foot + a.deep + 2.0f, a.low + std::min(kStepUp[k], a.drop), 0.5f * float(by) * L.step + 1.0f });
                     }
                 }
-            }
+            });
 }
 void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) {
     static const bool verbose = std::getenv("VIBE_LOG_CLIFFS") != nullptr;
-    const CutLine R(B.line);
+    const CutLine R(env, B.line);
     using At = CutLine::At;
     const int li = B.line, n = R.n;
     const std::vector<glm::vec3>& P = R.P;
     const bool lane = R.lane;
-    const float clear = R.clear, least = R.least, step = R.step, per = R.per;
+    const float clear = R.clear_at((B.i0 + B.i1) / 2), step = R.step, per = R.per;
+    const auto& taken = R.away && env.beside ? env.beside : env.blocked;
     const auto at = [&](int i, float side, float up) { return R.at(env, i, side, up); };
     const auto free_road = [&](int i) { return R.free_road(i); };
-    const std::string id = verbose ? highway::road_id(li) : std::string();
+    const std::string id = verbose ? R.id() : std::string();
     // another road, or this one's next bend: no face may stand on its verge
     const auto in_a_road = [&](const glm::vec3& q, float y_road, float own) {
         float d, h, s; int ln = 0;
+        // (a road between places, or the next bend of this one: as near as `own`, or behind its verge)
+        if (env.roads && env.roads->at.near_edge(q.x, q.z, d, h) && q.y < h + kCutHigh && q.y > h - 0.6f && d < (R.away ? own : 3.1f) - 0.25f) return true;
+        if (!globe::current().home || !highway::ready()) return false;
         if (q.y > y_road + kCutHigh || !highway::nearest(q.x, q.z, 40.0f, d, h, s, ln) || q.y > h + kCutHigh || q.y < h - 0.6f) return false;
         const float k = highway::line_width(ln);
         return std::abs(d) * k < (ln == li ? own : k < 0.5f ? 5.5f * k + kCutOff : highway::kVerge * k + 1.9f) - 0.25f;
@@ -596,6 +616,7 @@ void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) 
             if (feet < 1.0f) { m += 2.0f; last_off = -1.0f; continue; }
             // where the wall of the ground begins: the face stands half a metre before it (behind it, in a sheer cutting, nothing of it was to be seen), and
             // goes along with it, never by more than that from one face to the next
+            const float clear = R.clear_at(line(m + 2.0f)), least = R.least_at(line(m + 2.0f));
             float off = lane ? clear : std::max(foot_off / feet - (row ? 0.35f + 0.45f * large : 0.5f), least);      // (the larger a face, the deeper its hollows: an upper one lay with half of its rock inside the hill)
             if (!lane && row == 0) off = std::min(off, clear);
             if (!lane && last_off > 0.0f) off = std::max(std::clamp(off, last_off - 0.45f, last_off + 0.45f), least);
@@ -661,8 +682,8 @@ void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) 
                 in.lo = glm::min(in.lo, e); in.hi = glm::max(in.hi, e);
             }
             bool kept = false;
-            for (size_t q = 0; q < C.skin.size() && !kept; q += 7) kept = in_a_road(glm::vec3(M * glm::vec4(C.skin[q], 1.0f)), P[size_t(line(m))].y, off - 0.25f);
-            for (int q = 0; q < 5 && env.blocked && !kept; ++q) { const glm::vec3 f = glm::vec3(M * glm::vec4((-0.4f + 0.2f * float(q)) * C.W, 0.3f * C.H, -0.3f * C.H * kLeanTan - 0.6f, 1.0f)); kept = env.blocked(f.x, f.z, -1.2f); }
+            for (size_t q = 0; q < C.skin.size() && !kept; q += 7) kept = in_a_road(glm::vec3(M * glm::vec4(C.skin[q], 1.0f)), P[size_t(line(m))].y, off - 0.25f - R.half(line(m)));
+            for (int q = 0; q < 5 && taken && !kept; ++q) { const glm::vec3 f = glm::vec3(M * glm::vec4((-0.4f + 0.2f * float(q)) * C.W, 0.3f * C.H, -0.3f * C.H * kLeanTan - 0.6f, 1.0f)); kept = taken(f.x, f.z, -1.2f); }
             if (verbose) log::infof("[cuttings] %s block %d side %d CUT %d at %.0f m: wall %.1f m high; %s %.1f m wide (size %.2f) at (%.1f, %.1f, %.1f), let down %.1f m, %.1f m of it stand%s", id.c_str(), b, side > 0.0f ? 1 : 0, row, double(m), double(drop),
                                     K.name.c_str(), double(W), double(in.scale), double(in.pos.x), double(in.pos.y), double(in.pos.z), double(over), double(stands), kept ? " - kept out" : "");
             if (kept || stands < 1.9f) { m += 2.0f; last_off = -1.0f; continue; }
@@ -771,9 +792,9 @@ void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) 
                             in.lo = glm::min(in.lo, c); in.hi = glm::max(in.hi, c);
                         }
                         bool kept = false;                     // (where it stands, not a circle round it: the low wall across the road is no building in its way)
-                        for (int q = 0; q < 5 && env.blocked && !kept; ++q) {
+                        for (int q = 0; q < 5 && taken && !kept; ++q) {
                             const glm::vec3 c = glm::vec3(M * glm::vec4((-0.4f + 0.2f * float(q)) * S.W, 0.3f * S.H, -0.3f * S.H * kLeanTan, 1.0f));
-                            kept = env.blocked(c.x, c.z, -1.2f);
+                            kept = taken(c.x, c.z, -1.2f);
                         }
                         const float sum = L[k].cost - 3.5f * std::min(seen, 0.65f);
                         if (kept || seen < 0.24f || sum >= best_sum) continue;
@@ -868,7 +889,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         }
     out.steep = smp.size();
     // what the faces of a road's cutting stand before is theirs
-    if (!smp.empty() && globe::current().home && highway::ready() && cliff_cut_loaded() && !std::getenv("VIBE_NO_ROAD_CUT") && !std::getenv("VIBE_NO_CUT_ROCK")) {
+    if (!smp.empty() && ((globe::current().home && highway::ready()) || env.roads) && cliff_cut_loaded() && !std::getenv("VIBE_NO_ROAD_CUT") && !std::getenv("VIBE_NO_CUT_ROCK")) {
         static thread_local std::vector<CutStrip> strips;
         strips.clear();
         cut_strips(env, x0, z0, strips);
@@ -1373,6 +1394,17 @@ void cliff_ground_changed(float x0, float z0, float x1, float z1) {
     g_settled = glm::vec2(1e9f);
     for (Job& j : g_jobs) if (j.live) for (auto c : j.cells)
         if (over(c.cx, c.cz)) j.stale = true;
+}
+
+static std::shared_ptr<const cut_roads::Near> g_roads;
+std::shared_ptr<const cut_roads::Near> cliff_roads() { return g_roads; }
+void cliff_roads(std::shared_ptr<const cut_roads::Near> roads) {
+    const auto had = std::exchange(g_roads, roads && !roads->of.empty() ? std::move(roads) : nullptr);
+    if (!g_roads) return;
+    for (const cut_roads::Road& r : g_roads->of) {
+        if (had && std::find(had->ids.begin(), had->ids.end(), r.id) != had->ids.end()) continue;      // (beside that one they were made with it)
+        for (size_t i = 0; i < r.p.size(); i += 16) cliff_ground_changed(r.p[i].x - 32.0f, r.p[i].z - 32.0f, r.p[i].x + 32.0f, r.p[i].z + 32.0f);
+    }
 }
 
 // A cell's edge: into slots, or out of them.

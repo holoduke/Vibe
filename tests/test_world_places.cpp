@@ -68,6 +68,9 @@ TEST_CASE("places: disc, rect and code outlines with a margin and a reach", "[pl
     REQUIRE(R.blocked(L, 221.0f, 20.0f));
     REQUIRE(!R.blocked(L, 223.0f, 20.0f));
     REQUIRE(R.blocking(L, 221.0f, 20.0f)->id == "r");
+    const std::vector<std::string> but{ "r" }, other{ "somebody else" };
+    REQUIRE(R.blocking(L, 221.0f, 20.0f, 0.0f, &but) == nullptr);      // (leaving that one out)
+    REQUIRE(R.blocking(L, 221.0f, 20.0f, 0.0f, &other)->id == "r");
     REQUIRE(R.blocked(L, 510.5f, 9999.0f));                       // the code outline: anywhere along it
     REQUIRE(!R.blocked(L, 512.0f, 9999.0f));
     REQUIRE(!R.blocked(L, -3000.0f, -3000.0f));                   // (an outline named and not given blocks nothing)
