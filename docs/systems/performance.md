@@ -1252,3 +1252,17 @@ In the yard at (532, 1945) at one in the afternoon the lamps were 1.0 of the 2.6
 
 *Tried, no gain:* marking only the squares no lamp reaches (most of a yard is in reach of one); writing down the strongest lamp beside the choice, to skip all at one look
 (single grains that face a lamp keep every group at work).
+
+## 2027-01-01: the waterfalls, and what the time there is
+
+By the falls near the castle (G820,1.7,412, looking up) the search for the ground (`terrain_hit`) is 2.9 ms; elsewhere it is 0.5 to 0.9. Taken apart by leaving pieces
+out of the shader: finding the brook's surface 0.9, the stones and the close relief 0.8 (the march itself 0.45, what it asks first 0.4), steep banks 0.7. All of it
+is asked for by pixels that need it. *Tried, no gain, not kept:*
+
+- a bank above the brook told dry from the height of the nearest pieces before its surface is worked out: 2.9 before and after (the 8 m cells of `stream_near.h` have
+  turned those pixels away already);
+- the walk along the castle road's sections left out altogether: 2.9 before and after - no use in making it shorter;
+- small arrays kept in the shader's memory written out as single values, in the water and in the ground that is read ("Local Memory Size" in the driver's figures
+  1232 -> 368 and 1264 -> 832 bytes): river 6.0 and ground 1.3 ms before and after. That figure says nothing about speed.
+
+Looked at and left: `cull_plants` is 0.8 ms in a wood by now (stones 0.26, distant turf 0.21), cheapest questions first already; the clouds look at nothing behind trees or land.

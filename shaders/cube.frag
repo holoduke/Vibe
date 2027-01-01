@@ -354,6 +354,7 @@ vec3  g_gp_front = vec3(0.0);    // where the ground it meets is looked for, fro
 //  knows one (-1: taken from the colour), a rock (its ground line, metres))
 float g_gp_h = -1.0;
 bool  g_gp_self_rock = false;
+bool  g_stone_snow = false;      // (a stone's place that may have snow on it: its roughness says so to the lighting pass - deferred_lighting.frag stone_snow)
 float g_gp_rock_above = 1e9;
 float g_gp_share = 0.0;          // the ground's share at the pixel (its roughness)
 float g_rf_rough = 1.0;          // a rock formation's detail roughness close by (x the surface's)
@@ -1246,6 +1247,13 @@ void main() {
     // snow the surface is the drift's - turned up here, so the lighting pass (snow_cover) lays its snow and its light on it.
 #ifndef VIBE_SUMMER
     if (scene_snow() > 0.02 && cam_dist < 220.0 && (g_gp_self_rock || (g_veg_solid && int(vUv.y + 0.5) == 4))) {
+        // (the snow on a stone lies in its round shape: it fills the grain, and the lighting pass is told not to take the model's flat faces
+        //  for it - SNOW_NG, by a roughness no stone has. Between 50 and 35 degrees, where it thins out, the grain comes through.)
+        if (g_gp_self_rock) {
+            vec3  Nr = normalize(vNormal);
+            float lies = scene_snow() * smoothstep(0.64, 0.82, Nr.y);
+            N = normalize(mix(N, Nr, 0.85 * lies * (1.0 - smoothstep(160.0, 220.0, cam_dist))));
+        }
         GpGround gs = gp_ground(vWorldPos + g_gp_front, 1e9);
         if (gs.above < 1.0) {
             float deep = scene_snow() * gp_snow_depth(vWorldPos.xz);
@@ -1265,6 +1273,7 @@ void main() {
             vec2 lean = gsl.xz * 0.5 * smoothstep(0.50, 0.80, gsl.y) + normalize(vNormal.xz + 1e-4) * 0.38 * clamp(over / max(reach, 0.05), 0.0, 1.0);
             N = normalize(mix(N, normalize(vec3(lean.x, 1.0, lean.y)), k * (1.0 - smoothstep(160.0, 220.0, cam_dist))));
         }
+        g_stone_snow = g_gp_self_rock && N.y > 0.5;      // (where snow_cover lays any)
     }
 #endif
     // GPU-veg rocks: snow caps on up-facing surfaces above THE SUMMER SNOW LINE (snow_line.glsl).
@@ -1748,6 +1757,7 @@ void main() {
         rmf.x = mix(rmf.x, 0.92, g_gp_share);          // (the ground pasted on: soil's roughness)
         rmf.x = mix(sw_wet_rough(rmf.x, sw_v, sw_m), 0.6, sw_g);     // (the wet band: a mirror at the waterline; the weed matt)
         if (sw_tk > 0.0) rmf.x = mix(rmf.x, sw_tr, sw_tk);          // (the tidal zone: wet wrack glossy, barnacles matt, a rock pool a mirror)
+        if (g_stone_snow) rmf.x = 1.0;
         if (sheet_fabric) rmf = vec2(0.96, 0.0);
         if (cd_leaf) rmf.x = veg_leaf_finish(veg_imp, card_dx, card_dy);
         if (albedo_idx_raw == -8) rmf.x = 0.02;      // (a silvered mirror keeps its own value under the clamp above: the lighting pass knows it by that)

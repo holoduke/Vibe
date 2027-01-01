@@ -2906,7 +2906,10 @@ void CharacterAnimator::face_layer(const CharacterAnimationInput& in) {
     const float dying = std::clamp(in.dying, 0.0f, 1.0f);
     // ---- blinking: every few seconds, a quarter of a second; sometimes twice; with a large turn of the eyes ----
     blink_left_ -= dt * std::clamp(tuning.blink_rate, 0.0f, 4.0f);
-    if (std::abs(gaze_want_yaw_ - gaze_was_) > 0.35f) { gaze_was_ = gaze_want_yaw_; if (rnd() < 0.6f) blink_left_ = std::min(blink_left_, 0.0f); }
+    if (std::abs(gaze_want_yaw_ - gaze_was_) > 0.35f) {      // (a chance of its own, not rnd(): that sequence moves the body too, and a glance must leave the stride as it was)
+        gaze_was_ = gaze_want_yaw_;
+        if (blink_t_ < 0.0f && hand_hash(uint32_t(blinks_) + 1u, uint32_t(time_ * 60.0f)) < 0.6f) { blink_t_ = 0.0f; ++blinks_; }
+    }
     else gaze_was_ += (gaze_want_yaw_ - gaze_was_) * (1.0f - std::exp(-dt / 0.5f));
     if (blink_left_ <= 0.0f && blink_t_ < 0.0f) {
         blink_t_ = 0.0f;

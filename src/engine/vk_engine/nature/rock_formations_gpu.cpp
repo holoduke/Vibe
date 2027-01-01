@@ -582,7 +582,7 @@ void RocksSys::rockf_poll() {
                 if (in.look == 3) { g.tex_normal = -12; }                       // (a cliff wall / scree in the sandstone country: the same colours from level strata - rock_cliffs.cpp)
                 if (in.look == 6) { g.tex_normal = -11; g.tex_albedo = 9; g.ssdm = 0.03f; }      // (the river's bluff: rf_sand_colour tells it by the soil's index - rf_bank_colour)
                 // (a scanned piece: 2 to 5 cm between a joint's bottom and the face beside it, by its size - ssdm_height.frag)
-                static const bool no_relief = std::getenv("VIBE_NO_ROCK_RELIEF") != nullptr;      // scanned rocks without their displaced joints and cracks
+                static const bool no_relief = std::getenv("VIBE_NO_SCAN_RELIEF") != nullptr;      // scanned rocks without their displaced joints and cracks
                 if (!no_relief && rockf::scanned(in.piece)) g.ssdm = std::min(0.05f, 0.014f + 0.012f * glm::distance(in.lo, in.hi));
                 // (each formation a shade of its own: warmer or cooler, lighter or darker by a few percent)
                 const uint32_t h = uint32_t(i) * 2654435761u;

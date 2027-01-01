@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1555 hooks.
+1556 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -803,7 +803,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_ROCK_FLATS` | `engine/vk_engine/nature/rock_cliffs.cpp` | level ground beside a wall without its rocks, as until 2027-01-01 (to compare) | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_NO_ROCK_FORMATIONS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/player/animlab.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_PLANTS` | `engine/vk_engine/nature/rock_plants.cpp` |  | Plants that hang over the rock (2027-01-01) |
-| `VIBE_NO_ROCK_RELIEF` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` | VIBE_NO_ROCK_RELIEF=1: rock and scree with round 2's relief - no deeper displacement, no near march of their scans (terrain_rm_heightfield.glsl gnd_scan_relief) | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_NO_ROCK_RELIEF` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_ROCK_RELIEF=1: rock and scree with round 2's relief - no deeper displacement, no near march of their scans (terrain_rm_heightfield.glsl gnd_scan_relief) | The open ground close up, round 3: the rock's relief, marched round the eye (2026-12-12, agent "ground") |
 | `VIBE_NO_ROCK_SCANS` | `engine/vk_engine/nature/rock_scans.cpp` |  | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_NO_ROCK_TOPS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_TOP_GRASS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
@@ -812,6 +812,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_RUNNERS` | `engine/vk_engine/npc_world.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_NO_SANDSTONE` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_sandstone.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_SANDSTONE_GROUND` | `engine/vk_engine/terrain/terrain_textures.cpp`, `engine/world_props.cpp` | asked once: the question to the environment was in every try | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_NO_SCAN_RELIEF` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | scanned rocks without their displaced joints and cracks | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_SCATTER_OCCL` | `engine/vk_engine/render/world_render.cpp` |  |  |
 | `VIBE_NO_SCREENS` | `engine/vk_engine/places/live_screens.cpp` | VIBE_NO_SCREENS=1: the towers' film screens stay dark (nothing read, nothing copied) | Screens that play a film |
 | `VIBE_NO_SEAT_BACK` | `engine/vk_engine/npc_world.cpp` | the back of the seat, a wall or nothing: anim/seat_rest.h. VIBE_NO_SEAT_BACK=1: as the clips lean, to compare |  |
@@ -923,7 +924,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NPC_CAR_LANE_Y` | `engine/vk_engine/vehicles/traffic_cars.cpp` | height and the pitch of its way are good enough. VIBE_NPC_CAR_LANE_Y=1: as before everywhere. | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
 | `VIBE_NPC_CAR_POOL` | `engine/vk_engine/vehicles/traffic_cars.cpp` | for cars that move: 26 until 2026-12-01; the cars that stand have a pool of their own, below | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_NPC_DESK` | `engine/vk_engine/npc_world.cpp` |  | People in the pavilion and on the launch pad; the walk that read as the walking dead (2026-11-26) |
-| `VIBE_NPC_FACE` | `engine/vk_engine/npc_world.cpp` |  | Faces: moods, lips, lids, left and right (2027-01-01) |
+| `VIBE_NPC_FACE` | `engine/vk_engine/npc_world.cpp` | above | Faces: moods, lips, lids, left and right (2027-01-01) |
 | `VIBE_NPC_FAST` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/vehicle_space_world.cpp`, `engine/vk_engine/places/signals.cpp` | VIBE_NPC_FAST=<n>: n times as fast - to watch an hour of their life in minutes | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_NPC_FAST_UNTIL` | `engine/vk_engine/npc_world.cpp` | VIBE_NPC_FAST_UNTIL=<frame>: VIBE_NPC_FAST only up to that frame (captures) |  |
 | `VIBE_NPC_GESTURE` | `engine/vk_engine/npc_world.cpp` |  | Gestures around town |
@@ -941,12 +942,12 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_ARMS` | `anim/life_layers.cpp` | VIBE_OLD_ARMS=1: the free arms of walkers and runners as the clips have them (to compare) |  |
 | `VIBE_OLD_BRAKE_LAMP` | `engine/vk_engine/vehicles/traffic_cars.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_BRIDGE_ENDS` | `engine/highway.cpp` | VIBE_OLD_BRIDGE_ENDS=1: as before 2026-12-05 (the field's "far" and the deck both from the span's very end). | Roads round of 2026-12-05: bridge ends, decks as the physics feels them, the ramps' gaps, dirt roads, tyre tracks |
-| `VIBE_OLD_CAST` | (not committed yet) `engine/vk_engine/player_body.cpp` | VIBE_OLD_CAST=1: uniforms with the cast's own faces, one build an identity (to compare) | Everybody a face of his own, in uniform too (2027-01-01) |
+| `VIBE_OLD_CAST` | `engine/vk_engine/player_body.cpp` | VIBE_OLD_CAST=1: uniforms with the cast's own faces, one build an identity (to compare) | Everybody a face of his own, in uniform too (2027-01-01) |
 | `VIBE_OLD_DECK_BOXES` | `engine/vk_engine/places/bridges.cpp` | VIBE_OLD_DECK_BOXES=1: the boxes as before (a box round each metre of deck, a cube for each metre of parapet) | Roads round of 2026-12-05: bridge ends, decks as the physics feels them, the ramps' gaps, dirt roads, tyre tracks |
 | `VIBE_OLD_DIFF` | `engine/cage_car.cpp` | differential's. Between the axles of a four-wheel drive it stays the pull below. VIBE_OLD_DIFF=1: as before.) | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
 | `VIBE_OLD_DUSK` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/render/environment.cpp` | of it: the meadow and the snow stood day-bright under a black sky. VIBE_OLD_DUSK=1: as before.) | World sound and live engines (2026-11-30) |
 | `VIBE_OLD_EYES` | `engine/vk_engine/render/light_port.cpp` |  | People who look like people; what people carry (2026-11-27) |
-| `VIBE_OLD_FACES` | (not committed yet) `engine/vk_engine/people/face_morph.cpp` | VIBE_OLD_FACES=1: the expression alone, left and right the same, as before 2027-01-01 | Faces: moods, lips, lids, left and right (2027-01-01) |
+| `VIBE_OLD_FACES` | `engine/vk_engine/people/face_morph.cpp` | VIBE_OLD_FACES=1: the expression alone, left and right the same, as before 2027-01-01 | Faces: moods, lips, lids, left and right (2027-01-01) |
 | `VIBE_OLD_FLYOVERS` | `engine/vk_engine/places/bridges.cpp` | VIBE_OLD_FLYOVERS=1: the interchange's flyovers as plain box girders with a thin railing, as before 2026-12-22 (a before / after picture) | Flyovers, piers and walls |
 | `VIBE_OLD_GIVEWAY` | `npc/commute.cpp` |  |  |
 | `VIBE_OLD_HANDBRAKE` | `engine/cage_car.cpp` | VIBE_OLD_HANDBRAKE=1: the handbrake as before 2026-12-05 (the kind's whole torque, the engine left on the locked rear wheels, the axles held together) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |
@@ -1211,7 +1212,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_CAT` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/cat_draw.h` |  |  |
 | `VIBE_TEST_CHARTER` | `engine/vk_engine/places/charter_world.cpp` |  | The trailer |
 | `VIBE_TEST_CHARTER_USE` | `engine/vk_engine/places/charter_world.cpp` | VIBE_TEST_CHARTER_USE=<frame>,<frame>..: the use key on those frames, for the charter only | To look at it |
-| `VIBE_TEST_CHAT` | (not committed yet) `engine/vk_engine/npc_world.cpp` | VIBE_TEST_CHAT=1: any two who stand or sit together chat, all the time (to look at their faces) | Faces: moods, lips, lids, left and right (2027-01-01) |
+| `VIBE_TEST_CHAT` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_CHAT=1: any two who stand or sit together chat, all the time (to look at their faces) | Faces: moods, lips, lids, left and right (2027-01-01) |
 | `VIBE_TEST_CHUTE` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/fx.cpp` | Test hook: VIBE_TEST_CHUTE=1 hangs an opened parachute bomb in front of the camera. |  |
 | `VIBE_TEST_CINEMA` | `engine/vk_engine.cpp` | VIBE_TEST_CINEMA=1: the streamers load as far as in a story scene, whichever camera has the picture (tools/video/capture.sh) | The trailer |
 | `VIBE_TEST_COCKPIT_LOOK` | `engine/vk_engine/vehicles/car_view.cpp` | VIBE_TEST_COCKPIT_LOOK=<yaw>,<pitch>: the head turned that far, radians - a passenger looking out of the side: captures |  |
