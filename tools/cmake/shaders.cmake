@@ -210,6 +210,8 @@ vibe_shader(deferred_lighting_half.frag deferred_lighting.frag STAGE frag DEFS -
 vibe_shader(deferred_lighting_pf_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 -DVIBE_LP_POSFETCH=1 NOTE "FP16 lighting position fetch")
 vibe_shader(deferred_lighting_amd_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 -DVIBE_TRACE_MESH_SNOW=1 NOTE "FP16 AMD lighting")
 vibe_shader(deferred_lighting_amd_pf_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 -DVIBE_TRACE_MESH_SNOW=1 -DVIBE_LP_POSFETCH=1 NOTE "FP16 AMD lighting position fetch")
+# compose.frag for a frame with the eye in clear air near the ground (COMPOSE_PLAIN, frame.cpp).
+vibe_shader(compose_plain.frag compose.frag STAGE frag DEFS -DCOMPOSE_PLAIN=1 NOTE "compose without lens, water, rainbow and planet")
 # compose.frag's sun shafts, added to the render-resolution scene colour BEFORE the upscaler, so their
 # edges are resolved over time with everything else.
 vibe_shader(sun_shafts.frag compose.frag STAGE frag DEFS -DSUN_SHAFTS=1 NOTE "compose sun-shaft variant")

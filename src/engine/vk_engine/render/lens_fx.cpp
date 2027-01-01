@@ -370,7 +370,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         drops = std::min(12, int(L.drop_acc));
         L.drop_acc -= float(drops);
     }
-    u.lens = glm::vec4(lens_on ? 1.0f : 0.0f, 0.0f, float(std::fmod(now, 3600.0)), float(L.frame % 100000u));
+    u.lens = glm::vec4(lens_run ? 1.0f : 0.0f, 0.0f, float(std::fmod(now, 3600.0)), float(L.frame % 100000u));
     u.rain = glm::vec4(rain, open ? 1.0f : 0.0f, dt, float(drops));
     u.cam = glm::vec4(eye, float(swapchain_extent_.width) / float(std::max(1u, swapchain_extent_.height)));
     u.inv_vp = fv.inv_vp;
@@ -477,6 +477,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         L.shimmer_on = m > 0 || mirage > 0.01f;
         u.lens.y = L.shimmer_on ? 1.0f : 0.0f;
     }
+    L.plain = !lens_run && !L.shimmer_on && u.moon_misc.w <= 0.002f && u.ice.x <= 0.002f;
 
     if (std::getenv("VIBE_LOG_LENS")) {
         static double t_log = 0.0;

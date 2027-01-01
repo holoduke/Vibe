@@ -75,6 +75,7 @@ void VulkanEngine::prepare_compose_layout() {
     {
         std::string sd2 = VIBE_SHADER_DIR;
         compose_->frag_module = vkpipe::load_shader_module(device_, sd2 + "/compose.frag.spv");
+        compose_->plain_module = vkpipe::load_shader_module(device_, sd2 + "/compose_plain.frag.spv");
     }
 }
 
@@ -91,6 +92,13 @@ void VulkanEngine::prepare_compose_pipelines(VkPipeline* revised_display) {
     ccfg.depth_test = false;
     ccfg.depth_write = false;
     vkpipe::build_graphics_pipeline_startup(device_, ccfg, revised_display ? revised_display : &compose_->pipeline);
+    if (compose_->plain_module) {
+        if (compose_->plain_job.valid()) { compose_->plain_job.wait(); collect_compose_effects(); }
+        if (compose_->plain) { vkDestroyPipeline(device_, compose_->plain, nullptr); compose_->plain = VK_NULL_HANDLE; }      // (never drawn with yet: the settings chose another format at the start)
+        vkpipe::GraphicsPipelineConfig pcfg = ccfg;
+        pcfg.frag = compose_->plain_module;
+        compose_->plain_job = vkpipe::build_graphics_pipeline_async(device_, pcfg, 1);
+    }
     if (revised_display) return;
     // Sky fill (compose.frag -DSKY_FILL): same layout / set / push
     // constants, renders into the render-res scene colour before DLSS.
@@ -162,6 +170,7 @@ void VulkanEngine::collect_compose_effects() {
     take(compose_->shafts, sun_->shafts_pipeline);
     take(compose_->clouds, clouds_over_pipeline_);
     take(compose_->tunnel, compose_->tunnel_pipeline);
+    take(compose_->plain_job, compose_->plain);
 }
 
 void VulkanEngine::init_compose() {
@@ -382,6 +391,7 @@ void VulkanEngine::destroy_compose() {
     if (compose_->shafts.valid()) compose_->shafts.wait();
     if (compose_->clouds.valid()) compose_->clouds.wait();
     if (compose_->tunnel.valid()) compose_->tunnel.wait();
+    if (compose_->plain_job.valid()) compose_->plain_job.wait();
     collect_compose_effects();
     destroy_exposure();
     destroy_post_fx();
@@ -400,6 +410,9 @@ void VulkanEngine::destroy_compose() {
     if (sky_fill_frag_module_)     vkDestroyShaderModule(device_, sky_fill_frag_module_, nullptr);
     sky_fill_pipeline_ = VK_NULL_HANDLE; sky_fill_frag_module_ = VK_NULL_HANDLE;
     if (compose_->pipeline)         vkDestroyPipeline(device_, compose_->pipeline, nullptr);
+    if (compose_->plain)            vkDestroyPipeline(device_, compose_->plain, nullptr);
+    if (compose_->plain_module)     vkDestroyShaderModule(device_, compose_->plain_module, nullptr);
+    compose_->plain = VK_NULL_HANDLE; compose_->plain_module = VK_NULL_HANDLE;
     if (compose_->pipeline_layout)  vkDestroyPipelineLayout(device_, compose_->pipeline_layout, nullptr);
     if (compose_->frag_module)      vkDestroyShaderModule(device_, compose_->frag_module, nullptr);
     if (compose_->desc_set_layout)  vkDestroyDescriptorSetLayout(device_, compose_->desc_set_layout, nullptr);

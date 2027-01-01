@@ -45,6 +45,7 @@
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include "engine/terrain_keep.h"
 #include "engine/vk_engine/state/compose.h"
+#include "engine/vk_engine/state/lens_fx.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/state/environment.h"
@@ -1779,7 +1780,6 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
         vkCmdSetViewport(frame.command_buffer, 0, 1, &vp);
         VkRect2D sc{ {0,0}, swapchain_extent_ };
         vkCmdSetScissor(frame.command_buffer, 0, 1, &sc);
-        vkCmdBindPipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, compose_->pipeline);
         // (post_fx.cpp: its copy of the set that reads the post colour, when an effect wrote it)
         const VkDescriptorSet compose_set = post_fx_compose_set(history_write_slot_);
         vkCmdBindDescriptorSets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -1916,6 +1916,10 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
                                  std::max(0.0f, rt_.atmosphere_intensity),
                                  6360.0f + std::max(current_frame_view_.eye_pos.y, 1.0f) * 0.001f,
                                  std::max(0.5f, rt_.aerial_max_km));
+        // The picture without what only a wet lens, hot air, a rainbow, the water line or the land from high up show: half the program, the same pixels.
+        static const bool no_plain = std::getenv("VIBE_NO_PLAIN_COMPOSE") != nullptr;      // VIBE_NO_PLAIN_COMPOSE=1: the whole compose program for every frame (to compare)
+        const bool plain = compose_->plain && !no_plain && lens_fx_->plain && pc_data.brush_indicator.w > -0.5f && current_frame_view_.eye_pos.y < 98.0f;
+        vkCmdBindPipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, plain ? compose_->plain : compose_->pipeline);
         vkCmdPushConstants(frame.command_buffer, compose_->pipeline_layout,
                            VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(pc_data), &pc_data);

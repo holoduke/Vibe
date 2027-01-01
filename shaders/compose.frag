@@ -4,6 +4,13 @@
 #include "depth_conv.glsl"
 #include "finite.glsl"
 #include "river_table.glsl"
+// A PLAIN PICTURE (2027-01-01): built with COMPOSE_PLAIN for the frames that have the eye in the air and under 100 m, a dry lens, no hot air, no rainbow
+// and no ice halo (frame.cpp asks for each). All that only those show is left out: half the program, 80 registers for 128, the same picture.
+#ifdef COMPOSE_PLAIN
+const bool kPlain = true;
+#else
+const bool kPlain = false;
+#endif
 
 // Compose pass:
 //   1. Sample HDR history (post-TAA, post-à-trous).
@@ -918,7 +925,7 @@ void main() {
     // slow refraction wobble, stronger toward the screen edge.
     // THE WATER LINE (2026-12-25; underwater.glsl THE LENS): under or over the surface is asked for each pixel, x is negative
     // while the eye is over it. uw_line: the film of water that climbs the glass along the line, uw_edge the light on its rim.
-    bool uw = pc.brush_indicator.w < -0.5;
+    bool uw = !kPlain && pc.brush_indicator.w < -0.5;
     float uw_h = 0.0, uw_line = 0.0, uw_edge = 0.0;
     if (uw) {
         // (the eye itself, where all sight lines meet, as the water's own pass has it: the near plane's point here, 5 cm on, put the ripples a hand aside, and between
@@ -956,7 +963,7 @@ void main() {
     // water's surface on the glass (its slope bends the view) and through the hot air's offsets.
     // The highlight and the drops' dark rims are added further down (after the fog).
     float lens_spec = 0.0, lens_rim = 0.0;
-    if (!uw && lfx.lens.x > 0.5) {
+    if (!kPlain && !uw && lfx.lens.x > 0.5) {
         vec2 luv = gl_FragCoord.xy * pc.viewport.zw;
         vec2 lt = 1.0 / vec2(textureSize(u_lens, 0));
         float h0 = textureLod(u_lens, luv, 0.0).r;
@@ -972,7 +979,7 @@ void main() {
             lens_rim = clamp(length(sl) * 5.0, 0.0, 1.0) * smoothstep(0.02, 0.2, h0);
         }
     }
-    if (!uw && lfx.lens.y > 0.5)
+    if (!kPlain && !uw && lfx.lens.y > 0.5)
         sample_uv = clamp(sample_uv + textureLod(u_shimmer, gl_FragCoord.xy * pc.viewport.zw, 0.0).rg, vec2(0.001), vec2(0.999));
     // With no post colour pass, compose can be the first display-sized
     // consumer of internal TAA. Optical distortion still reconstructs a
@@ -981,7 +988,7 @@ void main() {
     bool filled = !taau && pc.tone.x > 15.5;
     vec2 src_size = vec2(textureSize(history_color, 0));
     bool native_size = all(lessThan(abs(src_size * pc.viewport.zw - 1.0), vec2(1e-5)));
-    bool refract_native = !filled && native_size && (uw || max(lfx.lens.x, lfx.lens.y) > 0.5);
+    bool refract_native = !filled && native_size && !kPlain && (uw || max(lfx.lens.x, lfx.lens.y) > 0.5);
     vec4 source = display_sample(history_color, sample_uv, pc.viewport.zw, refract_native);
     vec3 hdr = source.rgb;
     // Chromatic aberration REMOVED. Tried it as cinematic polish but
@@ -1025,7 +1032,7 @@ void main() {
         // (the far fade's own reach, a little early: `range` below, and the long range's `gone`)
         float fade_m = 0.45 * clamp(1500.0 + up_m * 100.0, 1500.0, 80000.0) * (1.0 - smoothstep(25000.0, 60000.0, up_m));
         bool fades = dg_far > 0.9995 && up_m > fade_m * -px_dir.y;
-        if (pc.atmo.x > 0.5 && px_dir.y < 0.0 && (fades || dg_far >= 0.9999999))
+        if (!kPlain && pc.atmo.x > 0.5 && px_dir.y < 0.0 && (fades || dg_far >= 0.9999999))
             px_planet = planet_surface(px_dir, normalize(pc.sun_dir.xyz));
     }
     vec3  edge_sky = vec3(0.0);
@@ -1181,7 +1188,7 @@ void main() {
         float mark = texelFetch(u_land_hit, ivec2(uvp * lfx.land_hit.xy), 0).y;
         if (mark < -0.5) { uint n = water_overlay_bits(mark); if ((n & 15u) == uint(lfx.land_hit.z)) obj_dist = min(obj_dist, float(n >> 12) * 0.1); }
     }
-    if (!uw && pc.atmo.x > 0.5 && obj_w > 0.0) {
+    if (!kPlain && !uw && pc.atmo.x > 0.5 && obj_w > 0.0) {      // (nothing under 300 m: aerial_obj_w)
         // (no further than the terrain's depth reaches on the ground, ~1.2 km: above 1 km altitude the
         // far plane moves out and the same clamped depth meant three times the distance - the land
         // turned bluer in a step there)
@@ -1215,7 +1222,7 @@ void main() {
         // THE SAME BLUE AIR AS THE PLANET (2026-12-27): on the way down from orbit the real land came in without it - between 60 and
         // 15 km up a dark green patch with a black sea and a hard edge in the pale blue planet round it. Before the clouds over
         // it, not on them (they stand above most of that air).
-        if (!uw && !in_air && obj_w > 0.0 && obj_depth > 0.9995 && pc.atmo.x > 0.5 && alt_m > 1500.0 && view_ray(uvp).y < -1e-4) {
+        if (!kPlain && !uw && !in_air && obj_w > 0.0 && obj_depth > 0.9995 && pc.atmo.x > 0.5 && alt_m > 1500.0 && view_ray(uvp).y < -1e-4) {
             float mu_;
             vec3 blue = planet_veil(view_ray(uvp), mu_) * smoothstep(1500.0, 6000.0, alt_m) * obj_w;
             if (pc.atmo.x > 1.5 && alt_m > u_exposure.misc2.x) blue *= 1.0 - sky_cloud(uvp).a;
@@ -1264,7 +1271,7 @@ void main() {
                 }
             }
         }
-        if (!uw && !in_air && on_range < 1.0 && pc.atmo.x > 0.5 && alt_m > 100.0 && alt_m < 60000.0 && obj_depth > 0.9995) {
+        if (!kPlain && !uw && !in_air && on_range < 1.0 && pc.atmo.x > 0.5 && alt_m > 100.0 && alt_m < 60000.0 && obj_depth > 0.9995) {
             vec3 pdir = view_ray(uvp);
             if (pdir.y < -1e-4) {
                 float fl = clamp(1500.0 + alt_m * 100.0, 1500.0, 80000.0) * (1.0 - smoothstep(25000.0, 60000.0, alt_m));
@@ -1412,7 +1419,7 @@ void main() {
     // A RAINBOW (2026-12-25; weather_forecast.h rainbow, amount in moon_misc.w): 42 degrees round the point opposite the sun,
     // red outside, the sky brighter within it; the second one at 51 with its colours turned about. In the air: it stands
     // before far land and not before what is near.
-    if (lfx.moon_misc.w > 0.002 && !uw) {
+    if (!kPlain && lfx.moon_misc.w > 0.002 && !uw) {
         float ang = degrees(acos(clamp(-dot(view_ray(uvp), normalize(lfx.sun_true.xyz)), -1.0, 1.0)));
         if (ang < 56.0) {
             float far_k = depth < 0.9999999 ? smoothstep(120.0, 1400.0, eye_dist(sample_uv, depth)) : 1.0;
@@ -1426,7 +1433,7 @@ void main() {
     // THE ICE HALO (2026-12-29; the amount: weather_forecast.h ice_halo): plate crystals in cold air bend the sun by 22 degrees and no
     // less: a ring with a sharp red inner edge that fades outward, the sky within it a shade darker, and a brighter spot on either
     // side at the sun's own height - the sun dogs -, a little further out the higher the sun stands. Before far land as well as the sky.
-    if (lfx.ice.x > 0.002 && !uw) {
+    if (!kPlain && lfx.ice.x > 0.002 && !uw) {
         vec3 vr = view_ray(uvp), sr = normalize(lfx.sun_true.xyz);
         float cs = dot(vr, sr);
         if (cs > 0.82 && cs < 0.945) {      // 19 .. 35 degrees
@@ -1695,7 +1702,7 @@ void main() {
         ivec2 i0 = ivec2(floor(st)) - 1; vec2 fr = st - vec2(i0);
         // (the pixel's brightness as the tone mapping's texels saw it - the history, exposed, in stops (ltm_base.comp) - not the
         //  colour here, which compose has hazed, bloomed and flared since: by that the texels were matched wrongly, in blocks)
-        vec3 lsrc = (native_size && !uw && max(lfx.lens.x, lfx.lens.y) <= 0.5)
+        vec3 lsrc = (native_size && !uw && (kPlain || max(lfx.lens.x, lfx.lens.y) <= 0.5))
                   ? source.rgb : textureLod(history_color, gl_FragCoord.xy * pc.viewport.zw, 0.0).rgb;
         if (pfx.d.expo3.z < 0.5 && depth >= 0.9999999) lsrc = vec3(pfx.d.expo3.y);      // (ltm_lum.comp: the sky not in the history)
         float lp = log2(max(dot(clamp(lsrc, vec3(0.0), vec3(64.0)), vec3(0.2126, 0.7152, 0.0722)) * pfx_exposure(pfx.d), 1e-5)), gs = 0.0, ws = 0.0;
