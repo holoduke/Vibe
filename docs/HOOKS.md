@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1530 hooks.
+1531 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1011,6 +1011,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_PLACE_NO_CARS` | `engine/vk_engine/places/package_stream.cpp` | VIBE_PLACE_NO_CARS=<id>[,<id>..]: no parked cars in those packages' bays | In the engine |
 | `VIBE_PLACE_NO_DETAIL` | `engine/vk_engine/places/package_stream.cpp` | VIBE_PLACE_NO_DETAIL=<id>[,<id>..]: those packages' `detail` files (a building's dressing) are never read | In the engine |
 | `VIBE_PLACE_NO_TIME_BUDGET` | `engine/vk_engine/places/castle_mesh.cpp` | VIBE_PLACE_NO_TIME_BUDGET=1: triangles only, as before) | Video memory and RAM, and loading stalls (2026-12-05) |
+| `VIBE_PLACE_ONE` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_PLACE_ONE=1: every kind of grass, debris and stone placed by the one large program, as before 2027-01-01 (to compare) | Foliage rendering |
 | `VIBE_PLACE_OUT` | `engine/vk_engine/places/castle_mesh.cpp` |  | Places stream (2026-12-04, second round of the start-up work) |
 | `VIBE_PLACE_PACKAGES` | `engine/place_package.cpp` | VIBE_PLACE_PACKAGES=<folder>[;<folder>...]: place packages from outside assets/ (engine/place_package.h) | 3. Places as packages, read through one resource layer |
 | `VIBE_PLACE_PLOT_LOD` | `engine/vk_engine/places/package_stream.cpp` | VIBE_PLACE_PLOT_LOD=<id>:<n>[,..]: every plot of that package's designs at level n whatever the distance (0 shell + props, 1 plain, 2 box) | The specification (format 2; `engine/place_package.h` is the reader, tests `[package]` `[pkglevels]`) |

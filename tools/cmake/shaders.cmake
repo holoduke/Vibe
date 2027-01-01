@@ -161,6 +161,8 @@ foreach(PASS post_copy mblur dof_comb)
 endforeach()
 
 vibe_shader(veg_groups_hiz.comp veg_groups.comp STAGE comp DEFS -DVIBE_GROUP_HIZ=1 NOTE "Vegetation group terrain occlusion")
+vibe_shader(tuft_place_turf.comp tuft_place.comp STAGE comp DEFS -DVIBE_PLACE_ONLY=1 NOTE "the short grass alone")
+vibe_shader(tuft_place_stones.comp tuft_place.comp STAGE comp DEFS -DVIBE_PLACE_ONLY=9 NOTE "the stone carpet alone")
 vibe_shader(veg_vote.comp veg_cull.comp STAGE comp DEFS -DVIBE_VEG_VOTE=1 NOTE "Subgroup vegetation compaction")
 vibe_shader(terrain_patch.mesh terrain_patch.vert STAGE mesh DEFS -DVIBE_PATCH_MESH=1 NOTE "Patch meshlets")
 # The small plants' two other builds (scatter.frag "THREE BUILDS"): the loose stones, and the grass with the heath.
