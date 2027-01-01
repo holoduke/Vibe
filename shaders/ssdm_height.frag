@@ -24,6 +24,8 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[43];
 #include "volcanic_rock.glsl"
 #include "rock_form.glsl"
 #include "nm_height.glsl"
+#include "ground_fx.glsl"
+#include "rock_breaker.glsl"
 
 layout(push_constant) uniform PC {
     mat4 mvp;
@@ -61,8 +63,9 @@ void main() {
         // partings and joints (rf_chalk_h), the scan's grain on top of them.
         vec3  rn = normalize(vNormal);
         vec3 toEye = scene.camera_pos.xyz - vWorldPos;
+        bool scan = rk_is_scan(pc.color.a - 2.0);
         float eyeDist = length(toEye);
-        RfMat rf = rf_material(vWorldPos, rn, dFdx(vWorldPos), dFdy(vWorldPos), rlook == -13 ? 0.0 : eyeDist);
+        RfMat rf = rf_material(vWorldPos, rn, dFdx(vWorldPos), dFdy(vWorldPos), rlook == -13 || scan ? 0.0 : eyeDist);
         float rh = rf.h;
         if (rlook == -10) {
             float fl;
@@ -73,8 +76,16 @@ void main() {
         // background surfaces, and the normal flips across the silhouette.
         float facing = dot(rn, toEye) / max(eyeDist, 1e-5);
         float relief = smoothstep(.85, 3.5, eyeDist) * smoothstep(.08, .38, abs(facing));
+        if (scan) {
+            // A SCANNED WALL OR BOULDER (2027-01-01): what the photograph shows dark - a joint, a crack, a hollow - stays back, the faces
+            // between stand out, and the landscape's scan gives the grain on them (cube_main_surfaces.glsl has the same height for what the
+            // ground lays over the rock). Close by only: further off it is less than a pixel.
+            rh = 0.45 * rf.h + 0.55 * clamp(0.42 * rk_scan_tone(vUv, pc.color.a - 2.0), 0.0, 1.0);
+            rh = clamp((rh - 0.24) / 0.40, 0.0, 1.0);
+            relief = smoothstep(.45, 1.5, eyeDist) * smoothstep(.12, .48, abs(facing)) * (1.0 - smoothstep(13.0, 20.0, eyeDist));
+        }
         if (facing < 0.) rn = -rn;
-        outHeight = feed(rn, rh * relief);
+        outHeight = feed(scan ? 2.0 * rn : rn, rh * relief);      // (twice as long: ssdm_common.glsl ssdm_keeps_look)
         return;
     }
     if (hix < 0) {

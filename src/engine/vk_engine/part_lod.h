@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cstdlib>
 
+namespace vibe::rockf { bool scanned(int piece); }      // (rock_formations.h)
 namespace vibe {
 
 // The colour pass can cut a silhouette or put a rut below the initial
@@ -102,9 +103,16 @@ int part_lod_levels(const Part& g) {
 // (the station's brick, asphalt, tile and cladding; the castle's masonry; chalk and sandstone rocks) were
 // drawn whole at any distance. ssdm.cpp static_asserts the margin. VIBE_SSDM_WHOLE=1: whole everywhere (as before).
 constexpr float kSsdmWholeWithin = 56.0f;
-inline bool part_ssdm_whole(float ssdm, float dist) {
+// (a photo-scanned wall or boulder is displaced close by only - ssdm_height.frag fades it out from 13 to 20 m: its relief is a few
+//  centimetres and its mesh is the heavy one)
+constexpr float kSsdmScanReach = 20.0f;
+template <class Part> float part_ssdm_reach(const Part& g, float reach) {
+    if constexpr (requires { g.rock_piece; }) if (g.rock_piece >= 0 && rockf::scanned(g.rock_piece)) return kSsdmScanReach;
+    return reach;
+}
+inline bool part_ssdm_whole(float ssdm, float dist, float within = kSsdmWholeWithin) {
     static const bool always = std::getenv("VIBE_SSDM_WHOLE") != nullptr;      // VIBE_SSDM_WHOLE=1: displaced parts never take a coarser level (as before 2026-12-04)
-    return ssdm > 0.0f && (always || dist <= kSsdmWholeWithin);
+    return ssdm > 0.0f && (always || dist <= within);
 }
 
 // -1: the mesh itself; else the level. px_m: pixels a metre covers at 1 m; half_h: half the view height (px).
@@ -115,7 +123,7 @@ int part_lod_pick(const Part& g, const glm::vec3& eye, float px_m, float half_h,
     const int levels = part_lod_levels(g);
     if (P.off || levels <= 0) return -1;
     const float dist = glm::distance(eye, glm::clamp(eye, g.bmin, g.bmax));
-    if (part_ssdm_whole(g.ssdm, dist)) return -1;     // (a displaced wall near the eye is drawn again whole by ssdm.cpp)
+    if (part_ssdm_whole(g.ssdm, dist, part_ssdm_reach(g, kSsdmWholeWithin - 1.0f) + 1.0f)) return -1;     // (a displaced wall near the eye is drawn again whole by ssdm.cpp)
     const float diag = glm::length(g.bmax - g.bmin);
     if (P.error_only) {
         const float px = px_m / (std::max)(dist, 0.5f);

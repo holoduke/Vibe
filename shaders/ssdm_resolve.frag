@@ -131,7 +131,7 @@ void main() {
     vec3  Dout = D;
     vec3  albOut = ssdm_to_srgb(g0.rgb);                // (the game averages its albedo bytes: here the sRGB bytes)
     vec4  colOut = col;
-    if (linZ < 32.0) {
+    if (linZ < 32.0 && !ssdm_keeps_look(s)) {
         bool  steep = clamp(exp2(log2(1.0 - clamp(dot(Nd, Ng) * 0.5 + 0.5, 0.0, 1.0)) * 0.2), 0.0, 1.0) > 0.3;
         // the turn that takes Ng onto Nd, as a quaternion, applied to the shading normal
         // (the game divides by zero when Nd = -Ng; such a pixel keeps its normal here)

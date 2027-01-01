@@ -156,12 +156,13 @@ const int kRkVary[12] = int[12](-1, 0, -2, 1, -3, 2, -4, 3, -5, -7, -8, -9);
 const float kRkCut = 6.0;
 bool rk_is_cut(float piece) { return piece > gfx.scan.x + gfx.scan.y + 11.5; }      // (of a scanned piece)
 bool rk_is_scan(float piece) { float k = floor(piece + 0.5) - gfx.scan.x; return gfx.scan.y > 0.5 && ((k > -0.5 && k < gfx.scan.y + 11.5 + kRkCut) || (piece > -0.5 && piece < kRkBoulders - 0.5)); }
-// wx, wy: how the point in the world changes across a pixel.
-// lean: the bake's normal there (RkBake.o). On a mountain's wall that is how its bent plane leans, which the photograph's fine normal goes along with.
-RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean, vec3 wx, vec3 wy) {
-    bool  loose = piece < kRkBoulders - 0.5;
-    float k = floor(piece + 0.5) - (loose ? 0.0 : gfx.scan.x), own = loose ? kRkBoulderOwn : gfx.scan.z, layer = k, over = 1.0;
-    bool  vary = k > gfx.scan.y - 0.5 && !loose;
+// Where a piece's pictures lie: the layer, with uv and its changes moved into it. k: the wall it is (made from), over -1: its mirror image.
+float rk_scan_place(float piece, inout vec2 uv, inout vec2 dx, inout vec2 dy, out float k, out bool loose, out bool vary, out float over) {
+    loose = piece < kRkBoulders - 0.5;
+    k = floor(piece + 0.5) - (loose ? 0.0 : gfx.scan.x);
+    float own = loose ? kRkBoulderOwn : gfx.scan.z, layer = k;
+    over = 1.0;
+    vary = k > gfx.scan.y - 0.5 && !loose;
     if (vary && rk_is_cut(piece)) {
         float q = k - gfx.scan.y - 12.0;
         over = mod(q, 2.0) > 0.5 ? -1.0 : 1.0;
@@ -172,7 +173,6 @@ RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean, vec3 wx, vec3 w
         over = w < 0 ? -1.0 : 1.0;
         layer = k = float(w < 0 ? -1 - w : w);
     }
-    vec2 dx = dFdx(uv), dy = dFdy(uv);
     if (k > own - 0.5) {                                 // (a small piece: a quarter of a picture)
         float q = k - own;
         layer = own + floor(q * 0.25 + 0.01);
@@ -180,7 +180,23 @@ RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean, vec3 wx, vec3 w
         uv = (clamp(uv, vec2(0.002), vec2(0.998)) + vec2(mod(q, 2.0), floor(q * 0.5 + 0.01))) * 0.5;
         dx *= 0.5; dy *= 0.5;
     }
-    if (loose) layer += gfx.scan.z + ceil((gfx.scan.y - gfx.scan.z) * 0.25 - 0.01) + 2.0;
+    return loose ? layer + gfx.scan.z + ceil((gfx.scan.y - gfx.scan.z) * 0.25 - 0.01) + 2.0 : layer;
+}
+// How light a scanned piece's photograph is there over its own mean: its joints and cracks are dark, its faces pale (the screen-space displacement's height).
+float rk_scan_tone(vec2 uv, float piece) {
+    vec2  dx = dFdx(uv), dy = dFdy(uv);
+    float k, over;
+    bool  loose, vary;
+    float layer = rk_scan_place(piece, uv, dx, dy, k, loose, vary, over);
+    return dot(textureGrad(u_scan_col, vec3(uv, layer), dx, dy).rgb, vec3(0.3333 / 0.22));
+}
+// wx, wy: how the point in the world changes across a pixel.
+// lean: the bake's normal there (RkBake.o). On a mountain's wall that is how its bent plane leans, which the photograph's fine normal goes along with.
+RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean, vec3 wx, vec3 wy) {
+    vec2  dx = dFdx(uv), dy = dFdy(uv);
+    float k, over;
+    bool  loose, vary;
+    float layer = rk_scan_place(piece, uv, dx, dy, k, loose, vary, over);
     bool above = loose || k > gfx.scan.y - kRkBlocks - 0.5;      // (broken rock lying about, the last pieces of the walls' kit, and every boulder: seen from above)
     RkScan r;
     r.fp = max(length(dx), length(dy)) * gfx.scan.w;
