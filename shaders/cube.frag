@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require      // (rock_pictures.glsl)
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_control_flow_attributes : require   // ([[dont_unroll]])
 #define RM_ONE_COPY [[dont_unroll]]   // (a loop that keeps one copy of a big function: terrain_raymarch.frag)

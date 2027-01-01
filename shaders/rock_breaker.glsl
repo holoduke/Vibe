@@ -13,19 +13,16 @@
 //   * THE BAKE of a kit piece (rk_bake): its sculpt's normal (the piece's own axes), height,
 //     ambient occlusion and the ground's weight on its tops, in the piece's own unwrap.
 //
-// One array texture, two channels a layer: three layers a piece, then the breaker's two.
-// Needs before it: ground_fx.glsl (gfx.rock: x pieces with a bake, y switches, z the breaker's
-// first layer, w the layers' size in texels).
+// Two channels a layer: three layers a piece (rock_pictures.glsl), the breaker's two in a texture of their own.
+// Needs before it: ground_fx.glsl (gfx.rock: x pieces with a bake, y switches, w the breaker's
+// size in texels, the largest bakes' too).
 #ifndef ROCK_BREAKER_GLSL
 #define ROCK_BREAKER_GLSL
 
 #include "rock_structure.glsl"   // the rock's beds (rs_unfold): the pattern's run along them
 
-layout(set = 0, binding = 63) uniform sampler2DArray u_rock_bake;
-// The kits baked at half the size (shore, cliffs, river) in an array of their own, a quarter of the bytes
-// (rock_bake.cpp, 2026-12-06): its levels are u_rock_bake's from the second on. Which pieces: gfx.rock.y
-// from bit 4 the first, from bit 12 how many. The breaker's and the other pieces' layers close up in u_rock_bake.
-layout(set = 0, binding = 76) uniform sampler2DArray u_rock_bake_h;
+#include "rock_pictures.glsl"    // the pieces' bakes, the scanned ones' photographs
+layout(set = 0, binding = 63) uniform sampler2DArray u_rock_breaker;      // the breaker pattern's two layers
 
 const int RK_TOPS = 1, RK_BAKE = 2, RK_BREAKER = 4, RK_ACCUM = 8;       // (rock_bake.cpp: VIBE_NO_ROCK_*)
 #define RK_ON(b) ((int(gfx.rock.y + 0.5) & (b)) != 0)
@@ -54,7 +51,6 @@ vec3 rk_breaker(vec3 wp, vec3 Ng, float dist, float fp, out vec3 grad, out float
     grad = vec3(0.0); bump = 0.0;
     float k = 1.0 - clamp(Ng.y, 0.0, 1.0);
     if (gfx.rock.x < 0.5 || !RK_ON(RK_BREAKER) || k < 0.03) return vec3(1.0);
-    float l0 = gfx.rock.z;
     // (the wall's plane: the larger of the two level axes, blended only near the diagonal)
     vec2 w = Ng.xz * Ng.xz; w *= w;
     float ws = w.x + w.y;
@@ -72,13 +68,13 @@ vec3 rk_breaker(vec3 wp, vec3 Ng, float dist, float fp, out vec3 grad, out float
         if (wq < 0.02) continue;
         vec3 ax = p == 0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
         vec2 uv = (p == 0 ? q.zy : q.xy) * kRkTile;
-        vec2 t  = textureLod(u_rock_bake, vec3(uv, l0), lod).rg;
-        vec2 r  = textureLod(u_rock_bake, vec3(uv, l0 + 1.0), lod).rg;
+        vec2 t  = textureLod(u_rock_breaker, vec3(uv, 0.0), lod).rg;
+        vec2 r  = textureLod(u_rock_breaker, vec3(uv, 1.0), lod).rg;
         float b0 = rk_b(r, k);
         tone += t * wq; crack += r.y * wq; bump += b0 * wq;
         if (nfade > 0.01) {
-            float bu = rk_b(textureLod(u_rock_bake, vec3(uv + vec2(e, 0.0), l0 + 1.0), lod).rg, k);
-            float bv = rk_b(textureLod(u_rock_bake, vec3(uv + vec2(0.0, e), l0 + 1.0), lod).rg, k);
+            float bu = rk_b(textureLod(u_rock_breaker, vec3(uv + vec2(e, 0.0), 1.0), lod).rg, k);
+            float bv = rk_b(textureLod(u_rock_breaker, vec3(uv + vec2(0.0, e), 1.0), lod).rg, k);
             grad += (ax * (bu - b0) + vec3(0.0, bv - b0, 0.0)) * (wq * kRkTile / e);
         }
     }
@@ -112,19 +108,15 @@ RkBake rk_bake(vec2 uv, float piece, mat3 m, vec3 Nv) {
     RkBake b;
     b.n = Nv; b.h = 0.5; b.ao = 1.0; b.w = 0.0; b.k = 0.0; b.o = vec3(0.0, 0.42262, 0.90631);
     if (piece < -0.5 || piece > gfx.rock.x - 0.5) return b;
-    float pn = floor(piece + 0.5);
-    int   sw = int(gfx.rock.y + 0.5);
-    float h0 = float((sw >> 4) & 255), hn = float((sw >> 12) & 255);
-    bool  hk = pn >= h0 && pn < h0 + hn;                 // (a half-size kit's piece)
-    float l = (hk ? pn - h0 : (pn < h0 ? pn : pn - hn)) * 3.0;
+    int   pn = int(piece + 0.5);
     vec2 dx = dFdx(uv), dy = dFdy(uv);
-    vec2 c = hk ? textureGrad(u_rock_bake_h, vec3(uv, l + 2.0), dx, dy).rg : textureGrad(u_rock_bake, vec3(uv, l + 2.0), dx, dy).rg;
+    vec2 c = textureGrad(u_rock_bake[nonuniformEXT(pn)], vec3(uv, 2.0), dx, dy).rg;
     b.ao = c.r; b.w = c.g;
     float fpx = max(length(dx), length(dy)) * gfx.rock.w;
     b.k = 1.0 - smoothstep(5.0, 14.0, fpx);
     if (b.k > 0.01) {
-        vec2 a = hk ? textureGrad(u_rock_bake_h, vec3(uv, l), dx, dy).rg : textureGrad(u_rock_bake, vec3(uv, l), dx, dy).rg;
-        vec2 d = hk ? textureGrad(u_rock_bake_h, vec3(uv, l + 1.0), dx, dy).rg : textureGrad(u_rock_bake, vec3(uv, l + 1.0), dx, dy).rg;
+        vec2 a = textureGrad(u_rock_bake[nonuniformEXT(pn)], vec3(uv, 0.0), dx, dy).rg;
+        vec2 d = textureGrad(u_rock_bake[nonuniformEXT(pn)], vec3(uv, 1.0), dx, dy).rg;
         vec3 no = vec3(a.x, d.x, a.y) * 2.0 - 1.0;
         b.o = normalize(mix(b.o, no, b.k) + vec3(0.0, 0.0, 1e-4));
         // A filtered texel across a cavity can combine opposite walls.
@@ -142,8 +134,6 @@ RkBake rk_bake(vec2 uv, float piece, mat3 m, vec3 Nv) {
 // THE SCANNED CLIFF WALLS AND BOULDERS (vk_engine/nature/rock_scans.cpp; tools/rocks/make_scan_cliffs.py, scan_boulders.py): the photograph of a piece and the
 // scan's own fine normal, in the same unwrap as its bake. c: the photograph over its own mean (1 = the rock's mean colour: the
 // caller has the place's), n: the normal in the world, fp: texels of the photograph a pixel.
-layout(set = 0, binding = 85) uniform sampler2DArray u_scan_col;
-layout(set = 0, binding = 86) uniform sampler2DArray u_scan_nrm;
 const float kRkBlocks = 4.0, kRkStacks = 3.0;       // (engine/cliff_assets.h kScanBlocks, kScanStacks)
 const float kRkBoulders = 32.0, kRkBoulderOwn = 8.0, kRkBoulderStereo = 0.5;      // (the first kit, its pictures after the walls', the small stones' and the mountains' ground: kBoulders, kBoulderOwn)
 const int kRkScattered[8] = int[8](0, 2, 15, 17, 13, 18, 3, 20);      // (the pieces that lie scattered over the home land: kScattered)
@@ -188,7 +178,7 @@ float rk_scan_tone(vec2 uv, float piece) {
     float k, over;
     bool  loose, vary;
     float layer = rk_scan_place(piece, uv, dx, dy, k, loose, vary, over);
-    return dot(textureGrad(u_scan_col, vec3(uv, layer), dx, dy).rgb, vec3(0.3333 / 0.22));
+    return dot(textureGrad(u_scan_col[nonuniformEXT(int(layer + 0.5))], uv, dx, dy).rgb, vec3(0.3333 / 0.22));
 }
 // wx, wy: how the point in the world changes across a pixel.
 // lean: the bake's normal there (RkBake.o). On a mountain's wall that is how its bent plane leans, which the photograph's fine normal goes along with.
@@ -209,7 +199,8 @@ RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean, vec3 wx, vec3 w
     float ro = sqrt(max(tr * tr - dt, 0.0)), lo = sqrt(max(dt / max(tr + ro, 1e-16), 1e-16)), hi = sqrt(tr + ro);      // (the picture's share to a metre: the long way, the short way)
     float drawn = clamp(hi / lo / 1.6, 1.0, 10.0);
     dx *= drawn; dy *= drawn;
-    r.c = textureGrad(u_scan_col, vec3(uv, layer), dx, dy).rgb / 0.22;
+    int pic = int(layer + 0.5);
+    r.c = textureGrad(u_scan_col[nonuniformEXT(pic)], uv, dx, dy).rgb / 0.22;
     r.c.b = min(r.c.b, max(r.c.r, r.c.g));               // (over a warm mean the grey of a lichen came out blue: no rock is)
     if (above) r.c = mix(vec3(dot(r.c, vec3(0.3333))), r.c, 0.4);      // (the boulders are of two colours: the light and dark of it, on the place's rock)
     // stereographic from the front of the wall: x along it, y up it, z out of it - a wall is made leaning back 25 degrees
@@ -220,7 +211,7 @@ RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean, vec3 wx, vec3 w
     r.near = 1.0 - smoothstep(0.22, 0.80, fine);
     float fd = r.fp * drawn, wide = mix(fd, max(fd, 3.2), r.near) / max(fd, 1e-4);
     dx *= wide; dy *= wide;
-    vec2 e = (textureGrad(u_scan_nrm, vec3(uv, layer), dx, dy).rg * 2.0 - 1.0) / (loose ? kRkBoulderStereo : 0.75);
+    vec2 e = (textureGrad(u_scan_nrm[nonuniformEXT(pic)], uv, dx, dy).rg * 2.0 - 1.0) / (loose ? kRkBoulderStereo : 0.75);
     float s = dot(e, e);
     vec3 t = vec3(2.0 * e, 1.0 - s) / (1.0 + s);
     if (above) t = t.xzy;

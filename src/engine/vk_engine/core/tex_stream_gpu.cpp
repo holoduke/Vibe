@@ -15,6 +15,8 @@
 //   WHOLE     every other packed slot (the ground's materials, which the ground bake reads at any
 //             time; atlases a shader reads by a fixed number): always wanted whole, but under the
 //             same budget - when video memory is short they give up levels with the rest.
+//   ROCKS     (2027-01-01) the bakes and the photographs of the rock kits, a texture a piece (bindings 76, 85, 86: nature/rock_bake.cpp,
+//             rock_scans.cpp): by the nearest rock that wears them (rock_pictures_near). Whole only the small stones' and the mountains' ground's.
 //   NOT       vegetation's slots, the fields the game writes into, slots other descriptor sets hold.
 //
 // HOW A LEVEL ARRIVES, WITHOUT A HITCH. A worker reads the wanted levels from the file straight
@@ -33,6 +35,9 @@
 // VIBE_TEX_STREAM_TAIL=<px> (the levels kept for ever, 256).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/packages.h"
+#include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/state/rock_bake.h"
+#include "engine/rock_pictures.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine/settings_types.h"
 
@@ -83,9 +88,16 @@ bool by_need_slot(int kind, int slot) {
     return false;
 }
 
+constexpr int kRockColour = 4, kRockNormal = 5, kRockBake = 6, kKinds = 7;      // (the rocks' pictures)
+constexpr float kRockSpare = 1.5f;      // levels finer than a pixel at the nearest rock needs
+constexpr uint32_t kBinding[kKinds] = { 3, 4, 12, nheight::kBinding, 85, 86, 76 };
+// Which sampler a kind is read with: the materials', the rock photographs', the rock bakes'.
+int family(int kind) { return kind < kRockColour ? 0 : kind == kRockBake ? 2 : 1; }
+
 struct Tex {
-    int kind = 0;                    // 0 albedo, 1 normal, 2 relief height, 3 a normal map's own height (binding 74)
+    int kind = 0;                    // 0 albedo, 1 normal, 2 relief height, 3 a normal map's own height (binding 74), kRock*
     int slot = 0;
+    bool by_need = false;            // follows the nearest thing that wears it (false: kept whole)
     TextureStreamSource src;
     VkImage tail_image = VK_NULL_HANDLE; VmaAllocation tail_alloc = nullptr; VkImageView tail_view = VK_NULL_HANDLE;
     VkImage cur_image = VK_NULL_HANDLE;
@@ -107,12 +119,13 @@ struct TsState {
     texstream::Planner planner;
     std::vector<Retired> retired;
     std::vector<std::future<TextureStreamStaged>> replaced;
-    VkSampler fade[kFadeN] = {};
+    VkSampler fade[3][kFadeN] = {};
     VkSampler fade_for = VK_NULL_HANDLE;
     float fade_bias = 0;
     uint64_t loads = 0, drops = 0, bytes_loaded = 0;
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(), last = t0;
     double worst_tick_ms = 0.0;
+    int late_frames = 0; float late_most = 0.0f;      // (VIBE_LOG_TEX_STREAM)
 };
 TsState g_ts;
 
@@ -132,7 +145,7 @@ texstream::Item set_source(Tex& t, const auto& slot, TextureStreamSource src, bo
     t.dead = false;
     t.gpu_done.reset();
     texstream::Item it{};
-    it.w = t.src.width; it.h = t.src.height; it.mips = t.src.mips; it.format = t.src.pformat;
+    it.w = t.src.width; it.h = t.src.height; it.mips = t.src.mips; it.format = t.src.pformat; it.layers = t.src.layers;
     it.pinned = pinned;
     it.resident = int(t.src.top);
     it.tail = texstream::tail_level(t.src.width, t.src.height, t.src.mips, tail_dim());
@@ -143,7 +156,16 @@ texstream::Item set_source(Tex& t, const auto& slot, TextureStreamSource src, bo
     return it;
 }
 
-const char* kind_name(int k) { return k == 0 ? "albedo" : k == 1 ? "normal" : k == 2 ? "height" : "nheight"; }
+const char* kind_name(int k) { static const char* const n[kKinds] = { "albedo", "normal", "height", "nheight", "rock colour", "rock normal", "rock bake" }; return n[k]; }
+
+// The samplers a new level comes in softly through: `base` with its lowest level clamped, kFadeSteps a level.
+void make_fades(VkDevice device, const VkSamplerCreateInfo& base, VkSampler (&fade)[kFadeN]) {
+    for (int i = 1; i < kFadeN; ++i) {
+        VkSamplerCreateInfo si = base;
+        si.minLod = float(i) / float(kFadeSteps);
+        if (vkCreateSampler(device, &si, nullptr, &fade[i]) != VK_SUCCESS) fade[i] = VK_NULL_HANDLE;
+    }
+}
 
 }  // namespace
 
@@ -182,10 +204,29 @@ void VulkanEngine::tex_stream_register() {
             // (a PLACE's own pictures - the label "place/..", world_textures.cpp - follow need whatever their slot: a new place
             //  must cost the rest of the world nothing. 2026-12-22, the club: 150 MB of its and the hotel lobby's stayed in everywhere)
             const bool by_need = by_need_slot(kind, slot) || src.label.rfind("place/", 0) == 0;
+            T.by_need = by_need;
             auto it = set_source(T, sl, std::move(src), stream_off() || !by_need);
             S.tex.push_back(std::move(T));
             S.items.push_back(it);
         }
+    }
+    if (rock_bake_) {
+        const rockf::PhotoOrder order{ int(rock_bake_->scan.x), int(rock_bake_->scan.y), int(rock_bake_->scan.z) };
+        for (int kind = kRockColour; kind < kKinds; ++kind) {
+            const auto& slots = kind == kRockBake ? rock_bake_->bake : rock_bake_->photo[kind - kRockColour];
+            for (int slot = 0; slot < int(slots.size()); ++slot) {
+                TextureStreamSource src;
+                if (!slots[size_t(slot)].image || !texture_stream_source(slots[size_t(slot)].image, src)) continue;
+                Tex T;
+                T.kind = kind; T.slot = slot;
+                T.by_need = kind == kRockBake || (slot != order.stones() && slot != order.face());      // (those two lie on the ground everywhere)
+                auto it = set_source(T, slots[size_t(slot)], std::move(src), stream_off() || !T.by_need);
+                S.tex.push_back(std::move(T));
+                S.items.push_back(it);
+            }
+        }
+        make_fades(device_, rock_bake_->scan_sampler_ci, S.fade[1]);
+        make_fades(device_, rock_bake_->sampler_ci, S.fade[2]);
     }
     uint64_t whole = 0, now = 0; int by_need = 0;
     for (const texstream::Item& it : S.items) { whole += texstream::bytes_from(it, 0); now += texstream::bytes_from(it, it.resident); by_need += it.pinned ? 0 : 1; }
@@ -233,7 +274,7 @@ void VulkanEngine::tex_stream_shutdown() {
     }
     if (!S.retired.empty()) gpu_async_reap(device_, true);
     reap_replaced(S, device_, allocator_, frame_number_, true);
-    for (VkSampler& s : S.fade) { if (s) vkDestroySampler(device_, s, nullptr); s = VK_NULL_HANDLE; }
+    for (auto& f : S.fade) for (VkSampler& s : f) { if (s) vkDestroySampler(device_, s, nullptr); s = VK_NULL_HANDLE; }
     S.fade_for = VK_NULL_HANDLE;
     S.tex.clear(); S.items.clear();
     S.registered = false;
@@ -275,20 +316,26 @@ void VulkanEngine::tex_stream_tick() {
     reap_replaced(S, device_, allocator_, frame_number_, false);
     if (S.tex.empty()) return;
     auto slot_of = [&](const Tex& T) -> TextureSlot {
+        if (T.kind >= kRockColour) return (T.kind == kRockBake ? rock_bake_->bake : rock_bake_->photo[T.kind - kRockColour])[size_t(T.slot)];
         if (T.kind == 3) { const nheight::Slot n = nheight::get(T.slot); return { n.image, n.alloc, n.view }; }
         return T.kind == 0 ? albedo_textures_[T.slot] : T.kind == 1 ? normal_textures_[T.slot] : spom_height_textures_[T.slot];
     };
     auto slot_set = [&](const Tex& T, const TextureSlot& v) {
+        if (T.kind >= kRockColour) { (T.kind == kRockBake ? rock_bake_->bake : rock_bake_->photo[T.kind - kRockColour])[size_t(T.slot)] = v; return; }
         if (T.kind == 3) { nheight::set(T.slot, { v.image, v.alloc, v.view }); return; }
         (T.kind == 0 ? albedo_textures_[T.slot] : T.kind == 1 ? normal_textures_[T.slot] : spom_height_textures_[T.slot]) = v;
     };
-    auto write_desc = [&](const Tex& T, VkSampler samp) {
+    // (step: how much of the finest levels is still held back, 0 none)
+    auto write_desc = [&](const Tex& T, int step) {
         const TextureSlot sl = slot_of(T);
+        const int f = family(T.kind);
+        const VkSampler plain = f == 0 ? material_sampler() : f == 1 ? rock_bake_->scan_sampler : rock_bake_->sampler;
+        const VkSampler samp = step > 0 && S.fade[f][step] ? S.fade[f][step] : plain;
         VkDescriptorImageInfo ii{ samp, sl.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w.dstSet = scene_desc_set_;
-        w.dstBinding = T.kind == 0 ? 3u : T.kind == 1 ? 4u : T.kind == 2 ? 12u : nheight::kBinding;
+        w.dstBinding = kBinding[T.kind];
         w.dstArrayElement = uint32_t(T.slot);
         w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -303,13 +350,9 @@ void VulkanEngine::tex_stream_tick() {
     // the fade's samplers: the texture sampler with its lowest level clamped, kFadeSteps a level
     if ((S.fade_for != material_sampler() || S.fade_bias != g_texture_sampler_ci.mipLodBias) && g_texture_sampler_ci.sType == VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO) {
         if (S.fade_for) wait_gpu_frames_idle();          // (a setting changed the texture sampler: frames in flight may hold the old ones)
-        for (VkSampler& s : S.fade) if (s) { vkDestroySampler(device_, s, nullptr); s = VK_NULL_HANDLE; }      // (not bound: a fade under way is ended below)
-        for (int i = 1; i < kFadeN; ++i) {
-            VkSamplerCreateInfo si = g_texture_sampler_ci;
-            si.minLod = float(i) / float(kFadeSteps);
-            if (vkCreateSampler(device_, &si, nullptr, &S.fade[i]) != VK_SUCCESS) S.fade[i] = VK_NULL_HANDLE;
-        }
-        for (Tex& T : S.tex) if (T.fade > 0.0f) { T.fade = 0.0f; T.fade_idx = 0; write_desc(T, material_sampler()); }
+        for (VkSampler& s : S.fade[0]) if (s) { vkDestroySampler(device_, s, nullptr); s = VK_NULL_HANDLE; }      // (not bound: a fade under way is ended below)
+        make_fades(device_, g_texture_sampler_ci, S.fade[0]);
+        for (Tex& T : S.tex) if (T.fade > 0.0f && family(T.kind) == 0) { T.fade = 0.0f; T.fade_idx = 0; write_desc(T, 0); }
         S.fade_for = material_sampler();
         S.fade_bias = g_texture_sampler_ci.mipLodBias;
     }
@@ -323,10 +366,10 @@ void VulkanEngine::tex_stream_tick() {
         slot_set(T, { image, alloc, view });
         T.cur_image = image;
         it.resident = top; it.target = -1;
-        T.fade = (fade && !no_fade && S.fade_for == material_sampler())
+        T.fade = (fade && !no_fade && (family(T.kind) || S.fade_for == material_sampler()))
                ? texstream::remaining_fade(old_top, T.fade, top, kFadeLevels) : 0.f;
         T.fade_idx = int(std::ceil(T.fade * float(kFadeSteps)));
-        write_desc(T, T.fade_idx > 0 && S.fade[T.fade_idx] ? S.fade[T.fade_idx] : material_sampler());
+        write_desc(T, T.fade_idx);
         if (old.image && old.image != T.tail_image) S.retired.push_back({ old.image, old.alloc, old.view, { frame_number_ + kFrameOverlap + 2 } });
     };
 
@@ -386,6 +429,8 @@ void VulkanEngine::tex_stream_tick() {
         const float bias = g_texture_sampler_ci.mipLodBias;
         const float aniso = g_texture_sampler_ci.anisotropyEnable ? std::log2(std::max(g_texture_sampler_ci.maxAnisotropy, 1.0f)) : 0.0f;
         const float people_m = people_nearest_m(eye);
+        rockf::PictureNeed rocks;
+        if (rock_bake_) sys<RocksSys>().rock_pictures_near(eye, rocks);
         for (size_t i = 0; i < S.tex.size(); ++i) {
             const Tex& T = S.tex[i];
             if (!T.dead && T.kind <= 1 && (T.slot == kTexMetaHuman || T.slot == kTexMetaHuman + 1)) {
@@ -396,6 +441,13 @@ void VulkanEngine::tex_stream_tick() {
                 S.items[i].want = std::min(texstream::lod_for(people_m, pix_angle, per_m / float(T.src.width), T.src.width, bias, 0.3f), 3.0f);
                 continue;
             }
+            if (T.kind >= kRockColour) {
+                // (a pixel looks at the face in front of it no finer than its distance says, along it only coarser: a level and a half to spare,
+                //  for a picture drawn out over an edge and for the time a level takes to come)
+                const float q = T.kind == kRockBake ? rocks.bake[size_t(T.slot)] : rocks.photo[size_t(T.slot)];
+                S.items[i].want = T.dead || q == rocks.unused ? texstream::kNobody : texstream::lod_for(q, pix_angle, 1.0f, T.src.width, 0.0f, kRockSpare);
+                continue;
+            }
             const float q = T.kind == 2 ? demand.relief(T.slot) : demand.at(T.slot);
             // The shorter axis limits usable detail on rectangular sheets.
             const auto across = std::min(T.src.width, T.src.height);
@@ -404,6 +456,12 @@ void VulkanEngine::tex_stream_tick() {
         }
     }
 
+    if (stream_log())      // (rocks seen with less than a texel a pixel has: how many frames, by how many levels at most - a level that came too late)
+        for (size_t i = 0; i < S.tex.size(); ++i)
+            if (S.tex[i].kind >= kRockColour && S.items[i].want < texstream::kNobody) {
+                const float late = float(S.items[i].resident) + S.tex[i].fade - std::max(S.items[i].want + kRockSpare, 0.0f);
+                if (late > 0.0f) { ++S.late_frames; S.late_most = std::max(S.late_most, late); }
+            }
     lap(1);
     // ---- budget: the setting, and never more than a share of what the driver gives us ----
     {
@@ -458,7 +516,7 @@ void VulkanEngine::tex_stream_tick() {
             log::warnf("[tex-stream] video memory is short: every streamed texture gives up %d level(s) (budget %.0f MB)", S.planner.pressure, double(S.planner.cfg.budget_bytes) / 1048576.0);
         S.planner.cfg.quality_bias = on ? std::clamp(rt_.tex_stream_bias, -2, 4) : 0;
         for (size_t i = 0; i < S.tex.size(); ++i) {
-            S.items[i].pinned = !S.tex[i].dead && (!on || !by_need_slot(S.tex[i].kind, S.tex[i].slot));
+            S.items[i].pinned = !S.tex[i].dead && (!on || !S.tex[i].by_need);
             if (S.tex[i].dead) S.items[i].want = texstream::kNobody;
         }
     }
@@ -533,7 +591,7 @@ void VulkanEngine::tex_stream_tick() {
         const int idx = int(std::ceil(T.fade * float(kFadeSteps)));
         if (idx != T.fade_idx) {
             T.fade_idx = idx;
-            write_desc(T, idx > 0 && S.fade[idx] ? S.fade[idx] : material_sampler());
+            write_desc(T, idx);
         }
     }
 
@@ -546,7 +604,8 @@ void VulkanEngine::tex_stream_tick() {
         int behind = 0;
         for (const auto& it : S.items)
             if (it.resident > S.planner.goal(it)) ++behind;
-        log::infof("[tex-stream] mip bias %.2f, %d textures below requested detail", g_texture_sampler_ci.mipLodBias, behind);
+        log::infof("[tex-stream] mip bias %.2f, %d textures below requested detail; rock pictures coarser than a pixel: %d x frames, by %.1f levels at most", g_texture_sampler_ci.mipLodBias, behind, S.late_frames, S.late_most);
+        S.late_frames = 0; S.late_most = 0.0f;
         uint64_t whole = 0;
         for (const texstream::Item& it : S.items) whole += texstream::bytes_from(it, 0);
         log::infof("[tex-stream] %.0f MB resident of %.0f MB whole, budget %.0f MB, pressure %d; %llu loads (%.0f MB read), %llu let go; %d under way; worst tick %.2f ms",

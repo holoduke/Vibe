@@ -72,6 +72,20 @@ TEST_CASE("texstream: sizes and the tail level", "[texstream]") {
     REQUIRE(tail_level(128, 128, 8, 256) == 0);             // a small texture is never cut
 }
 
+TEST_CASE("texstream: an array texture weighs as many times as it has layers", "[texstream]") {
+    Item one; one.w = one.h = 512; one.mips = 5; one.format = vibe::texpack::kFormatBC5; one.tail = 2; one.resident = 2;
+    Item three = one; three.layers = 3;
+    for (int l = 0; l <= 5; ++l) CHECK(bytes_from(three, l) == 3 * bytes_from(one, l));
+    // (the budget counts them: room for the one whole, not for the three)
+    Planner p; p.cfg.budget_bytes = bytes_from(one, 0) + 1024; p.cfg.max_jobs = 8;
+    std::vector<Item> a{ one }, b{ three };
+    a[0].want = b[0].want = 0.0f;
+    const auto ra = p.plan(a, 0.0, 0);
+    REQUIRE(ra.size() == 1); CHECK(ra[0].level == 0);
+    Planner q; q.cfg = p.cfg;
+    for (const auto& act : q.plan(b, 0.0, 0)) CHECK(act.level > 0);
+}
+
 TEST_CASE("texstream: the level a surface asks for", "[texstream]") {
     // 1 mrad a pixel, one repeat per metre, 1024 texels: a texel per pixel at about a metre
     REQUIRE(lod_for(1.0f, 1.0f / 1024.0f, 1.0f, 1024, 0.0f, 0.0f) == 0.0f);

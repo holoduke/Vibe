@@ -10,7 +10,7 @@ namespace vibe::texstream {
 
 uint64_t bytes_from(const Item& it, int level) {
     const uint32_t l = uint32_t(std::clamp(level, 0, int(it.mips)));
-    return uint64_t(texpack::mip_offset(it.w, it.h, it.mips, it.format) - texpack::mip_offset(it.w, it.h, l, it.format));
+    return uint64_t(texpack::mip_offset(it.w, it.h, it.mips, it.format) - texpack::mip_offset(it.w, it.h, l, it.format)) * it.layers;
 }
 
 int tail_level(uint32_t w, uint32_t h, uint32_t mips, uint32_t tail_dim) {
@@ -56,14 +56,15 @@ std::vector<Action> Planner::plan(std::vector<Item>& items, double now, int jobs
             const Item& it = items[i];
             auto& chain = chains_[i];
             auto& bytes = chain.bytes;
-            if (chain.w != it.w || chain.h != it.h || chain.format != it.format || bytes.size() != it.mips + 1) {
+            if (chain.w != it.w || chain.h != it.h || chain.format != it.format || chain.layers != it.layers || bytes.size() != it.mips + 1) {
                 chain.w = it.w;
                 chain.h = it.h;
                 chain.format = it.format;
+                chain.layers = it.layers;
                 bytes.resize(it.mips + 1);
                 bytes[it.mips] = 0;
                 for (uint32_t m = it.mips; m > 0; --m)
-                    bytes[m-1] = bytes[m] + texpack::mip_bytes(it.w, it.h, m-1, it.format);
+                    bytes[m-1] = bytes[m] + uint64_t(texpack::mip_bytes(it.w, it.h, m-1, it.format)) * it.layers;
             }
             const int goal = wanted_level(it, cfg, 0.0f);
             costs[0] += bytes[goal];

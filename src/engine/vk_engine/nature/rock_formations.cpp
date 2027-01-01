@@ -29,6 +29,7 @@
 // blend (cube.frag, rock_form.glsl).
 // Nothing stands on a road or within 1.3 m of a verge, on a bridge, in the water, where the
 // caller says no (buildings, the car park, the castle), or through another formation.
+#include "engine/mesh_uv.h"
 #include "engine/vk_engine/rock_formations.h"
 #include "engine/buried.h"
 #include "engine/cliff_assets.h"
@@ -558,6 +559,7 @@ bool load_kit(const char* path, bool append, int* base) {
             }
         }
         P.bmin = F.lod[0].bmin; P.bmax = F.lod[0].bmax;
+        P.uv_per_m = mesh_uv_per_m(F.lod[0]);
         P.org = F.org; P.cell = F.cell; P.n = F.n; P.solid = std::move(F.solid);
         g_kit.push_back(std::move(P));
     }
