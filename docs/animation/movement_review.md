@@ -33,6 +33,21 @@ The generated file works offline in a WebGL 2 browser. Its 19 movements use the 
 
 Regenerate after changing animator code or assets. For a smaller file, pass `--only walk --only pose_level --only rotate360`. Use `--asset PATH` for another cook on the same rig. A URL ending in `?scene=pose_level&frame=90` pauses at frame 90. Use `--baseline` to disable the balance and pivot changes for a comparison.
 
+### MotionBricks in the tester
+
+The report can run NVIDIA's MotionBricks model as the game's player does (see [MotionBricks](motionbricks.md)). No Vulkan device is needed: the model runs on the CPU. Configure the report with the model, fetch the weights once (0.72 GB into `assets/mbricks`, needs `uv`) and add `--mbricks` to the tester.
+
+```sh
+cmake -S . -B build-gait -DVIBE_GAIT_ONLY=ON -DVIBE_GAIT_MBRICKS=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-gait --target vibe_gait_report --config Release -j 6
+bash tools/anim/mbricks_weights.sh build-gait
+python3 tools/anim/player_preview.py build-gait/vibe_gait_report build/player.html --mbricks
+```
+
+Each movement then has up to two more entries under Animation. "MotionBricks · Selective" is the game's default policy and only appears where the policy hands the body to the model, which in the 19 movements is the stairs. "MotionBricks · Every move" gives the model every move on foot. The readout shows the model's weight per frame. The scene walks are left to the matcher.
+
+The report itself takes `--mbricks[=DIR]` and `--mbricks-mode=1|2`, and its `--frames` file has the weight in the `mbricks` column. The planner runs without its worker thread here: every call is made inside the frame that asks for it, so a slow call never arrives late as it can in the game.
+
 For a synchronized before and after skeleton view, run the following. Repeat the last option with additional scenario names and trace pairs to add more replays. The inventory lists entry frames, support counts and integrated heading per clip. Long takes can contain several turns that cancel in the total.
 
 ```sh

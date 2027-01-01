@@ -107,7 +107,9 @@ public:
                                           std::vector<Transform>& out, std::vector<glm::vec4>& contacts)>;
     // The game: the model from `model_dir` on the worker, `threads` for GGML. `targets`: the cooked clips the vault and
     // landing targets are cut from (empty or missing: no vault or landing of the model's - the matcher's air pose).
-    Planner(const AnimationSet& set, std::string model_dir, unsigned threads, std::string targets = {});
+    // `synchronous` (the offline report, tools/anim/gait_report.cpp --mbricks): no worker - the model is loaded and every
+    // call made inside tick(), so a run by a fixed step gives the same motion every time, however long a call takes.
+    Planner(const AnimationSet& set, std::string model_dir, unsigned threads, std::string targets = {}, bool synchronous = false);
     // Tests: a stand-in generator; synchronous = no worker (the call is made inside tick()).
     Planner(const AnimationSet& set, GenerateFn gen, bool synchronous, std::string targets = {});
     ~Planner();
@@ -128,6 +130,7 @@ private:
     struct Result { std::vector<Transform> out; std::vector<glm::vec4> con; double t_start = 0.0; bool ok = false; float ms = 0.0f; int seq = 0; };
 
     bool prepare(std::string* why);                 // (worker) table, windows
+    bool load_model(std::string* why);              // (worker) the weights from dir_ into gen_
     void worker_main();
     bool run_job(const Job& j, Result& r);
     void start();

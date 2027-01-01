@@ -235,7 +235,8 @@ function draw(){
     })
   }
   $('time').value=frame;
-  $('readout').textContent=clip+(change?'   • switch':'')+'\n'+pop.toFixed(1)+'° / frame²';
+  const model=row[13]||0;
+  $('readout').textContent=clip+(change?'   • switch':'')+'\n'+pop.toFixed(1)+'° / frame²'+(model>0?'\nMotionBricks '+Math.round(model*100)+'%':'');
   $('stamp').textContent=(frame/60).toFixed(2)+' s   ·   '+(frame+1)+' / '+scene.frames.length;
   const status=(contact,locked)=>locked?'locked':contact?'contact':'swing';
   $('contacts').textContent=scene.raw||scene.follow?'Kimodo  ·  '+(scene.unfitted?'Retargeted motion':'Game pose layers'):scene.bodyOnly?'Unarmed animation':'Left  '+status(left,ll)+'     ·     Right  '+status(right,lr)
