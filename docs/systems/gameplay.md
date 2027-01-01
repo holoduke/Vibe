@@ -564,6 +564,8 @@ knows every police and military unit, decides who goes where, and says all of it
   looks at his phone. Called, they run
   to their car and it leaves with its siren on (within 60 m they go on foot); afterwards it drives back to its post. Who is shot is
   replaced when nobody is there to see it.
+- **A server without a game has the roads too** (2027-01-01; `service_sites::police_lines`, given by `tools/server/server_main.cpp` and by the game): without them every post's car stood on the course's own
+  shoulder, 0.6 m beside the lane; who pulled over for a siren stood behind it, and the coast road with him. Thirteen simulated days (`tools/dev/traffic_months.sh 13 1 near`): cars that stood over 40 s 629 before, 29 now (38 without any post); wrecks 2 and 0.
 - **Numbers.** `kMaxAgents` is 768, of which the first `kTownSlots` (704) are the town's: the residents keep their numbers, so saved games do too.
   A post takes three (the car, its driver, the mate), at the end.
 - **Who goes.** The nearest BY THE ROADS, not in a straight line (`World::police_metres`: one search over the road graph from the incident,

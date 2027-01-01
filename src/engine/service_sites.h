@@ -42,6 +42,7 @@ inline void add_ways(std::vector<npc::RoadGraph::LineIn>& lines) {
         lines.push_back(std::move(W));
     }
 }
+
 inline auto roads(npc::QuarrySite* haul=nullptr,int* lane=nullptr,bool medical=false) {
     std::vector<npc::RoadGraph::LineIn> lines;
     for (int li=0;li<highway::line_count();++li) {
@@ -64,6 +65,11 @@ inline auto roads(npc::QuarrySite* haul=nullptr,int* lane=nullptr,bool medical=f
     add_ways(lines);
     return lines;
 }
+
+// EVERY ROAD THE GAME HAS AS ONE NETWORK, for the police (npc.h set_road_lines): the course closed, the ramps one-way in their driving order, each
+// road's own lane and width. The game gives it (people/security_world.cpp) and so does a server without one (tools/server): until 2027-01-01 that had
+// none, its posts' cars stood on the course's own shoulder, 0.6 m from the lane, and the coast road stood still behind them.
+inline auto police_lines() { return roads(nullptr,nullptr,true); }
 template<class Point>
 npc::QuarrySite quarry_site(Point G) {
     npc::QuarrySite S;

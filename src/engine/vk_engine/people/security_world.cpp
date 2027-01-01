@@ -429,18 +429,7 @@ void CustodySys::security_tick(float dt) {
         G.roads_given = true;
         eng.npc_->set_traffic_centre(&srv_world().centre);      // (the commuters tell it where a road is closed: commute.cpp note_block)
         eng.npc_->set_crossings(&srv_world().crossings);        // (who walks asks before he steps on to a zebra: npc/crossing.h)
-        std::vector<npc::RoadGraph::LineIn> lines;
-        for (int li = 0; li < highway::line_count(); ++li) {
-            npc::RoadGraph::LineIn L;
-            L.pts = highway::line_points(li);
-            L.closed = li == 0;
-            const float w = highway::line_width(li);
-            L.lane = highway::line_is_ramp(li) || w < 0.45f ? 0.0f : (w < 0.9f ? 1.4f : 1.9f);
-            L.half_w = 5.5f * w;
-            for (int r = 0; r < 4; ++r) if (highway::ramp_line(r) == li) { L.oneway = true; if (r >= 2) std::reverse(L.pts.begin(), L.pts.end()); }
-            lines.push_back(std::move(L));
-        }
-        service_sites::add_ways(lines);
+        const std::vector<npc::RoadGraph::LineIn> lines = service_sites::police_lines();
         eng.npc_->set_road_lines(lines);
         log::infof("[security] the police drive every road: %d lines given to the NPC world", int(lines.size()));
     }
