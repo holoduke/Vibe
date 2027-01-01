@@ -83,6 +83,7 @@ void main() {
             rh = 0.45 * rf.h + 0.55 * clamp(0.42 * rk_scan_tone(vUv, pc.color.a - 2.0), 0.0, 1.0);
             rh = clamp((rh - 0.24) / 0.40, 0.0, 1.0);
             relief = smoothstep(.45, 1.5, eyeDist) * smoothstep(.12, .48, abs(facing)) * (1.0 - smoothstep(13.0, 20.0, eyeDist));
+            relief *= 1.0 - scene_snow() * smoothstep(0.25, 0.60, rn.y);      // (snow fills it: dark cracks ran through a drift over a low stone)
         }
         if (facing < 0.) rn = -rn;
         outHeight = feed(scan ? 2.0 * rn : rn, rh * relief);      // (twice as long: ssdm_common.glsl ssdm_keeps_look)
