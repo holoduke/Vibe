@@ -298,7 +298,7 @@ float rm_hw_ad(vec2 wp, float d) {
 // road whose surface is here - the highway's inside its own paving, the side road's beyond -
 // and mk for rm_hw_asphalt: x = how much of the edge line is there (broken across the mouth),
 // y = paint laid across (the stop line: a bar 45 cm wide a metre short of the highway's edge
-// line, and the side road's own edge lines up to it).
+// line).
 // [road 2026-12-03] A dirt road's mouth (kind 3), set by rm_hw_jn_surface: g_hw_apron = the ASPHALT's share there
 // (1 on the highway and on the apron that runs a few metres into the mouth, 0 where the dirt road is all earth;
 // -1: not at such a mouth - the field's width class says what the road is made of); g_hw_spill = how much earth
@@ -393,8 +393,7 @@ void rm_hw_jn_roads(vec2 wp, float t, inout float d, inout float s, inout float 
         // (the stop line: across the road, or - a two-lane road - across the half that drives up to the highway)
         float sidew = side == 0.0 ? 1.0 : clamp((uv.y * side - 0.15) / pw + 0.5, 0.0, 1.0);
         float bar  = clamp((0.225 - abs(xh - 5.025)) / pw + 0.5, 0.0, 1.0) * clamp((5.5 * k - 0.2 - av) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.45 / pw) * sidew;
-        float stub = kind == 1 ? clamp((0.05 - abs(av - 1.74)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.10 / pw) * smoothstep(5.25-pw,5.25+pw,xh) : 0.0;
-        mk.y = max(mk.y, max(bar, stub));
+        mk.y = max(mk.y, bar);
         return;
     }
     if (kind == 1 && av < 12.0) { d = uv.y / k; s = scene.hw_jn[4 * r + 1].z + u; wk = k; g_hw_dust = 1.0; return; }      // (the lane's own surface from here: its own edges, its own dust)
@@ -455,7 +454,7 @@ bool rm_hw_hole(float s, float x, bool one, out vec2 q, out float size) {
     return true;
 }
 // `wk`: the road's width (rm_hw_width). A road of one lane (wk < 0.75) has one pair of wheel
-// tracks about its middle, an edge line a hand inside each edge, and no line down the middle.
+// tracks about its middle and no lines at all: so small a road is not marked (only what a junction paints across it).
 // `mk`: a junction's paint (rm_hw_jn_surface): x = how much of the edge line is there, y = paint laid across;
 // x < 0: no paint at all (a mesh's asphalt - road_mesh.glsl: its markings are the mesh's own).
 #include "circuit_wear.glsl"
@@ -636,16 +635,15 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
         gloss *= 1.0 - 0.52 * cut * strip;
         lvl *= 1.0 - 0.24 * cut * strip;
     }
-    {   // Markings: thermoplastic, 15 cm - a solid line 3.75 m out on each side, a broken one
+    if (!one || mk.y > 0.0) {   // Markings: thermoplastic, 15 cm - a solid line 3.75 m out on each side, a broken one
         // (3 m of every 12) down the middle; ragged at the edge, chipped off the stone tops and
         // worn where the wheels cross.
         float pw = max(fw, 0.01);
         float jit = (tile_noise2(wp, 11.0, vec2(0.0)) - 0.5) * 0.014 * near;
-        float e = one ? clamp((0.05 + jit - abs(ar - 1.74)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.10 / pw)
-                      : clamp((0.075 + jit - abs(ad - 3.75)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.15 / pw);
+        float e = clamp((0.075 + jit - abs(ad - 3.75)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.15 / pw);
         float dx = abs(fract((s-1.5) / 12.0 + 0.5) * 12.0 - 6.0);
         float c = clamp((0.075 + jit - ad) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.15 / pw) * clamp((1.5 - dx) / (pw * 3.0) + 0.5, 0.0, 1.0);
-        float paint = mk.x < 0.0 ? 0.0 : max(one ? e * mk.x : max(e * mk.x, c * (1.0 - smoothstep(0.03,0.24,mk.y))), mk.y);      // (mk.x 0: a dirt road's apron - no paint)
+        float paint = mk.x < 0.0 ? 0.0 : max(one ? 0.0 : max(e * mk.x, c * (1.0 - smoothstep(0.03,0.24,mk.y))), mk.y);      // (mk.x 0: a dirt road's apron - no paint)
         float wear = smoothstep(0.42, 0.82, tile_noise2(wp, 1.7, vec2(7.0)) * 0.55 + tile_noise2(wp, 23.0, vec2(0.0)) * 0.25 * near + hgt * 0.35 * near + 0.10);
         paint *= 1.0 - mix(0.22, 0.56 * wear, near);
         a = mix(a, vec3(0.415, 0.406, 0.368) * mix(0.85, 1.0, tile_noise2(wp, 0.8, vec2(0.0))), paint);

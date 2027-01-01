@@ -635,7 +635,10 @@ void castle_car_park() {
     auto kerb_run = [&](glm::vec3 lo, glm::vec3 hi) { box(kerb.m, lo, hi, 4.0f); P.box(lo, hi); };
     kerb_run({ X0 - kw, T - 0.4f, Z1 }, { X1 + kw, T + kh, Z1 + kw });
     kerb_run({ X0 - kw, T - 0.4f, Z0 - kw }, { X1 + kw, T + kh, Z0 });
-    kerb_run({ X0 - kw, T - 0.4f, Z0 }, { X0, T + kh, Z1 });
+    // (the west side: open where the stone staircase comes up from the bridge, pillar to pillar - tools/castle/make_castle_stairs.py)
+    const float sz = 331.0f, sw = 1.30f + 0.27f + 0.34f;
+    kerb_run({ X0 - kw, T - 0.4f, Z0 }, { X0, T + kh, sz - sw });
+    kerb_run({ X0 - kw, T - 0.4f, sz + sw }, { X0, T + kh, Z1 });
     kerb_run({ X1, T - 0.4f, Z0 }, { X1 + kw, T + kh, gz0 });
     kerb_run({ X1, T - 0.4f, gz1 }, { X1 + kw, T + kh, Z1 });
     // -- the bell mouth's kerbs: the east kerb turns out of the gate along each quarter circle (centre R east of the

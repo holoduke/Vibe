@@ -1,0 +1,14 @@
+# THE STONE STAIRCASE FROM THE CASTLE'S CAR PARK DOWN TO THE STONE BRIDGE - a place package (engine/place_package.h; a working copy: no
+# checksums). stairs.mesh, stairs.col and the .places file are written by tools/castle/make_castle_stairs.py (2027-01-01); the land is cut for it
+# by stairs.col's `stair` marks (engine/stone_stairs.h). Its stone is the bridge's (castle_grounds).
+vibe-place 2
+id castle_stairs
+version 1
+places castle_stairs.places
+stream main stairs.mesh read 420 free 520
+level near in 340 out 380 draw main:*
+col stairs.col
+material stone 1 0.8 0.78 0.72 relief 0.5
+material dressed 1 0.84 0.82 0.76 relief 0.25
+material tread 1 0.8 0.77 0.7 relief 0.15
+material cobbles 14 0.5 0.5 0.5 relief 0.5 ssdm 0.065

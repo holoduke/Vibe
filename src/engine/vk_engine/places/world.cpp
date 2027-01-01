@@ -7,6 +7,7 @@
 //   - world_render.cpp       (compute_frame_view + the raster render passes)
 
 #include "engine/castle_island.h"
+#include "engine/stone_stairs.h"
 #include "engine/first_run.h"
 #include "engine/cpu_prof.h"
 #include "engine/vk_engine/internal.h"
@@ -647,6 +648,19 @@ void SitesSys::init_world() {
             }
             log::infof("[lane] the car park's terrace at %.2f m (%.0f..%.0f, %.0f..%.0f); the lane ends at (%.1f, %.1f)", pad, kCastlePark[0], kCastlePark[2], kCastlePark[1], kCastlePark[3], le.x, le.z);
         } WTM();
+        // The stone staircase from that car park down to the stone bridge (the package castle_stairs; engine/stone_stairs.h): the land
+        // is cut for it.
+        stairs_ = {};
+        if (const places::Place* sp = places::home().find("castle_stairs"); sp && sp->has_at && place_package::record("castle_stairs")) {
+            if (const res::Blob side = res::read("pkg:castle_stairs/stairs.col"); side.ok) stairs_ = stone_stairs::read(side.text(), sp->at.x, sp->at.y, sp->at.z);
+            for (int z = 0, Wv = hm.width(); z < Wv; ++z)
+                for (int x = 0; x < Wv; ++x) {
+                    const float wx = hm.origin_x + float(x) * hm.cell, wz = hm.origin_z + float(z) * hm.cell;
+                    if (wz < stairs_.z0 || wz > stairs_.z1) break;
+                    if (stairs_.around(wx, wz)) { float& hv = hm.heights[size_t(z) * Wv + x]; hv = stone_stairs::ground(stairs_, hv, wx, wz); }
+                }
+            log::infof("[stairs] the castle stairs' ground: %zu marks", stairs_.m.size());
+        } WTM();
         log::infof("[road] %zu centreline points carved", eng.castle_road_.pts.size());
         // VIBE_SCAN_CUTS=1: look for walls in the GROUND (not meshes): every 2 m over the home tile
         // (the baked grid) and every 4 m out to 3 km beyond it (the formula), a step between two
@@ -1235,6 +1249,26 @@ void SitesSys::castle_grounds_marks(const Heightmap& hm) {
         auto ground = [&](float x, float z) { return hm.sample_world(x, z); };
         std::vector<game::GravePlace> stones;      // (a run of `grave` lines: one mesh, as the code made them)
         auto put_graves = [&] { if (!stones.empty()) { graves += size_t(game::append_graves(eng.world_, stones, ground)); stones.clear(); } };
+        auto lamp_post = [&](const std::string& ln, const glm::vec3& o) {
+            glm::vec3 p(0.0f), q(0.0f);
+            unsigned seed = 0; int snap = 0;
+            if (std::sscanf(ln.c_str(), "lamp_post %f %f %f %f %f %u %d", &p.x, &p.y, &p.z, &q.x, &q.z, &seed, &snap) != 7) return false;
+            // a timber lamp post (game/level.cpp): a Level::Loose a crater collapses, its lantern a road lantern
+            glm::vec3 base = o + p;
+            if (snap) base.y = hm.sample_world(base.x, base.z);      // (on the ground as it is here)
+            // (built by itself, handed to the roadside's breakable things: a car fells it, 2026-12-26)
+            static const bool fixed = std::getenv("VIBE_NO_BREAK") != nullptr;
+            game::Level one;
+            const glm::vec3 light = game::append_lamp_post(fixed ? eng.world_ : one, base, glm::vec3(q.x, 0.0f, q.z), seed);
+            eng.lamp_lights_.push_back(light);
+            if (!fixed) {
+                const int col = one.aabbs.empty() ? -1 : int(eng.world_.aabbs.size());
+                if (col >= 0) eng.world_.aabbs.push_back(one.aabbs.front());
+                roadside::level_lamp(std::move(one.meshes), base, light, col);
+            }
+            ++lamps;
+            return true;
+        };
         const std::string_view t = side.text();
         for (size_t a = 0; a < t.size();) {
             size_t e = t.find('\n', a);
@@ -1242,7 +1276,7 @@ void SitesSys::castle_grounds_marks(const Heightmap& hm) {
             const std::string ln(t.substr(a, e - a));
             a = e + 1;
             glm::vec3 p(0.0f), q(0.0f); float w = 0.0f;
-            unsigned seed = 0; int snap = 0; char model[48] = {};
+            char model[48] = {};
             game::GravePlace g;
             if (std::sscanf(ln.c_str(), "grave %47s %f %f %f %f %f %f %f %f %f", model, &g.x, &g.z, &g.yaw, &g.lean, &g.lean_dir, &g.sink, &g.scale, &g.us, &g.vs) == 10) {
                 g.model = model; g.x += o.x; g.z += o.z;
@@ -1250,23 +1284,8 @@ void SitesSys::castle_grounds_marks(const Heightmap& hm) {
                 continue;
             }
             put_graves();
-            if (std::sscanf(ln.c_str(), "lamp_post %f %f %f %f %f %u %d", &p.x, &p.y, &p.z, &q.x, &q.z, &seed, &snap) == 7) {
-                // a timber lamp post (game/level.cpp): a Level::Loose a crater collapses, its lantern a road lantern
-                glm::vec3 base = o + p;
-                if (snap) base.y = hm.sample_world(base.x, base.z);      // (on the ground as it is here)
-                // (built by itself, handed to the roadside's breakable things: a car fells it, 2026-12-26)
-                static const bool fixed = std::getenv("VIBE_NO_BREAK") != nullptr;
-                game::Level one;
-                const glm::vec3 light = game::append_lamp_post(fixed ? eng.world_ : one, base, glm::vec3(q.x, 0.0f, q.z), seed);
-                eng.lamp_lights_.push_back(light);
-                if (!fixed) {
-                    const int col = one.aabbs.empty() ? -1 : int(eng.world_.aabbs.size());
-                    if (col >= 0) eng.world_.aabbs.push_back(one.aabbs.front());
-                    roadside::level_lamp(std::move(one.meshes), base, light, col);
-                }
-                ++lamps;
-            }
-            else if (std::sscanf(ln.c_str(), "stone_bridge %f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &w) == 7) {
+            if (lamp_post(ln, o)) continue;
+            if (std::sscanf(ln.c_str(), "stone_bridge %f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &w) == 7) {
                 eng.bridge_a_ = o + p; eng.bridge_b_ = o + q; eng.bridge_placed_ = true;
                 if (std::abs(w - 2.0f * eng.castle_road_.half_width) > 0.01f)
                     log::warnf("[bridge] the package's deck is %.2f m wide, the castle road %.2f m (vibe_placeauthor castle_grounds again)", double(w), double(2.0f * eng.castle_road_.half_width));
@@ -1274,6 +1293,12 @@ void SitesSys::castle_grounds_marks(const Heightmap& hm) {
             }
         }
         put_graves();
+        // (the lantern on the stairs from the car park: the same mark in that package's sidecar)
+        if (const places::Place* sp = places::home().find("castle_stairs"); sp && sp->has_at && !stairs_.empty())
+            if (const res::Blob more = res::read("pkg:castle_stairs/stairs.col"); more.ok) {
+                const std::string_view s = more.text();
+                for (size_t i = s.find("\nlamp_post "); i != std::string_view::npos; i = s.find("\nlamp_post ", i + 1)) lamp_post(std::string(s.substr(i + 1, 120)), sp->at);
+            }
         log::infof("[castle] castle_grounds: %zu lamp posts, %zu gravestones; stone bridge %s (%.1f, %.1f, %.1f) -> (%.1f, %.1f, %.1f)", lamps, graves, eng.bridge_placed_ ? "at" : "NOT there",
                    double(eng.bridge_a_.x), double(eng.bridge_a_.y), double(eng.bridge_a_.z), double(eng.bridge_b_.x), double(eng.bridge_b_.y), double(eng.bridge_b_.z));
     }

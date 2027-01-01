@@ -14,6 +14,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/terrain_data.h"
+#include "engine/vk_engine/systems/sites.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/systems/world_textures.h"
@@ -211,6 +212,8 @@ WorldPropParams PlantsSys::veg_place_params() const {
             const glm::vec3 p = glm::mix(eng.bridge_a_, eng.bridge_b_, t);
             wp.keep_out.push_back(glm::vec3(p.x, p.z, 6.5f));
         }
+    const auto& stairs = eng.sys<SitesSys>().stairs_.m;      // (the castle's stone staircase: nothing leans over its walls)
+    for (size_t i = 0; i < stairs.size(); i += 3) wp.keep_out.push_back(glm::vec3(stairs[i].x, stairs[i].z, stairs[i].half + 2.6f));
     if (!eng.paint_.empty()) wp.paint = &eng.paint_;
     return wp;
 }
@@ -405,6 +408,7 @@ void PlantsSys::build_scatter_from(const Heightmap& hm) {
             const glm::vec3 p = glm::mix(eng.bridge_a_, eng.bridge_b_, t);
             sp.keep_rects.push_back(glm::vec4(p.x - 4.2f, p.z - 4.2f, p.x + 4.2f, p.z + 4.2f));
         }
+    for (const auto& k : eng.sys<SitesSys>().stairs_.m) sp.keep_rects.push_back(glm::vec4(k.x - k.half - 0.15f, k.z - k.half - 0.15f, k.x + k.half + 0.15f, k.z + k.half + 0.15f));      // (the castle's stone staircase)
     if (eng.church_placed_) sp.keep_rects.push_back(glm::vec4(eng.church_pos_.x - 7.0f, eng.church_pos_.z + 5.0f, eng.church_pos_.x + 8.2f, eng.church_pos_.z + 15.0f));
     if (eng.church_placed_) sp.keep_rects.push_back(glm::vec4(eng.church_pos_.x - 6.2f, eng.church_pos_.z - 3.9f, eng.church_pos_.x + 8.0f, eng.church_pos_.z + 3.9f));
     sp.rm_params = &eng.terrain_hp_;   // offsets onto the raymarched surface

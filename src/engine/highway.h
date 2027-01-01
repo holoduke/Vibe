@@ -46,7 +46,7 @@ namespace vibe::highway {
 // The cross-section (m from the centre line). Shaders: the same numbers in
 // terrain_rm_noise_road.glsl (rm_highway) and terrain_rm_main_ground.glsl.
 constexpr float kPaved   = 5.5f;      // asphalt to here: two 3.75 m lanes and a strip beyond each edge line
-// One lane with a line along each side of it, by a road's width against a highway's - but 6.5 m is two narrow lanes, as the roads between places
+// One lane, without markings, by a road's width against a highway's - but 6.5 m is two narrow lanes, as the roads between places
 // are (road_field.glsl rm_hw_asphalt: the same rule).
 constexpr bool one_lane(float k) { return k < 0.75f && !(k > 0.583f && k < 0.600f); }
 constexpr float kDirtK   = 0.47f;     // a DIRT road's width class (5.2 m): no asphalt, no paint - terrain_rm_main_ground.glsl hw_dirt knows it by this number

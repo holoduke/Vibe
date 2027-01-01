@@ -119,6 +119,7 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // woods 30).
 static bool in_shoreside(float x, float z) {
     if (x > 395 && x < 622 && z > 1555 && z < 1778) return true;      // (Afterglow, the party centre: its terrace and the reach of the queries)
+    if (x > 57 && x < 115 && z > 310 && z < 348) return true;             // (the castle's stone staircase, and the same reach)
     // Billboard footprints plus tree clearance and the legacy query radius.
     constexpr glm::vec2 boards[] = {{-1829,265},{1194,-2130},{2023,4890}};
     for (auto p : boards) if (std::abs(p.x-x)<=15 && std::abs(p.y-z)<=11) return true;
