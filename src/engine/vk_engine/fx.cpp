@@ -1548,8 +1548,10 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
             //  first person - and only comes up over its own first 0.3 m: kept off up to 2.4 m it began in the distance)
             const float tk = t.beam ? 1.0f : glm::smoothstep(1.2f, 2.4f, glm::distance(mid, eye));
             const float start = t.beam ? glm::smoothstep(0.0f, 0.3f, 0.5f * (s0 + s1)) : 1.0f;
-            const float w = std::min(min_w(mid, 0.03f * fade + 0.01f, 1.0f), std::max(dnear, 0.01f) * px_ang * 4.0f);
-            if (tk * start > 0.001f) glow.segment(p0, p1, w, 0.8f * fade * fade * tk * start, t.rifle ? kBulletTint : glm::vec3(1.0f, 0.25f, 0.75f));
+            // (a bullet's: a thread, as its streak above - 5 mm, no wider than 1.1 px to a side however near)
+            const float w = t.rifle ? std::max(dnear, 0.01f) * px_ang * glm::clamp(0.005f / (std::max(dnear, 0.01f) * px_ang), 0.62f, 1.1f)
+                                    : std::min(min_w(mid, 0.03f * fade + 0.01f, 1.0f), std::max(dnear, 0.01f) * px_ang * 4.0f);
+            if (tk * start > 0.001f) glow.segment(p0, p1, w, (t.rifle ? 0.45f : 0.8f) * fade * fade * tk * start, t.rifle ? kBulletTint : glm::vec3(1.0f, 0.25f, 0.75f));
         });
     }
     });

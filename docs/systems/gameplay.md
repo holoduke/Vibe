@@ -1199,6 +1199,8 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
 - **Tracers** (fx.cpp, rifle rounds): only every 4th rifle round is a tracer (`tracer_every`; `Cadence` per shooter
   key), pistols and shotguns none; a thin orange-red streak of speed x 1/125 s (0.8 - 7 m), no wider than 2.5 render pixels
   however near, nothing within 2 m of the muzzle, fainter with distance (1 / (1 + d / 250 m)). The laser's beam is as it was.
+  The afterglow of a round's path (`tracer_segs_`) is a thread too (at most 1.1 px to a side), and its last metres up to the strike are
+  warm like the rest: until 2027-01-01 they missed the rifle mark and were drawn wide, in the laser's pink.
 - **No bouncing rounds** (combat.cpp update_projectiles): a strike is a turn of more than 4 degrees since the LAST update
   (`Projectile::last_vel`), not 25 degrees from the muzzle's line - a round met at a shallow angle no longer flies on off
   the physics like a ball. A ricochet is cosmetic: a grazing strike (under 15 degrees, `gunfx::ricochets`) on stone or

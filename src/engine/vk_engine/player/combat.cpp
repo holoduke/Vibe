@@ -1128,7 +1128,7 @@ void CombatSys::update_projectiles(float dt) {
                     if (eng.tracer_segs_.size() >= kTracerMax) {
                         eng.tracer_segs_.erase(eng.tracer_segs_.begin());
                     }
-                    eng.tracer_segs_.push_back({it->trail_prev, hit_pos, 0.0f});
+                    eng.tracer_segs_.push_back({it->trail_prev, hit_pos, 0.0f, false, it->rifle});      // (a bullet's last metres were the laser's pink until 2027-01-01)
                 }
                 // Use the bullet's post-impact velocity as the spark spray
                 // axis — that's the actual reflection direction.
