@@ -1790,3 +1790,16 @@ own shirt), drawn on the skeleton by `people/hiker_gear.cpp`. The straps are fit
 - **Lukas's rolled shirt** (the DJ, and his linen outfit) had its sleeves crumpled ON the arm: the drape's log said SEAM NOT CLOSED under both
   arms, and it was cooked all the same. Sewn again with the sleeve set higher (`au` 9.5, `ac` 13 in the variant's `vars`, on him only). A
   drape whose log says SEAM NOT CLOSED with more than about 2 cm is not to be cooked: look at the garment standing still first.
+
+## A line-up: the cast side by side (2027-01-01)
+
+How different are they, and what is wrong with somebody? A street shows three at a time, from behind.
+`VIBE_TEST_LINEUP=<frame>,<kind>[,<columns>[,<rows>[,<m away>[,<first number>[,<frames each>[,<degrees turned>]]]]]]]` stands
+people in rows before the player (`people/cast_lineup.cpp`), each the person the game makes of that number; the next ones take
+their place every so many frames, for a sheet of the whole crowd with `VIBE_SHOT_SEQ`. Kinds: street hiker office shop tech army
+offduty police pilot medic worker beach bar lifeguard.
+
+- `VIBE_TEST_LOOK_CAM=1`: they all look into the camera (faces). `VIBE_SHOT_NO_BODY=1 VIBE_TEST_HIDE=1`: without the player.
+- `VIBE_TEST_POSTURE=<row>,0`: in a certain posture ([standing](../animation/standing.md)). `VIBE_TEST_PHONE=14|15`: at a phone.
+- Whole bodies: 7 columns at 2.5 m; hands: 4 at 1.25 m, the camera down half a radian; faces: 4 at 0.95 m. A light spot without
+  anything before them: the tennis court, (1609, 67, 4063), at eleven in the morning.

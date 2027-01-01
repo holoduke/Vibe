@@ -1,0 +1,109 @@
+# HOW PEOPLE STAND (src/anim/stance.h; docs/animation/standing.md: where the measures come from).
+#
+#   legs   <name> <key=value ...>                     a way of standing on two legs, to build on
+#   stance <name> legs=<name> on=<arm> off=<arm> who=<word,word> [key=value ...]
+#
+# "on" is the side of the leg that carries, "off" the other one; every row is also played the other way round.
+#   arms:  hang clip pocket pocket_thumb hook hip hip_back back_pocket behind low low_hold belly under over
+#          hold_elbow hold_arm chin prop flat
+#   who:   tidy (also in uniform) casual man woman old cold listen (also while listening) pockets (needs trouser pockets)
+#          phone (the free side's hand holds a phone before him)
+#   often  how often against the others (1)
+#   carry  0 both legs carry .. 1 one leg        apart, ahead  centimetres between the heels; the free foot forward (- back)
+#   toe, toe2  degrees the carrying, the free foot is turned out            heel  the free heel raised 0 .. 1     bend  the carrying knee
+#   hip    degrees the pelvis drops on the free side, turn  and turns        lean  the trunk back (+), over  toward the carrying leg
+#   slouch a rounded back, shrug  the shoulders up, round  and forward       yaw (+ to the free side) pitch (+ up) tilt  the head
+#   out, out2  that arm's elbow further out
+
+legs even      carry=0    apart=17 ahead=0   toe=7  toe2=7   hip=0 turn=0 bend=7
+legs even_one  carry=0.15 apart=18 ahead=4   toe=6  toe2=9   hip=1 turn=2 bend=6
+legs rest      carry=1    apart=18 ahead=8   toe=6  toe2=14  hip=5 turn=4 bend=3.5
+legs rest_far  carry=1    apart=24 ahead=10  toe=7  toe2=19  hip=6 turn=6 bend=3.5
+legs rest_near carry=0.9  apart=13 ahead=5   toe=5  toe2=11  hip=4 turn=3 bend=4
+legs rest_back carry=0.95 apart=17 ahead=-9  toe=6  toe2=20  hip=4 turn=-4 bend=4 heel=0.10
+legs rest_toe  carry=1    apart=16 ahead=9   toe=5  toe2=16  hip=6 turn=6 bend=3.5 heel=0.42
+legs stride    carry=0.55 apart=16 ahead=19  toe=15 toe2=4   hip=2 turn=7 bend=5
+legs broad     carry=0.1  apart=27 ahead=2   toe=11 toe2=12  hip=0 turn=1 bend=6
+legs crossed   carry=0.85 apart=-4 ahead=13  toe=8  toe2=-2  hip=3 turn=3 bend=3.5 heel=0.35
+legs inward    carry=0.8  apart=15 ahead=5   toe=3  toe2=-6  hip=4 turn=2 bend=5
+legs heels     carry=0    apart=10 ahead=0   toe=13 toe2=13  hip=0 turn=0 bend=3.5
+legs ease      carry=0    apart=28 ahead=0   toe=11 toe2=11  hip=0 turn=0 bend=4
+
+# ---- the arms by the side ----
+stance plain             legs=even      on=hang off=hang who=tidy,casual,listen often=0.8
+stance plain_rest        legs=rest      on=hang off=hang who=tidy,casual,listen often=1.4
+stance plain_far         legs=rest_far  on=hang off=hang who=casual,man slouch=4
+stance plain_near        legs=rest_near on=hang off=hang who=tidy,casual,listen,woman often=1.2
+stance plain_stride      legs=stride    on=hang off=hang who=casual,listen yaw=10
+stance plain_back        legs=rest_back on=hang off=hang who=casual slouch=3 pitch=-4
+stance plain_toe         legs=rest_toe  on=hang off=hang who=casual,woman tilt=3
+stance plain_inward      legs=inward    on=hang off=hang who=casual,woman round=5 slouch=5 pitch=-5
+stance plain_old         legs=even_one  on=hang off=hang who=casual,old slouch=14 round=8 bend=12 lean=-3 out=3 out2=3
+stance plain_broad       legs=broad     on=hang off=hang who=casual,man out=4 out2=4 lean=1.5
+
+# ---- the pockets ----
+stance pockets           legs=even_one  on=pocket off=pocket who=casual,man,pockets,listen often=1.3 slouch=4 round=3
+stance pockets_rest      legs=rest      on=pocket off=pocket who=casual,man,pockets,listen often=1.5 slouch=3
+stance pockets_far       legs=rest_far  on=pocket_thumb off=pocket_thumb who=casual,man,pockets lean=2
+stance pockets_cold      legs=rest_near on=pocket off=pocket who=casual,pockets,cold shrug=7 round=8 slouch=7
+stance pockets_stride    legs=stride    on=pocket off=pocket who=casual,man,pockets yaw=14
+stance pockets_back      legs=rest_back on=pocket_thumb off=pocket_thumb who=casual,pockets,listen
+stance pocket_on         legs=rest      on=pocket off=hang who=casual,man,pockets,listen often=1.3
+stance pocket_off        legs=rest      on=hang off=pocket who=casual,pockets,listen often=1.3
+stance pocket_thumb      legs=rest_far  on=pocket_thumb off=hang who=casual,man,pockets slouch=4
+stance pocket_even       legs=even_one  on=hang off=pocket_thumb who=casual,man,pockets
+stance hooks             legs=rest_far  on=hook off=hook who=casual,man,pockets lean=2
+stance hook_one          legs=rest      on=hook off=hang who=casual,pockets,listen
+stance back_pockets      legs=rest      on=back_pocket off=back_pocket who=casual,woman,pockets round=-4 tilt=3
+stance back_pocket       legs=rest_toe  on=back_pocket off=hang who=casual,woman,pockets
+
+# ---- on the hips ----
+stance hip_on            legs=rest      on=hip off=hang who=casual,listen often=1.2 hip=6
+stance hip_on_toe        legs=rest_toe  on=hip off=hang who=casual,woman hip=7
+stance hip_off           legs=rest_far  on=hang off=hip who=casual,listen
+stance hips              legs=even_one  on=hip off=hip who=casual,listen often=0.8
+stance hips_rest         legs=rest_far  on=hip off=hip who=casual,man
+stance hips_back         legs=broad     on=hip_back off=hip_back who=casual,old lean=5 pitch=-2
+stance hip_back_one      legs=rest_far  on=hip_back off=hang who=casual,man,old lean=3
+stance hip_pocket        legs=rest      on=hip off=pocket_thumb who=casual,man,pockets
+
+# ---- folded ----
+stance folded            legs=even_one  on=over off=under who=tidy,casual,listen often=1.2
+stance folded_rest       legs=rest      on=over off=under who=tidy,casual,listen often=1.6
+stance folded_other      legs=rest_far  on=under off=over who=casual,man,listen lean=3
+stance folded_cold       legs=rest_near on=over off=under who=casual,cold shrug=7 round=9 slouch=6
+stance folded_stride     legs=stride    on=under off=over who=casual,listen yaw=10
+stance folded_crossed    legs=crossed   on=over off=under who=casual,woman,listen often=0.6
+stance folded_look       legs=rest_back on=over off=under who=casual,listen tilt=5 pitch=-3
+
+# ---- one arm across ----
+stance elbow_on          legs=rest      on=hang off=hold_elbow who=casual,woman,listen often=1.3
+stance elbow_off         legs=rest_near on=hold_elbow off=hang who=casual,woman,listen
+stance elbow_toe         legs=rest_toe  on=hang off=hold_elbow who=casual,woman tilt=4
+stance arm_across        legs=inward    on=hang off=hold_arm who=casual,woman,cold round=6 slouch=5 shrug=3
+stance arm_across_far    legs=rest_far  on=hold_arm off=hang who=casual,cold
+stance chin              legs=rest      on=prop off=chin who=casual,listen often=0.7 pitch=-3
+stance chin_even         legs=even_one  on=chin off=prop who=casual,man,listen often=0.5 tilt=3
+stance belly_hand        legs=rest_far  on=flat off=hang who=casual,old often=0.5 lean=2
+
+# ---- the hands together ----
+stance behind            legs=even      on=behind off=behind who=tidy,casual,man,listen often=1.2 round=-5
+stance behind_rest       legs=rest_near on=behind off=behind who=tidy,casual,listen round=-4
+stance behind_ease       legs=ease      on=behind off=behind who=tidy round=-7 often=1.4
+stance behind_old        legs=even_one  on=behind off=behind who=casual,old slouch=12 lean=-4 bend=11 often=1.4
+stance behind_far        legs=rest_far  on=behind off=behind who=casual,listen,man round=-4 yaw=8
+stance low               legs=heels     on=low off=low who=tidy,casual,listen
+stance low_rest          legs=rest      on=low off=low who=tidy,casual,listen often=1.3
+stance low_wrist         legs=rest_near on=low_hold off=low who=tidy,casual,listen
+stance low_ease          legs=ease      on=low off=low who=tidy
+stance low_old           legs=even_one  on=low off=low who=casual,old slouch=12 bend=11 round=6
+stance belly             legs=rest_near on=belly off=belly who=casual,woman,listen
+stance belly_even        legs=even      on=belly off=belly who=tidy,casual,listen,old
+stance belly_stride      legs=stride    on=belly off=belly who=casual,woman,listen yaw=8
+
+# ---- a phone in the free side's hand ----
+stance phone             legs=rest      on=hang off=hang who=casual,phone slouch=7 often=1.6 pitch=-24
+stance phone_pocket      legs=rest_far  on=pocket off=hang who=casual,man,phone,pockets slouch=6 often=1.4 pitch=-24
+stance phone_even        legs=even_one  on=hang off=hang who=casual,phone slouch=9 pitch=-24
+stance phone_elbow       legs=rest_near on=under      off=hang who=casual,woman,phone slouch=5 pitch=-24
+stance phone_crossed     legs=crossed   on=hang off=hang who=casual,phone slouch=6 often=0.6 pitch=-24

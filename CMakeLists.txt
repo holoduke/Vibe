@@ -35,6 +35,8 @@ set(VIBE_ANIM_SOURCES
     src/anim/footholds_layer.cpp
     src/anim/injury_layer.cpp
     src/anim/limb_guard.cpp
+    src/anim/stance.cpp
+    src/anim/stance_layer.cpp
     src/anim/clip_audit.cpp
     src/anim/joint_limits.cpp
     src/anim/gait_harness.cpp
@@ -936,6 +938,8 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/sharks.cpp
     src/engine/vk_engine/people/megalodon_fx.cpp
     src/engine/vk_engine/people/wildlife.cpp
+    src/engine/vk_engine/people/cast_lineup.cpp
+    src/engine/vk_engine/people/stances.cpp
     src/engine/vk_engine/people/face_morph.cpp
     src/engine/vk_engine/places/doors.cpp
     src/engine/vk_engine/film_view.cpp

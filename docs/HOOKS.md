@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1545 hooks.
+1549 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -967,6 +967,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_SIGN_CARDS` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_OLD_SIGN_CARDS=1: a self-lit picture on a far card at a light's day strength (0.12, not 0.45), as before 2026-12-12 (a before / after picture) |  |
 | `VIBE_OLD_SLIDE` | `engine/cage_car.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_SLOPE` | `engine/cage_car.cpp`, `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
+| `VIBE_OLD_STANCES` | (not committed yet) `engine/vk_engine/people/stances.cpp` | VIBE_OLD_STANCES=1: people stand as the standing clips have them (as before 2027-01-01, to compare) |  |
 | `VIBE_OLD_STAND` | `engine/vk_engine/npc_world.cpp` | waits has ways of his own. VIBE_OLD_STAND=1: the stances above, as before (to compare) |  |
 | `VIBE_OLD_STEEP_DETAIL` | `engine/vk_engine/core/descriptors.cpp` | VIBE_OLD_STEEP_DETAIL=1: the close relief / pebbles / micro-bump read from above on steep ground too (terrain_rm_shading_helpers.glsl calcNormal) | The open ground close up, round 6: the streaks' source, stones as meshes (2026-12-13, agent "ground") |
 | `VIBE_OLD_TC` | `engine/vk_engine/jeep.cpp` | VIBE_OLD_TC=1: as before.) | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
@@ -1095,7 +1096,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_SHOT_CAM` | `engine/vk_engine/game_loop_test.cpp` | VIBE_SHOT_CAM=orbit/dolly/path,...: the held camera makes a move (splash captures) | Afterglow, the party centre (2026-12-22) |
 | `VIBE_SHOT_CLOCK` | `engine/vk_engine.cpp`, `levels/city/code/beach_music.cpp`, `levels/city/code/party_centre.cpp` | VIBE_SHOT_CLOCK=1: the clock of water, wind, clouds, lamps (glfwGetTime) steps a 60th of a second a frame like the simulation - video captures at the game's ... | The third lizard, its textures, the ground round the stone (2026-12-11, agent "lizard") |
 | `VIBE_SHOT_FRAMES` | `engine/vk_engine/npc_world.cpp` |  | Animation round 5 (2026-12-09, agent "anim5"): shot bodies thrown by their reaction clip, small people, arms in the air, the player's height |
-| `VIBE_SHOT_NO_BODY` | `engine/vk_engine/player_body.cpp`, `engine/vk_engine/render/world_render.cpp`, `main.cpp` | clean pictures on foot: no arms, no weapon - player_body.cpp | Repeat the checks |
+| `VIBE_SHOT_NO_BODY` | `engine/vk_engine/player_body.cpp`, `engine/vk_engine/render/world_render.cpp`, `main.cpp` | clean pictures on foot: no arms, no weapon - player_body.cpp | A line-up: the cast side by side (2027-01-01) |
 | `VIBE_SHOT_NO_HUD` | `engine/vk_engine/render/frame.cpp`, `levels/city/code/race_game.cpp`, `main.cpp` |  | Repeat the checks |
 | `VIBE_SHOT_SEQ` | `engine/vk_engine/car_smoke.cpp` | VIBE_SHOT_SEQ=<every>,<count>: pictures before the --screenshot one, `every` frames apart | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
 | `VIBE_SHOT_WAIT_FULL` | `engine/vk_engine.cpp`, `engine/vk_engine/game_loop_test.cpp`, `engine/vk_engine/render/environment.cpp` +1 |  | GPU timings on 18 December 2026 |
@@ -1287,7 +1288,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_GUNSFX_HILLS` | `engine/vk_engine/player/gun_audio.cpp` | VIBE_TEST_GUNSFX_HILLS=<x>,<z>[,<yaw>]: where the demonstration's hills part is heard | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
 | `VIBE_TEST_GUNSFX_OPEN` | `engine/vk_engine/player/gun_audio.cpp` | VIBE_TEST_GUNSFX_OPEN=<x>,<z>[,<yaw>]: where the demonstration's first part (open land) is heard | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
 | `VIBE_TEST_HABIT` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_HABIT=<kind of npc/hand_habits.h>: everybody who stands or sits about does that one, over and over (0: each in turn) |  |
-| `VIBE_TEST_HIDE` | `engine/vk_engine/loader_early.cpp`, `engine/window.cpp` | VIBE_TEST_HIDE=1 keeps it out of sight: never shown; it keeps its size, so the picture is drawn as always. | Crashes round 7: front structures, struck cars with cages of their own, what rolls a car, damage from bent mounts (2026-12-14, agent "crash6") |
+| `VIBE_TEST_HIDE` | `engine/vk_engine/loader_early.cpp`, `engine/window.cpp` | VIBE_TEST_HIDE=1 keeps it out of sight: never shown; it keeps its size, so the picture is drawn as always. | A line-up: the cast side by side (2027-01-01) |
 | `VIBE_TEST_HIGHWAY_RIDE` | `engine/vk_engine/places/highway_furniture.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TEST_HIT_BURST` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/people/ragdoll.cpp` |  | Hits on fallen bodies |
 | `VIBE_TEST_HIT_SHOT` | `engine/vk_engine/car_hits.cpp` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
@@ -1328,6 +1329,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_LAN_ACT` | `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_LAN_ACT="<ms>:<keys>;...": a scripted player by the session's clock - W S A D, B sprint, R aim, F fire (2026-12-13, lananim) |  |
 | `VIBE_TEST_LIFT` | `levels/city/code/tower.cpp` |  | The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station") |
 | `VIBE_TEST_LIGHTNING` | `engine/vk_engine/render/environment.cpp` | VIBE_TEST_LIGHTNING=1: a strike every ~0.7 s, 500 m straight ahead (captures). | Working on it |
+| `VIBE_TEST_LINEUP` | (not committed yet) `engine/vk_engine/people/cast_lineup.cpp` | VIBE_TEST_LINEUP=<frame>,<kind>[,<columns>[,<rows>[,<m away>..]]]: people side by side before the player, to look at (docs/systems/characters.md) | A line-up: the cast side by side (2027-01-01) |
 | `VIBE_TEST_LOADER_HOLD` | `engine/vk_engine/loader_screen.cpp` |  | The loading screen (2026-12-03) |
 | `VIBE_TEST_LOOK_CAM` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_LOOK_CAM=1: everybody near keeps looking at the camera (eye and face captures) | Eye contact in third person |
 | `VIBE_TEST_LSD` | `engine/vk_engine/terrain/ground_fx.cpp` | .w: VIBE_TEST_LSD=1 shows what the capture covers, magenta, at every distance | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
@@ -1372,6 +1374,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_PARTY_ROLL` | `levels/city/code/party_centre.cpp` | VIBE_TEST_PARTY_ROLL=<lane>,<second of anim_time_>: that lane's guest begins a throw then, and every pin goes over | The trailer |
 | `VIBE_TEST_PATCH_SPLIT` | `engine/vk_engine/terrain/terrain_patches.cpp`, `platform/macos/platform.cpp` | the ground's mesh a little coarser | Levels of detail and shader builds |
 | `VIBE_TEST_PEBBLES` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_TEST_PEBBLES=<stones a second>: the rear wheels throw that many, on any ground | Pebbles off the wheels (2026-12-13, agent "pebbles") |
+| `VIBE_TEST_PHONE` | (not committed yet) `engine/vk_engine/npc_world.cpp` | VIBE_TEST_PHONE=14/15: everybody who stands has his phone at his ear, or before his face for a picture (captures) | A line-up: the cast side by side (2027-01-01) |
 | `VIBE_TEST_PILEUP` | `engine/vk_engine/vehicles/car_crash.cpp` |  |  |
 | `VIBE_TEST_PILOT` | `engine/vk_engine/vehicles/pilot.cpp`, `main.cpp` |  | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_TEST_PILOT_CAM` | `engine/vk_engine/vehicles/pilot.cpp`, `main.cpp` | VIBE_TEST_PILOT_CAM=n: start in camera n; set to anything else it is 1, as it was | Trainer audio |
@@ -1383,6 +1386,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_PLANET_T` | `engine/vk_engine/render/environment.cpp` | VIBE_TEST_PLANET_T=<s>: the planet's weather of that moment, held (pictures that must be the same every time) | The planet's own weather (2026-12-27) |
 | `VIBE_TEST_PLAY` | `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/game_loop_test.cpp`, `main.cpp` | VIBE_TEST_PLAY="<frame>:<keys>[,<turn>[,<pitch>]];...": a scripted player - W S A D, B sprint, J jump, K crouch, F fire, R aim, L reload, 2 3 4 5 0 weapons, ... | Player parachute |
 | `VIBE_TEST_POLICE_VOICE` | `engine/vk_engine/people/police_voice.cpp` | VIBE_TEST_POLICE_VOICE=<frame>,<m>[,<group>]: a police line every 3 s from <m> metres ahead of the listener (negative: from behind the nearest car) | Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice") |
+| `VIBE_TEST_POSTURE` | (not committed yet) `engine/vk_engine/people/stances.cpp` | VIBE_TEST_POSTURE=<row>[,<frames>[,<by>]]: whoever stands about takes the postures of stances.txt from that row on (0 frames: keeps it) | A line-up: the cast side by side (2027-01-01) |
 | `VIBE_TEST_RACE` | `engine/vk_engine/game_loop_test.cpp`, `levels/city/code/race_game.cpp` | VIBE_TEST_RACE=run/quick/results/wreck/armed/leave: a race run by hooks (see above) | The HUD's look (2026-12-07) |
 | `VIBE_TEST_RACE_COUNT` | `levels/city/code/race_game.cpp` | VIBE_TEST_RACE_COUNT=<seconds>: how long a test's race counts down (a film: the world comes in round a camera that starts far from the grid) |  |
 | `VIBE_TEST_RAGDOLL` | `engine/vk_engine/player_body.cpp` |  | Ragdolls (`vk_engine/people/ragdoll.cpp`, `PhysicsWorld::add_ragdoll`) |
@@ -1429,7 +1433,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_SHARK_PREY` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_SHIMMER` | `engine/vk_engine/render/lens_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_SHOOTDOWN` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/spacejets.cpp` | Test hook: VIBE_TEST_SHOOTDOWN=<s> downs every jet after <s> s of flight once it is within 450 m of the camera. |  |
-| `VIBE_TEST_SHOOTOUT` | `engine/vk_engine/people/wanted_world.cpp` | VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>]: at that frame so many patrol cars stop on the road round the player, and he has that many stars | A shootout in the street: hiding, coming up, leaning out (2027-01-01) |
+| `VIBE_TEST_SHOOTOUT` | `engine/vk_engine/people/wanted_world.cpp` | VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>[,<soldiers>]]: at that frame so many patrol cars stop on the road round the player (the last so many of t... | A shootout in the street: hiding, coming up, leaning out (2027-01-01) |
 | `VIBE_TEST_SHOULDER` | `engine/vk_engine/player_body.cpp` | VIBE_TEST_SHOULDER=<frame>,<frame>..: the collarbones without their floor (as before 2026-12-10) until the first frame, with it until the next, and so on (be... | Shoulders at their height: the collarbones never sink to a held hand (2026-12-10, agent "shoulder") |
 | `VIBE_TEST_SIMPLE` | `engine/vk_engine/core/gfx_quality.cpp` |  | "Simplest shading": a measuring mode (2026-11-24) |
 | `VIBE_TEST_SIREN` | `engine/vk_engine/vehicles/car_audio.cpp`, `engine/vk_engine/npc_world.cpp` | tests: every police car's siren on, and it stays on | The trailer |

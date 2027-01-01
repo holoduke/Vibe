@@ -486,6 +486,14 @@ struct AnimTuning {
 
 struct BaseOverride;                     // (anim/mbricks_hook.h)
 
+namespace stance { struct Stance; struct Hull; struct Layer; }
+namespace limb { struct Body; }
+// HOW SOMEBODY STANDS (anim/stance.h, stance_layer.cpp): a row of the table of postures, on which leg, whose own small differences, and this body's shapes.
+struct StanceAsk {
+    const stance::Stance* row = nullptr; bool left = false; uint32_t who = 0;
+    const limb::Body* flesh = nullptr; const stance::Hull* hull = nullptr;
+};
+
 struct CharacterAnimationInput {
     game::TraversalPose traversal{};
     float listen_nod=0.f, weather_tuck=0.f;
@@ -815,6 +823,9 @@ struct CharacterAnimationInput {
     // body's - its shoulder joints where its own collarbones put them, its own arm lengths and palm: the held gun is
     // brought to where THESE arms hold it (character_animator.cpp arms "THE GUN COMES TO THE ARMS").
     std::span<const glm::vec3> body_rest;
+    // A POSTURE (2027-01-01): with a row here the body stands as that row says, worked out on body_rest - with an action clip
+    // given too: only who speaks uses it (the arms, the trunk's turns). Another row: he steps into it (stance_layer.cpp).
+    StanceAsk stance;
     // STOWED (2026-12-10, agent "guns2"): what is held is not in use - a talk, a shop. Seen from outside the rifle hangs at the
     // right side in the trigger hand, its muzzle to the ground, the support arm free (as the clip has it); in the player's
     // own view it goes down out of the picture. Eased (AnimTuning::stow_halflife).
@@ -1003,6 +1014,11 @@ private:
     void hold_rim(int side, const AnimationSet::Hand& own, const std::vector<Transform>& rest, glm::vec3 up);      // the fingers round a steering wheel's rim (anim/hand_wear.h rim_grip); up: along it, the hand's rest axes
     std::shared_ptr<const struct RimGrip> rim_[2];
     void free_hand_at(const CharacterAnimationInput& in, int side, float dt);
+    bool stand(const CharacterAnimationInput& in);      // (a posture instead of a clip: stance_layer.cpp)
+    void stand_over(float dt);
+    void keep_hands(const CharacterAnimationInput& in, float dt);
+    float stance_fingers(int side, HandPose& p);
+    std::shared_ptr<stance::Layer> standing_;              // (made when he first stands so)
     void shaped_hand(const CharacterAnimationInput& in, int side, float dt);
     // (free_hands: a hand's way last frame, and how far its fingers trail behind it now)
     float free_say_[2]{};
@@ -1029,6 +1045,9 @@ public:
     // ... and how far that point is beyond the canonical arm that was bent to it (model space; hold_exact only): another body's longer arm goes on to it. Cut off at the
     // canonical arm's length a tall bowler swung the ball with his elbow bent by 60 degrees (2026-12-31).
     glm::vec3 hand_beyond(int side) const { return hold_beyond_[side & 1]; }
+    // A posture is worked out on his own body already (stance_layer.cpp): how much of the legs and of the arms is, and how much the limb guard still has to do
+    float own_legs() const; float own_arms() const; float guard_share() const; bool standing_so() const;
+    const stance::Layer* stance_layer() const;
     float hand_pin(int side) const { return std::max(grip_pin_[side & 1], std::max(hold_w_[side & 1], rest_k_[side & 1])); }
 public:
     // The fore-end the support fingers closed on this frame (anim/finger_wrap.h, model space) and how much (0: none): a body
