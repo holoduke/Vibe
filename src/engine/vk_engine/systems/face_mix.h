@@ -29,7 +29,7 @@ template<> struct VulkanEngine::Sys<FaceMixSysTag> : SysBase {
     VkBuffer buffer() { make(); return buf_; }      // (render/body_rt.cpp: whoever comes first makes it)
     // The palette's row 93 of a person of identity `mh`: x = 1 + his face's first texel (0 from afar, mesh level 2: a face 13 pixels high -
     // unless he wears another's haircut), y = 1 + his body's; 0 while they are worked out and for who is as the cast made him. When he is drawn.
-    glm::vec4 row(int mh, const PersonLook& look, int mesh_level);
+    glm::vec4 row(int mh, const PersonLook& look, int mesh_level);      // (z: from where on his shirt covers the tops of his shoulders)
     // His body as the limb guard, a free arm and a resting hand know it; null: his build's own. (Read by the jobs that pose people:
     // it stays as it is until the frame is drawn.)
     struct Flesh { anim::limb::Body body; build_fit::Trunk trunk; anim::stance::Hull hull; std::atomic<int> hull_fit{ -1 }; };      // (hull_fit: the outfit the hull is of)
@@ -40,6 +40,7 @@ template<> struct VulkanEngine::Sys<FaceMixSysTag> : SysBase {
     uint32_t scalp(int mh, int level) const;
 
 private:
+    glm::vec4 mixed(int mh, const PersonLook& look, int mesh_level);
     struct Slot {
         uint64_t key = 0, used = 0;               // (who; the last frame he was drawn)
         bool taken = false;

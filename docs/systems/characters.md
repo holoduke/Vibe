@@ -1870,3 +1870,22 @@ by his number - the same on every machine and every time he is seen.
 - **Uniforms**: trousers under an officer's or a medic's shirt are dyed navy or green whatever cloth they are (`people.glsl`), with dark socks; six more
   of the cast wear a sewn police shirt (`wardrobe.json`).
 - To compare: `VIBE_OLD_FACE_MIX=1` (the cast as it is).
+
+## Clothes that stay outside (2027-01-01)
+
+The owner: "focus on making the clothing really fit correctly ... And no clipping". What came through a garment was mostly something nobody should have seen at all:
+
+- **Trousers under a loose shirt** (`tools/character/loose_tops.py --write`, every body): the button, the belt, the drawstring lay a few millimetres under the cloth and
+  showed as a dark triangle in a white shirt as soon as somebody breathed or had a belly. It finds the tops that hang over what is under them (220 of 493 files),
+  takes away what is further up than 4 cm inside the hem, by the way round, and lays the rest 4 mm inside the top. Running it again changes nothing.
+- **Skin under the cloth** (`tools/character/covered_skin.py --write`, every body but the player's own): the patches the cook had left on the shoulders and down the
+  thighs (329 files). 6 cm from an opening it is gone, 12 cm below the hip (one looks up a wide leg of somebody sitting). With `--shard=i/8` all of them take 4 s.
+- **The tops of the shoulders** belong to the HEAD's file, which every outfit shares. Under a shirt with sleeves that skin lies 3 cm deeper (`shaders/cube_skin.vert`; from
+  where on, in the palette's row 93 z: `people/stances.cpp` Ridge measures it per outfit; 0 for a dress with straps). `VIBE_OLD_SHOULDERS=1`: as it was; `VIBE_LOG_SHOULDERS=1`: the list.
+- **Hands on the clothes, not in them**: a shirt's hem hangs on joints of its own (`engine/sway.h`) and was left out of the surface the hands are laid on, so hands folded low went
+  under it. It counts now. And a posture is worked out again when the body's own shape and the clothes over it are known (`anim/stance_layer.cpp` refit): that is a moment after
+  somebody appears, and until then a heavy man's hands stayed in his belly. To see one posture on everybody: `VIBE_TEST_POSTURE=<row>,0,0`.
+- **A beard on another's skin** (`shaders/people.glsl people_mh_surface`): the cast's own skins have the beard painted under its cards. On a borrowed smooth skin the cards
+  were loose lines; the skin takes on the hair's colour where his own skin is darker than its own cheek.
+
+After a cook (`tools/character/recook_bodies.sh`, with `PY` set) the first two run by themselves.

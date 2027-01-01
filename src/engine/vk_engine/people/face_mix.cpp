@@ -149,6 +149,13 @@ const FaceMixSys::Flesh* FaceMixSys::flesh(const PersonLook& look) const {
 }
 
 glm::vec4 FaceMixSys::row(int mh, const PersonLook& look, int mesh_level) {
+    glm::vec4 r = look.face ? mixed(mh, look, mesh_level) : glm::vec4(0.0f);
+    static const bool kOld = std::getenv("VIBE_OLD_SHOULDERS") != nullptr;      // VIBE_OLD_SHOULDERS=1: the skin on top of the shoulders stays where it is under a shirt (to compare)
+    if (!kOld && mh >= 0 && mh == look.mh) if (const StancesSys::Worn* w = eng.sys<StancesSys>().worn(look)) r.z = w->shoulder;
+    return r;
+}
+
+glm::vec4 FaceMixSys::mixed(int mh, const PersonLook& look, int mesh_level) {
     if (!map_ || !read_.load(std::memory_order_acquire) || mh < 0 || mh != look.mh || !look.face || size_t(mh) >= head_of_.size() || head_of_[size_t(mh)] < 0) return glm::vec4(0.0f);
     const uint64_t key = key_of(look);
     if (const auto it = slot_of_.find(key); it != slot_of_.end()) {

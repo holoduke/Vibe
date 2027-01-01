@@ -2135,7 +2135,7 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     if (person) people_check(eng.mp_->draw->person, eng.mp_->draw->dress, look, pbuild);
     // the look block: six rows after the bones in this character's region (shaders/people.glsl)
     if (eng.body_palette_map_) std::memcpy(eng.body_palette_map_ + size_t(palette) + kLookRow, look.row, sizeof(look.row));
-    if (eng.body_palette_map_) eng.body_palette_map_[size_t(palette) + kFaceMixRow] = mh >= 0 && look.face ? eng.sys<FaceMixSys>().row(mh, look, lod) : glm::vec4(0.0f);
+    if (eng.body_palette_map_) eng.body_palette_map_[size_t(palette) + kFaceMixRow] = mh >= 0 ? eng.sys<FaceMixSys>().row(mh, look, lod) : glm::vec4(0.0f);
     // its wounds (avatar_wound): where each is now - its bone's row of this pose - and how old
     static_assert(kWoundRow + 6 <= kSkinBones * 3, "the palette region holds the wounds");
     if (eng.body_palette_map_) {
@@ -2706,7 +2706,7 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
                 if (facemix::Recipe r; mix->recipe(k, person, L.hat, r)) {
                     L.face = person;
                     if (const int s = mix->identity(r.skin); s >= 0 && s != k) {
-                        L.row[0].w = float(g_mh_tile[s]);
+                        L.row[0].w = float(g_mh_tile[s]) + (r.beard ? float(g_mh_tile[k] + 1) / 128.0f : 0.0f);      // (his beard's shade on that skin: people.glsl people_mh_surface)
                         L.row[1] = glm::vec4(g_mh_cast[s].hair * v.range(0.9f, 1.1f), 1.0f);
                     }
                     if (r.hair < 0) L.hair_of = (r.own >= 0 && mix->scalp(k, 0) > 0u) ? PersonLook::kCropped : PersonLook::kOwnHair;

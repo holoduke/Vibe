@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1557 hooks.
+1559 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -444,6 +444,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_SHARKS` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_SHELVES` | `engine/vk_engine/places/objects.cpp` |  |  |
 | `VIBE_LOG_SHOP` | `engine/vk_engine/places/shop_goods.cpp` |  | The mart's goods (2026-11-27) |
+| `VIBE_LOG_SHOULDERS` | (not committed yet) `engine/vk_engine/people/stances.cpp` | VIBE_LOG_SHOULDERS=1: from where on every outfit covers the tops of the shoulders | Clothes that stay outside (2027-01-01) |
 | `VIBE_LOG_SIGNALS` | `engine/vk_engine/places/signals.cpp` |  | Traffic lights at the airfield's mouth (item 20) |
 | `VIBE_LOG_SIGNS` | `engine/vk_engine/places/highway_furniture.cpp` |  | Island destinations and road signs |
 | `VIBE_LOG_SIREN` | `engine/vk_engine/people/vehicle_space_world.cpp` |  | One space for every vehicle: no vehicle passes through another (2026-12-01) |
@@ -971,6 +972,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_SEA_STRIPES` | `engine/vk_engine/water/water_wet.cpp` | VIBE_OLD_SEA_STRIPES=1: the sea as before 2026-12-04 - windrows to the horizon, slicks in hard bands (terrain_rm_water.glsl wt_windrows, terrain_rm_main_wate... | The render round of 2026-12-04 (night): sea stripes, dry patches in the grass, lamps in the rain, a change of season |
 | `VIBE_OLD_SEA_TILES` | `engine/vk_engine/water/water_wet.cpp` | VIBE_OLD_SEA_TILES=1: the sea from afar as before 2026-12-07 - the 41 m cascade's one pattern ruled to the horizon (water_waves.glsl ww_fft_slope_var_sea) | Distant sea waves |
 | `VIBE_OLD_SHOES` | `engine/vk_engine/player_body.cpp` | VIBE_OLD_SHOES=1: everybody's shoes in the colours of their build (to compare) | Shoes of one's own (2026-12-24) |
+| `VIBE_OLD_SHOULDERS` | (not committed yet) `engine/vk_engine/people/face_mix.cpp` | VIBE_OLD_SHOULDERS=1: the skin on top of the shoulders stays where it is under a shirt (to compare) | Clothes that stay outside (2027-01-01) |
 | `VIBE_OLD_SIGN_CARDS` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_OLD_SIGN_CARDS=1: a self-lit picture on a far card at a light's day strength (0.12, not 0.45), as before 2026-12-12 (a before / after picture) |  |
 | `VIBE_OLD_SLIDE` | `engine/cage_car.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_SLOPE` | `engine/cage_car.cpp`, `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |

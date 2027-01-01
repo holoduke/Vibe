@@ -8,6 +8,7 @@
 #include "anim/character_animator.h"
 #include "engine/log.h"
 #include "engine/seg_pack.h"
+#include "engine/sway.h"
 #include "engine/vk_engine/state/limb_guard.h"
 #include "npc/armed.h"
 #include "npc/stand_pick.h"
@@ -20,24 +21,55 @@ namespace vibe {
 namespace {
 constexpr int kFits = mhp::kMaxOutfits + 1;
 
-struct Job { std::string file, head; int mh = 0, fit = 0; std::vector<glm::vec3> rest; std::vector<uint8_t> to; };      // (to: a row of the file's bones -> the body's joint)
+struct Job { std::string file, head; int mh = 0, fit = 0, hips = 0; std::vector<glm::vec3> rest; std::vector<uint8_t> to; };      // (to: a row of the file's bones -> the body's joint)
 
 // The body file's vertices, strongest bones and triangles (docs/systems/characters.md, .qchar).
-bool read(const Job& j, const std::string& file, float scale, std::vector<glm::vec3>& pos, std::vector<uint8_t>& bone, std::vector<uint32_t>& index) {
+bool read(const Job& j, const std::string& file, float scale, std::vector<glm::vec3>& pos, std::vector<uint8_t>& bone, std::vector<uint32_t>& index, std::vector<uint8_t>& part) {
     std::vector<uint8_t> b;
     if (!segpack::read_file_or_packed("assets/people_mh/" + file, b) || b.size() < 16 || std::memcmp(b.data(), "QCH1", 4) != 0) return false;
     uint32_t nb = 0, nv = 0, ni = 0; std::memcpy(&nb, b.data() + 4, 4); std::memcpy(&nv, b.data() + 8, 4); std::memcpy(&ni, b.data() + 12, 4);
     const size_t at = 16 + size_t(nb) * 60, io = at + size_t(nv) * 40; const bool wide = b.size() >= io + size_t(ni) * 4;
     if (b.size() < io + size_t(ni) * 2) return false;
-    pos.resize(nv); bone.resize(nv); index.resize(ni);
+    pos.resize(nv); bone.resize(nv); index.resize(ni); part.resize(nv);
     for (uint32_t i = 0; i < nv; ++i) {
         const uint8_t* v = b.data() + at + size_t(i) * 40; float p[3]; std::memcpy(p, v, 12); pos[i] = glm::vec3(p[0], p[1], p[2]) * scale;
         int k = 0; for (int q = 1; q < 4; ++q) if (v[36 + q] > v[36 + k]) k = q;
         bone[i] = j.to[v[32 + k]];
+        float u; std::memcpy(&u, v + 24, 4); part[i] = uint8_t(std::clamp(int(u * 0.25f), 16, 255) - 16);      // (mh_people.h Cover: which of them are garments)
+        // (a shirt's hem hangs on joints of its own - engine/sway.h: it goes with the pelvis, and a hand lies on it, not under it)
+        if (v[32 + k] >= sway::kFirstRow && mhp::is_garment_part(part[i])) bone[i] = uint8_t(j.hips);
     }
     for (uint32_t i = 0; i < ni; ++i) if (wide) std::memcpy(&index[i], b.data() + io + size_t(i) * 4, 4); else { uint16_t x; std::memcpy(&x, b.data() + io + size_t(i) * 2, 2); index[i] = x; }
     return true;
 }
+
+// THE TOPS OF THE SHOULDERS: a head's own skin reaches over them. Its highest places there, a centimetre further out each.
+struct Ridge {
+    static constexpr int kN = 10; static constexpr float kFrom = 0.07f, kStep = 0.01f;
+    glm::vec3 at[kN][2]{}; bool ok = false;
+    void of(const std::vector<glm::vec3>& pos, const std::vector<uint8_t>& part, float scale) {
+        for (auto& q : at) q[0] = q[1] = glm::vec3(0.0f, -9.0f, 0.0f);
+        for (size_t i = 0; i < pos.size(); ++i) {
+            const glm::vec3 p = pos[i] / scale; const int k = int((std::abs(p.x) - kFrom) / kStep + 0.5f);
+            if (part[i] == 0 && p.y < 1.62f && std::abs(p.x) > kFrom - 0.5f * kStep && k < kN && p.y > at[k][p.x > 0.0f].y) at[k][p.x > 0.0f] = p;
+        }
+        ok = true;
+    }
+    // From where on there is cloth over all of it (0: not on both, or it ends before the arm).
+    float covered(const std::vector<glm::vec3>& pos, const std::vector<uint8_t>& part, const std::vector<uint32_t>& index, float scale) const {
+        bool over[kN][2]{};
+        for (size_t i = 0; i + 2 < index.size(); i += 3) {      // (the triangles: this far level has few corners on a shoulder)
+            if (!mhp::is_garment_part(part[index[i]])) continue;
+            const glm::vec3 a = pos[index[i]] / scale, b = pos[index[i + 1]] / scale, c = pos[index[i + 2]] / scale;
+            if (std::max(a.y, std::max(b.y, c.y)) < 1.45f) continue;
+            for (const glm::vec3& p : { a, b, c, 0.5f * (a + b), 0.5f * (b + c), 0.5f * (c + a), (a + b + c) / 3.0f })
+                for (int k = 0; k < kN; ++k) if (glm::distance(p, at[k][p.x > 0.0f]) < 0.03f) over[k][p.x > 0.0f] = true;
+        }
+        int first = kN;
+        while (first > 0 && (over[first - 1][0] || at[first - 1][0].y < 0.0f) && (over[first - 1][1] || at[first - 1][1].y < 0.0f)) --first;
+        return first <= 5 ? kFrom + kStep * float(first) : 0.0f;
+    }
+};
 }  // namespace
 
 VulkanEngine::Sys<StancesSysTag>::~Sys() { shutdown(); }
@@ -58,7 +90,7 @@ void StancesSys::init() {
     std::vector<Job> jobs; const size_t nb = eng.body_bones_.size();
     for (int m = 0; m < kMhIds; ++m) {
         const auto& joints = eng.people_->build_joints[kBuildMh + m]; if (eng.people_->mh_name[m].empty() || joints.size() < nb) continue;
-        Job j; j.mh = m; j.rest.assign(joints.begin(), joints.begin() + ptrdiff_t(nb)); j.to.assign(256, 255);
+        Job j; j.mh = m; j.hips = std::max(eng.anim_set_.runtime->rig()[anim::Role::Hips], 0); j.rest.assign(joints.begin(), joints.begin() + ptrdiff_t(nb)); j.to.assign(256, 255);
         for (size_t i = 0; i < nb && i < 255; ++i) j.to[i] = uint8_t(i);
         for (const mhp::Extra& e : eng.people_->mh_rig[m].extras) if (e.row >= 0 && e.row < 255) j.to[size_t(e.row)] = uint8_t(std::max(e.kind == mhp::Kind::Slerp && e.t > 0.5f ? e.b : e.a, 0));
         const auto& more = eng.people_->mh_rig[m].outfits.more;
@@ -67,11 +99,12 @@ void StancesSys::init() {
     log::infof("[stances] %zu postures, %zu outfits to measure", postures_, jobs.size());
     const anim::Rig rig = eng.anim_set_.runtime->rig(); const float scale = eng.body_scale_; Worn* out = worn_.get(); Head* heads = heads_.get();
     measuring_ = std::async(std::launch::async, [this, jobs = std::move(jobs), rig, scale, out, heads] {
-        std::vector<glm::vec3> pos; std::vector<uint8_t> bone; std::vector<uint32_t> index;
+        std::vector<glm::vec3> pos; std::vector<uint8_t> bone, part; std::vector<uint32_t> index; Ridge ridge;
         for (const Job& j : jobs) {
             if (stop_) return;
-            if (!j.head.empty() && read(j, j.head, scale, pos, bone, index)) { anim::stance::measure_head(pos, bone, j.rest, rig, heads[j.mh].skull); heads[j.mh].ready = heads[j.mh].skull.ok; }
-            if (!read(j, j.file, scale, pos, bone, index)) continue;
+            if (!j.head.empty()) ridge.ok = false;
+            if (!j.head.empty() && read(j, j.head, scale, pos, bone, index, part)) { ridge.of(pos, part, scale); anim::stance::measure_head(pos, bone, j.rest, rig, heads[j.mh].skull); heads[j.mh].ready = heads[j.mh].skull.ok; }
+            if (!read(j, j.file, scale, pos, bone, index, part)) continue;
             Worn& w = out[size_t(j.mh) * size_t(kFits) + size_t(j.fit)]; anim::stance::measure(pos, bone, index, j.rest, rig, w.hull);
             // (a skirt or a dress: cloth from one leg to the other, a hand and more under the crotch)
             const int a = rig[anim::Role::LeftUpLeg], b = rig[anim::Role::RightUpLeg], k = rig[anim::Role::LeftLeg]; int across = 0;
@@ -83,7 +116,8 @@ void StancesSys::init() {
                     across += lo < -0.004f && hi > 0.004f && y < top && y > low;
                 }
             }
-            w.skirt = across >= 4; w.ready = true;
+            static const bool kLog = std::getenv("VIBE_LOG_SHOULDERS") != nullptr;      // VIBE_LOG_SHOULDERS=1: from where on every outfit covers the tops of the shoulders
+            w.skirt = across >= 4; w.shoulder = ridge.ok ? ridge.covered(pos, part, index, scale) : 0.0f; if (kLog) log::infof("[shoulders] %s %.2f", j.file.c_str(), w.shoulder); w.ready = true;
         }
     });
 }
@@ -123,10 +157,10 @@ StancesSys::Stands StancesSys::stands(const npc::View& v, const PersonLook& look
     if (const uint8_t item = v.item & 15) a.busy = item == uint8_t(npc::Item::Clipboard) || item == uint8_t(npc::Item::Tablet) ? 3 : 2;
     a.phone = !a.busy && !a.tidy && !a.listens && (v.style == 3 || sl::reads_phone(a.who, clock, a.old));
     // VIBE_TEST_POSTURE=<n>: everybody who stands about takes the postures one after another, from n plus his own number on, a new one
-    // every 360 frames; <n>,0: and keeps it; <n>,<frames>,<by>: so many further each time (with VIBE_TEST_LINEUP: the whole table side by side)
+    // every 360 frames; <n>,0: and keeps it; <n>,0,0: everybody that one; <n>,<frames>,<by>: so many further each time (with VIBE_TEST_LINEUP: the whole table side by side)
     if (kTest) {
         int from = 0, each = 360, by = 1; std::sscanf(kTest, "%d,%d,%d", &from, &each, &by);
-        const uint32_t n = uint32_t(from) + uint32_t(v.id) + (each > 0 ? uint32_t((eng.frame_number_ + 20) / uint64_t(each)) * uint32_t(by) : 0u);
+        const uint32_t n = uint32_t(from) + (by ? uint32_t(v.id) : 0u) + (each > 0 ? uint32_t((eng.frame_number_ + 20) / uint64_t(each)) * uint32_t(by) : 0u);
         const uint32_t all = uint32_t(table_.rows.size() - postures_), m = n % all; s.row = int(m < postures_ ? m : m + postures_);      // (after the postures: what idle hands do)
         s.phone = (table_.rows[size_t(s.row)].who & anim::stance::kPhone) != 0; s.left = s.phone || ((n / all) & 1u);
         return s;

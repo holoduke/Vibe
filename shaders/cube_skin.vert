@@ -174,6 +174,17 @@ void main() {
             rest_prev.xyz += delta;
         }
     }
+    // THE TOPS OF THE SHOULDERS belong to the head's file. Under a shirt (row 93's z: from where on it covers them, people/stances.cpp)
+    // they went with other joints than its yoke and came through it: there they lie 3 cm deeper.
+    if (pc.tex_params.y == -8.0 && inUv.x >= 64.0 && inUv.x < 68.0) {
+        const float from = bone_rows[base + 93 * 3].z;
+        const float scale = bone_rows[base + 62 * 3 + 4].w;
+        if (from > 0.0 && inPosition.y < 1.62 * scale) {
+            const vec3 delta = normalize(inNormal) * (-0.030 * scale * smoothstep(from + 0.004, from + 0.030, abs(inPosition.x) / scale));
+            rest.xyz += delta;
+            rest_prev.xyz += delta;
+        }
+    }
     // Legacy expression and hair pushes retain their original reference scale.
     const float kBodyScale = 0.904;
     rest.xyz /= kBodyScale;
