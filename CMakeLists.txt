@@ -913,6 +913,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/render/glass.cpp
     src/engine/vk_engine/render/skin_blur.cpp
     src/engine/vk_engine/player/tps.cpp
+    src/engine/vk_engine/player/peek.cpp
     src/engine/vk_engine/player/mbricks_player.cpp
     src/engine/vk_engine/player/walk_course.cpp
     src/engine/vk_engine/player/lafan_prep.cpp

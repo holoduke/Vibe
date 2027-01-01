@@ -469,6 +469,7 @@ bool BodySys::tps_body_frame(const body_drive::Drive& d, float& yaw, float& pitc
 void BodySys::tps_head_look(body_drive::Aim& a) const {
     a.look_yaw = eng.tps_->look.look_yaw; a.look_pitch = eng.tps_->look.look_pitch;
     a.look_w = eng.tps_->chute.active ? 0.0f : eng.tps_->look.look_w;
+    if (!eng.tps_->chute.active) { a.knee = eng.tps_->look.knee; a.knee_w = eng.tps_->look.knee_w; }
 }
 
 // WHAT THE OWN BODY IS DRIVEN BY THIS FRAME (engine/body_drive.h Drive): the controller, the view and the crosshair's
@@ -526,7 +527,8 @@ void BodySys::body_drive_local(body_drive::Drive& d) {
     d.swimming = eng.player_swimming_;
     d.jump = eng.last_pin_.jump;
     d.reloading = eng.body_reload_left_ > 0.0f;
-    d.crouch = glm::clamp(eng.player_.crouch_factor, 0.0f, 1.0f);
+    d.crouch = glm::clamp(eng.player_.crouch_shown(), 0.0f, 1.0f);
+    if (eng.player_.peek_side != 0.0f) d.peek = eng.player_.peek_offset();
     d.held = eng.flashlight_on_ ? anim::HeldItem::Torch : eng.holstered_ ? anim::HeldItem::None : (eng.weapon_ == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle);
     d.shot_seq = eng.body_shot_seq_;
     if (eng.tps_ && eng.tps_->chute.active) {

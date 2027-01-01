@@ -340,6 +340,7 @@ struct AnimTuning {
     float aim_pitch_down = 1.22f, aim_pitch_up = 1.40f;     // radians the body follows the aim (-70 .. +80 degrees)
     float aim_yaw_max = 1.6f;            // radians the chest twists from the hips at most
     float sight_halflife = 0.07f;        // seconds: the rifle comes up to the eye (and goes down to the hip) - a critically damped spring, settled in about 0.2 s
+    float pistol_halflife = 0.16f;      // ... a pistol goes half a metre up and out: in the rifle's time its barrel whipped up at 14 m/s (2027-01-01)
     float foot_ik_weight = 1.0f;
     float foot_lock_max_speed = 20.0f;   // m/s: above it feet are never held (was 4: at a walk and a sprint a planted foot slid 9 - 11 % of the speed; held, 0 %)
     float foot_lock_break_fast = 0.10f;  // metres a held foot may lag at 5.5 m/s and more (foot_lock_break below 2.5; between: in proportion) - a long hold at speed snapped the knee on release
@@ -395,6 +396,12 @@ struct AnimTuning {
     float step_plant = 0.84f;            // share of a step at which the foot is down: held in the world from there (1: as before, dragged along with the body for the rest of it)
     float slow_clip_stride = 1.35f;      // the stride a take that hardly travels (a pivot, a stop's last step) is stretched to at most (max_stride from 2 m/s on)
     float warp_halflife = 0.08f, warp_max_rate = 5.5f;      // the legs' turn to the travel: a spring, and no faster than this (rad/s)
+    // MEASURED ON RECORDED PEOPLE (2027-01-01; docs/animation/real_people.md, tools/anim/real_gait.py)
+    float step_sway = 1.0f;              // share of the step's own swing of the hips, aside and round, that the clips' roots took (motion_db.h StepSway)
+    float step_in = 0.042f;              // metres each foot of a walk comes in toward the line of travel (never closer to it than step_in_least)
+    float step_in_least = 0.06f;
+    float stroll_elbow = 0.44f;         // radians a free arm's elbow is bent at least, walking
+    float swing_fold = 0.15f;            // radians more bend in the knee of a walk's swinging leg (the cook took 8 degrees off every bend: retarget.h knee_unbend)
     float step_half_min = 0.0f;          // (gait6) metres: at a run each foot at least this far out from the hips' line of travel, its own side (0: off)
     float recover_step_time = 0.16f;     // seconds such a step takes (at least; and no faster than recover_step_speed)
     float recover_step_speed = 3.0f;     // m/s a recovery step covers its way at most on average (a 0.5 m step in 0.16 s bent the knee at 44 rad/s)
@@ -1113,6 +1120,8 @@ private:
     MatcherOutput cur_;                   // what the lower body is playing
     bool   started_ = false, have_good_ = false;
     float  prev_yaw_ = 0.0f, yaw_rate_ = 0.0f;
+    float  fold_[2][2] = {};             // the swinging shin's extra bend, radians, and how fast it changes (tuning.swing_fold)
+    float  swung_ = 0.0f;                // metres the step's swing has the hips aside now (tuning.step_sway)
     glm::vec3 prev_vel_{0.0f}, accel_{0.0f};
     float  rate_ = 1.0f, stride_ = 1.0f, warp_ = 0.0f, warp_v_ = 0.0f, warp_want_ = 0.0f;
     float  hips_warp_ = 0.0f, foot_warp_ = 0.0f;   // the orientation warp split: the hips' share (<= max_hips_warp) and the feet's rest

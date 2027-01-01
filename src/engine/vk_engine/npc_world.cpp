@@ -4883,6 +4883,8 @@ void NpcsSys::npc_pose(float dt) {
             // (VIBE_LOG_NPC_ANIM: the transition log - npc_anim_log.h)
             if (npc_anim_log::on() && r.person && r.view >= 0 && size_t(r.view) < eng.npc_views_.size())
                 npc_anim_log::get().body(a.id, eng.npc_views_[size_t(r.view)], r.in, r.rf.model, *a.animator, life_now, r.in.dt);
+            if (npc_walk_trace::bodies() && !r.skip && r.person && r.view >= 0 && size_t(r.view) < eng.npc_views_.size())
+                npc_walk_trace::person(a.id, eng.npc_views_[size_t(r.view)], r.in, r.rf.model, *a.animator, life_now);
             if (npc_walk_trace::file() && !r.skip && r.person && r.view >= 0 && size_t(r.view) < eng.npc_views_.size())
                 npc_walk_trace::body(a.id, eng.npc_views_[size_t(r.view)], r.in, r.rf.model, *a.animator, life_now);
             if (const float tr = talkarms::radius(); tr > 0.0f && !r.skip && a.lod <= 1 && r.in.dt > 1e-4f && !r.in.seated && glm::length(r.in.velocity) < 0.2f && glm::distance(glm::vec3(r.rf.model[3]), eng.player_.position) < tr)

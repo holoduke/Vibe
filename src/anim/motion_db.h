@@ -85,6 +85,15 @@ struct MotionMatch {
     float group_cost[kFeatureGroups] = {};
 };
 
+// WHAT A STEP DOES TO THE PATH (2027-01-01; docs/animation/real_people.md). A clip's root follows the hips eased over 0.2 s only, so at two
+// steps a second half of the walker's sway from leg to leg and half of the pelvis's turn are in the ROOT - and the game puts its own straight
+// path in the root's place. This is that half, per frame, worked out at load: how far the root swings aside (+ right) and turns (+ right) about
+// the path without the steps, and the velocity along that path in its own frame. Fades out where the take itself turns or hardly travels.
+struct StepSway { float x = 0.0f, yaw = 0.0f, way_x = 0.0f, way_z = 0.0f; };
+// ... of any path: its places (x to the right, z back) and turn (+ right) at `rate` a second. `loop`: it goes round - what comes after its end is
+// its beginning, carried on. out[i].way_* must hold the path's own velocity in the root's frame.
+void step_sway(const std::vector<double>& x, const std::vector<double>& z, const std::vector<double>& turn, float rate, bool loop, StepSway* out);
+
 class MotionDatabase {
 public:
     bool load(const uint8_t* data, size_t size, uint64_t rig_id, std::string* why = nullptr);
@@ -105,6 +114,7 @@ public:
     const std::vector<MotionRange>& ranges() const { return ranges_; }
     const std::vector<MotionJump>&  jumps() const { return jumps_; }
     const MotionFrameInfo& info(uint32_t frame) const { return info_[frame]; }
+    const StepSway&        sway(uint32_t frame) const { return sway_[frame]; }
     const MotionRange&     range_of(uint32_t frame) const { return ranges_[range_of_[frame]]; }
     float time_in_clip(uint32_t frame, float frac = 0.0f) const;
     // The stored (normalised) row, and the same de-normalised into `raw` (kFeat floats).
@@ -137,6 +147,8 @@ private:
     float    offset_[MotionSchema::kStride] = {}, scale_[MotionSchema::kStride] = {};
     std::vector<float>           feat_;        // frames x kStride, normalised, padding zero
     std::vector<MotionFrameInfo> info_;
+    std::vector<StepSway>        sway_;
+    void find_sway();
     std::vector<MotionRange>     ranges_;
     std::vector<uint32_t>        range_of_;
     std::vector<MotionJump>      jumps_;

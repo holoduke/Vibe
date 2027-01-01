@@ -63,6 +63,11 @@ struct Player {
     // ceiling" trap that needs explicit clearance checks to handle safely.
     float crouch_factor = 0.0f;
     float crouch_vel = 0.0f;             // its rate (player.cpp: a critically damped spring)
+    // Leaning out past a corner (m the eye is moved to his right, - left) and up over what he crouches behind (0 .. 1 of the crouch undone)
+    // while he aims: player/peek.cpp, game/peek.h. The eye only - he stands where he stood.
+    float peek_side = 0.0f, peek_rise = 0.0f;
+    float crouch_shown() const { return crouch_factor * (1.0f - peek_rise); }
+    glm::vec3 peek_offset() const;       // the eye's way from over his feet by it (world)
     // Smoothing offset for stair step-ups. When slide_move snaps the player
     // up by a step's height, the physics position jumps instantly but the
     // eye is rendered at `position.y + eye_offset_y - step_smooth_offset`
@@ -125,13 +130,13 @@ struct Player {
 
     float eye_offset_y() const {
         return kEyeOffsetStand +
-               (kEyeOffsetCrawl - kEyeOffsetStand) * crouch_factor;
+               (kEyeOffsetCrawl - kEyeOffsetStand) * crouch_shown();
     }
 
     glm::vec3 eye_position() const {
         return position + glm::vec3(0.0f,
                                      eye_offset_y() - step_smooth_offset,
-                                     0.0f);
+                                     0.0f) + (peek_side != 0.0f ? peek_offset() : glm::vec3(0.0f));
     }
 
     glm::vec3 forward() const;  // unit vector in look direction

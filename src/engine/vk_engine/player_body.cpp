@@ -79,6 +79,7 @@
 #include "anim/pace_sync.h"
 #include "anim/player_tuning.h"
 #include "engine/vk_engine/state/player_seat.h"
+#include "engine/vk_engine/npc_walk_trace.h"
 
 #include <GLFW/glfw3.h>
 #include <imgui.h>
@@ -472,6 +473,7 @@ void BodySys::apply_anim_tuning(anim::AnimTuning& t) const {
         else if (k == "turn_pivot") t.turn_pivot_time = v;          // (gait4: a turn about's plant pivot, seconds; 0 off)
         else if (k == "stop_match") t.stop_match = v != 0.0f;       // (gait4: distance-matched stops)
         else if (k == "turn_pivot_setoff") t.turn_pivot_setoff = v != 0.0f;   // (gait5: the pivot also on a set-off the other way)
+        else if (k == "recorded") { if (v == 0.0f) t.step_sway = t.step_in = t.swing_fold = t.stroll_elbow = 0.0f; }      // (=0: the walk before it was measured against recorded people, docs/animation/real_people.md)
         else if (k == "step_half_min") t.step_half_min = v;          // (gait6: the run's stance half-width, m; 0 off)
         else if (k == "face") t.face = v;
         else if (k == "blink") t.blink_hold = v;
@@ -745,7 +747,7 @@ void BodySys::update_player_body(float dt) {
     }
     const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw)), right(std::cos(yaw), 0.0f, std::sin(yaw));
     const float eye_h = game::Player::kHalfExtents.y + eng.player_.eye_offset_y();
-    const float crouch = glm::clamp(eng.player_.crouch_factor, 0.0f, 1.0f);
+    const float crouch = glm::clamp(eng.player_.crouch_shown(), 0.0f, 1.0f);
     const float look_down = glm::smoothstep(0.15f, 1.25f, -pitch);
     // The eye sits in front of the neck; further when looking down, so the view is never inside the chest.
     static const float kBack0 = env_float("VIBE_BODY_BACK", body_drive::kBack0);
@@ -764,7 +766,7 @@ void BodySys::update_player_body(float dt) {
     // (seated in a story scene: the root where game/seat_choice.h seated_root has it - 0.30 m before the seat, on the floor under it)
     glm::vec3 feet = story_stand ? story_seat.seat_pos
                    : story_sit ? glm::vec3(story_seat.seat_pos.x, story_seat.seat_pos.y - 0.44f, story_seat.seat_pos.z) + fwd * 0.30f
-                               : eye - glm::vec3(0.0f, eye_h, 0.0f) - fwd * back;
+                               : eye - drv.peek - glm::vec3(0.0f, eye_h, 0.0f) - fwd * back;
     // OVER A LOW OBSTACLE (game/vault.h), seen from outside: the clip has the leap in it, so its root stays on the floor under the path,
     // raised or lowered by what this top is over or under the clip's own (kVaultTop), as far as he is up
     static const anim::ClipId vault_clip = eng.anim_set_.runtime ? eng.anim_set_.runtime->find_clip("vault") : anim::ClipId(-1);
@@ -1224,6 +1226,10 @@ void BodySys::update_player_body(float dt) {
         t_own_view = in.first_person && !in.seated;
         t_player_body = true;
         pose_finish(*eng.body_animator_, in, &eng.body_palette_, nullptr, eng.player_build_, &lw);
+        if (npc_walk_trace::bodies() && !in.seated) {
+            static double clock = 0.0; clock += double(dt);
+            npc_walk_trace::bones("player", "-", in.aiming ? 1 : 0, 0, eng.body_model_, *eng.body_animator_, clock);
+        }
         if (in.swimming) eng.sys<RestSys>().swim_stroke(*eng.body_animator_, eng.body_model_, eng.player_.velocity, true);
         mbricks_player::after_pose(eng.anim_set_, *eng.body_animator_, eng.body_model_, in.desired_velocity, eng.frame_number_);      // (VIBE_LOG_MBRICKS_HIPS)
         if (walk_course::on()) {      // (VIBE_TEST_COURSE)

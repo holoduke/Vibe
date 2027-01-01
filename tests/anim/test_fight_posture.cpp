@@ -271,3 +271,54 @@ TEST_CASE("aiming a pistol both arms are nearly straight, the sights at the eye"
         CHECK(bend[1] / float(n) > 8.0f); CHECK(bend[0] / float(n) > 10.0f);
     }
 }
+
+// THE PLAYER BEHIND SOMETHING (game/peek.h, body_drive.h): crouched he is on one knee, rises over it, leans out past its corner - his eye
+// where the camera has it, the feet where they stood, nothing jumps.
+TEST_CASE("the player crouched is on one knee; he rises and leans out with his eye where the shots leave from", "[posture][peek][asset]") {
+    AnimationSet set;
+    if (!load_set(set, false)) { WARN("the clips are not loaded: skipped"); return; }
+    for (const bool pistol_held : { false, true }) {
+        CharacterAnimator an(set);
+        body_drive::tune_new(an, set.db);
+        if (pistol_held) an.weapon = pistol::def();
+        const auto& rig = set.runtime->rig();
+        body_drive::Facing F;
+        float crouch = 0.0f, side = 0.0f, rise = 0.0f, fastest = 0.0f, off = 0.0f, slip = 0.0f;
+        std::vector<glm::vec3> last;
+        glm::vec3 foot[2]{};
+        for (int i = 0; i < 560; ++i) {
+            const float dt = 1.0f / 60.0f;
+            const auto over = [&](int from, int frames) { return glm::smoothstep(0.0f, 1.0f, float(i - from) / float(frames)); };      // (the game's are springs)
+            crouch = over(40, 26); rise = 0.25f * (over(180, 22) - over(280, 26)); side = 0.27f * (over(340, 22) - over(460, 26));
+            body_drive::Drive d;
+            d.crouch = crouch * (1.0f - rise);
+            d.eye_h = (game::Player::kBodyEyeHeight + (game::Player::kBodyCrawlEyeHeight - game::Player::kBodyEyeHeight) * d.crouch) * game::Player::kBodyScale;
+            if (side > 1e-3f) d.peek = glm::vec3(side, -game::peek::drop_of(side), 0.0f);
+            d.eye = glm::vec3(0.0f, d.eye_h, 0.0f) + d.peek;
+            d.aiming = i > 150; d.aim_dist = 20.0f;
+            const body_drive::Aim a = body_drive::step(F, d, dt, 0.0f);
+            const body_drive::Stand st = body_drive::stand(d, a);
+            CharacterAnimationInput in;
+            in.dt = dt; in.teleported = i == 0;
+            body_drive::fill(in, d, a, st.feet, st.back, true, F.faces_view, F.aim_w, 0.0f);
+            body_drive::tune_frame(an, in.aiming);
+            an.update(in);
+            const auto at = [&](Role r) { return glm::vec3(st.model * an.model()[size_t(rig[r])][3]); };
+            std::vector<glm::vec3> now;
+            for (const Role r : { Role::Hips, Role::Spine2, Role::Head, Role::LeftLeg, Role::RightLeg, Role::LeftForeArm, Role::RightForeArm }) now.push_back(at(r));
+            if (i > 20 && !last.empty()) for (size_t k = 0; k < now.size(); ++k) fastest = std::max(fastest, glm::distance(now[k], last[k]) / dt);
+            last = now;
+            const glm::vec3 eye = at(Role::Head) + glm::vec3(0.0f, 0.06f, 0.0f);      // (the eyes over the head's joint)
+            if (i == 140 || i == 330) { INFO("crouched at frame " << i << ": head " << eye.y << " m, the eye " << d.eye.y); CHECK(std::abs(eye.y - d.eye.y) < 0.16f); CHECK(in.kneel); CHECK(std::min(at(Role::LeftLeg).y, at(Role::RightLeg).y) < 0.16f); }
+            if (i == 270 || i == 450) {
+                off = glm::distance(glm::vec2(eye.x, eye.y), glm::vec2(d.eye.x, d.eye.y));
+                INFO((pistol_held ? "pistol" : "rifle") << " at frame " << i << ": head " << eye.x << " " << eye.y << ", the eye " << d.eye.x << " " << d.eye.y);
+                CHECK(off < 0.14f);
+            }
+            if (i == 335) { foot[0] = at(Role::LeftFoot); foot[1] = at(Role::RightFoot); }
+            if (i > 335 && i < 460) slip = std::max({ slip, glm::distance(foot[0], at(Role::LeftFoot)), glm::distance(foot[1], at(Role::RightFoot)) });
+        }
+        INFO((pistol_held ? "pistol" : "rifle") << ": fastest joint " << fastest << " m/s, the feet moved " << slip);
+        CHECK(fastest < 4.5f); CHECK(slip < 0.05f);
+    }
+}

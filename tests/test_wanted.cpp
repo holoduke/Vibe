@@ -1036,3 +1036,15 @@ TEST_CASE("what nobody else sees brings no stars: who counts as a bystander", "[
     v.pose=vibe::npc::Pose::Drive;
     CHECK(law::bystander_sees(v,{0,1,-10},open));
 }
+
+// Until 2027-01-01 a hit was chance alone: it went through the car the player had ducked behind.
+TEST_CASE("what of him shows decides whether a shot can hit, and where it goes", "[wanted][armed]") {
+    namespace ar = vibe::npc::armed;
+    const glm::vec3 head(0.0f, 1.6f, 0.0f), chest(0.0f, 1.3f, 0.0f);
+    CHECK(ar::shown_k(0) == 0.0f);
+    CHECK(ar::shown_k(ar::kShowsHead) == 0.5f);
+    CHECK(ar::shown_k(ar::kShowsChest) == 1.0f); CHECK(ar::shown_k(ar::kShowsHead | ar::kShowsChest) == 1.0f);
+    CHECK(ar::shown_at(ar::kShowsHead, head, chest) == head);
+    CHECK(ar::shown_at(ar::kShowsHead | ar::kShowsChest, head, chest) == chest);
+    CHECK(ar::shown_at(0, head, chest) == chest);      // (at what hides him)
+}

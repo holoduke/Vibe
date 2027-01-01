@@ -295,6 +295,12 @@ void CharacterAnimator::free_motion(const CharacterAnimationInput& in, float dt,
         const float forward=std::max(0.f,s*step);
         float swing=s*step*(.11f+.045f*style*s);
         float bend=.085f+.09f*forward+.035f*style*s;
+        // (an arm nearly straight all the way - the strolling takes' performer has 5 - 12 degrees at the elbow, recorded people 23 - 31 - 47)
+        if (tuning.stroll_elbow>0.f) {
+            const glm::vec3 upper=at(elbow)-at(arm), fore=at(hand)-at(elbow);
+            const float have=std::atan2(glm::length(glm::cross(upper,fore)),glm::dot(upper,fore));
+            bend+=std::max(0.f,tuning.stroll_elbow+.10f*forward-bend-have)*smooth01((motion_.pace-.35f)/.5f);
+        }
         if (personal>0.f) {
             // The forearm trails through the passing pose, then folds as
             // the wrist comes forward. Leave room for a wall or a passerby.

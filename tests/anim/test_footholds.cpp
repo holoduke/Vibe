@@ -131,7 +131,7 @@ TEST_CASE("the drawn feet stand on the jet's treads and the drawn hand is on its
         CHECK(s.foot_off < .03f);
         CHECK(s.hand_n > 150);
         CHECK(s.hand_mean < .03f);
-        CHECK(s.knee_rate < 19.f);
+        CHECK(s.knee_rate < 20.5f);      // (18.3 on the flat before the stairs until 2027-01-01; the leg folds as far as recorded people's now)
         CHECK(s.arm_rate < 16.f);
     }
 }

@@ -18,6 +18,7 @@
 // against each other through the wire form.
 #include "anim/character_animator.h"
 #include "anim/player_tuning.h"
+#include "game/peek.h"
 #include "game/player.h"
 
 #include <glm/glm.hpp>
@@ -69,6 +70,7 @@ struct Drive {
     bool      face_view = false;          // the hips always on the aim (setting third_person_strafe; a test)
     bool      grounded = true, swimming = false, jump = false, reloading = false;
     float     crouch = 0.0f;              // 0 standing .. 1 crawling
+    glm::vec3 peek{0.0f};                 // where the eye is from over his place: leaning out past a corner (game/peek.h; world, m)
     anim::HeldItem held = anim::HeldItem::Rifle;
     uint32_t  shot_seq = 0;               // shots fired so far
 };
@@ -100,11 +102,13 @@ struct Facing {
     bool  shot_set = false;
     float shot_age = 1e9f;                          // seconds since the last shot seen
     float look_side = 1.0f;                         // the side the head is turned to while the aim is behind the back
+    bool  knee = false; float knee_w = 0.0f;        // on one knee
     void reset() { *this = Facing{}; }              // (a respawn, a join: nothing eased across it)
 };
 struct Aim {
     float yaw = 0.0f, pitch = 0.0f, twist = 0.0f;       // the hips' yaw, the body's pitch, the chest's yaw from the hips
     float look_yaw = 0.0f, look_pitch = 0.0f, look_w = 0.0f;      // THE HEAD ON THE CROSSHAIR (below): its way from the hips' forward, how much
+    bool  knee = false; float knee_w = 0.0f;                       // ON ONE KNEE (below), and how far he is off his crouch for it (eased)
 };
 inline constexpr float kLookBehind = 2.6f;        // radians: past this the aim is behind the back, and the head keeps the side it is turned to
 
@@ -167,6 +171,13 @@ inline Aim step(Facing& S, const Drive& d, float dt, float start_yaw, bool known
     a.look_yaw = S.look_side * (std::abs(to_aim) < kLookBehind ? std::abs(to_aim) : kLookBehind);
     a.look_pitch = S.aim_pitch;
     a.look_w = 1.0f - S.aim_w;
+    // ON ONE KNEE (2027-01-01; anim/kneel.h, the officers' since the same day): crouched and standing still he goes down on the knee of the
+    // gun's side - until then he squatted on his toes, his knees together. Up again as soon as he wants to go anywhere, or rises past it.
+    const bool still = !d.wish_on && glm::dot(v, v) < 0.20f && d.grounded && !d.swimming && !d.jump;
+    S.knee = still && d.crouch > (S.knee ? 0.62f : 0.72f);
+    S.knee_w += ((S.knee ? 1.0f : 0.0f) - S.knee_w) * (1.0f - std::exp(-dt * (S.knee ? 9.0f : 12.0f)));
+    if (S.knee_w < 1e-3f) S.knee_w = 0.0f;
+    a.knee = S.knee; a.knee_w = S.knee_w;
     return a;
 }
 
@@ -198,7 +209,7 @@ struct Stand {
 inline Stand stand(const Drive& d, const Aim& a, float scale = game::Player::kBodyScale) {
     Stand s;
     s.back = back_offset(a.pitch, d.crouch);
-    s.feet = d.eye - glm::vec3(0.0f, d.eye_h, 0.0f) - glm::vec3(std::sin(a.yaw), 0.0f, -std::cos(a.yaw)) * s.back;
+    s.feet = d.eye - d.peek - glm::vec3(0.0f, d.eye_h, 0.0f) - glm::vec3(std::sin(a.yaw), 0.0f, -std::cos(a.yaw)) * s.back;
     s.model = body_frame(s.feet, a.yaw, scale);
     s.view_inv = held_view(d.eye, a.yaw + a.twist, a.pitch);
     return s;
@@ -232,6 +243,15 @@ inline void fill(anim::CharacterAnimationInput& in, const Drive& d, const Aim& a
     in.wants_jump = d.jump;
     in.crouch = glm::clamp(d.crouch, 0.0f, 1.0f);
     in.eye_local = glm::vec3(0.0f, d.eye_h, -back) / scale;      // (model space: the model's units)
+    if (d.peek != glm::vec3(0.0f)) {        // (out past a corner: the trunk goes over from the hips, the eye with it)
+        in.eye_local += glm::vec3(glm::dot(d.peek, right), d.peek.y, -glm::dot(d.peek, fwd)) / scale;
+        in.lean = game::peek::lean_of(glm::dot(d.peek, glm::vec3(std::cos(d.view_yaw), 0.0f, std::sin(d.view_yaw))));
+    }
+    if (third_person && a.knee_w > 0.0f) {      // (crouched as far as his eye says: sat back on the heel with his head low, upright on the knee to fire)
+        const float low = glm::clamp((d.crouch - 0.80f) / 0.20f, 0.0f, 1.0f);
+        in.kneel = a.knee; in.kneel_low = 0.80f * low; in.stoop = a.knee_w * glm::mix(0.14f, 0.50f, low);
+        in.crouch *= 1.0f - a.knee_w;
+    }
     in.stand_eye_height = game::Player::kBodyEyeHeight;
     in.first_person = !third_person;
     in.player_motion = true;
@@ -268,6 +288,7 @@ inline void scene(anim::CharacterAnimationInput& in, glm::vec3 feet, float yaw, 
     in.aiming = false; in.aim_yaw = 0.0f; in.aim_pitch = 0.0f; in.has_aim_point = false; in.aim_point_always = false;
     in.sight_aim = false; in.first_person = false;
     in.player_motion = in.sprint_requested = false;
+    in.lean = in.stoop = 0.0f; in.kneel = false;
     in.face_travel = false;            // (the scene turns him: `stand ... yaw`)
     in.view_yaw_rate = 0.0f;           // (the film's camera is not his view)
     in.reloading = false;

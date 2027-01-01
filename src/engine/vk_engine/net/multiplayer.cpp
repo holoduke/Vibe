@@ -145,7 +145,7 @@ void MultiplayerSys::mp_update(float dt) {
     net::PlayerState ls{};
     ls.px = eng.player_.position.x; ls.py = eng.player_.position.y; ls.pz = eng.player_.position.z;
     ls.vx = eng.player_.velocity.x; ls.vy = eng.player_.velocity.y; ls.vz = eng.player_.velocity.z;
-    ls.crouch = eng.player_.crouch_factor;
+    ls.crouch = eng.player_.crouch_shown();
     // A respawn is told as such (one state long), so nobody slides the body across the map.
     // (held for a moment: states go out 30 times a second, this runs every frame)
     if (glm::length(eng.player_.position - eng.mp_->last_sent_pos) > net::kTeleportDistance + 0.1f * glm::length(eng.player_.velocity)) eng.mp_->teleport_hold = 0.12f;
@@ -164,6 +164,7 @@ void MultiplayerSys::mp_update(float dt) {
     ls.move = net::move_bits(eng.last_pin_);
     ls.shot_seq = uint16_t(eng.body_shot_seq_);
     ls.lean = uint8_t(std::lround(glm::clamp(eng.jeep_ride_ >= 0 ? eng.ride_lean_ : 0.0f, 0.0f, 1.0f) * 255.0f));      // (a passenger leaning out: car_entry.cpp)
+    if (eng.jeep_ride_ < 0 && !eng.jeep_driving()) ls.lean = net::lean_byte(eng.player_.peek_side);      // (... on foot: past a corner)
     ls.body = uint8_t(eng.player_build_ >= kBuildMh && eng.people_ ? (eng.people_->mh_rig[eng.player_build_ - kBuildMh].female ? 2 : 1) : 0);      // (protocol 48: who this player is drawn as - settings player_mh)
     ls.outfit = uint8_t(std::min(eng.sys<BodySys>().player_outfit_now(), 7));      // (protocol 54: which of his identity's outfits he wears - player_outfit_set, a story's `outfit`)
     ls.dance = eng.sys<PartySys>().party_dance_net();           // (dancing in the club: the others see it - PlayerState::dance)

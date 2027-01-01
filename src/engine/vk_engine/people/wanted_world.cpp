@@ -49,6 +49,9 @@
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/car_crash.h"
+#include "engine/net/net_anim.h"
+#include "engine/physics_world.h"
 #include "engine/vk_engine/systems/sectors.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_seats.h"
@@ -261,6 +264,21 @@ bool CustodySys::sight_clear(glm::vec3 a, glm::vec3 b, float margin) const {
             return h.hit;
         },
         [&](glm::vec3 p, glm::vec3 u, float& through) { return eng.sys<PackagesSys>().pkg_see_through(p, u, through); }, margin);
+}
+
+// (cars move: the sight's rays do not know them. Only what is near him counts - what he hides behind, not the one the other stands at.)
+bool CustodySys::car_hides(glm::vec3 from, glm::vec3 p) const {
+    if (!eng.physics_) return false;
+    const glm::vec3 d = from - p;
+    const float l = glm::length(d);
+    if (l < 1.0f) return false;
+    const auto h = eng.physics_->raycast_shot(p, d / l, std::min(l - 0.6f, 5.0f));
+    return h.hit && eng.sys<CarCrashSys>().car_at(h.position + d / l * 0.05f, 0.15f) != nullptr;
+}
+
+int CustodySys::shown(glm::vec3 from, glm::vec3 head, glm::vec3 chest, bool in_car) const {
+    const auto clear = [&](glm::vec3 p) { return sight_clear(from, p, 0.12f) && (in_car || !car_hides(from, p)); };
+    return (clear(head) ? ar::kShowsHead : 0) | (clear(chest) ? ar::kShowsChest : 0);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -676,7 +694,7 @@ void CustodySys::wanted_tick(float dt) {
     std::vector<Target>& targets = W.targets;
     targets.clear();
     {
-        Target t; t.id = self; t.local = true; t.eye = eng.player_.eye_position(); t.chest = t.eye - glm::vec3(0.0f, 0.3f, 0.0f);
+        Target t; t.id = self; t.local = true; t.eye = eng.player_.eye_position(); t.chest = t.eye - glm::vec3(0.0f, 0.3f, 0.0f) - 0.5f * eng.player_.peek_offset();
         t.vel = eng.player_.velocity; t.in_car = eng.jeep_driving() || eng.jeep_ride_ >= 0;
         if (eng.jeep_driving()) for (size_t i=0;i<eng.jeep_all_.size();++i)
             if (eng.jeep_all_[i]==eng.jeep_) { t.driver_slot=int(i); break; }
@@ -685,7 +703,7 @@ void CustodySys::wanted_tick(float dt) {
     if (eng.net_)
         for (const MpAvatar& a : eng.mp_->avatars) {
             if (!a.id || !a.present || a.die || a.st.health == 0) continue;
-            Target t; t.id = a.id; t.eye = glm::vec3(a.st.px, a.st.py + 0.7f, a.st.pz); t.chest = t.eye - glm::vec3(0.0f, 0.3f, 0.0f);
+            Target t; t.id = a.id; t.eye = net::drive_from_state(a.st).eye; t.chest = t.eye - glm::vec3(0.0f, 0.3f, 0.0f);
             t.vel = glm::vec3(a.st.vx, a.st.vy, a.st.vz);
             // (ride_key names the car of a PASSENGER only: a client at the wheel counted as on foot - hit as easily as a
             //  man in the open, arrested while he sat in his stopped car. The car he drives is his on the network.)
@@ -910,8 +928,7 @@ void CustodySys::wanted_tick(float dt) {
                 A.los_t -= dt;
                 if (A.los_t <= 0.0f) {
                     A.los_t = 0.25f;
-                    const glm::vec3 pts[2] = { tg->eye, tg->chest };
-                    A.sight.looked(ar::sees_any(pts, 2, [&](glm::vec3 p) { return clear_line(eye, p); }));
+                    A.sight.looked(shown(eye, tg->eye, tg->chest, tg->in_car) != 0);
                 }
                 sees = A.sight.seen();
             }
@@ -1160,13 +1177,16 @@ void CustodySys::wanted_tick(float dt) {
         A.fired = 0.0f;
         // ---- a shot: hit or miss, the tracer, the sound, the flash; the others told
         const float speed = glm::length(glm::vec2(tg->vel.x, tg->vel.z));
-        const bool hit = A.rng.next() < ar::hit_chance(sp, td, speed, tg->in_car, A.gun.seen) * (A.fighting ? od.aim_k : 1.0f);      // (suppressed: worse - combat_ai.h)
+        bool hit = A.rng.next() < ar::hit_chance(sp, td, speed, tg->in_car, A.gun.seen) * (A.fighting ? od.aim_k : 1.0f);      // (suppressed: worse - combat_ai.h)
         MpAvatar* body = nullptr;
         for (MpAvatar& a : eng.npc_bodies_) if (a.id == uint32_t(i) + 1u && a.present) body = &a;
         const glm::vec3 fwd(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
         glm::vec3 o = (body && body->drawn) ? body->eye : eye + fwd * 0.3f;
         if (glm::vec3 mp, md; od.blind && eng.sys<NpcsSys>().npc_muzzle(uint32_t(i), mp, md)) o = mp;      // (from his gun: his eye is behind the car)
-        const glm::vec3 d = ar::shot_dir(o, tg->chest, hit, A.rng);
+        const int shows = shown(o, tg->eye, tg->chest, tg->in_car);      // (armed.h: his cover stops it)
+        const bool at_cover = shows == 0;
+        if (hit && ar::shown_k(shows) < 1.0f) hit = A.rng.next() < ar::shown_k(shows);
+        const glm::vec3 d = ar::shot_dir(o, ar::shown_at(shows, tg->eye, tg->chest), hit || at_cover, A.rng);
         ++W.shots; W.hits += hit ? 1 : 0;
         // (the others armed near him hear it: they look all round - a guard with his back to the road turns)
         for (size_t j = 0; j < eng.npc_views_.size() && j < W.armed.size(); ++j)
@@ -1190,7 +1210,7 @@ void CustodySys::wanted_tick(float dt) {
             if (i < W.reload_until.size() && W.reload_until[i] >= float(W.clock) + kReloadS - 0.01f) e.v += 2.0f;
             eng.net_->send_event(e);
         }
-        if (lg()) log::infof("[wanted] %s %zu fires at player %u, %.0f m: %s", soldier ? "soldier" : "officer", i, tg->id, double(td), hit ? "HIT" : "miss");
+        if (lg()) log::infof("[wanted] %s %zu fires at player %u, %.0f m: %s", soldier ? "soldier" : "officer", i, tg->id, double(td), hit ? "HIT" : at_cover ? "his cover" : "miss");
         if (!hit) continue;
         if (tg->local) wanted_player_hit(sp.damage, o, d);
         else if (eng.net_) {

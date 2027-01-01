@@ -91,6 +91,8 @@ struct MatcherOutput {
     bool      searched = false;
     glm::vec2 root_vel{0.0f};           // the animation's own velocity (character frame, capture scale)
     float     yaw_rate = 0.0f;
+    float     sway_x = 0.0f, sway_yaw = 0.0f;      // the step's own swing of the root about that path, + right (motion_db.h StepSway)
+    glm::vec2 way{0.0f};                // the velocity without the steps' swing, in the frame without it
     float     hips_y = 0.0f;
     bool      contact[2] = { false, false };    // left, right (after mirroring)
     float     speed_scale = 1.0f;       // capture speed / game speed of the request (<= 1)

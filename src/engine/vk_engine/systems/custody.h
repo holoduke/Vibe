@@ -40,6 +40,8 @@ template<> struct VulkanEngine::Sys<CustodySysTag> : SysBase {
     void custody_tick(float dt);      // (tick_fx) the sequence, the hooks
     void custody_tour(float dt);      // (VIBE_STATION_TOUR: the pictures)
     bool sight_clear(glm::vec3 a, glm::vec3 b, float margin = 0.8f) const;      // a line of sight: the static world, through see-through things (npc/armed.h line_seen)
+    bool car_hides(glm::vec3 from, glm::vec3 p) const;      // a car near `p` stands between it and `from`
+    int  shown(glm::vec3 from, glm::vec3 head, glm::vec3 chest, bool in_car) const;      // npc/armed.h "what of him shows"
     void      crater_filled(glm::vec3 pos, float radius);      // (security_world.cpp) a hole made good: its record goes
     bool      works_fill_crater(uint32_t hole, glm::vec3 pos, float radius, float from, float to);      // (works_world.cpp -> craters) the hole's ground raised from one fill to another
 };

@@ -114,6 +114,12 @@ bool sees_any(const glm::vec3* pts, int n, Line&& line) {
     for (int i = 0; i < n; ++i) if (line(pts[i])) return true;
     return false;
 }
+// WHAT OF HIM SHOWS (2027-01-01): bit 1 his head, 2 his chest - past walls, and past the car he is behind. A hit was a matter of chance only: the
+// round went through the car he had ducked behind and hurt him. Of somebody who shows his head half as many hit; of one who shows nothing none do,
+// and the round goes where he is and strikes what hides him.
+constexpr int kShowsHead = 1, kShowsChest = 2;
+inline float shown_k(int shown) { return shown & kShowsChest ? 1.0f : shown & kShowsHead ? 0.5f : 0.0f; }
+inline glm::vec3 shown_at(int shown, glm::vec3 head, glm::vec3 chest) { return (shown & kShowsChest) || !(shown & kShowsHead) ? chest : head; }
 constexpr float kSightMemoryS = 0.5f;      // seconds a target last seen still counts as seen
 struct Sight {
     float since = 1e9f;      // seconds since a look found a clear line

@@ -2062,7 +2062,7 @@ bool CarCrashSys::car_glass_ray(glm::vec3 a, glm::vec3 b, glm::vec3 dir) {
                 t0 = std::max(t0, ta); t1 = std::min(t1, tb);
                 if (t0 > t1) hit = false;
             }
-            if (!hit) continue;
+            if (!hit || !car_damage::pane_crossed(w, c->win_lo[w], c->win_hi[w], la + ld * t0, la + ld * t1)) continue;
             auto* C = eng.cdmg_->car(*c, true);
             if (!C) break;
             if (C->st.windows & (1u << w)) continue;

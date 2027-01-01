@@ -1108,6 +1108,19 @@ side. Degrees; "elbow" and "knee" are how far bent (0 straight).
 - **Shots in quick succession** throw the pistol 0.6 as far as a single one (`kick_gain_`).
 - **Going down out of a step** (`kneel_squat_`): what he was crouched by stays until the knee carries him, and he starts down while he still
   brakes; the crouch was switched off in one frame and the hips jumped up 20 cm.
+- **The player out past a corner, up over a car** (`game/peek.h` the rule, `player/peek.cpp` the world's answer): no key, aiming or firing does
+  it. When what he aims at is behind the thing right before him, his eye goes to the nearest place it is free from - up to 32 cm aside, the
+  trunk leaning from the hips, or, crouched, as high as it takes to see over it - and the gun and his rounds with it. Let go and he is back.
+  The feet stay where they are. Not on the move (over 1.3 m/s). In his own view the picture tilts a little with it. Other players see it
+  (the state's lean byte, which was a rider's only). `VIBE_LOG_PEEK=1`; tests `[peek]`.
+- **Crouched and still, the player is on one knee** as the officers are (`body_drive.h` knee).
+- **A pistol comes up in about half a second** (`tuning.pistol_halflife`): it goes some 80 cm from the belt to the eyes, and at the rifle's pace
+  its muzzle whipped round at 14 m/s. Officers timed from a low hold to the first round take 0.6 s with the decision in it.
+- **A round over the bonnet leaves the windscreen whole** (`car_damage.h pane_crossed`): a raked pane is asked where the round crosses its slope, not
+  whether it passed through the pane's box.
+- **A car is cover from THEM too** (`CustodySys::shown`, `car_hides`, `npc/armed.h` "what of him shows"): an officer's sight went through cars and his
+  hits were chance alone, so the player was hurt through the car he had ducked behind. Each look and each shot now asks whether his head and his
+  chest show: only the head, half as many hit; neither, none do, and the round strikes the car.
 - To see it: `VIBE_TEST_DASH` (four ways: run, run, walk and fire, run at him and fire) with the film camera's mode `f`; the player by `VIBE_TEST_PLAY` with mode `p`. `VIBE_LOG_TPS=1`: his lean and
   face, every ten frames. Tests `[kneel]`, `[posture]` (prints the whole table).
 

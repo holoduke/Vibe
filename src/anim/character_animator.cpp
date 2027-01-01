@@ -221,12 +221,24 @@ bool AnimationSet::init(const AnimAsset& asset, std::string* why) {
         cycle.clip=c;
         cycle.duration=rt->clip(c).duration;
         if (!(cycle.duration>.05f)) continue;
+        std::vector<double> px(WalkCycle::count), pz(px), turn(px);
+        int apart=0;
         for (int j=0;j<WalkCycle::count;++j) {
             rt->sample(*context,0,cycle.clip,cycle.duration*j/WalkCycle::count,local);
+            const glm::vec3 ahead=local[0].r*glm::vec3(0,0,-1);
+            px[j]=local[0].t.x; pz[j]=local[0].t.z;
+            turn[j]=std::atan2(ahead.x,-ahead.z);
+            if (j>0) turn[j]=turn[j-1]+wrap_angle(float(turn[j]-turn[j-1]));
             local[0]=Transform{};
             rt->local_to_model(*context,local,model);
             cycle.feet[j]=ankle_delta(rt->rig(),model);
+            const glm::vec3 l(model[rt->rig()[Role::LeftFoot]][3]), r(model[rt->rig()[Role::RightFoot]][3]);
+            if (std::abs(cycle.feet[j].x)>.25f) { cycle.wide+=r.x-l.x; ++apart; }
         }
+        cycle.wide/=float(std::max(apart,1));
+        StepSway swing[WalkCycle::count];
+        step_sway(px,pz,turn,WalkCycle::count/cycle.duration,true,swing);
+        for (int j=0;j<WalkCycle::count;++j) cycle.sway[j]=glm::vec2(swing[j].x,swing[j].yaw);
         walks.push_back(cycle);
     }
     runtime = std::move(rt);
@@ -674,7 +686,7 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
     if (!started_ || in.teleported) { aim_w_ = pose_target; aim_velocity_ = 0.f; }
     // Keep velocity through a cancelled or repeated aim. The hands in
     // the player's own view travel a shorter distance than the shoulders.
-    const float aim_half = in.first_person ? (in.aiming ? .045f : .082f) : (in.aiming ? .085f : .12f);
+    const float aim_half = in.first_person ? (in.aiming ? .045f : .082f) : (in.aiming ? glm::mix(tuning.pistol_halflife, .085f, std::clamp(weapon.stock, 0.0f, 1.0f)) : .12f);
     spring_to(aim_w_, aim_velocity_, pose_target, aim_half, dt);
     if (aim_w_<0.f || aim_w_>1.f) {
         aim_w_=std::clamp(aim_w_,0.f,1.f);
@@ -1255,12 +1267,28 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     const float lead = 0.0f;
     const float t = std::clamp(in.action_time, lead, last);
     const int hips = rig[Role::Hips];
+    const WalkCycle* cycle = nullptr;
+    if (in.action_in_place && in.walk_rate > 0.0f) for (const WalkCycle& w : set_.walks) if (w.clip == in.action_clip) { cycle = &w; break; }
     auto sample_at = [&](int slot, float tt, std::vector<Transform>& p) {
         if (in.share_sample && in.lod==2 && slot==0 && in.action_in_place && set_.distant)
             dbg_.shared_sample=set_.distant->sample(rt,*ctx_,in.action_clip,tt,p);
         else rt.sample(*ctx_, slot, in.action_clip, tt, p);
         p[0] = in.action_in_place ? Transform{} : rt.root_motion(*ctx_, in.action_clip, lead, tt);          // (the clip's travel since its first frame - its first played one)
         if (in.action_mirror) mirror_pose(rig, p, scratch_);             // (left for right, its travel too)
+        // (round and round on the spot: each step's own swing was in the travel that is left out, and the feet come down wide - AnimTuning::step_sway, step_in)
+        if (cycle && hips >= 0 && p[0].t == glm::vec3(0.0f)) {
+            const glm::vec2 s = tuning.step_sway * (in.action_mirror ? -1.0f : 1.0f) * cycle->sway_at(tt);
+            Transform& h = p[size_t(hips)];
+            const glm::quat q = quat_yaw(-s.y);
+            h.t = q * h.t + glm::vec3(s.x, 0.0f, 0.0f);
+            h.r = glm::normalize(q * h.r);
+            const float in_by = std::min(tuning.step_in, 0.5f * std::max(cycle->wide - 2.0f * tuning.step_in_least, 0.0f)) / 0.86f;
+            if (in_by > 1e-4f) for (int side = 0; side < 2; ++side) {
+                const int thigh = rig[side ? Role::RightUpLeg : Role::LeftUpLeg];
+                if (thigh >= 0 && sk.parents[size_t(thigh)] == hips)
+                    p[size_t(thigh)].r = glm::normalize(glm::inverse(h.r) * glm::angleAxis(side ? -in_by : in_by, glm::vec3(0.0f, 0.0f, 1.0f)) * h.r * p[size_t(thigh)].r);
+            }
+        }
     };
     sample_at(0, t, src_);
     const float u = ci.duration > 0.05f ? t / ci.duration : 1.0f;
@@ -1716,9 +1744,19 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
 
     const int hips = rt.rig()[Role::Hips];
     const bool jump_clip = match_.frame >= 0 && (db.range_of(uint32_t(match_.frame)).tags & kTagJump) != 0;
-    auto prepare = [&](std::vector<Transform>& p) {
+    // (the swing of each step that the root took with it is the walker's own: back on the hips, motion_db.h StepSway. Not under a gun held on
+    //  the target or behind his own eyes.)
+    const float swing = in.first_person || in.swimming || jump_clip ? 0.0f : tuning.step_sway * (1.0f - smooth01(aim_w_)) * (in.grounded ? 1.0f : 0.0f) * (1.0f - 0.35f * smooth01((speed - 1.35f) / 0.6f)) * (1.0f - smooth01((speed - 4.8f) / 0.8f));      // (quicker, people sway less; none given back to a sprint: on a slope across it slid the feet)
+    swung_ = swing * cur_.sway_x;
+    auto prepare = [&](std::vector<Transform>& p, const MatcherOutput& at) {
         if (cur_.mirrored) mirror_pose(rt.rig(), p, scratch_);
         p[0] = Transform{};                                     // the controller owns where the character is and faces
+        if (swing > 0.0f) {
+            const glm::quat q = quat_yaw(-swing * at.sway_yaw);      // (+ right)
+            Transform& h = p[size_t(hips)];
+            h.t = q * h.t + glm::vec3(swing * at.sway_x, 0.0f, 0.0f);
+            h.r = glm::normalize(q * h.r);
+        }
         // In a captured jump the performer really leaves the ground. The controller already
         // carries the body through the flight, so the capture's own rise is taken out: the hips
         // stay at standing height and keep half of the dip of the push-off and the landing.
@@ -1727,7 +1765,7 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     if (in.share_sample && in.lod==2 && !jump_clip && !switched && set_.distant)
         dbg_.shared_sample=set_.distant->sample(rt,*ctx_,cur_.clip,cur_.time,src_);
     else rt.sample(*ctx_, 0, cur_.clip, cur_.time, src_);
-    prepare(src_);
+    prepare(src_, cur_);
     const bool interrupted=last_mode_>=1;
     const bool from_warp = last_mode_ == 2 && warp_had_;
     if (frame_jump_) switched = true;
@@ -1744,7 +1782,10 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         if (ao.active) inert_.transition(src_, src_, 0.0f);     // (a scrubbed flight has no pace of its own)
         else {
             rt.sample(*ctx_, 1, cur_.clip, cur_.time + h, next_);
-            prepare(next_);
+            MatcherState then;
+            then.frame = match_.frame < 0 ? -1 : std::min(match_.frame + 1, int(db.range_of(uint32_t(match_.frame)).first + db.range_of(uint32_t(match_.frame)).count) - 1);
+            then.frac = match_.frac; then.mirrored = match_.mirrored;
+            prepare(next_, matcher_output(db, then));
             inert_.transition(src_, next_, h / std::max(rate_, 0.1f), dt);
         }
         if (interrupted && !in.teleported && in.held==HeldItem::None) {
@@ -1825,7 +1866,10 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         // Ease to a short final step using the normal stride filter below.
         if (in.player_motion && in.grounded && glm::dot(wish,wish)<.01f)
             stride_t=std::min(stride_t,1.16f);
-        warp_t = std::clamp(wrap_angle(std::atan2(v_local.x, v_local.y) - std::atan2(cur_.root_vel.x, cur_.root_vel.y)),
+        // (against the way the take goes without its steps' swing: followed, that turned the hips to and fro under the chest - 36 degrees of
+        //  shoulders against pelvis where people have 18)
+        const glm::vec2 way = glm::mix(cur_.root_vel, cur_.way, swing);
+        warp_t = std::clamp(wrap_angle(std::atan2(v_local.x, v_local.y) - std::atan2(way.x, way.y)),
                             -tuning.max_orient_warp, tuning.max_orient_warp);
         // (which way a take travels says nothing while it hardly does - the middle of a pivot, where the direction swings right
         //  round in three frames and took the hips with it: what was asked before stays, and gives way to the straight)
@@ -2007,7 +2051,7 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
         const SkeletonDef& sk = rt.skeleton();
         const glm::vec3 pn(model_[size_t(neck)][3]), pb(model_[size_t(base)][3]);
         const float h = std::max(pn.y - pb.y, 0.15f);
-        const float ex = pn.x - sk.rest_pos[size_t(neck)].x;
+        const float ex = pn.x - sk.rest_pos[size_t(neck)].x - swung_;      // (not against the walk's own sway: the chest goes with the hips)
         const float ez = pn.z - (sk.rest_pos[size_t(neck)].z + 0.10f * std::clamp(in.crouch, 0.0f, 1.0f));
         const float k = (1.0f - std::clamp(tuning.chest_keep, 0.0f, 1.0f)) / h;
         float fwd_turn = std::clamp(-ez * k, -0.6f, 0.6f);
@@ -2892,10 +2936,30 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     }
     const WalkProfile gait=walk_profile(motion_.walk);
     const float personal=motion_.walk==WalkStyle::Natural ? 0.f : motion_.weight;
+    // (how much he goes the way he faces: neither to the side nor in a turn about does a leg fold further)
+    const float ahead = speed > 0.1f ? smooth01((-world_to_facing(glm::vec2(in.velocity.x, in.velocity.z), in.facing_yaw).y / speed - 0.80f) / 0.15f) * (pivot_cool_ <= 0.0f ? 1.0f : 0.0f) * (1.0f - smooth01((std::abs(dyaw_) / std::max(dt, 1e-3f) - 1.5f) / 2.0f)) : 0.0f;
     bool  any_planted = false;
     for (int side = 0; side < 2; ++side) {
         const int ft = rig[side == 0 ? Role::LeftFoot : Role::RightFoot];
         glm::vec3 base(model_[size_t(ft)][3]);
+        // THE SWINGING LEG OF A WALK folds as far as a person's (2027-01-01: 62 degrees and the heel 12 cm up, recorded 72 and 20): the shin
+        // turned on about the knee's own hinge, the more the further it is bent already; the foot keeps its turn.
+        const bool folds = tuning.swing_fold > 0.0f && on_ground && level_ && !cur_.contact[side] && ahead > 0.0f && speed > 0.4f && speed < 5.2f;
+        float& fold = fold_[side][0];
+        if (!folds && fold < 1e-4f) fold = fold_[side][1] = 0.0f;
+        else {
+            const glm::vec3 pk(model_[size_t(rig[side == 0 ? Role::LeftLeg : Role::RightLeg])][3]), thigh = pk - glm::vec3(model_[size_t(rig[side == 0 ? Role::LeftUpLeg : Role::RightUpLeg])][3]), shin = base - pk;
+            const glm::vec3 hinge = glm::cross(thigh, shin);
+            const float sine = glm::length(hinge);
+            if (sine > 1e-5f) {
+                const float bend = std::atan2(sine, glm::dot(thigh, shin));
+                // (a runner's further up still - recorded joggers fold to 111 degrees, the takes to 96; the sprint's takes have their own form)
+                const float runs = smooth01((speed - 2.0f) / 0.8f);
+                const float more = !folds ? 0.0f : ahead * tuning.swing_fold * (1.0f + 0.6f * runs) * smooth01((bend - glm::mix(0.30f, 1.00f, runs)) / glm::mix(0.95f, 0.75f, runs)) * smooth01((glm::mix(1.50f, 2.20f, runs) - bend) / 0.35f) * smooth01((speed - 0.4f) / 0.4f) * (1.0f - smooth01((speed - 4.4f) / 0.8f));
+                spring_to(fold, fold_[side][1], more, cur_.contact[side] ? 0.010f : 0.030f, dt);      // (it grows from the lift-off on: there at once, the knee snapped; gone as the foot lands, or the foot slides as the knee gives it back)
+                base = pk + glm::angleAxis(std::max(fold, 0.0f), hinge / sine) * shin;
+            }
+        }
         base.y += pelvis_drop_;                // (the crouch's and the landing's hips drop is taken by the knees, not the feet)
         glm::vec3 t = base;
         // Stride warp: the feet reach further along the way the character goes, so a foot on the
@@ -2923,7 +2987,18 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             if (!cur_.contact[side]) wide_off_[side] = out < tuning.step_half_min ? n * (sgn * (tuning.step_half_min - out) * k) : glm::vec2(0.0f);
             rel += wide_off_[side];
         } else {
-            if (!cur_.contact[side]) wide_off_[side] = glm::vec2(0.0f);      // (off from the next swing; a planted foot keeps its place)
+            // (A WALK'S the other way, 2027-01-01: the takes' performers are slighter than the game's people, and on the game's hips their feet
+            //  came down 19 - 21 cm apart - recorded people of that build have 8 - 11 - 16. In the swing, kept on the ground, as above.)
+            if (!cur_.contact[side]) {
+                wide_off_[side] = glm::vec2(0.0f);      // (off from the next swing; a planted foot keeps its place)
+                if (tuning.step_in > 0.0f && speed > 0.4f && !in.swimming) {
+                    const glm::vec2 n(-mdir.y, mdir.x);
+                    const float sgn = side == 0 ? -1.0f : 1.0f, out = sgn * glm::dot(rel, n);
+                    const float k = smooth01((speed - 0.4f) / 0.4f) * (1.0f - smooth01((speed - 2.0f) / 0.6f)) * smooth01((std::abs(mdir.y) - 0.75f) / 0.2f) * (1.0f - smooth01(aim_w_)) *
+                                    (1.0f - smooth01(2.0f * in.crouch)) * (1.0f - smooth01((std::abs(yaw_rate_) - 1.0f) / 2.0f));
+                    wide_off_[side] = n * (-sgn * std::min(tuning.step_in * k, std::max(out - tuning.step_in_least, 0.0f)));
+                }
+            }
             rel += wide_off_[side];
         }
         if (full && in.has_future && on_ground && !cur_.contact[side] && speed>.45f && speed<3.f) {
@@ -3889,10 +3964,10 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     out_of_line([&] {      // (2026-12-13, "armsplit": the shouldered pose, compiled as a function of its own)
         const float dts = std::clamp(in.dt, 0.0f, 0.1f);
         const bool can = in.sight_aim && !in.first_person && held_ == HeldItem::Rifle && !in.stow;
-        spring_to(sight_w_, sight_w_v_, can && in.aiming ? 1.0f : 0.0f, tuning.sight_halflife, dts);
+        spring_to(sight_w_, sight_w_v_, can && in.aiming ? 1.0f : 0.0f, glm::mix(tuning.pistol_halflife, tuning.sight_halflife, std::clamp(weapon.stock, 0.0f, 1.0f)), dts);
         sight_w_ = std::clamp(sight_w_, 0.0f, 1.0f);
         if (!can) { sight_w_ = 0.0f; sight_w_v_ = 0.0f; }
-        sw = smooth01(sight_w_) * (1.0f - lowered) * (1.0f - reload_w_) * (1.0f - carry) * gun_k;
+        sw = glm::mix(sight_w_, smooth01(sight_w_), std::clamp(weapon.stock, 0.0f, 1.0f)) * (1.0f - lowered) * (1.0f - reload_w_) * (1.0f - carry) * gun_k;
         eye_sight_ = butt_shoulder_ = eye_line_ = butt_joint_ = eye_side_ = eye_up_ = 0.0f;
         if (sw > 1e-3f) {
             // (2026-12-13, aimdown: the shouldered pose is made in the view's frame with its pitch eased onto the held line's

@@ -23,7 +23,9 @@
 #include "engine/car_skin.h"
 #include "engine/wheel_history.h"
 #include "engine/car_impression.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -43,6 +45,15 @@ float window_hp(int w);
 // Which window a triangle of glass belongs to: its middle `c`, its normal `n` (either way), the piece it was
 // cut into (piece_of). -1: none (a mirror's glass, a lamp's).
 int window_of(glm::vec3 c, glm::vec3 n, int piece);
+// A raked screen lies in its box from corner to corner (the nose is at -z): is the GLASS crossed between two points in that box? (2027-01-01: the
+// whole box counted, and a round over the bonnet broke the windscreen behind it.)
+inline bool pane_crossed(int w, glm::vec3 lo, glm::vec3 hi, glm::vec3 p, glm::vec3 q) {
+    const glm::vec3 d = hi - lo;
+    if ((w != kWinFront && w != kWinRear) || d.z < 0.25f || d.y < 0.1f) return true;
+    const auto over = [&](glm::vec3 x) { return (x.y - lo.y) / d.y - (w == kWinFront ? x.z - lo.z : hi.z - x.z) / d.z; };      // (+ outside, over it)
+    const float a = over(p), b = over(q);
+    return (a < 0.0f) != (b < 0.0f) || std::min(std::abs(a), std::abs(b)) < 0.07f;
+}
 // THE WHEELS can come off (2026-11-28): a very hard blow at a wheel or its suspension. Bit kWheelBit + w of
 // State::lost: wheel w (0 / 1 front left / right) is gone - the car drives on, that corner dragging.
 constexpr int kWheelBit = 12;

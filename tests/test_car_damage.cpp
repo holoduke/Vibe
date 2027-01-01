@@ -895,3 +895,14 @@ TEST_CASE("on_crushed: the fire's points stay behind a crushed nose", "[car_dama
     CHECK(on_crushed(r, glm::vec3(0.0f, 1.0f, lo.z + 0.05f * len)).z == Catch::Approx(lo.z + 0.05f * len));
     CHECK(on_crushed(r, glm::vec3(0.0f, 1.0f, hi.z)).z == Catch::Approx(hi.z - 0.4f));
 }
+
+// Seen on film, 2027-01-01: shots over the bonnet broke the windscreen - its box reaches half a metre ahead of its upper edge.
+TEST_CASE("a round over the bonnet does not go through the raked windscreen", "[car_damage][glass]") {
+    namespace cd = vibe::car_damage;
+    const glm::vec3 lo(-0.6f, 0.95f, -0.95f), hi(0.6f, 1.40f, -0.25f);      // (the nose at -z: its foot is ahead, its top behind)
+    CHECK_FALSE(cd::pane_crossed(cd::kWinFront, lo, hi, { 0.6f, 1.25f, -0.80f }, { -0.6f, 1.25f, -0.80f }));      // across, over its foot
+    CHECK(cd::pane_crossed(cd::kWinFront, lo, hi, { 0.0f, 1.20f, -0.95f }, { 0.0f, 1.15f, -0.25f }));             // in from ahead
+    CHECK(cd::pane_crossed(cd::kWinFront, lo, hi, { 0.3f, 1.40f, -0.60f }, { 0.3f, 0.95f, -0.60f }));             // down through it
+    CHECK_FALSE(cd::pane_crossed(cd::kWinRear, lo + glm::vec3(0, 0, 1.6f), hi + glm::vec3(0, 0, 1.6f), { 0.6f, 1.30f, 1.20f }, { -0.6f, 1.30f, 1.20f }));
+    CHECK(cd::pane_crossed(cd::kWinDoorL, lo, hi, { 0.6f, 1.25f, -0.80f }, { -0.6f, 1.25f, -0.80f }));            // (a side window stands upright: its box is the pane)
+}
