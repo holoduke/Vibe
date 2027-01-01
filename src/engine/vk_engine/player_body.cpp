@@ -2705,6 +2705,24 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
                 L.row[5] = glm::vec4(wr.accent, face.freckles);      // (the shoes' colour is added below)
                 if (sport) L.row[3].w=court ? 3.f : 2.f;
             }
+            // EVERYBODY A FACE OF HIS OWN (2027-01-01, the owner: "different characters"): who wears a uniform had his identity's face as it was
+            // made - three officers, four soldiers, the same one four times side by side. The same portrait as a passer-by's: the face's
+            // shape, the skin's warmth, the hair; and everybody of the cast a build a little of his own. Not who is somebody: the
+            // General, his escort, the bartender.
+            if (wear < 0) L.row[5].w = 0.0f;      // (freckles: a portrait's)
+            static const bool kOldCast = std::getenv("VIBE_OLD_CAST") != nullptr;      // VIBE_OLD_CAST=1: uniforms with the cast's own faces, one build an identity (to compare)
+            if (!kOldCast && !general && !escort && !talker && !sport) {
+                if (wear < 0) {
+                    const auto face = mhp::portrait(person, glm::vec3(L.row[1]));
+                    L.row[0] = glm::vec4(face.shape, L.row[0].w);
+                    L.row[1] = glm::vec4(face.hair, 1.f + face.warmth);
+                    L.row[5] = glm::vec4(glm::vec3(L.row[5]), face.freckles);
+                }
+                Rnd b(person * 0x6C8E9CF5u ^ 0x1F123BB5u);
+                const float tall = b.range(-0.030f, 0.030f);
+                L.height *= 1.0f + tall;
+                L.width *= 1.0f + 0.5f * tall + b.range(-0.030f, 0.035f);
+            }
             // (a worker of the road works, the quarry or the pit in the overall: its zip, pockets and patch as a technician's; a navy collar)
             if (job_outfit > 0 && job == mhp::kWorker && fits.more[size_t(job_outfit) - 1].name == "overall") {
                 L.row[2].w = float(mhp::Fabric::Coverall);
@@ -2720,7 +2738,7 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
             const uint32_t where = L.ctx ? L.ctx : d == npc::Dress::Beach ? uint32_t(mhp::kCtxBeach) : 0u;
             const bool uniform = job_outfit > 0 || staff || general || escort;
             const int shoes = kOldShoes ? 0 : mhp::shoe_colour(person, where, uniform), nails = uniform && !kOldShoes ? mhp::kIssuedShoes : mhp::nail_polish(person, where, L.female, uniform);
-            L.row[5].w = (wear >= 0 ? L.row[5].w : 0.0f) + 2.0f * float(shoes + 12 * nails);
+            L.row[5].w += 2.0f * float(shoes + 12 * nails);
         }
     }
     return L;

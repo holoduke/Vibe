@@ -59,6 +59,27 @@ that only the legs and the hands are kept in place: 28 people before the camera 
 - Fingers at rest lie together and are curled as above; the skeleton's own rest fans them 33 degrees.
 - A hand that lies somewhere makes no gestures; a hand that is free may scratch a head.
 
+## A hand that goes to the body, and the hands of who speaks (2027-01-01)
+
+Until now a gesture knew only where the wrist should be: the elbow was guessed, the shoulder stayed down, and the hand hung beside the neck it
+was said to rub. Now `stance::reach` (`anim/stance.cpp`) works out the whole arm for a place (`Spot`: nape, scalp, chin, chest, watch, speak, offer,
+point, wave), on the person's own body:
+
+- **The shoulder blade goes first** (up 13 and ahead 10 degrees for the nape, up 21 for the scalp), then the upper arm, the forearm, the wrist.
+- **The hand lies on the skin**: each identity's head and neck are measured from its own mesh (`Skull`: 17 rings of 24 directions, 2 cm apart;
+  `StancesSys` keeps them). On six bodies the palm is 2 cm from the nape (its own thickness) and the finger tips 0.4 to 1.8 cm from the scalp.
+- **On the way** the elbow bends before the upper arm rises, and the other way round going down: all at one pace, the hand swung out beside the
+  head as in a wave. The target itself moves at a limited pace (7 rad/s), so that an elbow never changes sides from one picture to the next.
+- While a hand is on the head the free look is damped to 30 %: the head does not turn out of the hand.
+- **Who speaks** stands in his own posture with the arms hanging (a hand in a pocket or on a hip stays there; `stand_pick.h with_talk`). One hand or
+  both come up with the words every six seconds or so (`Gesture::Talk`), go to a place, dip a little on the stressed word, stay there until the
+  next, and go down again. The talking clips' arms are no longer used: in those the hands hung still in the air for 24 to 71 % of the time.
+- `kimodo_live_listen_b` is not used any more (78 % of it is a hand beside the head that touches nothing).
+
+To look at: `VIBE_NPC_GESTURE=-1` (everybody another gesture in turn), a ninth number of `VIBE_TEST_LINEUP` (`6`: they stand together and talk). To
+find hands in the air in the clips: `VIBE_TEST_AIR=1 vibe_anim_tests "[.airhands]"`. Tests `[reach]`. Cost: 28 people who all gesture at once 0.26 ms a
+frame more than 28 who stand.
+
 ## At a phone
 
 "Look man holding phone. Super ugly": a black block on top of a fist, at the belly. "The thumb should be in front. And the

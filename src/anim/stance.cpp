@@ -474,6 +474,128 @@ void measure(std::span<const vec3> pos, std::span<const uint8_t> bone, std::span
     }
 }
 
+void measure_head(std::span<const vec3> pos, std::span<const uint8_t> bone, std::span<const vec3> rest, const Rig& rig, Skull& out) {
+    out.ok = false; const Joints J = joints_of(rig); if (!J.ok || rest.size() <= size_t(std::max(J.neck, J.head))) return;
+    const vec3 N = rest[size_t(J.neck)], H = rest[size_t(J.head)];
+    out.y0 = N.y; out.x = 0.5f * (N.x + H.x); out.z = H.z - 0.012f;      // (the head's joint stands a little behind the middle of the skull)
+    for (auto& ring : out.r) for (float& r : ring) r = 0.0f;
+    for (size_t i = 0; i < pos.size(); ++i) {
+        const int j = bone[i]; if (j == J.hips || j == J.spine[0] || j == J.spine[1] || j == J.spine[2] || j == J.clav[0] || j == J.clav[1] || j == J.arm[0] || j == J.arm[1]) continue;
+        const int y = int(std::lround((pos[i].y - out.y0) / Skull::kStep)); if (y < 0 || y >= Skull::kHigh) continue;
+        const float x = pos[i].x - out.x, z = out.z - pos[i].z, r = std::sqrt(x * x + z * z); if (r > 0.16f) continue;
+        float t = std::atan2(z, x) / 6.2831853f; t = (t - std::floor(t)) * float(Skull::kRound); float& to = out.r[y][int(std::lround(t)) % Skull::kRound]; to = std::max(to, r);
+    }
+    for (int y = 0; y < Skull::kHigh; ++y) {
+        int have = 0; for (float r : out.r[y]) have += r > 0.0f;
+        if (have < Skull::kRound / 3) { for (int a = 0; a < Skull::kRound; ++a) out.r[y][a] = y ? 0.72f * out.r[y - 1][a] : 0.0f; continue; }      // (over the crown: it closes)
+        float ring[Skull::kRound]; for (int a = 0; a < Skull::kRound; ++a) ring[a] = out.r[y][a];
+        for (int a = 0; a < Skull::kRound; ++a) if (ring[a] <= 0.0f) { int l = 1, r = 1; while (ring[(a + Skull::kRound - l) % Skull::kRound] <= 0.0f) ++l; while (ring[(a + r) % Skull::kRound] <= 0.0f) ++r; out.r[y][a] = glm::mix(ring[(a + Skull::kRound - l) % Skull::kRound], ring[(a + r) % Skull::kRound], float(l) / float(l + r)); }
+        out.ok = true;
+    }
+}
+
+namespace {
+// the skin of the neck and the head at a height over the head's joint (at rest) and a direction round (+x right, -z ahead)
+float round_head(const Solver& S, float up, vec3 dir) {
+    const Skull* k = S.b.skull;
+    if (!k || !k->ok) { const float u = ease((up + 0.03f) / 0.07f), back = std::abs(dir.z); return glm::mix(0.062f, glm::mix(0.077f, 0.098f, back * back), u) * (up > 0.09f ? std::sqrt(std::max(0.05f, 1.0f - (up - 0.09f) * (up - 0.09f) / 0.0081f)) : 1.0f); }
+    const float y = std::clamp((S.g[size_t(S.J.head)].y + up - k->y0) / Skull::kStep, 0.0f, float(Skull::kHigh - 1) - 0.001f); const int y0 = int(y); const float fy = y - float(y0);
+    float a = std::atan2(-dir.z, dir.x) / 6.2831853f; a = (a - std::floor(a)) * float(Skull::kRound); const int a0 = int(a) % Skull::kRound, a1 = (a0 + 1) % Skull::kRound; const float fa = a - std::floor(a);
+    return glm::mix(glm::mix(k->r[y0][a0], k->r[y0][a1], fa), glm::mix(k->r[y0 + 1][a0], k->r[y0 + 1][a1], fa), fy);
+}
+// (the neck's skin goes with the neck, the head's with the head)
+struct Carried { vec3 p; quat r; };
+Carried head_frame(const Solver& S, float up, vec3 rest) {
+    const int N = S.J.neck, H = S.J.head; const float u = ease((up + 0.055f) / 0.06f);
+    const vec3 a = S.P[size_t(N)] + S.R[size_t(N)] * (rest - S.g[size_t(N)]), c = S.P[size_t(H)] + S.R[size_t(H)] * (rest - S.g[size_t(H)]);
+    return { glm::mix(a, c, u), glm::normalize(glm::slerp(S.R[size_t(N)], S.R[size_t(H)], u)) };
+}
+struct HeadSkin { vec3 p, n, round, up; };
+HeadSkin on_head(const Solver& S, float up, vec3 dir) {
+    dir = unit(vec3(dir.x, 0.0f, dir.z)); const vec3 g = S.g[size_t(S.J.head)]; const Skull* k = S.b.skull; const float ax = k && k->ok ? k->x : g.x, az = k && k->ok ? k->z : g.z - 0.012f;
+    const float r = round_head(S, up, dir), slope = (round_head(S, up + 0.015f, dir) - round_head(S, up - 0.015f, dir)) / 0.03f;
+    const Carried c = head_frame(S, up, vec3(ax + dir.x * r, g.y + up, az + dir.z * r));
+    const vec3 n = unit(vec3(dir.x, -std::clamp(slope, -1.6f, 0.6f), dir.z)), t = unit(glm::cross(kUp, dir));
+    return { c.p, c.r * n, c.r * t, unit(glm::cross(c.r * n, c.r * t)) };
+}
+Solver posed(const Body& b, const std::vector<Transform>& local, std::vector<quat>& L, std::vector<quat>& R, std::vector<vec3>& P, const Joints& J) {
+    const SkeletonDef& sk = *b.skel; const size_t n = size_t(sk.size()); L.resize(n); R.resize(n); P.resize(n);
+    const std::span<const vec3> g = b.rest.size() >= n ? b.rest : std::span<const vec3>(sk.rest_pos);
+    Solver S{ b, sk, J, g, n, L, R, P }; for (size_t j = 0; j < n; ++j) L[j] = local[j].r;
+    for (int i = 0; i < 2; ++i) S.H[i] = hand_rest(sk, g, J.hand[i], i);
+    S.hips_d = local[size_t(J.hips)].t - sk.rest_local(J.hips); S.fk(); return S;
+}
+}  // namespace
+
+float off_head(const Body& b, const std::vector<Transform>& local, vec3 p) {
+    const Joints J = joints_of(*b.rig); if (!J.ok || local.size() < size_t(b.skel->size())) return 1e9f;
+    std::vector<quat> L, R; std::vector<vec3> P; const Solver S = posed(b, local, L, R, P, J);
+    const vec3 g = S.g[size_t(J.head)]; const Skull* k = b.skull; const float ax = k && k->ok ? k->x : g.x, az = k && k->ok ? k->z : g.z - 0.012f; float best = 1e9f;
+    for (const int j : { J.neck, J.head }) {
+        const vec3 q = S.g[size_t(j)] + glm::inverse(R[size_t(j)]) * (p - P[size_t(j)]); const float up = q.y - g.y; if (j == J.neck ? up > -0.01f : up < -0.06f) continue;
+        const vec3 d(q.x - ax, 0.0f, q.z - az); const float r = glm::length(d); best = std::min(best, r - round_head(S, up, r > 1e-4f ? d / r : vec3(0.0f, 0.0f, 1.0f)));
+    }
+    return best;
+}
+
+bool reach(const Body& b, const std::vector<Transform>& local, int k, const Aim& aim, Reached& out) {
+    if (!b.skel || !b.rig || local.size() < size_t(b.skel->size())) return false;
+    const Joints J = joints_of(*b.rig); if (!J.ok) return false;
+    thread_local std::vector<quat> L, R; thread_local std::vector<vec3> P;
+    Solver S = posed(b, local, L, R, P, J);
+    const float sx = k ? 1.0f : -1.0f, whole = glm::length(S.g[size_t(J.fore[k])] - S.g[size_t(J.arm[k])]) + glm::length(S.g[size_t(J.hand[k])] - S.g[size_t(J.fore[k])]), size = whole / 0.53f;
+    const vec3 cf = R[size_t(J.spine[2])] * vec3(0.0f, 0.0f, -1.0f); const quat B = turn(-std::atan2(cf.x, -cf.z), kUp);      // (ahead of this chest, flat)
+    const auto way = [&](float o, float u, float f) { return B * vec3(sx * o, u, -f); };
+
+    // the shoulder first: it goes up and ahead with the arm
+    float up = 0.0f, fore = 0.0f;
+    switch (aim.spot) {
+    case Spot::Nape: up = 13.0f; fore = 10.0f; break;
+    case Spot::Scalp: up = 21.0f; fore = 8.0f; break;
+    case Spot::Chin: up = 3.0f; fore = 8.0f; break;
+    case Spot::Point: up = 7.0f; fore = 8.0f; break;
+    case Spot::Wave: up = 10.0f; break;
+    default: up = 2.0f; fore = 4.0f; break;
+    }
+    L[size_t(J.clav[k])] = glm::normalize(ry(sx * fore * kDeg) * rz(sx * up * kDeg) * L[size_t(J.clav[k])]);
+    S.down(J.spine[2]); S.flesh();
+    const vec3 N = P[size_t(J.neck)], A = P[size_t(J.arm[k])];
+    const auto round = [&](float back) { return vec3(sx * std::sin(back * kDeg), 0.0f, std::cos(back * kDeg)); };      // (degrees from straight behind, to this side)
+    switch (aim.spot) {
+    case Spot::Nape: {
+        const HeadSkin h = on_head(S, -0.034f * size + aim.by.y, round(33.0f - aim.by.x / 0.07f / kDeg)); const vec3 to_back = -sx * h.round;      // (round: to the right; the fingers go over the spine to the other side)
+        S.lay(k, h.p + h.n * (kSkin + 0.002f + aim.by.z), to_back + 0.10f * h.up, -h.n, way(0.76f, -0.22f, 0.62f), true, 48.0f, 28.0f); break; }
+    case Spot::Scalp: {      // (the palm stands off by as much as the bent fingers reach down)
+        const HeadSkin h = on_head(S, 0.110f * size + aim.by.y, round(48.0f - aim.by.x / 0.08f / kDeg)); const vec3 f = square(h.up - sx * 0.55f * h.round, h.n, h.up);
+        S.lay(k, h.p + h.n * (0.060f * size + aim.by.z) - f * 0.084f * size, f, -h.n, way(0.86f, 0.10f, 0.50f), true, 46.0f, 26.0f); break; }
+    case Spot::Chin: {
+        const quat hr = R[size_t(J.head)]; const vec3 chin = P[size_t(J.head)] + hr * vec3(0.0f, -0.052f * size, -0.098f * size);
+        S.room = 0.65f; S.lay(k, chin + hr * vec3(sx * (0.016f + aim.by.x), -0.050f + aim.by.y, -0.030f - aim.by.z), hr * vec3(-sx * 0.34f, 0.93f, 0.10f), hr * vec3(-sx * 0.42f, 0.10f, 0.90f), way(0.20f, -0.98f, 0.10f), true, 40.0f, 24.0f); break; }
+    case Spot::Chest: {
+        const vec3 h = P[size_t(J.hips)], c = P[size_t(J.spine[2])]; const float y = N.y - 0.20f * size + aim.by.y, t = (y - h.y) / std::max(c.y - h.y, 0.05f); vec3 from = h + (c - h) * std::clamp(t, 0.0f, 1.5f); from.y = y;
+        const auto m = S.skin(from + way(aim.by.x, 0.0f, 0.0f), way(0.0f, 0.0f, 1.0f)); const vec3 n = unit(vec3(m.n.x, 0.5f * m.n.y, m.n.z));
+        S.lay(k, m.p + n * (kSkin + 0.003f + aim.by.z), way(-0.90f, -0.30f, 0.0f), -n, way(0.72f, -0.66f, -0.10f), true, 48.0f, 28.0f); break; }
+    case Spot::Watch: {
+        const vec3 c = N + way(-0.045f + aim.by.x, -0.235f * size + aim.by.y, 0.285f * size + aim.by.z);
+        S.lay(k, c, way(-0.96f, 0.10f, 0.16f), way(0.0f, -0.90f, 0.42f), way(0.78f, -0.60f, -0.05f), true, 22.0f, 16.0f); break; }
+    case Spot::Speak: {
+        const vec3 c = N + way(0.175f + aim.by.x, -0.285f * size + aim.by.y, 0.345f * size + aim.by.z);
+        S.lay(k, c, way(-0.34f, 0.26f, 0.90f), way(-0.78f, 0.62f, 0.05f), way(0.42f, -0.90f, -0.25f), true, 26.0f, 18.0f); break; }
+    case Spot::Offer: {
+        const vec3 c = N + way(0.160f + aim.by.x, -0.315f * size + aim.by.y, 0.350f * size + aim.by.z);
+        S.lay(k, c, way(-0.16f, 0.08f, 0.98f), way(-0.34f, 0.92f, 0.06f), way(0.36f, -0.93f, -0.20f), true, 30.0f, 18.0f); break; }
+    case Spot::Point: {
+        const vec3 d = unit(aim.at - A, way(0.0f, 0.0f, 1.0f)), side = unit(glm::cross(d, kUp), way(1.0f, 0.0f, 0.0f));
+        const quat h = S.hand_turn(k, d, unit(-0.80f * kUp - sx * 0.60f * side)); S.arm(k, A + d * (0.945f * whole) + B * vec3(sx * aim.by.x, aim.by.y, -aim.by.z), way(0.60f, -0.90f, -0.10f), h, false); break; }
+    case Spot::Wave: {
+        const quat h = S.hand_turn(k, way(aim.by.x * 2.0f, 1.0f, 0.10f), way(0.0f, 0.10f, 1.0f)); S.arm(k, A + way(0.20f + aim.by.x, 0.22f * size + aim.by.y, 0.16f), way(0.80f, -0.70f, -0.15f), h, true); break; }
+    }
+    const int j[4] = { J.clav[k], J.arm[k], J.fore[k], J.hand[k] }; for (int i = 0; i < 4; ++i) out.turn[i] = glm::normalize(L[size_t(j[i])]);
+    const quat hr = R[size_t(J.hand[k])]; out.shoulder = P[size_t(J.arm[k])]; out.elbow = P[size_t(J.fore[k])]; out.wrist = P[size_t(J.hand[k])];
+    out.ahead = hr * S.H[k].a; out.face = hr * S.H[k].n; out.palm = out.wrist + out.ahead * (0.72f * S.H[k].palm);
+    return std::isfinite(out.wrist.x + out.elbow.x);
+}
+
 void feet_of(const Body& b, const std::vector<Transform>& local, vec3 ankle[2], float yaw[2], float pitch[2], vec3& hips, quat& hips_r) {
     const SkeletonDef& sk = *b.skel; const size_t n = size_t(sk.size()); const Joints J = joints_of(*b.rig); if (!J.ok || local.size() < n) return;
     const std::span<const vec3> g = b.rest.size() >= n ? b.rest : std::span<const vec3>(sk.rest_pos);
@@ -523,6 +645,19 @@ HandPose fingers(Arm a, uint32_t who, int side, float time) {
         p.curl[i][0] += own + sway; p.curl[i][1] += own + sway; p.curl[i][2] += 0.4f * own;
     }
     return p;
+}
+
+Stirred stirred(Stir s, float t) {
+    Stirred r; if (t <= 0.0f || s == Stir::None) return r;
+    const auto rise = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+    const auto pull = [&](float at) { const float x = (t - at) / 0.75f; return x <= 0.0f || x >= 1.0f ? 0.0f : std::sin(3.14159265f * x) * std::sin(3.14159265f * x); };
+    switch (s) {
+    case Stir::Tug: { const float p = pull(0.35f) + 0.7f * pull(1.35f); r.along = 0.014f * p; r.curl = 0.10f * p; break; }
+    case Stir::Rub: { const float on = rise((t - 0.25f) / 0.6f) * (1.0f - rise((t - 3.3f) / 0.7f)); r.along = 0.024f * on * std::sin(5.2f * (t - 0.25f)); break; }
+    case Stir::Thumb: { const float on = rise((t - 0.4f) / 0.5f); r.thumb = 0.13f * on * std::sin(3.1f * (t - 0.4f)); break; }
+    default: break;
+    }
+    return r;
 }
 
 // ---- the table ----

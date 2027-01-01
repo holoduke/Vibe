@@ -24,7 +24,7 @@ using standlife::mix;
 constexpr const char* kFlat = "kimodo_seat_back";
 constexpr const char* kCrossed[2] = { "kimodo_seat_cross", "kimodo_seat_ankle" };
 constexpr const char* kRest[3] = { "kimodo_seat_back", "kimodo_seat_lap", "kimodo_seat_arms" };
-constexpr const char* kListen[3] = { "kimodo_live_listen_a", "kimodo_live_listen_b", "kimodo_seat_lap" };      // (not listen_c: a hand on the hip)
+constexpr const char* kListen[3] = { "kimodo_live_listen_a", "kimodo_seat_lap", "kimodo_seat_lap" };      // (not listen_b: a hand held beside the head that touches nothing; not listen_c: a hand on the hip)
 constexpr float kLetGo = 0.6f;      // seconds the arms have to leave what they did before a laugh begins
 
 struct Seat {

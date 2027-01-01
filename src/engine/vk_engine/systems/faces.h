@@ -1,6 +1,7 @@
 #pragma once
 // people/face_morph.cpp, people/people_caps.cpp, people/hiker_gear.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
 #include "engine/vk_engine.h"
+#include "engine/face_person.h"
 
 namespace vibe {
 
@@ -17,6 +18,7 @@ template<> struct VulkanEngine::Sys<FacesSysTag> : SysBase {
     void destroy_face_morph();
     bool face_morph_dispatch(VkCommandBuffer cmd);      // (frame.cpp, after the poses, before any draw) this frame's faces
     float face_morph_gp_w(uint32_t avatar_id, const SkinMesh* drawn) const;      // pc.grass_params.w for that avatar's head when `drawn` is the shaped mesh (0 = not shaped)
+    void face_live(uint32_t avatar_id, const facemorph::Live& now);      // (npc_world.cpp) what he does with his face this frame besides the expression
     bool face_morph_drives(uint32_t avatar_id) const;      // its jaw, brows and lids are shapes, not bones (npc_world.cpp)
     void      hiker_gear_parts(std::vector<const CastleMeshGpu*>& out);
     void      hiker_gear_destroy();

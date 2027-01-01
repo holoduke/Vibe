@@ -41,10 +41,14 @@ The hands are not played from a capture: they are placed every frame on the weap
     (60 % of the way, half a radian at most); weights go smoothly with the distance, so it closes as it arrives. In the air, while its owner has the word (`CharacterAnimationInput::hands_say`, eased), it goes
     with the words: a new shape every phrase (0.8 - 1.7 s: open, eased, thumb to first finger, a flat edge, something held, a pointing finger), wider and the wrist giving on the stressed ones. By place, not by
     clip: a new clip needs nothing.
-  - `npc/hand_habits.h`: what takes two hands and a contact, which no clip can give (they miss by a hand's breadth). Who speaks counts his points off on his fingers or lays the fingertips together and opens
-    them; who waits or listens pulls a cuff straight, rubs his hands (at night far more often), rolls his thumbs, looks at his nails, rubs a forearm. Told in the chest's frame, placed by the hold layer
-    (`hold_posed`: the fingers are given, not a closed hand), some 4 - 16 % of the time, within 28 m, only for calm people with free hands who stand or sit about.
-  `VIBE_OLD_HANDS=1`: without both; `VIBE_TEST_HABIT=<kind>` (0: each in turn): everybody does that one. Tests: `tests/test_hand_life.cpp`.
+  - `npc/hand_habits.h`: what takes two hands and a contact, which no clip can give (they miss by a hand's breadth). Who speaks counts his points off on his fingers; who is cold (at night, in snow) rubs his
+    palms. Told in the chest's frame, placed by the hold layer (`hold_posed`: the fingers are given, not a closed hand), within 28 m, only for calm people with free hands who stand or sit about.
+  - **What idle hands do else is a posture (2027-01-01; the owner: "look at those hands and fingers. Look like zombies").** There were five more habits - a cuff, thumbs, nails, a forearm, fingertips laid
+    together - told as points before the chest: nothing was there to touch, and the hands hung bent in the air. Now somebody whose arms hang takes his own wrist and draws the cuff straight, holds an elbow and
+    rubs it, or lays his hands together with a thumb that strokes the other, six to nine seconds, on the same legs (`npc/stand_pick.h` `with_visits`, `visit_at`). Each is a row of the postures' table with other
+    arms, so `anim/stance.h` lays the hand on THIS body's wrist or elbow, and `anim::stance::Stir` moves it along the arm it lies on. 5 - 18 % of the time; in uniform no elbows.
+    To see them: `VIBE_TEST_POSTURE=<number of postures>` and up.
+  `VIBE_OLD_HANDS=1`: without both; `VIBE_TEST_HABIT=<kind>` (0: each in turn): everybody does that one. Tests: `tests/test_hand_life.cpp`, `tests/anim/test_stance.cpp`.
     The hands are told in a frame along the TRUNK (`chest_frame`): level before the chest they were inside the belly of who leans back. Fingers that point up are held at the lower chest, not in the lap: there the wrists bent 90 degrees (the anim test allows 62). `VIBE_TEST_HABIT` shows them.
 
 ## A hand on a steering wheel

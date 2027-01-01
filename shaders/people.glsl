@@ -512,6 +512,12 @@ vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, f
     }
     // (a burst head, w -0.45: its mesh is pressed flat onto the neck, and the neck's end is a stump like a limb's - people_stump)
     vec3 N0 = N, col = people_medic_bands(people_surface_base(atlas, vuv, base, N, p), vuv, base, p);
+    // WHITE CLOTH (2027-01-01): 0.72 and more, as the wardrobe has it, is the white of fresh paper: in the sun the whole shirt burnt out to one
+    // flat white, no fold, no seam. Worn cotton gives back some 0.6; what is under 0.40 stays as it is.
+    if (g_people_mat == 11) {
+        float wl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        if (wl > 0.40) col *= (0.40 + 0.20 * (1.0 - exp(-(wl - 0.40) / 0.20))) / wl;
+    }
     vec4 G = people_rows[base + kPeopleRaceRow];
     if (G.w > 0.5)
         col = people_race_wear(col, G, people_rows[base + kPeopleRaceRow + 1], int(floor(vuv.x * 0.25)), people_rows[base + kPeopleLookRow + 1].rgb, people_rows[base + kPeopleLookRow + 5].rgb, N, N0, p, pixel);
@@ -727,7 +733,7 @@ void people_in_mouth(float c, inout vec3 alb) {
     alb *= mix(1.0, 0.55, c);
     if (c < 0.08) return;
     g_people_mat = 17;
-    g_people_aux = mix(1.0, 0.03, smoothstep(0.08, 0.6, c));
+    g_people_aux = mix(1.0, 0.12, smoothstep(0.08, 0.6, c));      // (0.03 until 2027-01-01: a laugh was a black hole, no tongue in it)
 }
 
 // METAHUMANS (2026-12-08; engine/mh_people.h, tools/character/make_mh_people.py). Region 16 + part. Which identity: the look
@@ -1000,6 +1006,54 @@ vec3 people_hair_tone(vec3 c) {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     return mix(vec3(1.06, 0.99, 0.92) * l, c, 0.66) * mix(1.0, 0.62, smoothstep(0.16, 0.36, l));      // (white and grey hair glowed)
 }
+// THE CAST'S EYE (2027-01-01, the owner: "facial expressions must be realistic"). It was the picture laid flat on the ball, as bright at
+// the lids as in the middle: a stare. Now, as the eye of region 7 above: the iris a disc behind the wet cornea (the view ray bent and
+// followed down to it), the pupil by the light there is; the white a grey one, less red, darker under the upper lid and to both corners;
+// and a brown iris brown: a third of the cast's pictures were orange or yellow. Each eye has a picture of 512 texels on a grid of 512,
+// the iris in its middle. g_people_aux: what the lids leave of the light.
+const float kMhIrisR = 0.152;                 // the iris' radius in its picture
+const float kMhPupilR = 0.31;                 // the picture's pupil, of the iris' radius
+vec3 people_mh_eye(sampler2D ward, vec2 uv, vec2 per, vec3 N, vec3 gu, vec3 gv, vec2 du1, vec2 du2) {
+    vec2  cell = (floor(uv * per) + 0.5) / per, R = vec2(kMhIrisR) / per;
+    vec2  d = (uv - cell) / R;                // (iris radii from the middle)
+    float r0 = length(d);
+    vec3  V = normalize(scene.camera_pos.xyz - vWorldPos), Nc = dot(N, V) < 0.0 ? -N : N;
+    vec3  mu = gu / max(dot(gu, gu), 1e-12) * R.x, mv = gv / max(dot(gv, gv), 1e-12) * R.y;      // (an iris radius along u and v, metres)
+    vec2  q = d;
+    if (r0 < 1.3) {
+        vec3  Rf = refract(-V, Nc, 1.0 / 1.376), to = d.x * mu + d.y * mv;
+        to -= Nc * dot(to, Nc);
+        vec3  ax = dot(to, to) > 1e-16 ? normalize(Nc - normalize(to) * clamp(r0 / 2.05, 0.0, 0.9)) : Nc;      // (the eye's own axis)
+        vec3  slide = Rf / max(-dot(Rf, ax), 0.25) + ax;
+        for (int i = 0; i < 3; ++i) {
+            vec3 o = slide * (kIrisDepth * max(1.0 - dot(q, q), 0.0));
+            q = d + vec2(dot(o, gu) / R.x, dot(o, gv) / R.y);
+        }
+    }
+    float r = length(q), rt = r;
+    float pup = mix(0.52, 0.33, smoothstep(-0.05, 0.35, scene.sun_direction.y));
+    if (r < 1.0) rt = r < pup ? r / pup * kMhPupilR : kMhPupilR + (r - pup) / (1.0 - pup) * (1.0 - kMhPupilR);
+    vec3  c = textureGrad(ward, cell + q * (rt / max(r, 1e-5)) * R, du1, du2).rgb;
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), iris = 1.0 - smoothstep(0.94, 1.10, r);
+    // (the iris: a warm one's colour halved and a little deeper, grey and blue as they are; the ring round it dark)
+    float warm = clamp((c.r - c.b) / max(c.r, 1e-4), 0.0, 1.0);
+    vec3  ic = mix(c, mix(vec3(1.30, 0.94, 0.62) * l, c, 0.35) * 0.80, warm) * (1.0 - 0.45 * smoothstep(0.72, 1.0, r));
+    vec3  wc = mix(vec3(1.05, 0.99, 0.95) * l, c, 0.45) * 0.86;      // (the white)
+    g_people_mat = 10;
+    g_people_rough = kPeopleCorneaRough;
+    // what the lids leave: by where it is on the ball, in metres of the rest pose - up and aside of the iris' middle
+    vec3  ru = dFdx(g_people_rest), rv = dFdy(g_people_rest);
+    float det = du1.x * du2.y - du1.y * du2.x;
+    vec2  at = vec2(0.0);
+    if (abs(det) > 1e-20) {
+        vec3 pu = (ru * du2.y - rv * du1.y) / det, pv = (rv * du1.x - ru * du2.x) / det;      // (the rest pose's place by u and by v)
+        vec2 s = d * R;
+        at = vec2(pu.x * s.x + pv.x * s.y, pu.y * s.x + pv.y * s.y);
+    }
+    float upper = smoothstep(0.0000, 0.0052, at.y), lower = smoothstep(0.0030, 0.0062, -at.y), corner = smoothstep(0.0055, 0.0130, abs(at.x));
+    g_people_aux = (1.0 - 0.62 * upper) * (1.0 - 0.25 * lower) * (1.0 - 0.45 * corner);
+    return mix(wc * (1.0 - 0.30 * upper), ic * (1.0 - 0.35 * upper), iris);
+}
 vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, vec3 pgv, vec3 pTu, vec3 pTv, vec2 pdu1, vec2 pdu2, vec3 p) {
     int  part = region - 16;
     vec4 L0 = people_rows[base + kPeopleLookRow + 0], L1 = people_rows[base + kPeopleLookRow + 1], L2 = people_rows[base + kPeopleLookRow + 2],
@@ -1055,6 +1109,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         vec2 wsz = vec2(textureSize(u_albedo[kPeopleMhSlot + 1], 0));
         float vs = wsz.x / wsz.y;
         uv.y *= vs; pdu1.y *= vs; pdu2.y *= vs;
+        if (part == 6 && (scene.lp_flags.x & 4096) == 0) return people_mh_eye(u_albedo[kPeopleMhSlot + 1], uv, vec2(16.0, 16.0 / vs), N, pgu, pgv * vs, pdu1, pdu2);      // (VIBE_OLD_EYES=1: flat, below)
     }
     vec4 c = textureGrad(u_albedo[kPeopleMhSlot + 1], uv, pdu1, pdu2);
     vec4 nm = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1, pdu2);

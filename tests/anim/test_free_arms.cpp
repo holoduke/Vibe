@@ -180,3 +180,36 @@ TEST_CASE("real asset: the trunk of people on a seat rests against its back, nev
         CHECK(step.hi < 4.0f);
     }
 }
+
+// HANDS THAT HANG STILL IN THE AIR (2027-01-01, the owner: "look at those hands and fingers. Look like zombies", "can't we have proper ones for everything"). Every clip of the crowd,
+// ten times a second: a hand held up that does not move and lies on nothing - not the trunk, a thigh, the other arm, the head. VIBE_TEST_AIR=1 prints them, the worst first: what is left
+// after the work, the wheel and the table is what to make again.
+TEST_CASE("the clips whose hands hang in the air, or are at the head and do not touch it", "[.airhands]") {
+    const AnimationSet* set = crowd(); if (!set || !std::getenv("VIBE_TEST_AIR")) return;
+    const IAnimationRuntime& rt = *set->runtime; const Rig& rig = rt.rig(); const SkeletonDef& sk = rt.skeleton(); auto ctx = rt.create_context(1);
+    std::vector<Transform> L(size_t(sk.size())); std::vector<glm::mat4> M(size_t(sk.size()));
+    const auto seg = [](glm::vec3 p, glm::vec3 a, glm::vec3 b) { const glm::vec3 d = b - a; return glm::length(p - a - d * std::clamp(glm::dot(p - a, d) / std::max(glm::dot(d, d), 1e-6f), 0.0f, 1.0f)); };
+    struct Row { std::string name; float air[2], head[2]; }; std::vector<Row> rows;
+    const int knuckle[2] = { sk.find("LeftHandMiddle1"), sk.find("RightHandMiddle1") };
+    for (int c = 0; c < rt.num_clips(); ++c) {
+        const ClipInfo& ci = rt.clip(c); if (ci.duration < 0.8f) continue;
+        Row r{ ci.name, { 0, 0 }, { 0, 0 } }; glm::vec3 was[2]{}; int n = 0;
+        for (float t = 0.0f; t < ci.duration; t += 0.1f, ++n) {
+            rt.sample(*ctx, 0, c, t, L); L[0] = Transform{}; rt.local_to_model(*ctx, L, M); const auto at = [&](Role j) { return glm::vec3(M[size_t(rig[j])][3]); };
+            for (int k = 0; k < 2; ++k) {
+                const glm::vec3 A = at(k ? Role::RightArm : Role::LeftArm), E = at(k ? Role::RightForeArm : Role::LeftForeArm), W = at(k ? Role::RightHand : Role::LeftHand), P = glm::mix(W, glm::vec3(M[size_t(knuckle[k])][3]), 0.72f);
+                const glm::vec3 oE = at(k ? Role::LeftForeArm : Role::RightForeArm), oW = at(k ? Role::LeftHand : Role::RightHand), oA = at(k ? Role::LeftArm : Role::RightArm), oK(M[size_t(knuckle[1 - k])][3]), H = glm::vec3(M[size_t(rig[Role::Head])] * glm::vec4(0.0f, 0.08f, -0.01f, 1.0f));
+                const float speed = n ? glm::length(P - was[k]) / 0.1f : 9.0f, bend = glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(E - A), glm::normalize(W - E)), -1.0f, 1.0f))); was[k] = P;
+                const float head = glm::length(P - H), trunk = seg(P, at(Role::Hips), at(Role::Neck)) - 0.14f, arm = std::min({ seg(P, oE, oW), seg(P, oA, oE), seg(P, oW, oK) }) - 0.045f,
+                            thigh = std::min(seg(P, at(Role::LeftUpLeg), at(Role::LeftLeg)), seg(P, at(Role::RightUpLeg), at(Role::RightLeg))) - 0.085f;
+                if (speed < 0.35f && head > 0.145f && head < 0.26f && W.y > A.y) r.head[k] += 1.0f;
+                else if (speed < 0.14f && bend > 48.0f && head > 0.145f && trunk > 0.06f && arm > 0.06f && thigh > 0.06f) r.air[k] += 1.0f;
+            }
+        }
+        for (int k = 0; k < 2; ++k) { r.air[k] *= 100.0f / float(std::max(n, 1)); r.head[k] *= 100.0f / float(std::max(n, 1)); }
+        rows.push_back(r);
+    }
+    const auto worst = [](const Row& r) { return std::max({ r.air[0], r.air[1], r.head[0], r.head[1] }); };
+    std::sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) { return worst(a) > worst(b); });
+    for (const Row& r : rows) if (worst(r) > 15.0f) std::printf("%-44s air %3.0f %3.0f  head %3.0f %3.0f\n", r.name.c_str(), double(r.air[0]), double(r.air[1]), double(r.head[0]), double(r.head[1]));
+}

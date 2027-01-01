@@ -20,11 +20,11 @@ inline uint32_t mix(uint32_t a, uint32_t b) {
 }
 inline float chance(uint32_t a, uint32_t b) { return float(mix(a, b) & 0xFFFFFFu) / 16777216.0f; }
 
-constexpr int kWaits = 8, kTalks = 6, kListens = 3;
+constexpr int kWaits = 8, kTalks = 6, kListens = 2;
 constexpr const char* kWait[kWaits] = { "kimodo_live_wait_a", "kimodo_live_wait_b", "kimodo_live_wait_c", "kimodo_live_wait_d",
                                         "kimodo_live_wait_e", "kimodo_live_wait_f", "kimodo_live_wait_g", "kimodo_live_wait_h" };
 constexpr const char* kTalk[kTalks] = { "kimodo_live_talk_a", "kimodo_live_talk_b", "kimodo_live_talk_c", "kimodo_live_talk_d", "kimodo_live_talk_e", "kimodo_live_talk_f" };
-constexpr const char* kListen[kListens] = { "kimodo_live_listen_a", "kimodo_live_listen_b", "kimodo_live_listen_c" };
+constexpr const char* kListen[kListens] = { "kimodo_live_listen_a", "kimodo_live_listen_c" };      // (not listen_b: a hand held beside the head that touches nothing)
 constexpr const char* kLaugh = "kimodo_live_listen_laugh";
 constexpr const char* kNeck = "kimodo_live_habit_neck";
 constexpr float kLaughFor = 7.8f, kNeckFor = 6.8f;      // seconds (played once, from the start)

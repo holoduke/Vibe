@@ -3110,7 +3110,7 @@ TEST_CASE("real asset: the DJ's fingertips stay on the controls, the fingers cha
 // (VIBE_TEST_HAND_DUMP=<file>: the hands' joints for a picture - the DJ's by job, the dancers' by kind)
 // What people do with both hands (npc/hand_habits.h), on the real body over a real clip: the hands meet where the habit says, none
 // goes through the other, and coming and going they are no quicker than a calm person's.
-TEST_CASE("real asset: counting on the fingers, a cuff, rubbed hands: the hands meet and do not pass through each other", "[anim][animator][asset][hold][hands]") {
+TEST_CASE("real asset: counting on the fingers, rubbed hands: the hands meet and do not pass through each other", "[anim][animator][asset][hold][hands]") {
     AnimationSet set;
     if (!load_real(set)) return;
     const ClipId idle = first_clip(set, { "talk_idle", "stand_idle" });
@@ -3139,9 +3139,7 @@ TEST_CASE("real asset: counting on the fingers, a cuff, rubbed hands: the hands 
                 for (int s = 0; s < 2; ++s) bent[s] = std::max(bent[s], glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(at(hd[s]) - at(fa[s])), glm::normalize(at(set.hand[s].finger[1][0]) - at(hd[s]))), -1.0f, 1.0f))));
                 float d = 9.0f;
                 if (kind == hb::Count) bones(0, [&](glm::vec3 p, glm::vec3 q) { d = std::min(d, seg(tip(1, 0), p, q)); });
-                else if (kind == hb::Cuff || kind == hb::Forearm) for (int f = 0; f < 3; ++f) d = std::min(d, seg(tip(1, f), at(fa[0]), at(hd[0])));
-                else if (kind != hb::Nails) bones(0, [&](glm::vec3 p, glm::vec3 q) { for (int g = 0; g < 4; ++g) d = std::min(d, std::min(seg(tip(1, g), p, q), seg(at(set.hand[1].finger[g][0]), p, q))); });
-                else d = 0.0f;
+                else bones(0, [&](glm::vec3 p, glm::vec3 q) { for (int g = 0; g < 4; ++g) d = std::min(d, std::min(seg(tip(1, g), p, q), seg(at(set.hand[1].finger[g][0]), p, q))); });
                 touch = std::min(touch, d);
                 bones(0, [&](glm::vec3 p, glm::vec3 q) { for (int g = 0; g < 4; ++g) for (int j = 0; j < 3; ++j) through = std::min(through, seg(at(set.hand[1].finger[g][j]), p, q)); });
             }
@@ -3154,7 +3152,7 @@ TEST_CASE("real asset: counting on the fingers, a cuff, rubbed hands: the hands 
         }
         std::printf("[habit %d] the touch %.1f cm (bone to bone), nearest joint %.1f cm, a hand at most %.2f m/s, wrists bent at most %.0f and %.0f degrees\n", kind, double(touch * 100.0f), double(through * 100.0f), double(fastest), double(bent[0]), double(bent[1]));
         CHECK(bent[0] < 62.0f); CHECK(bent[1] < 62.0f);      // (a wrist goes no further)
-        CHECK(fastest < 2.6f); CHECK(touch < (kind == hb::Cuff || kind == hb::Forearm ? 0.055f : 0.030f)); CHECK(through > 0.006f);
+        CHECK(fastest < 2.6f); CHECK(touch < 0.030f); CHECK(through > 0.006f);
     }
     if (out) std::fclose(out);
 }

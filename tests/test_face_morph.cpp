@@ -2,6 +2,7 @@
 // an old file without it is no error, a bad one is caught; the expression's channels and the visemes give the
 // face units they should; a real head file of the game has its shapes.
 #include "engine/face_morph_data.h"
+#include "engine/face_person.h"
 #include "engine/seg_pack.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -211,4 +212,61 @@ TEST_CASE("face shapes: a facial-hair binding reads back, and one made for other
     CHECK_FALSE(why.empty());
     CHECK_FALSE(parse_face_bind(b.data(), b.size(), 10, 99, fb, &why));       // the head cooked since (and 99 is past it)
     CHECK_FALSE(parse_face_bind(b.data(), b.size() - 4, 10, 100, fb, &why));  // truncated
+}
+
+// ---- A FACE THAT IS SOMEBODY'S (engine/face_person.h, 2027-01-01) ----
+TEST_CASE("faces: nobody smiles the same left and right, nor twice as much", "[people][face]") {
+    int left = 0, n = 0;
+    for (uint32_t who = 1; who < 400; ++who, ++n) {
+        const float happy[8] = { 0.65f, 0.1f, 0.0f, 0.5f, 0.0f, 0.0f, 0.2f, 0.1f };
+        float w[kWeights] = {};
+        emotion_weights(happy, w);
+        personal(who, 0.0f, w);
+        const float l = w[MouthSmileLeft], r = w[MouthSmileRight];
+        INFO("person " << who << " left " << l << " right " << r);
+        CHECK(std::max(l, r) / std::min(l, r) > 1.10f);
+        CHECK(std::max(l, r) / std::min(l, r) < 1.60f);
+        CHECK(0.5f * (l + r) == Approx(0.65f));                      // (as much smile as before, only not evenly)
+        CHECK(w[EyeBlinkLeft] == Approx(w[EyeBlinkRight]));           // (the lids go together)
+        left += l > r;
+        float again[kWeights] = {};
+        emotion_weights(happy, again); personal(who, 0.0f, again);
+        CHECK(again[MouthSmileLeft] == l);                            // (always the same side)
+    }
+    CHECK(left > n / 3); CHECK(left < 2 * n / 3);
+}
+
+TEST_CASE("faces: scorn is one corner of the mouth", "[people][face]") {
+    for (uint32_t who = 1; who < 100; ++who) {
+        const float f[8] = { 0.26f, 0.0f, 0.12f, 0.15f, 0.2f, 0.0f, 0.2f, 0.3f };
+        float w[kWeights] = {};
+        emotion_weights(f, w); personal(who, 1.0f, w);
+        CHECK(std::min(w[MouthSmileLeft], w[MouthSmileRight]) < 0.25f * std::max(w[MouthSmileLeft], w[MouthSmileRight]));
+    }
+}
+
+TEST_CASE("faces: at rest something small moves, never with a jump, never a grimace", "[people][face]") {
+    for (uint32_t who = 1; who < 60; ++who) {
+        float was[kWeights] = {}, most = 0.0f, moved = 0.0f, jump = 0.0f, least = 0.0f;
+        for (int i = 0; i < 60 * 60; ++i) {
+            float w[kWeights] = {};
+            at_rest(who, 1000.0 + double(i) / 60.0, 1.0f, w);
+            for (int k = 0; k < kWeights; ++k) {
+                least = std::min(least, w[k]);
+                most = std::max(most, w[k]);
+                if (i) { jump = std::max(jump, std::fabs(w[k] - was[k])); moved += std::fabs(w[k] - was[k]); }
+                was[k] = w[k];
+            }
+        }
+        INFO("person " << who << ": most " << most << ", largest step " << jump << ", path " << moved);
+        CHECK(least == 0.0f); CHECK(most < 0.75f); CHECK(most > 0.15f); CHECK(jump < 0.06f); CHECK(moved > 2.0f);
+    }
+}
+
+TEST_CASE("faces: lips that speak open, round and meet", "[people][face]") {
+    float a[kWeights] = {}, o[kWeights] = {}, m[kWeights] = {};
+    speech(0.9f, 0.3f, a); speech(0.6f, -1.0f, o); speech(0.0f, 0.0f, m);
+    CHECK(a[JawOpen] > 0.25f); CHECK(a[JawOpen] < 0.45f); CHECK(a[MouthLowerDownLeft] > 0.2f); CHECK(a[MouthPressLeft] == 0.0f);
+    CHECK(o[MouthFunnel] > 0.4f); CHECK(o[MouthPucker] > 0.3f); CHECK(o[MouthStretchLeft] == 0.0f);
+    CHECK(m[JawOpen] == 0.0f); CHECK(m[MouthPressLeft] > 0.1f);
 }

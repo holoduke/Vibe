@@ -75,7 +75,8 @@ inline Mouth speaking(uint32_t who, const Chat& c) {
     return { up * big * (0.8f + 0.3f * stress), (2.0f * chance(who, word + syl + 7777u) - 1.0f) * up, stress * up };
 }
 // ... put on a face. The one who listens: `Chat::mine` false.
-inline Face chatting(uint32_t who, uint32_t other, const Chat& c, Face f) {
+// (`lips`: whether the words are in the face's own jaw and mouth; a face near by has lips for them - engine/face_person.h speech)
+inline Face chatting(uint32_t who, uint32_t other, const Chat& c, Face f, bool lips = true) {
     if (c.laugh) {
         const float late = 0.15f + 0.5f * chance(who, c.n), k = ease(late, late + 0.35f, c.t) * (1.0f - ease(2.0f, 3.1f, c.t)) * (0.55f + 0.35f * chance(who, c.n ^ 0x55u));
         return mix(f, Face{ 0.90f, 0.35f, 0.0f, 0.85f, 0.08f, 0.17f, 0.15f, 0.34f }, k);
@@ -86,7 +87,8 @@ inline Face chatting(uint32_t who, uint32_t other, const Chat& c, Face f) {
     else { f.furrow += 0.24f * follow; f.brow += 0.10f * follow; f.smile *= 1.0f - 0.7f * follow; }
     if (c.mine) {
         const Mouth m = speaking(who, c);
-        f.jaw += 0.115f * m.open; f.wide += 0.30f * m.wide; f.brow += 0.38f * m.stress * chance(who, c.n ^ 0x31u);
+        if (lips) { f.jaw += 0.115f * m.open; f.wide += 0.30f * m.wide; }
+        f.brow += 0.38f * m.stress * chance(who, c.n ^ 0x31u);
     } else {
         // (now and then the brows: oh? really?)
         const float at = 1.5f + 3.0f * chance(who, c.n ^ 0x61u);

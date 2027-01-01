@@ -4,6 +4,7 @@
 #include "anim/stance.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/state/people.h"
+#include "npc/stand_pick.h"
 
 #include <atomic>
 #include <future>
@@ -29,12 +30,16 @@ template<> struct VulkanEngine::Sys<StancesSysTag> : SysBase {
     struct Stands { int row = -1; bool left = false, phone = false; uint8_t free = 3; };      // (free: which hands may do something else, 1 left, 2 right)
     Stands stands(const npc::View& v, const PersonLook& look, double clock, bool listens, bool talks);
     void ask(anim::CharacterAnimationInput& in, const Stands& s, const PersonLook& look, uint32_t who) const;
+    void shapes(anim::CharacterAnimationInput& in, const PersonLook& look) const;      // (this body's flesh, clothes and head: what a hand lies on - his gestures, standing so or not)
     bool free_arms(int row) const;
 
 private:
-    anim::stance::Table table_; size_t postures_ = 0;
+    anim::stance::Table table_; size_t postures_ = 0;      // (the postures, the same with the arms free to speak, what idle hands do: npc/stand_pick.h)
+    npc::standlife::Visits visits_;
     struct Known { bool ok = false; uint32_t key = 0, cast = 0; Stands s; };
     std::vector<Known> known_;
+    struct Head { anim::stance::Skull skull; std::atomic<bool> ready{false}; };
+    std::unique_ptr<Head[]> heads_;      // (one an identity)
     std::unique_ptr<Worn[]> worn_; std::future<void> measuring_; std::atomic<bool> stop_{false};
 };
 
