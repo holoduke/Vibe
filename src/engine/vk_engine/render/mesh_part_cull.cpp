@@ -695,7 +695,9 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         const CastleMeshGpu* last = nullptr;
         const PartCullState::ArenaEntry* le = nullptr;
         uint32_t last_cap = 0;
-        for (const ObjDraw& od : sys<PropsSys>().objects_visible(lod_scale, half_h, lod_px)) {
+        const auto& objs = sys<PropsSys>().objects_visible(lod_scale, half_h, lod_px);
+        CPU_LAP(lap, "+pc-obj-see");
+        for (const ObjDraw& od : objs) {
             if (n + nfade + 2 >= PartCullState::kCap) break;
             const CastleMeshGpu& g = *od.proto;
             if (od.proto != last) {
@@ -706,14 +708,16 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             if (!le) continue;
             uint32_t lf = od.lod >= 0 ? g.lod_first[od.lod] : 0u, lc = od.lod >= 0 ? g.lod_count[od.lod] : g.mesh.index_count;
             if (lf >= last_cap || lc > last_cap - lf) { lf = 0u; lc = std::min(g.mesh.index_count, last_cap); }
-            PartCullState::PartIn& P = in[n];
+            // (made here and written whole, as above: until 2027-01-01 each was made in the card's memory and read back from it
+            //  twice - 2.8 us an object, 4.6 ms a frame with the 1600 rocks along the coast road)
+            PartCullState::PartIn P;
             P.lo = glm::vec4(od.lo, 0.0f);
             P.hi = glm::vec4(od.hi, 0.0f);
             P.a = glm::uvec4(g.mesh.index_count, lf, lc, 0u);
             P.b = glm::uvec4(0u, 0u, 0u, 1u | (g.lod_levels > 0 ? 2u : 0u) | 8u);
             P.err = glm::vec4(float(od.lod), 0.0f, 0.0f, 0.0f);
             P.c = glm::uvec4(le->ifirst, 0u, 0u, 0u);
-            PartCullState::PartInst& I = inst[n];
+            PartCullState::PartInst I;
             I.model = od.xf;
             I.prev_model = od.xf;
             I.color = od.consts[0]; I.emissive = od.consts[1]; I.tex_params = od.consts[2]; I.grass_params = od.consts[3];
@@ -735,8 +739,11 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             I.verts = glm::uvec4(uint32_t(le->vaddr & 0xFFFFFFFFull), uint32_t(le->vaddr >> 32), 0u, 0u);
             if (want_gbuf && PartCullState::rock(I)) P.b.w |= 64u;
             if (lg) ++lod_hist[od.lod + 1];
+            in[n] = P;
+            inst[n] = I;
             ++n; ++nb;
         }
+        CPU_LAP(lap, "+pc-obj-fill");
     }
 
     jobs::wait(sun_job.group);  // publish both mapped ranges together before the flush
