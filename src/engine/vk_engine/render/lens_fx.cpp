@@ -477,7 +477,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         L.shimmer_on = m > 0 || mirage > 0.01f;
         u.lens.y = L.shimmer_on ? 1.0f : 0.0f;
     }
-    L.plain = !lens_run && !L.shimmer_on && u.moon_misc.w <= 0.002f && u.ice.x <= 0.002f;
+    L.plain = !lens_run && u.moon_misc.w <= 0.002f && u.ice.x <= 0.002f;
 
     if (std::getenv("VIBE_LOG_LENS")) {
         static double t_log = 0.0;

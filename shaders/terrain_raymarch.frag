@@ -1015,6 +1015,7 @@ void main() {
         bool use = land_ny > use_ny && !(water_on && pos.y < water_y + 0.05) && !(abs(pos.x) < 11.3 && abs(pos.z) < 11.3);
         // (VIBE_TEST_GROUND_VT=1, model[1].x: the far levels - texels of 0.96 m and more - tinted magenta)
         if (pc.model[1].x > 0.5 && pc.model[0].z > 0.9) mate = mix(mate, vec3(0.6, 0.0, 0.6), 0.6);
+        mate *= 1.0 - 0.42 * g_wall_near;      // (grass and earth close under a wall: damp, and half the sky is rock - a bright rim of lawn ran along it)
         outColor = vec4(sqrt(clamp(mate, vec3(0.0), vec3(1.0))), clamp(g_gnd_ssdm_h / kGndSsdmMax, 0.0, 1.0));
         outMotion = nor.xz * 0.5 + 0.5;
         // (ground under the water: 0.5 - not for the ground pass, but the bed seen through the water

@@ -581,7 +581,12 @@ Cost: 0.08 ms in `w_terrain_read` with a mountain in view. Shimmer over seven fr
 - *A dark zigzag on the edge line of the road.* It was no shadow. The large-scale slope (`n_macro`: does the land here face the sun?) came from heights 1.5 m to each side, and one of them was up on the wall. `land_slope` takes the more level of the two sides where they differ a lot.
 - *The frame waited 4 to 8 ms for the shadow ray there.* See "How far a shadow ray walks".
 
-Left: here and there a dark splinter a hand wide at the wall's foot; the shade in hollows (`terrainCavityAO`) has the grid's teeth on the verge.
+Left: the shade in hollows (`terrainCavityAO`) has the grid's teeth on the verge.
+
+*A green ribbon between verge and rock* (the same day, the owner: "weird green border between rocks"). The lowest hand's width of the rock was still lawn, drawn out upward: the rule above began 5 cm off the formula. Where the mesh is steep it now holds from the first centimetre (`rm_patch_hit`, `lip`), within 45 m.
+- *What lies at the foot*: `terrain_rm_main_bake.glsl` looks for a wall within half a metre of level ground (13 heights instead of 5, only beside a wall; the ground's picture is made once). `g_wall_foot` lays rubble there, a hand wide here and two feet there; `g_wall_near` darkens grass and earth toward the rock.
+- *And cost*: that strip counted as a slope, because the slope was taken from both sides and one lay up on the rock. So it was worked out per pixel, 1.2 ms. It takes its own side's slope (`land_slope`) and is read from the picture.
+- *Bare rock* (`rm_cliff` = 1) no longer works out what lies under it: the old rock scan, the palette's colour (8 % of it showed), the road's surface. Ground pass beside the wall 5.3 -> 3.5 ms and 6.4 -> 3.5. A program of its own for such pixels would take 0.4 ms more off; not worth 3 MB of it.
 
 ## Rock contacts
 

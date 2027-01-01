@@ -41,10 +41,43 @@
     // texels: terrain_raymarch.frag, land_ny) - one copy of the height in the code.
     float bake_le = max(pc.model[0].z * 2.0, 0.5), bake_h = 0.0;
     vec2  bake_sl = vec2(0.0);
-    RM_ONE_COPY for (int i = 0; i < 5; ++i) {
-        float s = i == 0 ? 0.0 : (i & 1) != 0 ? bake_le : -bake_le;
-        float lh = rm_patch_height(bake_xz + (i < 3 ? vec2(s, 0.0) : vec2(0.0, s)), t, false);
-        if (i == 0) bake_h = lh; else if (i < 3) bake_sl.x += lh * sign(s); else bake_sl.y += lh * sign(s);
+    // LEVEL GROUND BESIDE A WALL (2027-01-01). Within that distance of a rock wall the mean of both sides made a slope of it: the strip was worked out
+    // per pixel, a quarter of what the ground cost along a road's cutting. It takes its own side's slope (land_slope, terrain_rm_height_tex.glsl)
+    // where that is next to level; a point on the face itself has neither side so. How far off the wall is, is then searched for along both
+    // axes, eight heights more (the rise half a metre away says nothing: beside a sheer wall it is all or none): g_wall_foot, g_wall_near.
+    {
+        vec4  hs = vec4(0.0);                                // (left, right, back, front)
+        vec2  wd = vec2(1e3), up = vec2(0.0);                // (along x and z: how far to where it rises; to which side, 0 none)
+        float lo = 0.0, hi = 0.0;
+        RM_ONE_COPY for (int i = 0; i < 13; ++i) {
+            int  ax = i < 5 ? (i + 1) / 2 - 1 : (i - 5) / 4, st = i - 5 - 4 * ax;
+            float s = i == 0 ? 0.0 : (i & 1) != 0 ? bake_le : -bake_le;
+            if (i == 5) {
+                vec2 own = land_slope(hs, bake_h, bake_le);
+                bake_sl = hs.yw - hs.xz;
+                if (dot(own, own) >= 0.09) break;
+                bake_sl = own * (2.0 * bake_le);
+                vec2 a = hs.xz - bake_h, b = hs.yw - bake_h;
+                up = mix(vec2(0.0), mix(vec2(-1.0), vec2(1.0), greaterThan(b, a)), greaterThan(max(a, b), vec2(0.30)));
+                if (up == vec2(0.0)) break;
+            }
+            if (i >= 5) {
+                if (up[ax] == 0.0) continue;
+                if (st == 0) { lo = 0.0; hi = bake_le; }
+                s = up[ax] * 0.5 * (lo + hi);
+            }
+            float lh = rm_patch_height(bake_xz + (i == 0 || ax == 0 ? vec2(s, 0.0) : vec2(0.0, s)), t, false);
+            if (i == 0) bake_h = lh;
+            else if (i < 5) hs[(i - 1) ^ 1] = lh;            // (the odd steps are the far sides)
+            else { if (lh > bake_h + 0.25) hi = 0.5 * (lo + hi); else lo = 0.5 * (lo + hi); if (st == 3) wd[ax] = hi; }
+        }
+        if (up != vec2(0.0)) {
+            // (what lies there reaches out a hand here, two feet there)
+            float d = inversesqrt(dot(1.0 / wd, 1.0 / wd)) / bake_le;
+            float n = 0.45 * tile_noise2(bake_xz, 0.8, vec2(37.0)) + 0.35 * tile_noise2(bake_xz, 2.7, vec2(5.0)) + 0.20 * tile_noise2(bake_xz, 9.0, vec2(71.0));
+            g_wall_foot = smoothstep(-0.12, 0.12, 0.88 - d - 1.5 * clamp(n - 0.42, 0.0, 0.45));
+            g_wall_near = max(1.0 - d, 0.0);
+        }
     }
     vec3  ro = vec3(bake_xz.x, bake_h + t, bake_xz.y);
     bool  water_on = scene.water_params.x > 0.5, water_only = false;

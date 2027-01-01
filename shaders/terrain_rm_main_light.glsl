@@ -357,7 +357,10 @@
 #ifndef VIBE_WATER
         g_snow_own = snow_cov > 0.0;
 #endif
-        mate = getMaterial(pos, nor, summerKeep);
+        // (bare rock all over: a twelfth of this is all that shows below, rm_cliff_alb lies over the rest - the rock's mean tone does, for the whole
+        //  palette of meadow, wood and earth. Beside a road's cutting 0.2 ms. 2027-01-01)
+        if (rm_cliff > 0.999 && rm_sea_face <= 0.0 && g_snow <= 0.0 && pos.y < kSnowLowest) mate = mix(scene.rm_rock.rgb, g_gl_rock_c, g_gl_lw);
+        else mate = getMaterial(pos, nor, summerKeep);
         g_snow_own = false;
         if (beach_w > 0.01 && rm_dry_on()) mate *= 1.0 + 0.26 * beach_w * (beach_rip - 0.5);      // (the coarse grains gather on the ripples' crests)
         // (under the summer snow the scan's tint gives way: laid from above and along the wall it streaked the snow down

@@ -766,6 +766,7 @@ void snow_ground(vec2 p, bool old_snow) {      // (winter's sheet lies everywher
 // stands in for the palette's rock, the scree's colour and share, the turf scan round its mean and its share.
 vec3  g_slope_n = vec3(0.0, 1.0, 0.0);      // the land's slope over a metre: the plane the scans are laid on (rm_slope_proj)
 float g_gl_lw = 0.0, g_gl_scree_w = 0.0, g_gl_turf_w = 0.0;
+float g_wall_foot = 0.0, g_wall_near = 0.0;      // the bake, level ground within half a metre of a rock wall: the share of rubble at its foot; how near it is, 1 at the wall
 // The scans of rock and of scree: ONE name for the bake, which lays them, and for the frame, which puts their grain back. (From 2026-12-28
 // to 30 the bake had the new rock and the frame the grain of the old: yellow moss in stripes on brown banks, and a blur.)
 const int kGlRock = 7, kGlScree = 43;
