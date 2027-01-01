@@ -456,6 +456,15 @@ there is nothing to work out beforehand for them: a passenger's treads cost 1 - 
 `VIBE_NO_STAIR_FEET=1` leaves it out, `VIBE_LOG_STAIR_FEET=1` logs each step and what the looking costs. Tests: `[stair_walk]`
 in `vibe_anim_tests`.
 
+## The sprint's form (2027-01-01)
+
+Filmed from the side and measured with a pose tracker, a runner's hips are at 0.90 legs over the ankle (0.83 - 0.97) and the free knee folds to
+97 - 130 degrees. The generated takes: 0.79 - 0.85 and 77 - 90, the free foot a hand over the road - he lunged. `sprint_form`
+(`src/anim/offline/sprint_form.cpp`), before `ease_knees`, from 4 m/s: the hips raised to one height per stretch of the take (at most 0.16
+legs), the free ankle lifted to a runner's path by where it is under the hip, and where the leg ends the heel comes up and the foot tips over
+its toes. Hips 6 - 14 cm up, the free ankle 5 - 21, a heel 5 - 9. In the game 0.88 and 96 - 116. Tried first on the finished pose in
+the game: the standing foot slid 2.3 - 12 cm/s and the knee jumped 15 - 22 degrees, so it is in the takes (`--sprints`, below).
+
 ## The sprint's knees (2026-12-25)
 
 The generated sprint takes push off onto a knee locked at 5 degrees for two frames of the take (30 a second) and have it 40 - 57 degrees

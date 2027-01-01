@@ -2045,6 +2045,20 @@ void NpcsSys::npc_tick(float dt) {
     });
 }
 
+// A ROUND PAST SOMEBODY'S HEAD (2027-01-01; npc/cover_stance.h): every machine makes it of the shots it sees. Whether he goes on firing is
+// the fight's own affair (combat_ai.h shot_near).
+static float g_duck[kNpcBodies] = {};
+void NpcsSys::shot_past(glm::vec3 origin, glm::vec3 dir) {
+    const float l = glm::length(dir);
+    if (!(l > 1e-4f)) return;
+    for (size_t i = 0; i < eng.npc_bodies_.size() && i < size_t(kNpcBodies); ++i) {
+        const MpAvatar& a = eng.npc_bodies_[i];
+        if (!a.id || !a.drawn || a.corpse || a.unarmed) continue;
+        const float off = npc::combat::passes_by(origin, dir / l, a.eye);
+        if (off >= 0.0f && off < npc::combat::kDuckNear) g_duck[i] = npc::combat::kDuckFor;
+    }
+}
+
 void NpcsSys::npc_pose(float dt) {
     for (MpAvatar& a : eng.npc_bodies_) { a.present = false; a.drawn = false; }
     if (eng.npc_views_.empty() || eng.body_bones_.empty() || !eng.anim_set_.ok()) return;
@@ -2897,6 +2911,9 @@ void NpcsSys::npc_pose(float dt) {
         // ARMED AND AIMING (wanted_world.cpp: an armed person who fires, or has just): turned to the target, the rifle up
         glm::vec3 aim_at(0.0f);
         bool aims_w = near_[k].car < 0 && npc::armed::armed_now(v) && v.act == npc::Act::None && v.pose != npc::Pose::Sit && wanted_npc_aim(near_[k].view, aim_at);
+        // VIBE_TEST_STANCE=<n>[,1]: every officer with his pistol out holds himself so (npc/cover_stance.h Stance; 7 aims at the player too), 1: down behind his cover (pictures of each)
+        static const char* kStance = std::getenv("VIBE_TEST_STANCE");
+        if (kStance && kStance[0] == '7' && near_[k].car < 0 && npc::is_police(v.look) && npc::armed::armed_now(v) && v.act == npc::Act::None && v.pose != npc::Pose::Sit) { aims_w = true; aim_at = eng.player_.eye_position(); }
         // (a client is told only the shots - Event::NpcFire. An officer who stands or walks with his pistol out - Item::Pistol in
         //  his view, npc/officer_duty.h: he warns or holds somebody - aims it the way the host turned him, level.)
         if (!aims_w && eng.npc_->replica() && near_[k].car < 0 && npc::is_police(v.look) && npc::Item(v.item & 15) == npc::Item::Pistol && v.act == npc::Act::None && (v.pose == npc::Pose::Stand || v.pose == npc::Pose::Walk)) {
@@ -2986,36 +3003,66 @@ void NpcsSys::npc_pose(float dt) {
         anim::CharacterAnimationInput in;
         // IN A FIGHT (npc/cover_stance.h): crouched behind his cover, half up over it, leaning out past a corner, bent over on the run -
         // how far, eased for each body. It goes in as a player's own crouch does: the eye, the gun and where his shots leave come down with it.
-        float fight_duck = -1.0f, fight_deep = 0.0f, fight_lean = 0.0f;
+        float fight_duck = -1.0f, fight_deep = 0.0f, fight_lean = 0.0f, fight_lift = 0.0f, fight_back = 0.0f, fight_stoop = 0.0f, fight_ahead = 0.0f, fight_low = 0.0f, fight_tuck = 0.0f, fight_look = 1e9f;
+        bool fight_kneel = false; uint32_t fight_looks = 0;
         vibe::fn_part([&] {
-            struct Held { float crouch = 0.0f, deep = 0.0f, lean = 0.0f; uint32_t of = 0; };
+            struct Held { float crouch = 0.0f, deep = 0.0f, lean = 0.0f, lift = 0.0f, back = 0.0f, stoop = 0.0f, ahead = 0.0f, was = 0.0f, push = 0.0f, tuck = 0.0f; bool knee = false; float look_t = 0.0f; uint32_t looks = 0, of = 0; };
             static Held held[kNpcBodies];
             namespace cb = npc::combat;
             Held& h = held[size_t(body_of[k])];
             auto stance = cb::Stance(npc::manner_of(v.mood));
             bool down = npc::mood_of(v.mood) == npc::Mood::Hide, fights = npc::armed::armed_now(v) && near_[k].car < 0 && v.act == npc::Act::None && v.pose != npc::Pose::Sit &&
                 (down || npc::mood_of(v.mood) == npc::Mood::Calm);
-            // VIBE_TEST_STANCE=<n>[,1]: every officer with his pistol out holds himself so (npc/cover_stance.h Stance), 1: down behind his cover (pictures of each)
-            static const char* kStance = std::getenv("VIBE_TEST_STANCE");
             if (kStance && fights && npc::is_police(v.look)) { stance = cb::Stance(std::atoi(kStance) & 7); down = std::strstr(kStance, ",1") != nullptr; }
-            const cb::Hold want = fights ? cb::hold_of(stance, down, aims, run) : cb::Hold{};
+            const float pace = std::abs(v.speed);
+            const bool shows = aims && (!down || stance == cb::Stance::Blind);      // (down he does not aim, whatever the fight has him aim at)
+            // (on the knee when he has come to a stand, or nearly: braking he goes down onto it out of the last step; a step of half a metre is made crouched)
+            const bool slows = h.of == a.id && dt > 1e-4f && h.was - pace > 1.5f * dt;
+            const bool still = pace < (slows ? 1.7f : h.knee ? 0.45f : 0.20f);
+            cb::Hold want = fights ? cb::hold_of(stance, down, aims, run, still) : cb::Hold{};
+            float& duck = g_duck[size_t(body_of[k])];
+            const bool starts = duck > 0.0f && fights;
+            if (starts) want = cb::ducked(want, run);
+            duck = std::max(0.0f, duck - dt);
             const bool fresh = a.fresh_pose || h.of != a.id;
             h.of = a.id;
             const auto ease = [&](float& x, float to, float rate) { x = fresh ? to : x + (to - x) * (1.0f - std::exp(-rate * dt)); };
-            ease(h.crouch, want.crouch, want.crouch > h.crouch ? 9.0f : 6.5f);      // (down quicker than up)
-            ease(h.deep, want.deep, 8.0f);
+            // (HE THROWS HIMSELF INTO IT: filmed, the trunk is 31 degrees over in the first steps and 19 when he runs; braking it comes up)
+            const float gains = fresh || dt < 1e-4f ? 0.0f : glm::clamp((pace - h.was) / dt / 6.0f, -1.0f, 1.0f);
+            h.was = pace;
+            ease(h.push, run ? gains : 0.0f, 10.0f);
+            if (run && fights) want.stoop = std::max(want.stoop + (h.push > 0.0f ? 0.30f : 0.26f) * h.push, 0.02f);
+            h.knee = want.kneel;
+            ease(h.crouch, want.crouch, starts ? 16.0f : want.crouch > h.crouch ? 9.0f : 6.5f);      // (down quicker than up)
+            ease(h.deep, want.deep, starts ? 14.0f : 8.0f); ease(h.ahead, want.ahead, 8.0f);
             ease(h.lean, want.lean, 8.0f);
-            if (!fights && h.crouch < 0.02f) return;
+            ease(h.lift, want.lift, 9.0f); ease(h.back, want.back, 9.0f);
+            ease(h.stoop, want.stoop, starts || run ? 14.0f : 7.0f);
+            // HE LOOKS ROUND (filmed: who is down behind something looks to one side, to the other, back over it, a second or two each; on the
+            // run they look up at where the shots come from now and then)
+            h.look_t -= dt;
+            if (h.look_t <= 0.0f) { ++h.looks; h.look_t = run ? 0.55f + 0.5f * npc::crowd::hash01(v.id, h.looks) : 0.8f + 1.3f * npc::crowd::hash01(v.id, h.looks); }
+            if (fights && !shows && (down || run)) {
+                const float r = npc::crowd::hash01(v.id + 77u, h.looks);
+                if (run) { if ((h.looks & 1u) && r < 0.75f) { const glm::vec3 d = eng.player_.position - v.pos; fight_look = glm::clamp(std::remainder(std::atan2(d.x, -d.z) - s.yaw, 6.2831853f), -1.15f, 1.15f); } }
+                else fight_look = (h.looks % 3u) == 0u ? 0.0f : ((h.looks & 1u) ? 1.0f : -1.0f) * (0.45f + 0.65f * r);
+            }
+            if (!fights && h.crouch < 0.02f && h.deep < 0.02f) return;
+            ease(h.tuck, want.kneel && !shows ? 1.0f : 0.0f, 9.0f);
+            fight_tuck = h.tuck; fight_looks = h.looks; fight_kneel = want.kneel; fight_low = want.low; fight_ahead = h.ahead;
             fight_duck = h.crouch; fight_deep = h.deep; fight_lean = h.lean;
+            fight_lift = h.lift; fight_back = h.back; fight_stoop = h.stoop;
             s.crouch = h.crouch;
-            if (h.crouch > 0.05f || stance != cb::Stance::None) loop_nm = layer_nm = nullptr, loop_walk = false;      // (a walking clip is a whole body upright: crouched he steps aside by the animator's own crouched steps)
+            if (h.crouch > 0.05f || h.knee || h.deep > 0.05f || stance != cb::Stance::None) loop_nm = layer_nm = nullptr, loop_walk = false;      // (a walking clip is a whole body upright: crouched he steps aside by the animator's own crouched steps)
         });
         net::RemoteFrame rf = net::remote_animation_input(s, in, 1.0f);      // (the model's own size: theirs is their look's - not a player's soldier)
         if (fight_duck >= 0.0f) {
             const float out = npc::combat::kLeanReach * std::sin(fight_lean), low = fight_deep + npc::combat::kLeanReach * (1.0f - std::cos(fight_lean));
-            in.lean = fight_lean;
-            in.eye_local += glm::vec3(out, -low, 0.0f);
-            const glm::vec3 w = glm::vec3(rf.model[0]) * out - glm::vec3(0.0f, low, 0.0f);
+            in.lean = fight_lean; in.gun_lift = fight_lift; in.gun_back = fight_back; in.stoop = fight_stoop;
+            in.kneel = fight_kneel; in.kneel_low = fight_low;
+            if (fight_look < 1e8f) { in.has_look_at = true; in.look_at = glm::vec3(6.0f * std::sin(fight_look), 1.58f - low - 0.25f, -6.0f * std::cos(fight_look)); in.look_weight = 6.0f; in.look_id = 52000u + fight_looks; in.look_quick = true; }
+            in.eye_local += glm::vec3(out, -low, -fight_ahead);
+            const glm::vec3 w = glm::vec3(rf.model[0]) * out - glm::vec3(0.0f, low, 0.0f) - glm::vec3(rf.model[2]) * fight_ahead;
             rf.eye += w; rf.view_inv[3] += glm::vec4(w, 0.0f);
         }
         in.body_rest = eng.people_ ? eng.people_->rest_of(a.build) : std::span<const glm::vec3>();      // (what he holds is held by HIS arms: character_animator.cpp arms "THE GUN COMES TO THE ARMS")
@@ -3072,7 +3119,7 @@ void NpcsSys::npc_pose(float dt) {
         a.unarmed = !armed;
         g_holster[size_t(body_of[k])] = (npc::is_police(v.look) && !eng.pistol_gltf_[0].empty()) ? ((armed && npc::Item(v.item & 15) != npc::Item::Rifle) ? uint8_t(2) : uint8_t(1)) : uint8_t(0);
         if (!armed) in.held = anim::HeldItem::None;     // (nothing in the hands)
-        in.aiming = aims && !hiding;
+        in.aiming = aims && (!hiding || fight_lift > 0.02f);      // (pinned, he stays down and holds it up over his cover)
         in.arms_over_clip = armed && v.act == npc::Act::None;      // (the gun's arms over his walk / idle clip: character_animator.h)
         in.holstered = holstering;
         // THE WEAPON HOLD (2026-12-10, agent "cops"; the owner: "their gun posture is really bad"). An armed person holds THE gun
@@ -3098,13 +3145,17 @@ void NpcsSys::npc_pose(float dt) {
         a.pistol = armed && new_hold && !eng.pistol_gltf_[0].empty() && npc::is_police(v.look) && npc::Item(v.item & 15) != npc::Item::Rifle;
         static const bool kAllPistol = std::getenv("VIBE_TEST_NPC_PISTOL") != nullptr;      // VIBE_TEST_NPC_PISTOL=1: every armed person holds the service pistol (pictures of the two-hand hold on a guard at his post)
         if (kAllPistol && armed && new_hold && !eng.pistol_gltf_[0].empty()) a.pistol = true;
-        if (a.pistol) a.animator->weapon = anim::pistol::def(eng.pistol_muzzle_);      // (anim/pistol_hold.h: the two-hand hold, the holster, the reload)
+        if (a.pistol) {
+            a.animator->weapon = anim::pistol::def(eng.pistol_muzzle_);      // (anim/pistol_hold.h: the two-hand hold, the holster, the reload)
+            if (fight_tuck > 0.0f) anim::pistol::close_to_chest(a.animator->weapon, fight_tuck);      // (down on his knee)
+        }
         else if (armed && new_hold) {
             // A body slot may have just held a pistol or a gallery rifle.
             a.animator->weapon = anim::default_rifle();
             eng.sys<BodySys>().held_weapon_def(a.animator->weapon, true, true);
         }
         else if (armed) a.animator->weapon = anim::default_rifle();
+        in.one_hand = in.one_hand_now = a.pistol && run && !holstering;      // (running he has it in the swinging hand, the other arm free: both hands on it he ran like a man with a tray)
         vibe::fn_part([&] {
         {   // (an officer's reload - wanted_world.cpp, the host's: the support hand to the belt and the magazine well)
             static bool rl_on[kNpcBodies] = {};
@@ -3117,7 +3168,7 @@ void NpcsSys::npc_pose(float dt) {
         }
         });
         if (armed) in.carry = new_hold ? (run ? 1.0f : 0.0f) : 1.0f;
-        if (aims && new_hold && !performing) {
+        if (aims && new_hold && !performing && (!hiding || fight_lift > 0.02f || fight_duck < 0.0f)) {
             in.sight_aim = true;
             in.has_aim_point = true;
             in.aim_point = glm::vec3(glm::inverse(rf.model) * glm::vec4(aim_at, 1.0f));
@@ -4819,7 +4870,7 @@ void NpcsSys::npc_pose(float dt) {
                     const auto md = a.animator->model();
                     const glm::vec3 gr(Wm * glm::vec4(wd.grip_r, 1.0f)), gl(Wm * glm::vec4(wd.grip_l, 1.0f));
                     log::infof("[npc-hold] body %u pistol %d lod %d | held %d aiming %d sight_aim %d aim_point %d carry %.2f crouch %.2f stow %d reload %d action %d hold_hands %d | sight w %.2f grid %.2f | wrist-grip R %.3f L %.3f m | gun at (%.2f, %.2f, %.2f) model, bore (%.2f, %.2f, %.2f)",
-                               a.id, int(a.pistol), int(a.lod), int(r.in.held), int(r.in.aiming), int(r.in.sight_aim), int(r.in.has_aim_point), double(r.in.carry), double(r.in.crouch), int(r.in.stow), int(r.in.reloading), int(r.in.action_clip), int(r.in.hold_hands),
+                               a.id, int(a.pistol), int(a.lod), int(r.in.held), int(r.in.aiming), int(r.in.sight_aim), int(r.in.has_aim_point), double(r.in.carry), double(r.in.crouch + 10.0f * float(r.in.kneel)), int(r.in.stow), int(r.in.reloading), int(r.in.action_clip), int(r.in.hold_hands),
                                double(a.animator->sight_weight()), double(a.animator->aim_grid_weight()),
                                hr >= 0 && size_t(hr) < md.size() ? double(glm::distance(glm::vec3(md[size_t(hr)][3]), gr)) : -1.0, hl >= 0 && size_t(hl) < md.size() ? double(glm::distance(glm::vec3(md[size_t(hl)][3]), gl)) : -1.0,
                                double(gr.x), double(gr.y), double(gr.z), double(-Wm[2][0]), double(-Wm[2][1]), double(-Wm[2][2]));
@@ -4832,6 +4883,8 @@ void NpcsSys::npc_pose(float dt) {
             // (VIBE_LOG_NPC_ANIM: the transition log - npc_anim_log.h)
             if (npc_anim_log::on() && r.person && r.view >= 0 && size_t(r.view) < eng.npc_views_.size())
                 npc_anim_log::get().body(a.id, eng.npc_views_[size_t(r.view)], r.in, r.rf.model, *a.animator, life_now, r.in.dt);
+            if (npc_walk_trace::bodies() && !r.skip && r.person && r.view >= 0 && size_t(r.view) < eng.npc_views_.size())
+                npc_walk_trace::person(a.id, eng.npc_views_[size_t(r.view)], r.in, r.rf.model, *a.animator, life_now);
             if (npc_walk_trace::file() && !r.skip && r.person && r.view >= 0 && size_t(r.view) < eng.npc_views_.size())
                 npc_walk_trace::body(a.id, eng.npc_views_[size_t(r.view)], r.in, r.rf.model, *a.animator, life_now);
             if (const float tr = talkarms::radius(); tr > 0.0f && !r.skip && a.lod <= 1 && r.in.dt > 1e-4f && !r.in.seated && glm::length(r.in.velocity) < 0.2f && glm::distance(glm::vec3(r.rf.model[3]), eng.player_.position) < tr)

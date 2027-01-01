@@ -17,7 +17,8 @@
 //
 // Hooks: VIBE_LOG_CAR_DAMAGE=1 (every shot at a car), VIBE_TEST_CAR_SHOOT=<car>,<frame>,<what>,<n>
 // (the player turns to that car - jeep_all_ index, or -1: the nearest NPC car - and fires n laser
-// shots 8 frames apart at what: 0 its front left tyre, 1 its engine bay, 2 its fuel tank; ,0 at the end: the
+// shots 8 frames apart at what: 0 its front left tyre, 1 its engine bay, 2 its fuel tank,
+// 3 a row along the side that faces him, every third one at its windows; ,0 at the end: the
 // player does not turn - the shot goes off to the side of the view, for a picture of the beam).
 #include "engine/world_sound.h"
 #include "engine/vk_engine/internal.h"
@@ -32,6 +33,8 @@
 #include "engine/car_damage.h"
 #include "engine/car_crashfx.h"
 #include "engine/gpu_particles.h"
+#include "engine/impact_sparks.h"
+#include "engine/vk_engine/player/gun_fx_api.h"
 #include "engine/fire_plume.h"
 #include "engine/net/net.h"
 #include "engine/log.h"
@@ -170,6 +173,20 @@ bool CarCrashSys::car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::v
     return true;
 }
 
+auto CarCrashSys::car_at(glm::vec3 p, float skin) const -> JeepState* {
+    if (!eng.cdmg_) return nullptr;
+    const auto holds = [&](const JeepState& J) {
+        if (!J.posed || glm::distance(glm::vec3(J.st.body[3]), p) > 9.0f) return false;
+        glm::vec3 lo(-0.9f, 0.2f, -2.2f), hi(0.9f, 1.5f, 2.2f);
+        if (auto it = eng.cdmg_->models.find(J.dir); it != eng.cdmg_->models.end() && it->second) { lo = it->second->shape.lo; hi = it->second->shape.hi; }
+        const glm::vec3 l(glm::inverse(J.st.body) * glm::vec4(p, 1.0f));
+        return l.x > lo.x - skin && l.x < hi.x + skin && l.y > lo.y + 0.06f && l.y < hi.y + skin && l.z > lo.z - skin && l.z < hi.z + skin;
+    };
+    for (JeepState* J : eng.jeep_all_) if (J && holds(*J)) return J;
+    for (const NpcCar& nc : eng.npc_cars_) if (nc.agent >= 0 && holds(*nc.car)) return nc.car;
+    return nullptr;
+}
+
 void CarCrashSys::car_shot_apply(JeepState& J, glm::vec3 hit, glm::vec3 dir, bool ours, size_t panel, glm::vec3 normal, float scale) {
     if (!eng.cdmg_ || g_off()) return;
     auto* C = eng.cdmg_->car(J, true);
@@ -188,16 +205,33 @@ void CarCrashSys::car_shot_apply(JeepState& J, glm::vec3 hit, glm::vec3 dir, boo
     const car_damage::ShotOut o = car_damage::shot(C->st, C->model->pieces, lp, ld, C->model->toughness, scale);
     ++C->changes; C->placed_dirty = true;
     if (eng.world_sound_) eng.world_sound_->impact(o.tyre >= 0 ? impact_audio::Tyre : impact_audio::Panel, hit);
-    // sparks off the metal (a tyre: a puff of rubber dust instead)
+    // sparks off the metal (a tyre: its air comes out in a thin jet with crumbs of rubber instead)
     if (gpup::on()) {
-        gpup::Burst s; s.kind = o.tyre >= 0 ? gpup::Smoke : gpup::Spark;
-        s.count = o.tyre >= 0 ? 6 : 10;
+        gpup::Burst s; s.kind = o.tyre >= 0 ? gpup::Debris : gpup::Spark;
+        s.count = o.tyre >= 0 ? 8 : 10;
         s.pos = hit - dir * 0.03f; s.pos_jit = glm::vec3(0.02f);
-        s.vel = glm::reflect(dir, glm::normalize(-dir + glm::vec3(0.0f, 0.3f, 0.0f))) * (o.tyre >= 0 ? 1.5f : 6.0f); s.cone = 0.5f; s.speed_jit = 0.6f; s.vel_jit = 1.0f;
-        s.size = o.tyre >= 0 ? 0.10f : 0.0016f; s.life = o.tyre >= 0 ? 1.2f : 0.3f; s.life_jit = 0.4f;      // (steel's flecks: engine/impact_sparks.h, 2026-12-04)
-        s.color = o.tyre >= 0 ? glm::vec3(0.3f) : glm::vec3(1.0f, 0.6f, 0.25f); s.opacity = o.tyre >= 0 ? 0.5f : 1.0f;
+        const glm::vec3 n = glm::dot(normal, normal) > 0.5f && glm::dot(normal, dir) < 0.0f ? glm::normalize(normal) : glm::normalize(-dir + glm::vec3(0.0f, 0.3f, 0.0f));
+        s.vel = glm::normalize(n + glm::reflect(dir, n) * 0.8f) * (o.tyre >= 0 ? 2.6f : 6.0f); s.cone = 0.5f; s.speed_jit = 0.6f; s.vel_jit = 1.0f;
+        s.size = o.tyre >= 0 ? 0.006f : 0.0016f; s.life = o.tyre >= 0 ? 2.2f : 0.3f; s.life_jit = 0.4f;      // (steel's flecks: engine/impact_sparks.h, 2026-12-04)
+        s.color = o.tyre >= 0 ? glm::vec3(0.03f) : glm::vec3(1.0f, 0.6f, 0.25f);
         s.floor_y = eng.sys<CarGroundSys>().car_ground(hit.x, hit.z) - 0.02f;
         gpup::emit(s);
+        if (o.tyre >= 0) { gunfx_wisp(hit + n * 0.01f, n, 0.8f, 0.55f, 0.6f); gunfx_wisp(hit + n * 0.01f, glm::normalize(n + glm::vec3(0.0f, 0.35f, 0.0f)), 0.6f, 0.75f, 0.9f); }
+        // ON SHEET METAL (2027-01-01): the strike's flash and its wisp, now and then a ricochet (gun_fx.cpp), and the paint that
+        // springs off round the dent: flakes of the panel's own colour, with a little of the filler under it
+        if (o.tyre < 0) {
+            if (gunfx_impact(hit, n, dir, int(impact_sparks::Mat::Metal), s.floor_y) && eng.world_sound_) eng.world_sound_->impact(impact_audio::Ricochet, hit);
+            glm::vec3 paint(0.6f);
+            if (panel < eng.jeep_draw_.size()) { const auto& g = eng.jeep_draw_[panel]; paint = g.tex_albedo >= 0 ? g.tint * 0.75f : g.fallback; }
+            gpup::Burst f; f.kind = gpup::Debris; f.count = 7;
+            f.pos = hit + n * 0.015f; f.pos_jit = glm::vec3(0.02f);
+            f.vel = n * 2.4f + glm::vec3(0.0f, 0.7f, 0.0f); f.cone = 0.5f; f.speed_jit = 0.6f; f.vel_jit = 0.8f;
+            f.size = 0.0045f; f.size_jit = 0.6f; f.life = 2.4f; f.life_jit = 0.4f;
+            f.color = glm::clamp(paint, glm::vec3(0.02f), glm::vec3(0.9f)); f.floor_y = s.floor_y;
+            gpup::emit(f);
+            f.count = 3; f.size = 0.003f; f.color = glm::vec3(0.42f, 0.40f, 0.38f);
+            gpup::emit(f);
+        }
     }
     // the NPC world: people hear it; its car brakes to a stop (a blown tyre, a hot engine: at once; else it may drive on)
     int agent = -1;
@@ -345,11 +379,16 @@ void CarCrashSys::car_shot_tick(float dt) {
                 glm::vec3 l = what == 0 ? J->wheel_pos[0] + glm::vec3(-0.5f * J->wheel_width, 0.0f, 0.0f)
                             : what == 1 ? glm::vec3(0.0f, lo.y + 0.45f * (hi.y - lo.y), lo.z + (J->tune.rear_engine ? .96f:.04f) * len)
                                         : glm::vec3(lo.x * 0.95f, lo.y + 0.30f * (hi.y - lo.y), lo.z + (J->tune.rear_engine ? .55f:.80f) * len);
+                if (what == 3) {
+                    const int i = f / 8;
+                    const float side = glm::dot(eye - glm::vec3(J->st.body[3]), glm::vec3(J->st.body[0])) < 0.0f ? lo.x : hi.x;
+                    l = glm::vec3(side * 0.9f, lo.y + (i % 3 == 2 ? 0.74f : 0.42f + 0.05f * float(i % 4)) * (hi.y - lo.y), lo.z + (0.16f + 0.62f * std::fmod(float(i) * 0.618f, 1.0f)) * len);
+                }
                 const glm::vec3 p(J->st.body * glm::vec4(l, 1.0f));
                 const glm::vec3 d = glm::normalize(p - eye);
                 if (turn) { eng.player_.yaw = std::atan2(d.x, -d.z); eng.player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f)); }
-                eng.sys<CombatSys>().fire_projectile(eye, d, false);
-                log::infof("[car shot] test: shot %d of %d at %s of %s at (%.1f, %.1f, %.1f), %.1f m away (eye %.1f %.1f %.1f)", f / 8 + 1, n, what == 0 ? "the front left tyre" : what == 1 ? "the engine bay" : "the fuel tank", J->dir.c_str(), double(p.x), double(p.y), double(p.z), double(glm::distance(p, eye)), double(eye.x), double(eye.y), double(eye.z));
+                eng.sys<CombatSys>().fire_projectile(eye, d, what == 3);
+                log::infof("[car shot] test: shot %d of %d at %s of %s at (%.1f, %.1f, %.1f), %.1f m away (eye %.1f %.1f %.1f)", f / 8 + 1, n, what == 0 ? "the front left tyre" : what == 1 ? "the engine bay" : what == 3 ? "the side" : "the fuel tank", J->dir.c_str(), double(p.x), double(p.y), double(p.z), double(glm::distance(p, eye)), double(eye.x), double(eye.y), double(eye.z));
             }
         }
     }

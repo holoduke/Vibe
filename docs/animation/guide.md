@@ -20,6 +20,9 @@ src/anim/                    library vibe_anim: glm + ozz, no Vulkan, no engine 
   aim_grid.h, aim_grid_data.inc  the nine-way aim pose grids by weapon class - a shouldered rifle, a pistol in two hands
                                (aim_grid_pistol_data.inc) - (aim_grid.md; data from tools/anim/aim_grid.py)
   pistol_hold.h                the service pistol's WeaponDef: two-hand hold, hip holster, reload (aim_grid.md "The pistol")
+  pistol_kick.h                a pistol's shot in the hands, by the clock (measured on film)
+  kneel.h, kneel_layer.cpp     down on one knee and up again (in.kneel, in.kneel_low; docs/systems/gameplay.md "Measured on real film")
+  posture.h, posture_layer.cpp leaning into a gun that is up or firing, the face along it, on whatever pose comes in
   anim_lod.h                   levels of detail
   offline/                     BVH import, retargeting, validation, cooking (never linked into the game)
 src/engine/vk_engine/player_body.cpp   gathers the input, writes the bone palette, draws; debug overlay

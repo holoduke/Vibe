@@ -24,6 +24,7 @@
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/talk.h"
 #include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/peek.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/cargo_ship.h"
 #include "engine/vk_engine/systems/car_seats.h"
@@ -264,6 +265,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     body_aim_ = state_ == State::Playing && !terrain_edit_mode_ && gun_in_hand() && (in.alt_fire_held || kTestAim);
     if (state_ != State::Playing) last_pin_ = game::PlayerInput{};
     sys<BodySys>().tps_keys(in);                      // T: third person; middle mouse: the other shoulder (tps.cpp)
+    sys<PeekSys>().tick(last_frame_dt_, in.fire_held);      // (aiming he leans out past a corner, comes up over a car: player/peek.cpp)
     if (in.fly_key && !prev_fly_key_ && state_ == State::Playing) {
         fly_mode_ = !fly_mode_;
         sys<CharterSys>().leave();

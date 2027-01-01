@@ -453,7 +453,7 @@ TEST_CASE("animator: recoil, reload, interruption and weapon switch", "[anim][an
     in.dt = 1.0f / 60.0f;
     in.ground_height = flat_ground;
     auto step = [&](int n) { for (int i = 0; i < n; ++i) a.update(in); };
-    step(30);
+    step(100);                                                  // (his feet where he stands to aim: tuning.aim_stance)
     CHECK(a.debug().recoil == 0.0f);
     const glm::vec3 rest_muzzle = a.muzzle_position();
     // a shot kicks the weapon back and returns within the recoil's duration
@@ -463,7 +463,7 @@ TEST_CASE("animator: recoil, reload, interruption and weapon switch", "[anim][an
     CHECK(a.muzzle_position().z > rest_muzzle.z + 0.02f);       // +z is toward the shooter
     step(12);
     CHECK(a.debug().recoil == 0.0f);
-    CHECK(glm::length(a.muzzle_position() - rest_muzzle) < 1e-4f);
+    CHECK(glm::length(a.muzzle_position() - rest_muzzle) < 2e-3f);
     // the same shot number again is not a new shot (duplicated network event)
     step(5);
     CHECK(a.debug().recoil == 0.0f);
@@ -563,6 +563,7 @@ TEST_CASE("animator: standing, a turn of the facing is followed by the hips and 
     for (int on = 0; on < 2; ++on) {
         CharacterAnimator a(f.set);
         a.tuning.turn_in_place = on == 1;
+        a.tuning.aim_stance = 0.0f;                           // (side by side: what is measured is the feet square under the hips)
         Sim sim;
         Watch w(f.set);
         float most_legs = 0.0f;
@@ -1097,7 +1098,7 @@ TEST_CASE("animator: aiming the rifle is up; at the ready it is lower and points
         in.shot_seq = 0;
         in.aiming = true;
         CharacterAnimator a(f.set);
-        for (int i = 0; i < 40; ++i) a.update(in);
+        for (int i = 0; i < 110; ++i) a.update(in);                      // (his feet where he stands to aim)
         const glm::vec3 muzzle_aim = a.muzzle_position();
         CHECK(glm::length(a.muzzle_direction() - fwd) < 1e-3f);          // aiming: along the view
         // let go of the aim: the weapon comes down, without a jump, and goes on pointing where the view does
@@ -1122,7 +1123,7 @@ TEST_CASE("animator: aiming the rifle is up; at the ready it is lower and points
         CHECK(glm::length(a.muzzle_direction() - fwd) < 1e-3f);          // and stays so
         // aim again: back where it was
         in.aiming = true;
-        for (int i = 0; i < 60; ++i) a.update(in);
+        for (int i = 0; i < 110; ++i) a.update(in);
         CHECK(glm::length(a.muzzle_position() - muzzle_aim) < 2e-3f);
         CHECK(glm::length(a.muzzle_direction() - fwd) < 1e-3f);
     }

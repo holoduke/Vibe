@@ -1,4 +1,5 @@
 #include "game/player.h"
+#include "game/peek.h"
 #include "game/step_ease.h"
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +25,8 @@ glm::vec3 Player::forward() const {
 glm::vec3 Player::right() const {
     return { std::cos(yaw), 0.0f, std::sin(yaw) };
 }
+
+glm::vec3 Player::peek_offset() const { return right() * peek_side - glm::vec3(0.0f, peek::drop_of(peek_side), 0.0f); }
 
 glm::mat4 Player::view_matrix() const {
     // In double precision: "eye + forward" in floats rounds the look direction once the eye is far

@@ -118,6 +118,75 @@ std::vector<uint8_t> MotionDatabaseBuilder::serialize() const {
 static const double kCruisePercentile = 0.95;
 static const size_t kCruiseFrames = 300;
 
+namespace {
+// Eased by three boxes of 2 r + 1 frames (nearly a Gaussian), beyond the ends as the take goes on through its end point.
+void ease(std::vector<double>& v, int r, bool loop, double lap) {
+    const int n = int(v.size()), pad = 3 * r;
+    std::vector<double> a(size_t(n + 2 * pad)), sum(a.size() + 1);
+    for (int i = -pad; i < n + pad; ++i)
+        if (loop) { const int k = (i % n + n) % n; a[size_t(i + pad)] = v[size_t(k)] + lap * double((i - k) / n); }
+        else a[size_t(i + pad)] = i < 0 ? 2.0 * v.front() - v[size_t(std::min(-i, n - 1))] : i >= n ? 2.0 * v.back() - v[size_t(std::max(2 * (n - 1) - i, 0))] : v[size_t(i)];
+    int lo = 0, hi = int(a.size());
+    for (int pass = 0; pass < 3; ++pass) {
+        sum[size_t(lo)] = 0.0;
+        for (int i = lo; i < hi; ++i) sum[size_t(i + 1)] = sum[size_t(i)] + a[size_t(i)];
+        lo += r; hi -= r;
+        for (int i = lo; i < hi; ++i) a[size_t(i)] = (sum[size_t(i + r + 1)] - sum[size_t(i - r)]) / double(2 * r + 1);
+        // (the next pass sums from lo on)
+    }
+    for (int i = 0; i < n; ++i) v[size_t(i)] = a[size_t(i + pad)];
+}
+}  // namespace
+
+void step_sway(const std::vector<double>& x, const std::vector<double>& z, const std::vector<double>& h, float rate, bool loop, StepSway* out) {
+    const int n = int(x.size()), r = std::max(1, int(std::lround(0.45f * rate)));
+    if (n < 3 * r) return;
+    // (eased, and what the easing took off eased and given back: a bend in the path and a change of pace are not swings)
+    auto steady = [&](const std::vector<double>& v) {
+        const double lap = loop ? v.back() - v.front() + (v.back() - v[size_t(n - 2)] + v[1] - v[0]) * 0.5 : 0.0;
+        std::vector<double> a = v, left(v.size());
+        ease(a, r, loop, lap);
+        for (size_t i = 0; i < v.size(); ++i) left[i] = v[i] - a[i];
+        ease(left, r, loop, 0.0);
+        for (size_t i = 0; i < v.size(); ++i) a[i] += left[i];
+        return a;
+    };
+    const std::vector<double> sx = steady(x), sz = steady(z), sh = steady(h);
+    for (int i = 0; i < n; ++i) {
+        const size_t k = size_t(i), a = size_t(std::max(i - 1, 0)), b = size_t(std::min(i + 1, n - 1));
+        const double per = double(rate) / double(b - a), c = std::cos(sh[k]), s = std::sin(sh[k]);
+        const double vx = (sx[b] - sx[a]) * per, vz = (sz[b] - sz[a]) * per, turn = std::abs(sh[b] - sh[a]) * per, dx = x[k] - sx[k], dz = z[k] - sz[k];
+        const float pace = float(std::sqrt(vx * vx + vz * vz));
+        auto s01 = [](float u) { u = std::clamp(u, 0.0f, 1.0f); return u * u * (3.0f - 2.0f * u); };
+        const float w = s01((pace - 0.35f) / 0.35f) * (1.0f - s01((float(turn) - 0.25f) / 0.50f));
+        StepSway& o = out[i];
+        o.x = w * std::clamp(float(c * dx + s * dz), -0.06f, 0.06f);
+        o.yaw = w * std::clamp(float(h[k] - sh[k]), -0.20f, 0.20f);
+        o.way_x += w * (float(c * vx + s * vz) - o.way_x);
+        o.way_z += w * (float(c * vz - s * vx) - o.way_z);
+    }
+}
+
+void MotionDatabase::find_sway() {
+    sway_.assign(frames_, {});
+    for (uint32_t f = 0; f < frames_; ++f) { sway_[f].way_x = info_[f].root_vel_x; sway_[f].way_z = info_[f].root_vel_z; }
+    const float dt = 1.0f / rate_;
+    std::vector<double> x, z, h;
+    for (const MotionRange& rg : ranges_) {
+        const int n = int(rg.count);
+        if ((rg.tags & kTagJump) || n < 12) continue;
+        x.assign(size_t(n), 0.0); z = h = x;
+        for (int i = 1; i < n; ++i) {
+            const MotionFrameInfo& a = info_[rg.first + uint32_t(i - 1)];
+            const double c = std::cos(h[size_t(i - 1)]), s = std::sin(h[size_t(i - 1)]);      // (out of the root's frame: turned right by h)
+            x[size_t(i)] = x[size_t(i - 1)] + dt * (c * a.root_vel_x - s * a.root_vel_z);
+            z[size_t(i)] = z[size_t(i - 1)] + dt * (s * a.root_vel_x + c * a.root_vel_z);
+            h[size_t(i)] = h[size_t(i - 1)] + dt * a.yaw_rate;
+        }
+        step_sway(x, z, h, rate_, false, &sway_[rg.first]);
+    }
+}
+
 bool MotionDatabase::load(const uint8_t* data, size_t size, uint64_t rig_id, std::string* why) {
     *this = MotionDatabase{};
     auto fail = [&](const char* s) { if (why) *why = s; *this = MotionDatabase{}; return false; };
@@ -166,6 +235,7 @@ bool MotionDatabase::load(const uint8_t* data, size_t size, uint64_t rig_id, std
     for (const MotionJump& j : jumps_)
         if (!(j.takeoff < j.land && j.land < frames_ && j.apex >= j.takeoff && j.apex <= j.land && range_of_[j.takeoff] == range_of_[j.land]))
             return fail("motion database: bad jump entry");
+    find_sway();
     // The boxes the search prunes with.
     {
         const uint32_t S = uint32_t(MotionSchema::kStride), blocks = (frames_ + kBlock - 1) / kBlock;
@@ -222,7 +292,7 @@ void MotionDatabase::normalise(const float* raw, float* out) const {
 
 size_t MotionDatabase::memory_bytes() const {
     return feat_.size() * sizeof(float) + info_.size() * sizeof(MotionFrameInfo) + range_of_.size() * sizeof(uint32_t) +
-           ranges_.size() * sizeof(MotionRange) + jumps_.size() * sizeof(MotionJump);
+           ranges_.size() * sizeof(MotionRange) + sway_.size() * sizeof(StepSway) + jumps_.size() * sizeof(MotionJump);
 }
 
 namespace {

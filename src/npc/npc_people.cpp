@@ -2026,28 +2026,51 @@ void World::Impl::step_person(Agent& a, float dt) {
             const glm::vec2 u = d / dist;
             // Blend into an officer's run and slow down on the last strides.
             // Report the distance actually travelled to the gait matcher.
+            const glm::vec2 was(a.pos.x, a.pos.z);
+            const bool barred = a.fight && a.held_up.tick(was, dt);      // (against a car: he stands, and tries on)
             float pace=v;
+            // A DASH from cover to cover (2027-01-01): he turns to where he runs - at a body's rate, and while he is not yet turned he
+            // is slow -, pushes off at what legs can do (13 m/s2 until then, and turned round in one picture), and over his last steps
+            // brakes and turns to whom he fights.
+            const bool dash = a.fight && v > 2.2f && (dist > 1.1f || a.fight_through);
             if (a.fight && a.role==Officer) {
-                const float brake=a.fight_through ? 1e3f : std::sqrt(2.f*9.f*std::max(0.f,dist-.18f));
-                pace=std::min({v,std::max(a.walk_v,0.f)+13.f*dt,brake});
+                const float brake=a.fight_through ? 1e3f : std::sqrt(2.f*6.f*std::max(0.f,dist-.18f));
+                const float turned=dash ? std::max(.3f,std::cos(std::remainder(yaw_of(u)-a.yaw,6.2831853f))) : 1.f;
+                pace=std::min({v*turned,std::max(a.walk_v,0.f)+7.f*dt,std::max(brake,.5f)});
             }
             const float st = std::min(pace*dt,dist);
-            glm::vec3 next = a.pos + glm::vec3(u.x, 0.0f, u.y) * st;
+            glm::vec2 go = u;
+            if (a.fight) {                 // (round the others, not through them: avoid.h run_round)
+                glm::vec2 men[8]; int n = 0;
+                for (const Agent& o : agents) {
+                    if (&o == &a || o.kind != Kind::Person || o.hidden || o.gone > 0.0f) continue;
+                    const glm::vec2 r(o.pos.x - a.pos.x, o.pos.z - a.pos.z);
+                    if (glm::dot(r, r) > 6.3f || std::abs(o.pos.y - a.pos.y) > 1.5f) continue;
+                    men[n] = glm::vec2(o.pos.x, o.pos.z);
+                    if (++n == 8) break;
+                }
+                if (n) go = run_round(glm::vec2(a.pos.x, a.pos.z), u, dist, men, n);
+                if (solid && go != u && go != glm::vec2(0.0f) && solid(a.pos + glm::vec3(go.x, 0.0f, go.y) * (st + 0.1f), 0.35f)) go = u;      // (a wall or the car's side there: straight on)
+            }
+            glm::vec3 next = a.pos + glm::vec3(go.x, 0.0f, go.y) * st;
             // (on the open land: its height, no climbing more than a step; on a floor - away from the land's height - level)
-            bool ok = true;
+            bool ok = go != glm::vec2(0.0f);
             if (ground_h) {
                 const float g0 = ground_h(a.pos.x, a.pos.z), g1 = ground_h(next.x, next.z);
-                if (std::abs(g0 - a.pos.y) < 0.5f) { next.y = g1; ok = std::abs(g1 - a.pos.y) <= 1.0f + 0.4f * st; }      // (a step: as an officer's, npc/officer_scene.h kOfficerStep)
+                if (std::abs(g0 - a.pos.y) < 0.5f) { next.y = g1; ok = ok && std::abs(g1 - a.pos.y) <= 1.0f + 0.4f * st; }      // (a step: as an officer's, npc/officer_scene.h kOfficerStep)
             }
             if (ok && solid && solid(next, 0.35f)) ok = false;
             if (ok) {
                 a.pos=next;
                 a.speed=a.walk_v=a.fight && a.role==Officer && dt>0.f ? st/dt : v;
-                a.pose=a.speed>2.2f ? Pose::Run : Pose::Walk;
+                a.pose=a.speed>(dash && a.role==Officer ? .6f : 2.2f) ? Pose::Run : Pose::Walk;
                 const glm::vec2 face(a.fight_face.x - next.x, a.fight_face.z - next.z);
-                if (a.fight && a.pose == Pose::Walk && !(a.injury_limit > 0.f && a.injury_limit < .8f) && glm::dot(face, face) > 0.01f)
+                if (a.fight && !dash && (a.pose == Pose::Walk || v > 2.2f) && !(a.injury_limit > 0.f && a.injury_limit < .8f) && glm::dot(face, face) > 0.01f)
                     a.yaw += std::clamp(std::remainder(yaw_of(face) - a.yaw, 6.2831853f), -5.0f * dt, 5.0f * dt);
-                else a.yaw = yaw_of(u);
+                else if (!a.fight) a.yaw = yaw_of(u);
+                else a.yaw += std::clamp(std::remainder(yaw_of(go) - a.yaw, 6.2831853f), -8.0f * dt, 8.0f * dt);
+                a.held_up.stepped(was, st);
+                if (barred) { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; }
             }
             else { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; if (!a.fight) { a.fight_back = false; a.style = a.fight_home_style; } }      // (on his way back and barred: his day goes on from here)
         } else {

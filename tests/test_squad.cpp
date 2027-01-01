@@ -1,6 +1,7 @@
 // The armed people fight together (npc/squad.h, npc/combat_ai.h).
 #include <catch2/catch_test_macros.hpp>
 
+#include "npc/avoid.h"
 #include "npc/combat_ai.h"
 
 using namespace vibe::npc::combat;
@@ -171,7 +172,11 @@ TEST_CASE("cover: how he holds himself - down, over, round the corner", "[squad]
     }
     CHECK(hold_of(Stance::Left, false, true, false).lean < -0.3f); CHECK(hold_of(Stance::LowRight, false, true, false).lean > 0.3f);
     CHECK(hold_of(Stance::LowRight, false, false, false).lean == 0.0f);      // (no lean before he aims)
-    CHECK(hold_of(Stance::Over, false, false, true).crouch > 0.0f); CHECK(hold_of(Stance::None, false, false, true).crouch == 0.0f);
+    // on the run his hips stay up - under 0.5 or he sneaks at a run's pace, shot past or not - and his trunk goes forward
+    for (int i = 0; i < 8; ++i) {
+        const Hold r = hold_of(Stance(i), false, false, true), d = ducked(r, true);
+        CHECK(r.crouch < 0.12f); CHECK(d.crouch < 0.12f); CHECK(r.stoop > 0.05f); CHECK(d.stoop > r.stoop); CHECK(d.stoop < 0.65f);
+    }
 }
 
 TEST_CASE("squad: behind a car he comes up over it and round its corner, by turns, and is down in between", "[squad][fight]") {
@@ -194,4 +199,88 @@ TEST_CASE("squad: behind a car he comes up over it and round its corner, by turn
         else if (o.stance == Stance::LowLeft || o.stance == Stance::LowRight) ++round_it;
     }
     CHECK(over_it > 100); CHECK(round_it > 100); CHECK(down > 200);
+}
+
+TEST_CASE("who steps and is pushed back stands still, and walks on when he gets on", "[squad][fight]") {
+    vibe::npc::HeldUp h;
+    glm::vec2 at(0.0f);
+    const float dt = 1.0f / 60.0f;
+    int ran = 0;
+    for (int i = 0; i < 60; ++i) { if (!h.tick(at, dt)) ++ran; h.stepped(at, 0.07f); }      // (a car's side: back where he was each time)
+    CHECK(ran < 14);
+    CHECK(h.on);
+    for (int i = 0; i < 20; ++i) { h.tick(at, dt); h.stepped(at, 0.002f); at.x += 0.002f; }
+    CHECK_FALSE(h.on);
+    for (int i = 0; i < 60; ++i) { CHECK_FALSE(h.tick(at, dt)); h.stepped(at, 0.07f); at.x += 0.06f; }      // (a free run, a little pushed aside)
+}
+
+TEST_CASE("a round past his head makes him duck, one fired beside him or the other way does not", "[squad]") {
+    namespace cb = vibe::npc::combat;
+    const glm::vec3 eye(0.0f, 1.6f, 0.0f), o(20.0f, 1.6f, 0.0f);
+    CHECK(cb::passes_by(o, { -1.0f, 0.0f, 0.0f }, eye) < 1e-4f);
+    const float off = cb::passes_by(o + glm::vec3(0.0f, 0.0f, 0.7f), { -1.0f, 0.0f, 0.0f }, eye);
+    CHECK(off > 0.69f); CHECK(off < cb::kDuckNear);
+    CHECK(cb::passes_by(o, { 1.0f, 0.0f, 0.0f }, eye) < 0.0f);
+    CHECK(cb::passes_by(eye + glm::vec3(0.5f, 0.0f, 0.0f), { -1.0f, 0.0f, 0.0f }, eye) < 0.0f);
+    for (int i = 0; i < 7; ++i) {
+        const auto h = cb::hold_of(cb::Stance(i), false, true, false), d = cb::ducked(h);
+        CHECK(d.crouch >= h.crouch); CHECK(d.crouch <= 1.0f); CHECK(d.deep > h.deep); CHECK(d.lean == h.lean);
+    }
+}
+
+TEST_CASE("pinned behind a bonnet he stays down and fires with the gun alone over it, badly", "[squad][fight]") {
+    std::vector<CoverPoint> c;
+    vibe::npc::car_cover(glm::vec3(0), 1.5708f, 2.3f, 0.95f, 0.95f, 1.05f, 7, c);
+    const CoverPoint* mine = nullptr;
+    for (const CoverPoint& p : c) if (p.normal.z < -0.9f && p.over) mine = &p;
+    REQUIRE(mine);
+    for (const bool under_fire : { true, false }) {
+        Brain b;
+        Sense s; s.hostile = s.sees = true; s.target = glm::vec3(0, 0, -25);
+        b.tick(s, 0.02f);
+        s.me = mine->pos; b.cover(mine);
+        int gun_only = 0, upright = 0;
+        for (int i = 0; i < 50 * 40; ++i) {
+            s.heard = under_fire && i % 50 == 0; s.heard_at = s.target;      // (a shot a second, close by)
+            if (s.heard) b.shot_near();
+            s.sees = !(b.st == State::Fire && !b.up) && !b.blind;      // (down he does not see him)
+            const Order o = b.tick(s, 0.02f);
+            if (o.want_cover) b.cover(mine);
+            if (b.st != State::Fire) { s.me = mine->pos; continue; }
+            s.me = o.sidestep ? o.go : s.me;
+            if (o.stance == Stance::Blind) { ++gun_only; CHECK(o.crouch); CHECK(o.may_fire); CHECK(o.aim_k <= vibe::npc::combat::kBlindAim); }
+            else if (b.up) ++upright;
+            CHECK(o.blind == (o.stance == Stance::Blind));
+        }
+        if (under_fire) CHECK(gun_only > 50); else CHECK(gun_only == 0);
+        if (!under_fire) CHECK(upright > 200);
+    }
+}
+
+TEST_CASE("a run in a fight goes round the others, and two who meet pass each other", "[squad][fight]") {
+    using vibe::npc::run_round;
+    const auto step = [](glm::vec2& p, glm::vec2 to, const glm::vec2* men, int n) {
+        const glm::vec2 d = to - p; const float L = glm::length(d);
+        if (L < 0.25f) return true;
+        p += run_round(p, d / L, L, men, n) * std::min(3.8f / 60.0f, L);
+        return false;
+    };
+    // past two who stand on his line: never nearer than half a metre, and he gets there, hardly later
+    for (float off : { 0.0f, 0.05f, -0.2f, 0.5f }) {
+        glm::vec2 p(0.0f), to(9.0f, 0.0f);
+        const glm::vec2 men[2] = { { 3.0f, off }, { 6.0f, -off } };
+        float near_by = 1e9f; int f = 0;
+        for (; f < 400 && !step(p, to, men, 2); ++f) for (const glm::vec2& m : men) near_by = std::min(near_by, glm::length(p - m));
+        CHECK(f < 200); CHECK(near_by > 0.5f);
+    }
+    // two who run at each other
+    glm::vec2 a(0.0f), b(8.0f, 0.02f);
+    float near_by = 1e9f; int f = 0; bool da = false, db = false;
+    for (; f < 400 && !(da && db); ++f) { const glm::vec2 a0 = a; da = step(a, { 8.0f, 0.0f }, &b, 1); db = step(b, { 0.0f, 0.0f }, &a0, 1); near_by = std::min(near_by, glm::length(a - b)); }
+    CHECK(f < 200); CHECK(near_by > 0.5f);
+    // somebody in his place: he stops before him
+    const glm::vec2 there(5.0f, 0.1f);
+    glm::vec2 p(0.0f);
+    for (int i = 0; i < 300; ++i) step(p, { 5.0f, 0.0f }, &there, 1);
+    CHECK(glm::length(p - there) > 0.5f);
 }

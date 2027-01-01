@@ -1223,7 +1223,7 @@ Only the engine bay and low tank build heat. On a standard car the engine smokes
 
 Once lit, the fire takes about 16 seconds to reach the blast if left alone. More bullets still damage panels and wheels. They cannot shorten the timer. Fire crews can cool a burning car. A nearby explosion can accelerate the fire. The blast breaks windows and panels, scatters debris and damages nearby cars. The existing network packet carries flat tyres, heat and explosion state. Heat below ignition stays below the threshold after rounding.
 
-Use `VIBE_TEST_CAR_SHOOT=<car>,<frame>,<what>,<n>[,0]` for repeated laser shots eight frames apart. Car -1 selects the nearest traffic car. Target 0 selects a tyre, 1 the engine bay and 2 the tank. The optional final 0 keeps the camera still. See [car damage tests](../../tests/test_car_damage.cpp) and [fleet checks](../../tests/test_car_hits.cpp).
+Use `VIBE_TEST_CAR_SHOOT=<car>,<frame>,<what>,<n>[,0]` for repeated laser shots eight frames apart. Car -1 selects the nearest traffic car. Target 0 selects a tyre, 1 the engine bay, 2 the tank and 3 a row of rifle bullets along the side that faces the player, every third one at its windows. The optional final 0 keeps the camera still. See [car damage tests](../../tests/test_car_damage.cpp) and [fleet checks](../../tests/test_car_hits.cpp).
 
 ## Roadside cafés
 

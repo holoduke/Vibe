@@ -109,6 +109,10 @@ inline void drive_to_state(const body_drive::Drive& d, PlayerState& s) {
     s.move = uint8_t((s.move & ~(kMoveSprint | kMoveCrawl)) | (d.sprint ? kMoveSprint : 0) | (d.crawl ? kMoveCrawl : 0));
 }
 
+// PlayerState::lean of somebody on foot: how far he leans out past a corner (game/peek.h). 0: not; else -kSideMax .. kSideMax over 1 .. 255.
+inline uint8_t lean_byte(float side) { return std::abs(side) < 0.004f ? uint8_t(0) : uint8_t(std::lround(128.0f + 127.0f * glm::clamp(side / game::peek::kSideMax, -1.0f, 1.0f))); }
+inline float lean_side(uint8_t b) { return b == 0 ? 0.0f : (float(b) - 128.0f) / 127.0f * game::peek::kSideMax; }
+
 // `scale`: the body's size against the model's (a player's soldier: kBodyScale). The eye is kBodyEyeHeight x scale over
 // the feet (kEyeOffsetStand over the capsule's middle), lower as he crouches.
 inline body_drive::Drive drive_from_state(const PlayerState& s, float scale = game::Player::kBodyScale) {
@@ -130,6 +134,8 @@ inline body_drive::Drive drive_from_state(const PlayerState& s, float scale = ga
     d.jump = (s.move & kMoveJump) != 0;
     d.reloading = (s.flags & kFlagReload) != 0;
     d.crouch = crouch;
+    if (const float side = lean_side(s.lean); side != 0.0f && s.ride_key == 0)      // (out past a corner, along his own view)
+        d.peek = glm::vec3(std::cos(s.yaw) * side, -game::peek::drop_of(side), std::sin(s.yaw) * side), d.eye += d.peek;
     // (a torch is not drawn in other players' hands: they are shown with what they carry besides it)
     d.held = (s.weapon & 3) == 3 ? anim::HeldItem::None : (s.weapon & 3) == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle;      // (3: empty hands - game/weapon_select.h)
     d.shot_seq = s.shot_seq;

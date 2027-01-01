@@ -154,6 +154,23 @@ constexpr float kFearMax = 100.0f, kCloseQuiet = 30.0f;
 constexpr float kFleeStuck = 3.0f;
 constexpr float kNumb = 1.0e9f;            // worn out: from then on only a close threat (kFlee) frightens it again (and that ends it)
 inline bool rearms(float now, float f) { return f >= kFlee || f >= now; }
+// WHAT STANDS BETWEEN A SHOT AND AN EAR IS DEAR TO ASK (2027-01-01: a fight's every shot took a step of 5 - 7 ms, 32 lines through the land,
+// the walls and the woods): is the answer of any weight? The loudest it can be is with nothing between (fear falls with the loss).
+inline bool worth_asking(ThreatKind kind, float src_db, float dist, float fear, bool numb, bool old_burst) {
+    float most = fear_of(kind, src_db, dist, 0.0f);
+    if (kind == ThreatKind::Crash) most = std::min(kCrashMax, most * 1.26f);      // (the careful mind it more: npc_crowd.cpp crowd_hears)
+    return most >= 0.01f && rearms(fear, most) && (most >= kFlee || (!old_burst && !numb));
+}
+// What one ear was told of one place, kept while neither has moved to speak of (the further apart, the less it matters).
+struct Between {
+    glm::vec3 from{0.0f}, ear{0.0f}; float loss = -1.0f, until = -1.0f;
+    static constexpr float kKeepS = 20.0f;
+    bool holds(glm::vec3 f, glm::vec3 e, float now) const {
+        if (loss < 0.0f || now > until) return false;
+        const float slack = std::max(1.5f, 0.04f * glm::distance(f, e));
+        return glm::distance(from, f) < slack && glm::distance(ear, e) < slack;
+    }
+};
 inline bool worn_out(float afraid_for, float since_close) { return afraid_for > kFearMax && since_close > kCloseQuiet; }
 
 // Fear after one more threat: the larger of the two, and a little more for one heard again - if it is not

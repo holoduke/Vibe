@@ -143,7 +143,7 @@ std::vector<Scenario> make_scenarios() {
         sc.scene_speed = 1.4f; sc.scene_ride = true; sc.scene_empty_hands = true; sc.scene_ground_below = below;
         s.push_back(std::move(sc));
     }
-    for (const auto& [name, v] : { std::tuple{ "scene09_empty", 0.9f }, std::tuple{ "scene14_empty", 1.4f } }) {      // (nothing in his hands)
+    for (const auto& [name, v] : { std::tuple{ "scene09_empty", 0.9f }, std::tuple{ "scene14_empty", 1.4f }, std::tuple{ "scene18_empty", 1.8f }, std::tuple{ "scene30_empty", 3.0f }, std::tuple{ "scene42_empty", 4.2f } }) {      // (nothing in his hands)
         Scenario sc{ name, 1.0f, 5.0f, 0.0f, [](float) { return Keys{}; } };
         sc.scene_speed = v; sc.scene_empty_hands = true;
         s.push_back(std::move(sc));
@@ -212,6 +212,9 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "max_lean_back") tu.max_lean_back = v;
     else if (k == "trunk_back_max") tu.trunk_back_max = v;
     else if (k == "moving_aim") tu.moving_aim = v;
+    else if (k == "aim_walk_up") tu.aim_walk_up = v;
+    else if (k == "aim_stance") tu.aim_stance = v;
+    else if (k == "fight_posture") tu.fight_posture = v;
     else if (k == "aim_performer") tu.aim_performer = int(std::clamp(v, 1.f, 4.f));
     else if (k == "balance_walk") tu.balance_walk = v != 0.f;
     else if (k == "foot_lock") tu.foot_lock = v != 0.0f;
@@ -242,6 +245,11 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "turn_pivot_air") tu.turn_pivot_air = v != 0.0f;
     else if (k == "turn_pivot_setoff") tu.turn_pivot_setoff = v != 0.0f;
     else if (k == "step_half_min") tu.step_half_min = v;
+    else if (k == "step_sway") tu.step_sway = v;
+    else if (k == "step_in") tu.step_in = v;
+    else if (k == "step_in_least") tu.step_in_least = v;
+    else if (k == "swing_fold") tu.swing_fold = v;
+    else if (k == "stroll_elbow") tu.stroll_elbow = v;
     else if (k == "flight_min_time") tu.air.flight_min_time = v;      // ("falls": 0 = the old trigger, every 0.05 s off the ground a flight)
     else if (k == "flight_min_drop") tu.air.flight_min_drop = v;
     else if (k == "pivot_step_min") tu.pivot_step_min = v;

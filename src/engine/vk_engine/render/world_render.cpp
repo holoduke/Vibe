@@ -24,6 +24,7 @@
 #include "engine/vk_engine/systems/talk.h"
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/peek.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -100,7 +101,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     player_.step_smooth_offset = glm::mix(player_.step_smooth_prev, saved_ease, alpha);
     fv.view = player_.view_matrix();
     // The seat view rolls with the car (jeep.cpp jeep_after_sim): a turn about the line of sight.
-    if (const float vr = sys<CarSeatsSys>().jeep_view_roll() + sys<PilotSys>().pilot_view_roll(); vr != 0.0f) fv.view = glm::rotate(glm::mat4(1.0f), vr, glm::vec3(0.0f, 0.0f, 1.0f)) * fv.view;
+    if (const float vr = sys<CarSeatsSys>().jeep_view_roll() + sys<PilotSys>().pilot_view_roll() + sys<PeekSys>().view_roll(); vr != 0.0f) fv.view = glm::rotate(glm::mat4(1.0f), vr, glm::vec3(0.0f, 0.0f, 1.0f)) * fv.view;
     sys<CharterSys>().lean(fv.view, player_.eye_position());      // (aboard the charter he leans with the cabin: places/charter_world.cpp)
     // Third person: the camera over the shoulder, behind the body (tps.cpp; on foot and swimming only)
     const bool tps_view = sys<BodySys>().tps_camera(fv.view);

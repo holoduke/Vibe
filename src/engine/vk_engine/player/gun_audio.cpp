@@ -140,6 +140,11 @@ void CombatSys::play_rifle_shot(glm::vec3 at, bool local, bool pistol) {
 }
 
 void CombatSys::bullet_passby(glm::vec3 a, glm::vec3 b, glm::vec3 muzzle) {
+    // (a round within a metre and a half of his head makes him start: a twitch of the view, never piling up)
+    if (float u = 0.0f, off = 0.0f; gs::closest(a, b, eng.player_.eye_position(), u, off) && off < 1.5f && eng.view_shake_.trauma < 0.30f) {
+        const glm::vec3 near_at = a + (b - a) * u;
+        if (glm::distance(near_at, muzzle) > 4.0f) eng.view_shake_add(0.22f * (1.0f - off / 1.5f), eng.player_.eye_position() - near_at, "a round close by");
+    }
     if (!eng.audio_ || !eng.world_sound_ || g_state <= 0) return;
     const glm::vec3 ear = eng.audio_->ear();
     float t = 0.0f, miss = 0.0f;

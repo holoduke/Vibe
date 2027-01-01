@@ -29,6 +29,8 @@ set(VIBE_ANIM_SOURCES
     src/anim/character_animator.cpp
     src/anim/life_layers.cpp
     src/anim/swim_layer.cpp
+    src/anim/kneel_layer.cpp
+    src/anim/posture_layer.cpp
     src/anim/hold_layer.cpp
     src/anim/footholds_layer.cpp
     src/anim/injury_layer.cpp
@@ -717,6 +719,7 @@ target_link_libraries(vibe_mbricks PUBLIC vibe_anim PRIVATE motionbricks_static)
 add_library(vibe_anim_offline STATIC
     src/anim/offline/bvh.cpp
     src/anim/offline/raw_clip.cpp
+    src/anim/offline/sprint_form.cpp     # (2027-01-01: the made sprints given a runner's height and free leg)
     src/anim/offline/retarget.cpp
     src/anim/offline/cook.cpp
     src/anim/offline/motion_build.cpp
@@ -910,6 +913,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/render/glass.cpp
     src/engine/vk_engine/render/skin_blur.cpp
     src/engine/vk_engine/player/tps.cpp
+    src/engine/vk_engine/player/peek.cpp
     src/engine/vk_engine/player/mbricks_player.cpp
     src/engine/vk_engine/player/walk_course.cpp
     src/engine/vk_engine/player/lafan_prep.cpp

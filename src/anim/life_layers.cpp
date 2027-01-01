@@ -295,6 +295,12 @@ void CharacterAnimator::free_motion(const CharacterAnimationInput& in, float dt,
         const float forward=std::max(0.f,s*step);
         float swing=s*step*(.11f+.045f*style*s);
         float bend=.085f+.09f*forward+.035f*style*s;
+        // (an arm nearly straight all the way - the strolling takes' performer has 5 - 12 degrees at the elbow, recorded people 23 - 31 - 47)
+        if (tuning.stroll_elbow>0.f) {
+            const glm::vec3 upper=at(elbow)-at(arm), fore=at(hand)-at(elbow);
+            const float have=std::atan2(glm::length(glm::cross(upper,fore)),glm::dot(upper,fore));
+            bend+=std::max(0.f,tuning.stroll_elbow+.10f*forward-bend-have)*smooth01((motion_.pace-.35f)/.5f);
+        }
         if (personal>0.f) {
             // The forearm trails through the passing pose, then folds as
             // the wrist comes forward. Leave room for a wall or a passerby.
@@ -765,7 +771,7 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
     }
     if (in.look_id != look_id_) {
         look_id_ = in.look_id;
-        if (can_see) gaze_left_ = std::min(gaze_left_, 0.15f + 0.7f * rnd());      // (something new: it catches the eye soon)
+        if (can_see) gaze_left_ = in.look_quick ? 0.0f : std::min(gaze_left_, 0.15f + 0.7f * rnd());      // (something new: it catches the eye soon)
     }
     // A head is heavy and mostly in no hurry. Small shifts of attention are made with the
     // eyes; the head follows the larger ones, slowly, and holds for seconds. So: long rests,
@@ -820,6 +826,7 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
             gaze_left_ = moving ? 4.0f + 6.0f * rnd() : 3.0f + 6.0f * rnd();
         }
     }
+    if (in.look_quick && gaze_mode_ == 2) { gaze_half_ = 0.085f; gaze_left_ = std::min(gaze_left_, 0.5f); }
     if (gaze_mode_ == 3) {
         const float step = gaze_sweep_ * dt, d = gaze_sweep_to_ - gaze_yaw_t_;
         gaze_yaw_t_ += std::clamp(d, -step, step);

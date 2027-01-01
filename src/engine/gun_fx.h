@@ -63,6 +63,15 @@ inline float flash_k(float age, float life) {
     return x * x * (3.0f - 2.0f * x) * 0.5f + x * 0.5f;
 }
 
+// BY DAY A GUN'S FLASH IS SMALL (2027-01-01): in ten minutes of filmed pistol and rifle fire in daylight hardly a shot shows one - the gas
+// burns for a millisecond, and daylight drowns it. Most shots keep a lick at the muzzle, one in four a flash (by the shot's own `rot`, 0 ..
+// 2 pi); in the dark every one is whole. `day` 0 .. 1. And what it throws on the one who fires is lost in the sun.
+inline float day_size(float rot, float day) {
+    const float u = rot * (1.0f / 6.2831853f);
+    return 1.0f + (std::clamp(u < 0.25f ? 0.72f : 0.30f + 0.25f * (u - 0.25f), 0.0f, 1.0f) - 1.0f) * std::clamp(day, 0.0f, 1.0f);
+}
+inline float day_light(float day) { return 1.0f - 0.78f * std::clamp(day, 0.0f, 1.0f); }
+
 // A small random number source (xorshift; deterministic for tests).
 struct Rng {
     uint32_t s = 0x2545F491u;

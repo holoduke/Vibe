@@ -44,6 +44,7 @@
 #include <cstdlib>
 #include <string>
 #include "engine/vk_engine/player/gun_fx_api.h"   // the magazine readout (2026-12-13)
+#include "engine/hurt_mark.h"
 
 namespace vibe {
 
@@ -66,12 +67,46 @@ struct GameHudMemo {
     bool cash_known = false;
     long long delta = 0;           // the last change of the wallet, shown under it as it fades
     float delta_t = -100.0f;
+    hurt_mark::Ring hurt;          // where the shots that hit came from (engine/hurt_mark.h)
+    uint32_t hits = 0;             // body_hit_seq_ last frame
+    bool hits_known = false;
 };
 GameHudMemo& memo() { static GameHudMemo m; return m; }
 // THE NOTICE (2026-12-09): one short line under the crosshair for a few seconds ("POLICE VEHICLE - LOCKED", a car
 // towed) - hud_notice from anywhere on the main thread; the newest replaces the one shown.
 struct Notice { std::string text; float until = -1.0f; };
 Notice& notice() { static Notice n; return n; }
+// Hit: a blade on the ring toward who fired, and the picture's edges flush, most on his side (engine/hurt_mark.h).
+void draw_hurt(ImDrawList* dl, const hurt_mark::Ring& ring, glm::vec3 fwd, float W, float H) {
+    const ImVec2 c(0.5f * W, 0.5f * H);
+    glm::vec4 red(0.0f);
+    for (const hurt_mark::Mark& k : ring.m) {
+        const float a = hurt_mark::strength(k.age);
+        if (a <= 0.0f) continue;
+        const float b = hurt_mark::bearing(k.from, fwd);
+        red = glm::max(red, hurt_mark::edges(b) * a);
+        constexpr int kSeg = 14;
+        constexpr float kHalf = 0.30f;                       // (rad: 17 degrees to either side, thinning to nothing)
+        const float r0 = 0.205f * H, thick = 0.018f * H;
+        for (int i = 0; i < kSeg; ++i) {
+            const float u0 = -1.0f + 2.0f * float(i) / kSeg, u1 = -1.0f + 2.0f * float(i + 1) / kSeg;
+            auto at = [&](float u, float out) {
+                const float ang = b + u * kHalf, r = r0 + out * thick * (1.0f - u * u);
+                return ImVec2(c.x + r * std::sin(ang), c.y - r * std::cos(ang));
+            };
+            const ImVec2 q[4] = { at(u0, 0.0f), at(u0, 1.0f), at(u1, 1.0f), at(u1, 0.0f) };
+            dl->AddConvexPolyFilled(q, 4, hud::fade(hud::kBad, 0.85f * a));
+        }
+    }
+    if (glm::max(glm::max(red.x, red.y), glm::max(red.z, red.w)) <= 0.0f) return;
+    const float ex = 0.17f * W, ey = 0.20f * H;
+    auto col = [](float k) { return IM_COL32(150, 12, 8, int(120.0f * glm::clamp(k, 0.0f, 1.0f))); };
+    const ImU32 none = IM_COL32(150, 12, 8, 0);
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(ex, H), col(red.x), none, none, col(red.x));
+    dl->AddRectFilledMultiColor(ImVec2(W - ex, 0), ImVec2(W, H), none, col(red.y), col(red.y), none);
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(W, ey), col(red.z), col(red.z), none, none);
+    dl->AddRectFilledMultiColor(ImVec2(0, H - ey), ImVec2(W, H), none, none, col(red.w), col(red.w));
+}
 constexpr float kBarShow = 3.0f, kBarFade = 0.6f, kDeltaShow = 2.2f;
 }  // namespace
 
@@ -243,6 +278,12 @@ void HudSys::draw_game_hud() {
             arhud::draw(dl,fs,fb,W,H,distance>0 ? &data : nullptr,anchor,distance,now);
         }
     }
+
+    // ---------------- hit: from where ----------------
+    if (!m.hits_known) { m.hits = eng.body_hit_seq_; m.hits_known = true; }
+    if (m.hits != eng.body_hit_seq_) { m.hits = eng.body_hit_seq_; hurt_mark::add(m.hurt, eng.body_hit_dir_); }
+    hurt_mark::step(m.hurt, io.DeltaTime);
+    draw_hurt(dl, m.hurt, eng.player_.forward(), W, H);
 
     // ---------------- health (bottom left): a small panel, the number, a thin bar ----------------
     if (hs.health) {

@@ -149,7 +149,6 @@ void relabel_contacts_strict(const SkeletonDef& s, RawClip& c, const StrictConta
     }
 }
 
-namespace {
 // The two-bone fit of one leg of frame f to a target for its ankle: the knee's bend plane and the foot's
 // orientation kept, bone lengths unchanged (rot / pos: that frame's clip_fk, before the change).
 void solve_leg(const SkeletonDef& s, RawClip& c, int f, int A, int B, int C, const glm::vec3& target,
@@ -178,7 +177,6 @@ void solve_leg(const SkeletonDef& s, RawClip& c, int f, int A, int B, int C, con
     c.at(f, B).r = glm::normalize(glm::inverse(Ra2) * Rb2);
     c.at(f, C).r = glm::normalize(glm::inverse(Rb2) * Rc);     // (the foot keeps its orientation)
 }
-}  // namespace
 
 int clean_foot_skate(const SkeletonDef& s, RawClip& c, const SkateCleanupParams& p) {
     const int feet[2] = { s.find("LeftFoot"), s.find("RightFoot") };

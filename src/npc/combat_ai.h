@@ -53,6 +53,8 @@ constexpr float kFlankAgainS = 10.0f;              // s after a move for being f
                                                    // player 12 m off, ran between two places 2 m apart every 1.3 s - neither hid him, each sent him to the other)
 constexpr float kSearchS = 20.0f, kSearchR = 10.0f;
 constexpr float kFlankChance = 0.35f;
+// PINNED behind something low: instead of coming up, some of the times, the pistol over it and two or three rounds without looking.
+constexpr float kBlindAt = 0.30f, kBlindShare = 0.65f, kBlindMin = 0.9f, kBlindMax = 1.5f, kBlindAim = 0.25f, kBlindKnows = 5.0f;
 constexpr float kSuppressHit = 0.35f, kSuppressDecay = 0.25f, kSuppressDown = 0.7f;
 constexpr float kCoverRadius = 22.0f;              // m: how far round him cover is looked for
 constexpr float kMoveGiveUp = 12.0f;               // s running to a cover he does not reach: he fights where he is
@@ -83,6 +85,7 @@ struct Order {
     bool      sidestep = false;
     glm::vec3 face{0.0f};           // standing: turned to this
     bool      may_fire = false;     // the trigger (armed::Gun) may fire now
+    bool      blind = false;        // ... over his cover, without looking: Sense::sees is not asked for
     float     aim_k = 1.0f;         // times armed::hit_chance (suppressed: worse)
     bool      want_cover = false;   // the engine: pick_cover from the nav query's candidates and hand it to Brain::cover
 };
@@ -155,6 +158,7 @@ struct Brain {
     float     t = 0.0f;             // seconds in this state
     float     phase = 0.0f;         // FIRE: seconds left of being down / up
     bool      up = true;            // FIRE: up (peeking, firing) or down
+    bool      blind = false;        // ... and up: only the gun (Stance::Blind)
     bool      aside = false;        // ... and up: round its side (CoverPoint::step), not over it
     float     near_s = 0.0f;        // seconds he has been about there: close enough
     bool      kneels = false;       // in the open: this one makes himself small to fire
@@ -181,8 +185,16 @@ struct Brain {
     void enter(State s) { st = s; t = 0.0f; asked = false; near_s = 0.0f; if (s == State::Fire) kneels = rnd() < 0.55f; }
     // Up again: over what he hides behind or round its side - where both can be done not the same way every time, so nobody
     // can wait for him with the sights on one place.
+    // Pinned, and what he hides behind is low enough to hold the gun over.
+    bool pinned_low() const { return suppress > kBlindAt && cover_at.low && cover_at.over && unseen < kBlindKnows; }
+    // Down again, for how long: under fire longer - but with a cover he can fire over blindly, soon the gun over it.
+    void sink() {
+        const bool soon = !blind && pinned_low();
+        phase = rnd(kHideMin, kHideMax) * (soon ? 0.6f : 1.0f + 2.0f * suppress);
+        up = blind = false;
+    }
     void rise(float s) {
-        up = true; phase = s;
+        up = true; blind = false; phase = s;
         aside = glm::dot(cover_at.step, cover_at.step) > 0.0f && (!cover_at.low || !cover_at.over || rnd() < 0.45f);
     }
     Stance stance_here() const {
@@ -291,15 +303,19 @@ struct Brain {
             if (covered_here) {
                 phase -= dt;
                 if (phase <= 0.0f) {
-                    if (!up) rise(rnd(kPeekMin, kPeekMax));
-                    else { up = false; phase = rnd(kHideMin, kHideMax) * (1.0f + 2.0f * suppress); }
+                    if (!up && pinned_low() && rnd() < kBlindShare) {
+                        up = blind = true; aside = false; phase = rnd(kBlindMin, kBlindMax);
+                    }
+                    else if (!up) rise(rnd(kPeekMin, kPeekMax));
+                    else sink();
                 }
                 // (one of them runs and nobody else fires for him: up. Until 2027-01-01 everybody rose while anybody ran: one who was
                 //  long on his way kept all the others standing beside their cars.)
                 if (!up && s.team.running > 0 && s.team.covering == 0 && suppress < 0.5f) rise(rnd(kPeekMin, kPeekMax));
-                if (up && suppress > kSuppressDown) { up = false; phase = rnd(kHideMin, kHideMax); }      // (pinned down)
-            } else up = true;
-            o.stance = covered_here ? stance_here() : kneels || suppress > 0.25f ? Stance::Over : Stance::None;
+                if (up && !blind && suppress > kSuppressDown) sink();      // (pinned down)
+            } else { up = true; blind = false; }
+            const bool gun_only = up && blind;
+            o.stance = gun_only ? Stance::Blind : covered_here ? stance_here() : kneels || suppress > 0.25f ? Stance::Over : Stance::None;
             if (covered_here && glm::dot(cover_at.step, cover_at.step) > 0.0f) {
                 o.go = up && aside ? cover_at.pos + cover_at.step : cover_at.pos;
                 if (flat(s.me, o.go) > 0.30f) {
@@ -309,8 +325,10 @@ struct Brain {
                     break;
                 }
             }
-            o.crouch = covered_here && cover_at.low && !up;
-            o.may_fire = up && s.sees;
+            o.crouch = covered_here && cover_at.low && (!up || gun_only);
+            o.may_fire = up && (s.sees || gun_only);
+            o.blind = gun_only;
+            if (gun_only) o.aim_k *= kBlindAim;
             break;
         }
         case State::Chase:

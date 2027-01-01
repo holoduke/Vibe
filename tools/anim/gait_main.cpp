@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -394,11 +395,31 @@ int player_main(int argc, char** argv) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Every clip whose name starts with `prefix`: its posture over its frames (mean and the 95th percentile of the trunk's
 // lean), its pace and the hips' sway sideways - which pieces of the captures stand bent over or walk stylised.
+void write_row(std::FILE* f, const anim::Rig& rig, double t, const std::string& id, const char* clip, glm::vec3 feet, float yaw, const std::function<glm::vec3(int)>& joint) {
+    using R = anim::Role;
+    std::fprintf(f, "%.4f,%s,%s,0,0", t, id.c_str(), clip);
+    const float s = std::sin(yaw), c = std::cos(yaw);
+    for (const R r : { R::Neck, R::Head, R::LeftArm, R::RightArm, R::LeftForeArm, R::RightForeArm, R::LeftHand, R::RightHand, R::LeftUpLeg, R::RightUpLeg, R::LeftLeg, R::RightLeg,
+                       R::LeftFoot, R::RightFoot, R::LeftToe, R::RightToe, R::Hips }) {
+        const glm::vec3 p = joint(rig[r]);
+        std::fprintf(f, ",%.4f,%.4f,%.4f", double(feet.x + c * p.x - s * p.z), double(feet.y + p.y), double(feet.z + s * p.x + c * p.z));
+    }
+    std::fputc('\n', f);
+}
+void write_bodies(std::FILE* f, const anim::AnimationSet& set, const std::vector<anim::gait::Frame>& fr, const std::string& id, double& clock) {
+    for (const anim::gait::Frame& x : fr) {
+        clock += 1.0 / 60.0;
+        write_row(f, set.runtime->rig(), clock, id, x.clip >= 0 ? set.runtime->clip(x.clip).name.c_str() : "-", x.feet, x.yaw, [&](int j) { return x.model[size_t(j)]; });
+    }
+    clock += 1.0;
+}
+
 int clips_main(int argc, char** argv) {
     anim::AnimationSet set;
     std::string why;
     if (!set.load(argv[2], &why)) { std::fprintf(stderr, "%s: %s\n", argv[2], why.c_str()); return 1; }
     const std::string prefix = argc > 3 ? argv[3] : "lafan_";
+    std::FILE* bodies = argc > 4 && !std::strncmp(argv[4], "--bodies=", 9) ? std::fopen(argv[4] + 9, "w") : nullptr;      // (each clip's own joints: tools/anim/real_gait.py)
     const anim::IAnimationRuntime& rt = *set.runtime;
     const auto& sk = rt.skeleton();
     Joints jo;
@@ -425,6 +446,7 @@ int clips_main(int argc, char** argv) {
             rt.local_to_model(*ctx, local, model);
             const Posture p = posture(jo, [&](int j) { return glm::vec3(model[size_t(j)][3]); });
             acc.add(p);
+            if (bodies) write_row(bodies, rt.rig(), double(t), "player:" + ci.name, ci.name.c_str(), glm::vec3(0.0f), 0.0f, [&](int j) { return glm::vec3(model[size_t(j)][3]); });
             tr.push_back(p.trunk);
             if (t == 0.0f) first = local[0].t;
             last = local[0].t;
@@ -441,6 +463,7 @@ int clips_main(int argc, char** argv) {
         rows.push_back({ m.trunk, tr[tr.size() * 95 / 100], m.knee, std::sqrt(d.x * d.x + d.z * d.z) / std::max(ci.duration, 0.01f), ci.duration,
                          sn ? float(slide / sn * 100.0) : 0.0f, ci.name, ci.tags });
     }
+    if (bodies) std::fclose(bodies);
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.trunk95 > b.trunk95; });
     std::printf("| clip | tags | seconds | m/s (net) | trunk mean | trunk p95 | knee mean | stance slide cm/s |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
     for (const Row& r : rows) std::printf("| %s | %x | %.1f | %.2f | %.1f | %.1f | %.1f | %.1f |\n", r.name.c_str(), r.tags, double(r.dur), double(r.speed), double(r.trunk), double(r.trunk95), double(r.knee), double(r.slide));
@@ -566,6 +589,9 @@ int motion_main(int argc, char** argv) {
     // options: --out=<prefix> (strips), --strafe (the body on the view: third_person_strafe), --pace (the human pace / soft
     // sync), --nopush (the prediction without the slow-pace push), --halflife=<s>, then scenario names (none: all)
     const char* prefix = nullptr;
+    const char* who = "player";
+    std::FILE* bodies = nullptr;
+    double clock = 0.0;
     anim::gait::Options opt;
     opt.player_layers = true;
     anim::MatcherParams mp;
@@ -576,6 +602,8 @@ int motion_main(int argc, char** argv) {
         if (a == "--bare") opt.player_layers = false;      // (as measured before 2026-12-23)
         else if (a.rfind("--out=", 0) == 0) prefix = argv[i] + 6;
         else if (a == "--strafe") opt.face_travel = false;
+        else if (a.rfind("--bodies=", 0) == 0) bodies = std::fopen(argv[i] + 9, "w");      // (17 joints a frame, as the game's VIBE_DUMP_BODIES: tools/anim/real_gait.py)
+        else if (a == "--npc") { opt.player_tuning = opt.player_layers = opt.walk_band = false; who = "npc"; }
         else if (a == "--pace") opt.pace = true;
         else if (a == "--nosync") opt.pace_sync = false;
         else if (a.rfind("--pace_start=", 0) == 0) opt.pace_params.start_time = float(std::atof(argv[i] + 13));
@@ -611,7 +639,8 @@ int motion_main(int argc, char** argv) {
     for (const anim::gait::Scenario& sc : anim::gait::scenarios()) {
         if (!only.empty() && std::find(only.begin(), only.end(), sc.name) == only.end()) continue;
         std::vector<anim::gait::Frame> fr;
-        const anim::gait::Metrics m = anim::gait::run(set, sc, prefix ? &fr : nullptr, opt);
+        const anim::gait::Metrics m = anim::gait::run(set, sc, prefix || bodies ? &fr : nullptr, opt);
+        if (bodies) write_bodies(bodies, set, fr, std::string(who) + ":" + sc.name, clock);
         std::printf("| %s | %.2f | %.1f (%.0f) | %.1f / %.1f | %.2f | %.2f | %.1f | %.1f (%.1f) | %.1f | %.0f | %s |\n", sc.name.c_str(), double(m.speed), double(m.slide),
                     double(m.slide_worst), double(m.hip_rms), double(m.hip_p2p), double(m.switches_ps), double(m.flips_ps), double(m.pop_cm), double(m.turn_pop),
                     double(m.turn_pop_p99), double(m.knee_deg), double(m.mbricks), m.top_clip.c_str());
@@ -624,6 +653,7 @@ int motion_main(int argc, char** argv) {
         std::fflush(stdout);
         if (prefix) strip(std::string(prefix) + "_" + sc.name + ".png", fr, set.runtime->skeleton());
     }
+    if (bodies) std::fclose(bodies);
     return 0;
 }
 

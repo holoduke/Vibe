@@ -1011,12 +1011,118 @@ they stood upright at the middle of its side, rose to their full height to fire 
   left between that place and his own afterwards; at a stroller's 0.35 m/s an officer shuffled along his car for four seconds under fire
   while the simulation had him round the corner. With a gun in his hands: 3.2 m/s.
 - **No road flares at a shooting** (`security_world.cpp`): they burned on the road in the middle of it from the first shot.
+- **Pinned, he fires blindly** (`Stance::Blind`, `Brain::pinned_low`, `sink`): under fire behind something low he stays down, holds the
+  pistol up over it (`CharacterAnimationInput::gun_lift`, `gun_back`: moved after the sights are put before his eye, and never further than
+  both arms hold it with bent elbows - at 0.40 m it hung in the air above his hands) and fires for a second or so at a
+  quarter of his hit chance, 65 times in 100 instead of coming up. The round starts at the gun, not at his eye behind the car.
+- **Round each other, not through** (`avoid.h run_round`, used by a fight's runs in `npc_people.cpp`): whoever runs bends his line round people
+  within a shoulder's width of it, two who meet pass each to his own left, and he stops when somebody has his place. Two officers at one
+  car stood in each other before.
+- **Hit while he is down** he only flinches (`npc_hits.cpp`): the reeling clips stood him upright behind his cover.
+- **A round past his head** (`cover_stance.h passes_by`, `NpcsSys::shot_past`): under 0.9 m from the eye he ducks for half a second. Every
+  machine makes it of the shots it sees; whether he goes on firing is `combat_ai.h shot_near`'s affair.
+- **Hit, and from where** (`engine/hurt_mark.h`, drawn by `ui_gamehud.cpp`): a blade on a ring round the middle of the picture points at who
+  fired and turns with the view, the picture's edge on that side flushes red, the view jolts (`wanted_player_hit`). Before, alone in the
+  world, only the health bar moved. A round within 1.5 m of his own head makes the view start (`bullet_passby`). Tests `[hurt]`.
+- **A car that is struck** (`car_shot.cpp`): the strike's flash and wisp, flakes of the panel's own paint and now and then a ricochet, with
+  the sparks thrown off the real surface (they flew back at the gun). A window that holds throws crumbs and a breath of powder
+  (`car_damage.cpp car_glass_ray`); before, it only sounded.
+  A tyre lets its air out in two thin jets with crumbs of rubber. A round that the car's collision hull stops where no panel stands (an open
+  side, a seat) goes on to the panel behind it, or strikes the car there (`car_crash.h car_at`): it counted as stone, with dust, chips and a hole on nothing beside the car.
+- **What a strike throws up is torn, not round** (`gun_fx.cpp gunfx_wisp`): thin plumes of the muzzle smoke's ribbon, three off stone and
+  asphalt, one off metal and glass. The soft sprites they replace (`gpup::Dust`, `Smoke`) were white balls drifting away from the wall.
+  To look at it: `VIBE_TEST_CAR_SHOOT=0,700,3,24` with `VIBE_TEST_JEEP_AT` and a film camera beside the car; `VIBE_LOG_GUNFX=1` names the
+  first twelve strikes' places.
 - Somebody who had the target in his sights under 6 s ago is on it again in half the time (`armed.h Gun::knew`).
 - **Shoes of a uniform are black** whatever pair the build has (`people_shoes.glsl`, `mh_people.h kIssuedShoes`).
 - To see it: `VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>]` stops patrol cars round the player, `VIBE_TEST_FIGHT=<frame>` lets
-  him fire back, `VIBE_FILM_CAM` with the mode `f` (and `n<k>`) films the nearest (k-th) of those who fight him, `VIBE_TEST_STANCE=<n>`
+  him fire back, `VIBE_FILM_CAM` with the mode `f` (and `n<k>`) films the nearest (k-th) of those who fight him (mode `c` with `n<k>`: the k-th nearest patrol car that stands), `VIBE_TEST_STANCE=<n>`
   holds everybody with a gun in one stance. `VIBE_LOG_WANTED=1`: the trace line has where he goes and his stance.
-- Tests: `[squad]` (the places round a car, the stances, over and round by turns), `[duty]` (the corner with a mover that stops short).
+- Tests: `[squad]` (the places round a car, the stances, over and round by turns, the duck, firing blindly only when pinned), `[duty]` (the corner with a mover that stops short).
+
+### Measured on real film (2027-01-01)
+
+The owner: "running animations from one car to the other is weird ... the legs are flying too", "really focus on all kinds of animations ...
+use real video for reference". Public-domain footage of soldiers and officers at shoot-and-move training (range and barricade drills filmed
+from the side) and one track runner went through a pose tracker, and so did our own pictures of the same movement; the numbers stand side by
+side. Degrees; "elbow" and "knee" are how far bent (0 straight).
+
+| running from cover to cover | on film | before | now |
+|---|---|---|---|
+| trunk forward, first 0.8 s | 31 (24 - 39) | 18 | 24 |
+| trunk forward, running | 19 (bent low 27) | 17 | 20 |
+| trailing knee, most | 97 - 112 (track runner 131) | 125 - 127 | 105 |
+| straightest knee | 14 - 30 | 35 | 19 - 31 |
+| steps a second | 2.6 - 4.2 | 3.3 | 2.9 |
+| face below the level | 11 - 33 | 1 | 3 - 14 |
+
+- **The legs flew for two reasons**: a round past him put him in the sneaking cycle at a sprint's pace, and the recorded runs are athletes',
+  heel to seat. No crouch on the run any more (`cover_stance.h hold_of`), and the trailing knee folds no further than
+  `tuning.run_fold` with something in the hands (`character_animator.cpp feet`).
+- **Down on one knee** (`anim/kneel.h`, `kneel_layer.cpp`): on film nobody squats behind a barricade. He goes down on the knee of the gun's
+  side, the other foot flat ahead of it, the trunk 5 - 16 forward, and fires from there; behind something low he sits back on that heel.
+  The feet and the knee stay where they were put; when his body has to turn further than half a radian the feet follow after each other.
+- **Down, the pistol is close to the chest** in both hands, the muzzle a little up (`pistol_hold.h close_to_chest`), and he looks round him.
+- **Walking while he aims** he is nearly upright (2 - 5 forward), the knees soft, 2.2 steps a second.
+- **A pistol's shot** (`anim/pistol_kick.h`): the muzzle 30 up within 0.06 s and most of the way back at 0.12 s, the arms 5.5 up at
+  0.15 s, all of it over at 0.43 s; the head still. Before: 6 for a tenth of a second.
+- **He throws himself forward when he starts and sits up when he brakes** (`npc_world.cpp`, the fight's block), and now and then looks at who
+  fires at him while he runs.
+- **Leaning into the gun** (`anim/posture_layer.cpp`, `posture.h fight_lean`): on whatever pose comes in - a recorded clip, the motion model's -
+  the trunk is at least 12 degrees forward when he aims, 17 on a run, 23 in a sprint, and the face no higher than the line he aims along, at the
+  magazine while it is changed. Measured on our own pictures of the player, before and now:
+
+  | the player, third person | trunk before | now | face before | now |
+  |---|---|---|---|---|
+  | stands, aiming (pistol / rifle) | 2 / 4 back | 6 / 7 forward | 7 / 14 down | 12 / 14 down |
+  | walks, aiming | 3 forward / 7 back | 8 / 6 forward | 25 / 15 down | 25 / 16 down |
+  | runs, firing | 1 back | 7 / 8 forward | 1 / 23 UP | 8 / 3 down |
+  | steps aside, firing | 1 - 8 back | 1 - 5 forward | 2 - 12 down | 11 - 24 down |
+  | goes back, firing | 3 / 6 back | 2 forward | 27 / 9 down | 30 / 9 down |
+
+  The face at the sky while he ran and fired was the running pose's own head: the look that holds it lets go when the trigger is pulled.
+- **The sprint** (`anim/offline/sprint_form.cpp`, made into the takes by `vibe_animcook --sprints`): the sprint's takes are made ones, and in
+  them he lunged along - the hips at 0.79 - 0.85 legs, the free foot coming forward a hand over the road with its knee folded to 77 - 90
+  degrees. The track runner goes at 0.90 (0.83 - 0.97), the knee folding to 97 - 130. The hips are now at 0.88, the knee folds to 96 - 116,
+  and the foot he pushes off with goes up on its toes where the leg ends. Done in the takes and not on top of them in the game: a pose
+  raised afterwards made the standing foot slide. Costs nothing in the game.
+- **Aiming he stands tall**: knees 19 degrees bent, they were 32; walking with the gun up the hips are 2 cm higher (`aim_walk_up`; more
+  than that and the feet slide).
+- **A gun in the hands and nothing to shoot at yet**: no face looks up at the sky any more (one recorded walk has its performer looking 16
+  degrees up; officers walked on like that after a reload) - `posture_layer.cpp face_w_`.
+- **The player's pistol, low**: his right elbow was inside his belly, standing and running (up to 9 cm). Two reasons: the hold every officer
+  has (`anim/pistol_hold.h`, 20 cm further out since December) was written out a second time for the player and had been left behind - there is
+  one now -, and the rule that brings a rifleman's elbow in line with his hand worked at the belt too (`WeaponDef::r_inline_low`). Test `[pistol]`.
+- **A pistol is held out at arm's length**: three filmed shooters bend the firing arm 18 - 26 degrees and the supporting one 31 - 37; ours
+  were at 55 and 46. `eye_relief` is now past what most arms reach and `arms()` brings the gun back to what this body's do, its shoulders
+  coming forward counted in (`tuning.pistol_girdle`; steeply up or down they come less). Now 26 - 36 and 26 - 49 (walking, aiming down).
+- **Standing to aim, one foot is ahead of the other** (`tuning.aim_stance`, `feet()`), 19 cm, as everybody on film stands. He steps there when
+  he raises the gun and back when he lowers it, one foot after the other (the steps of a turn in place); on a slope too, not onto another tread or over an edge. Test `[stance]`.
+- **The flash by day** (`gun_fx.h day_size`, `day_light`): in ten minutes of filmed pistol and rifle fire in daylight hardly a shot shows one.
+  By day most shots keep a lick at the muzzle, one in four shows a flash, and it no longer lights the one who fires; at night as before. It
+  also sits at the muzzle: it stood 5 cm before it, where the gun had been before it kicked back.
+- **Automatic fire out of the low ready** (`arms()`, `gun_rot_t_`): a gun that hangs is turned and moved to where the hands can hold it, and
+  that answer stood still while a shot's kick lasted - in automatic fire to the end of the magazine. Thirty rounds left a barrel 13 degrees
+  beside the aim, and aiming the rifle lay 12 cm too high, on top of the shoulder beside the ear. The answer now goes as the gun comes up,
+  kick or no kick. Test `[sidestep]`.
+- **Shots in quick succession** throw the pistol 0.6 as far as a single one (`kick_gain_`).
+- **Going down out of a step** (`kneel_squat_`): what he was crouched by stays until the knee carries him, and he starts down while he still
+  brakes; the crouch was switched off in one frame and the hips jumped up 20 cm.
+- **The player out past a corner, up over a car** (`game/peek.h` the rule, `player/peek.cpp` the world's answer): no key, aiming or firing does
+  it. When what he aims at is behind the thing right before him, his eye goes to the nearest place it is free from - up to 32 cm aside, the
+  trunk leaning from the hips, or, crouched, as high as it takes to see over it - and the gun and his rounds with it. Let go and he is back.
+  The feet stay where they are. Not on the move (over 1.3 m/s). In his own view the picture tilts a little with it. Other players see it
+  (the state's lean byte, which was a rider's only). `VIBE_LOG_PEEK=1`; tests `[peek]`.
+- **Crouched and still, the player is on one knee** as the officers are (`body_drive.h` knee).
+- **A pistol comes up in about half a second** (`tuning.pistol_halflife`): it goes some 80 cm from the belt to the eyes, and at the rifle's pace
+  its muzzle whipped round at 14 m/s. Officers timed from a low hold to the first round take 0.6 s with the decision in it.
+- **A round over the bonnet leaves the windscreen whole** (`car_damage.h pane_crossed`): a raked pane is asked where the round crosses its slope, not
+  whether it passed through the pane's box.
+- **A car is cover from THEM too** (`CustodySys::shown`, `car_hides`, `npc/armed.h` "what of him shows"): an officer's sight went through cars and his
+  hits were chance alone, so the player was hurt through the car he had ducked behind. Each look and each shot now asks whether his head and his
+  chest show: only the head, half as many hit; neither, none do, and the round strikes the car.
+- To see it: `VIBE_TEST_DASH` (four ways: run, run, walk and fire, run at him and fire) with the film camera's mode `f`; the player by `VIBE_TEST_PLAY` with mode `p`. `VIBE_LOG_TPS=1`: his lean and
+  face, every ten frames. Tests `[kneel]`, `[posture]` (prints the whole table).
 
 ## Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice")
 
@@ -1177,6 +1283,8 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
 - **Tracers** (fx.cpp, rifle rounds): only every 4th rifle round is a tracer (`tracer_every`; `Cadence` per shooter
   key), pistols and shotguns none; a thin orange-red streak of speed x 1/125 s (0.8 - 7 m), no wider than 2.5 render pixels
   however near, nothing within 2 m of the muzzle, fainter with distance (1 / (1 + d / 250 m)). The laser's beam is as it was.
+  The afterglow of a round's path (`tracer_segs_`) is a thread too (at most 1.1 px to a side), and its last metres up to the strike are
+  warm like the rest: until 2027-01-01 they missed the rifle mark and were drawn wide, in the laser's pink.
 - **No bouncing rounds** (combat.cpp update_projectiles): a strike is a turn of more than 4 degrees since the LAST update
   (`Projectile::last_vel`), not 25 degrees from the muzzle's line - a round met at a shallow angle no longer flies on off
   the physics like a ball. A ricochet is cosmetic: a grazing strike (under 15 degrees, `gunfx::ricochets`) on stone or
@@ -1185,7 +1293,7 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
   0.3 -> 0.5): they skid and die. This changes every effect's sparks and chips (explosions too).
 - **Impacts** (`gunfx_impact`, from the hard-surface branch): a short flash (stone, metal x 1.3), stone chips + a small
   dust puff (lit by the scene, ~0.25 m - the GPU dust grows 0.4 m/s at birth), wood splinters, a wisp off metal. Earth,
-  water, glass, cars, people keep their own effects. Decals: the existing capped ring (unchanged).
+  water, glass, people keep their own effects (a car: `car_shot.cpp`, 2027-01-01). Decals: the existing capped ring (unchanged).
 - **Rook double barrel**. Press `5` or cycle past the pistol. One click fires both barrels,
   with one recoil impulse and twelve independent trajectories. The arcs around the dot project
   the spread cone. After 215 ms the gun breaks open for a 1.76 s reload. Switching weapons

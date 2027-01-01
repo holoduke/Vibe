@@ -193,4 +193,36 @@ inline glm::vec2 avoid_velocity(glm::vec2 p, glm::vec2 v_cur, glm::vec2 v_des, f
     return best;
 }
 
+// A RUN IN A FIGHT (2027-01-01: two officers at one car stood in each other): along `u` (unit) for `left` metres more, past the
+// people at `men`: bent round whoever is less than a shoulder's width off his line, two who meet each to his own left. (0, 0): he
+// stops - somebody has his place. As cheap as it can be: a fight's runs are short and straight (npc_people.cpp a.fight).
+inline glm::vec2 run_round(glm::vec2 p, glm::vec2 u, float left, const glm::vec2* men, int n) {
+    constexpr float kSee = 2.2f, kRoom = 0.85f, kHis = 0.6f;
+    const glm::vec2 side(-u.y, u.x);
+    float push = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        const glm::vec2 r = men[i] - p;
+        if (left < 1.1f && glm::length(r - u * left) < kHis) return glm::vec2(0.0f);
+        const float f = glm::dot(r, u), s = glm::dot(r, side);
+        if (f < -0.2f || f > std::min(kSee, left + 0.3f) || std::abs(s) >= kRoom) continue;
+        push += (s > 0.0f ? -1.9f : 1.9f) * (1.0f - std::abs(s) / kRoom) * (1.0f - std::max(f, 0.0f) / (kSee * 1.3f));
+    }
+    return push == 0.0f ? u : glm::normalize(u + side * std::clamp(push, -1.5f, 1.5f));
+}
+
+// HE WALKS AND GETS NOWHERE (2027-01-01): a car pushes him back out of itself as far as he stepped. Told his speed, his legs ran on the
+// spot. `on` after 0.15 s in which he came less than a third of each step, off again when he gets on.
+struct HeldUp {
+    glm::vec2 from{ 0.0f };      // where he was before his last step
+    float step = 0.0f, t = 0.0f;
+    bool on = false;
+    bool tick(glm::vec2 now, float dt) {
+        if (step > 1e-4f) t = std::clamp(t + (glm::distance(now, from) < 0.35f * step ? dt : -dt), 0.0f, 0.15f);
+        if (t >= 0.149f) on = true;
+        else if (t <= 0.0f) on = false;
+        return on;
+    }
+    void stepped(glm::vec2 was, float m) { from = was; step = m; }
+};
+
 }  // namespace vibe::npc

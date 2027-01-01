@@ -30,6 +30,10 @@ MatcherOutput matcher_output(const MotionDatabase& db, const MatcherState& st) {
     o.mirrored = st.mirrored;
     o.root_vel = glm::vec2(sx * glm::mix(a.root_vel_x, b.root_vel_x, st.frac), glm::mix(a.root_vel_z, b.root_vel_z, st.frac));
     o.yaw_rate = sx * glm::mix(a.yaw_rate, b.yaw_rate, st.frac);
+    const StepSway &wa = db.sway(f), &wb = db.sway(f1);
+    o.sway_x = sx * glm::mix(wa.x, wb.x, st.frac);
+    o.sway_yaw = sx * glm::mix(wa.yaw, wb.yaw, st.frac);
+    o.way = glm::vec2(sx * glm::mix(wa.way_x, wb.way_x, st.frac), glm::mix(wa.way_z, wb.way_z, st.frac));
     o.hips_y = glm::mix(a.hips_y, b.hips_y, st.frac);
     const bool cl = (a.contact & 1) != 0, cr = (a.contact & 2) != 0;
     o.contact[0] = st.mirrored ? cr : cl;

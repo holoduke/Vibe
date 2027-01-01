@@ -3,6 +3,7 @@
 // horizontal-impulse loop. All depend on `physics_` (Jolt) being live.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/cpu_prof.h"
 #include "engine/vk_engine/systems/smoke.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/multiplayer.h"
@@ -10,6 +11,7 @@
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/injury.h"
+#include "engine/vk_engine/systems/npcs.h"
 #include "engine/vk_engine/systems/custody.h"
 #include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/systems/tower.h"
@@ -250,10 +252,14 @@ void CombatSys::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifl
     // THE CROWD (npc/crowd.h): a shot is heard by the people round - the host's world decides (a replica ignores it)
     const bool range = eng.sys<SectorsSys>().on_range(origin);      // (a shot from a range's firing line is what people there came for)
     if (!range) { solstice::room().frighten(origin); eng.sys<PartySys>().party_frighten(origin); }
+    cpuprof::Lap shot_lap;
     if (eng.npc_ && !range) eng.npc_->threat(npc::Threat{ origin, rifle ? npc::crowd::kShotDb : npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot });
     if (!wanted_npc_firing() && !range) eng.sys<CustodySys>().security_report(2, origin, rifle ? 0.45f : 0.35f, 0.0f);      // (shots fired: the security centre - security_world.cpp; not an armed NPC's own: wanted_world.cpp)
+    CPU_LAP(shot_lap, "+shot-report");
+    if (!wanted_npc_firing()) eng.sys<NpcsSys>().shot_past(origin, dir);      // (close past an officer's head: he ducks)
     if (!eng.mp_->remote_shot) eng.sys<CustodySys>().wanted_shot(eng.net_ ? eng.net_->id() : 0u, origin, direction);      // (WANTED: this machine's player fired - a client's shots come to the host as Fire events: multiplayer.cpp)
 
+    CPU_LAP(shot_lap, "+shot-wanted");
     eng.sys<MultiplayerSys>().mp_on_local_fire(origin, direction, rifle);   // multiplayer: tell the others (no-op for a replayed remote shot)
     if (!eng.mp_->remote_shot) {                // (a remote shot: their avatar kicks, the sound comes from there)
         ++eng.body_shot_seq_;                  // the body's recoil; replicated, so others see it too
@@ -1040,6 +1046,19 @@ void CombatSys::update_projectiles(float dt) {
                             const glm::vec3 wp = it->spawn_origin + it->initial_dir * tw;
                             if (eng.sys<WaterSys>().water_at(wp.x, wp.z) && std::abs(eng.sys<WaterSys>().water_surface_y(wp.x, wp.z) - ws) < 0.5f) { hit_pos = wp; was_water_hit = true; }
                         }
+                        // A CAR'S COLLISION HULL stopped it where no panel stands - an open side, a seat, the gap under a mirror (2027-01-01):
+                        // the car is struck. It was stone: dust, chips, and a hole drawn on nothing beside the car.
+                        if (!was_water_hit)
+                            if (JeepState* hull = eng.sys<CarCrashSys>().car_at(hit_pos, 0.14f)) {
+                                was_car_hit = true;
+                                // (the hull stands off the sheet metal: on to the panel behind it, where the hole belongs)
+                                glm::vec3 on(0.0f), off(0.0f);
+                                JeepState* behind = nullptr;
+                                size_t which = SIZE_MAX;
+                                if (eng.sys<CarCrashSys>().car_shot_find(hit_pos - it->initial_dir * 0.05f, hit_pos + it->initial_dir * 0.9f, on, off, behind, &which) && behind == hull) hit_pos = on;
+                                else { which = SIZE_MAX; off = glm::vec3(0.0f); }
+                                eng.sys<CarCrashSys>().car_shot_apply(*hull, hit_pos, it->initial_dir, !it->remote, which, off, hole_scale);
+                            }
                         if (static const bool lg = std::getenv("VIBE_LOG_BOLT") != nullptr; lg)
                             log::infof("[bolt] stopped by the physics at (%.1f, %.1f, %.1f), %.0f m from the muzzle, aim ray %s", double(hit_pos.x), double(hit_pos.y), double(hit_pos.z),
                                        double(glm::distance(hit_pos, it->spawn_origin)), aim_hit.hit ? "hit" : "missed");
@@ -1113,7 +1132,7 @@ void CombatSys::update_projectiles(float dt) {
                     if (eng.tracer_segs_.size() >= kTracerMax) {
                         eng.tracer_segs_.erase(eng.tracer_segs_.begin());
                     }
-                    eng.tracer_segs_.push_back({it->trail_prev, hit_pos, 0.0f});
+                    eng.tracer_segs_.push_back({it->trail_prev, hit_pos, 0.0f, false, it->rifle});      // (a bullet's last metres were the laser's pink until 2027-01-01)
                 }
                 // Use the bullet's post-impact velocity as the spark spray
                 // axis — that's the actual reflection direction.

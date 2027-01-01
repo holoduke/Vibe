@@ -26,14 +26,16 @@ void gunfx_shot(glm::vec3 muzzle, glm::vec3 dir, gunfx::Gun g, bool view_space, 
 // `incoming`: the round's way; a grazing strike (under 15 degrees) on stone or metal ricochets - a short faint streak
 // off the surface at a low angle (returns true: its whine is the caller's).
 bool gunfx_impact(glm::vec3 pos, glm::vec3 n, glm::vec3 incoming, int mat, float floor_y);
+// A thin thread of smoke, powder or dust blown out along `dir`, torn and gone in `life` s: `dense` 0..1, `scale` 1 = a muzzle's (0.8 m long).
+void gunfx_wisp(glm::vec3 pos, glm::vec3 dir, float dense, float scale, float life);
 // Once a frame: ages the flashes; `eye` for the distance rules.
 void gunfx_tick(float dt, glm::vec3 eye);
 // Before the frame's light list is filled (descriptors.cpp): the muzzle lights.
 void gunfx_lights(const glm::mat4& inv_view);
 // The FX pass (fx.cpp): the flashes as billboards (centre, radius, HDR tint) and strips (3 points, half widths,
 // alphas, tint) of the existing flash / glow kinds. `min_w(p, w, px)`: no thinner than px render pixels. `flame(p, w, left, seed, burst)`:
-// burning gas from p[0] to p[1], w its half width, or a burst round p[0] (fx_ribbon.frag kind 20).
-void gunfx_draw(const glm::mat4& inv_view,
+// burning gas from p[0] to p[1], w its half width, or a burst round p[0] (fx_ribbon.frag kind 20). `day` 0 dark .. 1 full daylight.
+void gunfx_draw(const glm::mat4& inv_view, float day,
                 const std::function<void(glm::vec3, float, glm::vec3)>& billboard,
                 const std::function<void(const glm::vec3*, const float*, const float*, glm::vec3)>& strip3,
                 const std::function<float(glm::vec3, float, float)>& min_w,

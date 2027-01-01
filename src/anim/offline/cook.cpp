@@ -336,6 +336,10 @@ bool cook_takes(const std::string& dir, const std::vector<TakeSource>& sources, 
         }
         limit_and_log(skel, clip, cp, src.name, log);     // (after every pass that moves joints)
         relabel_contacts_strict(skel, clip);
+        if (src.sprint_form) {
+            const SprintForm e = sprint_form(skel, clip);
+            if (log) { char b[140]; std::snprintf(b, sizeof(b), ": a runner's form - hips up %.1f cm, the free ankle %.1f, the heel he pushes off with %.1f", double(e.raised) * 100.0, double(e.lifted) * 100.0, double(e.heel) * 100.0); log(src.name + b); }
+        }
         if (src.ease_knees) {      // (after the labels: they stay those of the search's database)
             const KneeEase e = ease_knees(skel, clip);
             if (log) { char b[120]; std::snprintf(b, sizeof(b), ": knees eased - an ankle moved %.1f cm at most in the air, %.1f standing", double(e.moved) * 100.0, double(e.stand_moved) * 100.0); log(src.name + b); }

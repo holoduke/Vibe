@@ -6,7 +6,7 @@
 //   the "butt" is the slide's rear end (stock 0: no collarbone turned to it, no head canted - and the PISTOL aim pose grid,
 //     anim/aim_grid.h Class::Pistol);
 //   LOW READY (the gun out, not aimed): both hands in front of the belly, the muzzle about 45 degrees down; running the same;
-//   AIMED (sight_aim): the rear sight on the line from the eye to the target at nearly arm's length (eye_relief 0.44 m);
+//   AIMED (sight_aim): the rear sight on the line from the eye to the target as far out as the arms hold it (eye_relief, the arms' reach in arms());
 //   the SUPPORT HAND wraps the firing hand (fore_r 0: grip_l is the palm's own place, the fingers by pose_l): its palm on
 //     the grip's left side, the hand pointing forward and up from under the grip, the thumb forward along the frame; both
 //     elbows down and out (no in-line elbow rule);
@@ -20,9 +20,10 @@ namespace vibe::anim::pistol {
 // grip on WeaponDef::grip_r, the muzzle 7.6 cm over and 17.5 cm in front of it - tools/weapons/make_pistol.py prints both).
 inline glm::vec3 service_muzzle() { return default_rifle().grip_r + glm::vec3(0.0f, 0.0760f, -0.1748f); }
 
-// The in-game grip and the animation tools use different ready poses, but
-// the same hand path and contact times for a reload.
+// The hand path and contact times of a reload.
 inline constexpr float reload_seconds = 2.2f;
+// A shot seen from outside (anim/pistol_kick.h, from a filmed one).
+inline constexpr float kKickFlip = 0.46f, kKickRise = 0.095f;
 inline void configure_reload(WeaponDef& w) {
     w.reload_time = reload_seconds;
     w.mag_well = w.grip_r + glm::vec3(0.0f, -0.085f, 0.015f);
@@ -46,6 +47,7 @@ inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     w.l_fingers = glm::vec3(0.10f, 0.42f, -0.90f);
     w.l_thumb = glm::vec3(0.12f, 0.30f, -1.0f);
     w.l_inline = 0.0f;
+    w.r_inline_low = 0.2f;     // (2027-01-01: held low and running, the firing elbow was up to 9 cm inside the trunk; now 3 clear of it, the wrist 23 degrees bent)
     w.pose_l = HandPose{ { { 1.05f, 1.15f, 0.55f }, { 1.10f, 1.20f, 0.60f }, { 1.15f, 1.22f, 0.62f }, { 1.20f, 1.25f, 0.65f } },
                          { 0.03f, 0.0f, 0.02f, 0.04f }, { 0.30f, 0.12f, 0.20f } };
     w.shoulder_offset = glm::vec3(-0.15f, -0.06f, -0.40f);
@@ -57,14 +59,21 @@ inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     w.carry_yaw = 0.0f; w.carry_pitch = -0.80f; w.carry_roll = 0.0f;
     w.carry_shift = w.ready_shift;
     w.shoulder_pocket = glm::vec3(-0.16f, 0.20f, -0.50f);
-    w.eye_relief = 0.54f;      // (0.44 until 2026-12-13: the elbows bent to 113 degrees - arms out means nearly straight)
+    w.eye_relief = 0.64f;      // (0.44 until 2026-12-13, 0.54 until 2027-01-01: the elbows bent to 113 and 55 degrees. Past most arms: arms() brings it back to what they reach)
     w.hip_fire_hold = 0.4f;
     w.recoil_stroke = 0.025f; w.recoil_duration = 0.12f; w.recoil_pitch = 0.11f;
+    w.kick_flip = kKickFlip; w.kick_rise = kKickRise;
     // the holster on the right hip, the draw, the reload (2026-12-13)
     w.holster = true;
     w.draw_time = 0.60f;
     configure_reload(w);
     return w;
+}
+
+// DOWN ON A KNEE, NOT AIMING: in both hands close to the chest, the muzzle a little up (filmed: nobody lets it hang between his feet).
+inline void close_to_chest(WeaponDef& w, float k) {
+    w.ready_shift = glm::mix(w.ready_shift, glm::vec3(0.0f, -0.06f, 0.12f), k);
+    w.ready_pitch = glm::mix(w.ready_pitch, 0.35f, k);
 }
 
 }  // namespace vibe::anim::pistol

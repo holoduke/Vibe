@@ -423,8 +423,13 @@ void InjurySys::corpse_spawn(const glm::mat4& model, const glm::mat4& view_inv, 
     constexpr int kGN = 64; constexpr float kGCell = 0.5f;
     const glm::vec2 g_org(std::floor(c->origin.x / kGCell) * kGCell - 0.5f * float(kGN) * kGCell, std::floor(c->origin.z / kGCell) * kGCell - 0.5f * float(kGN) * kGCell);
     std::vector<float> gh(size_t(kGN) * size_t(kGN));
-    for (int j = 0; j < kGN; ++j)
-        for (int i = 0; i < kGN; ++i) gh[size_t(j) * kGN + size_t(i)] = eng.sys<CarGroundSys>().people_ground(g_org.x + float(i) * kGCell, g_org.y + float(j) * kGCell);
+    // (on the frame's workers, as the walkers' feet - npc_feet.h: one after another these 4096 heights were a frame of 33 - 40 ms at
+    //  everybody who was shot down; 2027-01-01)
+    cpuprof::Lap fall_lap;
+    jobs::parallel_for(kGN, 2, [&](int j0, int j1) {
+        for (int j = j0; j < j1; ++j)
+            for (int i = 0; i < kGN; ++i) gh[size_t(j) * kGN + size_t(i)] = eng.sys<CarGroundSys>().people_ground(g_org.x + float(i) * kGCell, g_org.y + float(j) * kGCell);
+    });
     // (VIBE_RAG_FIELD_CLOSE=1: the field made of the land AS DRAWN from close by instead - the attempt of
     //  2026-12-04 that left bodies in the ground, kept to compare: half a metre between two heights cannot
     //  carry that land. The drawn body is moved onto it instead: corpses_update, "A BODY LIES ON THE LAND AS DRAWN".)
@@ -435,6 +440,7 @@ void InjurySys::corpse_spawn(const glm::mat4& model, const glm::mat4& view_inv, 
                 gh[size_t(j) * kGN + size_t(i)] = ground_lying(g_org.x + float(i) * kGCell, g_org.y + float(j) * kGCell, [this](float x, float z) { return eng.sys<CarGroundSys>().people_ground(x, z); },
                                                                [this](float x, float z) { return eng.sample_terrain_height(x, z); }, eng.rt_.water_level, oct, true);
     }
+    CPU_LAP(fall_lap, "+fall-ground");
     lie_[size_t(c - eng.corpses_.data())] = LieState{};
     float rag_raise = 0.0f;
     vibe::fn_part([&] {
@@ -489,6 +495,7 @@ void InjurySys::corpse_spawn(const glm::mat4& model, const glm::mat4& view_inv, 
     const float part_limit=blow_kind==1 ? hit::car_part_limit(glm::length(blow->vel),glm::length(velocity)):25.f;
     c->rag = eng.physics_->add_ragdoll(parts, kCorpseParts, velocity, slab ? &fp : nullptr,
         glm::vec3(0.0f, 1.0f, 0.0f), gh.data(), kGN, g_org, kGCell,part_limit);
+    CPU_LAP(fall_lap, "+fall-body");
     if (!c->rag) return;
     c->source_agent=blow && from && from->id ? int(from->id%5000)-1 : -1;
     c->fallen_look=size_t(c->source_agent)<eng.npc_views_.size() ? eng.npc_views_[c->source_agent].look : 0;

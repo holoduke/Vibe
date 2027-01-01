@@ -12,6 +12,14 @@ struct WalkCycle {
     int clip=-1;
     float duration=0;
     glm::vec2 feet[count]{}; // right minus left, fore/aft and height
+    glm::vec2 sway[count]{}; // how far each step swings the root aside (+ right, m) and round (+ right, rad): motion_db.h StepSway
+    float wide=0;            // how far apart the feet come down, m
+
+    glm::vec2 sway_at(float time) const {
+        const float u=std::max(0.f,time/std::max(duration,1e-3f))*count;
+        const int i=int(u);
+        return glm::mix(sway[i%count],sway[(i+1)%count],u-float(i));
+    }
 
     float entry(glm::vec2 previous, float velocity, bool mirror, float rate, float dt) const {
         const float side=mirror ? -1.f : 1.f;
