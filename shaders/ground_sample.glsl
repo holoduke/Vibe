@@ -22,7 +22,11 @@ bool gp_bake(vec3 wp, float dist, bool detail, bool rock, out vec3 alb, out floa
     if (!rock && lf > top) return false;
     lf = min(lf, top);
     float l0 = floor(lf), f = lf - l0;
+#ifdef VIBE_METAL
+    float span0 = 1024.0 * 0.0075 * exp2(l0);              // (kBakeSize x kBakeTexel0, terrain_rm_bake.glsl)
+#else
     float span0 = 2048.0 * 0.0075 * exp2(l0);              // (kBakeSize x kBakeTexel0, terrain_rm_bake.glsl)
+#endif
     // The textures repeat. Fade to the coarser tile before the fine one wraps.
     float edge = max(abs(wp.x - scene.camera_pos.x), abs(wp.z - scene.camera_pos.z)) / span0;
     if (edge > 0.94 || (edge > 0.47 && l0 >= top)) return false;
@@ -57,7 +61,11 @@ float gp_stone_dist(float dist, float size, float over) { return max(dist, gfx.p
 float gp_height(vec3 wp, float dist) {
     float t0 = gfx.paste.y;
     if (t0 <= 0.0) return -1.0;
+#ifdef VIBE_METAL
+    float l = floor(max(log2(max(dist / t0, 1.0)), gfx.paste.z)), span = 1024.0 * 0.0075 * exp2(l);
+#else
     float l = floor(max(log2(max(dist / t0, 1.0)), gfx.paste.z)), span = 2048.0 * 0.0075 * exp2(l);
+#endif
     if (l > 6.0 || max(abs(wp.x - scene.camera_pos.x), abs(wp.z - scene.camera_pos.z)) > 0.43 * span) return -1.0;
     return textureLod(u_gp_bake_a, vec3(wp.xz / span, l), 0.0).a;
 }

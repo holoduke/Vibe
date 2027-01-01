@@ -25,7 +25,11 @@ struct VulkanEngine::TerrainBakeState {
     // out per pixel with the whole material - a third of the picture from the air -, from the cache too (12 MB a level).
     static constexpr int   kLevels = 12;
     static constexpr int   kNearLevels = 7;
+#ifdef __APPLE__      // (a laptop's picture is small: a level is read to twice t0 = 3.2 m, and half of 1024 texels is 3.8 m; a quarter to draw)
+    static constexpr int   kSize   = 1024;
+#else
     static constexpr int   kSize   = 2048;
+#endif
     static constexpr float kTexel0 = 0.0075f;
     // ... and two finer than level 0 (3.75 and 1.9 mm) for the ground before the feet: engine/foot_ground.h. Their layers come after
     // the others' (`levels`, `levels` + 1), so level l stays layer l for everybody who reads the pictures.

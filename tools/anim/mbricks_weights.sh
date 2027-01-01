@@ -16,9 +16,11 @@ UV=$(command -v uv || echo /c/Users/gillis/dev/tools/uv/uv.exe)
 [ -x "$UV" ] || { echo "uv not found (https://docs.astral.sh/uv/)"; exit 1; }
 LAD=${LOCALAPPDATA:-$HOME/.cache}
 VENV="$LAD/vibe_mbricks_venv"; DL="$LAD/vibe_mbricks_dl"; OUT="$REPO/assets/mbricks"
-[ -x "$VENV/Scripts/python.exe" ] || "$UV" venv --python 3.12 "$VENV"
-"$UV" pip install --python "$VENV/Scripts/python.exe" numpy safetensors
-PY="$VENV/Scripts/python.exe"
+# (a venv's interpreter: Scripts/python.exe on Windows, bin/python elsewhere)
+venv_python() { if [ -x "$VENV/Scripts/python.exe" ]; then echo "$VENV/Scripts/python.exe"; else echo "$VENV/bin/python"; fi; }
+[ -x "$(venv_python)" ] || "$UV" venv --python 3.12 "$VENV"
+PY=$(venv_python)
+"$UV" pip install --python "$PY" numpy safetensors
 # (isolated mode: the port's scripts import each other, so their folders are put on the path explicitly)
 run() { "$PY" -I -c "import runpy,sys; s=sys.argv[1]; sys.path[:0]=[sys.argv[2]+'/scripts', sys.argv[2]+'/reference']; sys.argv=sys.argv[1:2]+sys.argv[3:]; runpy.run_path(s, run_name='__main__')" "$@"; }
 run "$SRC/reference/fetch_soma.py" "$SRC" --output "$DL"

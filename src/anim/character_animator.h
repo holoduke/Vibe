@@ -29,6 +29,7 @@
 #include "anim/footholds.h"
 #include "anim/airborne.h"
 #include "anim/finger_wrap.h"
+#include "anim/finger_tracks.h"
 #include "anim/hand_pose.h"
 #include "anim/hit_reaction.h"
 #include "anim/inertializer.h"
@@ -59,6 +60,7 @@ namespace vibe::anim {
 struct AnimationSet {
     std::unique_ptr<IAnimationRuntime> runtime;
     MotionDatabase                     db;
+    FingerTracks                       fingers;
     std::unique_ptr<DistantPoseCache> distant = std::make_unique<DistantPoseCache>();
     struct Hand {
         int       finger[4][3], thumb[3];     // index, middle, ring, pinky; -1 if absent
@@ -1016,7 +1018,9 @@ private:
     void wear_hand(int side, const HandPose& p, float w);
     void hold_rim(int side, const AnimationSet::Hand& own, const std::vector<Transform>& rest, glm::vec3 up);      // the fingers round a steering wheel's rim (anim/hand_wear.h rim_grip); up: along it, the hand's rest axes
     std::shared_ptr<const struct RimGrip> rim_[2];
-    void free_hand_at(const CharacterAnimationInput& in, int side, float dt);
+    void free_hand_at(const CharacterAnimationInput& in, int side, float dt, ClipId take = kNoClip,
+                      float seconds = 0.0f, bool mirror = false);
+    void layer_fingers(const CharacterAnimationInput& in, int side);
     bool stand(const CharacterAnimationInput& in);      // (a posture instead of a clip: stance_layer.cpp)
     void stand_over(float dt);
     void keep_hands(const CharacterAnimationInput& in, float dt);
@@ -1025,6 +1029,8 @@ private:
     void shaped_hand(const CharacterAnimationInput& in, int side, float dt);
     // (free_hands: a hand's way last frame, and how far its fingers trail behind it now)
     float free_say_[2]{};
+    HandPose finger_pose_[2]{};
+    float finger_weight_[2]{};
     bool hold_posed_ = false, hold_pointed_[2]{}; float hold_on_ = -1.0f; HandPose hold_pose_[2]{};      // (as the caller last gave them: a hand let go keeps its shape on the way down)
     glm::vec3 free_at_[2]{}; float free_drag_[2]{}; float free_t_[2]{ -9.0f, -9.0f };      // (and when it was last a free hand: time_)
   public:

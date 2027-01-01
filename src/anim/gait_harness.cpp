@@ -1,6 +1,7 @@
 #include "anim/gait_harness.h"
 #include "anim/walk_contact.h"
 
+#include "anim/mbricks_hook.h"
 #include "anim/mbricks_policy.h"
 #include "game/animlab_script.h"
 #include "game/player.h"
@@ -351,6 +352,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     mbricks::PolicyGate gate;
     GaitMeter meter(rt);
     bool mb_on = false;
+    float base_w = 0.0f;
     uint32_t last_sw = 0;
     uint32_t flights0 = 0, flights_now = 0;      // (the airborne model's take-overs, its landings and time: "falls")
     int landings = 0;
@@ -575,21 +577,35 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
             in.smooth_action_arms = !opt.raw_action;
             if (opt.raw_action) in.held = HeldItem::None;
         }
-        an.update(in);
-
-        // the MotionBricks policy (selective), as mbricks_player.cpp classifies the player
+        // the MotionBricks policy, as mbricks_player.cpp classifies the player - and, with Options::base_pose, its pose
         {
             mbricks::LocoIn li;
             const glm::vec3 v = glm::length(glm::vec2(in.desired_velocity.x, in.desired_velocity.z)) > 0.1f ? in.desired_velocity : in.velocity;
             li.wish_fwd = glm::dot(v, fwd);
             li.wish_right = glm::dot(v, right);
+            li.crouch = opt.base_pose && in.crouch > 0.5f;      // (counted only when the model runs: the policy's numbers without it stay as they were)
             if (glm::length(glm::vec2(v.x, v.z)) > 0.3f) {
                 const glm::vec2 d = glm::normalize(glm::vec2(v.x, v.z));
                 li.stairs = mbricks::stairs_ahead([&](float s) { return ground_fn(&gr, feet.x + d.x * s, feet.z + d.y * s); });
             }
-            const bool on = gate.update(mbricks::uses_model(mbricks::classify(li), mbricks::kSelective), dt);
+            const bool on = gate.update(mbricks::uses_model(mbricks::classify(li), opt.base_pose ? opt.base_mode : int(mbricks::kSelective)), dt);
             mb_on = on;
+            if (opt.base_pose) {
+                const float S = game::Player::kBodyScale;
+                const glm::vec3 bf(std::sin(in.facing_yaw), 0.0f, -std::cos(in.facing_yaw)), br(std::cos(in.facing_yaw), 0.0f, std::sin(in.facing_yaw));
+                BaseTick bt{ in, an.model(),
+                             glm::mat4(glm::vec4(br * S, 0.0f), glm::vec4(0.0f, S, 0.0f, 0.0f), glm::vec4(-bf * S, 0.0f), glm::vec4(in.position, 1.0f)),
+                             on && in.grounded && sc.scene_speed <= 0.0f };
+                struct G { float (*fn)(void*, float, float); void* user; } g{ ground_fn, &gr };
+                if (has_ground) {
+                    bt.ground = [](void* u, float x, float z, float) { const G* q = static_cast<const G*>(u); return q->fn(q->user, x, z); };
+                    bt.ground_user = &g;
+                }
+                in.base_override = opt.base_pose(bt);
+                base_w = in.base_override ? in.base_override->weight : 0.0f;
+            }
         }
+        an.update(in);
 
         // ---- measures ----
         const auto model = an.model();
@@ -644,6 +660,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
             f.mirrored = g.mirrored;
             f.switched = sw;
             for (int a=0; a<2; ++a) f.moving_aim[a] = g.moving_aim[a];
+            f.base_weight = base_w;
             f.clip = g.clip; f.clip_time = g.clip_time;      // (2026-12-13, "leanback": which capture frame)
             frames->push_back(std::move(f));
         }
