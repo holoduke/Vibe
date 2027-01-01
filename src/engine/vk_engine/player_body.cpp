@@ -17,6 +17,7 @@
 #include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/arrest.h"
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/limbs.h"
 #include "engine/vk_engine/systems/injury.h"
@@ -728,6 +729,8 @@ void BodySys::update_player_body(float dt) {
     float tps_aim_yaw = 0.0f;                          // (third person: the aim's yaw from the hips - the chest twists to it)
     const bool tps = tps_body_frame(drv, yaw, pitch, tps_aim_yaw);       // third person: the body faces and aims its own way (tps.cpp)
     if (story_sit) { yaw = story_seat.seat_yaw; pitch = 0.0f; tps_aim_yaw = 0.0f; }
+    const bool arrested = !story_sit && eng.sys<ArrestSys>().body_yaw(yaw);      // (he turns his back to the officer: people/arrest_world.cpp)
+    if (arrested) { pitch = 0.0f; tps_aim_yaw = 0.0f; }
     // IN A TALK THE BODY LOOKS AT WHO IT TALKS TO (2026-12-09, the owner: "our player's posture when talking to an NPC ...
     // He looks a bit down now"). The cause: seen from outside the body aims where the CAMERA's crosshair lies
     // (tps_body_frame: aim_smooth - the third-person camera's ray), and in a talk the camera is the film's: over a
@@ -773,8 +776,16 @@ void BodySys::update_player_body(float dt) {
     constexpr float kVaultTop = 0.86f;
     game::VaultPlan leap = eng.player_.vault;
     leap.t = std::max(leap.t - (1.0f - std::clamp(eng.physics_accumulator_ * 120.0f, 0.0f, 1.0f)) / 120.0f, 0.0f);      // (drawn between two ticks, as his place is)
-    const bool leaping = leap.active && tps && vault_clip >= 0 && !story_stand && !story_sit;
-    if (leaping) feet.y = leap.from.y - game::Player::kHalfExtents.y + leap.floor(leap.t) + (leap.top - leap.floor(leap.t) + game::VaultPlan::kClear - kVaultTop) * leap.share(leap.t);
+    // (... or hops over it, both hands on it: the take's own way over the ground is the path's)
+    static const std::array<anim::ClipId, game::kClimbKinds> climb_clips = [&] {
+        std::array<anim::ClipId, game::kClimbKinds> c; c.fill(-1);
+        if (eng.anim_set_.runtime) for (int k = 0; k < game::kClimbKinds; ++k) c[size_t(k)] = eng.anim_set_.runtime->find_clip(game::climb_take(game::ClimbKind(k)).clip);
+        return c;
+    }();
+    const anim::ClipId over_clip = leap.climbs() ? climb_clips[size_t(leap.climb)] : vault_clip;
+    const bool leaping = leap.active && tps && over_clip >= 0 && !story_stand && !story_sit && (!leap.climbs() || leap.t >= leap.lead);
+    if (leaping && leap.climbs()) feet.y = leap.from.y - game::Player::kHalfExtents.y + leap.floor(leap.t) + leap.raise(leap.t);
+    else if (leaping) feet.y = leap.from.y - game::Player::kHalfExtents.y + leap.floor(leap.t) + (leap.top - leap.floor(leap.t) + game::VaultPlan::kClear - kVaultTop) * leap.share(leap.t);
     // THE HUMAN PACE AND SOFT SYNC (2026-12-12, agent "gait2"; anim/pace_sync.h, docs/animation/lafan.md "Motion"): third
     // person on foot the drawn body starts, stops and turns at a person's pace and its root follows the capsule within
     // 15 cm, instead of being pinned to a capsule that reaches 4 m/s in a tenth of a second. Settings tps_pace* - OFF by
@@ -859,11 +870,26 @@ void BodySys::update_player_body(float dt) {
     }
     if (walk_mode && !hooked && !story_stand) in.traversal = eng.player_.traversal.pose(eng.physics_accumulator_ * 120.0f);
     if (leaping) {
-        in.action_clip = vault_clip; in.action_time = leap.clip_time(); in.action_in_place = true;
+        in.action_clip = over_clip; in.action_time = leap.clip_time(); in.action_in_place = true;
         in.first_person = false;
         // the right hand on the obstacle's real edge while the body goes past it
         const float s = leap.speed * leap.t - (leap.near_d + 0.12f);
-        if (s > -0.75f && s < 0.35f) {
+        if (leap.climbs()) {
+            // (both hands on the barrier itself from when they get there; the right one lets go as the legs come past it, the left one when he is down)
+            const game::ClimbTake& c = game::climb_take(leap.climb);
+            const float u = leap.t - leap.lead;
+            const glm::mat4 inv = glm::inverse(eng.body_model_);
+            const glm::vec3 ahead(leap.dir.x, 0.0f, leap.dir.y), side(-leap.dir.y, 0.0f, leap.dir.x);
+            const glm::vec3 top = leap.from + ahead * (0.5f * (leap.near_d + leap.far_d)) + glm::vec3(0.0f, leap.top - game::Player::kHalfExtents.y + 0.025f, 0.0f);
+            in.hold_hands = (u > c.hand - 0.12f && u < c.leave ? 1 : 0) | (u > c.hand - 0.12f && u < c.right ? 2 : 0);
+            for (int h = 0; h < 2; ++h) {
+                if (!(in.hold_hands & (1 << h))) continue;
+                in.hold_grip[h] = glm::vec3(inv * glm::vec4(top + side * (h ? 0.25f : -0.27f), 1.0f));
+                in.hold_fingers[h] = glm::normalize(glm::vec3(h ? -0.25f : 0.25f, -0.15f, -1.0f));
+                in.hold_palm[h] = glm::vec3(0.0f, -1.0f, 0.0f);
+                in.hold_curl[h] = 0.45f;
+            }
+        } else if (s > -0.75f && s < 0.35f) {
             const glm::mat4 inv = glm::inverse(eng.body_model_);
             in.hold_hands = 2;
             in.hold_grip[1] = glm::vec3(inv * glm::vec4(game::vault_hand(leap, game::Player::kHalfExtents.y, 0.34f) + glm::vec3(0.0f, 0.02f, 0.0f), 1.0f));
@@ -871,7 +897,7 @@ void BodySys::update_player_body(float dt) {
             in.hold_palm[1] = glm::vec3(0.0f, -1.0f, 0.0f);
             in.hold_curl[1] = 0.12f;
         }
-        in.hold_halflife = 0.045f;
+        in.hold_halflife = leap.climbs() ? 0.07f : 0.045f;
     }
     if (kFire > 0.0f) eng.body_shot_seq_ = uint32_t(glfwGetTime() * double(kFire));
     if (kReload && eng.body_reload_left_ <= 0.0f && std::fmod(glfwGetTime(), 3.0) < 0.1) { ++eng.body_reload_seq_; eng.body_reload_left_ = eng.body_animator_->weapon.reload_time; }
@@ -1141,7 +1167,8 @@ void BodySys::update_player_body(float dt) {
             in.hold_curl[1]=.5f;
             in.hold_halflife=.16f;
         }
-        in.stow = eng.weapon_lowered_ || eng.sys<TalkSys>().talk_active();      // (the weapon down at the side: vk_engine.h set_weapon_lowered; in a talk by itself)
+        if (arrested) eng.sys<ArrestSys>().player_pose(in, eng.body_model_);
+        in.stow = !arrested && (eng.weapon_lowered_ || eng.sys<TalkSys>().talk_active());      // (the weapon down at the side: vk_engine.h set_weapon_lowered; in a talk by itself)
         // THE AIRBORNE LOG (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement"): one line when
         // the body takes a flight (anim/airborne.h is_flight: a jump's or a fall's pose) and one when it is down again - the
         // trigger, the last 16 frames' grounded flags, the drop to the ground, where, the clip and MotionBricks' state. Always on.
@@ -1238,6 +1265,7 @@ void BodySys::update_player_body(float dt) {
             const anim::AnimDebug& ad = eng.body_animator_->debug();
             const mbricks_player::PolicyNow mb = mbricks_player::policy_now();
             walk_course::after(eng.player_, walk_course::Drawn{ w(anim::Role::Hips), { w(anim::Role::LeftFoot), w(anim::Role::RightFoot) }, { w(anim::Role::LeftHand), w(anim::Role::RightHand) },
+                                                            { w(anim::Role::LeftUpLeg), w(anim::Role::RightUpLeg) }, { w(anim::Role::LeftLeg), w(anim::Role::RightLeg) }, { w(anim::Role::LeftToe), w(anim::Role::RightToe) }, w(anim::Role::Neck),
                                                             in.swimming ? ad.mode : ad.clip >= 0 ? eng.anim_set_.runtime->clip(ad.clip).name.c_str() : "-", mb.state, mb.model, eng.sys<WaterSys>().water_surface_drawn(eng.player_.position.x, eng.player_.position.z) });
         }
         if (static const bool kLogSceneWalk = std::getenv("VIBE_LOG_SCENE_WALK") != nullptr; kLogSceneWalk && story_sit && eng.frame_number_ % 5u == 0u) {      // VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pose and the drawn joints), the clip, MotionBricks, the ground under the feet

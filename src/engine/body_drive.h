@@ -67,6 +67,7 @@ struct Drive {
     bool      wish_on = false;            // a key held or the stick pushed
     bool      sprint = false, crawl = false;
     bool      aiming = false;             // the sights up
+    bool      climbing = false;           // over a barrier, his hands on it: he faces his way, whatever he shot at a moment ago
     bool      face_view = false;          // the hips always on the aim (setting third_person_strafe; a test)
     bool      grounded = true, swimming = false, jump = false, reloading = false;
     float     crouch = 0.0f;              // 0 standing .. 1 crawling
@@ -103,13 +104,16 @@ struct Facing {
     float shot_age = 1e9f;                          // seconds since the last shot seen
     float look_side = 1.0f;                         // the side the head is turned to while the aim is behind the back
     bool  knee = false; float knee_w = 0.0f;        // on one knee
+    float crouch_was = 0.0f, sneak = 0.0f;          // the crouch a frame ago; how far he is up out of it to walk (m)
     void reset() { *this = Facing{}; }              // (a respawn, a join: nothing eased across it)
 };
 struct Aim {
     float yaw = 0.0f, pitch = 0.0f, twist = 0.0f;       // the hips' yaw, the body's pitch, the chest's yaw from the hips
     float look_yaw = 0.0f, look_pitch = 0.0f, look_w = 0.0f;      // THE HEAD ON THE CROSSHAIR (below): its way from the hips' forward, how much
     bool  knee = false; float knee_w = 0.0f;                       // ON ONE KNEE (below), and how far he is off his crouch for it (eased)
+    float sneak = 0.0f;                                            // CROUCHED AND WALKING (below): his eye this much higher (m)
 };
+inline constexpr float kSneakUp = 0.28f;          // m: how much higher than crouched still he walks crouched
 inline constexpr float kLookBehind = 2.6f;        // radians: past this the aim is behind the back, and the head keeps the side it is turned to
 
 // The view's turn rate (rad/s), eased: the prediction turns the wish with it.
@@ -131,7 +135,7 @@ inline Aim step(Facing& S, const Drive& d, float dt, float start_yaw, bool known
     if (!S.shot_set) { S.shot_set = true; if (known_shots) S.shot_seq = d.shot_seq; }
     S.shot_age += dt;
     if (d.shot_seq != S.shot_seq) { S.shot_seq = d.shot_seq; S.shot_age = 0.0f; }
-    const bool aim = d.face_view || d.aiming || S.shot_age < kShotHold;
+    const bool aim = !d.climbing && (d.face_view || d.aiming || S.shot_age < kShotHold);
     S.faces_view = aim;
     if (!S.aim_set) { S.aim_yaw = d.aim_yaw; S.aim_pitch = d.aim_pitch; S.aim_yaw_v = S.aim_pitch_v = 0.0f; S.aim_set = true; }
     spring_angle(S.aim_yaw, S.aim_yaw_v, d.aim_yaw, 0.035f, dt);
@@ -174,10 +178,20 @@ inline Aim step(Facing& S, const Drive& d, float dt, float start_yaw, bool known
     // ON ONE KNEE (2027-01-01; anim/kneel.h, the officers' since the same day): crouched and standing still he goes down on the knee of the
     // gun's side - until then he squatted on his toes, his knees together. Up again as soon as he wants to go anywhere, or rises past it.
     const bool still = !d.wish_on && glm::dot(v, v) < 0.20f && d.grounded && !d.swimming && !d.jump;
-    S.knee = still && d.crouch > (S.knee ? 0.62f : 0.72f);
+    // (straight down onto it as soon as the key goes down: he sat on a chair that was not there first, and then got onto the knee)
+    const bool sinks = d.crouch > S.crouch_was + 1e-4f;
+    S.knee = still && (S.knee ? d.crouch > 0.62f || sinks : d.crouch > 0.72f || (sinks && d.crouch > 0.12f));
+    S.crouch_was = d.crouch;
     S.knee_w += ((S.knee ? 1.0f : 0.0f) - S.knee_w) * (1.0f - std::exp(-dt * (S.knee ? 9.0f : 12.0f)));
     if (S.knee_w < 1e-3f) S.knee_w = 0.0f;
     a.knee = S.knee; a.knee_w = S.knee_w;
+    // CROUCHED AND WALKING (2027-01-01, the owner: "crouching should be much better"). Recorded people who sneak have their hips 6 - 10 cm lower
+    // than upright and bend their trunk 27 degrees; as low as a crouched eye (1.03 m) nobody walks - he went along like a duck, a knee by the
+    // ground at every step. So seen from outside he comes up kSneakUp to go anywhere and is down on the knee again when he stands still.
+    const float go = d.grounded && !d.swimming ? d.crouch * glm::smoothstep(0.3f, 1.1f, std::sqrt(glm::dot(v, v))) : 0.0f;
+    S.sneak += (kSneakUp * go - S.sneak) * (1.0f - std::exp(-dt * 7.0f));
+    if (S.sneak < 1e-3f) S.sneak = 0.0f;
+    a.sneak = S.sneak;
     return a;
 }
 
@@ -211,7 +225,7 @@ inline Stand stand(const Drive& d, const Aim& a, float scale = game::Player::kBo
     s.back = back_offset(a.pitch, d.crouch);
     s.feet = d.eye - d.peek - glm::vec3(0.0f, d.eye_h, 0.0f) - glm::vec3(std::sin(a.yaw), 0.0f, -std::cos(a.yaw)) * s.back;
     s.model = body_frame(s.feet, a.yaw, scale);
-    s.view_inv = held_view(d.eye, a.yaw + a.twist, a.pitch);
+    s.view_inv = held_view(d.eye + glm::vec3(0.0f, a.sneak, 0.0f), a.yaw + a.twist, a.pitch);
     return s;
 }
 
@@ -242,7 +256,7 @@ inline void fill(anim::CharacterAnimationInput& in, const Drive& d, const Aim& a
     in.swimming = d.swimming;
     in.wants_jump = d.jump;
     in.crouch = glm::clamp(d.crouch, 0.0f, 1.0f);
-    in.eye_local = glm::vec3(0.0f, d.eye_h, -back) / scale;      // (model space: the model's units)
+    in.eye_local = glm::vec3(0.0f, d.eye_h + (third_person ? a.sneak : 0.0f), -back) / scale;      // (model space: the model's units)
     if (d.peek != glm::vec3(0.0f)) {        // (out past a corner: the trunk goes over from the hips, the eye with it)
         in.eye_local += glm::vec3(glm::dot(d.peek, right), d.peek.y, -glm::dot(d.peek, fwd)) / scale;
         in.lean = game::peek::lean_of(glm::dot(d.peek, glm::vec3(std::cos(d.view_yaw), 0.0f, std::sin(d.view_yaw))));

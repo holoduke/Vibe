@@ -1576,7 +1576,7 @@ bool World::police_chase(int id, glm::vec3 pos, float near, bool walk) {
     if (w.is_replica || id < 0 || size_t(id) >= w.agents.size()) return false;
     Agent& c = w.agents[size_t(id)];
     if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.call != 2 || c.posted || !std::isfinite(pos.x + pos.y + pos.z)) return false;
-    c.chase_near = std::clamp(near, 1.5f, 30.0f);
+    c.chase_near = std::clamp(near, 0.45f, 30.0f);      // (under 1.5: right up to him, to put the cuffs on - engine/vk_engine/systems/arrest.h)
     c.chase_walk = walk;
     c.chase = true; c.call_pos = pos; c.call_t = std::min(c.call_t, 1.6f);      // (held while it is given places; 1.6: its officer still gets out)
     return true;

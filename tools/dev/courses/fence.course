@@ -1,0 +1,8 @@
+# a real fence: the sports club's court fence (1.02 m high, 8 cm): both hands on top and over in one hop, from a stand, from a walk, in a hurry, from the other side; the recycling yard's wall (1.18 m, 28 cm)
+origin 1606 66.2 4096
+case stand 3.7 0.0 -26.45 0 j0.1 6.0 2.6 90,3.6,0.45,0.35 6
+case walk 3.7 0.0 -25.3 0 wfj0.6 1.0 2.8 60,3.8,0.45,0.35 6
+case hurry 3.7 0.0 -25.5 0 fsj0.1 1.0 1.8 90,3.8,0.45,0.35 6
+case back 3.7 0.0 -27.6 180 j0.1 1.0 2.6 90,3.6,0.45,0.35 6
+origin -930 59.0 1360
+case wall -26 0.0 -28.3 0 j0.1 9.0 2.6 90,3.6,0.45,0.35 6

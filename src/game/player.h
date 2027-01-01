@@ -89,6 +89,7 @@ struct Player {
     static constexpr int kAirJumps = 1;        // 1 = double-jump total
     // A vault over a low box (game/vault.h): while active the body follows its path (checked clear before it begins, and on the way).
     VaultPlan vault;
+    float bar_push = 0.0f;       // s he has been walking against a road's rail (game/vault.h kPush)
     // Up out of the water over an edge, and the water's height the tick before (game/swim.h).
     swim::Out swim_out;
     float swim_water_y = 0.0f;

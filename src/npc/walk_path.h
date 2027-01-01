@@ -47,7 +47,19 @@ struct Params {
     float w_max = 1.8f;            // rad/s the planned way turns at most
     float decel = 0.6f, accel = 0.8f;      // m/s2 along the way
     float wide = 1.0f;             // how wide he takes a corner (npc/own_line.h corner_of)
+    float brisk = 1.0f;            // how quickly he sets off (setting_off)
 };
+
+// HOW PEOPLE GET UP TO THEIR PACE, AND HOW THEY STOP (2027-01-01; recorded people: docs/animation/real_people.md). A walk is at its pace 1.15 s
+// after standing still and stands 1.05 s after it began to brake; before, both took half of that, which looked driven.
+//   setting_off: m/s2 at v on the way to `pace` - the first step pushes most, the last of it comes slowly. `brisk`: his own (brisk_of)
+//   arriving:    the most he still walks `d` metres before the place he stops at: a steady brake, the last hand's breadth eased out
+constexpr float kBrake = 1.0f;
+inline float setting_off(float v, float pace, bool run = false, float brisk = 1.0f) {
+    const float u = std::clamp(v / std::max(pace, 0.4f), 0.0f, 1.0f);
+    return run ? 5.2f - 2.8f * u * u : brisk * (1.32f - 0.78f * u * u);
+}
+inline float arriving(float d) { d = std::max(d, 0.0f); return std::min(std::sqrt(2.0f * kBrake * d), 0.04f + 3.0f * d); }
 
 struct Pt { glm::vec3 p{0.0f}; float s = 0.0f; float v = 0.0f; };
 
@@ -56,6 +68,7 @@ struct Plan {
     std::vector<float> corner_s;    // where each input corner is passed (its arc's middle), for the input's corners
     float len = 0.0f;
     bool  stop_end = true;
+    float pace = 1.35f, brisk = 1.0f;
     bool  valid() const { return pts.size() >= 2; }
 };
 
@@ -85,7 +98,7 @@ inline float lookahead(float v) { return std::clamp(0.4f + 0.5f * v, 0.5f, 2.0f)
 
 // Build the curve through `c` (c[0] where he is now, c.back() where the way ends).
 inline void build(Plan& P, const std::vector<glm::vec3>& c, const Params& prm, const Walkable& ok = {}) {
-    P.pts.clear(); P.corner_s.assign(c.size(), 0.0f); P.len = 0.0f; P.stop_end = prm.stop_end;
+    P.pts.clear(); P.corner_s.assign(c.size(), 0.0f); P.len = 0.0f; P.stop_end = prm.stop_end; P.pace = prm.v_cruise; P.brisk = prm.brisk;
     if (c.size() < 2) return;
     auto walk_ok = [&](glm::vec3 a, glm::vec3 b) { return !ok || glm::distance(xz(a), xz(b)) < 0.02f || ok(a, b); };
     std::vector<Pt> out; out.reserve(c.size() * 8);
@@ -154,7 +167,7 @@ inline void build(Plan& P, const std::vector<glm::vec3>& c, const Params& prm, c
         }
         if (!done) { push(c[i], std::min(vc, kVSharp)); corner_pt[i] = int(out.size()) - 1; }
     }
-    push(c.back(), prm.stop_end ? 0.0f : vc);
+    push(c.back(), vc);
     corner_pt[c.size() - 1] = int(out.size()) - 1;
     // the straights cut into short pieces (the speed profile is per point)
     P.pts.reserve(out.size() * 2);
@@ -171,7 +184,8 @@ inline void build(Plan& P, const std::vector<glm::vec3>& c, const Params& prm, c
     float s = 0.0f;
     for (size_t i = 0; i < P.pts.size(); ++i) { if (i) s += glm::distance(xz(P.pts[i - 1].p), xz(P.pts[i].p)); P.pts[i].s = s; P.pts[i].v = std::min(P.pts[i].v, vc); }
     P.len = s;
-    // speed: braked into what comes, then got up to pace from what was
+    // speed: braked into what comes (the stop at the end: arriving), then got up to pace from what was
+    if (prm.stop_end) for (Pt& q : P.pts) q.v = std::min(q.v, arriving(s - q.s));
     for (size_t i = P.pts.size() - 1; i-- > 0;) {
         const float ds = P.pts[i + 1].s - P.pts[i].s;
         P.pts[i].v = std::min(P.pts[i].v, std::sqrt(P.pts[i + 1].v * P.pts[i + 1].v + 2.0f * prm.decel * ds));
@@ -251,9 +265,9 @@ inline void ahead(const Plan& P, float s, float v_now, glm::vec2 stop_dir, WalkA
     while (t < 6.0f - 1e-4f) {
         h = t < kWalkAheadT[5] ? 0.05f : 0.25f;          // (past the last sample only the stop is looked for: coarser)
         float vp = 0.0f; at(P, s, nullptr, &vp);
-        if (P.stop_end && s >= P.len - 1e-3f) { vp = 0.0f; v = 0.0f; }
-        else if (P.stop_end) vp = std::min(std::max(vp, 0.25f), 0.22f + 1.7f * (P.len - s));      // (the last steps as walk_toward takes them)
-        v += std::clamp(vp - v, -2.0f * h, 1.2f * h);
+        if (P.stop_end && s >= P.len - 0.03f) { vp = 0.0f; v = 0.0f; s = P.len; }
+        else if (P.stop_end) vp = std::min(std::max(vp, 0.25f), arriving(P.len - s));      // (the last steps as walk_toward takes them)
+        v += std::clamp(vp - v, -3.0f * h, setting_off(v, P.pace, false, P.brisk) * h);
         if (P.stop_end && s < P.len - 1e-3f) v = std::max(v, 0.1f);
         if (!P.stop_end && vp < 0.05f) v = std::max(v, 0.05f);
         s = std::min(s + v * h, P.len);

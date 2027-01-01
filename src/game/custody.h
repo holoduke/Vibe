@@ -15,6 +15,8 @@
 //     HIS CAR      is not with him: left in a lane it is towed to the tow yard (levels/city/code/tow_yard.cpp).
 //     THE TIME     kHoursPass hours later (a game alone; with others the clock is everybody's and stays).
 //   THE RUN (Run - the same on every machine: the same verdict and the same seconds give the same phases):
+//     HELD      with an officer near on foot: hands up, turned away, the cuffs (game/arrest_scene.h), the keys taken; it ends with the cuffs
+//               on (cuffed()), kHeldMaxS at most. Nobody near: not at all.
 //     BUSTED    kBustS: he stands where he was arrested, the keys taken, the picture dimmed, the caption.
 //     FADE OUT  kFadeS to black; at its end he is put before the booking desk (Step::to_desk).
 //     BOOKING   a short look through the fade, kBookingS: before the desk, facing the officer behind it, his line
@@ -27,12 +29,13 @@
 namespace vibe::game::custody {
 
 enum class Where : uint8_t { None = 0, Station = 1, Prison = 2 };
-enum class Phase : uint8_t { Free = 0, Busted, FadeOut, Booking, Out };
+enum class Phase : uint8_t { Free = 0, Held, Busted, FadeOut, Booking, Out };
 inline const char* phase_name(Phase p) {
-    switch (p) { case Phase::Free: return "free"; case Phase::Busted: return "busted"; case Phase::FadeOut: return "fade out"; case Phase::Booking: return "booking"; case Phase::Out: return "out"; }
+    switch (p) { case Phase::Free: return "free"; case Phase::Held: return "held"; case Phase::Busted: return "busted"; case Phase::FadeOut: return "fade out"; case Phase::Booking: return "booking"; case Phase::Out: return "out"; }
     return "?";
 }
 
+constexpr float kHeldMaxS = 14.0f;      // the cuffs are on by then, whatever happened
 constexpr float kBustS = 2.6f;          // the moment with the caption
 constexpr float kFadeS = 0.7f;          // a fade to black, or back
 constexpr float kBlackS = 1.0f;         // black held after he was moved (the place streams in)
@@ -84,7 +87,8 @@ struct Run {
         }
     }
 
-    void begin(const Verdict& verdict) { *this = Run(); v = verdict; ph = v.where == Where::None ? Phase::Free : Phase::Busted; }
+    void begin(const Verdict& verdict, bool scene = false) { *this = Run(); v = verdict; ph = v.where == Where::None ? Phase::Free : scene ? Phase::Held : Phase::Busted; }
+    void cuffed() { if (ph == Phase::Held) go(Phase::Busted); }
     void clear() { *this = Run(); }
 
     Step tick(float dt) {
@@ -93,6 +97,7 @@ struct Run {
         dt = std::clamp(dt, 0.0f, 0.25f);
         t += dt;
         switch (ph) {
+        case Phase::Held:    if (t >= kHeldMaxS) go(Phase::Busted); break;
         case Phase::Busted:  if (t >= kBustS) go(Phase::FadeOut); break;
         case Phase::FadeOut: if (t >= kFadeS) { go(Phase::Booking); s.to_desk = true; } break;
         case Phase::Booking:

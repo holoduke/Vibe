@@ -43,6 +43,8 @@ template<> struct VulkanEngine::Sys<RoadFurnitureSysTag> : SysBase {
     void      signals_obstacles(std::vector<npc::Obstacle>& obs) const;
     void      signals_parts(std::vector<const CastleMeshGpu*>& out) const;
     void      hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysOrientedBox>& out, bool shelters=true) const;
+    void      hw_bars(glm::vec3 at, float reach, std::vector<game::Bar>& out) const;      // the rails and low walls along the roads, for whoever is on foot (game/vault.h Bar)
+    const std::vector<game::Bar>& bars_near(glm::vec3 at);      // ... round the player: looked up again when he has gone a metre
     void      hw_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const;      // the road's street lamps (highway_furniture.cpp)
     void      hw_pole_boxes(glm::vec3 at, float reach, std::vector<PhysOrientedBox>& out) const;
     void      hw_objects_shift(glm::dvec2 s);      // after a shift by whole tiles (old = new + s): the parts are moved, in the same step

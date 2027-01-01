@@ -27,6 +27,7 @@
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/talk.h"
 #include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/arrest.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/speedboats.h"
@@ -196,6 +197,7 @@ void CustodySys::custody_arrest(uint32_t who, int stars, glm::vec3 at) {
                v.where == cu::Where::Prison ? "outside the PRISON" : "outside the police station");
     if (local) custody_begin_local(v);
     else if (eng.net_) {
+        eng.sys<ArrestSys>().begin(who, false, at - glm::vec3(0.0f, 1.6f, 0.0f), 0.0f);      // (his own machine shows him; here the officer walks up to him)
         net::Event e{}; e.kind = net::Event::Custody; e.from = self; e.to = who; e.v = 1.0f;
         e.a[0] = float(int(v.where)); e.b[2] = float(v.stars);
         eng.net_->send_event(e);
@@ -214,9 +216,9 @@ void CustodySys::custody_begin_local(const cu::Verdict& v) {
         for (size_t i = 0; i < eng.jeep_all_.size(); ++i)
             if (eng.jeep_all_[i] == eng.jeep_ && eng.jeep_->posed && glm::distance(glm::vec3(eng.jeep_->st.body[3]), eng.player_.position) < 80.0f) C.left_car = int(i);
     }
-    C.own.begin(v);
-    jingle::busted();      // (engine/jingle.h: the signature tune's "busted" with the caption; "back again" at the release)
     eng.fly_mode_ = false;
+    C.own.begin(v, eng.sys<ArrestSys>().begin(eng.net_ ? eng.net_->id() : 0u, true, eng.player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), eng.player_.yaw));
+    if (C.own.ph == cu::Phase::Busted) jingle::busted();      // (engine/jingle.h: the signature tune's "busted" with the caption; "back again" at the release)
     eng.player_.velocity = glm::vec3(0.0f);
 }
 
@@ -226,6 +228,7 @@ void CustodySys::custody_begin_local(const cu::Verdict& v) {
 void CustodySys::custody_input(InputFrame& in, float /*dt*/) {
     Custody& C = cs();
     if (!C.own.active()) return;
+    if (C.own.ph == cu::Phase::Held && C.own.t > 1.2f && in.jump) C.own.t = cu::kHeldMaxS;      // (the jump key: on to the caption)
     // (empty hands: no weapon picked, nothing fired)
     eng.holstered_ = true;
     in.weapon1 = in.weapon2 = in.weapon3 = in.weapon4 = in.weapon5 = in.holster = in.weapon_next = in.weapon_prev = false; in.wheel = 0;
@@ -271,11 +274,13 @@ void CustodySys::custody_tick(float dt) {
         }
     }
     custody_tour(dt);
+    if (eng.sys<ArrestSys>().tick(dt)) C.own.cuffed();
     // ---- this machine's player
     if (C.own.active()) {
         const cu::Phase was = C.own.ph;
         const cu::Verdict v = C.own.v;
         const cu::Step s = C.own.tick(dt);
+        if (was == cu::Phase::Held && C.own.ph == cu::Phase::Busted) jingle::busted();
         if (lg() && C.own.ph != was) log::infof("[custody] this player: %s -> %s", cu::phase_name(was), cu::phase_name(C.own.ph));
         auto put = [&](const ps::Anchor* a, const char* what) {
             if (!a) return;
@@ -288,6 +293,7 @@ void CustodySys::custody_tick(float dt) {
             log::infof("[custody] the player put at %s (%.1f, %.1f, %.1f)", what, double(a->p.x), double(a->p.y), double(a->p.z));
         };
         if (s.to_desk) {
+            eng.sys<ArrestSys>().end(self);
             put(ps::find(C.anchors, "booking_desk"), "the booking desk");
             if (C.left_car >= 0) { eng.sys<TowYardSys>().tow_yard_hurry(size_t(C.left_car)); C.left_car = -1; }
         }

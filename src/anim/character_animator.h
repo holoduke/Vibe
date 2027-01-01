@@ -281,6 +281,10 @@ struct AnimTuning {
     float accel_lean = 0.012f;           // radians per m/s^2 (turning at speed is an acceleration too)
     float speed_lean = 0.010f;           // radians per m/s, into the direction of travel
     float turn_lean_ahead = 0.020f;      // radians per m/s^2 of the sideways acceleration the input's future (has_future) has over its first third of a second: the lean into a turn begins before it
+    // A WALKER'S BANK (2027-01-01; recorded people lean 9 degrees into a turn of a quarter circle, the game's 2 - docs/animation/real_people.md): on foot
+    // with empty hands the whole body leans by what the turn asks, a / g. The trunk takes bank_trunk of it from the hips up, the hips go over
+    // the feet by bank_hips metres a radian (the feet stay), the neck keeps the head nearer level. In a walking loop of his own: all of him, bank_whole.
+    float bank_trunk = 0.85f, bank_hips = 0.55f, bank_most = 0.24f, bank_whole = 0.70f;
     float turn_lean_mix = 0.6f;          // ... that share of the lean's sideways part is the coming turn's, the rest the acceleration now
     float max_lean = 0.22f;
     float max_lean_back = 0.05f;         // (2026-12-13, "leanback") radians the acceleration lean may take the trunk BACK (a stop: 3 degrees)
@@ -328,6 +332,7 @@ struct AnimTuning {
     bool  posture_tp = true;
     bool  balance_walk = false;
     float support_shift = 0.f;          // metres per radian of lateral load
+    float crouch_lean_still = 0.44f, crouch_lean = 0.74f;      // radians the trunk is bent forward crouched: standing so, walking so (recorded 0.47 with the hips higher; seen from outside)
     TrunkLean trunk_lean{};
     float head_steady = 0.65f, head_steady_tau = 0.25f;
     float counter_rotation = 0.4f;       // at a run (from 1.5 m/s, fully at 3) the chest turns against the hips' swing by this share of it (0 = off; a take that already counters is left)
@@ -832,6 +837,7 @@ struct CharacterAnimationInput {
 };
 
 struct AnimDebug {
+    float bank = 0.0f, bank_now = 0.0f, bank_ahead = 0.0f;      // a walker's lean into a turn: shown; asked by the turn he is in, by the one that comes (rad)
     float moving_aim[2]{};
     const char* mode = "ground";
     bool shared_sample=false;
@@ -923,6 +929,7 @@ private:
     void apply_base_override(const BaseOverride& o);      // (anim/mbricks_hook.cpp)
     float base_w_ = 0.0f;                                 // the base override's weight this frame
     void lower_body(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rate, float ground_dist);
+    float walker_bank(const CharacterAnimationInput& in, float speed);
     void pelvis_and_warp(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rate, glm::vec2 accel_local);
     void upper_body(const CharacterAnimationInput& in);
     // The aim's part of the upper body: the aim pose grid of the weapon's class and the procedural spread over spine, neck and
@@ -1122,7 +1129,7 @@ private:
     float  prev_yaw_ = 0.0f, yaw_rate_ = 0.0f;
     float  fold_[2][2] = {};             // the swinging shin's extra bend, radians, and how fast it changes (tuning.swing_fold)
     float  swung_ = 0.0f;                // metres the step's swing has the hips aside now (tuning.step_sway)
-    glm::vec3 prev_vel_{0.0f}, accel_{0.0f};
+    glm::vec3 prev_vel_{0.0f}, accel_{0.0f}, accel_now_{0.0f};
     float  rate_ = 1.0f, stride_ = 1.0f, warp_ = 0.0f, warp_v_ = 0.0f, warp_want_ = 0.0f;
     float  hips_warp_ = 0.0f, foot_warp_ = 0.0f;   // the orientation warp split: the hips' share (<= max_hips_warp) and the feet's rest
     float  pelvis_ik_target_ = 0.0f;    // the hips' ground offset last asked for by a standing foot
@@ -1174,7 +1181,7 @@ private:
     LocomotionBalance balance_;
     PlayerMotion player_;
     GroundProfile terrain_{};
-    float  lean_roll_ = 0.0f, lean_roll_v_ = 0.0f, lean_pitch_ = 0.0f, lean_pitch_v_ = 0.0f;
+    float  lean_roll_ = 0.0f, lean_roll_v_ = 0.0f, lean_pitch_ = 0.0f, lean_pitch_v_ = 0.0f, bank_ = 0.0f, bank_v_ = 0.0f;
     float  dip_ = 0.0f, dip_v_ = 0.0f, pelvis_ik_ = 0.0f, pelvis_ik_v_ = 0.0f;
     float  air_blend_ = 0.0f, time_ = 0.0f, stand_hips_ = 0.0f;
     // (step >= 0: the foot is stepping to its place, 0 .. 1 of the step; step_from: its offset when it began)

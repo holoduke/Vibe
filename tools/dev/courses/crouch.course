@@ -1,0 +1,7 @@
+# crouching on a flat floor (the sports club's court): down and up, walking, out of a walk and back up, sideways, back, turning about
+origin 1606 66.2 4096
+case down 5 0.0 -25 180 c 6.0 1.4 90,3.4,0.55,0.25 6
+case walk 5 0.0 -25 180 fc 0.6 2.6 90,3.4,0.6,0.25 6
+case side 3 0.0 -22 180 lc 0.6 2.0 150,3.4,0.6,0.25 8
+case back 5 0.0 -18 180 bc 0.6 2.0 90,3.4,0.6,0.25 8
+case turn 5 0.0 -22 180 fct70 0.6 2.4 90,3.4,0.6,0.25 8

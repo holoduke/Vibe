@@ -4080,7 +4080,7 @@ TEST_CASE("A pedestrian detours around a player and continues the same trip", "[
     const auto at=start+f*gap+offset;
     float closest=10.f,progress=0.f,slowest=10.f;
     bool passed=false,yielded=false;
-    for (int tick=0;tick<75;++tick) {
+    for (int tick=0;tick<90;++tick) {      // (getting up to pace again after giving way takes a second: npc/walk_path.h setting_off)
         const auto player=at+velocity*(float(tick)*npc::kStep);
         if (glm::length(velocity)>0.f)
             w.set_walkers({player},{{37,{velocity.x,velocity.z}}});
@@ -4425,7 +4425,7 @@ TEST_CASE("npc: who stands at a red light does not keep the junction for his tur
     const glm::vec2 at(-1500.0f + 5.5f, -1.6f);            // (across the way of the left turn in, from the east, where it leaves its lane)
     int waited = 0, reds = 0; float held = 0.0f, worst = 0.0f, red = 0.0f;
     int overlaps = 0, trips = 0; std::string lg;
-    mouth_worst_stand(true, 9000, &overlaps, &trips, &lg, nullptr, [&](npc::VehicleSpace& V) {
+    mouth_worst_stand(true, 11000, &overlaps, &trips, &lg, nullptr, [&](npc::VehicleSpace& V) {
         std::vector<const npc::VBox*> near_v; V.around(at + glm::vec2(12.0f, 0.0f), 16.0f, near_v);
         const auto his = [&](const npc::VBox& b) { for (const auto& g : V.director().grounds()) if (g.key == b.key && g.moving) return true; return false; };
         bool keeps = false;

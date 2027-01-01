@@ -247,7 +247,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         }
         prev_away = in.holster; prev_next = in.weapon_next; prev_prev = in.weapon_prev;
     }
-    if (static const char* tw = std::getenv("VIBE_TEST_WEAPON"); tw) { inventory_.starter = true; weapon_ = std::clamp(std::atoi(tw), 0, 5); holstered_ = weapon_ == 3; if (holstered_ || weapon_ == 0) weapon_ = 2; else if (weapon_ >= 4) --weapon_; }   // (tests: which weapon is in the hand; 3 = empty hands, 4 = pistol, 5 = Rook)
+    if (static const char* tw = std::getenv("VIBE_TEST_WEAPON"); tw && !custody_active()) { inventory_.starter = true; weapon_ = std::clamp(std::atoi(tw), 0, 5); holstered_ = weapon_ == 3; if (holstered_ || weapon_ == 0) weapon_ = 2; else if (weapon_ >= 4) --weapon_; }   // (tests: which weapon is in the hand; 3 = empty hands, 4 = pistol, 5 = Rook)
     prev_weapon_key_[0] = in.weapon1; prev_weapon_key_[1] = in.weapon2; prev_weapon_key_[2] = in.weapon3; prev_weapon_key_[3] = in.weapon4; prev_weapon_key_[4] = in.weapon5;
     const auto selected_gun = gunfx::player_slot(weapon_);
     // R starts a reload only when the magazine has room.
@@ -668,7 +668,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                         for (const Shelter& s : *list) roofed = roofed || (e.x > s.lo.x && e.x < s.hi.x && e.z > s.lo.y && e.z < s.hi.y && e.y < s.top);
                 }
                 bystanders.clear();
-                if (pin.sprint || pin.jump || player_.vault.active)
+                if (pin.sprint || pin.jump || player_.vault.active || player_.bar_push > 0.2f)
                     for (const MpAvatar& a : npc_bodies_) {
                         const glm::vec3 q(a.model[3]);
                         if (a.present && glm::distance(q, player_.position) < 9.0f) bystanders.push_back({ q - glm::vec3(0.3f, 0.0f, 0.3f), q + glm::vec3(0.3f, a.corpse ? 0.4f : 1.75f, 0.3f) });
@@ -683,6 +683,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 };
                 around.user = this;
                 around.people = bystanders;
+                around.bars = sys<RoadFurnitureSys>().bars_near(player_.position);
                 pin.around = &around;
                 pin.furniture_step = roofed ? collision::kFurnitureStep : collision::kStepHeight;
             }

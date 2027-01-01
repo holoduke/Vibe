@@ -14,6 +14,7 @@
 #include "engine/vk_engine/systems/sound_env.h"
 #include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/hold_on.h"
+#include "engine/vk_engine/systems/arrest.h"
 #include "engine/vk_engine/systems/seat_back.h"
 #include "engine/vk_engine/systems/through_traffic.h"
 #include "engine/vk_engine/systems/sector_people.h"
@@ -2360,7 +2361,7 @@ void NpcsSys::npc_pose(float dt) {
             const size_t tb = size_t(body_of[k]);
             if (a.fresh_pose || tr_of[tb] != a.id) { tr_of[tb] = a.id; tr_yaw[tb] = v.yaw; tr_speed[tb] = v.speed; tr_rate[tb] = 0.0f; tr_acc[tb] = 0.0f; }
             if (dt > 1e-4f) {
-                const float e = 1.0f - std::exp(-dt / 0.15f);
+                const float e = 1.0f - std::exp(-dt / 0.10f);
                 tr_rate[tb] += (std::clamp(std::remainder(v.yaw - tr_yaw[tb], 6.2831853f) / dt, -8.0f, 8.0f) - tr_rate[tb]) * e;
                 tr_acc[tb] += (std::clamp((std::abs(v.speed) - std::abs(tr_speed[tb])) / dt, -6.0f, 6.0f) - tr_acc[tb]) * e;
             }
@@ -4298,6 +4299,7 @@ void NpcsSys::npc_pose(float dt) {
         }
         });
         eng.sys<CarSeatsSys>().people_entry_hands(v.id, in, rf.model);
+        if (!eng.sys<ArrestSys>().held.empty()) eng.sys<ArrestSys>().officer_pose(v, rf.model, in);      // (his hands on the man he arrests)
         in.lod = a.lod;
         if (!tp && !in_car && a.unarmed && !a.die && v.act==npc::Act::None && (v.pose==npc::Pose::Walk || v.pose==npc::Pose::Stand))
             eng.sys<HoldOnSys>().people(v, rf.model, in);
@@ -5463,6 +5465,29 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
         }
         });
     };
+    // THE CUFFS on the player's wrists (people/arrest_world.cpp): a steel ring round each, two links between them
+    vibe::fn_part([&] {
+        glm::mat4 W[2]; const int n = eng.sys<ArrestSys>().cuffs(W);
+        static const std::array<carry::Piece, 13> ring = [] {
+            std::array<carry::Piece, 13> p{};
+            p[12] = { 0, { 0.0f, 0.0f, 0.041f }, { 0.016f, 0.014f, 0.012f }, glm::vec3(0.42f, 0.43f, 0.45f), 0.0f };      // (the lock)
+            return p;
+        }();
+        for (int k = 0; k < n; ++k) {
+            for (int i = 0; i < 12; ++i) {
+                const carry::Piece bar{ 0, { 0.0f, 0.0f, 0.036f }, { 0.0205f, 0.0095f, 0.0042f }, glm::vec3(0.52f, 0.53f, 0.56f), 0.0f };
+                draw_pieces(&bar, 1, W[k] * glm::rotate(glm::mat4(1.0f), 0.5235988f * float(i), glm::vec3(0.0f, 1.0f, 0.0f)));
+            }
+            draw_pieces(&ring[12], 1, W[k]);
+        }
+        if (n == 2) {
+            const glm::vec3 a(W[0][3]), b(W[1][3]), d = b - a; const float l = glm::length(d);
+            if (l > 0.07f && l < 0.35f) {
+                const glm::vec3 u = d / l; const carry::Piece link{ 1, glm::vec3(0.0f), { 0.005f, 0.5f * (l - 0.066f), 0.005f }, glm::vec3(0.45f, 0.46f, 0.48f), 0.0f };
+                draw_pieces(&link, 1, glm::translate(glm::mat4(1.0f), 0.5f * (a + b)) * glm::mat4_cast(glm::quat(glm::vec3(0.0f, 1.0f, 0.0f), u)));
+            }
+        }
+    });
     vibe::fn_part([&] {
     for (size_t b = 0; b < eng.npc_bodies_.size() && b < size_t(kNpcBodies); ++b) {
         const MpAvatar& a = eng.npc_bodies_[b];

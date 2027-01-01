@@ -24,11 +24,13 @@
 // (the left shoulder), VIBE_LOG_TPS=1 (camera, distance, aim point once a second),
 // VIBE_LOG_HEIGHTS=1 (the player's eye and the nearest drawn person's head, every 2 s).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/talk.h"
+#include "engine/vk_engine/systems/arrest.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/props.h"
@@ -81,6 +83,7 @@ void BodySys::tps_destroy() { delete eng.tps_; eng.tps_ = nullptr; }
 bool BodySys::tps_active() const {
     // (a talk - people/talk.cpp - shows the body too: its film camera stands round the two, over the player's shoulder)
     if (eng.sys<TalkSys>().talk_active() && eng.body_animator_ && !eng.body_bones_.empty()) return true;
+    if (eng.sys<ArrestSys>().mine() && eng.body_animator_ && !eng.body_bones_.empty()) return true;      // (an arrest: people/arrest_world.cpp)
     return (eng.game_.third_person || eng.sys<PartySys>().party_dancing() || (eng.tps_ && eng.tps_->chute.active)) && eng.body_animator_ && !eng.body_bones_.empty() && !eng.fly_mode_ && !eng.sys<PilotSys>().pilot_flying() && !eng.sys<CharterSys>().aboard() &&
            eng.sys<HudSys>().hud_mode() == HudMode::OnFoot;
 }
@@ -163,7 +166,23 @@ void BodySys::tps_keys(InputFrame& in) {
     }
     if (eng.state_ == State::Playing && walk_course::on()) {      // (VIBE_TEST_COURSE: player/walk_course.h)
         std::string shot;
-        if (walk_course::keys(in, eng.player_, eng.frame_number_, S.test_orbit, shot, [](void* u, float x, float z) { return static_cast<const VulkanEngine*>(u)->sample_terrain_height(x, z); }, &eng)) eng.player_.on_ground = false;
+        if (walk_course::keys(in, eng.player_, eng.frame_number_, S.test_orbit, shot, [](void* u, float x, float z) { return static_cast<const VulkanEngine*>(u)->sample_terrain_height(x, z); }, &eng)) {
+            eng.player_.on_ground = false;
+            // (a yaw of 900 + d: before the nearest rail or wall of a road, d m from it, facing it)
+            if (float d = walk_course::rail_ahead(); d >= 0.0f) {
+                std::vector<game::Bar> bars; eng.sys<RoadFurnitureSys>().hw_bars(eng.player_.position, 40.0f, bars);
+                glm::vec3& p = eng.player_.position; const game::Bar* best = nullptr;
+                const auto far_ = [&](const game::Bar& b) { return glm::distance(glm::vec2(b.foot.x, b.foot.z), glm::vec2(p.x, p.z)); };
+                for (const game::Bar& b : bars) if (!best || far_(b) < far_(*best)) best = &b;
+                if (best) {
+                    glm::vec2 n = best->normal(); if (glm::dot(n, glm::vec2(best->foot.x - p.x, best->foot.z - p.z)) < 0.0f) n = -n;
+                    p.x = best->foot.x - n.x * (best->thick + d); p.z = best->foot.z - n.y * (best->thick + d);
+                    eng.player_.yaw = std::atan2(n.x, -n.y);
+                    p.y = std::max(eng.sample_terrain_height(p.x, p.z), best->foot.y) + game::Player::kHalfExtents.y + 0.05f;
+                    log::infof("[course] before the rail at %.1f %.1f, top %.2f, yaw %.0f", double(best->foot.x), double(best->foot.z), double(best->high), double(glm::degrees(eng.player_.yaw)));
+                } else log::infof("[course] no rail within 40 m");
+            }
+        }
         if (!shot.empty() && eng.pending_screenshot_path_.empty()) eng.pending_screenshot_path_ = shot;
     }
     if (static const char* tw = std::getenv("VIBE_TEST_TPS_WALK"); tw && eng.state_ == State::Playing) {
@@ -519,6 +538,10 @@ void BodySys::body_drive_local(body_drive::Drive& d) {
     d.sprint = eng.last_pin_.sprint && !eng.last_pin_.crawl;
     d.crawl = eng.last_pin_.crawl || travel.slide > 0;
     d.aiming = eng.body_aim_;
+    if (const game::VaultPlan& v = eng.player_.vault; v.active && v.climbs()) {      // (over a barrier: square to it, a hand on it)
+        d.climbing = true; d.aiming = false; d.wish_on = true;
+        d.velocity = glm::vec3(v.dir.x, 0.0f, v.dir.y) * std::max(glm::length(glm::vec2(d.velocity.x, d.velocity.z)), 0.8f);
+    }
     // (third_person_strafe: always on the aim - the hips follow the view, the body walks sideways and backwards. Off by
     //  default since 2026-12-12, "gait2": not aiming, the body turns to its travel; facing the view plain walking was a
     //  strafe or a back-pedal on legs warped up to 83 degrees, and the mouse's jitter was in the hips)
@@ -858,7 +881,9 @@ bool BodySys::tps_draw_body(VkCommandBuffer cmd, const glm::mat4& vp) {
     //  from close behind his shoulder, under 45 cm from his eye, drew no hero at all. And the HUD's "no viewmodel" setting is
     //  about the player's own view: a talk shows him from outside whatever it says.)
     const bool in_talk = eng.sys<TalkSys>().talk_active();
-    if (!S.body_ok || fpbody::body_hidden_by_camera(cam_d, in_talk) || (!eng.sys<HudSys>().hud_set().viewmodel && !in_talk)) return true;
+    // (an arrest is seen by a camera of its own - people/arrest_world.cpp: this one's distance says nothing then)
+    const bool arrested = eng.sys<ArrestSys>().mine() && eng.sys<ArrestSys>().cam_ >= 0;
+    if (!S.body_ok || (!arrested && (fpbody::body_hidden_by_camera(cam_d, in_talk) || (!eng.sys<HudSys>().hud_set().viewmodel && !in_talk)))) return true;
     const float sv_recoil = eng.recoil_timer_;
     eng.mp_->draw = &S.av;
     eng.sys<PropsSys>().draw_viewmodel(cmd, vp, S.av.view_inv);

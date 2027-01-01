@@ -17,7 +17,7 @@ inline std::FILE* file() {
     static std::FILE* f = [] {
         const char* p = std::getenv("VIBE_DUMP_WALK");
         std::FILE* o = p ? std::fopen(p, "w") : nullptr;
-        if (o) std::fputs("t,id,x,y,z,yaw,speed,pose,lod,clip,lx,ly,lz,rx,ry,rz,hx,hy,hz\n", o);
+        if (o) std::fputs("t,id,x,y,z,yaw,speed,pose,lod,clip,lx,ly,lz,rx,ry,rz,hx,hy,hz,bank,bank_now,bank_ahead\n", o);
         return o;
     }();
     return f;
@@ -34,8 +34,8 @@ inline void body(uint32_t id, const npc::View& v, const anim::CharacterAnimation
     for (int k = 0; k < 3; ++k) { if (j[k] < 0 || size_t(j[k]) >= M.size()) return; p[k] = glm::vec3(model * M[size_t(j[k])][3]); }
     const auto& rt = *an.set().runtime;
     const char* clip = in.action_clip >= 0 && in.action_clip < rt.num_clips() ? rt.clip(in.action_clip).name.c_str() : "-";
-    std::fprintf(f, "%.4f,%u,%.4f,%.3f,%.4f,%.4f,%.3f,%d,%d,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n", now, id, double(v.pos.x), double(v.pos.y), double(v.pos.z), double(v.yaw), double(v.speed),
-                 int(v.pose), int(in.lod), clip, double(p[0].x), double(p[0].y), double(p[0].z), double(p[1].x), double(p[1].y), double(p[1].z), double(p[2].x), double(p[2].y), double(p[2].z));
+    std::fprintf(f, "%.4f,%u,%.4f,%.3f,%.4f,%.4f,%.3f,%d,%d,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n", now, id, double(v.pos.x), double(v.pos.y), double(v.pos.z), double(v.yaw), double(v.speed),
+                 int(v.pose), int(in.lod), clip, double(p[0].x), double(p[0].y), double(p[0].z), double(p[1].x), double(p[1].y), double(p[1].z), double(p[2].x), double(p[2].y), double(p[2].z), double(an.debug().bank), double(an.debug().bank_now), double(an.debug().bank_ahead));
 }
 
 // VIBE_DUMP_BODIES=<file.csv>: every frame, where 17 joints are of everybody drawn near who is on foot, and of the player ("player"). Measured
@@ -79,7 +79,7 @@ inline void others(const std::vector<npc::View>& views, glm::vec3 eye, double no
     next = now + 0.05;
     for (const npc::View& v : views) {
         if (v.kind != npc::Kind::Person || v.hidden || v.pose != npc::Pose::Walk || glm::distance(v.pos, eye) > 150.0f) continue;
-        std::fprintf(f, "%.4f,%u,%.4f,%.3f,%.4f,%.4f,%.3f,%d,9,-,0,0,0,0,0,0,0,0,0\n", now, unsigned(v.id) + 1000000u, double(v.pos.x), double(v.pos.y), double(v.pos.z), double(v.yaw), double(v.speed), int(v.pose));
+        std::fprintf(f, "%.4f,%u,%.4f,%.3f,%.4f,%.4f,%.3f,%d,9,-,0,0,0,0,0,0,0,0,0,0,0,0\n", now, unsigned(v.id) + 1000000u, double(v.pos.x), double(v.pos.y), double(v.pos.z), double(v.yaw), double(v.speed), int(v.pose));
     }
 }
 

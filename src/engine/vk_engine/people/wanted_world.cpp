@@ -49,6 +49,7 @@
 #include "engine/vk_engine/systems/town_work.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/custody.h"
+#include "engine/vk_engine/systems/arrest.h"
 #include "engine/vk_engine/systems/car_crash.h"
 #include "engine/net/net_anim.h"
 #include "engine/physics_world.h"
@@ -978,9 +979,16 @@ void CustodySys::wanted_tick(float dt) {
             di.dist = tg ? std::hypot(glm::distance(glm::vec2(tg->chest.x, tg->chest.z), glm::vec2(v.pos.x, v.pos.z)), std::max(0.0f, std::abs(tg->chest.y - 1.2f - v.pos.y) - 0.6f)) : td;
             if (tg) { di.speed = glm::length(glm::vec2(tg->vel.x, tg->vel.z)); di.can_arrest = !tg->in_car || (tg->local && di.speed < npc::duty::kStillV); }
             const npc::duty::Do was = A.duty.st;
-            const npc::duty::Out du = A.duty.tick(di, dt);
+            npc::duty::Out du = A.duty.tick(di, dt);
+            glm::vec3 aim_at = tg ? tg->chest : glm::vec3(0.0f);
+            // (AN ARREST UNDER WAY, systems/arrest.h: he who puts the cuffs on holsters his pistol first, the others keep theirs on the man till he has them on)
+            bool contact = false;
+            if (const ArrestSys::Held* h = eng.sys<ArrestSys>().held.empty() || di.stars > 0 ? nullptr : eng.sys<ArrestSys>().of_officer(int(i), v.pos, eng.npc_->officer_car(int(i)), contact)) {
+                du.gun_out = du.aim = !h->sc.done && !(contact && h->sc.holsters());
+                aim_at = h->feet + glm::vec3(0.0f, 1.25f, 0.0f);
+            }
             if (du.gun_out != A.drawn || (du.gun_out && !ar::gun_in_hands(v.item))) { if (eng.npc_->officer_gun(int(i), du.gun_out)) A.drawn = du.gun_out; }
-            if (du.aim && tg && v.pose != npc::Pose::Run) { W.aim_until[i] = std::max(W.aim_until[i], float(W.clock) + 0.3f); W.aim_at[i] = tg->chest; }
+            if (du.aim && (tg || aim_at != glm::vec3(0.0f)) && v.pose != npc::Pose::Run) { W.aim_until[i] = std::max(W.aim_until[i], float(W.clock) + 0.3f); W.aim_at[i] = aim_at; }
             if (tg && du.call) police_voice::note(police_voice::Note::Call, glm::vec3(tg->in_car ? 1.0f : 0.0f, 0.0f, 0.0f), uint32_t(i));      // (POLICE VOICES: his challenge, his "you're under arrest")
             if (tg && du.arrest_call) police_voice::note(police_voice::Note::ArrestCall, v.pos, uint32_t(i));
             if (tg && tg->local) {
@@ -1465,9 +1473,14 @@ void CustodySys::wanted_tick(float dt) {
                 else log::infof("[wanted] no police car could be added (no free road out of sight, or the world is full)");
             }
         }
-        // released: those no longer wanted
+        // released: those no longer wanted (an arrest under way: its officer goes up behind the man first, a car near it stays till he has the cuffs on)
         for (const Unit& o : W.units)
-            if (std::find(taken.begin(), taken.end(), o.id) == taken.end()) { eng.npc_->police_release(o.id); if (lg()) log::infof("[wanted] unit %d is let go", o.id); }
+            if (std::find(taken.begin(), taken.end(), o.id) == taken.end()) {
+                if (const ArrestSys::Held* h = eng.sys<ArrestSys>().of_unit(o.id, o.who)) {
+                    if (h->unit == o.id) eng.npc_->police_chase(o.id, h->feet, h->sc.comes() ? game::arrest::kBehind : npc::duty::kStopM, true);
+                    keep.push_back(o); continue;
+                }
+                eng.npc_->police_release(o.id); if (lg()) log::infof("[wanted] unit %d is let go", o.id); }
         for (auto& u : pu)
             if (!u.state && u.type!=npc::Response::Patrol && std::find(taken.begin(),taken.end(),u.id)==taken.end() &&
                 eng.npc_->equip_police(u.id,npc::Response::Patrol)) u.type=npc::Response::Patrol;
@@ -1486,7 +1499,7 @@ void CustodySys::wanted_tick(float dt) {
             for (const Target& x : targets) if (x.id == un.who) t = &x;
             const npc::World::PoliceUnit* u = nullptr;
             for (const auto& x : pu) if (x.id == un.id) u = &x;
-            if (!t || !u) continue;
+            if (!t || !u || stars_of(un.who) <= 0) continue;      // (none left: kept for an arrest under way - above)
             glm::vec3 feet = W.report.at(t->id);
             const float lost = W.players[t->id].unseen;
             // Search different sectors on foot around the last report. Reacquisition

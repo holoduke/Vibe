@@ -186,3 +186,85 @@ TEST_CASE("furniture indoors is no step; a kerb, a tread, a wide ledge is", "[va
     CHECK(up(0.40f, 4.0f, 3.0f, collision::kFurnitureStep) > 0.35f);      // a stage
     CHECK(up(0.30f, 0.3f, 1.0f, collision::kFurnitureStep) > 0.25f);      // a tread
 }
+
+// ---- over it without a run-up (2027-01-01) ----
+namespace {
+// A rail along a road at `deg` to the x axis, its middle at the origin, no boxes: as the game has it.
+struct Rail {
+    std::vector<game::Bar> bars;
+    game::VaultWorld world;
+    explicit Rail(float deg, float high = 0.71f) {
+        const float a = glm::radians(deg);
+        for (int i = -3; i <= 3; ++i) { const glm::vec2 t(std::cos(a), std::sin(a)); bars.push_back({ glm::vec3(t.x * 4.0f * float(i), 0.0f, t.y * 4.0f * float(i)), t, 2.0f, 0.07f, high }); }
+        world.bars = bars;
+        world.ground = [](void*, float, float) { return 0.0f; };
+    }
+};
+const Boxes kFloor = { { glm::vec3(-50.0f, -1.0f, -50.0f), glm::vec3(50.0f, 0.0f, 50.0f) } };
+struct Tap { int n = 0; void operator()(game::PlayerInput& in, const game::Player&) { in.jump = n++ < 8; } };      // (the jump key for a fifteenth of a second, and nothing else)
+}  // namespace
+
+TEST_CASE("climb: the jump key before a low wall or a fence takes him over it from a stand, with his feet under him", "[vault][climb]") {
+    for (const float h : { 0.55f, 0.71f, 0.85f, 1.0f, 1.2f }) {
+        const Run r = go(course(h, 0.12f), { 0.0f, 0.0f, 0.5f }, 0.0f, 3.5f, Tap{});
+        INFO("a wall of " << h << " m: ended at z " << r.end_z << ", lifted " << r.lift);
+        CHECK(r.vaults == 1);
+        CHECK(r.end_z < -0.5f);
+        CHECK(r.lift < 0.05f);          // (the body's box: the legs go over in the take)
+        CHECK(r.jerk < 0.03f);          // (3 m/s at the most: nobody is thrown over)
+    }
+    // (too high for it, too deep for it: the plain jump as ever)
+    CHECK(go(course(1.5f, 0.12f), { 0.0f, 0.0f, 0.5f }, 0.0f, 2.0f, Tap{}).vaults == 0);
+    CHECK(go(course(0.8f, 0.9f), { 0.0f, 0.0f, 0.5f }, 0.0f, 2.0f, Tap{}).vaults == 0);
+    CHECK(go(course(0.8f, 0.12f), { 0.0f, 0.0f, 2.5f }, 0.0f, 2.0f, Tap{}).vaults == 0);
+}
+
+TEST_CASE("climb: never indoors, over a stand of goods or somebody behind it", "[vault][climb]") {
+    game::VaultWorld w;
+    w.roofed = [](void*) { return true; };
+    CHECK(go(course(0.8f, 0.12f), { 0.0f, 0.0f, 0.5f }, 0.0f, 2.0f, Tap{}, size_t(-1), &w).vaults == 0);
+    CHECK(go(course(0.8f, 0.12f, 0.4f), { 0.0f, 0.0f, 0.5f }, 0.0f, 2.0f, Tap{}).vaults == 0);
+    game::VaultWorld p;
+    const Boxes who = { { glm::vec3(-0.3f, 0.0f, -1.3f), glm::vec3(0.3f, 1.75f, -0.7f) } };
+    p.people = who;
+    CHECK(go(course(0.8f, 0.12f), { 0.0f, 0.0f, 0.5f }, 0.0f, 2.0f, Tap{}, size_t(-1), &p).vaults == 0);
+}
+
+TEST_CASE("climb: a road's rail stops him, he slides along it, and a moment's push takes him over", "[vault][climb][rail]") {
+    for (const float deg : { 0.0f, 20.0f, 45.0f, 80.0f }) {
+        const Rail R(deg);
+        const glm::vec2 n = R.bars[3].normal();
+        const float side = n.y > 0.0f ? 1.0f : -1.0f;
+        const glm::vec3 at(n.x * side * 1.5f, 0.0f, n.y * side * 1.5f);
+        const float yaw = std::atan2(-n.x * side, n.y * side);      // (straight at it)
+        const auto off = [&](const Run& r) { return (r.end_x * n.x + r.end_z * n.y) * side; };
+        INFO("a rail at " << deg << " degrees");
+        // for half a second he is only stopped by it ...
+        const Run stop = go(kFloor, at, yaw, 0.55f, run, size_t(-1), &R.world);
+        CHECK(stop.vaults == 0);
+        CHECK(off(stop) > 0.25f);
+        // ... then he climbs over
+        const Run over = go(kFloor, at, yaw, 3.2f, run, size_t(-1), &R.world);
+        CHECK(over.vaults == 1);
+        CHECK(off(over) < -0.4f);
+        CHECK(over.jerk < 0.04f);
+        // aslant he goes along it at most of his pace, and never through it
+        const Run along = go(kFloor, at, yaw + 1.1f, 1.6f, run, size_t(-1), &R.world);
+        CHECK(along.vaults == 0);
+        CHECK(off(along) > 0.25f);
+        CHECK(along.speed > 2.5f);
+        // the jump key from a stand, sprinting at it a leap
+        CHECK(off(go(kFloor, at * 0.33f, yaw, 3.2f, Tap{}, size_t(-1), &R.world)) < -0.4f);
+        const Run leap = go(kFloor, at * 5.0f, yaw, 2.2f, sprint, size_t(-1), &R.world);
+        CHECK(leap.vaults == 1);
+        CHECK(leap.lift > 0.6f);
+        CHECK(off(leap) < -1.0f);
+    }
+}
+
+TEST_CASE("climb: out of a car's door into a rail he is eased off it, not thrown", "[vault][climb][rail]") {
+    const Rail R(30.0f);
+    const Run r = go(kFloor, { 0.02f, 0.0f, 0.05f }, 0.0f, 1.0f, [](game::PlayerInput&, const game::Player&) {}, size_t(-1), &R.world);
+    CHECK(r.jerk < 0.03f);
+    CHECK(std::hypot(r.end_x, r.end_z) < 0.6f);
+}

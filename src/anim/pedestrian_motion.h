@@ -67,8 +67,8 @@ struct PedestrianMotion {
         speed+=(current-speed)*(1.f-std::exp(-dt/.048f));
         const auto next=speed>(pace==Pace::Run ? 1.87f : 2.32f) ? Pace::Run :
             speed>(pace==Pace::Rest ? .36f : .12f) ? Pace::Walk : Pace::Rest;
-        const bool arriving=stop_in>=0.f && stop_in<.32f && pace==Pace::Walk;
-        if (stop_in<0.f || stop_in>.5f) anticipated=false;
+        const bool arriving=stop_in>=0.f && stop_in<.62f && pace==Pace::Walk;
+        if (stop_in<0.f || stop_in>.8f) anticipated=false;
         Move start=Move::None;
         if (next!=pace) {
             if (next==Pace::Run) start=Move::Push;
@@ -95,8 +95,9 @@ struct PedestrianMotion {
         switch (move) {
         case Move::Start: {
             // Load one leg, then open the stride and let the other arm lead.
-            const float load=pulse(0,.085f,.30f), step=pulse(.045f,.21f,.54f);
-            trunk={.023f*load,side*.025f*load,-.073f*step};
+            // (over the 1.15 s a start takes: npc/walk_path.h setting_off; half of it before)
+            const float load=pulse(0,.13f,.46f), step=pulse(.06f,.36f,1.05f);
+            trunk={.023f*load,side*.025f*load,-.105f*step};
             hands={.10f*step,.145f*step,.052f*load};
             break;
         }
@@ -116,7 +117,7 @@ struct PedestrianMotion {
         }
         case Move::Stop: {
             // Brace on the final step, then settle over the leading heel.
-            const float brace=pulse(0,.11f,.34f), settle=pulse(.12f,.32f,.68f);
+            const float brace=pulse(0,.22f,.60f), settle=pulse(.30f,.62f,1.15f);
             trunk={.023f*settle,side*.022f*settle,.044f*brace-.066f*settle};
             hands={.14f*brace,-.12f*brace,.070f*settle};
             break;
@@ -125,7 +126,7 @@ struct PedestrianMotion {
         }
         spring_to(body,body_v,trunk,.04f,dt);
         spring_to(arms,arms_v,hands,.052f,dt);
-        if (age>1.1f) {
+        if (age>1.3f) {
             move=Move::None;
             body=body_v=arms=arms_v={};
         }

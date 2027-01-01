@@ -49,4 +49,6 @@ template<> struct VulkanEngine::Sys<CustodySysTag> : SysBase {
     bool      works_fill_crater(uint32_t hole, glm::vec3 pos, float radius, float from, float to);      // (works_world.cpp -> craters) the hole's ground raised from one fill to another
 };
 
+bool custody_active();      // this machine's player is under arrest, at the desk or being let out (people/custody_world.cpp)
+
 } // namespace vibe

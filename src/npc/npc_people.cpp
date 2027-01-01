@@ -1110,7 +1110,9 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     const float dist = std::max(glm::length(d), 1e-4f);
     const bool along = near_ < 0.0f;       // (following his planned way: the target is a point ahead on it, never reached)
     const bool stop_there = !along && near_ < 0.2f;
-    if (!along && dist <= near_) { arrived = true; a.stall_t = 0.0f; a.stall_d = 1e9f; if (stop_there) { a.walk_v = 0.0f; a.speed = 0.0f; a.yaw_rate = 0.0f; } return; }
+    // (at the very place, not a step short of it: it was left at a walk's last 0.4 m/s, a stop in one frame. Held off it - somebody is there - near is good enough)
+    const bool there = stop_there ? dist <= std::min(near_, 0.035f) || (dist <= near_ && a.walk_v < 0.1f && a.stall_t > 0.4f) : dist <= near_;
+    if (!along && there) { arrived = true; a.stall_t = 0.0f; a.stall_d = 1e9f; if (stop_there) { a.walk_v = 0.0f; a.speed = 0.0f; a.yaw_rate = 0.0f; } return; }
     arrived = false;
     // (A place it cannot get to - somebody stands on it, a car is parked over it: after four
     //  seconds without coming nearer, this is as near as it gets. Along a plan follow_plan watches the progress.)
@@ -1170,14 +1172,14 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     // (everybody has a pace of his own: npc.h kPace - the renderer plays the walk that goes with it. On a plan no faster than
     //  it says: slower into a bend, down to a stop)
     float v = pace * std::clamp(1.0f - (std::abs(err) - 0.25f) / 1.1f, 0.10f, 1.0f);
-    if (stop_there) v = std::min(v, 0.22f + dist * 1.7f);
+    if (stop_there) v = std::min(v, walkpath::arriving(dist));
     // Give standing civilians time to turn their hips before the first
     // stride, without weakening collision avoidance or urgent movement.
     if (a.civic.resident && run<=0 && a.walk_v<.18f && std::abs(err)>1.55f && dist>.6f)
         v=0.f;
     v = std::min(v, v_cap);
     const float brake=run>0.f && (std::abs(err)>.55f || v_cap<.1f) ? 8.f : 3.f;
-    a.walk_v += std::clamp(v - a.walk_v, -brake * dt, (run > 0.0f ? 5.0f : 2.2f) * dt);
+    a.walk_v += std::clamp(v - a.walk_v, -brake * dt, walkpath::setting_off(a.walk_v, pace, run > 0.0f, walkpath::brisk_of(uint32_t(&a - agents.data()))) * dt);
     a.walk_v = a.foot_speed(a.walk_v);
     // (the last steps: straight to the place - it need not circle it)
     const glm::vec2 dir = (!along && dist < 0.45f) ? d / dist : glm::vec2(std::sin(a.yaw), -std::cos(a.yaw));
@@ -1186,6 +1188,14 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     if (crossings && run <= 0.0f) {
         const float look = std::min(std::max(stepd, 0.35f), dist);
         if (!cross_ok(a, a.pos + glm::vec3(dir.x, 0.0f, dir.y) * look)) { a.walk_v = 0.0f; a.speed = 0.0f; a.pose = Pose::Stand; a.stall_t = 0.0f; return; }
+        // (he sees it coming: asked as far ahead as he needs to stop in, and down to a stop at the kerb - it was full pace to none in one frame)
+        const float far_ = std::min(0.5f * a.walk_v * a.walk_v / walkpath::kBrake + 0.45f, dist);
+        if (far_ > look + 0.05f && !crossings->on_road(a.pos) && !cross_ok(a, a.pos + glm::vec3(dir.x, 0.0f, dir.y) * far_)) {
+            float kerb = look;
+            while (kerb < far_ && !crossings->on_road(a.pos + glm::vec3(dir.x, 0.0f, dir.y) * kerb)) kerb += 0.1f;
+            a.walk_v = std::max(std::min(a.walk_v, walkpath::arriving(kerb - 0.35f)), a.walk_v - 3.0f * dt);
+            stepd = std::min(stepd, a.walk_v * dt);
+        }
         if (crossings->on_road(a.pos) && !a.injury_limit) { a.walk_v = std::max(a.walk_v, std::min(kCxWalk, dist / std::max(dt, 1e-3f))); stepd = std::min(a.walk_v * dt, dist); }
     }
     const glm::vec2 before(a.pos.x,a.pos.z);
@@ -1436,7 +1446,7 @@ bool World::Impl::walk_ground(Agent& a, glm::vec3 goal, float dt, float v) {
     const float dl = glm::length(d);
     if (dl < 0.25f && there) { a.speed = 0.0f; a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
     if (dl < 1e-3f) return false;
-    a.walk_v += std::clamp(std::min(v, 0.4f + (there ? dl : dl + 2.0f) * 1.5f) - a.walk_v, -3.0f * dt, 2.2f * dt);
+    a.walk_v += std::clamp(std::min(v, 0.4f + (there ? dl : dl + 2.0f) * 1.5f) - a.walk_v, -3.0f * dt, walkpath::setting_off(a.walk_v, v) * dt);
     if (crossings && crossings->on_road(a.pos)) a.walk_v = std::max(a.walk_v, std::min(kCxWalk, 0.4f + dl * 1.5f));
     a.walk_v = a.foot_speed(a.walk_v);
     float step=a.walk_v*dt;
@@ -1760,7 +1770,7 @@ void World::Impl::step_trail_hiker(Agent& a, float dt) {
         if (v > .05f) d = desired / v;
     }
     a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d) - a.yaw), -2.5f * dt, 2.5f * dt));
-    a.walk_v += std::clamp(v - a.walk_v, -3.f * dt, 2.2f * dt);
+    a.walk_v += std::clamp(v - a.walk_v, -3.f * dt, walkpath::setting_off(a.walk_v, v) * dt);
     a.walk_v = a.foot_speed(a.walk_v);
     const glm::vec2 dir(std::sin(a.yaw), -std::cos(a.yaw));
     const float stride = player_stride(a, dir, a.walk_v * dt);
@@ -1811,7 +1821,7 @@ void World::Impl::step_camper(Agent& a, float dt) {
     if (l > 1.f && r < 2.2f && glm::dot(d, q) < 0.f) { const glm::vec2 t(-q.y, q.x); d = glm::normalize((glm::dot(t, d) < 0.f ? -t : t) / std::max(r, .1f) + q * (r < 1.2f ? .8f : .1f)); }
     a.style = 0; a.item = 0;
     a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d) - a.yaw), -3.5f * dt, 3.5f * dt));
-    a.walk_v += std::clamp(std::min(1.15f, .35f + l) - a.walk_v, -3.f * dt, 2.f * dt);
+    a.walk_v += std::clamp(std::min(1.15f, .2f + 1.6f * l) - a.walk_v, -3.f * dt, walkpath::setting_off(a.walk_v, 1.15f) * dt);
     p += d * std::min(a.walk_v * dt, l);
     a.pos = glm::vec3(p.x, ground_h(p.x, p.y), p.y); a.speed = a.walk_v; a.pose = Pose::Walk;
 }
@@ -1888,7 +1898,7 @@ void World::Impl::step_hiker(Agent& a, float dt) {
         if (v>.05f) d=desired/v;
     }
     a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d) - a.yaw), -2.5f * dt, 2.5f * dt));
-    a.walk_v += std::clamp(v - a.walk_v, -3.0f * dt, 2.2f * dt);
+    a.walk_v += std::clamp(v - a.walk_v, -3.0f * dt, (jog ? 2.2f : walkpath::setting_off(a.walk_v, v)) * dt);
     a.walk_v = a.foot_speed(a.walk_v);
     const glm::vec2 dir(std::sin(a.yaw),-std::cos(a.yaw));
     const float stride=player_stride(a,dir,a.walk_v*dt);
@@ -2571,6 +2581,7 @@ void World::Impl::plan_walk(Agent& a, const std::vector<glm::vec3>& first, uint8
     const uint32_t me = uint32_t(&a - agents.data());
     P.v_cruise = kWalk * kPace[a.look % 8] * (one_line ? 1.0f : walkpath::pace_of(me));
     if (!one_line) P.wide = walkpath::corner_of(me);
+    P.brisk = walkpath::brisk_of(me);
     P.v_start = a.walk_v;
     P.stop_end = after ? (after->type != GoNode) : (last == GoPoint);
     P.shift = first_kind == 1 ? 1.0f : 0.5f;       // (a navmesh's corner is the inside of the bend; a graph's node lies in the open)

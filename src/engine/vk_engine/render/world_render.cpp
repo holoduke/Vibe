@@ -7,6 +7,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // casings and magazines (2026-12-14)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/arrest.h"
 #include "engine/vk_engine/systems/film.h"
 #include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/smoke.h"
@@ -158,7 +159,8 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     if (story_cam) { fv.view = story_vw; fv.eye_pos = story_eye; }
     // The metal box in the old cabin, open: from his eyes to over it and back - levels/city/code/strongbox.cpp.
     float box_fov = rt_.fov_vertical_deg();
-    const bool box_cam = !story_cam && sys<StrongboxSys>().strongbox_view(fv.eye_pos, fv.view, box_fov);
+    const bool box_cam = (!story_cam && sys<StrongboxSys>().strongbox_view(fv.eye_pos, fv.view, box_fov))
+        || (!story_cam && sys<ArrestSys>().view(fv.eye_pos, fv.view, box_fov));      // (an arrest is seen from beside him: people/arrest_world.cpp)
     sys<InjurySys>().gore_cam(fv.eye_pos, fv.view);                // (VIBE_GORE_CAM: people/gore.cpp)
     if (glm::vec3 lab_eye; !story_cam && sys<BodySys>().animlab_view(fv.render_pos, lab_eye, fv.view)) fv.eye_pos = lab_eye;      // (the animation lab's side, top and orbit cameras: player/animlab.cpp)
     // THE FILM CAMERA (film_view.cpp; the trailer's captures): over everything but a story scene.

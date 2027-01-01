@@ -1,0 +1,7 @@
+# over the coast road's guard rail (0.71 m), by yaw 900 + d: the nearest rail, d m before it. From a stand, a walk, in a hurry, pushed against, sprinted at; along it; back over it from the other side
+origin 923 0 1616
+case stand 0 g 0 900.45 j0.1 1.2 3.4 90,3.6,0.55,0.35 8
+case walk 0 g 0 901.6 wj0.7 1.0 3.6 60,3.8,0.55,0.35 8
+case hurry 0 g 0 901.3 fsj0.15 1.0 2.4 90,3.8,0.55,0.35 6
+case push 0 g 0 901.0 w 1.0 4.0 120,3.6,0.55,0.35 8
+case sprint 0 g 0 906.0 fs 1.0 2.4 90,4.2,0.55,0.35 6

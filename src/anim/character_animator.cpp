@@ -134,6 +134,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         append_pack((folder + "walk_motion.qanim").c_str(), "", "kimodo_walk_", false);       // (ways of walking: npc/walk_ways.h)
         append_pack((folder + "life_motion.qanim").c_str(), "", "kimodo_life_", false);       // (what people do while they stand about: npc/pastime.h)
         append_pack((folder + "mbricks_targets.qanim").c_str(), "vault", "vault", false, true);     // (its own small motion database is left out; over a wall, a hand on its top: game/vault.h)
+        append_pack((folder + "over_motion.qanim").c_str(), "", "hop_", false, true);            // (over a rail or a fence without a run-up: game/vault.h ClimbTake, tools/anim/acts_over.py)
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {
         asset.clips.resize(base);
@@ -302,12 +303,12 @@ void CharacterAnimator::reset() {
     held_ = HeldItem::Rifle;
     muzzle_pos_ = glm::vec3(0.0f);
     muzzle_dir_ = glm::vec3(0.0f, 0.0f, -1.0f);
-    accel_ = glm::vec3(0.0f);
+    accel_ = accel_now_ = glm::vec3(0.0f);
     rate_ = stride_ = 1.0f;
     motion_ = {};
     balance_ = {};
     terrain_ = {};
-    warp_ = hips_warp_ = foot_warp_ = lean_roll_ = lean_roll_v_ = lean_pitch_ = lean_pitch_v_ = 0.0f;
+    warp_ = hips_warp_ = foot_warp_ = bank_ = bank_v_ = lean_roll_ = lean_roll_v_ = lean_pitch_ = lean_pitch_v_ = 0.0f;
     snap_axis_ = 0.0f;
     snap_on_ = strafe_run_ = false;
     flinch_pitch_ = flinch_pitch_v_ = flinch_roll_ = flinch_roll_v_ = 0.0f;
@@ -647,7 +648,7 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
         prev_yaw_ = in.facing_yaw;
         prev_vel_ = in.velocity;
         yaw_rate_ = 0.0f;
-        accel_ = glm::vec3(0.0f);
+        accel_ = accel_now_ = glm::vec3(0.0f);
         for (Lock& l : lock_) l = Lock{};
         pelvis_ik_ = pelvis_ik_v_ = pelvis_ik_target_ = 0.0f;
         posture_init_ = false;
@@ -671,6 +672,7 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
         yaw_rate_ += (yr - yaw_rate_) * (1.0f - std::exp(-dt * 10.0f));
         const glm::vec3 a = (in.velocity - prev_vel_) / dt;
         accel_ += (a - accel_) * (1.0f - std::exp(-dt * 12.0f));
+        accel_now_ += (a - accel_now_) * (1.0f - std::exp(-dt * 30.0f));
     }
     prev_yaw_ = in.facing_yaw;
     prev_vel_ = in.velocity;
@@ -815,7 +817,17 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
         // and any held props against the displaced shoulders on this tick.
         const bool fit_arms = !in.seated && in.arms_over_clip && in.held!=HeldItem::None && !in.first_person;
         if (fit_arms) aim_spread(in,true);
-        if (flinch_layer(in) || fit_arms) rt.local_to_model(*ctx_,pose_,model_);
+        // (A WALKER'S BANK, AnimTuning::bank_trunk: a way of walking of his own has no feet held to the ground - he leans as one, over them)
+        //  (with a bag or a cup in his hand too: nothing of it asks for the feet)
+        const bool banks = walk_loop && in.lod <= 1 && in.grounded && !in.first_person && in.dying <= 0.0f && in.traversal.move == game::Traverse::None && !in.action_warp;
+        spring_to(bank_, bank_v_, banks ? walker_bank(in, speed) : 0.0f, 0.05f, dt);
+        const bool leans = walk_loop && std::abs(bank_) > 1e-4f;
+        if (leans) {
+            const glm::quat q = glm::angleAxis(-tuning.bank_whole * bank_, glm::vec3(0.0f, 0.0f, 1.0f));
+            pose_[0].r = glm::normalize(q * pose_[0].r); pose_[0].t = q * pose_[0].t;
+            if (const int neck = rt.rig()[Role::Neck]; neck >= 0) rotate_in_model(neck, glm::angleAxis(0.6f * tuning.bank_whole * bank_, glm::vec3(0.0f, 0.0f, 1.0f)));
+        }
+        if (flinch_layer(in) || fit_arms || leans) rt.local_to_model(*ctx_,pose_,model_);
         impact_layer(in,dt);
         // THE HELD WEAPON'S ARMS OVER THE CLIP (in.arms_over_clip; 2026-12-13, agent "pistol"). The root cause of "the pistol
         // floats under a walk clip": this branch made the whole pose and the weapon chain below (upper_body, arms) ran for
@@ -1935,6 +1947,19 @@ void CharacterAnimator::pedestrian_layer(const CharacterAnimationInput& in, floa
     }
 }
 
+// What the turn he is in, and the one that is coming, asks him to lean: a / g, radians, + to his right.
+// (from the acceleration as it is this moment: the smoothed one the feet go by is a tenth of a second old, and he leaned after the turn)
+float CharacterAnimator::walker_bank(const CharacterAnimationInput& in, float speed) {
+    float a = world_to_facing(glm::vec2(accel_now_.x, accel_now_.z), in.facing_yaw).x;
+    dbg_.bank = bank_; dbg_.bank_now = dbg_.bank_ahead = a / 9.81f;
+    if (in.has_future) {
+        const float h0 = std::max(set_.db.ok() ? set_.db.horizon(0) : 1.0f / 3.0f, 0.05f), turn = std::atan2(in.future.dir[0].x, -in.future.dir[0].y);
+        dbg_.bank_ahead = speed * turn / h0 / 9.81f;
+        a = glm::mix(a, std::clamp(speed * turn / h0, -6.0f, 6.0f), std::clamp(tuning.turn_lean_mix, 0.0f, 1.0f));
+    }
+    return std::clamp(a / 9.81f, -tuning.bank_most, tuning.bank_most) * smooth01((speed - 0.25f) / 0.6f);
+}
+
 void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float, glm::vec2 a_local) {
     const Rig& rig = set_.runtime->rig();
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
@@ -1953,7 +1978,8 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
 
     // Crouch depth beyond what the capture has, and the dip of a landing.
     // (on the knee the hips are the knee's - kneel_layer -: what he was crouched by goes out as he goes down, and comes back as he gets up)
-    float drop = std::max(in.stand_eye_height - in.eye_local.y, 0.0f) * glm::mix(.62f,.50f,crouch_capture_);
+    // (walking so, more of it by the trunk and less by the knees: bent double, not squatting)
+    float drop = std::max(in.stand_eye_height - in.eye_local.y, 0.0f) * glm::mix(.62f, tuning.posture_tp && !in.first_person ? glm::mix(.50f, .30f, smooth01((speed - 0.3f) / 0.8f)) : .50f, crouch_capture_);
     if (in.kneel && kneel_.u < 1.0f) drop = kneel_squat_;
     else if (in.kneel) drop = kneel_squat_ = 0.0f;
     else if (kneel_.u > 0.0f) drop = kneel_squat_ += (drop * (1.0f - smooth01(kneel_.u)) - kneel_squat_) * (1.0f - std::exp(-16.0f * dt));
@@ -2012,7 +2038,8 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
     // (seen from outside the trunk's lean with the pace comes from trunk_lean below, and the lean spring is put on
     //  AFTER the chest is brought over the feet - before, that step took 65 % of it straight out again)
     const bool tp = tuning.posture_tp && !in.first_person && !in.swimming;
-    float roll_t = 0.0f, pitch_t = 0.0f;
+    float roll_t = 0.0f, pitch_t = 0.0f, bank_t = 0.0f;
+    const bool banks = tp && in.pedestrian_motion && !airborne && !in.aiming && in.held == HeldItem::None && in.injury.weight <= 0.0f;
     if (tuning.lean_strength > 0.0f && !in.swimming) {
         const float g = airborne ? 0.4f : 1.0f;
         roll_t = -(a_local.x * tuning.accel_lean + v_local.x * tuning.speed_lean) * g;
@@ -2025,6 +2052,8 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
             const float a_ahead = std::clamp(speed * turn / h0, -6.0f, 6.0f);
             roll_t = glm::mix(roll_t, -a_ahead * tuning.turn_lean_ahead, std::clamp(tuning.turn_lean_mix, 0.0f, 1.0f));
         }
+        bank_t = banks ? walker_bank(in, speed) : 0.0f;
+        if (banks) roll_t = -tuning.bank_trunk * bank_t;
         pitch_t = (a_local.y * tuning.accel_lean + (tp ? 0.0f : v_local.y * tuning.speed_lean)) * g - balance_.load.y;
         roll_t -= balance_.load.z;
         roll_t = std::clamp(roll_t * tuning.lean_strength, -tuning.max_lean, tuning.max_lean);
@@ -2034,10 +2063,12 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
     }
     if (in.swimming) pitch_t = -std::min(0.12f * speed, 0.7f);              // stretched out along the stroke
     spring_to(lean_roll_, lean_roll_v_, roll_t, 0.12f, dt);
+    spring_to(bank_, bank_v_, bank_t, 0.06f, dt);
     spring_to(lean_pitch_, lean_pitch_v_, pitch_t, 0.12f, dt);
     auto put_lean = [&] {
         if (std::abs(lean_roll_) + std::abs(lean_pitch_) > 1e-4f)
             rotate_in_model(rig[Role::Spine], glm::angleAxis(lean_roll_, glm::vec3(0.0f, 0.0f, 1.0f)) * rot_x(lean_pitch_));
+        if (std::abs(bank_) > 1e-4f) rotate_in_model(rig[Role::Neck], glm::angleAxis(0.55f * tuning.bank_trunk * bank_, glm::vec3(0.0f, 0.0f, 1.0f)));
     };
     if (!tp) put_lean();
     // The chest stays near its place over the feet. What is carried hangs in the view, which
@@ -2085,6 +2116,14 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
             const float into = hill_ > 0.f ? .23f * hill_ : .06f * hill_;
             const float want = (trunk_lean_target(tuning.trunk_lean, speed, -v_local.y) * (1.0f - 0.17f * smooth01(aim_w_)) + into - lean_lp_ - correction) * gain;
             fwd_turn = glm::mix(fwd_turn, std::clamp(-want, -0.8f, 0.8f), w);         // (rot_x(-a) leans forward by a)
+            // CROUCHED the trunk goes forward over the knees (the chest brought over the feet held it bolt upright): less what the aim layer bends him by after this
+            if (const float c = airborne ? 0.0f : smooth01(in.crouch) * (1.0f - smooth01(kneel_.u)); c > 0.0f) {
+                const float bend = glm::mix(.55f, .25f, crouch_capture_) * std::clamp(in.crouch, 0.f, 1.f);
+                const float lean = glm::mix(tuning.crouch_lean_still, tuning.crouch_lean, smooth01((speed - 0.2f) / 0.9f)) * (1.0f - 0.25f * smooth01(aim_w_)) + into;
+                fwd_turn = glm::mix(fwd_turn, std::clamp(-(lean - bend - lean_lp_ - correction) * gain, -0.8f, 0.8f), c);
+            }
+            // (down onto the knee and up from it the chest goes forward over the front foot: he let himself fall back onto it)
+            if (!airborne && kneel_.u > 0.0f && kneel_.u < 1.0f) fwd_turn -= 0.42f * 4.0f * kneel_.u * (1.0f - kneel_.u) * gain;
         }
         rotate_in_model(base, glm::angleAxis(std::clamp(ex * k, -0.6f, 0.6f), glm::vec3(0.0f, 0.0f, 1.0f)) * rot_x(fwd_turn));
     }
@@ -3389,7 +3428,7 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     float offset = pelvis_ik_ - balance_.load.x;
     // Both ankle targets are fixed now. Settle into heel strike and
     // travel over the planted leg during single support.
-    float shift = gait.sway*motion_.support*personal + motion_.change.body.y*w;
+    float shift = gait.sway*motion_.support*personal + motion_.change.body.y*w + tuning.bank_hips*bank_*w;
     offset-=motion_.change.body.x*w;
     if (in.player_motion && !in.first_person && !in.base_override && on_ground) {
         const glm::vec3 load=player_.load*w*(1.f-.8f*smooth01(aim_w_));

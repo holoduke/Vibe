@@ -313,7 +313,7 @@ ClipAudit audit_track(const PoseTrack& t, const Rig& rig, std::span<const int> p
 }
 
 bool played_once(std::string_view n) {
-    for (const char* s : { "sit_down", "stand_up", "car_", "shot_", "_stop", "_start", "pivot", "_turn", "drive", "vault", "land_hard" })
+    for (const char* s : { "sit_down", "stand_up", "car_", "shot_", "_stop", "_start", "pivot", "_turn", "drive", "vault", "land_hard", "hop_" })
         if (n.find(s) != std::string_view::npos) return true;
     return false;
 }

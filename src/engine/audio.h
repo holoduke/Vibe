@@ -43,7 +43,7 @@ enum class ClipID : uint16_t {
     StepFirst, StepLast = StepFirst + 23, // six ground materials, four variations apiece
     Bird1, Bird2, Bird3, Bird4, Bird5, Bird6, Bird7, Bird8, Bird9,   // birds' calls (assets/sounds/bird_*.wav, synthesised: engine/ambient_synth.h bird::make - the last is the owl)
     TyreRoll,                   // tyres rolling on a road at speed, 4 s that loop (assets/sounds/tyre_roll.wav, synthesised: engine/tyre_synth.h make_roll)
-    Door1, Door2, Door3, Door4, Door5,   // a door: opened, shut, a locked one tried, an automatic one sliding, a garage door rolling (assets/sounds/door_<n>.wav, synthesised: engine/door_synth.h)
+    Door1, Door2, Door3, Door4, Door5, Door6,   // a door: opened, shut, a locked one tried, an automatic one sliding, a garage door rolling; the last: a handcuff's ratchet closing (assets/sounds/door_<n>.wav, synthesised: engine/door_synth.h)
     SirenAmbulance,             // an ambulance's two-tone hi-lo, 16 s that loop (assets/sounds/siren_ambulance.wav, synthesised: engine/siren_synth.h)
     // GUNSHOTS BY DISTANCE (assets/sounds/weapons/, synthesised: engine/gunfire_synth.h; chosen by engine/gun_sound.h) - in
     // gunfire_synth::files() order, one block: GunRifleClose1 + i is the i-th file

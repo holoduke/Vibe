@@ -48,6 +48,8 @@ inline OwnLine own_line(uint32_t who, uint32_t when, int row = -1) {
 // How wide he takes his corners (Params::wide) and how fast he goes, of the pace his way of walking has.
 inline float corner_of(uint32_t who) { return 0.8f + 0.9f * share(who, 5u); }
 inline float pace_of(uint32_t who) { return 0.94f + 0.12f * share(who, 6u); }
+// How quickly he gets up to it (walk_path.h setting_off): the recorded people took 0.6 to 1.6 s.
+inline float brisk_of(uint32_t who) { return 0.82f + 0.46f * share(who, 7u); }
 
 // Move plan P on to his line. `most` (optional): the furthest from the common line allowed at a place (a zebra).
 inline void apply(Plan& P, const OwnLine& o, const Walkable& ok, const std::function<float(glm::vec3)>& most = {}) {

@@ -382,6 +382,7 @@ void World::Impl::step_officer(Agent& a, float dt) {
         else if (walk(a.cm_spot)) { a.cm_state = 3; a.cm_t = 0.0f; }
         break; }
     case 3: {
+        const float v_was = a.walk_v;
         a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f;
         if (c.call != 2) { a.cm_state = 4; a.cm_leg = 0; a.cm_t = 0.0f; a.mood = Mood::Calm; a.manner = 0; a.item = 0; a.gun_out = false; break; }
         if (c.posted) { post_watch(a, c, dt); break; }      // (AT HIS POST: npc_posts.cpp)
@@ -395,14 +396,17 @@ void World::Impl::step_officer(Agent& a, float dt) {
             const float dist = glm::length(to);
             // (WARN - npc/officer_duty.h: the pistol on the player, he comes the last metres at a walk)
             const float kChaseNear = c.chase_near; const float kChaseRun = a.foot_speed(c.chase_walk ? 1.5f : 3.4f);
-            if (dist > kChaseNear + 0.5f) {
+            const float slack = kChaseNear < 1.5f ? 0.03f : 0.5f;      // (right up to him: to where he has to stand)
+            if (dist > kChaseNear + (v_was > 0.05f ? std::min(slack, 0.05f) : slack)) {
                 const glm::vec2 u = to / dist;
-                const float st = std::min(kChaseRun * dt, dist - kChaseNear);
+                // (he sets off and comes to a stand as anybody does: walk_path.h)
+                const float vc = std::min({ v_was + walkpath::setting_off(v_was, kChaseRun, !c.chase_walk) * dt, kChaseRun, c.chase_walk ? walkpath::arriving(dist - kChaseNear) : std::sqrt(6.0f * (dist - kChaseNear)) + 0.1f });
+                const float st = std::min(vc * dt, dist - kChaseNear);
                 const glm::vec3 next = on_ground(a.pos + glm::vec3(u.x, 0.0f, u.y) * st);
                 const bool ok = std::abs(next.y - a.pos.y) <= kOfficerStep + 0.4f * st && !(solid && solid(next, 0.35f));
-                if (ok) { a.pos = next; a.pose = kChaseRun <= 2.f ? Pose::Walk : Pose::Run; a.speed = a.walk_v = kChaseRun; }
+                if (ok) { a.pos = next; a.pose = kChaseRun <= 2.f ? Pose::Walk : Pose::Run; a.speed = a.walk_v = vc; }
                 else { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; }
-                a.yaw = yaw_of(u);
+                a.yaw = walkpath::steer_yaw(a.yaw, a.yaw_rate, yaw_of(u), dt, c.chase_walk ? 3.0f : 5.0f, 16.0f);
             } else {
                 a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f;
                 if (dist > 0.05f) turn_to(a, yaw_of(to / dist), dt);

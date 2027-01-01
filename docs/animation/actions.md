@@ -712,7 +712,7 @@ heading, lean and tilt, and where each ankle and wrist is at which picture. The 
   the arm cannot fold), a hand that goes up past the shoulder goes in an arc of 38 cm before it. No push-ups: with the hands and toes on the ground the hips roll and a leg hangs.
 
 `acts_cars.py` -> `assets/character/car_motion.qanim`: `kimodo_car_in|out` with `_low`, `_high` (the hand on the grab handle) and `_climb`. The plan they are played by: `docs/systems/vehicles.md`,
-"Getting in and out". `acts_work.py` -> `work_motion.qanim`: `kimodo_work_<sweep rake weld fit paint check under reach mix slice signal squat lunge twist knees tend shaken call duck look>`; who does
+"Getting in and out". `acts_over.py` -> `over_motion.qanim`: `hop_<stand|walk|hurry|fence>`, both hands on a rail or a fence and over it in one hop (2027-01-01; `docs/systems/gameplay.md` "Over a rail"). `acts_work.py` -> `work_motion.qanim`: `kimodo_work_<sweep rake weld fit paint check under reach mix slice signal squat lunge twist knees tend shaken call duck look>`; who does
 which when is `src/npc/work_life.h`, from the person and the clock alone.
 
 **Ways of walking** - `tools/anim/kimodo_walks.py` -> `walk_motion.qanim`, ten `kimodo_walk_*`. A straight way at the pace asked for, a sentence, and of what comes out the best one to three whole

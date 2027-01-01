@@ -158,8 +158,9 @@ void update_player(Player& p, const PlayerInput& in,
     VaultPlan& v = p.vault;
     if (v.active) {
         // Called off while his feet are still on the ground: the stick let go or turned away.
+        // (climbing over, only going back calls it off: he may have begun it from a stand)
         const float push = glm::dot(glm::vec2(wish.x, wish.z), v.dir);
-        if (!v.in_air() && push < 0.6f) { v.active = false; v.rest = VaultPlan::kRest; }
+        if (!v.in_air() && push < (v.climbs() ? -0.3f : 0.6f)) { v.active = false; v.rest = VaultPlan::kRest; }
     } else {
         v.rest = std::max(0.0f, v.rest - dt);
         static const bool kNoVault = std::getenv("VIBE_NO_VAULT") != nullptr;      // VIBE_NO_VAULT=1: the player never vaults over a low box (game/vault.h; jumping it as before)
@@ -177,6 +178,23 @@ void update_player(Player& p, const PlayerInput& in,
                              double(glm::length(glm::vec2(p.velocity.x, p.velocity.z))), why, go ? " - VAULT BEGINS" : "");
                 std::fflush(kLogVault);
             }
+        }
+        // ... and without a run-up: both hands on top of it and over in one hop.
+        const glm::vec2 w2(wish.x, wish.z);
+        const float wl = glm::length(w2), along = wl > 0.1f ? (p.velocity.x * w2.x + p.velocity.z * w2.y) / wl : 0.0f;
+        p.bar_push = in.around && !in.around->bars.empty() && wl > 0.8f && along < 0.9f && p.on_ground ? p.bar_push + dt : std::min(p.bar_push, 0.0f);
+        const bool push = p.bar_push >= kPush;
+        if (!kNoVault && !v.active && !sliding && !recovering && p.on_ground && !in.crawl && !in.aiming && v.rest <= 0.0f && (jp || push)) {
+            VaultPlan plan;
+            const char* why = "";
+            const bool go = find_climb(p.position, Player::kHalfExtents.y, wl > 0.1f ? w2 / wl : glm::vec2(fwd_h.x, fwd_h.z), along, wl > 0.4f, in.sprint, jp, push,
+                                       world_aabbs, std::min(static_count, world_aabbs.size()), in.around, plan, &why);
+            if (go) { plan.seq = v.seq + 1; v = plan; }
+            if (kLogVault) {
+                std::fprintf(kLogVault, "[climb] at %.2f %.2f %.2f v %.2f: %s%s\n", double(p.position.x), double(p.position.y), double(p.position.z), double(along), why, go ? " - CLIMB BEGINS" : "");
+                std::fflush(kLogVault);
+            }
+            p.bar_push = go ? 0.0f : push ? -0.6f : p.bar_push;      // (no way over here: asked again in a second)
         }
     }
     if (v.active) {
@@ -197,12 +215,14 @@ void update_player(Player& p, const PlayerInput& in,
         } else {
             p.position = c;
             p.velocity = (c - a) / std::max(dt, 1e-4f);
-            p.on_ground = !v.in_air();
+            p.on_ground = v.climbs() || !v.in_air();
             // (the eye goes up half as far as the body: a wave of the picture, not a hop)
-            p.step_smooth_offset = 0.55f * (v.lift(v.t) - v.floor(v.t)); p.step_smooth_vel = 0.0f;
-            if (v.t >= v.duration()) {
+            p.step_smooth_offset = v.climbs() ? 0.26f * v.share(v.t) : 0.55f * (v.lift(v.t) - v.floor(v.t)); p.step_smooth_vel = 0.0f;
+            // (down on both feet and he wants to go on: he does, he need not stand up first)
+            const bool go_on = v.climbs() && v.t > v.down() + 0.12f && glm::dot(wish, wish) > 0.16f;
+            if (v.t >= v.duration() || go_on) {
                 v.active = false; v.rest = VaultPlan::kRest;
-                p.velocity = glm::vec3(v.dir.x, 0.0f, v.dir.y) * v.speed;
+                p.velocity = glm::vec3(v.dir.x, 0.0f, v.dir.y) * (v.climbs() ? std::max(climb_take(v.climb).out, go_on ? 1.2f : 0.0f) : v.speed);
                 p.on_ground = true;
             }
             p.jump_edge = in.jump;
@@ -303,8 +323,10 @@ void update_player(Player& p, const PlayerInput& in,
 
     auto move = collision::slide_move(p.shape(), p.position, p.velocity,
                                        world_aabbs, dt, 4, static_count, in.furniture_step);
+    const glm::vec3 was_at = p.position;
     p.position = move.position;
     p.velocity = move.velocity;
+    if (in.around) bars_push(p.position, p.velocity, was_at, Player::kHalfExtents.y, in.around->bars, dt);
     if (sliding && p.velocity.x*p.velocity.x + p.velocity.z*p.velocity.z < .25f)
         travel.slide = 0.f;
     bool was_grounded = p.on_ground;

@@ -732,7 +732,7 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
     REQUIRE(set.moving_aim[1] < 0);
     REQUIRE(set.load(base.c_str(), &why, pack.c_str()));
     int places = 0;      // the packs of the beach, the party centre and what people do while they wait
-    for (const char* file : {"beach_motion.qanim", "tennis_motion.qanim", "party_motion.qanim", "bowl_motion.qanim", "life_motion.qanim", "live_motion.qanim", "seat_motion.qanim", "club_motion.qanim", "dance_motion.qanim", "bag_motion.qanim", "car_motion.qanim", "work_motion.qanim", "walk_motion.qanim"}) {
+    for (const char* file : {"beach_motion.qanim", "tennis_motion.qanim", "party_motion.qanim", "bowl_motion.qanim", "life_motion.qanim", "over_motion.qanim", "live_motion.qanim", "seat_motion.qanim", "club_motion.qanim", "dance_motion.qanim", "bag_motion.qanim", "car_motion.qanim", "work_motion.qanim", "walk_motion.qanim"}) {
         AnimAsset pack_of;
         REQUIRE(pack_of.load((dir+file).c_str(), &why));
         REQUIRE_FALSE(pack_of.clips.empty());
@@ -1071,9 +1071,9 @@ TEST_CASE("Pedestrian starts, drives, checks and stops survive interrupted strid
         // A reversal preserves the old weight and velocity.
         motion.update(0.f,0.f,1.f,dt);
         CHECK(glm::length(before-motion.body)<.032f);
-        advance(0.f,.22f);
+        advance(0.f,.46f);      // (he settles over the leading heel half a second after the last step: a stop takes as long as a recorded one)
         CHECK(motion.body.y<-.01f);
-        CHECK(motion.age>.32f);
+        CHECK(motion.age>.56f);
         advance(1.3f,.14f);
         CHECK(motion.move==Move::Start);
         advance(1.3f,1.3f);

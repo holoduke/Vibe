@@ -12,10 +12,10 @@
 namespace vibe::door_synth {
 
 constexpr int kRate = 44100;
-constexpr int kVariants = 5;
+constexpr int kVariants = 6;
 
 inline std::vector<int16_t> make(int variant) {
-    static const float secs[kVariants] = { 0.55f, 0.50f, 0.85f, 1.25f, 3.0f };
+    static const float secs[kVariants] = { 0.55f, 0.50f, 0.85f, 1.25f, 3.0f, 0.55f };
     variant = std::clamp(variant, 0, kVariants - 1);
     const int n = int(secs[variant] * float(kRate));
     std::vector<float> s(size_t(n), 0.0f);
@@ -82,6 +82,11 @@ inline std::vector<int16_t> make(int variant) {
         }
         click(1.12f, 700.0f, 0.3f, 0.03f);
     } break;
+    case 5:                                             // a handcuff: the teeth of its ratchet, quicker and quicker, and home
+        for (int k = 0; k < 11; ++k) click(0.02f + 0.24f * std::sqrt(float(k) / 11.0f) + 0.002f * rnd(), 3900.0f + 260.0f * rnd(), 0.30f + 0.02f * float(k), 0.006f);
+        click(0.275f, 2900.0f, 0.75f, 0.014f);
+        click(0.281f, 5200.0f, 0.40f, 0.022f);
+        break;
     default: {                                          // a garage door rolls
         float lp = 0.0f;
         for (int i = 0; i < n; ++i) {

@@ -1728,6 +1728,44 @@ void RoadFurnitureSys::hw_rail_boxes(glm::vec3 at, float reach, std::vector<Phys
     }
 }
 
+// The same rails, and the walls of the narrow roads, for whoever is on foot: lines with a thickness (game/vault.h Bar) - what he walks along
+// and climbs over. The steel as it is drawn, not as thick as for a car. Until 2027-01-01 the highway's rails let him walk through them.
+void RoadFurnitureSys::hw_bars(glm::vec3 at, float reach, std::vector<game::Bar>& out) const {
+    if (!globe::current().home) return;
+    const auto put = [&](glm::vec3 a, glm::vec3 b, float thick, float high, bool boxed = false) {
+        const glm::vec2 d(b.x - a.x, b.z - a.z);
+        const float l = glm::length(d);
+        if (l > 0.3f) out.push_back({ 0.5f * (a + b), d / l, 0.5f * l, thick, high, boxed });
+    };
+    const auto of_box = [&](const PhysicsWorld::OrientedBox& b, float thick, float high) {
+        const glm::vec3 axis(std::sin(b.yaw), 0.0f, std::cos(b.yaw));
+        const glm::vec3 foot = b.center - glm::vec3(0.0f, b.half_extents.y, 0.0f);
+        put(foot - axis * b.half_extents.z, foot + axis * b.half_extents.z, thick, high, true);
+    };
+    std::vector<PhysicsWorld::OrientedBox> walls;
+    lane_edge::car_boxes(at, reach, walls);
+    for (const auto& b : walls) of_box(b, 0.22f, 2.0f * b.half_extents.y);
+    northbank::rails().nearby(at, reach, prop_break::session(), [&](const auto& b) { of_box(b, std::min(b.half_extents.x, 0.2f), 2.0f * b.half_extents.y); });
+    if (glm::distance(at, glm::vec3(volcano::x, 920.f, volcano::z)) < 3900.f + reach)
+        for (const auto& run : pass_runs()) if (run.distance(at) < reach + 2.f)
+            for (const auto& e : run.edges) if (glm::distance(at, 0.5f * (e.a + e.b)) < reach + 0.5f * glm::distance(e.a, e.b)) put(e.a + 0.04f * e.out, e.b + 0.04f * e.out, 0.09f, 0.79f);
+    if (!g_st_made) return;
+    for (size_t i = 0; i + 1 < g_st.size(); ++i) {
+        const St& s = g_st[i], &e = g_st[i + 1];
+        if (std::abs(s.p.x - at.x) > reach + 4.0f || std::abs(s.p.z - at.z) > reach + 4.0f || (g_mouth[i] & 2) || (g_mouth[i + 1] & 2)) continue;
+        const glm::vec3 a = s.p + s.sea * (6.41f + prop_break::session().rail(i)), b = e.p + e.sea * (6.41f + prop_break::session().rail(i + 1));
+        if (glm::distance(a, b) < 6.0f) put(a, b, 0.07f, 0.71f);
+    }
+}
+
+const std::vector<game::Bar>& RoadFurnitureSys::bars_near(glm::vec3 at) {
+    static std::vector<game::Bar> bars;
+    static glm::vec3 last(1e9f);
+    static int age = 0;
+    if (glm::distance(at, last) > 1.0f || ++age > 120) { last = at; age = 0; bars.clear(); hw_bars(at, 7.0f, bars); }
+    return bars;
+}
+
 // The street lamps' poles near `at`, as boxes (for bolts: combat.cpp).
 void RoadFurnitureSys::hw_pole_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out) const {
     if (!globe::current().home) return;

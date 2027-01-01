@@ -1,0 +1,5 @@
+# crouching: down and up again standing; walking crouched, standing still on the knee and off again; out of a walk down, and up into a walk
+origin 1606 66.2 4096
+case updown 8 0.0 -20 250 c1.1 6.0 2.0 90,2.9,0.45,0.25 5
+case stop 8 0.0 -22 250 f1.2c 0.8 2.2 90,2.9,0.45,0.25 6
+case rise 8 0.0 -20 250 fc1.3 0.8 2.4 90,2.9,0.45,0.25 6
