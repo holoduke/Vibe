@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1547 hooks.
+1548 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -291,7 +291,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_CAST` | `engine/vk_engine/player_body.cpp` | VIBE_LOG_CAST=<0/1>: the self-check of who is drawn, off / on (on by itself in a test run) | Pedestrian faces and fabrics |
 | `VIBE_LOG_CHARTER` | `engine/vk_engine/places/charter_world.cpp` | VIBE_LOG_CHARTER=1: every second how each of them flies | To look at it |
 | `VIBE_LOG_CHR_OCCL` | `engine/vk_engine/render/chr_occl.cpp` |  | Cluster LOD (Nanite-style) - rocks |
-| `VIBE_LOG_CLIFFS` | `engine/vk_engine/nature/rock_cliffs.cpp` |  | The cliffs are photographed rock (2026-12-28) |
+| `VIBE_LOG_CLIFFS` | `engine/vk_engine/nature/rock_cliffs.cpp`, `engine/vk_engine/nature/rock_flats.cpp` |  | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_LOG_COMMUTE` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/vehicles/traffic_cars.cpp` | VIBE_LOG_COMMUTE=1: the commuters' routes as they are planned, cars stuck, and every 600 frames a census | The airfield's mouth, second round: a deadlock at the turn, the bus stops, the left-turn pocket measured and left out; cars in the spotters' gravel (2026-12-07, agent "pocket") |
 | `VIBE_LOG_CORPSE_OBST` | `engine/vk_engine/people/ragdoll.cpp` |  | Weapons, deaths, aircraft, the rocket on the network (2026-11-27) |
 | `VIBE_LOG_CORPSE_WATER` | `engine/vk_engine/people/ragdoll.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
@@ -800,6 +800,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_ROCK_BAKE` | `engine/vk_engine/nature/rock_bake.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_BAKE_FILE` | `engine/vk_engine/nature/rock_bake.cpp` |  |  |
 | `VIBE_NO_ROCK_BREAKER` | `engine/vk_engine/nature/rock_bake.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_NO_ROCK_FLATS` | `engine/vk_engine/nature/rock_cliffs.cpp` | level ground beside a wall without its rocks, as until 2027-01-01 (to compare) | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_NO_ROCK_FORMATIONS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/player/animlab.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_PLANTS` | `engine/vk_engine/nature/rock_plants.cpp` |  | Plants that hang over the rock (2027-01-01) |
 | `VIBE_NO_ROCK_RELIEF` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_ROCK_RELIEF=1: rock and scree with round 2's relief - no deeper displacement, no near march of their scans (terrain_rm_heightfield.glsl gnd_scan_relief) | The open ground close up, round 3: the rock's relief, marched round the eye (2026-12-12, agent "ground") |
@@ -1431,7 +1432,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_SHARK_PREY` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_SHIMMER` | `engine/vk_engine/render/lens_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_SHOOTDOWN` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/spacejets.cpp` | Test hook: VIBE_TEST_SHOOTDOWN=<s> downs every jet after <s> s of flight once it is within 450 m of the camera. |  |
-| `VIBE_TEST_SHOOTOUT` | `engine/vk_engine/people/wanted_world.cpp` | VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>]: at that frame so many patrol cars stop on the road round the player, and he has that many stars | A shootout in the street: hiding, coming up, leaning out (2027-01-01) |
+| `VIBE_TEST_SHOOTOUT` | `engine/vk_engine/people/wanted_world.cpp` | VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>[,<soldiers>]]: at that frame so many patrol cars stop on the road round the player (the last so many of t... | A shootout in the street: hiding, coming up, leaning out (2027-01-01) |
 | `VIBE_TEST_SHOULDER` | `engine/vk_engine/player_body.cpp` | VIBE_TEST_SHOULDER=<frame>,<frame>..: the collarbones without their floor (as before 2026-12-10) until the first frame, with it until the next, and so on (be... | Shoulders at their height: the collarbones never sink to a held hand (2026-12-10, agent "shoulder") |
 | `VIBE_TEST_SIMPLE` | `engine/vk_engine/core/gfx_quality.cpp` |  | "Simplest shading": a measuring mode (2026-11-24) |
 | `VIBE_TEST_SIREN` | `engine/vk_engine/vehicles/car_audio.cpp`, `engine/vk_engine/npc_world.cpp` | tests: every police car's siren on, and it stays on | The trailer |

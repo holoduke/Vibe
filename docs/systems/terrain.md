@@ -546,6 +546,10 @@ nice and blended naturally?"; "make super nice blending techniques as well". The
   ground, close and up to 6 m wide at the rock, few and small eleven metres off. At most 84 a cell. The sea's cliffs and a river's gorge have their own (rule 7).
   These small rocks are no walls: they are kept with their cell, stand only within 245 m of an eye (or of the next shot's) in a store of their own (`kEdgeSlots`), and are seen to 190 m. In the mountains the
   walls want every slot there is: sharing them, far walls went missing. `views.sh` `crag` and `pass`, with and without (`VIBE_NO_CLIFF_EDGE`): 7.95 / 7.97 ms and 8.93 / 8.94 ms.
+- **Old rock on the flats beside a steep face** (2027-01-01, the owner: "the flat parts near steep rock formations, down and up: put pieces of photorealistic rock, blended nicely"; rule 9 of `rock_cliffs.cpp`, `rock_flats.h`):
+  the broken rock above lies on slopes; level ground was bare turf right up to the wall. At the foot lie scanned blocks, large at the wall, few and small 16 m off, in fans; over the crest wide low slabs along the rock's strike, half to two thirds
+  in the ground. The distance is counted from the steep ground itself and from every wall and formation over 2.5 m, so a big boulder in a meadow has its own pieces round it. Each sinks until the lowest ground under its outline covers its foot and is left
+  out where too little would show; none on a road or its verge. They stream with the crags' edges (190 m). Not measurable on either side (11.53 / 11.52 ms at the richest place). `VIBE_NO_ROCK_FLATS=1`: without them; `VIBE_LOG_CLIFFS=1` says per cell why one was left out.
 - **The ground laid on the rock is unfolded** (`ground_paste.glsl gp_unfold`): what the soil at a rock's foot shows is read from beside the rock, further away the higher up it is; read straight
   down, a steep side was one smear of vertical streaks. The point moves *into* the rock by tan of half the angle: moved outward the two stretchings cancel on a leaning
   face and the streaks stay. The soil's edge goes up and down by noise, moss follows it, and the turf on top stops where a side gets steep.
