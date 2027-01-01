@@ -14,6 +14,10 @@ template<> struct VulkanEngine::Sys<FilmSysTag> : SysBase {
     bool view(glm::vec3& eye, glm::vec3& look, float& fov);                    // the row of this frame
     // The frame's step and the clock of water, wind and clouds, and the hour, where the path says them (a run with VIBE_SHOT_CLOCK).
     void pace(float& dt, double& clock);
+    // That clock, put back to what the frame says: whoever reads it later in the frame has the time of the picture, not that plus what the picture took
+    // so far (2026-12-31: a picture that took 0.2 s had the bowlers, the crane and the lava 0.2 s ahead, and the next one back again). 0: not held.
+    double held = 0.0;
+    void hold(double ahead = 0.0) const;
     void note(const glm::vec3& eye, const glm::mat4& view, float fov_deg) const;      // VIBE_FILM_EYE: where the camera was
     float roll = 0.0f;                                                         // about the line of sight, radians
     glm::vec3 car{ 0.0f }; bool has_car = false; uint64_t seen = ~0ull;      // (in which frame somebody was followed last)

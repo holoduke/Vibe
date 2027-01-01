@@ -122,8 +122,17 @@ std::vector<uint32_t> g_gen;
 std::vector<uint32_t> g_free;
 std::unordered_map<uint64_t, std::vector<uint32_t>> g_cells;
 size_t g_live = 0;
+// THE EDGES (make_cell 8): small rocks, seen from close by only. They are kept with their cell but stand - have slots - only near an
+// eye, and out of a store of their own: in the mountains the walls want every slot there is, and far ones went missing for them.
+struct Edge { std::vector<Inst> rocks; std::vector<uint32_t> slots; };
+std::unordered_map<uint64_t, Edge> g_edges;
+size_t g_edge_live = 0;
+bool g_edges_new = false;
+constexpr size_t kEdgeSlots = 1400;
+constexpr float kEdgeSeen = 190.0f, kEdgeNear = kEdgeSeen + 55.0f, kEdgeFree = kEdgeNear + 60.0f;      // m
+size_t walls_live() { return g_live - g_edge_live; }
 
-struct CellOut { std::vector<Inst> walls; size_t steep = 0, bare = 0, broken = 0; double ms = 0.0; int why[8] = {}; };
+struct CellOut { std::vector<Inst> walls, edge; size_t steep = 0, bare = 0, broken = 0; double ms = 0.0; int why[8] = {}; };
 struct Request { int cx, cz; };
 struct Job {
     bool live = false, stale = false;
@@ -292,7 +301,7 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
                 }
             if (k < 3) break;
             std::sort(out, out + k);
-            const float need = std::clamp(out[(k * 5) / 8] - 0.5f, 0.0f, 0.55f * (rel + sink));
+            const float need = std::clamp(out[(k * 3) / 4] - 0.4f, 0.0f, 0.65f * (rel + sink));
             if (need < 0.1f) break;
             in.pos -= glm::vec3(down.x * std::sin(angle), std::cos(angle), down.y * std::sin(angle)) * need;
             in.tilt += std::min(0.6f * need / std::max(S.H * scale, 1.0f), 0.12f);
@@ -747,9 +756,86 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             ++made; ++out.broken;
         }
     }
+    // 8. THE EDGE OF A CRAG in the hills (2027-01-01, the owner on the wall beside the coast road: "a bit not part of the mountain"): the walls
+    //    ended all at once, in one line against smooth grass, and hung over it here and there. A TOE of broken rock stands under every
+    //    foot that still hangs, as high as the gap; and round the whole crag lies a FRINGE of blocks deep in the ground, close and large
+    //    at the rock, few and small ten metres off.
+    static const bool no_edge = std::getenv("VIBE_NO_CLIFF_EDGE") != nullptr;      // the crags without the broken rock along their edge, as until 2027-01-01 (to compare)
+    if (high_here && !no_edge && !out.walls.empty()) {
+        struct Rock { Inst in; glm::mat4 inv; const Shape* S; };
+        std::vector<Rock> rocks;
+        const auto look = [&](const std::vector<Shape>& L, const Inst& in) { for (const Shape& S : L) if (S.piece == in.piece) rocks.push_back({ in, glm::inverse(transform(in)), &S }); };
+        for (const Inst& in : out.walls) { for (const auto& L : g_high) look(L, in); for (const auto& L : g_shapes) look(L, in); }
+        const auto in_rock = [&](glm::vec3 p, const Rock* but) {
+            for (const Rock& K : rocks) {
+                if (&K == but || p.x < K.in.lo.x || p.x > K.in.hi.x || p.z < K.in.lo.z || p.z > K.in.hi.z) continue;
+                const Piece& P = kit()[size_t(K.in.piece)];
+                const glm::vec3 l = glm::vec3(K.inv * glm::vec4(p, 1.0f));
+                const float H = std::max(P.bmax.y, 1.0f), off = l.z + l.y * kLeanTan;
+                if (std::abs(off) <= .4f * H && g_relief[size_t(K.in.piece - g_base)].at((l.x - P.bmin.x) / (P.bmax.x - P.bmin.x), l.y / H) >= off + 0.05f) return true;
+            }
+            return false;
+        };
+        std::vector<Inst> edge;                            
+        std::vector<glm::vec3> lie;                        // (x, z, width of what lies there)
+        const auto lay = [&](glm::vec3 at, glm::vec2 down, float angle, int kind, float width, float sunk, float apart, uint32_t h) {
+            for (const glm::vec3& o : lie) if (glm::distance(glm::vec2(o), glm::vec2(at.x, at.z)) < apart * (o.z + width)) return;
+            Inst in;
+            if (at.y < water_at(env, at.x, at.z) + 0.3f || !broken(at, down, angle, kind, width, sunk, h, in)) return;
+            edge.push_back(in); lie.push_back({ at.x, at.z, width });
+        };
+        const auto slope = [&](float x, float z) { return glm::vec2(env.ground(x + 1.0f, z) - env.ground(x - 1.0f, z), env.ground(x, z + 1.0f) - env.ground(x, z - 1.0f)) * 0.5f; };
+        static constexpr int kKind[8] = { 0, 3, 2, 0, 3, 0, 2, 3 };
+        for (const Rock& K : rocks) {
+            if (edge.size() >= 40) break;
+            const Inst& wall = K.in;
+            const glm::mat4 M = transform(wall);
+            const int n = std::clamp(int(K.S->W * wall.scale / 3.0f), 2, 6);
+            for (int k = 0; k < n; ++k) {
+                const uint32_t h = hash_u(uint32_t(int(wall.pos.x * 8.0f) + (1 << 20)), uint32_t(int(wall.pos.z * 8.0f) + (1 << 20)), 0x70Eu + uint32_t(k));
+                glm::vec3 l;
+                if (!brow(*K.S, (float(k) + 0.2f + 0.6f * h01(h)) / float(n), l)) continue;
+                glm::vec3 q = glm::vec3(M * glm::vec4(l, 1.0f));
+                const float gap = q.y - env.ground(q.x, q.z);
+                if (gap < 0.7f || gap > 7.0f || in_rock(q - glm::vec3(0.0f, 0.55f * gap, 0.0f), &K)) continue;
+                const glm::vec2 g = slope(q.x, q.z); const float sl = glm::length(g);
+                if (sl < 0.2f) continue;
+                q.y = env.ground(q.x, q.z);
+                lay(q, -g / sl, std::atan(sl), kKind[h % 8u], std::clamp(1.8f + 1.7f * gap, 2.4f, 8.5f), 0.30f, 0.27f, h);
+            }
+        }
+        // (how far each sample of the cell lies from the rock, over the ground: two sweeps over the 2 m grid)
+        std::vector<float> off(size_t(E) * E, 1e9f);
+        for (int j = 0; j < E; ++j)
+            for (int i = 0; i < E; ++i)
+                if (in_rock(glm::vec3(gx0 + float(i) * kGrid, hh[size_t(j + 1) * G + i + 1], gz0 + float(j) * kGrid), nullptr)) off[size_t(j) * E + i] = 0.0f;
+        const auto from = [&](int i, int j, int a, int b, float d) { if (a >= 0 && b >= 0 && a < E && b < E) off[size_t(j) * E + i] = std::min(off[size_t(j) * E + i], off[size_t(b) * E + a] + d); };
+        for (int j = 0; j < E; ++j) for (int i = 0; i < E; ++i) { from(i, j, i - 1, j, 2.0f); from(i, j, i, j - 1, 2.0f); from(i, j, i - 1, j - 1, 2.83f); from(i, j, i + 1, j - 1, 2.83f); }
+        for (int j = E - 1; j >= 0; --j) for (int i = E - 1; i >= 0; --i) { from(i, j, i + 1, j, 2.0f); from(i, j, i, j + 1, 2.0f); from(i, j, i + 1, j + 1, 2.83f); from(i, j, i - 1, j + 1, 2.83f); }
+        constexpr float kWide = 11.0f;
+        int put = 0;
+        for (int step = 0; step < N * N && put < 44; ++step) {
+            const int at = (step * 397) % (N * N), i = kMargin + at % N, j = kMargin + at / N;      // (all over the cell, not row by row: 397 is prime to 32 x 32)
+            const float d = off[size_t(j) * E + i];
+            if (d <= 0.0f || d > kWide) continue;
+            const float t = d / kWide;
+            glm::vec3 p(gx0 + float(i) * kGrid, 0.0f, gz0 + float(j) * kGrid);
+            const uint32_t h = hash_u(uint32_t(int(std::floor(p.x)) + 65536), uint32_t(int(std::floor(p.z)) + 65536), 0xF21Eu);
+            if (h01(h) > 0.52f * (1.0f - t) * (1.0f - t) + 0.03f) continue;
+            p.x += 1.8f * (h01(hash_u(h, 1u, 1u)) - 0.5f); p.z += 1.8f * (h01(hash_u(h, 2u, 1u)) - 0.5f);
+            const glm::vec2 g = slope(p.x, p.z); const float sl = glm::length(g);
+            if (sl < 0.35f) continue;                     // (level ground is the scree's)
+            p.y = env.ground(p.x, p.z);
+            const size_t had = edge.size();
+            lay(p, -g / sl, std::atan(sl), kKind[(h >> 9) % 8u], glm::mix(4.6f, 1.2f, std::sqrt(t)) * (0.65f + 0.7f * h01(hash_u(h, 3u, 1u))), 0.46f, 0.22f, h);
+            put += int(edge.size() - had);
+        }
+        out.broken += edge.size();
+        out.edge = std::move(edge);
+    }
     // In the white sandstone country the walls and their scree are that sandstone: its colours from
     // level strata (look 3 -> normal index -12: rock_form.glsl / sandstone_region.glsl sand_strata_key).
-    for (Inst& w : out.walls)
+    for (auto* L : { &out.walls, &out.edge }) for (Inst& w : *L)
         if (in_sandstone(0.5f * (w.lo + w.hi)) || climate::here(0.5f * (w.lo.x + w.hi.x), 0.5f * (w.lo.z + w.hi.z)).dry > 0.5f) w.look = 3;      // (the deserts' cliffs too)
         else if (in_sea_cliffs(0.5f * (w.lo + w.hi))) w.look = 1;
     for (const Smp& s : smp) if (!s.covered) ++out.bare;
@@ -868,6 +954,31 @@ void cliff_ground_changed(float x0, float z0, float x1, float z1) {
         if (over(c.cx, c.cz)) j.stale = true;
 }
 
+// A cell's edge: into slots, or out of them.
+static bool edge_stand(Edge& e, bool on) {
+    if (on ? !e.slots.empty() || e.rocks.empty() || g_edge_live + e.rocks.size() > kEdgeSlots : e.slots.empty()) return false;
+    if (on) for (const Inst& in : e.rocks) { e.slots.push_back(take_slot(in)); ++g_edge_live; }
+    else { for (uint32_t s : e.slots) { free_slot(s); --g_edge_live; } e.slots.clear(); }
+    return true;
+}
+// Those near the eye (or the next shot's) stand, the nearest first; those of cells that went, go.
+static bool edges_stream(glm::vec3 eye, const director::Second& second) {
+    static glm::vec2 last(1e9f);
+    const glm::vec2 here(eye.x, eye.z);
+    if (!g_edges_new && glm::distance(here, last) < 8.0f) return false;
+    last = here; g_edges_new = false;
+    bool changed = false;
+    std::erase_if(g_edges, [&](auto& e) { if (g_cells.contains(e.first)) return false; changed = edge_stand(e.second, false) || changed; return true; });
+    const auto far_off = [&](uint64_t key) {
+        const int cx = int(int32_t(uint32_t(key >> 32))), cz = int(int32_t(uint32_t(key & 0xFFFFFFFFu)));
+        return std::min(cell_dist(cx, cz, eye), second.on ? cell_dist(cx, cz, second.at) : 1e9f);
+    };
+    for (auto& [key, e] : g_edges) if (!e.slots.empty() && far_off(key) > kEdgeFree) changed = edge_stand(e, false) || changed;
+    for (const float near_ : { 0.45f * kEdgeNear, kEdgeNear })
+        for (auto& [key, e] : g_edges) if (e.slots.empty() && !e.rocks.empty() && far_off(key) < near_) changed = edge_stand(e, true) || changed;
+    return changed;
+}
+
 bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     static const bool off = std::getenv("VIBE_NO_CLIFF_WALLS") != nullptr;
     if (off || g_base < 0 || !env_for) return false;
@@ -879,11 +990,12 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     });
     const glm::vec2 here(eye.x, eye.z);
     const director::Second& second = director::the().second;
+    changed = edges_stream(eye, second) || changed;
     if (!any_work() && glm::distance(here, g_settled) < 12.f && g_settled_second == second.key()) return changed;
     for (auto it = g_deferred.begin(); it != g_deferred.end();) {
         const int cx = int(int32_t(it->first >> 32)), cz = int(int32_t(it->first));
         const float d = cell_dist(cx, cz, eye);
-        if (g_live + kPerCell <= kMaxSlots || d + 32.f < it->second || d > release_range(cx, cz))
+        if (walls_live() + kPerCell <= kMaxSlots || d + 32.f < it->second || d > release_range(cx, cz))
             it = g_deferred.erase(it);
         else ++it;
     }
@@ -914,12 +1026,12 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
             //  near cliff stayed bare, or half made and never made again, while far ones held the slots;
             //  a cell given up is made again when it is the nearest missing one)
             const size_t standing = again ? g_cells[key].size() : 0, need = res.walls.size() - (std::min)(res.walls.size(), standing);
-            if (g_live + need > kMaxSlots) {      // (first the ones that were going anyway)
+            if (walls_live() + need > kMaxSlots) {      // (first the ones that were going anyway)
                 for (const Leaving& l : g_leaving) free_slot(l.slot);
                 changed = changed || !g_leaving.empty();
                 g_leaving.clear();
             }
-            while (g_live + need > kMaxSlots) {
+            while (walls_live() + need > kMaxSlots) {
                 auto far_it = g_cells.end(); float far_d = d_new;
                 for (auto it = g_cells.begin(); it != g_cells.end(); ++it) {
                     const int cx = int(int32_t(uint32_t(it->first >> 32))), cz = int(int32_t(uint32_t(it->first & 0xFFFFFFFFu)));
@@ -934,10 +1046,21 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
                 changed = true;
             }
             g_old.erase(key);
-            if (g_live + need > kMaxSlots) {
+            if (walls_live() + need > kMaxSlots) {
                 if (!again) g_deferred[key] = d_new;      // (else: the old ones stay)
                 continue;
             }
+            Edge& edge = g_edges[key];
+            // (made again on the same ground: they stay; else old and new cross over, as the walls do)
+            const bool as_was = edge.rocks.size() == res.edge.size() && std::equal(edge.rocks.begin(), edge.rocks.end(), res.edge.begin(), [](const Inst& a, const Inst& b) {
+                return a.piece == b.piece && glm::distance(a.pos, b.pos) < .2f && std::abs(a.yaw - b.yaw) < .04f && std::abs(a.scale - b.scale) < .04f; });
+            if (!as_was) {
+                for (uint32_t s : edge.slots) { g_leaving.push_back({ s, kLeave }); --g_edge_live; }
+                edge.slots.clear();
+                edge.rocks = std::move(res.edge);
+            }
+            for (Inst& in : edge.rocks) { const glm::vec3 e = in.hi - in.lo; in.wall_far = std::min(kEdgeSeen, 60.0f * std::max(e.y, 0.5f * std::max(e.x, e.z))); }
+            g_edges_new = true;
             auto& cell = g_cells[key];
             std::vector<uint32_t> before = std::move(cell);
             cell.clear();
@@ -957,7 +1080,7 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
                 else fresh.push_back(&in);
             }
             // (old and new stand together while the new ones fade in - where there are slots for both: never more than kMaxSlots)
-            const bool both = g_live + fresh.size() <= kMaxSlots;
+            const bool both = walls_live() + fresh.size() <= kMaxSlots;
             for (uint32_t s : before) { if (both) g_leaving.push_back({ s, kLeave }); else free_slot(s); }
             for (const Inst* in : fresh) cell.push_back(take_slot(*in));
             changed = changed || cell.size() > kept;
@@ -1050,6 +1173,8 @@ void cliff_rechart(glm::ivec2 tiles, bool drop) {
     if (drop) {
         for (const auto& c : g_cells) for (uint32_t s : c.second) free_slot(s);
         g_cells.clear(); g_old.clear();
+        for (auto& e : g_edges) edge_stand(e.second, false);
+        g_edges.clear();
         return;
     }
     static_assert(int(globe::kTile) % int(kCell) == 0);      // (a cell of one chart is a cell of the next)
@@ -1063,6 +1188,12 @@ void cliff_rechart(glm::ivec2 tiles, bool drop) {
     g_old = std::move(old);
     const glm::vec3 d(float(double(tiles.x) * globe::kTile), 0.0f, float(double(tiles.y) * globe::kTile));
     for (Inst& in : g_slots) if (in.piece >= 0) { in.pos -= d; in.lo -= d; in.hi -= d; }
+    std::unordered_map<uint64_t, Edge> edges;
+    for (auto& e : g_edges) {
+        for (Inst& in : e.second.rocks) { in.pos -= d; in.lo -= d; in.hi -= d; }
+        edges.emplace(moved(e.first), std::move(e.second));
+    }
+    g_edges = std::move(edges); g_edges_new = true;
 }
 
 void cliff_wait() {

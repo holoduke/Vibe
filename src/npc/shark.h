@@ -132,7 +132,12 @@ inline glm::vec3 fwd3(const Shark& s) { const float c = std::cos(s.pitch); retur
 inline float yaw_to(glm::vec2 d) { return std::atan2(d.x, -d.y); }
 inline float scale_of(const Shark& s) { return kind(s.kind).len / kModelLen; }
 inline bool alive(const Shark& s) { return s.mood != Mood::Dying && s.mood != Mood::Dead; }
-inline glm::vec3 mouth(const Shark& s) { return s.pos + fwd3(s) * (kOriginBack - 0.35f) * scale_of(s); }
+inline glm::vec3 up3(const Shark& s) { const float k = std::sin(s.pitch); return glm::vec3(-std::sin(s.yaw) * k, std::cos(s.pitch), std::cos(s.yaw) * k); }
+// (the giant's opens under its snout, well below its axis: it has to come up at him with that, not with its nose)
+constexpr float kGiantMouthLow = 0.36f, kGiantMouthBack = 0.45f;
+inline glm::vec3 mouth(const Shark& s) {
+    return s.pos + fwd3(s) * (kOriginBack - (s.kind == kGiant ? kGiantMouthBack : 0.35f)) * scale_of(s) - up3(s) * (s.kind == kGiant ? kGiantMouthLow * scale_of(s) : 0.0f);
+}
 inline float smooth01(float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 
 // ---------------------------------------------------------------- how the body moves
@@ -298,7 +303,7 @@ inline void step_giant(Shark& s, const Sea& sea, const Prey* prey, int n_prey, f
         const glm::vec3 m = mouth(s);
         glm::vec3 aim = wet ? T + prey[t].vel * std::min(glm::distance(T, m) / std::max(s.speed, 4.0f), 0.8f) : glm::vec3(s.goal.x, s.top + 2.0f, s.goal.y);
         if (s.bit) aim = m + fwd3(s) * 30.0f;
-        const glm::vec3 to = aim - s.pos;
+        const glm::vec3 to = aim + up3(s) * (kGiantMouthLow * sc) - s.pos;
         want = glm::vec2(to.x, to.z);
         const float dm = glm::distance(aim, m), steep = std::atan2(to.y, std::max(glm::length(want), 0.5f));
         const float off = std::abs(wrap_pi(yaw_to(want) - s.yaw));
@@ -307,7 +312,7 @@ inline void step_giant(Shark& s, const Sea& sea, const Prey* prey, int n_prey, f
         turn = 1.1f; grip = 3.4f; p_max = 1.32f; mind_bed = s.top - s.bed < 20.0f; need = K.min_col * 0.7f;
         y_goal = s.pos.y + std::tan(std::clamp(steep, -1.30f, 1.30f)) * 100.0f;
         jaw_goal = s.bit ? 0.05f : wet ? smooth01(17.0f, 5.0f, dm) : smooth01(14.0f, 4.0f, s.top - m.y);
-        if (wet && !s.bit && dm < 2.9f) { ev.bites.push_back({ s.id, t, K.bite, m }); s.bit = true; s.jaw = 0.2f; }
+        if (wet && !s.bit && dm < 2.9f) { ev.bites.push_back({ s.id, t, K.bite, m }); s.bit = true; }      // (the jaws shut in a fifth of a second: all at once, the lifted head fell in one picture)
         y_hi = 1e9f;
         if (s.pos.y > s.top - 4.0f && s.pitch > 0.45f && s.speed > 8.5f) {
             s.vel = fwd3(s) * s.speed;
@@ -351,7 +356,7 @@ inline void step_giant(Shark& s, const Sea& sea, const Prey* prey, int n_prey, f
     if (s.phase > 6.2831853f) s.phase -= 6.2831853f;
     if (y_hi < y_lo) y_hi = 0.5f * (y_hi + y_lo);
     y_goal = std::clamp(y_goal, std::min(y_lo, y_hi), std::max(y_hi, y_lo));
-    const float pitch_goal = std::clamp(s.act == Act::Strike && !mind_bed ? std::atan2(wet ? T.y - s.pos.y : s.top + 2.0f - s.pos.y, std::max(glm::length(want), 0.5f)) : (y_goal - s.pos.y) * 0.045f, -p_max, p_max);
+    const float pitch_goal = std::clamp(s.act == Act::Strike && !mind_bed ? std::atan2(wet ? T.y + kGiantMouthLow * sc * std::cos(s.pitch) - s.pos.y : s.top + 2.0f - s.pos.y, std::max(glm::length(want), 0.5f)) : (y_goal - s.pos.y) * 0.045f, -p_max, p_max);
     if (!(s.act == Act::Strike && s.bit)) s.pitch += std::clamp((pitch_goal - s.pitch) * 0.75f * grip, -1.3f, 1.3f) * dt;
     s.jaw += (jaw_goal - s.jaw) * std::min(1.0f, dt * (s.act == Act::Strike ? 7.0f : 1.2f));
     s.pos += (fwd3(s) * s.speed + s.vel) * dt;

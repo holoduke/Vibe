@@ -130,6 +130,17 @@ def fall(A, B, o):
     print(f"  {o['name']}: {D:.0f} m in {n / FPS:.1f} s, up to {eye[:, 1].max() - 20:.0f} m over the sea at {speed:.0f} m/s, over land {(eye[:, 1] + lift - g)[12:-12].min():.0f} m or more, lifted {lift.max():.0f} m, at most {np.abs(np.diff(lift)).max() / (n / 240):.2f} a picture, hour {A['hour']:.1f} -> {(A['hour'] + ((B['hour'] - A['hour']) % 24 if o.get('hours') is None else o['hours'])):.1f}")
     return n, whole
 
+QUICK, SLOW = 3.4, 8.0      # (a flight's speed grows by e to this a second at most, and by steps as of 8 m/s: from a place where the camera all but stood still it was 500 times as fast a second later)
+def long_enough(A, B, o):
+    """How long it has to take for that (seconds), if more than it is given."""
+    s = o['s']; sa, sb = (max(float(np.linalg.norm(E['vE'])), SLOW) for E in (A, B)); D = 1.05 * float(np.linalg.norm(B['eye'] - A['eye'])); t = np.linspace(0, 1, 801); up, dn = o.get('up', .5), o.get('dn', .5)
+    for _ in range(60):
+        lo, hi = 0.0, 14.0; f = lambda top: np.exp(top - (top - math.log(sa)) * (1 - ease(t / up)) - (top - math.log(sb)) * (1 - ease((1 - t) / dn)))
+        for _ in range(40): m = (lo + hi) / 2; lo, hi = (m, hi) if f(m).mean() * s < D else (lo, m)
+        if np.abs(np.diff(np.log(f(lo)))).max() * 800 / s <= QUICK: break
+        s += .1
+    return s
+
 def flight(A, B, o):
     """From the end A to the beginning B in o['s'] seconds, ALL ONE WAY (2026-12-31, the owner: "in a lot of cases the camera shortly moves backwards and then suddenly fast forwards to
     the new location. Not nice. Move in one dir action"): the camera goes on as the scene left it, over the land as a ball that is thrown, and comes in as the next one begins; its speed grows
@@ -137,14 +148,31 @@ def flight(A, B, o):
     n = int(round(o['s'] * FPS)); a, b = A['eye'], B['eye']; sa, sb = (float(np.linalg.norm(E['vE'])) for E in (A, B)); to = unit(b - a); D = float(np.linalg.norm((b - a)[[0, 2]])); X = np.linspace(0, 1, 241)
     da, db = (unit(E['vE']) if v > 1 else to for E, v in ((A, sa), (B, sb))); off = lambda d: math.degrees(math.acos(np.clip(d @ to, -1, 1)))
     da, db = (way(*np.radians(o[k])) if k in o else d for k, d in (('leave', da), ('come', db)))      # (told: the way it sets off, comes in: heading and pitch, degrees; where a scene all but stands still)
+    def line(ka, kb, high, m):
+        P = np.array([a, *[np.array(v, float) for v in o.get('via', [])], b]); c = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; g = np.linspace(0, 1, m)
+        W = CubicSpline(c, P, bc_type=((1, da * ka), (1, db * kb)))(g * c[-1]); r0, r1 = o.get('rise', (0, 1)); W[:, 1] += high * np.sin(math.pi * np.clip((g - r0) / (r1 - r0), 0, 1)) ** o.get('steep', 1.5)
+        return W, np.r_[0, np.cumsum(np.linalg.norm(np.diff(W, axis=0), axis=1))]
+    # HOW LONG IT HOLDS ON to the way it leaves and the way it comes in: as long as makes the calmest curve of it (2027-01-01: where a scene begins the other way round, a flight
+    # went hundreds of metres past it and came back; what the eye minds is how fast its way bends or its speed grows, as a share of how fast it goes)
+    o = dict(o)
+    if 'ka' not in o or 'kb' not in o:
+        T_ = n / FPS; t = np.linspace(0, 1, 1201); v0, v1 = max(sa, SLOW), max(sb, SLOW); best = None
+        for ka in ([o['ka']] if 'ka' in o else (.1, .2, .35, .55, .8, 1.0, 1.3)):
+            for kb in ([o['kb']] if 'kb' in o else (.1, .2, .35, .55, .8, 1.0, 1.3)):
+                W, s = line(ka, kb, o.get('high', min(max(.15 * D, 12.0), 1300.0)), 1201); lo, hi = 0.0, 14.0; f = lambda top: np.exp(top - (top - math.log(v0)) * (1 - ease(t / o.get('up', .5))) - (top - math.log(v1)) * (1 - ease((1 - t) / o.get('dn', .5))))
+                for _ in range(30): m = (lo + hi) / 2; lo, hi = (m, hi) if f(m).mean() * T_ < s[-1] else (lo, m)
+                q = np.r_[0, np.cumsum(f(lo))[:-1]]; q *= s[-1] / q[-1]; e = np.stack([np.interp(np.interp(t, t, q), s, W[:, k]) for k in range(3)], -1); e = gaussian_filter1d(e, 8, axis=0, mode='nearest')
+                V = np.gradient(e, axis=0) * 1200 / T_; A_ = np.linalg.norm(np.gradient(V, axis=0), axis=1) * 1200 / T_; w = (A_ / (np.linalg.norm(V, axis=1) + 15))[30:-30]; c = float(np.mean(w ** 4) ** .25 + .25 * w.max() + .4 * abs(math.log(ka)) * .3 + .4 * abs(math.log(kb)) * .3)
+                if best is None or c < best[0]: best = (c, ka, kb, w.max())
+        o['ka'], o['kb'] = best[1:3]; print(f"    {o['name']}: holds on {best[1]:g}, {best[2]:g}; bends at most {best[3]:.1f} of its speed a second")
     for high in o.get('high', min(max(.15 * D, 12.0), 1300.0)) * np.array([v for v in (1, 1.2, 1.45, 1.75, 2.1, 2.6) if v <= o.get('most', 9)]):      # (a hill in its way: the ball is thrown higher, not lifted over it on the way)
         # the way: through `via` if it has to pass somewhere, leaving and arriving as the scenes go; `ka`, `kb`: how long it holds on to that
         P = np.array([a, *[np.array(v, float) for v in o.get('via', [])], b]); c = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; g = np.linspace(0, 1, 6001)
         W = CubicSpline(c, P, bc_type=((1, da * o.get('ka', 1.0)), (1, db * o.get('kb', 1.0))))(g * c[-1]); r0, r1 = o.get('rise', (0, 1)); u = np.clip((g - r0) / (r1 - r0), 0, 1)
         W[:, 1] += high * np.sin(math.pi * u) ** o.get('steep', 1.5); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(W, axis=0), axis=1))]
         # how fast: from the one's speed up to a top and down to the other's
-        t = np.linspace(0, 1, 6001); up, dn = o.get('up', .5), o.get('dn', .5); v0, v1 = max(sa, 4.0), max(sb, 4.0); T_ = n / FPS
-        def speed(top): return np.exp(top - (top - math.log(v0)) * (1 - ease(t / up)) - (top - math.log(v1)) * (1 - ease((1 - t) / dn))) - (v0 - sa) * (1 - ease(t * T_ / .5)) - (v1 - sb) * (1 - ease((1 - t) * T_ / .5))
+        t = np.linspace(0, 1, 6001); up, dn = o.get('up', .5), o.get('dn', .5); v0, v1 = max(sa, SLOW), max(sb, SLOW); T_ = n / FPS
+        def speed(top): return np.exp(top - (top - math.log(v0)) * (1 - ease(t / up)) - (top - math.log(v1)) * (1 - ease((1 - t) / dn))) - (v0 - sa) * (1 - ease(t * T_ / 1.0)) - (v1 - sb) * (1 - ease((1 - t) * T_ / 1.0))
         lo, hi = 0.0, 14.0
         for _ in range(60): m = (lo + hi) / 2; lo, hi = (m, hi) if np.maximum(speed(m), 0).mean() * T_ < s[-1] else (lo, m)
         v = np.maximum(speed(lo), 0); q = np.r_[0, np.cumsum((v[1:] + v[:-1]) / 2)]; q *= s[-1] / q[-1]; at = lambda x: np.stack([np.interp(np.interp(x, t, q), s, W[:, k]) for k in range(3)], -1)
@@ -163,7 +191,7 @@ def flight(A, B, o):
         if o.get('skip'):      # (a little slower to it and from it, over it in no time)
             j = np.linspace(0, .6 * n, 4001); y = path(j)[0][:, 1] + np.interp(j, p, lift); c0, c1 = (float(j[np.argmax(y > q_)]) for q_ in o['skip']); tt = np.asarray(tt, float); m = math.floor((c0 + c1) / 2) + .5; tt = np.where(tt < m, np.interp(tt, [0, c0 - 14, m], [0, c0 - 14, c0]), np.interp(tt, [m, c1 + 14, n], [c1, c1 + 14, n]))
         e, f, fov, roll, h_, w = path(tt); e = e.copy(); e[:, 1] += np.interp(tt, p, lift); return e, f, fov, roll, h_, w
-    grow = np.abs(np.diff(np.log(np.maximum(v, 2.0)))).max() * 6000 / T_
+    grow = np.abs(np.diff(np.log(np.maximum(v, SLOW)))).max() * 6000 / T_
     print(f"  {o['name']:26s} {s[-1]:6.0f} m in {T_:.1f} s: {sa:4.0f} .. {v.max():5.0f} .. {sb:4.0f} m/s, x{math.exp(grow):.0f} a second at most; leaves {off(da):3.0f} and comes in {off(db):3.0f} degrees off its way; up to {(e[:, 1] + lift).max() - 20:5.0f} m, over land {(e[:, 1] + lift - land)[12:-12].min():4.0f} m or more, lifted {lift.max():.0f}")
     return n, whole
 
@@ -214,8 +242,9 @@ def steer(ca, cb, n, path, o):
         H = h + turn * (i + round((a1 - hm) / turn))
         for j in (-1, 0, 1):
             Y = yb + turn * (j + round((a1 - b0) / turn))
-            for pull in (0, .03, .3, 1, 3, 10, 40):
+            for pull in o.get('pulls', (0, .03, .3, 1, 3, 10, 40)):
                 y = np.degrees(line(ya, Y, H, pull)); off = np.abs(y - np.degrees(H))      # (looking back while it dashes on: the worst of all)
+                if o.get('short') and abs(y[-1] - y[0]) > 185: continue      # (the short way round, whatever it does on the way)
                 c = hard(y) / 160 + np.abs(rate(y)).max() / 160 + .7 * swings(y, 2.0) + (fast * np.clip(off - o.get('aside', 45), 0, 130)).sum() / 25 + max(0, abs(y[-1] - y[0]) - 200) / 120
                 if best is None or c < best[0]: best = (c, y, pull, H)
     c, yaw, pull, H = best; best = None; k = o.get('look', -8); k = k if np.ndim(k) == 0 else float(np.mean([v for _, v in k])); 
@@ -251,7 +280,9 @@ def whip(A, B, o):
 
 exec(open('tools/video/one_take_cut.py', encoding='utf8').read())      # SCENES, FLIGHTS, EVERY
 
+HELD = None      # (while a plan is made: what its runs are told, kept until the whole camera has been evened out: even.py)
 def rows(name, first, cols, parts=1, own=False, then=False):
+    if HELD is not None: HELD[name] = [first, cols, parts, own, then]; return
     f = f'{T}/{name}.path'; s = (f'# parts {parts}\n' if parts > 1 else '') + ('# own\n' if own else '') + ('# then own\n' if then else '')
     s += ''.join(f'{first + i} ' + ' '.join(f'{v:.5f}' for c in r for v in np.atleast_1d(c)) + '\n' for i, r in enumerate(zip(*cols)))
     if not os.path.exists(f) or open(f, newline='').read() != s: open(f, 'w', newline='').write(s)      # (one that is as it was stays filmed)
@@ -276,10 +307,11 @@ def scout(names=None):
     open(f'{T}/scout.shots', 'w', newline='\n').write('every ' + EVERY + '\n' + '\n'.join(L) + '\n'); print(' '.join(l.split()[0] for l in L))
 
 def plan(names=None):
-    os.makedirs(T, exist_ok=True); S = [s for s in SCENES if not names or s['name'] in names]; C = [Core(s) for s in S]; shots, seq, air = [], [], []; at = 0
+    global HELD; HELD = {}; os.makedirs(T, exist_ok=True); S = [s for s in SCENES if not names or s['name'] in names]; C = [Core(s) for s in S]; shots, seq, air = [], [], []; at = 0
     F = []
     for i in range(len(S) - 1):
         o = dict(FLIGHTS.get((S[i]['name'], S[i + 1]['name']), {})); o.setdefault('s', 2.6); o['name'] = f"{S[i]['name']} -> {S[i + 1]['name']}"
+        if not (o.get('whip') or o.get('fall')): o['s'] = long_enough(C[i].end(True), C[i + 1].end(False), o)
         at += C[i].pics; m = round((at - 1 + o['s'] * FPS) / BEAT) * BEAT - at + 1; o['s'] = m / FPS; at += m - 1      # (every scene begins on the score's beat)
         if o.get('whip'): o['tail'], o['lead'] = m // 2, m - m // 2
         n, path = (whip if o.get('whip') else fall if o.get('fall') else flight)(C[i].end(True), C[i + 1].end(False), o); F.append((o, n, path if o.get('whip') else steer(C[i], C[i + 1], n, path, o)))
@@ -314,6 +346,15 @@ def plan(names=None):
             t = np.arange(m + 1); e, f, fov, roll, h, w = path(t); yaw = np.unwrap(np.arctan2(f[:, 0], -f[:, 2]))      # (how fast the picture goes: one_take_sound.py)
             pace = np.linalg.norm(np.diff(e, axis=0), axis=1) * FPS; pace = 3 * (pace / pace.max()) ** .45 + .5 * np.abs(np.diff(yaw)) * FPS
             air.append(dict(name=o['name'], start=at - 1, frames=m, pace=[round(float(v), 3) for v in pace], turn=[round(float(v), 3) for v in np.diff(yaw) * FPS], **({'streak': [round(float(v), 4) for v in np.abs(np.diff(np.unwrap(np.r_[np.arctan2(path.out(t[:m // 2 + 1])[1][:, 0], -path.out(t[:m // 2 + 1])[1][:, 2])]))).tolist() + np.abs(np.diff(np.unwrap(np.arctan2(path.into(t[m // 2:])[1][:, 0], -path.into(t[m // 2:])[1][:, 2])))).tolist()], 'fov': 62} if o.get('whip') else {}))); at += m - 1
+    told_, HELD = HELD, None
+    if os.environ.get('EVEN') != '0':
+        import even; flat = {k: np.column_stack([v[0] + np.arange(len(v[1][0])), *[np.asarray(c, float) for c in v[1]]]) for k, v in told_.items()}
+        d = even.even(flat, seq, at, ground, {s['name']: s['tight'] for s in S if 'tight' in s}, {s['name']: s['open'] for s in S if 'open' in s})
+        for v in told_.values():
+            if v[3] or v[4]: continue      # (the game's own camera: as it is)
+            c = v[1]; c[0], c[1], c[3], c[2] = even.add(d, c[0], c[1], np.asarray(c[3], float), np.asarray(c[2], float), (np.asarray(c[7], float) - CLOCK) * FPS)
+        print(f"  evened out: at most {np.linalg.norm(d[:, :3], axis=1).max():.1f} m, {np.abs(d[:, 3]).max():.1f} / {np.abs(d[:, 4]).max():.1f} / {np.abs(d[:, 5]).max():.1f} degrees; half the time under {np.median(np.linalg.norm(d[:, :3], axis=1)):.2f} m, {np.median(np.abs(d[:, 3])):.1f} degrees")
+    for k, v in told_.items(): rows(k, *v)
     open(f'{T}/take.shots', 'w', newline='\n').write('every ' + EVERY + '\n' + '\n'.join(shots) + '\n'); json.dump(dict(frames=at, seq=seq, flights=air), open(f'{T}/take.json', 'w'), indent=1)
     g = ground(np.concatenate([c.eye[:, [0, 2]] for c in C])); k = 0
     for s, c in zip(S, C):      # (a camera under the hill sees the world from below)

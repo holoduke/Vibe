@@ -1284,6 +1284,9 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     dances_ = in.action_fade > 0.0f;
     const bool cut = new_clip || frame_jump_ || (seek && !round);
     action_last_t_ = t;
+    // (2026-12-31, a bowler's leg thrown up behind his back: the clock was 0.2 s ahead for one frame, too little for a cut, and back in the next, which is one.
+    //  What that one frame had moved was taken for the body's speed - 40 rad/s in every joint - and carried on.)
+    const bool hopped = action_hopped_; action_hopped_ = !cut && !round && advance > std::max(.06f, 2.5f * dt);
     // (2026-12-01, the owner: "still people weirdly waving their arms when waiting". Measured
     //  (VIBE_LOG_NPC_ARMS): at each change of a waiting person's clip - every 13 s - and at each loop
     //  of it the hands went from one pose to the other at 6 - 20 m/s: the 85 ms half-life made for
@@ -1302,7 +1305,7 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
             const float next_t = std::min(t + 1.f/30.f,last);
             sample_at(1, next_t, next_);
             // The input clock advances at the walker's actual cadence.
-            inert_.transition(src_, next_, (next_t-t)/(walk ? in.walk_rate : 1.f), dt);
+            if (hopped && from_action) inert_.transition_still(src_); else inert_.transition(src_, next_, (next_t-t)/(walk ? in.walk_rate : 1.f), dt);
             calm_blend_ = calm ? 1.5f : rises_ ? 1.0f : 0.f;
         }
         action_clip_ = in.action_clip;

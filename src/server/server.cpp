@@ -86,14 +86,14 @@ void Server::step_lights(float dt) {
 
 // ---- the doors (npc/door.h) ----
 // Who is near is looked up five times a second (a door is slow; the people are many); the leaves move every step.
-void Server::step_doors(float dt, const std::vector<glm::vec3>* feet) {
+void Server::step_doors(float dt, const std::vector<glm::vec3>* feet, const std::vector<OnFoot>* guests) {
     if (w_.doors.empty()) return;
     npc::cost::Scope cs_(npc::cost::Doors);
     door_scan_ -= dt;
     if (door_scan_ <= 0.0f) {
         door_scan_ = 0.2f;
-        struct Pedestrian { glm::vec3 pos, velocity; };
-        std::vector<Pedestrian> folk;
+        std::vector<OnFoot> folk;
+        if (guests) folk = *guests;
         std::vector<glm::vec3> players;
         if (feet) players = *feet;
         else for (const PlayerIn& p : players_) if (p.on_foot) players.push_back(p.feet);

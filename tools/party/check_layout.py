@@ -1,6 +1,6 @@
 # Checks AFTERGLOW's layout without building its meshes (seconds): things that stand in each other, a way through that is
 # blocked, places and people nobody can walk to. make_party.py's solids and cast are the input.
-#   blender -b --python tools/party/check_layout.py [-- plan.ppm]      (a plan of each floor beside the report)
+#   blender -b --python tools/party/check_layout.py [-- plan.ppm]      (a plan of each floor beside the report; VIBE_PARTY_COMERS=<file>: who_comes's lines of the rig there)
 import os, sys, inspect, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
@@ -20,9 +20,11 @@ Fr.solid, Fr.who = solid, who
 Fr.add = lambda self, g, m: None
 for p in PARTS[1:]: exec(compile(open(os.path.join(HERE, p), encoding='utf-8').read(), p, 'exec'))
 text = neon = lambda *a, **k: None
-site(); shell(); ground_floor(); bowling(); club(); club_street(); top_floor()
+site(); shell(); ground_floor(); bowling(); club(); club_street(); top_floor(); n_ = len(RIG); who_comes()
+CAST += [(t.split()[1] if t.startswith('cast') else 'stop', [float(v) for v in t.split()[2:5]] if t.startswith('cast') else [float(v) for v in t.split()[4:7]], ('who_comes', 'who_comes')) for t in RIG[n_:]]
 B = np.array(COL); assert len(B) == len(NAMES)
 BUILT = {'wall', 'floor_box', 'glazing', 'shell', 'site', 'stair', 'rail_glass', 'island'}
+if os.environ.get('VIBE_PARTY_COMERS'): open(os.environ['VIBE_PARTY_COMERS'], 'w', newline='\n').write('\n'.join(RIG[n_:]) + '\n')
 bad = 0
 # ---- things in each other: more than 3 cm on every axis, both of them furniture or one of them a wall
 seen = collections.Counter()

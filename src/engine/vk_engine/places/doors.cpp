@@ -27,6 +27,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/hud.h"
+#include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/tower.h"
 #include "engine/vk_engine/systems/packages.h"
@@ -346,7 +347,9 @@ void DoorsSys::wdoor_tick(float dt) {
                 if (v.kind==npc::Kind::Person && !v.hidden && npc::shop::leaving(v.pos)) { raised=true; break; }
             d.st.want=raised ? 1 : 0;
         }
-        srv().step_doors(dt, &feet);
+        static std::vector<server::Server::OnFoot> guests; guests.clear();
+        eng.sys<PartySys>().party_at_doors([](glm::vec3 pos, glm::vec3 velocity) { guests.push_back({ pos, velocity }); });      // (who comes and goes at the club: levels/city/code/party_centre.cpp)
+        srv().step_doors(dt, &feet, &guests);
     }
     // the leaves near the eye: where they stand now, what they sound like
     if (!W.sounds_tried && eng.audio_) {

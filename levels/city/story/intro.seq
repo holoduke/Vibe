@@ -71,12 +71,15 @@ env at 23.3 hour 7.0 sun 7 155 clouds 0.04 haze 2.3 dry exposure -0.9
 #      The drone's places are in the service station's frame, a `mark` (`@fuel r u f`: r east, f north of the station's
 #      middle (1616, 545), u over its plot, 41.83 m) - fixed points, exact heights; the road there runs south, falling
 #      from 65 m to 38 m, the sea on its east side, a rock face on its west.
-# ---- shot 6: DRONE, behind and above the bus over the road's seaward edge (40 mm) - looking south-south-east along the
-#      shore: the road a line into the picture on the right with the bus on it, the sea and the sun's glitter on the
-#      left two thirds; the drone glides on after the bus and sinks 9 m ----
+# ---- shot 6 (made anew 2027-01-01; the owner: "redo the bus shot with rocks right side"): low behind the bus on the side of the
+#      rock, over its verge: the wall goes by close on the right, the bus drives into the sunrise over the sea; the camera comes in,
+#      then rises behind it until road, sea and sun lie open before it. It keeps right of the bus's middle: over the seaward verge the back of a road sign
+#      went by the lens. ----
 shot 23.3
-  key 23.3 pos @fuel 8.7 45.2 379    look @busc -18 -4 34   mm 40
-  key 28.3 pos @fuel 23.1 36.5 249   look @busc -18 -4 34   mm 40
+  key 23.3 pos @busc 4.7 3.0 -14.6   look @busc -1 1.8 4       mm 26
+  key 25.0 pos @busc 3.9 2.1 -12.9   look @busc -1.8 1.9 9     mm 26
+  key 26.7 pos @busc 2.6 3.9 -15.0   look @busc -2.9 1.2 15.5  mm 26
+  key 28.3 pos @busc 1 7.6 -20.0     look @busc -4.5 0 24      mm 27
 # ---- shot 7: DRONE, low behind the bus over the road's middle (35 mm) - rear-quarter: the bus on the right going into
 #      the light, the sea, its glitter and the low sun ahead on the left; the drone holds its place by the bus. (Round 6:
 #      over the road's middle, clear of the verge's posts; and the coast road has no other traffic in these shots -
@@ -280,7 +283,8 @@ handover @tower -50.9 132.22 21.6 yaw 31
 
 # ---- actors ----
 # (part 2: its rails end where it is when the picture has gone black, 33.4 s - the journey goes on with `bus2`)
-actor bus bus road power_station/access 1.4 151566.4 151746 speed 24 start 15.8
+# (its rails go on past the cut at 23.3: with their end a hundredth of a second before it, the last picture showed the seats' people without the bus)
+actor bus bus road power_station/access 1.4 151566.4 151760 speed 24 start 15.8
 # ... and as the lizard sees it come (its one shot): past the stone (s 151440) at 15.25
 actor busa bus road power_station/access 1.4 151000 151453 speed 24 start -3.08
 # ---- part 2's frames, buses, car and shape ----

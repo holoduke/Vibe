@@ -173,3 +173,30 @@ TEST_CASE("bowler: a long arm swings the ball up behind the shoulder and lets it
     // (one swing: from its top to the ball's leaving the arm only gets faster, but for the last tenth)
     float was = 0.0f; for (float t = 2.10f; t < 2.50f; t += 0.02f) { const float v = bowler_take::swing(t + 0.02f).deg - bowler_take::swing(t).deg; CHECK(v > was - 0.35f); was = v; }
 }
+
+TEST_CASE("bowler: a clock that is ahead for one frame throws no leg into the air", "[bowler][hop]") {
+    // (2026-12-31, the owner: "person is falling and legs are twisting": one frame of the film's was 0.2 s ahead and the next one back; the blend took the
+    //  hop for speed and the left leg went up behind the back and over)
+    const auto& r = rig(); const auto& set = r.set; const auto& rt = *set.runtime; const auto& k = bp::take(rt, 0); REQUIRE(k.ok());
+    const ClipId clip = rt.find_clip(bp::kClip[0]); REQUIRE(clip >= 0); const auto& R = rt.rig(); const bg::Grip& G = bg::of(set, 900, {}, 1.0f);
+    float worst = 0.0f, high = 0.0f;
+    std::vector<float> hops{ 0.0f, 0.07f, 0.12f, 0.2f, 0.23f, 0.24f, 0.4f }; std::vector<int> when{ 30, 51, 80, 110 };
+    if (std::getenv("VIBE_BOWLER_REPORT")) { hops.clear(); when.clear(); for (int i = 4; i <= 60; i += 2) hops.push_back(0.01f * float(i)); for (int i = 20; i < 130; i += 6) when.push_back(i); }
+    for (const float ahead : hops) for (const int at : when) {
+        CharacterAnimator a(set), b(set); CharacterAnimationInput in; in.dt = 1.0f / 60.0f; in.ground_height = [](void*, float, float) { return 0.0f; };
+        in.eye_local = glm::vec3(0.0f, 1.66f, -0.11f); in.held = HeldItem::None; in.action_clip = clip; in.action_in_place = true;
+        float far_off = 0.0f, up = 0.0f;
+        for (int i = 0; i < 150; ++i) {
+            const float t = float(i) / 60.0f; bp::put(in, bp::swung(k, t, G), 0.03f);
+            in.action_time = t; b.update(in); in.action_time = i == at ? t + ahead : t; a.update(in);
+            if (i <= at) continue;
+            for (Role q : { Role::LeftFoot, Role::RightFoot, Role::Hips }) {
+                const glm::vec3 p(a.model()[size_t(R[q])][3]), o(b.model()[size_t(R[q])][3]);
+                far_off = std::max(far_off, glm::distance(p, o)); if (q != Role::Hips) up = std::max(up, p.y);
+            }
+        }
+        if (std::getenv("VIBE_BOWLER_REPORT")) std::printf("%.2f s ahead at %d: feet and hips %.0f mm off at most, a foot %.2f m up\n", double(ahead), at, double(far_off) * 1e3, double(up));
+        worst = std::max(worst, far_off); high = std::max(high, up);
+    }
+    CHECK(worst < 0.35f); CHECK(high < 0.27f);
+}
