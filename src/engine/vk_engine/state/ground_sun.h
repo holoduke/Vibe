@@ -20,7 +20,11 @@ struct VulkanEngine::GroundSunState {
     static constexpr int   kL0     = 4;
     static constexpr int   kTop    = 9;                 // the last level it is kept for (the pictures go on to 11)
     static constexpr int   kLayers = kTop - kL0 + 1;
+#ifdef __APPLE__      // (as terrain_bake.h)
+    static constexpr int   kSize   = 1024;
+#else
     static constexpr int   kSize   = 2048;
+#endif
     static constexpr float kTexel0 = 0.0075f;
     static constexpr int   kSnap   = 16;                // a level's window moves in steps of this many texels
 

@@ -3,6 +3,8 @@
 // uvs). Texture streaming asks a texture's levels by it (vk_engine/core/tex_stream_gpu.cpp).
 #include "game/level.h"
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
