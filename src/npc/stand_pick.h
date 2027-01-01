@@ -52,7 +52,7 @@ inline int draw(const anim::stance::Table& t, size_t rows, const Ask& a, bool le
     for (size_t i = rows; i-- > 0;) if (liking(t.rows[i], a, left, uint32_t(i)) > 0.0f) return int(i);
     return -1;
 }
-// `rows`: how many of the table's are postures (the rest are theirs with the arms free to speak: with_talk).
+// `rows`: how many of the table's are postures (the rest are theirs with a hand free to speak: with_talk).
 inline Pick pick(const anim::stance::Table& t, size_t rows, const Ask& a) {
     Pick p; p.spell = spell_at(a.who, a.clock);
     const auto leg = [&](uint32_t n) { return ((n ^ a.who) & 1u) != (chance(a.who, n ^ 0x1E6u) < 0.22f ? 1u : 0u); };      // (mostly the other leg than before)
@@ -61,10 +61,13 @@ inline Pick pick(const anim::stance::Table& t, size_t rows, const Ask& a) {
     for (uint32_t k = 1; k < 4 && p.row == before.row; ++k) p = one(p.spell, k);
     return p;
 }
-// Every posture once more with the arms the clip's: somebody who listens with his arms folded and then speaks stays on his legs.
+// Every posture once more with a hand free to speak: somebody who listens with his arms folded and then speaks stays on his legs, lets the arms down, and
+// the free hands come up now and then with what is said (anim::Gesture::Talk). A hand in a pocket or on a hip stays there, the other one speaks.
+// (Until 2027-01-01 the arms were the talking clips': those held both hands up in front, still and limp, for half the time and more.)
 inline size_t with_talk(anim::stance::Table& t) {
     const size_t n = t.rows.size();
-    for (size_t i = 0; i < n; ++i) { anim::stance::Stance s = t.rows[i]; s.name = "talk:" + s.name; s.arm_on = s.arm_off = anim::stance::Arm::Clip; s.look_yaw = 0.0f; s.look_pitch = 0.0f; s.tilt = 0.0f; s.round *= 0.5f; s.shrug = 0.0f; t.rows.push_back(std::move(s)); }
+    for (size_t i = 0; i < n; ++i) { anim::stance::Stance s = t.rows[i]; s.name = "talk:" + s.name; const auto keeps = [](anim::stance::Arm a) { using A = anim::stance::Arm; return a == A::Pocket || a == A::PocketThumb || a == A::Hook || a == A::Hip || a == A::BackPocket; };
+        const bool one = keeps(s.arm_on); s.arm_on = one ? s.arm_on : anim::stance::Arm::Hang; s.arm_off = !one && keeps(s.arm_off) ? s.arm_off : anim::stance::Arm::Hang; s.out_on = s.out_off = 0.0f; s.look_yaw = 0.0f; s.look_pitch = 0.0f; s.tilt = 0.0f; s.round *= 0.5f; s.shrug = 0.0f; t.rows.push_back(std::move(s)); }
     return n;
 }
 // WHAT HIS HANDS DO MEANWHILE (2027-01-01). Who stands with his arms by his side takes his own wrist now and then and draws the cuff straight, holds

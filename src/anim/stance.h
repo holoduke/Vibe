@@ -115,6 +115,17 @@ struct Hull {
 // `bone`: each vertex's strongest joint (>= the skeleton's count: not the body's - left out). `rest`: this body's joints.
 void measure(std::span<const glm::vec3> pos, std::span<const uint8_t> bone, std::span<const uint32_t> index, std::span<const glm::vec3> rest, const Rig& rig, Hull& out);
 
+// THE HEAD AND THE NECK, the same way: how far the skin stands from an upright axis through them, from the root of the neck to the crown. What a hand
+// at the back of the neck or in the hair lies on.
+struct Skull {
+    static constexpr int kHigh = 17, kRound = 24;
+    static constexpr float kStep = 0.02f;
+    float y0 = 0.0f, x = 0.0f, z = 0.0f;       // the lowest ring's height; the axis
+    float r[kHigh][kRound]{};
+    bool ok = false;
+};
+void measure_head(std::span<const glm::vec3> pos, std::span<const uint8_t> bone, std::span<const glm::vec3> rest, const Rig& rig, Skull& out);
+
 // One body: its joints at rest in the skeleton's order (empty: the skeleton's own) and its flesh (null: a middling body's).
 struct Body {
     const SkeletonDef* skel = nullptr;
@@ -122,6 +133,7 @@ struct Body {
     std::span<const glm::vec3> rest;
     const limb::Body* flesh = nullptr;
     const Hull* hull = nullptr;                // ... and its clothes (null: none known)
+    const Skull* skull = nullptr;              // ... and its head (null: a middling one)
 };
 // How one person differs: everybody has his own width of stance, turn of the feet, hang of the arms.
 struct Own {
@@ -148,6 +160,27 @@ void solve(const Body& b, const Stance& s, bool left, const Own& own, const std:
 void legs(const Body& b, std::vector<Transform>& local, glm::vec3 hips, const glm::quat& hips_r, const glm::vec3 ankle[2], const float yaw[2], const float pitch[2]);
 // Where this body's ankles and hips are in a pose (the feet's turn about the vertical, and how far the heel is up).
 void feet_of(const Body& b, const std::vector<Transform>& local, glm::vec3 ankle[2], float yaw[2], float pitch[2], glm::vec3& hips, glm::quat& hips_r);
+
+// ONE HAND SOMEWHERE, FROM WHATEVER POSE THE BODY IS IN (2027-01-01; the owner of a man rubbing his neck: "the arm posture is off ... can't we have
+// proper ones for everything"). The gestures of life_layers.cpp each had a place for the WRIST and a guess for the elbow: the shoulder stayed down,
+// the hand went straight on along the forearm and met nothing. Now the palm or the finger tips are put on this body's own skin, turned as a hand
+// lies there, the wrist and the elbow follow from that, and the shoulder goes up with an arm that is raised (a third of the way, as shoulders do).
+enum class Spot : uint8_t {
+    Nape,      // the palm round the back of the neck, the elbow up and ahead
+    Scalp,     // the finger tips in the hair, behind the crown's side
+    Chin,      // curled fingers under the chin
+    Chest,     // flat on the front of the shirt
+    Watch,     // the forearm level before the chest, the back of the wrist to the eyes
+    Speak,     // an open hand before the body, the palm inward and up
+    Offer,     // ... the palm up: "there you are"
+    Point,     // the arm out at Ask::at
+    Wave,
+};
+struct Aim { Spot spot = Spot::Nape; glm::vec3 by{0.0f}; glm::vec3 at{0.0f}; };      // by: moved so far (metres: to the arm's own side, up, ahead - on the neck and the head: round, up, off); at: Point's, model space
+struct Reached { glm::quat turn[4]; glm::vec3 shoulder{0.0f}, elbow{0.0f}, wrist{0.0f}, palm{0.0f}, face{0.0f}, ahead{0.0f}; };      // the four joints' turns in their parents' frames (shoulder blade, upper arm, forearm, hand); where they are on THIS body, the way the palm looks and the fingers go
+bool reach(const Body& b, const std::vector<Transform>& local, int side, const Aim& aim, Reached& out);
+// How far a point is out of this person's skin at the neck or the head, in that pose (tests, pictures).
+float off_head(const Body& b, const std::vector<Transform>& local, glm::vec3 p);
 
 // The fingers of a hand at `a`, with this person's own small differences and a slow stir.
 HandPose fingers(Arm a, uint32_t who, int side, float time);

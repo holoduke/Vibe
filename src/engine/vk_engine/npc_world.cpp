@@ -2422,7 +2422,7 @@ void NpcsSys::npc_pose(float dt) {
         const bool run = v.pose == npc::Pose::Run;
         // (VIBE_NPC_NO_LIFE=1: everybody as the clip has them, nobody in particular - to compare)
         static const bool kNoLife = std::getenv("VIBE_NPC_NO_LIFE") != nullptr;
-        static const int kGesture = std::getenv("VIBE_NPC_GESTURE") ? std::clamp(std::atoi(std::getenv("VIBE_NPC_GESTURE")), 0, int(anim::Gesture::Count) - 1) : 0;
+        static const int kGesture = std::getenv("VIBE_NPC_GESTURE") ? std::clamp(std::atoi(std::getenv("VIBE_NPC_GESTURE")), -1, int(anim::Gesture::Count) - 1) : 0;
         const char* loop_nm = nullptr;
         float bc_time = -1.0f;          // (THE BAR'S CROWD: where in its clip a dancer or a laugh is - set, not run on; -1: the loop's own clock)
         bool bc_group = false;           // (... one of a group at the bar: its clips are not played left for right)
@@ -3418,7 +3418,7 @@ void NpcsSys::npc_pose(float dt) {
             if (bc_time >= 0.0f) a.npc_phase = std::min(bc_time, dur - 0.02f);      // (THE BAR'S CROWD: on the beat, or a laugh from its start)
             in.action_clip = clip;
             in.action_time = a.npc_phase;
-            if (stands_as.row >= 0 && live_stand && !loop_walk && !loop_seat && v.pose == npc::Pose::Stand) eng.sys<StancesSys>().ask(in, stands_as, people_look(a.person, a.dress), uint32_t(v.id));
+            if (stands_as.row >= 0 && live_stand && !loop_walk && !loop_seat && v.pose == npc::Pose::Stand) { eng.sys<StancesSys>().ask(in, stands_as, people_look(a.person, a.dress), uint32_t(v.id)); in.stance.says = fchat.on && (fchat.mine || fchat.laugh) && talk_to >= 0; }
             {
                 const std::string nm(loop_nm);
                 const bool sided = nm.rfind("cashier", 0) == 0 || nm == "fuel" || nm == "till" || (loop_walk && walk_way.sided);      // (the till, the pump are on one side; the phone in the right hand)
@@ -3951,6 +3951,10 @@ void NpcsSys::npc_pose(float dt) {
                 in.gesture = anim::Gesture::Talk; in.gesture_seq = 2000u + uint32_t((life_now + double(a.id) * 2.9) / (talkcalm::off() ? 7.0 + double(a.id % 4u) : talkcalm::kHandEvery + talkcalm::kHandSpread * double(a.id % 4u) / 3.0));
                 if (!talkcalm::off()) { const talkcalm::GestureStyle gs = talkcalm::line_gesture(talkcalm::kTalk); in.gesture_amp = gs.amp; in.gesture_rate = gs.rate; in.gesture_blend = gs.blend; }      // (calm talk)
                 if (at_desk) in.fidget_arms = 2;                 // (the right hand: the left is on the mouse)
+            } else if (stands_as.row >= 0 && stands_here && fchat.on && fchat.mine && !fchat.laugh && in.fidget_arms) {
+                // (who speaks, standing: a hand or both with the words - after the first of a turn and every six seconds or so; between them they rest)
+                const float at = fchat.t - talkcalm::kLineGestureAt, each = 5.6f + 1.6f * npc::standlife::chance(uint32_t(v.id), fchat.n);
+                if (at > 0.0f && npc::standlife::chance(uint32_t(v.id), fchat.n * 5u + uint32_t(at / each) + 3u) < 0.78f) { in.gesture = anim::Gesture::Talk; in.gesture_seq = 3000u + fchat.n * 8u + uint32_t(at / each); in.gesture_amp = 0.35f + 0.55f * npc::standlife::chance(uint32_t(v.id), 905u); in.gesture_rate = 0.8f; in.gesture_blend = 0.8f; }
             }
             // Reuse the current activity and look target. No searches for
             // scenery or other people, and no new work on distant poses.
@@ -3988,6 +3992,12 @@ void NpcsSys::npc_pose(float dt) {
                     in.gesture = cue.gesture;
                     in.gesture_seq = cue.sequence;
                 }
+            }
+            if (kGesture < 0) {      // (-1: everybody another one, in turn)
+                using G = anim::Gesture; static constexpr G kAll[] = { G::ScratchHead, G::RubNeck, G::CheckWrist, G::Consider, G::BrushOff, G::Talk, G::Explain, G::Counter, G::Point };
+                const uint32_t n = uint32_t(life_now / 7.0); in.gesture = kAll[(n + uint32_t(v.id)) % uint32_t(std::size(kAll))]; in.gesture_seq = 1u + n; in.gesture_at = glm::vec3(v.id & 1u ? 2.0f : -2.0f, 1.0f, -3.0f);
+                if (in.stance.row && !eng.sys<StancesSys>().free_arms(int(in.stance.row - eng.sys<StancesSys>().table().rows.data()))) in.stance.row = &eng.sys<StancesSys>().table().rows[0];
+                in.fidget_arms = 3;
             }
             if (kGesture > 0) { in.gesture = anim::Gesture(kGesture); in.gesture_seq = 1u + uint32_t(life_now / 5.0 + double(a.id) * 0.37); }
         });
@@ -4574,6 +4584,7 @@ void NpcsSys::npc_pose(float dt) {
         });
         // THE LIMB GUARD (people/limb_guard.cpp, people/limb_world.h): no limb inside the body or inside what it sits at or
         // in - this place's stool, counter, table, desk, sunbed or car seat, as simple boxes where the place has them
+        if (a.lod < 2 && a.unarmed && !in.stance.flesh && (in.fidgets > 0.0f || in.gesture != anim::Gesture::None || a.animator->gesture() != anim::Gesture::None)) eng.sys<StancesSys>().shapes(in, people_look(a.person, a.dress));      // (a gesture's hand lies on THIS body)
         anim::limb::World lw;
         lw.weight = a.lod < 3 && !crawling ? eng.sys<LimbsSys>().limb_guard_weight(glm::vec3(rf.model[3]) + glm::vec3(0.0f, 0.9f, 0.0f)) : 0.0f;
         if (a.lod < 3 && (a.seated || in.action_warp)) lw.drawn = people_look(a.person, a.dress).height;      // (on a seat: the drawn hips on it - build_fit.h seat_shift)
@@ -4583,7 +4594,7 @@ void NpcsSys::npc_pose(float dt) {
             const glm::vec3 up(0.0f, 1.0f, 0.0f), right(std::cos(v.yaw), 0.0f, std::sin(v.yaw));
             namespace lb = anim::limb;
             if (in.held == anim::HeldItem::Rifle || in.held == anim::HeldItem::Tablet) lw.skip_arms = 3;     // (the hands on what they hold)
-            lw.skip_arms |= in.hold_hands;
+            lw.skip_arms |= in.hold_hands | a.animator->touching();      // (... or on his own neck)
             lw.free_feet = a.seated || v.pose == npc::Pose::Sit;
             vibe::fn_part([&] {
             if (near_[k].car >= 0) {

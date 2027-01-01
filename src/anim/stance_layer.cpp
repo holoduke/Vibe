@@ -135,7 +135,7 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
     if (!standing_) standing_ = std::make_shared<Layer>();
     Layer& L = *standing_;
-    const Body own{ &sk, &rig, in.body_rest, in.stance.flesh, in.stance.hull };
+    const Body own{ &sk, &rig, in.body_rest, in.stance.flesh, in.stance.hull, in.stance.skull };
     const bool fresh = !started_ || in.teleported;
     if (fresh) { L.on = false; L.had = false; }
     bool moved = false;
@@ -147,7 +147,7 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
         if (from_shown) {
             // from where his feet are DRAWN: the ankles at his own height over the ground as the pose has them over its own (engine/build_fit.h foot_target)
             Posed f; f.local = std::move(shown); glm::quat r0; glm::vec3 h; feet_of(own, f.local, f.ankle, f.yaw, f.pitch, f.hips, c.from_r);
-            glm::vec3 a[2]; float y[2], p[2]; feet_of(Body{ &sk, &rig, {}, nullptr, nullptr }, f.local, a, y, p, h, r0);
+            glm::vec3 a[2]; float y[2], p[2]; feet_of(Body{ &sk, &rig, {}, nullptr, nullptr, nullptr }, f.local, a, y, p, h, r0);
             const std::span<const glm::vec3> g = in.body_rest.size() >= f.local.size() ? in.body_rest : std::span<const glm::vec3>(sk.rest_pos);
             for (int k = 0; k < 2; ++k) if (const int j = rig[k ? Role::RightFoot : Role::LeftFoot]; j >= 0) f.ankle[k].y = glm::mix(g[size_t(j)].y + a[k].y - sk.rest_pos[size_t(j)].y, f.ankle[k].y, L.legs);
             for (int k = 0; k < 2; ++k) { f.arm[k] = L.on ? c.to.arm[k] : Arm::Hang; L.old[k] = L.now[k]; L.from[k] = L.shown[k]; }
@@ -175,7 +175,7 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
     else L.c.at(own, L.t, sway, src_);
 
     // WHO SPEAKS keeps the clip's arms and the way it turns the trunk, on these legs
-    const bool speaks = (L.c.to.arm[0] == Arm::Clip || L.c.to.arm[1] == Arm::Clip) && in.action_clip >= 0 && in.action_clip < rt.num_clips();
+    const bool speaks = (in.stance.says || L.c.to.arm[0] == Arm::Clip || L.c.to.arm[1] == Arm::Clip) && in.action_clip >= 0 && in.action_clip < rt.num_clips();
     if (speaks) {
         rt.sample(*ctx_, 0, in.action_clip, std::clamp(in.action_time, 0.0f, std::max(0.0f, rt.clip(in.action_clip).duration - 1e-3f)), next_);
         if (in.action_mirror) mirror_pose(rig, next_, scratch_);
@@ -220,7 +220,7 @@ void CharacterAnimator::keep_hands(const CharacterAnimationInput& in, float dt) 
     (void)in; (void)dt;
     Layer& L = *standing_; const Rig& rig = set_.runtime->rig(); bool any = false;
     for (int k = 0; k < 2; ++k) {
-        L.now[k].w = glm::smoothstep(0.80f, 1.0f, L.c.arm(k, L.t)) * (1.0f - std::clamp(hold_w_[k], 0.0f, 1.0f)); if (gest_w_ > 0.02f && gest_side_ == k) L.now[k].w *= 1.0f - std::min(1.0f, 3.0f * gest_w_);
+        L.now[k].w = glm::smoothstep(0.80f, 1.0f, L.c.arm(k, L.t)) * (1.0f - std::clamp(hold_w_[k], 0.0f, 1.0f)); if (gest_w_ > 0.02f && gestures_with(k)) L.now[k].w *= 1.0f - std::min(1.0f, 3.0f * gest_w_);
         const float was = L.old[k].w * (1.0f - glm::smoothstep(0.0f, 0.22f, L.t));
         for (int o = 0; o < 2; ++o) {
             const Layer::Grip& G = o ? L.now[k] : L.old[k]; float w = o ? G.w : was; if (G.to == Anchor::None || w < 0.01f) continue;

@@ -20,17 +20,18 @@ constexpr Kind kKinds[] = {
     { "medic", npc::Dress::Medic, 0x00, 0x00 },     { "worker", npc::Dress::Worker, 0x00, 0x00 },   { "beach", npc::Dress::Beach, 0x00, 0x88 },
     { "bar", npc::Dress::Beach, 0x08, 0x80 },       { "lifeguard", npc::Dress::Beach, 0x80, 0x08 },
 };
-struct Setup { int frame = -1, columns = 6, rows = 1, every = 0, seed = 1; float away = 2.2f, turned = 0.0f; const Kind* kind = &kKinds[0]; };
+struct Setup { int frame = -1, columns = 6, rows = 1, every = 0, seed = 1; float away = 2.2f, turned = 0.0f; int style = 0; const Kind* kind = &kKinds[0]; };
 
 Setup setup() {
     Setup s;
     // VIBE_TEST_LINEUP=<frame>,<kind>[,<columns>[,<rows>[,<m away>[,<first number>[,<frames each>[,<degrees turned>]]]]]]: people side by side before the
     // player, facing him; kind: street hiker office shop tech army offduty police pilot medic worker beach bar lifeguard;
+    // (a ninth number: how they stand - npc::View::style; 6: together, one speaks and the others listen)
     // with <frames each> the next ones take their place every so many frames (for VIBE_SHOT_SEQ); turned 180: from behind
     const char* e = std::getenv("VIBE_TEST_LINEUP");      // VIBE_TEST_LINEUP=<frame>,<kind>[,<columns>[,<rows>[,<m away>..]]]: people side by side before the player, to look at (docs/systems/characters.md)
     if (!e) return s;
     char kind[24] = "street";
-    std::sscanf(e, "%d,%23[a-z],%d,%d,%f,%d,%d,%f", &s.frame, kind, &s.columns, &s.rows, &s.away, &s.seed, &s.every, &s.turned);
+    std::sscanf(e, "%d,%23[a-z],%d,%d,%f,%d,%d,%f,%d", &s.frame, kind, &s.columns, &s.rows, &s.away, &s.seed, &s.every, &s.turned, &s.style);
     for (const Kind& k : kKinds) if (std::strcmp(k.name, kind) == 0) s.kind = &k;
     return s;
 }
@@ -50,6 +51,7 @@ void cast_lineup(int frame, glm::vec3 foot_now, float yaw_now, std::vector<npc::
         v.kind = npc::Kind::Person;
         v.car = npc::kNoCar;
         v.pose = npc::Pose::Stand;
+        v.style = uint8_t(s.style);
         // (the back rows stand in the gaps of the one before)
         v.pos = v.aim = foot + ahead * (s.away + 0.8f * float(row)) + right * (0.62f * (float(col) - 0.5f * float(s.columns - 1) + 0.5f * float(row % 2)));
         v.yaw = yaw + 3.14159265f + 0.01745329f * s.turned;

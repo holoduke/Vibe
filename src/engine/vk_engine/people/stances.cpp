@@ -19,12 +19,12 @@ namespace vibe {
 namespace {
 constexpr int kFits = mhp::kMaxOutfits + 1;
 
-struct Job { std::string file; int mh = 0, fit = 0; std::vector<glm::vec3> rest; std::vector<uint8_t> to; };      // (to: a row of the file's bones -> the body's joint)
+struct Job { std::string file, head; int mh = 0, fit = 0; std::vector<glm::vec3> rest; std::vector<uint8_t> to; };      // (to: a row of the file's bones -> the body's joint)
 
 // The body file's vertices, strongest bones and triangles (docs/systems/characters.md, .qchar).
-bool read(const Job& j, float scale, std::vector<glm::vec3>& pos, std::vector<uint8_t>& bone, std::vector<uint32_t>& index) {
+bool read(const Job& j, const std::string& file, float scale, std::vector<glm::vec3>& pos, std::vector<uint8_t>& bone, std::vector<uint32_t>& index) {
     std::vector<uint8_t> b;
-    if (!segpack::read_file_or_packed("assets/people_mh/" + j.file, b) || b.size() < 16 || std::memcmp(b.data(), "QCH1", 4) != 0) return false;
+    if (!segpack::read_file_or_packed("assets/people_mh/" + file, b) || b.size() < 16 || std::memcmp(b.data(), "QCH1", 4) != 0) return false;
     uint32_t nb = 0, nv = 0, ni = 0; std::memcpy(&nb, b.data() + 4, 4); std::memcpy(&nv, b.data() + 8, 4); std::memcpy(&ni, b.data() + 12, 4);
     const size_t at = 16 + size_t(nb) * 60, io = at + size_t(nv) * 40; const bool wide = b.size() >= io + size_t(ni) * 4;
     if (b.size() < io + size_t(ni) * 2) return false;
@@ -41,7 +41,7 @@ bool read(const Job& j, float scale, std::vector<glm::vec3>& pos, std::vector<ui
 
 VulkanEngine::Sys<StancesSysTag>::~Sys() { shutdown(); }
 
-void StancesSys::shutdown() { stop_ = true; if (measuring_.valid()) measuring_.wait(); measuring_ = {}; worn_.reset(); stop_ = false; }
+void StancesSys::shutdown() { stop_ = true; if (measuring_.valid()) measuring_.wait(); measuring_ = {}; worn_.reset(); heads_.reset(); stop_ = false; }
 
 void StancesSys::init() {
     shutdown();
@@ -53,7 +53,7 @@ void StancesSys::init() {
         log::warnf("[stances] assets/character/stances.txt: %s - people stand as the clips have them", why.empty() ? "missing" : why.c_str()); table_ = {}; return;
     }
     postures_ = npc::standlife::with_talk(table_); visits_ = npc::standlife::with_visits(table_, postures_);
-    worn_ = std::make_unique<Worn[]>(size_t(kMhIds) * size_t(kFits));
+    worn_ = std::make_unique<Worn[]>(size_t(kMhIds) * size_t(kFits)); heads_ = std::make_unique<Head[]>(size_t(kMhIds));
     std::vector<Job> jobs; const size_t nb = eng.body_bones_.size();
     for (int m = 0; m < kMhIds; ++m) {
         const auto& joints = eng.people_->build_joints[kBuildMh + m]; if (eng.people_->mh_name[m].empty() || joints.size() < nb) continue;
@@ -61,15 +61,16 @@ void StancesSys::init() {
         for (size_t i = 0; i < nb && i < 255; ++i) j.to[i] = uint8_t(i);
         for (const mhp::Extra& e : eng.people_->mh_rig[m].extras) if (e.row >= 0 && e.row < 255) j.to[size_t(e.row)] = uint8_t(std::max(e.kind == mhp::Kind::Slerp && e.t > 0.5f ? e.b : e.a, 0));
         const auto& more = eng.people_->mh_rig[m].outfits.more;
-        for (int f = 0; f <= int(more.size()) && f < kFits; ++f) { if (f && more[size_t(f) - 1].weight <= 0.0f) continue; j.fit = f; j.file = "mh_" + eng.people_->mh_name[m] + "_body" + (f ? "_" + more[size_t(f) - 1].name : std::string()) + "_lod1.qchar"; jobs.push_back(j); }
+        for (int f = 0; f <= int(more.size()) && f < kFits; ++f) { if (f && more[size_t(f) - 1].weight <= 0.0f) continue; j.fit = f; j.head = f ? std::string() : "mh_" + eng.people_->mh_name[m] + "_head_lod1.qchar"; j.file = "mh_" + eng.people_->mh_name[m] + "_body" + (f ? "_" + more[size_t(f) - 1].name : std::string()) + "_lod1.qchar"; jobs.push_back(j); }
     }
     log::infof("[stances] %zu postures, %zu outfits to measure", postures_, jobs.size());
-    const anim::Rig rig = eng.anim_set_.runtime->rig(); const float scale = eng.body_scale_; Worn* out = worn_.get();
-    measuring_ = std::async(std::launch::async, [this, jobs = std::move(jobs), rig, scale, out] {
+    const anim::Rig rig = eng.anim_set_.runtime->rig(); const float scale = eng.body_scale_; Worn* out = worn_.get(); Head* heads = heads_.get();
+    measuring_ = std::async(std::launch::async, [this, jobs = std::move(jobs), rig, scale, out, heads] {
         std::vector<glm::vec3> pos; std::vector<uint8_t> bone; std::vector<uint32_t> index;
         for (const Job& j : jobs) {
             if (stop_) return;
-            if (!read(j, scale, pos, bone, index)) continue;
+            if (!j.head.empty() && read(j, j.head, scale, pos, bone, index)) { anim::stance::measure_head(pos, bone, j.rest, rig, heads[j.mh].skull); heads[j.mh].ready = heads[j.mh].skull.ok; }
+            if (!read(j, j.file, scale, pos, bone, index)) continue;
             Worn& w = out[size_t(j.mh) * size_t(kFits) + size_t(j.fit)]; anim::stance::measure(pos, bone, index, j.rest, rig, w.hull);
             // (a skirt or a dress: cloth from one leg to the other, a hand and more under the crotch)
             const int a = rig[anim::Role::LeftUpLeg], b = rig[anim::Role::RightUpLeg], k = rig[anim::Role::LeftLeg]; int across = 0;
@@ -140,9 +141,13 @@ StancesSys::Stands StancesSys::stands(const npc::View& v, const PersonLook& look
 
 void StancesSys::ask(anim::CharacterAnimationInput& in, const Stands& s, const PersonLook& look, uint32_t who) const {
     if (s.row < 0 || size_t(s.row) >= table_.rows.size()) return;
-    in.stance.row = &table_.rows[size_t(s.row)]; in.stance.left = s.left; in.stance.who = who;
+    in.stance.row = &table_.rows[size_t(s.row)]; in.stance.left = s.left; in.stance.who = who; shapes(in, look);
+}
+
+void StancesSys::shapes(anim::CharacterAnimationInput& in, const PersonLook& look) const {
     if (eng.limb_guard_ && look.build >= 0 && look.build < kPeopleBuilds && eng.limb_guard_->body[look.build].ok) in.stance.flesh = &eng.limb_guard_->body[look.build];
     if (const Worn* w = worn(look)) in.stance.hull = &w->hull;
+    if (heads_ && look.mh >= 0 && look.mh < kMhIds && heads_[size_t(look.mh)].ready) in.stance.skull = &heads_[size_t(look.mh)].skull;
 }
 
 }  // namespace vibe

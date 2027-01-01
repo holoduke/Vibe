@@ -1794,7 +1794,7 @@ own shirt), drawn on the skeleton by `people/hiker_gear.cpp`. The straps are fit
 ## A line-up: the cast side by side (2027-01-01)
 
 How different are they, and what is wrong with somebody? A street shows three at a time, from behind.
-`VIBE_TEST_LINEUP=<frame>,<kind>[,<columns>[,<rows>[,<m away>[,<first number>[,<frames each>[,<degrees turned>]]]]]]]` stands
+`VIBE_TEST_LINEUP=<frame>,<kind>[,<columns>[,<rows>[,<m away>[,<first number>[,<frames each>[,<degrees turned>[,<style>]]]]]]]]` stands
 people in rows before the player (`people/cast_lineup.cpp`), each the person the game makes of that number; the next ones take
 their place every so many frames, for a sheet of the whole crowd with `VIBE_SHOT_SEQ`. Kinds: street hiker office shop tech army
 offduty police pilot medic worker beach bar lifeguard.

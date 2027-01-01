@@ -487,12 +487,13 @@ struct AnimTuning {
 
 struct BaseOverride;                     // (anim/mbricks_hook.h)
 
-namespace stance { struct Stance; struct Hull; struct Layer; }
+namespace stance { struct Stance; struct Hull; struct Skull; struct Layer; }
 namespace limb { struct Body; }
 // HOW SOMEBODY STANDS (anim/stance.h, stance_layer.cpp): a row of the table of postures, on which leg, whose own small differences, and this body's shapes.
 struct StanceAsk {
     const stance::Stance* row = nullptr; bool left = false; uint32_t who = 0;
-    const limb::Body* flesh = nullptr; const stance::Hull* hull = nullptr;
+    bool says = false;      // he speaks or laughs: the clip's way of turning the trunk and the head, on these legs and with these arms
+    const limb::Body* flesh = nullptr; const stance::Hull* hull = nullptr; const stance::Skull* skull = nullptr;      // (these three: given for everybody near by, standing so or not - his gestures)
 };
 
 struct CharacterAnimationInput {
@@ -914,6 +915,7 @@ public:
     // how far the clip over part of the body is in, this person's style.
     Gesture gesture() const { return gest_; }
     float   gesture_weight() const { return gest_w_; }
+    uint8_t touching() const { return gest_touch_ > 0.5f ? uint8_t(1u << gest_side_) : uint8_t(0); }      // a hand on his own head, neck or chin (1 left, 2 right)
     float   layer_weight() const { return layer_w_; }
     const PersonStyle& style() const { return style_; }
     int   blinks() const { return blinks_; }
@@ -1305,6 +1307,8 @@ private:
     float     layer_t_ = 0.0f, layer_w_ = 0.0f, layer_wv_ = 0.0f;
     Gesture   gest_ = Gesture::None;
     int       gest_side_ = 1;                          // 0 left, 1 right
+    bool      gest_both_ = false;                      // the other hand does it too (somebody who speaks)
+    bool      gestures_with(int k) const { return gest_side_ == k || gest_both_; }
     float     gest_t_ = 0.0f, gest_dur_ = 0.0f, gest_w_ = 0.0f, fidget_left_ = 6.0f;
     uint32_t  gesture_seq_ = 0, look_id_ = 0;
     float     gest_look_yaw_ = 0.0f, gest_look_pitch_ = 0.0f;     // where a gesture takes the head
@@ -1315,7 +1319,7 @@ private:
     float     hlook_eye_yaw_ = 0.0f, hlook_eye_pitch_ = 0.0f;
     // (a blend of two poses of a joint keeps the way round it chose when it began: see blend_kept)
     std::vector<glm::quat> layer_pa_, layer_pb_;
-    glm::quat gest_pa_[3]{}, gest_pb_[3]{};
+    glm::quat gest_pa_[2][4]{}, gest_pb_[2][4]{}, gest_to_[2][4]{}; float gest_touch_ = 0.0f;      // (touch: how far a hand is on his own head or neck)
     float     layer_prev_eff_ = 0.0f, gest_prev_w_ = 0.0f;
     float     seat_rest_w_ = -1.0f;      // how much of seat_rest_layer is in (-1: from the first frame)
     float     layer_eff_ = 0.0f;                       // the weight of the clip layer this frame (0: not there)
