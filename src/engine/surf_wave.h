@@ -37,6 +37,11 @@ inline float smooth(float a, float b, float v) { const float t = std::clamp((v -
 constexpr float kIn = 11.0f;      // s: a front's run from the surf zone's outer edge to the shoreline
 constexpr float kUp = 0.42f;      // the share of the swash that is its run-up
 inline float run(float hv) { return 2.5f + 3.6f * hv; }      // how far up the sand a wave of height hv runs (m along the beach; water_surf.glsl su_run)
+// how high (m): on a bank steeper than sand can lie only its foot (water_surf.glsl su_run_up)
+inline float run_up(float hv, float b) {
+    const float t = std::clamp((b - 0.35f) / 0.50f, 0.0f, 1.0f);
+    return std::min(1.1f * hv, b * run(hv)) * (1.0f - 0.80f * t * t * (3.0f - 2.0f * t));
+}
 constexpr float kSwash = 9.0f;    // s: the swash's run-up and backwash; the cycle is 20 s, four fronts 5 s apart
 inline float h0(float W) { return std::clamp(0.0245f * W * W, 0.60f, 2.6f); }     // the waves' height reaching the surf zone (m)
 inline float reach(float W) { return 20.0f + 2.0f * W; }                         // the surf zone's width (m)
@@ -91,7 +96,7 @@ inline float eta(glm::vec2 xz, float z0, float beta, float t, float W, glm::vec2
         const glm::vec2 wv = wave(n, j, xz);
         const float hv = msk * H0 * (0.75f + 0.5f * h21(glm::vec2(n, float(j) + 17.0f))) * wv.x;
         const float Rw = R * wv.y;
-        const float Rv = std::min(1.1f * hv, b * run(hv)) * lb;
+        const float Rv = run_up(hv, b) * lb;
         if (tau < kIn + 1.6f && h > 0.0f) {
             const float u = std::min(tau / kIn, 1.0f), Df = Rw * (1.0f - u) * (1.0f - u), d = D - Df;
             if (d >= -6.0f && d <= 16.0f) {

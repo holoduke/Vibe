@@ -607,8 +607,11 @@ void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) 
             if (!lane && last_off > 0.0f && end - m < 2.4f) break;      // (what a smaller last face left: less than one would fit into)
             const At first = see(line(m + 2.0f));
             if (first.drop < kCutLow || !free_road(line(m)) || !free_road(line(m + 7.0f))) { m += 2.0f; last_off = -1.0f; continue; }
+            // ONE KIND OF ROCK FOR A HUNDRED METRES: either the finely shattered one (the second photograph) or the two that broke into blocks, turn about.
+            // (2027-01-01: all three by chance, and from across a valley the cutting was a row of panels, fine beside coarse)
+            const bool fine = h01(hash_u(uint32_t(b / 2), uint32_t(B.line + 64), 0xC071u)) < 0.22f;
             int k = int(h01(hash_u(h, 1u, 1u)) * float(kCutCount)) % kCutCount;
-            while (k == last[0] || k == last[1] || (last[0] >= 0 && k / 2 == last[0] / 2)) k = (k + 1) % kCutCount;      // (and no photograph beside itself)
+            while (k == last[0] || (k / 2 == 1) != fine || (!fine && (k == last[1] || (last[0] >= 0 && k / 2 == last[0] / 2)))) k = (k + 1) % kCutCount;
             const CutFace& C = g_cut[size_t(k)];
             // as high as the hill is there, the highest as the piece was made
             float drop = 0.0f, foot_off = 0.0f, low = 0.0f, feet = 0.0f;
