@@ -1499,7 +1499,7 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
                 lw = max(max(flat_w, 1.0 - smoothstep(0.15, 0.35, min(hp - h0, h1 - hp) / max(h1 - h0, 0.05))), smoothstep(0.3, 0.8, abs(p.y - hp)));
                 g_patch_n = normalize(mix(g_patch_n, mesh_n, flat_w));
             }
-            g_patch_steep = lw * smoothstep(off, 2.6667 * off, abs(p.y - hp)) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
+            g_patch_steep = lw * smoothstep(off, max(2.6667 * off, off + 0.01), abs(p.y - hp)) * (1.0 - smoothstep(0.62, 0.78, g_patch_n.y));
             if (g_patch_steep <= 0.0) break;
         } else hp = h;
         if (n == 0) {
@@ -1509,7 +1509,7 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             vec3 e3 = rd * t;
             sdx = dFdx(e3.xz); sdy = dFdy(e3.xz);
             shx = dFdx(e3.y); shy = dFdy(e3.y);
-            if (off >= 0.3 && t < 28.0 && rm_mesh_face(sdx, sdy, shx, shy).y < 0.42) { lip = true; off = mix(0.05, 0.3, smoothstep(12.0, 28.0, t)); }
+            if (off >= 0.3 && t < 45.0 && rm_mesh_face(sdx, sdy, shx, shy).y < 0.42) { lip = true; off = mix(-0.05, 0.3, smoothstep(10.0, 45.0, t)); }      // (close by all of it: from five centimetres on, the lowest hand's width of the rock was still lawn)
             if (abs(p.y - hp) <= off) break;
             side = 0;
             continue;

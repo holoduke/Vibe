@@ -703,7 +703,9 @@
                 if (wf_edge == 1) { kTwoK = 0.45 * earthA; oTwo = vec2(17.37, 9.13) * earthB; }
                 mTwo = max(textureLod(u_albedo[kTwo], vec2(0.5), 12.0).rgb, vec3(0.02));
             }
-            for (int b = 0; b < 2; ++b) {
+            // (bare rock within the layers' full reach: their scan lies over the whole of this one - not looked up. 2027-01-01)
+            bool under_rock = rockw >= 0.99 && GND_LAYERS && t <= 22.0 && dw >= 1.0;
+            for (int b = under_rock ? 2 : 0; b < 2; ++b) {
                 float sc = b == 0 || floor_here ? sA : sA * 0.25, wb = b == 0 ? 1.0 - bw : bw;
                 if (wb < 0.004) continue;
                 vec4 nS = vec4(0.5, 0.5, 1.0, 0.5), nR = nS;
@@ -783,6 +785,10 @@
                 // (and in the rich rocky stretches away from the volcano, on ground of any slope: rm_scree, the frame's grain reads the same)
                 float sm = (1.0 - g_rm_tidy) * clamp(1.0 - rm_road.x - rm_road.y, 0.0, 1.0);
                 if (sm > 0.01) sm *= rm_scree(pos, 1.0 - smoothstep(0.5, 0.8, slope_n.y));
+#ifdef VIBE_BAKE
+                // (what has come down off a rock wall lies at its foot, thinning out in patches: a lawn's edge ran along the rock like a green ribbon)
+                sm = max(sm, 0.72 * g_wall_foot);
+#endif
                 if (sm > 0.01) {
                     vec3 mC = max(textureLod(u_albedo[kGlScree], vec2(0.5), 12.0).rgb, vec3(0.02));
                     vec4 nC; vec3 aC;
@@ -795,6 +801,9 @@
                     // (its palest stones at under half of what they stand over the mean: in the sun they burnt out white under the grey loose ones)
                     float lC = dot(aC, vec3(0.299, 0.587, 0.114)) / max(dot(mC, vec3(0.299, 0.587, 0.114)), 0.02);
                     g_gl_scree_c = aC * sqrt(scene.rm_rock.rgb / mC) * 1.15 * (lC > 1.0 ? (1.0 + 0.42 * (lC - 1.0)) / lC : 1.0);
+#ifdef VIBE_BAKE
+                    g_gl_scree_c *= mix(vec3(1.0), vec3(0.46, 0.43, 0.39), g_wall_foot);      // (the dark rock's own, and earth on it)
+#endif
                     g_gl_scree_w = sb;
                     lay_own = max(lay_own, sb);
                 }
@@ -809,7 +818,7 @@
                 }
                 // turf under the blades
                 lay_stone = lay_own;
-                float tw = rockw < 0.9 ? max(smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)), g_rm_tidy) * (1.0 - rb) * (1.0 - g_gl_scree_w) * (1.0 - g_wf_w) * lay_lw : 0.0;
+                float tw = rockw < 0.9 ? max(smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)), g_rm_tidy) * (1.0 - rb) * (1.0 - g_gl_scree_w) * (1.0 - g_wf_w) * (1.0 - 0.9 * smoothstep(0.0, 0.5, g_wall_foot)) * lay_lw : 0.0;
                 if (tw > 0.01) {
                     vec4 nT; vec3 aT;
                     // (on the slope's own plane, as the other layers: from above it was drawn out down a bank)
@@ -1035,7 +1044,7 @@
     RmAt  hw_at, gv_at, vg_at;          // the asphalt's, the gravel's and the soil's layouts here (rm_at: anti-tiling)
     hw_at.n = 0; gv_at.n = 0; vg_at.n = 0;
     vec2  hw_uv = vec2(0.0);
-    if (rm_hw_in(pos.xz) && !RMDBG(4194304)) {
+    if (!(g_patch_steep > 0.999 && g_patch_n.y <= 0.50) && rm_hw_in(pos.xz) && !RMDBG(4194304)) {      // (a cutting's wall has no road, no verge and no fringe: hw_wall below. 0.4 ms beside one)
         hw_d = rm_hw_dh(pos.xz).x;
         hw_ad = rm_hw_ad(pos.xz, hw_d);         // (at a junction: the two roads' paving and the corners between them)
         if (hw_ad < 11.0) {     // [road 2026-12-03] (no road within reach: none of its noise for the open land)
@@ -1051,7 +1060,7 @@
         }
         hw_verge = 1.0 - smoothstep(hw_vout - 1.1, hw_vout + 0.5, ad + (tile_noise2(pos.xz, 0.9, vec2(0.0)) - 0.5) * 1.2);
         // (2027-01-01: a cutting's wall is not verge: laid out from above, its gravel and grass hung down the foot of the rock in streaks)
-        float hw_wall = g_patch_steep * (1.0 - smoothstep(0.50, 0.70, g_patch_n.y));
+        float hw_wall = max(g_patch_steep * (1.0 - smoothstep(0.50, 0.70, g_patch_n.y)), g_wall_foot);
         hw_verge *= 1.0 - hw_wall;
         // [bomb 2026-12-03] a bomb's crater in the road: the asphalt is gone in it and broken into slabs round it
         // (crater_road_left, terrain_rm_shading_helpers.glsl) - the paint with it, it lies on the paving.

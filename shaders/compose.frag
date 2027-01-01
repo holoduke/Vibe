@@ -4,7 +4,7 @@
 #include "depth_conv.glsl"
 #include "finite.glsl"
 #include "river_table.glsl"
-// A PLAIN PICTURE (2027-01-01): built with COMPOSE_PLAIN for the frames that have the eye in the air and under 100 m, a dry lens, no hot air, no rainbow
+// A PLAIN PICTURE (2027-01-01): built with COMPOSE_PLAIN for the frames that have the eye in the air and under 100 m, a dry lens, no rainbow
 // and no ice halo (frame.cpp asks for each). All that only those show is left out: half the program, 80 registers for 128, the same picture.
 #ifdef COMPOSE_PLAIN
 const bool kPlain = true;
@@ -979,7 +979,7 @@ void main() {
             lens_rim = clamp(length(sl) * 5.0, 0.0, 1.0) * smoothstep(0.02, 0.2, h0);
         }
     }
-    if (!kPlain && !uw && lfx.lens.y > 0.5)
+    if (!uw && lfx.lens.y > 0.5)      // (in the plain picture too: every road shimmers on a summer's afternoon)
         sample_uv = clamp(sample_uv + textureLod(u_shimmer, gl_FragCoord.xy * pc.viewport.zw, 0.0).rg, vec2(0.001), vec2(0.999));
     // With no post colour pass, compose can be the first display-sized
     // consumer of internal TAA. Optical distortion still reconstructs a
@@ -988,7 +988,7 @@ void main() {
     bool filled = !taau && pc.tone.x > 15.5;
     vec2 src_size = vec2(textureSize(history_color, 0));
     bool native_size = all(lessThan(abs(src_size * pc.viewport.zw - 1.0), vec2(1e-5)));
-    bool refract_native = !filled && native_size && !kPlain && (uw || max(lfx.lens.x, lfx.lens.y) > 0.5);
+    bool refract_native = !filled && native_size && (uw || max(lfx.lens.x, lfx.lens.y) > 0.5);
     vec4 source = display_sample(history_color, sample_uv, pc.viewport.zw, refract_native);
     vec3 hdr = source.rgb;
     // Chromatic aberration REMOVED. Tried it as cinematic polish but
@@ -1702,7 +1702,7 @@ void main() {
         ivec2 i0 = ivec2(floor(st)) - 1; vec2 fr = st - vec2(i0);
         // (the pixel's brightness as the tone mapping's texels saw it - the history, exposed, in stops (ltm_base.comp) - not the
         //  colour here, which compose has hazed, bloomed and flared since: by that the texels were matched wrongly, in blocks)
-        vec3 lsrc = (native_size && !uw && (kPlain || max(lfx.lens.x, lfx.lens.y) <= 0.5))
+        vec3 lsrc = (native_size && !uw && max(lfx.lens.x, lfx.lens.y) <= 0.5)
                   ? source.rgb : textureLod(history_color, gl_FragCoord.xy * pc.viewport.zw, 0.0).rgb;
         if (pfx.d.expo3.z < 0.5 && depth >= 0.9999999) lsrc = vec3(pfx.d.expo3.y);      // (ltm_lum.comp: the sky not in the history)
         float lp = log2(max(dot(clamp(lsrc, vec3(0.0), vec3(64.0)), vec3(0.2126, 0.7152, 0.0722)) * pfx_exposure(pfx.d), 1e-5)), gs = 0.0, ws = 0.0;

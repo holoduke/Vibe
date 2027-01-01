@@ -1214,7 +1214,7 @@ The scene block is 60 KB of the 64 a card gives: the next large table needs a bu
 
 `compose.frag` runs once a pixel of the output, five million times in 3440 x 1440, and cost 0.60 ms in every view. Reading the upscaled picture is 0.06 of
 that; the rest went to a program of 516 KB that holds 128 registers all the way for things most frames do not have. `compose_plain.frag` is the same source
-built with `COMPOSE_PLAIN`: without the view under water and the water line, drops on the lens, hot air, rainbow, ice halo, and the planet and the air of
+built with `COMPOSE_PLAIN`: without the view under water and the water line, drops on the lens, rainbow, ice halo, and the planet and the air of
 distance as seen from high up. `render/frame.cpp` takes it when the eye is under 98 m and `LensFxState::plain` says the rest is not there; each of these
 gives exactly nothing then, so the picture is the same (five views with the clock stopped: old and new differ as much as two runs of the old).
 
@@ -1223,6 +1223,7 @@ gives exactly nothing then, so the picture is the same (five views with the cloc
 | open land by day, town by day, street at night | 0.60 | 0.36 |
 
 - 0.08 of it came from the dry lens: its picture was read by every pixel, rain or not (`lens.x` is now 1 only while the glass is wet, 30 s after the last drop).
+- The shimmer of hot air stays in (0.01 ms): on a summer's afternoon every road has it, and the whole program ran there again.
 - Sharpening, the local contrast, the sky over far edges: 0.05 each or less, left as they are.
 - The sky painted before the upscaler (`sky_fill`) has the planet in it as well; without it, no difference that can be measured.
 - `VIBE_NO_PLAIN_COMPOSE=1`: the whole program for every frame.

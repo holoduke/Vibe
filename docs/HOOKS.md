@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1541 hooks.
+1544 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -303,6 +303,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_CROSSINGS` | `engine/vk_engine/places/crossings.cpp` | VIBE_LOG_CROSSINGS=1: every 30 s a line per crossing that was used - walked over, cars held, the longest waits, stuck | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_LOG_CROWD` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_CROWD | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_LOG_CUT` | `engine/vk_engine/places/world.cpp` |  | The water reviewed (2026-11-26, late) |
+| `VIBE_LOG_CUTTINGS` | `engine/vk_engine/nature/rock_cliffs.cpp` | VIBE_LOG_CUTTINGS=1: where the roads of the whole network are cut into rock: every road with its blocks that got faces, and how long the looking took | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_LOG_DANCE` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_DANCE=<frames>: every so many frames, a dancer's elbows and wrists after each step of the drawn pose |  |
 | `VIBE_LOG_DECALS` | `engine/vk_engine/render/gpu_decals.cpp` |  | Bullet impacts |
 | `VIBE_LOG_DOORS` | `engine/vk_engine/places/doors.cpp` | VIBE_LOG_DOORS: what every door near the eye does, who moved it, and the sound that starts | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
@@ -598,6 +599,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_CROSSINGS` | `engine/vk_engine/places/crossings.cpp` | VIBE_NO_CROSSINGS=1: no crossing is controlled - nobody waits at a kerb, no car is held for a walker | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_NO_CROWD` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/player/animlab.cpp` |  | People in the pavilion and on the launch pad; the walk that read as the walking dead (2026-11-26) |
 | `VIBE_NO_CURTAIN` | `engine/vk_engine/water/water_spray.cpp` |  | The station river (2026-12-24) |
+| `VIBE_NO_CUT_ROCK` | `engine/vk_engine/nature/rock_cliffs.cpp` | the roads' cuttings as bare ground or the hill's own walls, as until 2027-01-01 (to compare) | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_NO_DANCE_CLIPS` | `engine/vk_engine/npc_world.cpp` | the bar's people as before: the procedural dance, the talking hand | Fourth pass (2026-12-07): dance clips on the beat, groups that talk |
 | `VIBE_NO_DEATH_CLIPS` | `engine/vk_engine/npc_world.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_NO_DECK_CUT` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_NO_DECK_CUT=1: grass grows through boardwalks and decks again (the footprints are not cut out of the near ground's bake: a before / after picture) | No grass on a boardwalk: ground cover footprints (2026-12-06, late) |
@@ -758,7 +760,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_PLAN_TURN` | `npc/npc_traffic.cpp` | the drill for traffic and police only; commuters still plan | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_NO_PLOT_SHEEN` | `engine/vk_engine/water/water_wet.cpp` | VIBE_NO_PLOT_SHEEN=1: a plot's asphalt as matt as before 2026-12-13 (road_mesh.glsl road_mesh_plot_gloss; the last bit a float holds whole with the others) | Round 2 (2026-12-13, agent "station"): a fence round the whole plot; a plot's asphalt mirrors more; `slab` |
 | `VIBE_NO_POLICE_VOICE` | `engine/vk_engine/people/police_voice.cpp` | VIBE_NO_POLICE_VOICE=1: officers say nothing | Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice") |
-| `VIBE_NO_POSTS` | (not committed yet) `engine/vk_engine/people/security_world.cpp` | VIBE_NO_POSTS=1: no police or soldiers at posts (what they cost, by difference) | The security centre: posts, who goes, the radio (2027-01-01) |
+| `VIBE_NO_POSTS` | `engine/vk_engine/people/security_world.cpp` | VIBE_NO_POSTS=1: no police or soldiers at posts (what they cost, by difference) | The security centre: posts, who goes, the radio (2027-01-01) |
 | `VIBE_NO_POS_FETCH` | `engine/vk_engine/core/setup.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_NO_POTHOLES` | `engine/vk_engine/vehicles/car_ground.cpp` | and in the potholes one sees. VIBE_NO_POTHOLES=1: over them, as before 2026-12-28. | Potholes |
 | `VIBE_NO_POWER` | `engine/highway.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/gates.cpp` +2 | VIBE_NO_POWER=1: no power station, no road to it, no power lines (the terrace stays) | The power station and the power lines (2026-12-06) |
@@ -786,6 +788,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_RIVER_BOULDERS` | `engine/vk_engine/nature/rock_formations.cpp` |  |  |
 | `VIBE_NO_RIVER_FAR_SCRUB` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_NO_RIVER_FAR_SCRUB=1: all of a river's scrub ends at 260 m, as before 2026-12-25 | A river's edge from afar (2026-12-25) |
 | `VIBE_NO_RIVER_PLANTS` | `engine/scatter.cpp`, `engine/vk_engine/water/river_stream.cpp` |  | The lane's dry-stone wall and the river's plants (2026-11-25, late) |
+| `VIBE_NO_ROAD_CUT` | `engine/vk_engine/nature/rock_cliffs.cpp` | natural rock beside the castle lane, no cut faces (to compare) | The cliffs are photographed rock (2026-12-28) |
 | `VIBE_NO_ROAD_END` | `levels/city/code/city_roads.cpp`, `engine/highway.cpp` | and the slab dives under it there (road_joins fit_mesh). VIBE_NO_ROAD_END=1: none. | The castle lane: one lane of asphalt along the river, its bridge, rocks and car park (2026-11-25) |
 | `VIBE_NO_ROAD_MESH` | `engine/vk_engine/water/water_wet.cpp` | cube.frag ASPHALT ON A MESH, road_mesh.glsl: material 16 - 2026-12-04 | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
 | `VIBE_NO_ROAD_SOUND` | `engine/vk_engine/vehicles/car_audio.cpp` |  | World sound and live engines (2026-11-30) |

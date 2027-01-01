@@ -30,6 +30,7 @@
 //      used up every slot within 300 m) but the walls of kVary, laid from the largest its size allows down - up to 80 m wide -, each only where a good part
 //      of it covers something new; what is left between them stays the mountain's own ground: ledges, gullies, snow;
 //      Each is ROOTED (2026-12-31): its foot let into the hill until the rock that hangs out over it meets the ground, broken rock along it (the apron);
+//   3b. beside every road, where it was dug into a hill, faces of CUT rock stand along it, in steps where it is deep (cutting_walls), before all others;
 //   7. on the sea cliffs broken rock lies on what is bare even then, from 42 degrees up.
 // Nothing stands where the caller says no (roads, buildings, the castle, the station: Env::
 // blocked), under water, or on top of a fixed formation.
@@ -46,6 +47,7 @@
 #include "engine/highway.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/sea_cliffs.h"
+#include "engine/seg_pack.h"
 #include "engine/bruna_vent.h"
 #include "engine/cliff_assets.h"
 #include "engine/rock_folds.h"
@@ -55,11 +57,14 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <future>
+#include <map>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -78,6 +83,7 @@ constexpr int kMargin = 8;                               // samples read round t
 constexpr int kMinFace = 16;                             // a face of fewer steep samples gets no walls
 
 int g_base = -1, g_end = -1;                             // (the kit's pieces: from .. to, the mountains' walls after them included)
+int g_cut_from = -1;                                     // (the faces cut for a road: kCut; -1 without them)
 int g_vary_from = -1;                                    // (where those begin; g_end without them)
 std::vector<int> g_scree[2];                              // the rock kit's large and medium boulders: scree at the foot of a tall face
 enum Rock { kMassive = 0, kBlocks, kSlate };            // sea-worn massive rock; jointed blocks; thin beds
@@ -116,6 +122,9 @@ Relief relief_of(const Piece& P) {
     return R;
 }
 std::vector<Shape> g_shapes[3];                          // by size: large, medium, small
+// A face cut for a road (cliff_assets.h kCut): what is known of it to stand it by a line.
+struct CutFace { int piece = 0; float W = 1.0f, H = 1.0f; std::vector<glm::vec3> skin, back; };      // (H: its crest; skin: points of the face, back: of the ledge's far edge)
+std::vector<CutFace> g_cut;
 std::vector<Shape> g_high[2];                             // the mountains' (cliff_assets.h kVary): large, medium
 std::vector<Inst> g_slots;
 std::vector<uint32_t> g_gen;
@@ -233,7 +242,7 @@ bool brow(const Shape& S, float u, glm::vec3& at) {
     return most > -1e7f;
 }
 thread_local int t_why[8];                                 // (why pieces did not fit, for VIBE_LOG_CLIFFS: buried, deep, off, back, top, water, kept out, a formation)
-bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float angle, float scale, uint32_t h, float lax, bool cut, Inst& in, bool rooted = false) {
+bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float angle, float scale, uint32_t h, float lax, Inst& in, bool rooted = false) {
     // The face UNDER THE PIECE, not at one point: its fall line and slope from a plane through the
     // ground at 3 x 3 points of its footprint (a point on a bulge or near a ridge leans the piece
     // wrong; the plane through its span sits it on the face as a whole).
@@ -254,7 +263,7 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
     }
     in = Inst{};
     in.piece = S.piece; in.scale = scale; in.why = 11; in.look = 0;
-    in.yaw = std::atan2(down.x, down.y) + (h01(hash_u(h, 7u, 0u)) - 0.5f) * (cut ? 0.044f : 0.2f);
+    in.yaw = std::atan2(down.x, down.y) + (h01(hash_u(h, 7u, 0u)) - 0.5f) * 0.2f;
     in.roll = std::clamp(beds_climb(surf, down, angle) - S.climb, -kMaxRoll, kMaxRoll);
     in.tilt = std::clamp(angle - kNominal, -kMaxTilt, kMaxTilt);
     in.pos = glm::vec3(0.0f);
@@ -282,10 +291,6 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
     if (inner[4] > (0.75f + 0.25f * lax) * rel) { ++t_why[0]; return false; }                                         // (its middle would be under the ground)
     if (*std::max_element(inner, inner + 9) > (1.6f + 0.4f * lax) * rel) { ++t_why[1]; return false; }
     if (*std::min_element(inner, inner + 9) < -(0.4f + 0.3f * lax + sink)) { ++t_why[2]; return false; }                 // (its middle would stand off the ground: a pillar, not a skin)
-    // The Northbank cutting has a steep, nearly planar face. Tuck the
-    // shelves into it horizontally so the projecting ledges follow the
-    // bank, including at the lip where a vertical shift barely helps.
-    if (cut) in.pos -= glm::vec3(down.x, 0.0f, down.y) * (0.15f * rel);
     in.pos.y -= drop / cn;                               // (let down vertically by what brings its edges that far in)
     M = transform(in);
     // ROOTED (2026-12-31, the owner on the wall beside the coast road: "are those nice and blended naturally?"): its foot went back to its
@@ -393,6 +398,403 @@ Face measure_face(const Env& env, glm::vec3 p, glm::vec2 down, float st) {
     return f;
 }
 
+// 3b. THE ROCK BESIDE A ROAD (2027-01-01, the owner on the castle lane: "this rock walls. I don't like them a lot ... photorealistic ones").
+// Its cutting stood as bare ground, a photograph laid on a smooth slope: every placer keeps a piece's whole box three metres off the verge, and
+// a cutting begins at it. Here the wall is measured along the road and the scans are laid along it, one beside the other:
+//   * every point of the line (2 m), each side: where the ground beyond the verge turns steep (the foot), where it eases (the crest), the drop
+//     between them; a wall is where that is over kCutLow;
+//   * along a wall one piece after the other, each running into the last: as high as the wall is there and a little over, no piece twice in a
+//     row, its beds as near as can be to the rock's own (beds_climb);
+//   * its foot in the ground at the wall's foot, its top let down until it lies in the slope; then out of the hill, or into it, until its ROCK (Relief,
+//     not its box) is half a metre off the asphalt, as far up as anything drives (the ground's own wall stands on the verge's edge: behind that
+//     line there would be nothing to see of it).
+// By blocks of the line, each of the cell its first point lies in: the same wherever one comes from.
+constexpr float kCutLow = 2.4f, kCutOff = 0.45f, kCutHigh = 5.0f;      // m: a wall; rock off the asphalt; up to this over the road
+constexpr float kCutRow = 5.6f;                             // m: a higher wall is laid in rows, for a larger piece's photograph is too coarse for somebody who walks past it
+constexpr float kCutFlat = 0.80f;                          // the share of a cut face's width between its two ends (cut_faces.py Face)
+constexpr int   kCutBlock = 24;                            // points of the line (48 m)
+// WHICH ROADS: all of them, where they were cut into a hill (the owner: "make it part of procedural algorithm. There are more places. Like road near race circuit.
+// Also cuts through mountains. So algorithm must detect it"). What tells a cutting from a bank of earth is the ground itself: it starts to climb at the verge, by more
+// than a third of a right angle, and is over kCutLow high before it eases - a digger leaves earth at less. How far off the middle the rock stands goes by the road's
+// width: half a metre off a lane's asphalt, which has no room for more, and behind the verge, the lamps and the signs of a highway.
+constexpr float kCutFoot = 0.33f, kCutFootLane = 0.5f;      // m up in half a metre: where a wall begins; beside a lane, whose cutting is the road's own wall on the verge's edge
+struct CutBlock { int line, b, i0, i1; };                  // kCutBlock points of a lane's line, as many metres of any other
+// The blocks of every road by the cell their first point lies in: made once, for asking 33 roads of 12 000 points at every cell would be most of its work.
+void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls);
+const std::vector<CutBlock>& cut_blocks(float x0, float z0, const Env* env = nullptr) {
+    static const auto key = [](float x, float z) { return (int64_t(std::floor(x / kCell)) << 32) ^ int64_t(uint32_t(int(std::floor(z / kCell)))); };
+    static const auto all = [] {
+        std::unordered_map<int64_t, std::vector<CutBlock>> m;
+        for (int li = 0; li < highway::line_count(); ++li) {
+            if (highway::line_is_ramp(li)) continue;      // (a ramp's surface is a mesh over a shelf)
+            const std::vector<glm::vec3>& P = highway::line_points(li);
+            const int n = int(P.size());
+            if (n < 60) continue;
+            const float step = glm::distance(glm::vec2(P[size_t(n / 2)].x, P[size_t(n / 2)].z), glm::vec2(P[size_t(n / 2) + 1].x, P[size_t(n / 2) + 1].z));
+            const int block = std::max(int(std::lround(2.0f * float(kCutBlock) / std::max(step, 0.1f))), 4);
+            for (int b = 0; b * block < n - 1; ++b) m[key(P[size_t(b * block)].x, P[size_t(b * block)].z)].push_back({ li, b, b * block, std::min((b + 1) * block, n - 1) });
+        }
+        return m;
+    }();
+    static const std::vector<CutBlock> none;
+    // VIBE_LOG_CUTTINGS=1: where the roads of the whole network are cut into rock: every road with its blocks that got faces, and how long the looking took
+    static const bool survey = std::getenv("VIBE_LOG_CUTTINGS") != nullptr;
+    if (survey && env) {
+        static std::once_flag once;
+        std::call_once(once, [&] {
+            std::map<int, std::vector<std::pair<int, std::string>>> by;
+            const auto t0 = std::chrono::steady_clock::now();
+            size_t blocks = 0, faces = 0, rows = 0;
+            for (const auto& [k, v] : all)
+                for (const CutBlock& B : v) {
+                    std::vector<Inst> w; cutting_block(*env, B, w); ++blocks;
+                    size_t f = 0; float top = 0.0f;
+                    for (const Inst& in : w) if (g_cut_from >= 0 && in.piece >= g_cut_from) ++f; else ++rows;
+                    for (const Inst& in : w) top = std::max(top, in.hi.y);
+                    if (!f) continue;
+                    faces += f;
+                    const glm::vec3 p = highway::line_points(B.line)[size_t(B.i0 + B.i1) / 2];
+                    char t[96]; std::snprintf(t, sizeof t, "%zu at (%.0f, %.0f) to %.0f m; ", f, double(p.x), double(p.z), double(top - p.y));
+                    by[B.line].push_back({ B.b, t });
+                }
+            log::infof("[cuttings] the network: %zu blocks looked at in %.0f ms: %zu faces of cut rock, %zu walls above them", blocks, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), faces, rows);
+            for (auto& [line, v] : by) {
+                std::sort(v.begin(), v.end());
+                std::string t;
+                for (const auto& p : v) t += p.second;
+                log::infof("[cuttings] %s (width %.2f), %zu of its blocks: %s", highway::road_id(line).c_str(), double(highway::line_width(line)), v.size(), t.c_str());
+            }
+        });
+    }
+    const auto it = all.find(key(x0 + 0.5f * kCell, z0 + 0.5f * kCell));
+    return it == all.end() ? none : it->second;
+}
+void cutting_walls(const Env& env, float x0, float z0, std::vector<Inst>& walls) {
+    static const bool off = std::getenv("VIBE_NO_CUT_ROCK") != nullptr;       // the roads' cuttings as bare ground or the hill's own walls, as until 2027-01-01 (to compare)
+    if (off || !globe::current().home || !highway::ready()) return;
+    for (const CutBlock& B : cut_blocks(x0, z0, &env)) cutting_block(env, B, walls);
+}
+// A road as this rule sees it: where the ground beside it climbs into a wall, and how near to it rock may stand.
+struct CutLine {
+    struct At { glm::vec2 c{0.0f}, n{0.0f}; float road = 0.0f, foot = 0.0f, deep = 0.0f, low = 0.0f, drop = 0.0f; };      // (foot: m from the line, deep: how far in the crest lies behind it)
+    const std::vector<glm::vec3>& P;
+    int li, n;
+    float wide, verge, clear, climbs, least, edge, step, per;
+    bool lane;
+    explicit CutLine(int line) : P(highway::line_points(line)), li(line), n(int(P.size())), wide(highway::line_width(line)), verge(highway::kVerge * wide), lane(wide < 0.5f && highway::road_id(line) == "castle_lane") {
+        clear = lane ? 5.5f * wide + kCutOff : verge + 1.9f; climbs = lane ? kCutFootLane : kCutFoot;
+        least = lane ? clear : wide > 0.8f ? clear - 0.4f : 5.5f * wide + 0.9f;      // (no rock nearer: a highway's lamps and signs, a smaller road's posts)
+        edge = verge - 0.4f;
+        step = glm::distance(glm::vec2(P[size_t(n / 2)].x, P[size_t(n / 2)].z), glm::vec2(P[size_t(n / 2) + 1].x, P[size_t(n / 2) + 1].z)); per = 1.0f / step;      // (a lane's points lie 2 m apart, a highway's 4)
+    }
+    At at(const Env& env, int i, float side, float up) const {      // (up: of the wall from that high on, a row further up)
+        i = std::clamp(i, 1, n - 2);
+        At a;
+        const glm::vec2 t = glm::normalize(glm::vec2(P[size_t(i) + 1].x - P[size_t(i) - 1].x, P[size_t(i) + 1].z - P[size_t(i) - 1].z) + glm::vec2(1e-6f, 0.0f));
+        a.c = glm::vec2(P[size_t(i)].x, P[size_t(i)].z); a.n = glm::vec2(-t.y, t.x) * side; a.road = P[size_t(i)].y;
+        float h[30];
+        const auto rise = [&](int from, int to) { for (int k = from; k < to; ++k) { const glm::vec2 q = a.c + a.n * (edge + 0.5f * float(k)); h[k] = env.ground(q.x, q.y); } };
+        const int within = lane ? 8 : 11;
+        rise(0, within + 1);
+        int f = 0;
+        while (f < within && h[f + 1] - h[f] < climbs) ++f;
+        if (f == within) return a;      // (nothing climbs there: most of every road)
+        rise(within + 1, 30);
+        int c = f + 1;
+        while (c < 28 && h[c + 1] - h[c] > 0.72f) ++c;                     // (the sheer part, over 55 degrees: the hill above it is another slope)
+        if (h[c] - h[f] < kCutLow) while (c < 28 && h[c + 1] - h[c] > 0.9f * climbs) ++c;
+        if (up > 0.0f) {
+            const float from = h[f] + up;
+            while (f < c && h[f] < from) ++f;
+            if (f == c) return a;
+        }
+        a.foot = edge + 0.5f * float(f); a.deep = 0.5f * float(c - f); a.low = h[f]; a.drop = h[c] - h[f];
+        return a;
+    }
+    // (not at its two ends, where it runs into another road; nor on a bridge, under one, beside a ramp or where it widens for a lane or a bus)
+    bool free_road(int i) const {
+        const float way0 = lane ? 70.0f : 24.0f;
+        float dk;
+        const glm::vec3& p = P[size_t(std::clamp(i, 0, n - 1))];
+        return float(i) * step > way0 && float(n - 1 - i) * step > (lane ? 30.0f : 24.0f) && !highway::deck(p.x, p.z, dk) && !highway::ramp_at(p.x, p.z, 14.0f, dk) && highway::bay_widen(p.x, p.z) < 0.1f;
+    }
+    // How many steps of cut rock stand one above the other on this side from point i0 to i1: none where no wall is; one beside the lane; two beside a road along a
+    // hill, whose own rock looks out above them; and all the way up where the road goes through the mountain between sheer sides (over 70 degrees: no hill
+    // stands like that by itself).
+    int steps(const Env& env, int i0, int i1, float side) const {
+        if (lane) return 1;
+        bool sheer = false, any = false;
+        for (int i = i0; i <= i1 && !sheer; i += 2) { const At a = at(env, i, side, 0.0f); any |= a.drop >= kCutLow; sheer = a.drop > 14.0f && a.drop > 2.75f * a.deep; }
+        return sheer ? 6 : any ? 2 : 0;
+    }
+};
+constexpr float kStepUp[] = { 0.0f, kCutRow, 12.0f, 20.5f, 30.0f, 39.5f, 49.0f }, kStepLarge[] = { 1.0f, 1.25f, 1.7f, 1.9f, 1.9f, 1.9f };      // (m over the wall's foot; and how large a face may be drawn that high: who walks there sees it from no nearer)
+// The ground the faces stand before, near a cell: the hill's own walls (3a and on) keep off it - great natural blocks hung out over the road from among them.
+struct CutStrip { glm::vec2 c, n; float to, top, half; };
+void cut_strips(const Env& env, float x0, float z0, std::vector<CutStrip>& out) {
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx)
+            for (const CutBlock& B : cut_blocks(x0 + float(dx) * kCell, z0 + float(dz) * kCell)) {
+                const CutLine L(B.line);
+                if (L.lane) continue;                      // (its one row lies among the hill's own rock)
+                for (int sd = 0; sd < 2; ++sd) {
+                    const float side = sd ? 1.0f : -1.0f;
+                    const int k = L.steps(env, B.i0, B.i1, side), by = std::max(int(std::lround(4.0f * L.per)), 1);
+                    for (int i = B.i0; k && i < B.i1; i += by) {
+                        const CutLine::At a = L.at(env, i, side, 0.0f);
+                        if (a.drop >= 1.6f * kCutLow && L.free_road(i)) out.push_back({ a.c, a.n, a.foot + a.deep + 2.0f, a.low + std::min(kStepUp[k], a.drop), 0.5f * float(by) * L.step + 1.0f });
+                    }
+                }
+            }
+}
+void cutting_block(const Env& env, const CutBlock& B, std::vector<Inst>& walls) {
+    static const bool verbose = std::getenv("VIBE_LOG_CLIFFS") != nullptr;
+    const CutLine R(B.line);
+    using At = CutLine::At;
+    const int li = B.line, n = R.n;
+    const std::vector<glm::vec3>& P = R.P;
+    const bool lane = R.lane;
+    const float clear = R.clear, least = R.least, step = R.step, per = R.per;
+    const auto at = [&](int i, float side, float up) { return R.at(env, i, side, up); };
+    const auto free_road = [&](int i) { return R.free_road(i); };
+    const std::string id = verbose ? highway::road_id(li) : std::string();
+    // another road, or this one's next bend: no face may stand on its verge
+    const auto in_a_road = [&](const glm::vec3& q, float y_road, float own) {
+        float d, h, s; int ln = 0;
+        if (q.y > y_road + kCutHigh || !highway::nearest(q.x, q.z, 40.0f, d, h, s, ln) || q.y > h + kCutHigh || q.y < h - 0.6f) return false;
+        const float k = highway::line_width(ln);
+        return std::abs(d) * k < (ln == li ? own : k < 0.5f ? 5.5f * k + kCutOff : highway::kVerge * k + 1.9f) - 0.25f;
+    };
+    // THE FACE ITSELF, as the road's builders left it (the owner: "rocks near castle road are most likely cut when the road was made"): the steep
+    // sheared pieces of kCut, one beside the other along ONE line half a metre off the asphalt - not each where the hill would have it -, upright to
+    // some 75 degrees, their feet in the verge, their ends one into the next. Each is let down until the ledge behind its crest runs into the slope;
+    // where less than two metres of it would be left there is no cutting. What the hill does above it is the natural rock's (the rows below).
+    static const bool no_cut = std::getenv("VIBE_NO_ROAD_CUT") != nullptr;      // natural rock beside the castle lane, no cut faces (to compare)
+    const int b = B.b, i0 = B.i0, i1 = B.i1;
+    const float end = step * float(i1 - i0);
+    // (`row`, `from_up`: a cutting deeper than one face is high was dug in steps - the faces of the next row stand on the ledge of the one below, `large` times
+    //  as large as somebody beside the road may see them from close by)
+    const auto road_cut = [&](float side, int row, float from_up, float large) {
+        int last[2] = { -1, -1 };
+        float m = 0.0f, last_back = 0.0f, last_off = -1.0f;
+        std::vector<std::pair<int, At>> known;             // (the ground is asked for once)
+        const auto see = [&](int i) { for (const auto& k : known) if (k.first == i) return k.second; known.push_back({ i, at(i, side, from_up) }); return known.back().second; };
+        const auto line = [&](float q) { return std::clamp(i0 + int(std::lround(per * q)), 1, n - 2); };
+        // (the line itself so many metres on, not its nearest point: they are two metres apart, and the faces stood with gaps and steps between them)
+        const auto on_line = [&](float q) { const float f = std::clamp(float(i0) + per * q, 1.0f, float(n - 2)); const int i = std::min(int(f), n - 3); return glm::mix(P[size_t(i)], P[size_t(i) + 1], f - float(i)); };
+        while (m < end) {
+            const uint32_t h = hash_u(uint32_t(b) * 64u + uint32_t(m), (side > 0.0f ? 1u : 0u) + 2u * uint32_t(row), 0xC077u);
+            if (!lane && last_off > 0.0f && end - m < 2.4f) break;      // (what a smaller last face left: less than one would fit into)
+            const At first = see(line(m + 2.0f));
+            if (first.drop < kCutLow || !free_road(line(m)) || !free_road(line(m + 7.0f))) { m += 2.0f; last_off = -1.0f; continue; }
+            int k = int(h01(hash_u(h, 1u, 1u)) * float(kCutCount)) % kCutCount;
+            while (k == last[0] || k == last[1] || (last[0] >= 0 && k / 2 == last[0] / 2)) k = (k + 1) % kCutCount;      // (and no photograph beside itself)
+            const CutFace& C = g_cut[size_t(k)];
+            // as high as the hill is there, the highest as the piece was made
+            float drop = 0.0f, foot_off = 0.0f, low = 0.0f, feet = 0.0f;
+            for (float q = 1.0f; q < 7.0f; q += 2.0f) { const At a = see(line(m + q)); drop = std::max(drop, a.drop); if (a.drop > 0.5f * kCutLow) { foot_off += a.foot; low += a.low; feet += 1.0f; } }
+            if (feet < 1.0f) { m += 2.0f; last_off = -1.0f; continue; }
+            // where the wall of the ground begins: the face stands half a metre before it (behind it, in a sheer cutting, nothing of it was to be seen), and
+            // goes along with it, never by more than that from one face to the next
+            float off = lane ? clear : std::max(foot_off / feet - (row ? 0.35f + 0.45f * large : 0.5f), least);      // (the larger a face, the deeper its hollows: an upper one lay with half of its rock inside the hill)
+            if (!lane && row == 0) off = std::min(off, clear);
+            if (!lane && last_off > 0.0f) off = std::max(std::clamp(off, last_off - 0.45f, last_off + 0.45f), least);
+            const float steep = std::atan2(first.drop, std::max(first.deep, 0.5f));
+            // (the size and the place that leave most of it standing: a smaller face, or one a step further into the hill, has less of a ledge to hide)
+            const float most = std::clamp(std::min(0.95f * drop + 0.6f, 6.9f * large * (0.90f + 0.16f * h01(hash_u(h, 2u, 1u)))) / C.H, 0.62f, 1.18f * large);
+            Inst in; float in_back = 0.0f, stands = -1e9f, W = C.W, over = 0.0f, best_of = -1e9f;
+            for (int trial = 0; trial < 9; ++trial) {
+                Inst t;
+                t.piece = C.piece; t.why = 11; t.look = 0;
+                t.scale = std::max(most * (1.0f - 0.16f * float(trial / 3)), 0.60f);
+                if (!lane) {       // (as many as fill what is left of the block, each so much smaller: the last one, moved back to end with it, lay in one plane with its neighbour, and the two came through each other in black combs)
+                    const float rest = (end - m) / (kCutFlat * C.W * t.scale);
+                    t.scale = std::max(t.scale * rest / std::ceil(rest - 0.02f), 0.60f);
+                }
+                const float back = 0.35f * float(trial % 3), w = C.W * t.scale;
+                const float from = std::min(m, end - kCutFlat * w);          // (the last of a block ends with it: the next block begins with one of its own)
+                const glm::vec3 l = on_line(from), r = on_line(from + kCutFlat * w), c = on_line(from + 0.5f * kCutFlat * w);
+                const glm::vec2 along = glm::normalize(glm::vec2(r.x - l.x, r.z - l.z) + glm::vec2(1e-5f, 0.0f)), nrm = glm::vec2(-along.y, along.x) * side;
+                t.yaw = std::atan2(-nrm.x, -nrm.y) + 0.05f * (h01(hash_u(h, 3u, 1u)) - 0.5f);
+                t.tilt = (lane ? glm::radians(8.5f) : std::clamp(steep - kNominal + 0.05f, glm::radians(8.5f), glm::radians(17.0f))) + glm::radians(3.5f * h01(hash_u(h, 4u, 1u)));                    // (from the 65 degrees the piece was made for)
+                const glm::vec2 right(std::cos(t.yaw), -std::sin(t.yaw));
+                t.roll = std::atan2((r.y - l.y) * (glm::dot(right, along) > 0.0f ? 1.0f : -1.0f), kCutFlat * w) + 0.03f * (h01(hash_u(h, 5u, 1u)) - 0.5f);      // (its joints and its crest climb with the road)
+                const float y0 = row ? low / feet : c.y;
+                t.pos = glm::vec3(c.x + nrm.x * (off + 1.0f), y0 - 0.3f, c.z + nrm.y * (off + 1.0f));
+                // out to the line, its foot in the verge
+                const float want = off + 0.10f + 0.22f * h01(hash_u(h, 6u, 1u)) + back;
+                for (int turn = 0; turn < 2; ++turn) {
+                    const glm::mat4 M = transform(t);
+                    float nearest = 1e9f;
+                    for (const glm::vec3& v : C.skin) {
+                        const glm::vec3 q = glm::vec3(M * glm::vec4(v, 1.0f));
+                        if (q.y > y0 + kCutHigh || q.y < y0 - 0.4f) continue;
+                        float d2 = 1e9f;
+                        for (int i = line(from - 4.0f); i < line(from + w + 4.0f); ++i) {
+                            const glm::vec2 a(P[size_t(i)].x, P[size_t(i)].z), g = glm::vec2(P[size_t(i) + 1].x, P[size_t(i) + 1].z) - a, e = glm::vec2(q.x, q.z) - a;
+                            const glm::vec2 o = e - g * std::clamp(glm::dot(e, g) / std::max(glm::dot(g, g), 1e-6f), 0.0f, 1.0f); d2 = std::min(d2, glm::dot(o, o));
+                        }
+                        nearest = std::min(nearest, std::sqrt(d2));
+                    }
+                    if (nearest > 1e8f) break;
+                    t.pos.x += nrm.x * (want - nearest); t.pos.z += nrm.y * (want - nearest);
+                }
+                float foot = 1e9f;
+                for (int q = 0; q < 7; ++q) { const glm::vec2 f = glm::vec2(t.pos.x, t.pos.z) + right * ((-0.45f + 0.15f * float(q)) * w); foot = std::min(foot, env.ground(f.x, f.y) - float(q - 3) * 0.15f * w * std::tan(t.roll)); }
+                t.pos.y = row ? y0 - 0.9f : foot - 0.25f;       // (an upper one: on the ledge of the one below, not down to the ground before it)
+                // down until the ledge's far edge lies in the slope (all but a twentieth of it)
+                const glm::mat4 M = transform(t);
+                std::vector<float> o;
+                for (size_t j = 0; j < C.back.size(); j += std::max<size_t>(C.back.size() / 24, 1)) { const glm::vec3& v = C.back[j]; const glm::vec3 q = glm::vec3(M * glm::vec4(v, 1.0f)); o.push_back(q.y - env.ground(q.x, q.z)); }
+                float let = 0.0f;
+                if (!o.empty()) { std::sort(o.begin(), o.end()); let = std::max(o[size_t(0.95f * float(o.size() - 1))] + 0.12f, 0.0f); }
+                t.pos.y -= let;
+                const float up = C.H * t.scale - 0.25f - let, good = up - 0.5f * back - (last[0] >= 0 ? 1.6f * std::abs(back - last_back) : 0.0f) - 0.35f * let;      // (one deep in the ground is rock that is drawn for nobody)
+                if (good > best_of) { best_of = good; in_back = back; in = t; stands = up; W = w; over = let; }
+                if (trial == 0 && let < 0.4f && last_back < 0.3f) break;
+            }
+            const glm::mat4 M = transform(in);
+            const Piece& K = kit()[size_t(in.piece)];
+            in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
+            for (int q = 0; q < 8; ++q) {
+                const glm::vec3 e = glm::vec3(M * glm::vec4((q & 1) ? K.bmax.x : K.bmin.x, (q & 2) ? K.bmax.y : K.bmin.y, (q & 4) ? K.bmax.z : K.bmin.z, 1.0f));
+                in.lo = glm::min(in.lo, e); in.hi = glm::max(in.hi, e);
+            }
+            bool kept = false;
+            for (size_t q = 0; q < C.skin.size() && !kept; q += 7) kept = in_a_road(glm::vec3(M * glm::vec4(C.skin[q], 1.0f)), P[size_t(line(m))].y, off - 0.25f);
+            for (int q = 0; q < 5 && env.blocked && !kept; ++q) { const glm::vec3 f = glm::vec3(M * glm::vec4((-0.4f + 0.2f * float(q)) * C.W, 0.3f * C.H, -0.3f * C.H * kLeanTan - 0.6f, 1.0f)); kept = env.blocked(f.x, f.z, -1.2f); }
+            if (verbose) log::infof("[cuttings] %s block %d side %d CUT %d at %.0f m: wall %.1f m high; %s %.1f m wide (size %.2f) at (%.1f, %.1f, %.1f), let down %.1f m, %.1f m of it stand%s", id.c_str(), b, side > 0.0f ? 1 : 0, row, double(m), double(drop),
+                                    K.name.c_str(), double(W), double(in.scale), double(in.pos.x), double(in.pos.y), double(in.pos.z), double(over), double(stands), kept ? " - kept out" : "");
+            if (kept || stands < 1.9f) { m += 2.0f; last_off = -1.0f; continue; }
+            in.reach = rock_lod::wall_reach(std::max(C.W, C.H) * in.scale);
+            walls.push_back(in);
+            last[1] = last[0]; last[0] = k; last_back = in_back; last_off = off;
+            m += kCutFlat * W;                             // (its two ends turn back into the hill: the next one's face begins where this one's ends)
+        }
+    };
+    {
+        for (int sd = 0; sd < 2; ++sd) {
+            const bool cut = !g_cut.empty() && !no_cut;
+            const float side = sd ? 1.0f : -1.0f;
+            const int steps = cut ? R.steps(env, i0, i1, side) : 1;
+            if (!steps) continue;
+            for (int k = 0; cut && k < steps; ++k) road_cut(side, k, kStepUp[k], kStepLarge[k]);
+            for (int row = cut ? 1 : 0; row < 3; ++row) {
+                std::vector<At> w;
+                float most = 0.0f;
+                for (int i = i0; i <= i1; ++i) { w.push_back(at(i, side, cut ? kStepUp[steps] + float(row - 1) * kCutRow : float(row) * kCutRow)); if (!free_road(i)) w.back().drop = 0.0f; most = std::max(most, w.back().drop); }
+                if (most < kCutLow) break;
+                const auto wall = [&](float m) { return w[size_t(std::clamp(int(std::lround(m * per)), 0, int(w.size()) - 1))]; };      // (m: metres from the block's start)
+                int last[3] = { -1, -1, -1 };
+                float m = row % 2 ? 3.0f : 0.0f;
+                while (m < end) {
+                    const float drop = std::max(wall(m).drop, wall(m + 2.0f).drop);
+                    if (drop < kCutLow) { m += 2.0f; continue; }
+                    // the pieces that would do, the best first
+                    struct Want { const Shape* S; float scale, cost; };
+                    std::vector<Want> L;
+                    const uint32_t h = hash_u(uint32_t(b) * 64u + uint32_t(m), uint32_t(sd + 2 * row), 0xCA57u);
+                    const auto look = [&](const Shape& S) {
+                        const float high = std::min(1.12f * drop + 1.1f, kCutRow + 3.4f) * (0.90f + 0.26f * h01(hash_u(h, uint32_t(S.piece), 1u))), scale = high / S.H;
+                        if (scale > 1.35f || scale < 0.34f) return;
+                        const float W = S.W * scale;
+                        float least = drop;
+                        for (float q = m; q < m + 0.8f * W; q += 2.0f) least = std::min(least, q <= end ? wall(q).drop : least);
+                        const At a = wall(m + 0.4f * W);
+                        const float want = beds_climb(glm::vec3(a.c.x + a.n.x * a.foot, a.low, a.c.y + a.n.y * a.foot), -a.n, kNominal);
+                        // (a texel of its photograph, cm: one stands a step away from it here)
+                        const float texel = 100.0f * W / (kit()[size_t(S.piece)].name[5] == 's' ? 1024.0f : 2048.0f);
+                        float cost = h01(hash_u(h, uint32_t(S.piece), 2u)) + 2.0f * std::max(std::abs(want - S.climb) - 0.12f, 0.0f) + 1.6f * std::max(0.55f - least / drop, 0.0f) / 0.55f + (row ? 0.5f : 2.0f) * std::max(texel - 0.55f, 0.0f);
+                        for (int k = 0; k < 3; ++k) if (last[k] == S.piece) cost += 1.5f - 0.4f * float(k);
+                        L.push_back({ &S, scale, cost });
+                    };
+                    for (const auto& tier : g_shapes) for (const Shape& S : tier) look(S);
+                    for (const auto& tier : g_high) for (const Shape& S : tier) look(S);
+                    std::sort(L.begin(), L.end(), [](const Want& a, const Want& b) { return a.cost < b.cost; });
+                    Inst best; best.piece = -1; float best_sum = 1e9f, best_w = 0.0f, best_seen = 0.0f;
+                    for (size_t k = 0; k < L.size() && k < 6; ++k) {
+                        const Shape& S = *L[k].S;
+                        const float W = S.W * L[k].scale;
+                        const At a = wall(m + 0.4f * W);
+                        if (a.drop < 0.6f * kCutLow) continue;
+                        Inst in;
+                        in.piece = S.piece; in.scale = L[k].scale; in.why = 11; in.look = 0;
+                        const glm::vec2 down = -a.n;
+                        in.yaw = std::atan2(down.x, down.y) + 0.14f * (h01(hash_u(h, 3u, uint32_t(k))) - 0.5f);
+                        const float angle = std::atan2(a.drop, std::max(a.deep, 0.5f));
+                        in.tilt = std::clamp(angle - kNominal, -kMaxTilt, 1.3f * kMaxTilt);
+                        in.roll = std::clamp(beds_climb(glm::vec3(a.c.x, a.low, a.c.y), down, angle) - S.climb, -0.12f, 0.12f);
+                        in.pos = glm::vec3(a.c.x + a.n.x * a.foot, a.low - 0.5f - S.sink * in.scale * 0.5f, a.c.y + a.n.y * a.foot);
+                        const Relief& R = g_relief[size_t(S.piece - g_base)];
+                        const Piece& K = kit()[size_t(S.piece)];
+                        float seen = 0.0f;
+                        for (int turn = 0; turn < 4; ++turn) {
+                            glm::mat4 M = transform(in);
+                            float over = -1e9f;                // (its top over the slope)
+                            for (int q = 0; q < 5; ++q) {
+                                const glm::vec3 t = glm::vec3(M * glm::vec4((-0.4f + 0.2f * float(q)) * S.W, 0.96f * S.H, -0.96f * S.H * kLeanTan, 1.0f));
+                                over = std::max(over, t.y - env.ground(t.x, t.z));
+                            }
+                            if (over > 0.5f) { in.pos.y -= std::min(over - 0.5f, 1.2f); M = transform(in); }
+                            float nearest = 1e9f; int out = 0, all = 0;
+                            std::array<float, Relief::N> hang; hang.fill(-1.0f);      // (by column: how far its lowest rock in sight stands over the ground)
+                            for (int y = 0; y < Relief::N; ++y)
+                                for (int x = 0; x < Relief::N; ++x) {
+                                    const float d = R.d[size_t(y) * Relief::N + size_t(x)];
+                                    if (d < -1e8f) continue;
+                                    const float v = (float(y) + 0.5f) / float(Relief::N) * S.H;
+                                    const glm::vec3 q = glm::vec3(M * glm::vec4(glm::mix(K.bmin.x, K.bmax.x, (float(x) + 0.5f) / float(Relief::N)), v, d - v * kLeanTan, 1.0f));
+                                    if ((x & 1) && (y & 1)) {
+                                        ++all;
+                                        if (const float o = q.y - env.ground(q.x, q.z); o > 0.03f) { ++out; if (hang[size_t(x)] < 0.0f) hang[size_t(x)] = o; }
+                                    }
+                                    if (q.y > a.road + kCutHigh || q.y < a.road - 0.6f) continue;
+                                    float d2 = 1e9f, lat = 1e9f;            // (how far off the line: by the point of it nearest)
+                                    for (const At& o : w) { const glm::vec2 e(q.x - o.c.x, q.z - o.c.y); if (const float dd = glm::dot(e, e); dd < d2) { d2 = dd; lat = glm::dot(e, o.n); } }
+                                    nearest = std::min(nearest, lat);
+                                }
+                            seen = all ? float(out) / float(all) : 0.0f;
+                            // (out of the hill by a metre at most, and only while little of it shows: what is behind it is the block it is made with)
+                            float move = seen > (row ? 0.4f : 0.6f) ? 0.0f : turn ? -0.3f : row ? -0.5f : -1.0f;
+                            if (nearest < 1e8f) move = std::max(move, clear + 0.25f * h01(hash_u(h, 5u, uint32_t(k))) - nearest);
+                            // (and down, where it hangs hollow over its foot: a rock stands on the ground)
+                            float gap = 0.0f; int cols = 0;
+                            for (const float o : hang) if (o >= 0.0f) { gap += o; ++cols; }
+                            const float sag = cols ? std::clamp(gap / float(cols) - 0.35f, 0.0f, 0.9f) : 0.0f;
+                            if (std::abs(move) < 0.03f && sag < 0.05f) break;
+                            in.pos.x += a.n.x * move; in.pos.z += a.n.y * move; in.pos.y -= sag;
+                        }
+                        const glm::mat4 M = transform(in);
+                        in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
+                        for (int q = 0; q < 8; ++q) {
+                            const glm::vec3 c = glm::vec3(M * glm::vec4((q & 1) ? K.bmax.x : K.bmin.x, (q & 2) ? K.bmax.y : K.bmin.y, (q & 4) ? K.bmax.z : K.bmin.z, 1.0f));
+                            in.lo = glm::min(in.lo, c); in.hi = glm::max(in.hi, c);
+                        }
+                        bool kept = false;                     // (where it stands, not a circle round it: the low wall across the road is no building in its way)
+                        for (int q = 0; q < 5 && env.blocked && !kept; ++q) {
+                            const glm::vec3 c = glm::vec3(M * glm::vec4((-0.4f + 0.2f * float(q)) * S.W, 0.3f * S.H, -0.3f * S.H * kLeanTan, 1.0f));
+                            kept = env.blocked(c.x, c.z, -1.2f);
+                        }
+                        const float sum = L[k].cost - 3.5f * std::min(seen, 0.65f);
+                        if (kept || seen < 0.24f || sum >= best_sum) continue;
+                        in.reach = rock_lod::wall_reach(std::max(S.W, S.H) * in.scale);
+                        best = in; best_sum = sum; best_w = W; best_seen = seen;
+                    }
+                    if (best.piece < 0) { m += 2.0f; continue; }
+                    if (verbose) {
+                        const At a = wall(m + 0.4f * best_w);
+                        log::infof("[cuttings] %s block %d side %d row %d at %.0f m: wall %.1f m high, foot %.1f m off; %s %.1f m wide (size %.2f) at (%.1f, %.1f, %.1f): %.0f %% of it shows", id.c_str(), b, sd, row, double(m), double(a.drop), double(a.foot),
+                                   kit()[size_t(best.piece)].name.c_str(), double(best_w), double(best.scale), double(best.pos.x), double(best.pos.y), double(best.pos.z), 100.0 * double(best_seen));
+                    }
+                    walls.push_back(best);
+                    last[2] = last[1]; last[1] = last[0]; last[0] = best.piece;
+                    m += (best.piece >= g_vary_from ? 0.56f : 0.66f) * best_w;      // (a mountain's wall is ragged: narrower than its box)
+                }
+            }
+        }
+    }
+}
+
 CellOut make_cell(const Env& env, int cx, int cz) {
     const auto t0 = std::chrono::steady_clock::now();
     std::fill(t_why, t_why + 8, 0);
@@ -407,7 +809,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         for (int i = 0; i < G; ++i) hh[size_t(j) * G + i] = env.ground(gx0 + float(i - 1) * kGrid, gz0 + float(j - 1) * kGrid);
     const float st = steep_tan();
     // 1. steep samples
-    struct Smp { glm::vec3 p; glm::vec2 down; float angle; uint32_t key; bool covered, tried; bool cut = false, high = false; int face = 0; float size = 1.0f; };
+    struct Smp { glm::vec3 p; glm::vec2 down; float angle; uint32_t key; bool covered, tried; bool high = false; int face = 0; float size = 1.0f; };
     std::vector<int> idx(size_t(E) * E, -1);
     std::vector<Smp> all;
     for (int j = 0; j < E; ++j)
@@ -465,28 +867,17 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             smp.back().face = comp_n[size_t(comp[size_t(s)])];
         }
     out.steep = smp.size();
-    // Only the two banks of the approach road get the shallow strata.
-    // Keep this out of the expensive retry loop for the face and gaps.
-    const int access = smp.empty() || !globe::current().home ? -1 : highway::road_line("northbank/access");
-    // Include anchors just above the crest. Reject distant cells before
-    // querying individual samples. The road is sampled every four metres.
-    constexpr float reach = highway::kBlend + 10.f;
-    const auto near_cut = [&] {
-        const float margin = reach * highway::line_width(access) + 4.f;
-        const auto& road = highway::line_points(access);
-        return std::any_of(road.begin(), road.end(), [&](glm::vec3 p) {
-            return p.x >= x0 - margin && p.x <= x0 + kCell + margin &&
-                   p.z >= z0 - margin && p.z <= z0 + kCell + margin;
-        });
-    };
-    if (access >= 0 && near_cut()) {
-        for (auto& s : smp) {
-            float d, height, along;
-            int line;
-            s.cut = highway::nearest(s.p.x, s.p.z, reach, d, height, along, line) &&
-                    line == access && s.p.y > height + 1.0f;
-            if (s.cut) s.high = false;
-        }
+    // what the faces of a road's cutting stand before is theirs
+    if (!smp.empty() && globe::current().home && highway::ready() && cliff_cut_loaded() && !std::getenv("VIBE_NO_ROAD_CUT") && !std::getenv("VIBE_NO_CUT_ROCK")) {
+        static thread_local std::vector<CutStrip> strips;
+        strips.clear();
+        cut_strips(env, x0, z0, strips);
+        for (Smp& s : smp)
+            for (const CutStrip& t : strips) {
+                const glm::vec2 e = glm::vec2(s.p.x, s.p.z) - t.c;
+                const float lat = glm::dot(e, t.n);
+                if (lat > 0.0f && lat < t.to && s.p.y < t.top && std::abs(glm::dot(e, glm::vec2(-t.n.y, t.n.x))) < t.half) { s.covered = s.tried = true; s.high = false; break; }
+            }
     }
     std::sort(smp.begin(), smp.end(), [](const Smp& a, const Smp& b) { return a.key < b.key; });
     // A piece of this size for the rock here: of the bed's own kind if one can be turned to the beds, else any that can.
@@ -608,6 +999,9 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             out.walls.push_back(in); ++made;
         }
     };
+    // 3b. a narrow road's cutting
+    cutting_walls(env, x0, z0, out.walls);
+    for (const Inst& in : out.walls) { cover(in); ++made; }
     // 3a. the mountains: from the largest down, never the same wall twice within sight of itself
     {
         struct Lay { float scale; int size, most, face; float share; };      // (face: samples - 4 m2 of plan each - a face must have for it)
@@ -636,7 +1030,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
                     if (v > most) { most = v; best = &S; }
                 }
                 Inst in;
-                if (!best || !fit(env, *best, s.p, s.down, s.angle, scale, h, 0.35f, false, in, true) || !cover(in, L.share)) continue;
+                if (!best || !fit(env, *best, s.p, s.down, s.angle, scale, h, 0.35f, in, true) || !cover(in, L.share)) continue;
                 out.walls.push_back(in); ++made; ++put;
                 apron(*best, in, h);
                 laid.push_back({ best->piece, s.p });
@@ -671,9 +1065,9 @@ CellOut make_cell(const Env& env, int cx, int cz) {
                 const glm::vec2 q = glm::vec2(s.p.x, s.p.z) + t * ((h01(hash_u(h, 6u, 1u)) - 0.5f) * 0.66f * S.W * scale);
                 at = glm::vec3(q.x, env.ground(q.x, q.y), q.y);
             }
-            ok = fit(env, S, at, s.down, s.angle, scale, h, 0.0f, s.cut, in) ||
-                 fit(env, S, s.p, s.down, s.angle, scale * 0.85f, hash_u(h, 9u, 2u), 0.0f, s.cut, in) ||
-                 (scale > 1.0f && fit(env, S, s.p, s.down, s.angle, 0.85f, hash_u(h, 11u, 2u), 0.0f, s.cut, in));   // (a bulging face: a narrower one of the size)
+            ok = fit(env, S, at, s.down, s.angle, scale, h, 0.0f, in) ||
+                 fit(env, S, s.p, s.down, s.angle, scale * 0.85f, hash_u(h, 9u, 2u), 0.0f, in) ||
+                 (scale > 1.0f && fit(env, S, s.p, s.down, s.angle, 0.85f, hash_u(h, 11u, 2u), 0.0f, in));   // (a bulging face: a narrower one of the size)
         }
         if (!ok || !cover(in)) continue;
         out.walls.push_back(in);
@@ -693,14 +1087,14 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             if (k < 3) {                                 // (the medium ones first: at the sample, 0.75, 0.6, 0.5)
                 if (g_shapes[1].empty()) continue;
                 const Shape& S = pick(s, 1, h >> 4);
-                ok = fit(env, S, s.p, s.down, s.angle, k == 0 ? 0.75f : k == 1 ? 0.6f : 0.5f, h, 1.0f, s.cut, in);
+                ok = fit(env, S, s.p, s.down, s.angle, k == 0 ? 0.75f : k == 1 ? 0.6f : 0.5f, h, 1.0f, in);
                 continue;
             }
             const Shape& S = pick(s, 2, h >> 4);
             const int ks = k - 3;
             const glm::vec2 o = t * offs[ks % 5].x + s.down * offs[ks % 5].y;
             const glm::vec2 q(s.p.x + o.x, s.p.z + o.y);
-            ok = fit(env, S, glm::vec3(q.x, env.ground(q.x, q.y), q.y), s.down, s.angle, ks < 5 ? 1.25f : 0.9f, h, 1.0f, s.cut, in);
+            ok = fit(env, S, glm::vec3(q.x, env.ground(q.x, q.y), q.y), s.down, s.angle, ks < 5 ? 1.25f : 0.9f, h, 1.0f, in);
         }
         if (!ok || !cover(in)) continue;
         out.walls.push_back(in);
@@ -882,13 +1276,38 @@ glm::vec3 structure_at(float x, float z) {
     return glm::vec3(std::atan2(-g.y, -g.x), std::atan(glm::length(g)), t * t * (3.0f - 2.0f * t));
 }
 
+static bool file_there(const char* path) { return segpack::file_or_packed_exists(path); }
+bool cliff_vary_there() { return file_there(kVaryKit) && file_there(kVaryBake); }
+bool cliff_cut_there() { return cliff_vary_there() && file_there(kCutKit) && file_there(kCutBake); }
+
 bool load_cliff_kit(const char* path) {
     if (!load_kit(path, true, &g_base) || g_base < 0) { g_base = -1; return false; }
     // (the mountains' walls, made from these, come right after them; without their file everything is as before them)
     g_vary_from = int(kit().size());
-    if (int first = -1; !load_kit(kVaryKit, true, &first) || first != g_vary_from || kit().size() != size_t(g_vary_from + kVaryCount)) {
+    if (int first = -1; !cliff_vary_there() || !load_kit(kVaryKit, true, &first) || first != g_vary_from || kit().size() != size_t(g_vary_from + kVaryCount)) {
         log::warnf("[cliffs] %s missing or not understood - the mountains wear the small walls (tools/rocks/vary_cliffs.py makes it)", kVaryKit);
         if (kit().size() > size_t(g_vary_from)) drop_kit(size_t(g_vary_from));
+    }
+    g_cut_from = -1;
+    if (g_vary_from + kVaryCount == int(kit().size())) {      // (their numbers follow the mountains': without those there are none)
+        const int at = int(kit().size());
+        if (int first = -1; cliff_cut_there() && load_kit(kCutKit, true, &first) && first == at && kit().size() == size_t(at + kCutCount)) g_cut_from = at;
+        else {
+            log::warnf("[cliffs] %s missing or not understood - the castle lane's cutting wears the natural walls (tools/rocks/cut_faces.py makes it)", kCutKit);
+            if (kit().size() > size_t(at)) drop_kit(size_t(at));
+        }
+    }
+    g_cut.clear();
+    for (int k = 0; g_cut_from >= 0 && k < kCutCount; ++k) {
+        CutFace C; C.piece = g_cut_from + k;
+        const Piece& P = kit()[size_t(C.piece)];
+        C.W = P.bmax.x - P.bmin.x;
+        const game::LevelMesh m = P.lod[kLevels - 1].whole();
+        for (const auto& v : m.verts) {
+            if (v.v < 0.74f) { C.skin.push_back(v.p); C.H = std::max(C.H, v.p.y); }
+            else if (v.v > 0.985f && std::abs(v.p.x) < 0.42f * C.W) C.back.push_back(v.p);
+        }
+        g_cut.push_back(std::move(C));
     }
     g_end = int(kit().size());
     // What each piece is: its kind of rock and how its own beds climb to the right as it was scanned (degrees; measured from its relief).
@@ -903,6 +1322,7 @@ bool load_cliff_kit(const char* path) {
         const Piece& P = kit()[p];
         g_relief.push_back(relief_of(P));
         // (a mountain's wall is of the kind it was made from; turned over, its beds climb the other way)
+        if (g_cut_from >= 0 && int(p) >= g_cut_from) continue;      // (road_cut's alone)
         const Vary* vary = int(p) >= g_vary_from ? &kVary[p - size_t(g_vary_from)] : nullptr;
         const std::string from = vary ? kit()[size_t(g_base + vary->from)].name : P.name;
         const auto u = std::find_if(std::begin(what), std::end(what), [&](const auto& x) { return from == x.name; });
@@ -928,12 +1348,13 @@ bool load_cliff_kit(const char* path) {
         if (nm.rfind("boulder_m", 0) == 0) g_scree[1].push_back(int(p));
     }
     if (g_scree[1].empty()) g_scree[0].clear();
-    log::infof("[cliffs] the cliff kit: %d walls from piece %d, %d for the mountains", n, g_base, g_end - g_vary_from);
+    log::infof("[cliffs] the cliff kit: %d walls from piece %d, %d for the mountains", n, g_base, (g_cut_from >= 0 ? g_cut_from : g_end) - g_vary_from);
     return n > 0;
 }
 
 int cliff_base() { return g_base; }
 bool cliff_vary_loaded() { return g_vary_from >= 0 && g_end > g_vary_from; }
+bool cliff_cut_loaded() { return g_cut_from >= 0; }
 bool cliff_wall_piece(int piece) { return g_base >= 0 && piece >= g_base && piece < g_end; }
 bool scanned(int piece) { return cliff_wall_piece(piece) || (piece >= 0 && piece < kBoulders); }
 float cliff_steep_tan() { return steep_tan(); }

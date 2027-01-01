@@ -232,7 +232,8 @@ float rm_highway(float h, vec2 wp) {
     //  distance reads "far": the ramp was then drawn toward a road 64 m off, a sunken flat
     //  with walls, while the CPU's ground had none: grass and stones hung over the hole. And
     //  the rule ends before the bridge begins (z 565..573; the span starts at 577).)
-    if (wp.y > 503.0 && wp.y < 573.0 && wp.x < 1654.0 && ad > 8.0 && ad < 60.0) {
+    //  (x over 1560: the strip had no western end, and the castle lane in it no banks)
+    if (wp.y > 503.0 && wp.y < 573.0 && wp.x < 1654.0 && wp.x > 1560.0 && ad > 8.0 && ad < 60.0) {
         float a = wp.x - 1642.6, b = ad - 8.0;
         float k = a <= 0.0 ? 0.0 : smoothstep(0.0, 1.0, a / (a + b));
         float hz = a <= 0.0 ? h : mix(41.825, dh.y - fall, k);

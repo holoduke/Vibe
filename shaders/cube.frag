@@ -331,6 +331,7 @@ layout(push_constant) uniform PC {
 #include "shore_wet.glsl"     // materials at the water (sw_*): the wet band, growth and tint on every mesh at the water - before the G-buffer write
 #include "shore_tidal.glsl"   // the tidal zone on rock at the sea (sw_tidal: wrack, green weed, barnacles, lichen, rock pools)
 #include "ground_fx.glsl"      // the ground's object effects block (scene binding 60: ground_fx.cpp)
+vec3  g_gp_front = vec3(0.0);    // where the ground it meets is looked for, from the point itself (a face cut for a road: in front of it)
 #include "ground_paste.glsl"   // meshes pasted into the ground at their contact line (gp_*): used after cube_main_surfaces.glsl
 #include "crater_cut.glsl"     // a bomb's crater through paving that is a mesh (2026-12-04): the same pixels as cube_depth.frag drops
 #include "rock_breaker.glsl"   // the rock kit's bake, the breaker pattern, the colour strip by altitude (rk_*): the rock branch of cube_main_surfaces.glsl
@@ -577,7 +578,7 @@ void main() {
             // (its own axes in the world: squashed upright by rysq, tilted about its own x by vVegInfo.w - its beds dip with the region's: veg.vert)
             float rtc = cos(vVegInfo.w), rts = sin(vVegInfo.w), up = 1.0 / rysq;
             mat3 axes = mat3(rc, 0.0, rsn, -rsn * rts * up, rtc * up, rc * rts * up, -rsn * rtc, -rts, rc * rtc);
-            RkScan ph = rk_scan(vec2(vUv.x, (vUv.y - 4.0) / 0.45), float(kRkScattered[clamp(int(r_variant - 99.5), 0, 7)]), axes, Ng, vec3(0.0, 0.42262, 0.90631));
+            RkScan ph = rk_scan(vec2(vUv.x, (vUv.y - 4.0) / 0.45), float(kRkScattered[clamp(int(r_variant - 99.5), 0, 7)]), axes, Ng, vec3(0.0, 0.42262, 0.90631), dFdx(vWorldPos), dFdy(vWorldPos));
             Nr = normalize(ph.n + scan_b * (0.62 * near_g * clamp(0.5 * rs, 0.3, 1.0)));
             alb = rf_scan_colour(wposr, Ng, Nr, ph.c, mix(1.0, clamp(dot(scan.alb / rock_mean, vec3(0.333)), 0.5, 1.6), 0.5 * near_g), -9);
             stand = clamp(0.45 * mix(0.5, scan.h, near_g) + 0.23 * dot(ph.c, vec3(0.333)), 0.0, 1.0);
@@ -1194,7 +1195,7 @@ void main() {
         bool built = !g_gp_self_rock;
         // (a built wall: the ground IN FRONT of it. One that holds up a bank has the high side's ground right under its face - the map has a
         //  height a metre -, and its lowest half metre counted as buried: grass colour drawn out down the concrete, black in the shade; 2026-12-29)
-        if (!built || Ngp.y < 0.7) gg = gp_ground(vWorldPos, g_gp_rock_above);
+        if (!built || Ngp.y < 0.7) gg = gp_ground(vWorldPos + g_gp_front, g_gp_rock_above);
         if (built && gg.source != 0 && gg.above < gp_reach(gp_z)) {
             vec3  o = 0.8 * vec3(Ngp.x, 0.0, Ngp.z);
             float a1 = gp_ground(vWorldPos + o, 0.0).above, a2 = gp_ground(vWorldPos + 2.0 * o, 0.0).above;
@@ -1237,7 +1238,7 @@ void main() {
     if (gp_go) {
         float fine = tnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3);
         float bare;
-        g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos, fine, gp_mh, cam_dist, gp_z, gg, gp_self, gp_shade, bare));
+        g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos + g_gp_front, fine, gp_mh, cam_dist, gp_z, gg, gp_self, gp_shade, bare));
         if (g_veg_solid || (gp_self && int(vTexParams.y - 0.5) == -9)) {      // (the moss of a trunk's or a rock's foot, over what the paste left)
             float n3 = tnoise(vWorldPos.xz * 1.9 + vWorldPos.y * 1.3 + 4.0);
             float moss_w = (1.0 - smoothstep(0.10, gp_self ? 0.95 : 1.50, gg.above)) * smoothstep(0.42, 0.74, n3) *
@@ -1246,14 +1247,14 @@ void main() {
         }
     }
     if (!is_terrain && !veg_imp && !g_veg_solid && cam_dist < 1600.0 && !is_foliage_px && vTexParams.w > -0.5) {
-        if (g_gp_self_rock) gp_distant_rock(albedo, N, vWorldPos, cam_dist, gg.above);
+        if (g_gp_self_rock) gp_distant_rock(albedo, N, vWorldPos + g_gp_front, cam_dist, gg.above);
     }
     // WINTER: THE SNOW RUNS UP THE FOOT OF A STONE. It lies up to 0.4 m deep and the stones stand in it: one that only just looks
     // out was a hard-edged shell with a dark rim, its steep sides being too steep to hold any snow. Within a hand or two over the
     // snow the surface is the drift's - turned up here, so the lighting pass (snow_cover) lays its snow and its light on it.
 #ifndef VIBE_SUMMER
     if (scene_snow() > 0.02 && cam_dist < 220.0 && (g_gp_self_rock || (g_veg_solid && int(vUv.y + 0.5) == 4))) {
-        GpGround gs = gp_ground(vWorldPos, 1e9);
+        GpGround gs = gp_ground(vWorldPos + g_gp_front, 1e9);
         if (gs.above < 1.0) {
             float deep = scene_snow() * gp_snow_depth(vWorldPos.xz);
             float over = gs.above - deep;

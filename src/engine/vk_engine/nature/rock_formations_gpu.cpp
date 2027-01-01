@@ -203,6 +203,9 @@ void RocksSys::rockf_poll() {
         // the river's bluff as a seventh (--set banks; river_bluff.h): its bake follows the sandstone's
         if (!rockf::kit().empty() && rockf::kit().back().name.rfind("sand_", 0) == 0 && !rockf::load_bluff_kit("assets/river/banks.rockf"))
             log::warnf("[rocks] assets/river/banks.rockf missing or not understood - no bluff below the race circuit (tools/rocks/make_formations.py --set banks makes it)");
+        // (the bakes were read long ago, in the same order: one kit more or less here, and every piece behind it wears another's relief)
+        if (const int baked = int(eng.sys<RocksSys>().rock_bake_block().x + 0.5f); baked > 0 && baked != int(rockf::kit().size()))
+            log::warnf("[rocks] %d pieces, but the bakes of %d: rocks wear the relief of others (rock_bake.cpp: the kits' order)", int(rockf::kit().size()), baked);
     }
     if (!R.ok) return;
     const rockf::Ground ground = [this](float x, float z) {

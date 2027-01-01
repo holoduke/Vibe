@@ -103,6 +103,11 @@ glm::vec3 structure_at(float x, float z);
 bool load_cliff_kit(const char* path);
 int  cliff_base();                          // -1: no cliff kit
 bool cliff_vary_loaded();                  // the mountains' walls came with it (cliff_assets.h kVaryKit)
+bool cliff_cut_loaded();                   // ... and the faces cut for a road after those
+// Their files are there, the meshes AND the bakes. rock_bake.cpp reads the bakes seconds before the meshes come: it asked whether those were loaded, was told
+// no every time, and every kit behind them wore another rock's relief (a day of it, 2027-01-01). Both readers ask this now.
+bool cliff_vary_there();
+bool cliff_cut_there();
 bool cliff_wall_piece(int piece);           // one of that kit's
 bool scanned(int piece);                    // a photo scan: one of those or of the boulders (engine/cliff_assets.h)
 // tan of the slope over which the cliff walls own the ground (VIBE_CLIFF_SLOPE degrees, default 55):

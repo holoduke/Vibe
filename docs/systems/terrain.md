@@ -492,6 +492,28 @@ them 4 to 8 m fillers, all 3400 places used up within some 300 m, grey stone on 
   the sea cliffs, the deserts and the sandstone keep their own.
 - `VIBE_NO_MOUNTAIN_WALLS=1`: the rows as before. Test: `[vary]` (files, order and the shader's list fit each other).
 
+#### Rock that was cut for a road (2027-01-01)
+
+The owner, on the castle road: "this rock walls. I don't like them a lot ... photorealistic ones"; "most likely cut when road was made. So it must resemble that. Whereas at
+other mountains its maybe more rocks not cut"; "make it part of procedural algorithm. There are more places. Like road near race circuit. Also cuts through mountains."
+
+- **Found, not listed** (`rock_cliffs.cpp`, rule 3b: `cut_blocks`, `CutLine`, `cutting_block`). Every line of the home road network is looked at every 2 m, both sides: a cutting is
+  where the ground starts to climb at the verge by more than a third of a metre in half a metre and is over 2.4 m high before it eases. That is the castle road, the coast
+  road's two stretches (the intro's bus, the airport), the race circuit's road almost whole, the quarry road, the mountain road, the power station's road and a few more:
+  about 1000 faces along 38 km. A new road gets its rock by itself. The roads of other sectors (`sector_roads.h`) have a network of their own and are not looked at yet.
+- **What stands there**: six faces (`tools/rocks/cut_faces.py`, 1.5 min; `assets/cliffs/cut.rockf`, `cut_bake.bin`, `cut_photo.bin`; `cliff_assets.h kCut`), 7 to 9 m wide, from three photographed
+  walls of fractured rock: what stands out is sheared off to one steep plane, the halves of the drilled holes run down it, the crest is stepped, and behind it lies a ledge. They stand
+  edge to edge along ONE line, a block of 48 m filled exactly (the last of a block, moved back to end with it, lay in one plane with its neighbour: black combs). That line follows the foot of
+  the ground's own wall, half a metre before it: behind it nothing of them was to be seen. Half a metre off a lane's asphalt; behind the verge, the lamps and the signs of a highway.
+- **A deep cutting goes up in steps**: over 14 m and 70 degrees up to six rows, each on the ledge of the one below and larger than it (nobody stands close to it). Above them, and wherever the
+  ground is not a cutting, the rock is the natural one.
+- **Close by** (`rock_breaker.glsl rk_scan`): where the photograph runs out of texels the fine normal keeps its broad forms and the rock's own grain takes over (`RkScan.near`); where a picture is
+  drawn out along a flank it is read as coarse the short way as the long way. Both are for every scanned rock.
+- **The bakes of all kits were 12 pieces off for a day** (from the mountains' walls on, 2026-12-31): `rock_bake.cpp` reads them seconds before the meshes come, and asked whether the mountains' walls were
+  loaded. It was told no, left their bake out, and the mountains, the river's, the worn, the sandstone's and the bluff's rocks wore the relief of others. Both readers ask for the files now
+  (`cliff_vary_there`, `cliff_cut_there`), the log warns when the numbers differ, and `[cut]` counts the files.
+- `VIBE_NO_CUT_ROCK=1`: the cuttings as before; `VIBE_NO_ROAD_CUT=1`: natural rock in them; `VIBE_LOG_CUTTINGS=1`: every road with its blocks, and how long the looking took.
+
 #### The boulders are photographed rock too, and the walls grow out of the hill (2026-12-31)
 
 The owner: "continue working on rock formations, photorealistic, blending and performance"; "in intro there is bus scene you see rocks rightside. Are those
@@ -581,7 +603,12 @@ Cost: 0.08 ms in `w_terrain_read` with a mountain in view. Shimmer over seven fr
 - *A dark zigzag on the edge line of the road.* It was no shadow. The large-scale slope (`n_macro`: does the land here face the sun?) came from heights 1.5 m to each side, and one of them was up on the wall. `land_slope` takes the more level of the two sides where they differ a lot.
 - *The frame waited 4 to 8 ms for the shadow ray there.* See "How far a shadow ray walks".
 
-Left: here and there a dark splinter a hand wide at the wall's foot; the shade in hollows (`terrainCavityAO`) has the grid's teeth on the verge.
+Left: the shade in hollows (`terrainCavityAO`) has the grid's teeth on the verge.
+
+*A green ribbon between verge and rock* (the same day, the owner: "weird green border between rocks"). The lowest hand's width of the rock was still lawn, drawn out upward: the rule above began 5 cm off the formula. Where the mesh is steep it now holds from the first centimetre (`rm_patch_hit`, `lip`), within 45 m.
+- *What lies at the foot*: `terrain_rm_main_bake.glsl` looks for a wall within half a metre of level ground (13 heights instead of 5, only beside a wall; the ground's picture is made once). `g_wall_foot` lays rubble there, a hand wide here and two feet there; `g_wall_near` darkens grass and earth toward the rock.
+- *And cost*: that strip counted as a slope, because the slope was taken from both sides and one lay up on the rock. So it was worked out per pixel, 1.2 ms. It takes its own side's slope (`land_slope`) and is read from the picture.
+- *Bare rock* (`rm_cliff` = 1) no longer works out what lies under it: the old rock scan, the palette's colour (8 % of it showed), the road's surface. Ground pass beside the wall 5.3 -> 3.5 ms and 6.4 -> 3.5. A program of its own for such pixels would take 0.4 ms more off; not worth 3 MB of it.
 
 ## Rock contacts
 

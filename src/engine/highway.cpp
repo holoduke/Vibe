@@ -1217,7 +1217,9 @@ float ground_but(float h_nat, float x, float z, int skip) {
     // Beside the service station (terrain.h kStationEdge; terrain_rm_noise_road.glsl rm_highway -
     // keep in step): the terrace up to the plot's edge, then a straight ramp to the road's verge.
     // (it ends before the bridge south of the station begins: z 565..573 - as the shader)
-    if (z > 503.0f && z < 573.0f && x < 1654.0f && ad > kVerge) {
+    // (and only there, x over 1560: until 2027-01-01 the strip z 503..573 had no western end, and every road in it stood on a shelf
+    //  without banks - the castle lane beside the river, between walls of bare ground cut sheer, up to 9 m)
+    if (z > 503.0f && z < 573.0f && x < 1654.0f && x > 1560.0f && ad > kVerge) {
         const float a = x - kStationEdge, b = ad - kVerge;
         const float k = a <= 0.0f ? 0.0f : sstep(0.0f, 1.0f, a / (a + b));
         const float hz = a <= 0.0f ? h_nat : glm::mix(kStationH, h - cross_fall(ad), k);

@@ -198,7 +198,7 @@ void gp_distant_rock(inout vec3 colour, inout vec3 normal, vec3 wp, float dist, 
     // Keep distinct stone faces on tall walls and the undersides of ledges.
     float weight = farWeight * mix(0.22 + 0.32 * facing, 0.78, base);
     if (int(vTexParams.y - 0.5) == -10) weight *= 0.2;      // (the sea cliffs' black rock on a pale beach: its foot was painted sand)
-    if (rf_is_bluff()) weight *= 0.25;      // (the river's bluff: its beds are what is seen from the other side)
+    if (rf_is_bluff() || g_gp_front != vec3(0.0)) weight *= 0.25;      // (the river's bluff: its beds are what is seen from the other side; a road's cut face: the same)
 #ifdef VIBE_PART_BATCH
     // Close the remaining colour and lighting gap as coverage thins so
     // individual pixels at the far edge don't stand out against pale ground.
