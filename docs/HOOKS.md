@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1533 hooks.
+1534 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -124,6 +124,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_DLSS_FG` | `engine/vk_engine/render/dlss.cpp` |  | Working on it |
 | `VIBE_DLSS_RR_PRESET` | `engine/vk_engine/render/dlss.cpp` |  | Graphics quality rows (2026-11-23) |
 | `VIBE_DL_ONE_DRAW` | `engine/vk_engine/render/deferred_lighting.cpp` |  | Sky and pre-lit pixels skip the lighting shader (2026-12-20, "rplay") |
+| `VIBE_DL_ONE_PROGRAM` | `engine/vk_engine/render/deferred_lighting.cpp` | VIBE_DL_ONE_PROGRAM=1: every surface lit by the whole program, as before (to compare) | One program a kind of surface (2027-01-01) |
 | `VIBE_DOF_DEBUG` | `engine/vk_engine/render/post_fx.cpp` | VIBE_DOF_DEBUG=1: the depth of field's circles as colours (dof_comb.comp) | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_DUMP_DEFAULTS` | `engine/vk_engine/core/settings.cpp` | VIBE_DUMP_DEFAULTS=<file>: writes what a new installation starts with (the code's defaults, before any settings file is read) | "I want to change ..." -> open this |
 | `VIBE_DUMP_DELTA` | `engine/vk_engine/terrain/terrain_textures.cpp` | VIBE_DUMP_DELTA=<x>,<z>: the land's height above its baseline round that place, 3 m apart (cm), to the log. | Grass mask: the slope is never the saved one (2026-11-25) |
