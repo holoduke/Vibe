@@ -58,6 +58,7 @@ namespace {
 constexpr int kLevels = 3;
 constexpr int kStoneDrawBase = ScatterSet::kPlantSpecies * kLevels;
 constexpr int kDrawCount = kStoneDrawBase + scarpet::kShapes;
+constexpr int kFarTurf = 9;
 constexpr int kStoneKind = 13;
 static_assert(ScatterSet::kStoneSpecies0 == scarpet::kSpecies0 &&
               ScatterSet::kStoneSpecies1 + 1 == scarpet::kSpecies0 + scarpet::kShapes);
@@ -340,12 +341,24 @@ void PlantsSys::init_plant_gpu() {
         write_tuft_ground_bindings();
         eng.pg_->tuft_gen = 0;
         upload_tuft_ground(true);
+        // (the two small ones beside the large one: a first start waits no longer for three than it did for one. Without them the large one does their kinds)
+        jobs::Group beside;
+        for (int i = 0; i < 2; ++i) {
+            eng.pg_->tuft_only_module[i] = vkpipe::load_shader_module(eng.device_, sd + (i ? "/tuft_place_stones.comp.spv" : "/tuft_place_turf.comp.spv"));
+            if (!eng.pg_->tuft_only_module[i]) continue;
+            jobs::run_long(beside, [&, i] {
+                VkComputePipelineCreateInfo tci = cci;
+                tci.stage.module = eng.pg_->tuft_only_module[i];
+                if (vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &tci, nullptr, &eng.pg_->tuft_only[i]) != VK_SUCCESS) eng.pg_->tuft_only[i] = VK_NULL_HANDLE;
+            });
+        }
         eng.pg_->tuft_module = vkpipe::load_shader_module(eng.device_, sd + "/tuft_place.comp.spv");
         if (eng.pg_->tuft_module) {
             VkComputePipelineCreateInfo tci = cci;
             tci.stage.module = eng.pg_->tuft_module;
             vk_check(vkCreateComputePipelines(eng.device_, vkpipe::pipeline_cache(), 1, &tci, nullptr, &eng.pg_->tuft_pipeline), "tuft place pipeline");
         }
+        jobs::wait(beside);
         if (!eng.pg_->tuft_pipeline) log::warnf("[plants] tuft_place shader missing - no automatic grass");
         else log::infof("[plants] grass placed on the GPU: room for %u long tufts and %u turf clumps a list%s",
                         eng.pg_->tuft_room, eng.pg_->turf_room, eng.pg_->turf_room ? " (the turf replaces the raymarched lawn)" : "");
@@ -490,6 +503,8 @@ void PlantsSys::destroy_plant_gpu() {
     if (eng.pg_->sea_depth_frag) vkDestroyShaderModule(eng.device_, eng.pg_->sea_depth_frag, nullptr);
     if (eng.pg_->tuft_pipeline) vkDestroyPipeline(eng.device_, eng.pg_->tuft_pipeline, nullptr);
     if (eng.pg_->tuft_module) vkDestroyShaderModule(eng.device_, eng.pg_->tuft_module, nullptr);
+    for (VkPipeline p : eng.pg_->tuft_only) if (p) vkDestroyPipeline(eng.device_, p, nullptr);
+    for (VkShaderModule m : eng.pg_->tuft_only_module) if (m) vkDestroyShaderModule(eng.device_, m, nullptr);
     if (eng.pg_->tuft_sampler) vkDestroySampler(eng.device_, eng.pg_->tuft_sampler, nullptr);
     if (eng.pg_->tuft_view) vkDestroyImageView(eng.device_, eng.pg_->tuft_view, nullptr);
     if (eng.pg_->tuft_img) vmaDestroyImage(eng.allocator_, eng.pg_->tuft_img, eng.pg_->tuft_img_alloc);
@@ -895,7 +910,6 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
               0.60f, 1.20f, 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, kDebrisShape, 3,
               glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
         };
-        const int kFarTurf = 9;
         const int kFlora = 14;
         const bool heath_on = eng.pg_->heather_room > 0;
         // The sea grid round the camera (tuft_place.comp sea_at): nodes kept in a toroidal cache, a
@@ -1393,7 +1407,7 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
         for (int i = 0; i < 6; ++i) tp.planes[i] = fv.frustum.planes[i];
         tp.cam = glm::vec4(fv.eye_pos, occl ? eng.occl_mode_ : 0.0f);
         tp.prev_vp = eng.veg_cull_prev_vp_;
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.pg_->tuft_pipeline);
+        VkPipeline bound = VK_NULL_HANDLE;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.pg_->layout, 0, 1, &eng.pg_->set, 0, nullptr);
         if (log_grass) eng.prof_mark(cmd, "c_plants_cull");
         for (int k = 0; k < kGrassKinds; ++k) {
@@ -1405,6 +1419,10 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
             // (.w: 1 = the near ground's bake may be read; 3 = and the stone carpet is drawn - the grass gives way to it)
             const bool carpet = placement_threads[kStoneKind] > 0;
             tp.misc = glm::vec4(float(ScatterSet::kPlantSpecies + k * kGrassParams), (eng.rt_.terrain_raymarch_enabled ? 1.0f : 0.0f) + (relief ? 2.0f : 0.0f), eng.rt_.water_level, carpet ? 3.0f : 1.0f);
+            const VkPipeline only = k == 1 || k == kFarTurf ? eng.pg_->tuft_only[0] : k == kStoneKind ? eng.pg_->tuft_only[1] : VK_NULL_HANDLE;
+            static const bool one = std::getenv("VIBE_PLACE_ONE") != nullptr;      // VIBE_PLACE_ONE=1: every kind of grass, debris and stone placed by the one large program, as before 2027-01-01 (to compare)
+            const VkPipeline pipe = only && !one ? only : eng.pg_->tuft_pipeline;
+            if (pipe != bound) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, bound = pipe);
             vkCmdPushConstants(cmd, eng.pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tp), &tp);
             vkCmdDispatch(cmd, (placement_threads[k] + 127u) / 128u, placement_rows[k], 1);
             if (log_grass) eng.prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k == kStoneKind ? "c_place_stones" : k == 14 ? "c_place_flora" : k >= 10 ? "c_place_heath" : "c_place_other");

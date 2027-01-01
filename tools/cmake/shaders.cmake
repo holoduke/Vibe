@@ -161,6 +161,8 @@ foreach(PASS post_copy mblur dof_comb)
 endforeach()
 
 vibe_shader(veg_groups_hiz.comp veg_groups.comp STAGE comp DEFS -DVIBE_GROUP_HIZ=1 NOTE "Vegetation group terrain occlusion")
+vibe_shader(tuft_place_turf.comp tuft_place.comp STAGE comp DEFS -DVIBE_PLACE_ONLY=1 NOTE "the short grass alone")
+vibe_shader(tuft_place_stones.comp tuft_place.comp STAGE comp DEFS -DVIBE_PLACE_ONLY=9 NOTE "the stone carpet alone")
 vibe_shader(veg_vote.comp veg_cull.comp STAGE comp DEFS -DVIBE_VEG_VOTE=1 NOTE "Subgroup vegetation compaction")
 vibe_shader(terrain_patch.mesh terrain_patch.vert STAGE mesh DEFS -DVIBE_PATCH_MESH=1 NOTE "Patch meshlets")
 # The small plants' two other builds (scatter.frag "THREE BUILDS"): the loose stones, and the grass with the heath.
@@ -208,6 +210,8 @@ vibe_shader(deferred_lighting_half.frag deferred_lighting.frag STAGE frag DEFS -
 vibe_shader(deferred_lighting_pf_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 -DVIBE_LP_POSFETCH=1 NOTE "FP16 lighting position fetch")
 vibe_shader(deferred_lighting_amd_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 -DVIBE_TRACE_MESH_SNOW=1 NOTE "FP16 AMD lighting")
 vibe_shader(deferred_lighting_amd_pf_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 -DVIBE_TRACE_MESH_SNOW=1 -DVIBE_LP_POSFETCH=1 NOTE "FP16 AMD lighting position fetch")
+# compose.frag for a frame with the eye in clear air near the ground (COMPOSE_PLAIN, frame.cpp).
+vibe_shader(compose_plain.frag compose.frag STAGE frag DEFS -DCOMPOSE_PLAIN=1 NOTE "compose without lens, water, rainbow and planet")
 # compose.frag's sun shafts, added to the render-resolution scene colour BEFORE the upscaler, so their
 # edges are resolved over time with everything else.
 vibe_shader(sun_shafts.frag compose.frag STAGE frag DEFS -DSUN_SHAFTS=1 NOTE "compose sun-shaft variant")

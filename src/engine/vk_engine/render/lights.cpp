@@ -689,8 +689,23 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
         static_assert(kVlMaxRefs >= kVlMaxLights);
         if (n) lights::link_tree(tb.nodes.data(), int(tb.nodes.size()), R.ref, root, int(kVlMaxLights));
         if (!tb.nodes.empty()) std::memcpy(R.node, tb.nodes.data(), sizeof(VlNode) * tb.nodes.size());
+        // (the grid's squares: the lights that reach each, where they are few - light_tree.h list_reach. At night a town has hundreds: the tree's walk.)
+        static const bool no_reach = env_on("VIBE_NO_LIGHT_REACH");      // VIBE_NO_LIGHT_REACH=1: every surface walks the lights' tree, as before
         R.head = glm::vec4(0.0f);
-        R.head2 = glm::ivec4(int(n), 0, 0, 0);                 // (no grid)
+        if (!no_reach && n <= 256u) {
+            constexpr int G = int(kVlGrid);
+            constexpr float step = 0.5f * kVlCell;
+            static std::vector<glm::uvec2> mark(kVlGrid * kVlGrid);
+            const float cx = (std::floor(eye.x / step) - float(G / 2)) * step, cz = (std::floor(eye.z / step) - float(G / 2)) * step;
+            static std::vector<uint32_t> few(kVlMaxRefs - kVlMaxLights);
+            const bool beyond = lights::list_reach(lit.data(), int(n), mark.data(), G, cx, cz, step, few.data(), 0u, uint32_t(few.size()), 16u);
+            uint32_t used_refs = 0;
+            for (auto& c : mark) if (c.y && c.y != lights::kReachWalk) { used_refs = std::max(used_refs, c.x + c.y); c.x += kVlMaxLights; }
+            if (used_refs) std::memcpy(R.ref + kVlMaxLights, few.data(), sizeof(uint32_t) * used_refs);
+            std::memcpy(R.cell, mark.data(), sizeof(glm::uvec2) * mark.size());
+            R.head = glm::vec4(cx, cz, step, beyond ? 1.0f : 0.0f);
+        }
+        R.head2 = glm::ivec4(int(n), 0, 0, 0);                 // (no cell lists)
         static const bool no_reuse = env_on("VIBE_NO_LIGHT_REUSE");
         const bool reuse = !no_reuse && g_reuse && g_reuse_w > 0;
         R.head3 = glm::ivec4(n > 0 ? std::max<int>(int(tb.nodes.size()), 1) : 0, root, reuse ? g_reuse_w : 0, reuse ? g_reuse_h : 0);

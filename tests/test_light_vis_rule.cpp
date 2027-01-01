@@ -6,6 +6,7 @@
 #include "engine/sun_horizon.h"
 #include <glm/vec4.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <glm/vec2.hpp>
 #include <set>
@@ -103,6 +104,39 @@ TEST_CASE("light tree skip links preserve leaf and cluster order at each travers
             }
             REQUIRE(code == end);
         }
+    }
+}
+
+TEST_CASE("the squares' short lists hold every light that reaches them, in order", "[lightvis][lighting]") {
+    struct L { glm::vec4 pos_reach; };
+    constexpr int side = 48; constexpr float step = 12.f, cx = -300.f, cz = 120.f;
+    uint32_t seed = 7u;
+    const auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return float(seed >> 8) / 16777216.f; };
+    for (int count : {0, 1, 5, 29, 256}) {
+        std::vector<L> light(count);
+        const bool inside = count == 5;
+        for (auto& l : light)
+            l.pos_reach = inside ? glm::vec4(cx + 200.f + 100.f * rnd(), 9.f, cz + 200.f + 100.f * rnd(), 20.f)
+                                 : glm::vec4(cx + 700.f * rnd() - 60.f, 50.f * rnd(), cz + 700.f * rnd() - 60.f, 3.f + 61.f * rnd());
+        std::vector<glm::uvec2> cell(side * side);
+        std::vector<uint32_t> ref(count == 256 ? 900 : 28672);      // (256: too little room for all - the rest must say so)
+        const bool beyond = vibe::lights::list_reach(light.data(), count, cell.data(), side, cx, cz, step, ref.data(), 0u, uint32_t(ref.size()), 16u);
+        if (count <= 5) CHECK(!beyond);
+        if (count == 256) CHECK(beyond);
+        int walk = 0;
+        for (int i = 0; i < 20000; ++i) {
+            const glm::vec3 p(cx + step * side * rnd(), 60.f * rnd() - 5.f, cz + step * side * rnd());
+            const auto c = cell[int((p.z - cz) / step) * side + int((p.x - cx) / step)];
+            if (c.y == vibe::lights::kReachWalk) { ++walk; continue; }
+            REQUIRE(c.y <= 16u);
+            REQUIRE(c.x + c.y <= uint32_t(ref.size()));
+            for (uint32_t k = 1; k < c.y; ++k) REQUIRE(ref[c.x + k - 1] < ref[c.x + k]);
+            for (int l = 0; l < count; ++l)
+                if (glm::distance(p, glm::vec3(light[l].pos_reach)) < light[l].pos_reach.w)
+                    REQUIRE(std::find(&ref[0] + c.x, &ref[0] + c.x + c.y, uint32_t(l)) != &ref[0] + c.x + c.y);
+        }
+        if (count <= 5) CHECK(walk == 0);
+        if (count == 256) CHECK(walk > 0);
     }
 }
 

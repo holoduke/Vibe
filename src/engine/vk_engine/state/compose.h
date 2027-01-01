@@ -27,7 +27,9 @@ struct VulkanEngine::ComposeState {
     VkDescriptorSet        desc_sets[kHistorySlots]{ VK_NULL_HANDLE, VK_NULL_HANDLE };
     VkPipelineLayout       pipeline_layout = VK_NULL_HANDLE;
     VkPipeline             pipeline = VK_NULL_HANDLE;
-    std::future<VkPipeline> shafts, clouds, tunnel;
+    VkPipeline             plain = VK_NULL_HANDLE;              // compose_plain.frag: the eye in clear air near the ground (frame.cpp)
+    VkShaderModule         plain_module = VK_NULL_HANDLE;
+    std::future<VkPipeline> shafts, clouds, tunnel, plain_job;
     VkShaderModule         tunnel_module = VK_NULL_HANDLE;      // tunnel_light.frag (places/tunnels.cpp)
     VkPipeline             tunnel_pipeline = VK_NULL_HANDLE;
     VkShaderModule         frag_module = VK_NULL_HANDLE;

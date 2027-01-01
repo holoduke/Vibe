@@ -210,6 +210,15 @@ order. Placement, thinning, mesh choice and wind still use the original IDs.
 `tuft_place.comp` can reject a whole disc outside a side plane and uses the clump's own
 maximum height for the distant pixel test. The stone carpet keeps its separate schedule.
 
+`tuft_place.comp` is one source for nineteen kinds (grass, heath, litter, sea floor, flowers, stones), 1.4 MB as a
+program. The two kinds with the most candidates have small programs of their own since 2027-01-01, the same source built
+with `VIBE_PLACE_ONLY`: `tuft_place_turf.comp` (the short grass, near and far) and `tuft_place_stones.comp`. What they place is
+the same; the pass went from 1.04 to 0.89 ms in the wood by the river and from 0.99 to 0.79 ms in open land (RTX 4080,
+3440 x 1440 output at half scale; `VIBE_PLACE_ONE=1` uses the large program for all). The gain is the smaller program: the
+quick rejection of a candidate costs nothing that can be measured. Tried and left out: a work group that first gathers
+what its quick rejection leaves and then goes through that list side by side. The far grass took as long as before, and the
+stones and the near grass 0.3 ms longer, since they lie in heaps and the groups waited for the fullest.
+
 The two coarsest shrub index lists skip stem triangles with all three radii at or below
 25 and 50 mm respectively. [The cull shader](../../shaders/veg_stem_lod.glsl) falls back
 to a fuller list unless every omitted stem is already closed by the vertex shader.

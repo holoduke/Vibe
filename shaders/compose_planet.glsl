@@ -156,7 +156,7 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     float r = pc.atmo.z;                                       // camera distance from the planet centre (km)
     float alt = r - Rg;
     float k = smoothstep(0.10, 0.22, alt);
-    if (k <= 0.0 || dir.y >= 0.0) return vec4(0.0);
+    if (kPlain || k <= 0.0 || dir.y >= 0.0) return vec4(0.0);
     // Ray from (0, r, 0) against the sphere.
     float b = r * dir.y;
     float disc = b * b - (r - Rg) * (r + Rg);                 // (not r*r - Rg*Rg: that loses the altitude in rounding low down)

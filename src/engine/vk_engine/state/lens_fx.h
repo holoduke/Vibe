@@ -19,6 +19,7 @@ struct VulkanEngine::LensFxState {
     AtmoImage shimmer;
     uint32_t  sh_w = 0, sh_h = 0;
     bool      shimmer_on = false;      // drawn this frame (compose skips it otherwise)
+    bool      plain = false;           // this frame: a dry lens, no hot air, no rainbow, no ice halo (compose_plain.frag)
     // The block shared by this pass and compose.frag (binding 12 there): the moon, the lens,
     // the hot sources. Written with vkCmdUpdateBuffer each frame.
     VkBuffer      ubo = VK_NULL_HANDLE;

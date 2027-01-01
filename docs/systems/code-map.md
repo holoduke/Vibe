@@ -142,7 +142,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | `scatter.vert/.frag` | small plants, flowers, water lilies; built twice more, as `scatter_blades` (grass, heath) and `scatter_stones` (loose stones) | `rock_sdf.glsl` |
 | `veg_cull.comp` | tree culling + LOD on the GPU | |
 | `froxel_fog.comp` | volumetric fog, lake mist | |
-| `compose.frag` | sky fill, fog apply, tonemap, final image | |
+| `compose.frag` | sky fill, fog apply, tonemap, final image; `compose_plain.frag` is the same for most frames (`performance.md`, "The last pass as a plain picture") | |
 | `compose_planet.glsl`, `planet_relief.glsl` | the planet past the real landscape: its land, rivers and sea from 10 km up to orbit (home's mountains on it: `src/engine/home_mountains.h`; map: `assets/planet/relief.png`, made by `tools/planet/`) | |
 | `climate.glsl`, `climate_read.glsl`, `dry_ground.glsl` | how dry the country is, the dunes and red rock of the deserts, the ground's colour from green land to desert (the game's side: `src/engine/climate.cpp`; terrain.md, "Deserts and dry country") | |
 | `scene_ubo.glsl` | the scene uniform block shared by all | |

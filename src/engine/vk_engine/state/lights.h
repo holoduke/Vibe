@@ -7,7 +7,8 @@
 // binds light_list_buffer() and defines VL_SET / VL_BINDING before including light_list.glsl):
 //   the buffer is an array of kFrameOverlap REGIONS (one a frame in flight; this frame's is
 //   scene.lp_flags.w). A region is VlRegion below, std430, byte for byte:
-//     head   vec4   x, y = the grid's corner (chart x, z, m), z = a cell's side (m), w unused
+//     head   vec4   x, y = the grid's corner (chart x, z, m), z = a cell's side (m), w unused. With the tree: the squares of 12 m
+//                   that list the lights reaching them (light_list.glsl vl_square); z 0: not worked out, w 1: some light reaches beyond them
 //     head2  ivec4  x = lights in use, y = cells a side, z = cell refs in use, w = cap per cell
 //     light  VlLight[kVlMaxLights]   (4 vec4 each, see VlLight)
 //     cell   uvec2[kVlGrid^2]        (first ref, count) for cell (ix, iz) at iz * kVlGrid + ix
@@ -74,7 +75,7 @@ struct VlRegion {
     glm::ivec4 head2;
     VlLight    light[kVlMaxLights];
     glm::uvec2 cell[kVlGrid * kVlGrid];
-    uint32_t   ref[kVlMaxRefs];     // in tree mode, signed next code after each leaf
+    uint32_t   ref[kVlMaxRefs];     // in tree mode, signed next code after each leaf; from kVlMaxLights on the squares' short lists
     // the tree: x nodes in use (0: the grid is used), y the root (a node, or < 0 one light),
     // z the reuse buffer's width (half the render width; 0: no reuse), w its height
     glm::ivec4 head3;
