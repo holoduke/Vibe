@@ -113,10 +113,12 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
             }
         }
     };
+    std::string shared_fingers;
     if (motion_pack) {
         append_pack(motion_pack, "kimodo_aim_walk", "kimodo_aim_run", true);
         std::string folder(motion_pack);
         folder.resize(folder.find_last_of("/\\") + 1);
+        shared_fingers = folder + "soldier.qanim.hands";
         append_pack((folder + "escort.qanim").c_str(), "kimodo_guard_left", "kimodo_guard_right", false);
         append_pack((folder + "hit_motion.qanim").c_str(), "", "kimodo_die_", false);      // (being shot: anim/hit_takes.h)
         append_pack((folder + "hit_motion.qanim").c_str(), "", "kimodo_hit_", false);
@@ -143,11 +145,21 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
     }
     asset_bytes = asset.skeleton_blob.size() + asset.motion_blob.size();
     for (const auto& b : asset.clip_blobs) asset_bytes += b.size();
+    // Load only after all packs have their final indices. No sidecar is a normal install.
+    if (!std::getenv("VIBE_NO_FINGER_TRACKS")) {
+        const auto local = std::string(path) + ".hands";
+        // A LaFAN cook lives in the cache. It retains the shipped takes and shares their
+        // fingers with the motion packs. Both rig and individual take IDs must still match.
+        if (!fingers.load(local.c_str(), asset) && !shared_fingers.empty() && local != shared_fingers)
+            fingers.load(shared_fingers.c_str(), asset);
+        asset_bytes += fingers.bytes();
+    }
     return true;
 }
 
 bool AnimationSet::init(const AnimAsset& asset, std::string* why) {
     runtime.reset();
+    fingers = {};
     distant=std::make_unique<DistantPoseCache>();
     db = MotionDatabase{};
     std::unique_ptr<IAnimationRuntime> rt = create_runtime(asset, why);
@@ -323,6 +335,7 @@ void CharacterAnimator::reset() {
     reset_view_motion();
     recoil_t_ = 0.0f; reload_t_ = -1.0f; reload_w_ = 0.0f; equip_t_ = 1.0f;
     palm_reach_[0] = palm_reach_[1] = 0.f;
+    finger_weight_[0] = finger_weight_[1] = 0.f;
     travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
     sole_planted_[0] = sole_planted_[1] = false;
     aim_clip_t_ = 0.f;
@@ -1219,21 +1232,59 @@ void CharacterAnimator::hold_rim(int side, const AnimationSet::Hand& H, const st
     for (int j = 0; j < 3; ++j) pose_[size_t(H.thumb[j])].r = g.thumb[j];
 }
 
+namespace {
+constexpr float kFingerWeight = .68f;
+bool free_for_track(const CharacterAnimationInput& in, int side) {
+    return in.lod < 2 && !in.free_hands && in.dying <= 0.f &&
+           ((in.hold_hands | in.rest_hands) & (1u << side)) == 0;
+}
+}  // namespace
+
+// An arm can have its own take, e.g. a conversation over a seated pose. Follow that
+// take's clock, mask and fade, including when its time runs backwards. Gestures come last.
+void CharacterAnimator::layer_fingers(const CharacterAnimationInput& in, int side) {
+    if (layer_eff_ <= 0.f || set_.fingers.empty() || !free_for_track(in, side) || in.held != HeldItem::None) return;
+    const int wrist = set_.runtime->rig()[side ? Role::RightHand : Role::LeftHand];
+    if (wrist < 0) return;
+    const float w = layer_eff_ * set_.mask[int(layer_mask_)][size_t(wrist)];
+    HandPose key;
+    if (w > 0.f && set_.fingers.sample(layer_clip_, layer_t_, side, in.action_mirror, key))
+        wear_hand(side, key, w * kFingerWeight);
+}
+
 // A HAND THAT HOLDS NOTHING: what the caller says it does (free_hands: a dancer), else a living hand's own (anim/live_hands.h); the fingers and the
 // wrist trail behind a hand that is swung - against its own way through the air they open, with it they close. model_ is the pose without it.
-void CharacterAnimator::free_hand_at(const CharacterAnimationInput& in, int side, float dt) {
+void CharacterAnimator::free_hand_at(const CharacterAnimationInput& in, int side, float dt, ClipId take,
+                                     float seconds, bool mirror) {
     const AnimationSet::Hand& H = set_.hand[side];
     const int hd = set_.runtime->rig()[side == 0 ? Role::LeftHand : Role::RightHand];
     if (!H.ok || hd < 0) return;
     const glm::vec3 at(model_[size_t(hd)][3]);
+    const float since = time_ - free_t_[side];
     if (dt > 1e-4f) {
-        const float since = time_ - free_t_[side];
         const float out = since >= 0.0f && since < 0.15f && !in.teleported ? glm::dot((at - free_at_[side]) / dt, glm::mat3(model_[size_t(hd)]) * H.n0) : 0.0f;
         free_drag_[side] += (std::clamp(-0.16f * out, -0.34f, 0.34f) - free_drag_[side]) * (1.0f - std::exp(-dt * 0.69314718f / 0.05f));
     }
     free_at_[side] = at; free_t_[side] = time_;
     const float drag = free_drag_[side], pace = glm::length(glm::vec2(in.velocity.x, in.velocity.z)), going = std::clamp(std::max(pace, in.action_in_place && !in.free_hands ? 1.0f : 0.0f), 0.0f, 1.0f);
     HandPose p = in.free_hands ? in.free_hand[side] : idle_hand(in.variation, side, time_, in.dying > 0.0f ? 0.0f : 1.0f - going);
+    // A take suggests the shape in the air. Contact, signs, an explicit pose and item IK
+    // still own their fingers. The learned wrist is never applied, even to a free hand.
+    float& weight = finger_weight_[side];
+    if (!free_for_track(in, side) || take == kNoClip) weight = 0.f;
+    else if (!set_.fingers.empty()) {
+        HandPose key;
+        const bool found = set_.fingers.sample(take, seconds, side, mirror, key);
+        const bool reset = since < 0.f || since >= .15f || in.teleported || frame_jump_;
+        if (reset) weight = 0.f;
+        if (found || weight > 0.f) {
+            const float k = reset ? 1.f : 1.f - std::exp(-dt * 16.f);
+            if (found) finger_pose_[side] = weight == 0.f ? key : mix(finger_pose_[side], key, k);
+            weight += ((found ? kFingerWeight : 0.f) - weight) * k;
+            if (!found && weight < .001f) weight = 0.f;
+            if (weight > 0.f) p = mix(p, finger_pose_[side], weight);
+        }
+    }
     // (what it lies on, and the words: anim/hand_sense.h)
     float say_flex = 0.0f, say_aside = 0.0f; glm::vec3 lies(0.0f);
     static const bool kOldHands = std::getenv("VIBE_OLD_HANDS") != nullptr;      // VIBE_OLD_HANDS=1: free hands that do not know where they are, and no habits of both hands (to compare)
@@ -1398,7 +1449,7 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     // free arm's does in arms()); a gesture then does what it likes with its own hand.
     // Since 2026-12-24 every one lives (anim/live_hands.h), also far away: flat hands were what showed there.
     if (in.held == HeldItem::None && in.lod < 3)
-        for (int side = 0; side < 2; ++side) free_hand_at(in, side, dt);
+        for (int side = 0; side < 2; ++side) free_hand_at(in, side, dt, in.action_clip, t, in.action_mirror);
     // The life layers (life_layers.cpp): posture always; the rest for somebody who stays.
     if (in.action_in_place && tuning.balance_walk && in.lod==0 && !in.first_person) {
         if (in.teleported) balance_={};
@@ -4986,7 +5037,11 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             }
             return;
         }
-        if (free_arm) { free_hand_at(in, side, std::clamp(in.dt, 0.0f, 0.1f)); return; }
+        if (free_arm) {
+            free_hand_at(in, side, std::clamp(in.dt, 0.0f, 0.1f), cur_.clip, cur_.time, cur_.mirrored);
+            layer_fingers(in, side);
+            return;
+        }
         // Fingers close round the grip; the thumb swings in over them.
         for (int f = 0; f < 4; ++f) {
             const float k = f == 0 ? index_curl : 1.0f;

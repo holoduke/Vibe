@@ -109,6 +109,10 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
     posture_layer(in, sitting);                                   // a
     if (in.first_person || in.lod > 2) return;
     clip_layer(in, dt);                                           // b
+    // On a matched walk arms() supplies the free hand later. On a seat or a
+    // full-body action the upper-body layer has just replaced the base fingers.
+    if (base != 0 && layer_eff_ > 0.f)
+        for (int side = 0; side < 2; ++side) layer_fingers(in, side);
     seat_rest_layer(in, dt, sitting);
     if (in.lod > 1) return;
 
