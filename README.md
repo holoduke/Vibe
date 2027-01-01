@@ -10,29 +10,29 @@ We play the game, describe what feels wrong and tell the agents in plain languag
 
 **[Download for Windows](https://github.com/holoduke/Vibe/releases/latest)** · [Engine](#inside-the-engine) · [Game](#on-the-island) · [What’s next](#where-vibe-is-heading) · [Requirements](#system-requirements) · [Install](#play-on-windows) · [Build](#build-from-source) · [Website](https://vibethegame.com/)
 
-<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=film57">
-  <img src="docs/video/poster.png?v=film57" width="1080" alt="Play the trailer for Vibe, Chapter 1 — The Launch">
+<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=film58">
+  <img src="docs/video/poster.png?v=film58" width="1080" alt="Play the trailer for Vibe, Chapter 1 — The Launch">
 </a>
 
-**[Watch Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=film57)** · 6:40 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=film57)
+**[Watch Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=film58)** · 7:06 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=film58)
 
-[1:12 From space][space] · [1:27 Island life][island] · [1:46 The car park][cars] · [1:58 The power station][power] · [2:11 Up the volcano][hike] · [2:26 Through the mountain][tunnel] · [2:54 Neo City][neo] · [3:31 Five crashes][crash] · [4:01 Over the coast][coast] · [4:20 Two races][race] · [4:57 The beach bar][night] · [5:16 Boarding][morning] · [5:24 Flight and launch][flight] · [5:57 Speedboat and megalodon][boat] · [6:12 The club][club]
+[1:12 From space][space] · [1:32 Island life][island] · [1:58 The car park][cars] · [2:10 The power station][power] · [2:23 Up the volcano][hike] · [2:39 Through the mountain][tunnel] · [3:14 Neo City][neo] · [3:52 Five crashes][crash] · [4:22 Over the coast][coast] · [4:42 Two races][race] · [5:20 The beach bar][night] · [5:41 Boarding][morning] · [5:52 Flight and launch][flight] · [6:25 Speedboat and megalodon][boat] · [6:39 The club][club]
 
-[space]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=72.5
-[island]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=87.5
-[cars]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=106.5
-[power]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=118.5
-[hike]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=131
-[tunnel]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=146.5
-[neo]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=174
-[crash]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=211.5
-[coast]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=241
-[race]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=260
-[night]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=297.5
-[morning]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=316
-[flight]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=324.5
-[boat]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=357
-[club]: https://holoduke.github.io/Vibe/video/?play=1&v=film57&t=372.8
+[space]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=72.5
+[island]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=92
+[cars]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=118
+[power]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=130
+[hike]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=143.5
+[tunnel]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=159
+[neo]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=194
+[crash]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=232.5
+[coast]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=262
+[race]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=282.5
+[night]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=320.5
+[morning]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=341.5
+[flight]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=352
+[boat]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=385.5
+[club]: https://holoduke.github.io/Vibe/video/?play=1&v=film58&t=399.3
 
 ## Inside the engine
 
