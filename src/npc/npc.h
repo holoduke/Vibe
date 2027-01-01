@@ -580,7 +580,8 @@ public:
     void leave_fallen(int id, unsigned look);
     bool avoid_car(int id, const game::TrafficStep& move);
     void injury_pace(int id, float metres_per_second);  // zero releases the limit
-    bool fight(int id, bool on, glm::vec3 to = glm::vec3(0.0f), float speed = 0.0f, bool crouch = false, glm::vec3 face = glm::vec3(0.0f));
+    // (stance: combat::Stance, how he holds himself - it travels in View::mood; through: `to` is a point on his way, he does not slow down for it)
+    bool fight(int id, bool on, glm::vec3 to = glm::vec3(0.0f), float speed = 0.0f, bool crouch = false, glm::vec3 face = glm::vec3(0.0f), uint8_t stance = 0, bool through = false);
     // The authority supplies the same feet to traffic and pedestrians. Motion
     // entries follow feet in order. Position-only callers describe stationary players.
     struct WalkerMotion { uint32_t id; glm::vec2 velocity; };
@@ -683,7 +684,7 @@ public:
     // (driving toward it), with an officer in it; a patrol car of the traffic from then on. Its number, or -1 (no road
     // near, or no spot out of sight). IN A FULL WORLD (the usual case) no car is made: the farthest police car that
     // cruises unseen, idle or on its way along the course, is moved to that spot instead (uncalled: send it again).
-    int  add_police(glm::vec3 near, float back);
+    int  add_police(glm::vec3 near, float back, bool staged = false);      // (staged: a test's or a film's - in view too, as near as `back` says)
     // THE POLICE STATION (2026-12-13; npc/station_fleet.h, npc_station.cpp; before populate, after set_road): the police cars'
     // home. `cars` more police cars are made standing in its bays; every police car of the traffic drives there when its
     // patrol is over (its bay asked for first: one car a bay), stands a while, backs out and drives back to its beat - by

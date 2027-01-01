@@ -40,16 +40,17 @@ struct Style {
     float     tracer_dim;       // the others' strength 0..1
     float     eject_back;       // the ejection port behind the muzzle (m; 0: no casing)
     float     smoke;            // the muzzle's smoke puff, 0..1
+    bool      gas = true;       // burning gas (fx_ribbon.frag kind 20); false: a plain glow (the laser, a strike)
 };
 
 inline const Style& style_of(Gun g) {
     static const std::array<Style, 6> k = {{
         //  life   core  rays  ray   tongue  w      bright tint                       reach power  every dim   eject smoke
-        { 0.050f, 0.055f, 0,  0.00f, 0.10f, 0.020f, 5.0f, {1.00f, 0.30f, 0.80f},     4.0f, 2.0f,  1, 1.00f, 0.00f, 0.0f },   // laser: a small magenta pop
+        { 0.050f, 0.055f, 0,  0.00f, 0.10f, 0.020f, 5.0f, {1.00f, 0.30f, 0.80f},     4.0f, 2.0f,  1, 1.00f, 0.00f, 0.0f, false },   // laser: a small magenta pop
         { 0.050f, 0.090f, 4,  0.16f, 0.42f, 0.045f, 9.0f, {1.00f, 0.70f, 0.32f},     8.0f, 6.0f,  4, 0.00f, 0.36f, 0.6f },   // rifle: a star and a long tongue
         { 0.034f, 0.060f, 3,  0.07f, 0.13f, 0.040f, 7.0f, {1.00f, 0.74f, 0.38f},     5.5f, 4.0f,  0, 0.00f, 0.11f, 0.35f },  // pistol: small and quick
         { 0.060f, 0.140f, 6,  0.12f, 0.30f, 0.110f, 9.0f, {1.00f, 0.66f, 0.28f},     9.0f, 8.0f,  0, 0.00f, 0.00f, 1.0f },   // shotgun: wide
-        { 0.030f, 0.050f, 0,  0.00f, 0.00f, 0.000f, 6.0f, {1.00f, 0.80f, 0.50f},     0.0f, 0.0f,  1, 1.00f, 0.00f, 0.0f },   // a strike's flash on a hard surface
+        { 0.030f, 0.050f, 0,  0.00f, 0.00f, 0.000f, 6.0f, {1.00f, 0.80f, 0.50f},     0.0f, 0.0f,  1, 1.00f, 0.00f, 0.0f, false },   // a strike's flash on a hard surface
         { 0.045f, 0.075f, 3,  0.24f, 0.30f, 0.035f, 9.0f, {1.00f, 0.66f, 0.30f},     8.0f, 6.0f,  3, 0.00f, 0.36f, 0.6f },   // soldier's rifle: three long prongs (a flash hider), a shorter tongue, every 3rd a tracer
     }};
     return k[std::min<size_t>(size_t(g), k.size() - 1)];

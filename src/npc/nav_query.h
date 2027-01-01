@@ -21,7 +21,9 @@ struct CoverPoint {
     glm::vec3 pos{0.0f};
     glm::vec3 normal{0.0f, 0.0f, -1.0f};
     bool      low = true;
-    glm::vec3 step{0.0f};  // lateral offset to a visible, walkable point next to tall cover
+    bool      over = true; // a low one: he can rise and fire over it (not a van's tail: round its corner only)
+    float     top = 1.0f;  // ... and how high it is (m)
+    glm::vec3 step{0.0f};  // lateral offset to a visible, walkable point next to tall cover, or past a car's corner
     float round = 0.0f;    // a trunk: how far from its middle he stands; he keeps it between them as the threat goes round (0: not round)
     int vehicle = -1;      // view ID for cover that can drive away
 };
@@ -39,6 +41,36 @@ inline void trunk_cover(glm::vec3 mid, float radius, std::vector<CoverPoint>& ou
         p.round = off;
         out.push_back(p);
     }
+}
+
+// BEHIND A CAR (2027-01-01): not in the middle of its side, where the cabin is as high as he is, but crouched behind a wheel - the
+// bonnet or the boot before him to fire over, the corner half a metre off to lean round. Eight places, two at each side and two at
+// each end. `mid` its middle on the ground, hl / hw half its length and width, bonnet / boot how high they are (over kFireOver:
+// a van's, he fires round the corner only).
+constexpr float kFireOver = 1.30f;
+constexpr int kCoverPlayersCar = 1000000, kCoverParkedCar = 2000000;      // CoverPoint::vehicle of a players' car (+ its number), of one that is a place's
+inline void car_cover(glm::vec3 mid, float yaw, float hl, float hw, float bonnet, float boot, int vehicle, std::vector<CoverPoint>& out) {
+    const glm::vec3 f(std::sin(yaw), 0.0f, -std::cos(yaw)), r(std::cos(yaw), 0.0f, std::sin(yaw));
+    for (int e = 1; e >= -1; e -= 2)
+        for (int s = 1; s >= -1; s -= 2)
+            for (int end = 0; end < 2; ++end) {
+                const glm::vec3 along = f * float(e), beside = r * float(s);
+                CoverPoint p;
+                p.pos = mid + (end ? along * (hl + 0.48f) + beside * (hw - 0.42f) : beside * (hw + 0.48f) + along * (hl - 0.50f));
+                p.normal = end ? -along : -beside;
+                p.step = (end ? beside : along) * 0.62f;
+                p.top = e > 0 ? bonnet : boot;
+                p.over = p.top <= kFireOver;
+                p.vehicle = vehicle;
+                out.push_back(p);
+            }
+}
+
+// Does it stand between him and somebody that way (unit, level)? At a car's corner only until the line passes the corner.
+inline bool covers(const CoverPoint& c, glm::vec2 to) {
+    const float d = c.normal.x * to.x + c.normal.z * to.y;
+    const bool past = c.vehicle >= 0 && c.step.x * to.x + c.step.z * to.y > 0.0f;
+    return d >= (c.round > 0.0f ? 0.93f : past ? 0.77f : 0.35f);
 }
 
 class NavQuery {

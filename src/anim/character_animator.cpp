@@ -2495,6 +2495,11 @@ void CharacterAnimator::aim_spread(const CharacterAnimationInput& in, bool on_cl
         for (int i = 0; i < 3; ++i) rotate_in_model(rig[spine[i]], pitch_q(share * pitch * w[i] / wsum - crouch_bend / 3.0f));
     }
     if (kick > 0.0f && held_ == HeldItem::Rifle) rotate_in_model(rig[Role::Spine2], pitch_q(0.02f * kick));
+    if (std::abs(in.lean) > 1e-4f && !on_clip) {      // (out past a corner: the trunk goes over, the head stays nearer level)
+        const Role part[5] = { Role::Spine, Role::Spine1, Role::Spine2, Role::Neck, Role::Head };
+        constexpr float kShare[5] = { 0.38f, 0.34f, 0.28f, -0.30f, -0.25f };
+        for (int i = 0; i < 5; ++i) rotate_in_model(rig[part[i]], glm::angleAxis(-in.lean * kShare[i], az));
+    }
     if (!in.first_person) {
         rotate_in_model(rig[Role::Neck], pitch_q(0.20f * pitch));
         rotate_in_model(rig[Role::Head], pitch_q(0.30f * pitch));

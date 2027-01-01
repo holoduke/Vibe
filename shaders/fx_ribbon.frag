@@ -146,6 +146,45 @@ void main() {
         vec3 gas = mix(vec3(1,.26,.045),vec3(.39,.50,1),vacuum) * shear * (.68 + .57*eddy + .31*detail);
         gas += vec3(1.0,.62,.27)*hot*(1.15+.28*eddy) + vec3(.83,.91,1.0)*core*2.0;
         outColor = vec4(gas * edge * inten * vTint.x * (1.0-.55*vacuum),0.0);
+    } else if (kind == 20) {
+        // A GUN'S FLASH (player/gun_fx.cpp gunfx_draw): burning gas, torn and uneven, not a disc. vTint = (how much of it is left 1..0, its seed,
+        // 0 a tongue along its strip: uv.x from its root to its tip / 1 the burst at the muzzle: uv the quad's corners). It goes out from
+        // its thin places inward.
+        float left = vTint.x, seed = vTint.y, heat;
+        if (vTint.z < 0.5) {
+            float s = vUv.x, n = vnoise(vec3(s * 4.0 - seed, vUv.y * 1.7, seed * 7.0)), m = vnoise(vec3(s * 11.0 - seed * 3.0, vUv.y * 5.0, seed * 13.0));
+            float y = vUv.y + 0.5 * (n - 0.5) * s;
+            float body = mix(0.24, 0.86, smoothstep(0.0, 0.26, s)) * pow(max(1.0 - s, 0.0), 0.72);
+            heat = 1.0 - abs(y) / max(body, 0.02) - (0.9 * (0.55 - n) + 0.7 * (0.5 - m)) * (0.25 + s);
+            heat *= 1.05 - 0.55 * s;
+        } else {
+            float rr = length(vUv);
+            vec2 d = vUv / max(rr, 1e-3);
+            float n = vnoise(vec3(d * 1.9 + 7.0, seed * 5.0)), m = vnoise(vec3(d * 5.3 + 3.0, seed * 11.0 + rr * 2.0));
+            heat = 1.0 - rr / (0.30 + 0.62 * n * n + 0.34 * m);
+        }
+        heat -= 0.62 * (1.0 - left);
+        float a = smoothstep(0.02, 0.30, heat);
+        vec3 c = mix(vec3(1.15, 0.27, 0.05), vec3(2.6, 1.25, 0.42), smoothstep(0.06, 0.40, heat));
+        c = mix(c, vec3(5.2, 4.2, 2.9), smoothstep(0.42, 0.78, heat));
+        outColor = vec4(c * (a * inten * (0.35 + 0.65 * left)), 0.0);
+    } else if (kind == 21) {
+        // THE SMOKE A SHOT LEAVES BEFORE THE MUZZLE (player/gun_fx.cpp): a thin wandering wisp along its strip. vTint = (share of its life,
+        // its seed, how dense). It was two round puffs, lit yellow by the flash: balls that hung in the air.
+        float s = vUv.x, u = vTint.x, seed = vTint.y;
+        float c = vUv.y + 1.25 * (vnoise(vec3(s * 2.4 - u, seed * 5.0, u * 1.5)) - 0.5);
+        vec3 q = vec3(s * 3.4 - u * 1.3, c * 1.3, seed * 9.0 + u);
+        float n = vnoise(q) * 0.52 + vnoise(q * 2.7 + 3.1) * 0.31 + vnoise(q * 6.3 + 7.7) * 0.17;
+        float body = exp(-c * c * (7.0 - 3.5 * u)) * (1.0 - smoothstep(0.70, 1.0, abs(vUv.y)));
+        float a = body * smoothstep(0.0, 0.16, s) * (1.0 - smoothstep(0.50, 1.0, s)) * smoothstep(0.30 + 0.22 * u, 0.78, n + 0.22 * body);
+        a *= smoothstep(0.0, 0.10, u) * pow(1.0 - u, 1.4) * vTint.z;
+        float d_scene = 0.05 / max(1.0 - dz_std(texelFetch(u_scene_depth, ivec2(gl_FragCoord.xy), 0).r), 1e-7), d_here = 0.05 / max(1.0 - dz_std(gl_FragCoord.z), 1e-7);
+        a = clamp(a * smoothstep(0.0, 0.20, d_scene - d_here) * smoothstep(0.25, 0.80, d_here) * inten, 0.0, 1.0);
+        vec3 sun = scene.sun_color.rgb * scene.sun_color.a;
+        float fvis; vec3 flocal;
+        fxf_light(vWorld, normalize(vWorld - scene.camera_pos.xyz), fvis, flocal);
+        vec3 lit = vec3(0.60, 0.61, 0.63) * (sun * 0.60 * fvis + scene.sky_color.rgb * 0.55 + 0.02 + flocal * 0.4 / (1.0 + max(flocal.r, max(flocal.g, flocal.b))));
+        outColor = vec4(fxf_fog(lit * a, a, distance(vWorld, scene.camera_pos.xyz)), a);
     } else if (kind == 9) {
         // A jet's afterburner (airfield.cpp airfield_jet_fx): a soft-edged translucent body with a
         // thin bright core, additive; capped so the glare pass takes only a little of it (the plain

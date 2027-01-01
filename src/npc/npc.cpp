@@ -1143,14 +1143,14 @@ bool World::hold(int id, bool on, glm::vec3 face, float lasts) {
     return true;
 }
 
-bool World::fight(int id, bool on, glm::vec3 to, float speed, bool crouch, glm::vec3 face) {
+bool World::fight(int id, bool on, glm::vec3 to, float speed, bool crouch, glm::vec3 face, uint8_t stance, bool through) {
     Impl& w = *d_;
     if (w.is_replica || id < 0 || size_t(id) >= w.agents.size()) return false;
     Agent& a = w.agents[size_t(id)];
     if (a.kind != Kind::Person || a.hidden || a.gone > 0.0f) return false;
     if (!on) {
         if (!a.fight) return true;
-        a.fight = false; a.fight_v = 0.0f;
+        a.fight = false; a.fight_v = 0.0f; a.manner = 0;
         if (a.mood == Mood::Hide) a.mood = Mood::Calm;
         a.fight_back = a.fight_homed && a.role != Officer;      // (an officer: his car's call has him at once)
         a.fight_homed = false;
@@ -1160,7 +1160,7 @@ bool World::fight(int id, bool on, glm::vec3 to, float speed, bool crouch, glm::
     else if (a.fight_back) a.fight_homed = true;      // (taken again on his way back: home is still where it was)
     a.fight = true; a.fight_back = false;
     if (Item(a.item & 15) == Item::Phone || Item(a.item & 15) == Item::Cup || Item(a.item & 15) == Item::Clipboard) a.item = uint8_t(a.item & 0xF0u);      // (a busy officer called to the fight puts his phone away: npc/armed.h busy_officer)
-    a.fight_to = to; a.fight_v = std::max(speed, 0.0f); a.fight_crouch = crouch; a.fight_face = face;
+    a.fight_to = to; a.fight_v = std::max(speed, 0.0f); a.fight_crouch = crouch; a.fight_face = face; a.fight_stance = stance; a.fight_through = through;
     return true;
 }
 
@@ -1394,7 +1394,7 @@ void World::set_road_lines(const std::vector<RoadGraph::LineIn>& lines) {
     for (size_t i = 0; i < lines.size(); ++i) if (lines[i].closed) { w.graph_course = int(i); break; }
 }
 template<class Sim>
-static bool dispatch_lane(Sim& w, glm::vec3 near, float back, int& dir, float& at) {
+static bool dispatch_lane(Sim& w, glm::vec3 near, float back, int& dir, float& at, bool staged = false) {
     if (!w.road.at) return false;
     float s = 0.0f, g = 0.0f, d = 1e9f;
     if (!w.locate(near, -1.0f, s, g, d) || d > 600.0f) return false;
@@ -1403,13 +1403,13 @@ static bool dispatch_lane(Sim& w, glm::vec3 near, float back, int& dir, float& a
     dir=0; at=0.f;
     for (int k = 0; k < 8 && dir == 0; ++k) {
         const int dk = (k & 1) ? -1 : 1;
-        const float sk = w.wrap_s(s - float(dk) * (back + 60.0f * float(k / 2)));
+        const float sk = w.wrap_s(s - float(dk) * (back + (staged ? 9.0f : 60.0f) * float(k / 2)));
         glm::vec3 p; glm::vec2 rd;
         if (!w.road.at(sk, p, rd)) continue;
         const glm::vec2 fw = rd * float(dk), right(-fw.y, fw.x);
         p += glm::vec3(right.x, 0.0f, right.y) * kLane;
         if (w.space) {
-            if (w.space->seen(p, 220.0f)) continue;
+            if (!staged && w.space->seen(p, 220.0f)) continue;
             if (!w.space->free(vs_box(vs_key(VSys::Traffic, 0xFFFFF0u), p, yaw_of(fw), 2.85f, 1.2f))) continue;
         }
         bool clear = true;
@@ -1570,21 +1570,21 @@ bool World::police_stop(int id) {
     c.call_route = c.call_route == 2 ? 3 : 0;                            // (one off the course: at its scene there, as on arriving)
     return true;
 }
-int World::add_police(glm::vec3 near, float back) {
+int World::add_police(glm::vec3 near, float back, bool staged) {
     Impl& w = *d_;
     if (w.is_replica || !w.road.at) return -1;
     int dir=0;
     float at=0.f;
-    if (!dispatch_lane(w,near,back,dir,at)) return -1;
+    if (!dispatch_lane(w,near,back,dir,at,staged)) return -1;
     if (int(w.agents.size()) + 2 > kMaxAgents) {
         // THE WORLD IS FULL (the usual case): the farthest police car that cruises with nobody on a call, its officer in
         // it, out of every player's sight, is taken off the road where it was and put on this spot - unseen both ends.
-        int best = -1; float far = 2.0f * back;
+        int best = -1; float far = staged ? 200.0f : 2.0f * back;
         for (size_t i = 0; i < w.agents.size(); ++i) {
             const Agent& c = w.agents[i];
             if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.driverless || (c.call != 0 && c.call != 1) || c.cs != Cruise || c.out > 0 || c.depot) continue;      // (one on its way along the course too: uncalled, the hunt sends it again)
             if (response_of(c.look)!=Response::Patrol || c.officer < 0 || size_t(c.officer) >= w.agents.size() || !w.agents[size_t(c.officer)].hidden) continue;
-            if (w.space && w.space->seen(c.pos, 220.0f)) continue;
+            if (!staged && w.space && w.space->seen(c.pos, 220.0f)) continue;
             const float dn = glm::distance(c.pos, near);
             if (dn > far) { far = dn; best = int(i); }
         }

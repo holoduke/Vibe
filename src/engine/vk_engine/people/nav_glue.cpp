@@ -118,6 +118,39 @@ void nav_shutdown() {
 // Where somebody can hide within r of c: what the navmesh knows (walls, low things, standing cars) and behind the trees near him.
 void TownWorkSys::cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) {
     if (auto* q = nav_query()) q->cover_candidates(c, r, out);
+    // (THE CARS, 2027-01-01: behind their wheels, not in the middle of each side as the query has them - npc/nav_query.h car_cover. And
+    //  every car that stands there: the players' own and the parked ones were no cover at all.)
+    std::erase_if(out, [](const npc::CoverPoint& p) { return p.vehicle >= 0; });
+    const auto car = [&](glm::vec3 mid, float yaw, float hl, float hw, float bonnet, float boot, int id) {
+        if ((mid.x - c.x) * (mid.x - c.x) + (mid.z - c.z) * (mid.z - c.z) > r * r || std::abs(mid.y - c.y) > 4.0f) return;
+        const size_t n = out.size();
+        npc::car_cover(mid, yaw, hl, hw, bonnet, boot, id, out);
+        for (size_t k = n; k < out.size(); ++k) out[k].pos.y = eng.sys<CarGroundSys>().car_ground(out[k].pos.x, out[k].pos.z);
+    };
+    for (const npc::View& v : eng.npc_views_) {
+        if (v.kind != npc::Kind::Car || v.hidden || std::abs(v.speed) > 0.5f) continue;
+        const bool bus = (v.style & npc::kCarBus) != 0;
+        const npc::CarKindInfo& b = npc::car_body(v.look, bus);
+        float bonnet, boot; npc::car_tops(bus ? int(npc::kBus) : npc::car_kind(v.look), bonnet, boot);
+        if ((v.style & npc::kCarPolice) && npc::response_of(v.look) != npc::Response::Patrol) { bonnet = 1.2f; boot = 1.8f; }
+        car(v.pos, v.yaw, b.half_l, b.half_w - 0.07f, bonnet, boot, int(v.id));
+    }
+    for (size_t i = 0; i < eng.jeep_all_.size(); ++i) {
+        const JeepState& J = *eng.jeep_all_[i];
+        if (!J.loaded || !J.posed || glm::length(J.st.velocity) > 0.5f || J.st.body[1].y < 0.8f) continue;
+        float hx, z0, z1; J.body_box(hx, z0, z1);
+        const glm::vec3 f = -glm::vec3(J.st.body[2]), mid(J.st.body * glm::vec4(0.0f, 0.0f, 0.5f * (z0 + z1), 1.0f));
+        const bool big = z1 - z0 > 5.2f || hx > 1.1f;
+        car(glm::vec3(mid.x, eng.sys<CarGroundSys>().car_ground(mid.x, mid.z), mid.z), std::atan2(f.x, -f.z), 0.5f * (z1 - z0), hx, big ? 1.5f : 0.95f, big ? 1.9f : 1.08f, npc::kCoverPlayersCar + int(i));
+    }
+    {
+        std::vector<PkgNav> pn;
+        eng.sys<PackagesSys>().pkg_nav_list(pn);
+        for (const PkgNav& p : pn) {
+            const float fy = std::atan2(p.X[0][0], -p.X[0][2]) - 1.5707963f;
+            for (const glm::vec4& k : p.cars) car(glm::vec3(p.X * glm::vec4(glm::vec3(k), 1.0f)), k.w + fy, 2.25f, 0.92f, 0.95f, 1.08f, npc::kCoverParkedCar);
+        }
+    }
     int trees = 0;
     for (const auto& a : eng.wv_cols_) {
         const float x = 0.5f * (a.min.x + a.max.x), z = 0.5f * (a.min.z + a.max.z);

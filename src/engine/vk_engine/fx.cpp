@@ -884,6 +884,8 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
     smoke.v.clear(); glow.v.clear(); flash.v.clear(); flame.v.clear(); jflame.v.clear();
     smoke.eye = glow.eye = flash.eye = flame.eye = jflame.eye = eye;
     static RibbonBuilder rocketPlume,rocketSmoke;
+    static RibbonBuilder muzzle, wisps;      // (the guns' flashes: kind 20, and their smoke: 21)
+    muzzle.v.clear(); muzzle.eye = eye; wisps.v.clear(); wisps.eye = eye;
     static RibbonBuilder vapour;      // (the aircraft's vapour trails: kind 19)
     vapour.v.clear(); vapour.eye = eye;
     rocketSmoke.v.clear(); rocketSmoke.eye = eye;
@@ -1332,7 +1334,12 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
         gunfx_draw(fv.inv_view,
                    [&](glm::vec3 c, float r, glm::vec3 tint) { flash.billboard(c, r, cam_right, cam_up, tint); },
                    [&](const glm::vec3* p, const float* w, const float* a, glm::vec3 tint) { glow.strip({ p[0], p[1], p[2] }, { w[0], w[1], w[2] }, { a[0], a[1], a[2] }, tint); },
-                   min_w);
+                   min_w,
+                   [&](const glm::vec3* p, float w, float left, float seed, bool burst) {
+                       if (burst) muzzle.billboard(p[0], w, cam_right, cam_up, { left, seed, 1.0f });
+                       else muzzle.strip({ p[0], p[1] }, { w, w }, { 0.0f, 1.0f }, { left, seed, 0.0f });
+                   });
+        gunfx_wisps([&](glm::vec3 a, glm::vec3 b, float wa, float wb, glm::vec3 age_seed_dense) { wisps.strip({ a, b }, { wa, wb }, { 0.0f, 1.0f }, age_seed_dense); });
     } else
     // The armed NPCs' muzzle flashes (people/wanted_world.cpp): a hot core at the muzzle and a short tongue along the shot
     wanted_flashes([&](glm::vec3 p, glm::vec3 d, float k) {
@@ -1878,7 +1885,7 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
     // (rain on the GPU: engine/rain_params.h; VIBE_NO_GPU_RAIN=1: none at all, to measure what it costs)
     static const bool no_gpu_rain = std::getenv("VIBE_NO_GPU_RAIN") != nullptr;
     const RainGpu rain_gpu = no_gpu_rain ? RainGpu{} : rain_gpu_from(eng.env_->rain, eng.env_->snowfall, eng.wind_vel_, eng.rt_.water_enabled && eye.y < eng.rt_.water_level);
-    const size_t n_smoke = smoke.v.size()+rocketSmoke.v.size()+vapour.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
+    const size_t n_smoke = smoke.v.size()+rocketSmoke.v.size()+vapour.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size() + muzzle.v.size() + wisps.v.size();
     if (!rain_gpu.on && vols.empty() && eng.decals_.empty() && !any_glass && !eng.sys<WaterSys>().water_solver_drawing() && !gpu_particles_drawing() && !eng.blood_fluid_drawing() &&
         n_smoke + n_glow + n_flash + rocketPlume.v.size() + pwire.size() + cloth.v.size() + spray.v.size() + mist.v.size() + marks.v.size() + blood.v.size() + bstain.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
 
@@ -1904,6 +1911,7 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
     auto r_exhaust = put(rocketSmoke.v);
     auto r_vapour = put(vapour.v);
     auto r_flash = put(flash.v);
+    auto r_muzzle = put(muzzle.v), r_wisps = put(wisps.v);
     auto r_flame = put(flame.v);
     auto r_jflame = put(jflame.v);
     auto r_lbeam = put(lbeam.v);
@@ -2177,9 +2185,11 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
         draw(r_blood, 7.0f, 1.0f);
         draw(r_spray, 4.0f, 1.0f);
         draw(r_wmist, 8.0f, 1.0f);
+        draw(r_wisps, 21.0f, 1.0f);
         draw(r_glow,  1.0f, 1.0f);
         draw(r_rocket, 17.0f, 1.0f);
         draw(r_flash, 2.0f, 1.0f);
+        draw(r_muzzle, 20.0f, 1.0f);
         draw(r_flame, 9.0f, 1.0f);
         draw(r_jflame, 13.0f, 1.0f);
         draw(r_lbeam, 15.0f, 1.0f);

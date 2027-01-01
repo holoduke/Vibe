@@ -992,6 +992,32 @@ Each cause was found by tracing ONE officer in the log (`VIBE_LOG_WANTED=1`: a `
   two-hand stance - today it is the procedural spread alone. (3) A draw / holster motion (`equip`) driven by an input
   flag, and a pistol reload, would replace today's instant change and pause.
 
+## A shootout in the street: hiding, coming up, leaning out (2027-01-01)
+The owner: "improve shootout animations and effects ... from hiding to shooting". Filmed from beside the officers (below): behind a car
+they stood upright at the middle of its side, rose to their full height to fire and stayed up. Now:
+- **How one holds himself** is a `combat::Stance` (`npc/cover_stance.h`): half crouched over a bonnet, knees bent over something chest
+  high, leaning out left or right (standing or crouched), bent over while he runs under fire. `hold_of` gives the crouch and the lean,
+  `eye_of` the height he looks from. It goes to every machine in the manner's three bits of `View::mood`; `npc_world.cpp` makes the pose
+  (eased per body; the walking clip is off meanwhile: it pulled him upright on a sidestep). The trunk leans by
+  `CharacterAnimationInput::lean`.
+- **A car gives eight places** (`nav_query.h car_cover`): behind each wheel and at each corner of both ends, with the height of the
+  bonnet or the boot (`car_kinds.h car_tops`) and the step past the corner. Players' cars and the cars parked at a place count too.
+  Over a van's tail nobody can fire: round its corner only. `covers` says from which side a place still hides him.
+- **He does not come up the same way twice in a row by rule** (`Brain::rise`): over the car or round its corner, 45 in 100 the corner.
+  The others rise for one who runs only when nobody fires yet; before, one who was long on his way kept them all standing.
+- **Round his own car's corner**: the mover stops a quarter of a metre short of a point, `way_round_box` asked for less, and the way he
+  had from before led him back; he crept to and fro there. It asks for 0.42 m now, and past a corner the old way is thrown away.
+- **Away from the car's door at a run** (`car_entry.cpp people_entry`): who steps out is drawn by the door's plan and walks off what is
+  left between that place and his own afterwards; at a stroller's 0.35 m/s an officer shuffled along his car for four seconds under fire
+  while the simulation had him round the corner. With a gun in his hands: 3.2 m/s.
+- **No road flares at a shooting** (`security_world.cpp`): they burned on the road in the middle of it from the first shot.
+- Somebody who had the target in his sights under 6 s ago is on it again in half the time (`armed.h Gun::knew`).
+- **Shoes of a uniform are black** whatever pair the build has (`people_shoes.glsl`, `mh_people.h kIssuedShoes`).
+- To see it: `VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>]` stops patrol cars round the player, `VIBE_TEST_FIGHT=<frame>` lets
+  him fire back, `VIBE_FILM_CAM` with the mode `f` (and `n<k>`) films the nearest (k-th) of those who fight him, `VIBE_TEST_STANCE=<n>`
+  holds everybody with a gun in one stance. `VIBE_LOG_WANTED=1`: the trace line has where he goes and his stance.
+- Tests: `[squad]` (the places round a car, the stances, over and round by turns), `[duty]` (the corner with a mover that stops short).
+
 ## Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice")
 
 The owner: "at least 50 different police voices from various people. Put your hands up, You are under arrest etc. make
@@ -1138,6 +1164,12 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
   barrel (a star from in front, side ports), a tongue along the shot; random turn / size / stretch; 2-3 frames
   (`life_s`), HDR, drawn with the FX pass's flash / glow ribbons (no new shader). The player's own in first person is kept
   in the view's frame (follows the gun) at 0.6 x size. The old cube flash and the UBO muzzle light are off with it.
+- **The flash is torn gas, the smoke a wisp (2027-01-01)**: round discs and straight rays bloomed into a yellow ball, and the GPU dust
+  puff after each shot was a row of round yellow discs. A gun with `Style::gas` (all but the laser and a strike) draws `fx_ribbon.frag`
+  kind 20 instead: a burst seen from in front, a tongue along the shot and jets at right angles, their edges torn by noise, white inside,
+  orange outside, another shape every shot. After it one wisp a shot (kind 21, `gunfx_wisps`, a ring of 40): blown out along the shot,
+  slowed, rising, thinning, pulled into threads; lit by the sun and the sky, within `kSmokeNearM`.
+- A shot of the player filmed by a camera that is not his eye (a film, a story) starts at his gun, not before that lens.
 - **Muzzle light**: each live flash adds a warm light to the frame's light list (`gunfx_lights` before `light_list_fill`),
   reach 5.5-9 m, falling with the flash; LIGHT SPRITES (no shadow ray). `VIBE_GUNFX_SHADOW=<n>` gives the nearest n a shadow
   ray (40 m) - off by default: cheaper, and a test showed a magenta wash on the forecourt canopy at some shots (it shows

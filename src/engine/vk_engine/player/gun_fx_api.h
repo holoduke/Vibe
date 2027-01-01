@@ -31,11 +31,15 @@ void gunfx_tick(float dt, glm::vec3 eye);
 // Before the frame's light list is filled (descriptors.cpp): the muzzle lights.
 void gunfx_lights(const glm::mat4& inv_view);
 // The FX pass (fx.cpp): the flashes as billboards (centre, radius, HDR tint) and strips (3 points, half widths,
-// alphas, tint) of the existing flash / glow kinds. `min_w(p, w, px)`: no thinner than px render pixels.
+// alphas, tint) of the existing flash / glow kinds. `min_w(p, w, px)`: no thinner than px render pixels. `flame(p, w, left, seed, burst)`:
+// burning gas from p[0] to p[1], w its half width, or a burst round p[0] (fx_ribbon.frag kind 20).
 void gunfx_draw(const glm::mat4& inv_view,
                 const std::function<void(glm::vec3, float, glm::vec3)>& billboard,
                 const std::function<void(const glm::vec3*, const float*, const float*, glm::vec3)>& strip3,
-                const std::function<float(glm::vec3, float, float)>& min_w);
+                const std::function<float(glm::vec3, float, float)>& min_w,
+                const std::function<void(const glm::vec3*, float, float, float, bool)>& flame);
+// The smoke the last shots left (fx_ribbon.frag kind 21): from a to b, the half widths there, (share of its life, seed, how dense).
+void gunfx_wisps(const std::function<void(glm::vec3, glm::vec3, float, float, glm::vec3)>& draw);
 // RELOADING. The player's magazine for that gun (the laser's is not counted).
 gunfx::Ammo& gunfx_player_ammo(gunfx::Gun g);
 void gunfx_reset_player_ammo(game::Inventory inventory);

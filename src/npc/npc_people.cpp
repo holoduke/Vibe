@@ -2028,7 +2028,7 @@ void World::Impl::step_person(Agent& a, float dt) {
             // Report the distance actually travelled to the gait matcher.
             float pace=v;
             if (a.fight && a.role==Officer) {
-                const float brake=std::sqrt(2.f*9.f*std::max(0.f,dist-.18f));
+                const float brake=a.fight_through ? 1e3f : std::sqrt(2.f*9.f*std::max(0.f,dist-.18f));
                 pace=std::min({v,std::max(a.walk_v,0.f)+13.f*dt,brake});
             }
             const float st = std::min(pace*dt,dist);
@@ -2059,8 +2059,8 @@ void World::Impl::step_person(Agent& a, float dt) {
         }
         // (a soldier who stands in the fight holds his rifle at the ready as a guard at his post: the renderer's kStyleGuard)
         if (a.fight && dress_of(a.look) == Dress::Soldier) a.style = a.pose == Pose::Stand ? kStyleGuard : uint8_t(0);
-        a.mood = a.fight && a.fight_crouch && a.pose == Pose::Stand ? Mood::Hide : Mood::Calm;
-        a.manner = 0;
+        a.mood = a.fight && a.fight_crouch && a.pose != Pose::Run ? Mood::Hide : Mood::Calm;      // (walking too: a step aside behind his cover, crouched)
+        a.manner = a.fight ? a.fight_stance : 0;      // (npc/cover_stance.h)
         return;
     }
     // A civilian can break off a conversation or a wait at the kerb.

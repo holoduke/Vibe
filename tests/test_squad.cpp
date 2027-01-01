@@ -134,3 +134,64 @@ TEST_CASE("squad: no better place - he keeps the cover he has; he does not run t
     CoverPoint tree = c; tree.round = 0.7f; tree.normal = glm::normalize(glm::vec3(0.6f, 0, -1));
     CHECK(cover_score(tree, s.me, s.target, 60, false) < -1e8f);             // (beside a trunk, not behind it)
 }
+
+TEST_CASE("cover: behind a wheel, the bonnet or the boot to fire over, a van's corner to lean round", "[squad][fight]") {
+    std::vector<CoverPoint> c;
+    vibe::npc::car_cover(glm::vec3(0), 0.0f, 2.3f, 0.95f, 0.95f, 1.05f, 7, c);      // (the nose to -Z)
+    vibe::npc::car_cover(glm::vec3(20, 0, 0), 0.0f, 2.3f, 0.95f, 2.1f, 2.3f, 8, c);
+    REQUIRE(c.size() == 16);
+    for (const CoverPoint& p : c) {
+        const bool van = p.vehicle == 8;
+        const glm::vec3 at = p.pos - glm::vec3(van ? 20.0f : 0.0f, 0.0f, 0.0f);
+        CHECK((std::abs(at.x) > 0.95f + 0.3f || std::abs(at.z) > 2.3f + 0.3f));           // (outside the car, not in it ...)
+        CHECK(std::abs(at.x) < 0.95f + 0.6f); CHECK(std::abs(at.z) < 2.3f + 0.6f);        // (... and right beside it)
+        CHECK(p.over == !van); CHECK(p.low);
+        CHECK(glm::dot(p.normal, glm::normalize(-at)) > 0.0f);                            // (the car before him)
+        CHECK(std::abs(glm::dot(p.normal, p.step)) < 1e-4f);                              // (the step goes along the car, past its corner)
+        const glm::vec3 out = at + p.step;
+        CHECK((std::abs(out.x) > 0.95f || std::abs(out.z) > 2.3f));
+        CHECK(p.top == (at.z < 0.0f ? (van ? 2.1f : 0.95f) : (van ? 2.3f : 1.05f)));
+        // the car stands between him and somebody straight across it, not somebody on his own side
+        CHECK(vibe::npc::covers(p, { p.normal.x, p.normal.z }));
+        CHECK_FALSE(vibe::npc::covers(p, { -p.normal.x, -p.normal.z }));
+        // ... and past the corner it ends sooner than along the car
+        const glm::vec3 s = glm::normalize(p.step), past = glm::normalize(p.normal + s), along = glm::normalize(p.normal - s);
+        CHECK_FALSE(vibe::npc::covers(p, { past.x, past.z })); CHECK(vibe::npc::covers(p, { along.x, along.z }));
+    }
+}
+
+TEST_CASE("cover: how he holds himself - down, over, round the corner", "[squad][fight]") {
+    CHECK(over(0.95f) == Stance::Over); CHECK(over(1.15f) == Stance::OverHigh); CHECK(over(1.6f) == Stance::None);
+    // his eye is over what he fires over, and under it when he is down
+    for (float top : { 0.82f, 0.95f, 1.05f, 1.12f, 1.20f }) {
+        const Stance s = over(top);
+        CHECK(eye_of(s) > top + 0.10f); CHECK(eye_of(s) < 1.55f);
+        const Hold h = hold_of(s, true, false, false);
+        CHECK(1.58f - 0.56f * h.crouch - h.deep < 0.95f);
+    }
+    CHECK(hold_of(Stance::Left, false, true, false).lean < -0.3f); CHECK(hold_of(Stance::LowRight, false, true, false).lean > 0.3f);
+    CHECK(hold_of(Stance::LowRight, false, false, false).lean == 0.0f);      // (no lean before he aims)
+    CHECK(hold_of(Stance::Over, false, false, true).crouch > 0.0f); CHECK(hold_of(Stance::None, false, false, true).crouch == 0.0f);
+}
+
+TEST_CASE("squad: behind a car he comes up over it and round its corner, by turns, and is down in between", "[squad][fight]") {
+    std::vector<CoverPoint> c;
+    vibe::npc::car_cover(glm::vec3(0), 1.5708f, 2.3f, 0.95f, 0.95f, 1.05f, 7, c);      // (across the line of fire)
+    Brain b;
+    Sense s; s.hostile = s.sees = true; s.target = glm::vec3(0, 0, -25);
+    b.tick(s, 0.02f);
+    const CoverPoint* mine = nullptr;
+    for (const CoverPoint& p : c) if (p.normal.z < -0.9f) mine = &p;
+    REQUIRE(mine);
+    s.me = mine->pos; b.cover(mine);
+    int over_it = 0, round_it = 0, down = 0;
+    for (int i = 0; i < 50 * 40; ++i) {
+        const Order o = b.tick(s, 0.02f);
+        if (o.move) { const glm::vec3 d = o.go - s.me; const float l = glm::length(d); if (l > 1e-3f) s.me += d / l * std::min(l, o.speed * 0.02f); }
+        if (b.st != State::Fire) { s.me = mine->pos; continue; }
+        if (!b.up) ++down;
+        else if (o.stance == Stance::Over) ++over_it;
+        else if (o.stance == Stance::LowLeft || o.stance == Stance::LowRight) ++round_it;
+    }
+    CHECK(over_it > 100); CHECK(round_it > 100); CHECK(down > 200);
+}

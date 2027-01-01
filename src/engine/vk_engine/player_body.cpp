@@ -2668,7 +2668,7 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
             static const bool kOldShoes = std::getenv("VIBE_OLD_SHOES") != nullptr;      // VIBE_OLD_SHOES=1: everybody's shoes in the colours of their build (to compare)
             const uint32_t where = L.ctx ? L.ctx : d == npc::Dress::Beach ? uint32_t(mhp::kCtxBeach) : 0u;
             const bool uniform = job_outfit > 0 || staff || general || escort;
-            const int shoes = kOldShoes ? 0 : mhp::shoe_colour(person, where, uniform), nails = mhp::nail_polish(person, where, L.female, uniform);
+            const int shoes = kOldShoes ? 0 : mhp::shoe_colour(person, where, uniform), nails = uniform && !kOldShoes ? mhp::kIssuedShoes : mhp::nail_polish(person, where, L.female, uniform);
             L.row[5].w = (wear >= 0 ? L.row[5].w : 0.0f) + 2.0f * float(shoes + 12 * nails);
         }
     }

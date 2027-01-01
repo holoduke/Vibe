@@ -482,7 +482,8 @@ void CustodySys::security_tick(float dt) {
             for (const auto& u : pu) if (u.id == held->unit) up = u.pos;
             glm::vec2 to(held->pos.x - up.x, held->pos.z - up.z);
             const float l = glm::length(to);
-            if (l > 1.0f) {
+            // (nobody lays flares on the road where shots are fired: they burned between the two sides of a shootout from its first second)
+            if (l > 1.0f && held->kind != npc::IncidentKind::ShotsFired) {
                 to /= l;
                 const glm::vec2 side(-to.y, to.x);
                 // (a row across the lane the car came up, two thirds of the way to the hole, and one by the car)

@@ -11,6 +11,7 @@
 //          c   the same round the nearest police car that drives with its siren on (VIBE_TEST_SIREN=1: they all do)
 //          r   the same round the first of the nearest soldiers on the run (VIBE_TEST_SQUAD=1: twelve in one column)
 //          j   the same round one of the charter's aircraft (VIBE_TEST_CHARTER says which)
+//          f   the same round one of the armed people who fight the player, ahead: toward the player; n<k>: the k-th nearest to him when it begins
 //     options  e<0..1> how much the move is eased (0.5)   s<cm> how far a hand-held camera sways (0)
 //   A shot stands at its last key until the next one begins.
 #include <algorithm>
@@ -28,6 +29,7 @@ struct Key { glm::vec3 eye{ 0.0f }, look{ 0.0f }; float fov = 0.0f; };
 struct Shot {
     float from = 0.0f, secs = 1.0f, ease = 0.5f, sway = 0.0f;
     char mode = 'w';
+    int  nth = 0;
     std::vector<Key> keys;
     std::vector<float> at;      // each key's place along the move, 0 .. 1 (by how far the camera travels and turns between them)
 };
@@ -63,9 +65,10 @@ inline std::vector<Shot> parse(const char* text, int* bad = nullptr) {
             s.mode = m[0];
             for (size_t i = 1; i < m.size(); ++i) {
                 if (m[i] == 'e') s.ease = std::clamp(std::strtof(m.c_str() + i + 1, nullptr), 0.0f, 1.0f);
+                if (m[i] == 'n') s.nth = std::atoi(m.c_str() + i + 1);
                 if (m[i] == 's') s.sway = std::max(std::strtof(m.c_str() + i + 1, nullptr), 0.0f) * 0.01f;
             }
-            ok = s.mode == 'w' || s.mode == 'g' || s.mode == 'p' || s.mode == 'c' || s.mode == 'r' || s.mode == 'j';
+            ok = s.mode == 'w' || s.mode == 'g' || s.mode == 'p' || s.mode == 'c' || s.mode == 'r' || s.mode == 'j' || s.mode == 'f';
             for (size_t k = c3 + 1; ok && k <= one.size();) {
                 const size_t ke = std::min(one.find('/', k), one.size());
                 float v[7] = {}; int n = 0;

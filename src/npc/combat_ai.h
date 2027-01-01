@@ -21,6 +21,7 @@
 //   No longer hostile (the stars gone, arrested, dead): IDLE at once - the engine lets him go back to his day.
 #include <glm/glm.hpp>
 
+#include "npc/cover_stance.h"
 #include "npc/nav_query.h"
 #include "npc/squad.h"
 
@@ -78,6 +79,7 @@ struct Order {
     glm::vec3 go{0.0f};
     float     speed = 0.0f;
     bool      crouch = false;
+    Stance    stance = Stance::None;      // how he holds himself when he is not down (cover_stance.h)
     bool      sidestep = false;
     glm::vec3 face{0.0f};           // standing: turned to this
     bool      may_fire = false;     // the trigger (armed::Gun) may fire now
@@ -99,7 +101,7 @@ inline float cover_score(const CoverPoint& c, glm::vec3 me, glm::vec3 threat, fl
     const float nl = glm::length(n);
     if (nl < 1e-3f) return kNoCover;
     const float protect = glm::dot(n / nl, to_t / dt);
-    if (protect < (c.round > 0.0f ? 0.93f : 0.35f)) return kNoCover;      // (a trunk is narrow: right behind it, one or two of its places)
+    if (!covers(c, to_t / dt)) return kNoCover;      // (a trunk is narrow: right behind it, one or two of its places)
                        // (what covers him is not toward the threat)
     const float run = glm::length(p - m);
     if (run > kCoverRadius + 3.0f) return kNoCover;
@@ -153,6 +155,9 @@ struct Brain {
     float     t = 0.0f;             // seconds in this state
     float     phase = 0.0f;         // FIRE: seconds left of being down / up
     bool      up = true;            // FIRE: up (peeking, firing) or down
+    bool      aside = false;        // ... and up: round its side (CoverPoint::step), not over it
+    float     near_s = 0.0f;        // seconds he has been about there: close enough
+    bool      kneels = false;       // in the open: this one makes himself small to fire
     bool      known = false;        // he knows where the target was ...
     glm::vec3 last{0.0f};           // ... there
     float     unseen = 0.0f;        // seconds since he last saw the target
@@ -173,7 +178,18 @@ struct Brain {
 
     float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng >> 8) * (1.0f / 16777216.0f); }
     float rnd(float a, float b) { return a + (b - a) * rnd(); }
-    void enter(State s) { st = s; t = 0.0f; asked = false; }
+    void enter(State s) { st = s; t = 0.0f; asked = false; near_s = 0.0f; if (s == State::Fire) kneels = rnd() < 0.55f; }
+    // Up again: over what he hides behind or round its side - where both can be done not the same way every time, so nobody
+    // can wait for him with the sights on one place.
+    void rise(float s) {
+        up = true; phase = s;
+        aside = glm::dot(cover_at.step, cover_at.step) > 0.0f && (!cover_at.low || !cover_at.over || rnd() < 0.45f);
+    }
+    Stance stance_here() const {
+        const bool right = glm::dot(cover_at.step, glm::vec3(-cover_at.normal.z, 0.0f, cover_at.normal.x)) > 0.0f;
+        if (!cover_at.low) return glm::dot(cover_at.step, cover_at.step) > 0.0f ? (right ? Stance::Right : Stance::Left) : Stance::None;
+        return aside ? (right ? Stance::LowRight : Stance::LowLeft) : over(cover_at.top);
+    }
     // A shot of the target's passed near him.
     void shot_near() { suppress = std::min(1.0f, suppress + kSuppressHit); }
     // BARRED ON HIS WAY (2026-12-13, the engine: he has not moved for a second while told to - seen in the game: an officer
@@ -190,7 +206,7 @@ struct Brain {
     // The engine's answer to want_cover: the cover picked (null: none).
     void cover(const CoverPoint* c) {
         if (!c && st == State::Reposition && left_cover && !driven) {      // (no better place: he stays where he is)
-            enter(State::Fire); has_cover = true; up = true; phase = rnd(kPeekMin, kPeekMax);
+            enter(State::Fire); has_cover = true; rise(rnd(kPeekMin, kPeekMax));
             return;
         }
         has_cover = c != nullptr;
@@ -230,6 +246,7 @@ struct Brain {
             const bool ahead = glm::dot(a, b) > -0.25f * glm::length(a) * glm::length(b);
             o.may_fire = (s.mobile_officer || s.run_fire) && s.sees && ahead;
             o.speed = o.may_fire ? kRunV : kSprintV;
+            if (s.sees || suppress > 0.1f) o.stance = Stance::Over;      // (seen: bent over, not upright as at a run for the bus)
             if (o.may_fire) o.aim_k *= kRunAim;
         };
         switch (st) {
@@ -245,7 +262,8 @@ struct Brain {
                 enter(State::Fire);                                // (nothing to hide behind: he fights where he stands)
                 return tick_again(s, o);
             }
-            if (flat(s.me, cover_at.pos) < (glm::dot(cover_at.step, cover_at.step) > 0.0f ? 0.30f : kAtGoal) || t > kMoveGiveUp) { enter(State::Fire); up = false; phase = rnd(0.3f, 0.8f); return tick_again(s, o); }
+            if (flat(s.me, cover_at.pos) < kAtGoal) near_s += dt;
+            if (flat(s.me, cover_at.pos) < 0.32f || near_s > 0.5f || t > kMoveGiveUp) { enter(State::Fire); up = false; phase = rnd(0.3f, 0.8f); return tick_again(s, o); }
             run_to(cover_at.pos);
             break;
         case State::Fire: {
@@ -273,17 +291,21 @@ struct Brain {
             if (covered_here) {
                 phase -= dt;
                 if (phase <= 0.0f) {
-                    up = !up;
-                    phase = up ? rnd(kPeekMin, kPeekMax) : rnd(kHideMin, kHideMax) * (1.0f + 2.0f * suppress);
+                    if (!up) rise(rnd(kPeekMin, kPeekMax));
+                    else { up = false; phase = rnd(kHideMin, kHideMax) * (1.0f + 2.0f * suppress); }
                 }
-                if (!up && s.team.running > 0 && suppress < 0.5f) { up = true; phase = rnd(kPeekMin, kPeekMax); }      // (one of them runs: up, and fire)
+                // (one of them runs and nobody else fires for him: up. Until 2027-01-01 everybody rose while anybody ran: one who was
+                //  long on his way kept all the others standing beside their cars.)
+                if (!up && s.team.running > 0 && s.team.covering == 0 && suppress < 0.5f) rise(rnd(kPeekMin, kPeekMax));
                 if (up && suppress > kSuppressDown) { up = false; phase = rnd(kHideMin, kHideMax); }      // (pinned down)
             } else up = true;
-            if (covered_here && !cover_at.low && glm::dot(cover_at.step, cover_at.step) > 0.0f) {
-                o.go = up ? cover_at.pos + cover_at.step : cover_at.pos;
+            o.stance = covered_here ? stance_here() : kneels || suppress > 0.25f ? Stance::Over : Stance::None;
+            if (covered_here && glm::dot(cover_at.step, cover_at.step) > 0.0f) {
+                o.go = up && aside ? cover_at.pos + cover_at.step : cover_at.pos;
                 if (flat(s.me, o.go) > 0.30f) {
                     o.sidestep = o.move = true;
                     o.speed = 1.8f;
+                    o.crouch = cover_at.low;      // (a car's corner: he stays down on the way)
                     break;
                 }
             }

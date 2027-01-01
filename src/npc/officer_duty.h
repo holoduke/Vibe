@@ -128,7 +128,8 @@ inline bool way_round_box(glm::vec3 me, glm::vec3 goal, glm::vec3 c, float yaw, 
     if (!slab(a.x, d.x, bx) || !slab(a.y, d.y, bz)) return false;
     const float L = hl + 0.9f, X = hw + 0.8f;
     const float e = std::abs(a.y - L) + std::abs(b.y - L) <= std::abs(a.y + L) + std::abs(b.y + L) ? 1.0f : -1.0f;      // (the nearer end)
-    const float side = e * a.y < L - 0.25f ? (a.x >= 0.0f ? 1.0f : -1.0f) : (b.x >= 0.0f ? 1.0f : -1.0f);            // (not yet past the end: his own side)
+    // (the mover stops a quarter of a metre short of a point: with that same measure here he stood at the corner for good)
+    const float side = e * a.y < L - 0.42f ? (a.x >= 0.0f ? 1.0f : -1.0f) : (b.x >= 0.0f ? 1.0f : -1.0f);            // (not yet past the end: his own side)
     const glm::vec2 w(side * X, e * L);
     via = glm::vec3(c.x + r.x * w.x + f.x * w.y, me.y, c.z + r.y * w.x + f.y * w.y);
     return true;
