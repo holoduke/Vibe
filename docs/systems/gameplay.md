@@ -1081,6 +1081,27 @@ side. Degrees; "elbow" and "knee" are how far bent (0 straight).
   | goes back, firing | 3 / 6 back | 2 forward | 27 / 9 down | 30 / 9 down |
 
   The face at the sky while he ran and fired was the running pose's own head: the look that holds it lets go when the trigger is pulled.
+- **The sprint** (`anim/offline/sprint_form.cpp`, made into the takes by `vibe_animcook --sprints`): the sprint's takes are made ones, and in
+  them he lunged along - the hips at 0.79 - 0.85 legs, the free foot coming forward a hand over the road with its knee folded to 77 - 90
+  degrees. The track runner goes at 0.90 (0.83 - 0.97), the knee folding to 97 - 130. The hips are now at 0.88, the knee folds to 96 - 116,
+  and the foot he pushes off with goes up on its toes where the leg ends. Done in the takes and not on top of them in the game: a pose
+  raised afterwards made the standing foot slide. Costs nothing in the game.
+- **Aiming he stands tall**: knees 19 degrees bent, they were 32; walking with the gun up the hips are 2 cm higher (`aim_walk_up`; more
+  than that and the feet slide).
+- **A gun in the hands and nothing to shoot at yet**: no face looks up at the sky any more (one recorded walk has its performer looking 16
+  degrees up; officers walked on like that after a reload) - `posture_layer.cpp face_w_`.
+- **The player's pistol, low**: his right elbow was inside his belly, standing and running (up to 9 cm). Two reasons: the hold every officer
+  has (`anim/pistol_hold.h`, 20 cm further out since December) was written out a second time for the player and had been left behind - there is
+  one now -, and the rule that brings a rifleman's elbow in line with his hand worked at the belt too (`WeaponDef::r_inline_low`). Test `[pistol]`.
+- **Standing to aim, one foot is ahead of the other** (`tuning.aim_stance`, `feet()`), 19 cm, as everybody on film stands. He steps there when
+  he raises the gun and back when he lowers it, one foot after the other (the steps of a turn in place). Test `[stance]`.
+- **The flash by day** (`gun_fx.h day_size`, `day_light`): in ten minutes of filmed pistol and rifle fire in daylight hardly a shot shows one.
+  By day most shots keep a lick at the muzzle, one in four shows a flash, and it no longer lights the one who fires; at night as before. It
+  also sits at the muzzle: it stood 5 cm before it, where the gun had been before it kicked back.
+- **Automatic fire out of the low ready** (`arms()`, `gun_rot_t_`): a gun that hangs is turned and moved to where the hands can hold it, and
+  that answer stood still while a shot's kick lasted - in automatic fire to the end of the magazine. Thirty rounds left a barrel 13 degrees
+  beside the aim, and aiming the rifle lay 12 cm too high, on top of the shoulder beside the ear. The answer now goes as the gun comes up,
+  kick or no kick. Test `[sidestep]`.
 - **Shots in quick succession** throw the pistol 0.6 as far as a single one (`kick_gain_`).
 - **Going down out of a step** (`kneel_squat_`): what he was crouched by stays until the knee carries him, and he starts down while he still
   brakes; the crouch was switched off in one frame and the hips jumped up 20 cm.

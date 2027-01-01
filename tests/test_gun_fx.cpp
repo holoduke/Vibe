@@ -330,3 +330,17 @@ TEST_CASE("gunfx: a casing and a magazine fall, bounce low, never sink, and come
         if (!mag) REQUIRE(glm::length(glm::vec2(b.pos.x, b.pos.z)) < 4.0f);
     }
 }
+
+TEST_CASE("by day a gun's flash is small, one shot in four shows a real one; in the dark every one is whole", "[gunfx]") {
+    int big = 0; float sum = 0.0f;
+    for (int i = 0; i < 400; ++i) {
+        const float rot = 6.2831853f * (float(i) + 0.5f) / 400.0f, d = day_size(rot, 1.0f);
+        REQUIRE(day_size(rot, 0.0f) == 1.0f);
+        REQUIRE(d > 0.25f); REQUIRE(d < 0.75f);
+        REQUIRE(day_size(rot, 0.5f) > d);
+        big += d > 0.6f; sum += d;
+    }
+    REQUIRE(big == 100);
+    REQUIRE(sum / 400.0f < 0.50f);
+    REQUIRE(day_light(0.0f) == 1.0f); REQUIRE(day_light(1.0f) < 0.3f);
+}

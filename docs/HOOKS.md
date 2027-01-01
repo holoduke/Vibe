@@ -1212,7 +1212,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_CRAWL` | `engine/vk_engine/core/settings.cpp`, `game/player.cpp` | capture hook | Working on it |
 | `VIBE_TEST_CROWD_KILL` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_CROWD_KILL | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_TEST_DANCE` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_DANCE=<clip>: every dancer dances that one (each at his own beat into it: captures) | Fourth pass (2026-12-07): dance clips on the beat, groups that talk |
-| `VIBE_TEST_DASH` | (not committed yet) `engine/vk_engine/people/wanted_world.cpp` |  | Measured on real film (2027-01-01) |
+| `VIBE_TEST_DASH` | `engine/vk_engine/people/wanted_world.cpp` |  | Measured on real film (2027-01-01) |
 | `VIBE_TEST_DEBRIS` | `engine/vk_engine/terrain/ground_fx.cpp` | .z: VIBE_TEST_DEBRIS=1 draws the small debris magenta - scatter.frag | Road and paving debris |
 | `VIBE_TEST_DECALS` | `engine/vk_engine/render/gpu_decals.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
 | `VIBE_TEST_DEMO` | `engine/vk_engine/ui/ui_pause.cpp` |  |  |

@@ -18,12 +18,24 @@ struct RawClip {
     float            time_of(int f) const { return float(f) / info.sample_rate; }
 };
 
+// A SPRINT'S FORM (2027-01-01; anim/offline/sprint_form.cpp): the generated sprints go at 0.79 - 0.85 legs with the free foot coming forward a
+// hand over the road, its knee folded to 77 - 90 degrees - he lunges along. A runner filmed from the side goes at 0.90 (0.83 - 0.97), the knee
+// folds to 97 - 120, the heel by the other knee. The hips are raised, the free foot lifted to a runner's path, the foot he pushes off with
+// goes up on its toes where the leg ends. Only as far as the take runs (from 4 m/s).
+struct SprintForm { float raised = 0.0f, lifted = 0.0f, heel = 0.0f; };      // metres at most: the hips, a free ankle, a standing heel
+SprintForm sprint_form(const SkeletonDef& s, RawClip& c);
+
 // A KNEE THAT SNAPS (2026-12-25): the generated sprints push off onto a leg locked straight for two frames, and in the next the knee is
 // 40 - 57 degrees bent (1200 - 1700 degrees a second from nothing). Each knee's bend over the take becomes the smoothest curve near it -
 // the frames its foot stands in hold on to theirs `stand_weight` times as hard - and the ankle goes with it on its line from the hip.
 struct KneeEaseParams { float smooth = 1.0f, stand_weight = 12.0f, least_deg = 6.0f; };
 struct KneeEase { float moved = 0.0f, stand_moved = 0.0f; };      // metres an ankle moved at most: in the air, standing
 KneeEase ease_knees(const SkeletonDef& s, RawClip& c, const KneeEaseParams& p = {});
+
+// The two-bone fit of one leg of frame f to a target for its ankle: the knee's bend plane and the foot's orientation kept, bone lengths
+// unchanged (rot / pos: that frame's clip_fk, before the change).
+void solve_leg(const SkeletonDef& s, RawClip& c, int f, int A, int B, int C, const glm::vec3& target,
+               const std::vector<glm::quat>& rot, const std::vector<glm::vec3>& pos);
 
 // Every frame's knee bends (degrees), their step to the next frame, the ankles' height (cm) and the contacts, printed (a cook's --trace).
 void print_knees(const SkeletonDef& s, const RawClip& c);

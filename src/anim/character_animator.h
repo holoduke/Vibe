@@ -132,6 +132,7 @@ struct WeaponDef {
     //  worst of the cast is 24.7. vibe_animaimgrid hold measures it.)
     float     l_roll_twist = 2.1f;           // radians the support hand goes round the fore-end further when the forearm's pronation would be outside a person's range (anim/arm_swivel.h)
     float     r_follow = 0.35f, r_inline = 1.0f, r_elbow_top = 0.0f;
+    float     r_inline_low = 1.0f;           // ... of it while the gun is not at the eye (a pistol held low: in line, the elbow went into the belly)
     float     fp_follow = 1.0f;              // in the own view the hands turn on their grips this much of what they would (the shoulder does the rest; the hand keeps its look)
     float     fp_elbow_under = 0.66f;        // the support elbow in the own view: under the eye's line by at least this much of its distance out (0.5625 is the picture's lower edge at 90 degrees across 16:9)
     float     fp_pron_l = -50.0f, fp_pron_r = -10.0f;      // degrees: the forearms' pronation the own view's shoulder rule gives the support and the trigger arm (anim/arm_swivel.h arm_twist)
@@ -388,6 +389,8 @@ struct AnimTuning {
     float heel_ground = 0.9f;            // share of the higher ground behind the body a heel swung up there is not lifted by (downhill it went into the sprinter's hip)
     float sink_reach = 0.965f, sink_max = 0.06f;      // a held foot further off than this share of its leg brings the hips down to it (at most sink_max metres), up to a slow run
     float leg_soft_run = 0.02f;          // leg_soft more at a run
+    float aim_stance = 1.0f;             // standing and aiming, one foot ahead of the other (feet()); 0 side by side
+    float aim_walk_up = 0.021f;          // m the hips are higher walking with a gun up (feet())
     float run_fold = 1.78f;              // radians the trailing knee folds on the run at most, something in the hands (feet(); 0.30 more in a sprint)
     float step_plant = 0.84f;            // share of a step at which the foot is down: held in the world from there (1: as before, dragged along with the body for the rest of it)
     float slow_clip_stride = 1.35f;      // the stride a take that hardly travels (a pivot, a stop's last step) is stretched to at most (max_stride from 2 m/s on)
@@ -1037,7 +1040,9 @@ private:
     void  one_hand(const CharacterAnimationInput& in, float speed, float dt);
     glm::mat4 one_hand_frame(const glm::vec3& shoulder, float arm, float palm, const CharacterAnimationInput& in) const;
     float l_roll_s_ = 0.0f, l_roll_v_ = 0.0f; bool l_roll_init_ = false; int l_roll_pick_ = -1;      // (the support hand's place round the fore-end, eased: arms())
-    glm::vec3 gun_mov_s_{0.0f}, gun_mov_v_{0.0f}, gun_rot_s_{0.0f}, gun_rot_v_{0.0f}; bool gun_init_ = false;      // (the gun brought to the arms, eased: arms())
+    glm::vec3 gun_mov_s_{0.0f}, gun_mov_v_{0.0f}, gun_rot_s_{0.0f}, gun_rot_v_{0.0f}; bool gun_init_ = false;
+    glm::vec3 gun_mov_t_{0.0f}, gun_rot_t_{0.0f}; float gun_free_ = 0.0f, gun_turnw_ = 0.0f;      // (the answer before the last kick, and the weights it was made with)
+    // (the gun brought to the arms, eased: arms())
     glm::vec3 pole_prev_[2]{}; bool pole_prev_ok_[2] = { false, false };      // (each rifle arm's elbow side last frame: arm_pole's hint)
     std::vector<int> left_arm_;              // (the joints from the left collarbone down: given back to the clip while stowed)
     std::vector<int> right_arm_;             // (... and from the right collarbone down: a holstered gun's trigger arm, as the clip has it)
@@ -1142,7 +1147,8 @@ private:
     } kneel_;
     void   kneel_layer(const CharacterAnimationInput& in, float speed);
     void   posture_layer(const CharacterAnimationInput& in, glm::vec2 v_local, float speed);      // leaning into the gun (posture_layer.cpp)
-    float  fight_w_ = 0.0f, fight_wv_ = 0.0f, fight_turn_ = 0.0f, fight_turn_v_ = 0.0f;
+    float  fight_w_ = 0.0f, fight_wv_ = 0.0f, fight_turn_ = 0.0f, fight_turn_v_ = 0.0f, face_w_ = 0.0f;
+    glm::vec2 stance_[2]{};              // (aim_stance: where each foot stands off the pose's, model right and back)
     float  kneel_squat_ = 0.0f;          // what he is crouched by (m) while he goes down on it and gets up
     float     kick_gain_ = 1.0f;         // how hard the last shot threw it: less when the one before was just fired
     glm::vec2 kick_left_{0.0f};          // what the shot before this one still had the gun up by

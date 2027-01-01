@@ -50,6 +50,7 @@ struct TakeSource {
     bool        despike = false;      // one- and two-frame flicks of a joint taken out (remove_spikes, raw_clip.h; 2026-12-08)
     int         climb = 0;            // +1 a climb up, -1 down: its ground and height put right (fix_climb, raw_clip.h; 2026-12-09); -2 down, the ground only
     bool        separate_arms = false; // forearms / hands of the two arms out of each other (separate_arms, raw_clip.h; 2026-12-08)
+    bool        sprint_form = false;  // a made sprint raised to a runner's height, the free foot to a runner's path (sprint_form, raw_clip.h; 2027-01-01)
     bool        ease_knees = false;   // a knee that snaps in the swing bent and stretched evenly (ease_knees, raw_clip.h; 2026-12-25)
     bool        plant_toes = false;   // a loop whose stances are held by the ball of the foot, on the floor (plant_toes, raw_clip.h; 2026-12-25)
     int         free_arm = -1;        // with settle_feet: this arm (0 left, 1 right) hangs and swings (swing_free_arm, raw_clip.h)

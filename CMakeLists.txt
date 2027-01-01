@@ -719,6 +719,7 @@ target_link_libraries(vibe_mbricks PUBLIC vibe_anim PRIVATE motionbricks_static)
 add_library(vibe_anim_offline STATIC
     src/anim/offline/bvh.cpp
     src/anim/offline/raw_clip.cpp
+    src/anim/offline/sprint_form.cpp     # (2027-01-01: the made sprints given a runner's height and free leg)
     src/anim/offline/retarget.cpp
     src/anim/offline/cook.cpp
     src/anim/offline/motion_build.cpp

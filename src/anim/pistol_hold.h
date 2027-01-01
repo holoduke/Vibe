@@ -20,8 +20,7 @@ namespace vibe::anim::pistol {
 // grip on WeaponDef::grip_r, the muzzle 7.6 cm over and 17.5 cm in front of it - tools/weapons/make_pistol.py prints both).
 inline glm::vec3 service_muzzle() { return default_rifle().grip_r + glm::vec3(0.0f, 0.0760f, -0.1748f); }
 
-// The in-game grip and the animation tools use different ready poses, but
-// the same hand path and contact times for a reload.
+// The hand path and contact times of a reload.
 inline constexpr float reload_seconds = 2.2f;
 // A shot seen from outside (anim/pistol_kick.h, from a filmed one).
 inline constexpr float kKickFlip = 0.46f, kKickRise = 0.095f;
@@ -48,6 +47,7 @@ inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     w.l_fingers = glm::vec3(0.10f, 0.42f, -0.90f);
     w.l_thumb = glm::vec3(0.12f, 0.30f, -1.0f);
     w.l_inline = 0.0f;
+    w.r_inline_low = 0.2f;     // (2027-01-01: held low and running, the firing elbow was up to 9 cm inside the trunk; now 3 clear of it, the wrist 23 degrees bent)
     w.pose_l = HandPose{ { { 1.05f, 1.15f, 0.55f }, { 1.10f, 1.20f, 0.60f }, { 1.15f, 1.22f, 0.62f }, { 1.20f, 1.25f, 0.65f } },
                          { 0.03f, 0.0f, 0.02f, 0.04f }, { 0.30f, 0.12f, 0.20f } };
     w.shoulder_offset = glm::vec3(-0.15f, -0.06f, -0.40f);

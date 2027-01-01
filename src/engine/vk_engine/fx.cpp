@@ -1331,7 +1331,7 @@ void SmokeSys::render_fx(VkCommandBuffer cmd) {
     }
     // GUNFIRE'S LOOK (2026-12-13; player/gun_fx.cpp): every shot's flash - core, star, tongue - for the player and the NPCs
     if (gunfx_on()) {
-        gunfx_draw(fv.inv_view,
+        gunfx_draw(fv.inv_view, glm::smoothstep(-2.0f, 14.0f, eng.env_->sun_elev > -999.0f ? eng.env_->sun_elev : eng.rt_.sun_pitch_deg),
                    [&](glm::vec3 c, float r, glm::vec3 tint) { flash.billboard(c, r, cam_right, cam_up, tint); },
                    [&](const glm::vec3* p, const float* w, const float* a, glm::vec3 tint) { glow.strip({ p[0], p[1], p[2] }, { w[0], w[1], w[2] }, { a[0], a[1], a[2] }, tint); },
                    min_w,

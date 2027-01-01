@@ -35,6 +35,7 @@ struct GunFxState {
     struct BitSlot { gunfx::Bit b; glm::mat4 model{1.0f}, prev{1.0f}; bool fresh = true; bool pistol = false; };
     gunfx::Ring<BitSlot, 96> bits;      // (casings and magazines: the oldest goes when full)
     int mags_live = 0;
+    float day = 0.0f;      // (gunfx_draw: the frame before, for the lights)
     // near misses: a faint streak where a round passed the head
     struct Near { glm::vec3 a{0.0f}, b{0.0f}; float age = 0.0f; };
     gunfx::Ring<Near, 8> nears;
@@ -201,7 +202,7 @@ void gunfx_lights(const glm::mat4& inv_view) {
         LightIn l;
         l.pos = p + d * 0.18f;          // (a little ahead of the muzzle: the gun itself is not blown out or shadowed by its own barrel)
         l.reach = st.light_reach * f.scale;
-        l.col = st.tint * (st.light_power * k * f.scale);
+        l.col = st.tint * (st.light_power * k * f.scale * (st.gas ? gunfx::day_light(S.day) : 1.0f));
         l.size = 0.05f;
         l.falloff = 2.0f;
         l.flags = kVlSprite;
@@ -215,13 +216,14 @@ void gunfx_lights(const glm::mat4& inv_view) {
     }
 }
 
-void gunfx_draw(const glm::mat4& inv_view,
+void gunfx_draw(const glm::mat4& inv_view, float day,
                 const std::function<void(glm::vec3, float, glm::vec3)>& billboard,
                 const std::function<void(const glm::vec3*, const float*, const float*, glm::vec3)>& strip3,
                 const std::function<float(glm::vec3, float, float)>& min_w,
                 const std::function<void(const glm::vec3*, float, float, float, bool)>& flame) {
     if (!gunfx_on()) return;
     GunFxState& S = gs();
+    S.day = day;
     S.nears.each([&](const GunFxState::Near& n) {      // (a round that passed the head: a faint thin streak, a few hundredths of a second)
         const float k = 1.0f - n.age / 0.08f;
         const glm::vec3 pts[3] = { n.a, glm::mix(n.a, n.b, 0.7f), n.b };
@@ -233,8 +235,8 @@ void gunfx_draw(const glm::mat4& inv_view,
         const gunfx::Style& st = gunfx::style_of(f.gun);
         const float k = gunfx::flash_k(f.age, st.life_s);
         if (k <= 0.0f) return;
-        const glm::vec3 p = world_pos(f, inv_view), d = world_dir(f, inv_view);
-        const float sc = f.scale;
+        const glm::vec3 d = world_dir(f, inv_view), p = world_pos(f, inv_view) - d * (st.gas && !f.view_space ? 0.035f : 0.0f);      // (the gun has kicked back from where it was fired)
+        const float sc = f.scale * (st.gas ? gunfx::day_size(f.rot, day) : 1.0f);
         // BURNING GAS (2027-01-01: the discs and plain strips below bloomed into a yellow ball): a torn burst at the muzzle, the tongue
         // along the shot, a jet out of each port - another shape every shot and every picture of it
         if (st.gas) {

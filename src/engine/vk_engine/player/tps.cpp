@@ -591,42 +591,13 @@ void BodySys::held_weapon_def(anim::WeaponDef& w, bool rifle, bool third_person)
 
 // THE SERVICE PISTOL IN TWO HANDS, seen from outside (2026-12-10, agent "kit"; npc.h Item::Pistol - an officer on foot). The
 // same chain as a rifle's (CharacterAnimator::arms: the weapon's frame, the hands fitted to grip_r / grip_l, build_fit on
-// the body's own joints), with a pistol's measures - there is no stock and no fore-end:
-//   the "butt" is the slide's rear end, held out in front of the chest's middle (no shoulder to seat it in: stock 0 - the
-//     collarbone is not turned to it, the head not canted);
-//   LOW READY: both hands in front of the belly, the muzzle about 45 degrees down; running the same;
-//   AIMED (sight_aim): the rear sight on the line from the eye to the target at nearly arm's length (eye_relief 0.44 m);
-//   the SUPPORT HAND wraps the firing hand (fore_r 0: grip_l is the palm's own place, the fingers by pose_l): its palm on
-//     the grip's left side, the hand pointing forward and up from under the grip, the fingers closed round the front over
-//     the firing hand's, the thumb forward along the frame; both elbows down and out (no in-line elbow rule).
+// the body's own joints), with a pistol's measures - there is no stock and no fore-end;
+//   anim/pistol_hold.h says where it is held at the ready, aimed and in a reload.
 void BodySys::held_pistol_def(anim::WeaponDef& w) const {
-    const anim::WeaponDef& d0 = anim::default_rifle();
-    w = d0;
-    const glm::vec3 g = d0.grip_r;
-    w.muzzle = eng.pistol_muzzle_;
-    w.butt = glm::vec3(eng.pistol_muzzle_.x, eng.pistol_muzzle_.y, eng.pistol_muzzle_.z + 0.191f);       // (the slide's rear, on the bore)
-    w.sight = glm::vec3(eng.pistol_muzzle_.x, eng.pistol_muzzle_.y + 0.0185f, w.butt.z - 0.007f);    // (the rear notch)
-    w.stock = 0.0f;
-    w.fore_r = 0.0f;
-    w.grip_l = g + glm::vec3(-0.027f, -0.014f, 0.002f);
-    w.trigger = glm::vec3(-0.003f, 0.030f, -0.072f);
-    w.l_palm = glm::vec3(1.0f, 0.05f, -0.12f);
-    w.l_fingers = glm::vec3(0.10f, 0.42f, -0.90f);
-    w.l_thumb = glm::vec3(0.12f, 0.30f, -1.0f);
-    w.l_inline = 0.0f;
-    w.pose_l = anim::HandPose{ { { 1.05f, 1.15f, 0.55f }, { 1.10f, 1.20f, 0.60f }, { 1.15f, 1.22f, 0.62f }, { 1.20f, 1.25f, 0.65f } },
-                               { 0.03f, 0.0f, 0.02f, 0.04f }, { 0.30f, 0.12f, 0.20f } };
-    w.shoulder_offset = glm::vec3(-0.15f, -0.06f, -0.40f);
-    w.ready_shift = glm::vec3(0.0f, -0.24f, 0.13f);
-    w.ready_pitch = -0.80f; w.ready_yaw = 0.0f;
-    w.carry_yaw = 0.0f; w.carry_pitch = -0.80f; w.carry_roll = 0.0f;
-    w.carry_shift = w.ready_shift;
-    w.shoulder_pocket = glm::vec3(-0.16f, 0.20f, -0.50f);
-    w.eye_relief = 0.44f;
-    w.hip_fire_hold = 0.4f;
-    w.recoil_stroke = 0.025f; w.recoil_duration = 0.12f; w.recoil_pitch = 0.11f;
-    w.kick_flip = anim::pistol::kKickFlip; w.kick_rise = anim::pistol::kKickRise;
-    anim::pistol::configure_reload(w);
+    // (2027-01-01: the numbers every officer's has - anim/pistol_hold.h. They were written out here as well, and the low ready of 2026-12-13
+    //  and 12-25 went past this copy: at the belly 22 cm nearer, the player's own elbow was inside his chest - only without a holster to draw from)
+    w = anim::pistol::def(eng.pistol_muzzle_);
+    w.holster = anim::default_rifle().holster; w.draw_time = anim::default_rifle().draw_time;
 }
 
 // A LOW READY for a player seen from outside (2026-12-01, the owner: "more natural"): the stock at the
@@ -702,9 +673,11 @@ void BodySys::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
         {   // (how he holds himself: the trunk's lean from the hips to the neck, where the face points; degrees)
             const auto& rig = eng.anim_set_.runtime->rig(); const auto md = eng.body_animator_->model();
             const auto at = [&](anim::Role r) { return glm::vec3(md[size_t(rig[r])][3]); };
+            const auto across = [&](anim::Role l, anim::Role r) { const glm::vec3 x = at(r) - at(l); return glm::degrees(std::atan2(x.z, x.x)); };      // (0: square to the way the body faces, + turned right)
             const glm::vec3 up = at(anim::Role::Neck) - 0.5f * (at(anim::Role::LeftUpLeg) + at(anim::Role::RightUpLeg)), face = glm::normalize(glm::mat3(md[size_t(rig[anim::Role::Head])]) * glm::vec3(0.0f, 0.0f, -1.0f));
-            log::infof("[tps] posture: frame %llu lean %.1f face %.1f pitch %.1f hips %.2f reload %.2f", static_cast<unsigned long long>(eng.frame_number_), double(glm::degrees(std::atan2(-up.z, up.y))), double(glm::degrees(std::asin(glm::clamp(face.y, -1.0f, 1.0f)))),
-                       double(glm::degrees(pitch)), double(at(anim::Role::Hips).y), double(eng.body_animator_->debug().reload));
+            log::infof("[tps] posture: frame %llu lean %.1f face %.1f pitch %.1f hips %.2f reload %.2f; chest turned %.0f, hips %.0f, clip %s", static_cast<unsigned long long>(eng.frame_number_), double(glm::degrees(std::atan2(-up.z, up.y))), double(glm::degrees(std::asin(glm::clamp(face.y, -1.0f, 1.0f)))),
+                       double(glm::degrees(pitch)), double(at(anim::Role::Hips).y), double(eng.body_animator_->debug().reload), double(across(anim::Role::LeftArm, anim::Role::RightArm)), double(across(anim::Role::LeftUpLeg, anim::Role::RightUpLeg)),
+                       eng.body_animator_->debug().clip >= 0 ? eng.anim_set_.runtime->clip(eng.body_animator_->debug().clip).name.c_str() : "-");
         }
         log::infof("[tps] sight: frame %llu shouldered %.2f; head pitch %+.1f deg, line of sight %+.1f deg (the head %.1f deg down from it); recoil %.2f; eye to the rear sight %.3f m (%.3f m off its line: %+.3f to the side, %+.3f up); butt to the shoulder pocket %.3f m (to the shoulder joint %.3f m); weapon %d",
                    static_cast<unsigned long long>(eng.frame_number_), double(eng.body_animator_->sight_weight()),

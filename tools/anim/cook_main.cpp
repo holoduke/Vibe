@@ -206,6 +206,7 @@ static int sprints_main(int argc, char** argv) {
         if (!clip.name.starts_with("hy_sprint")) continue;
         anim::offline::TakeSource t{ clip.name.substr(3) + ".bvh", clip.name, clip.tags, false, true };
         t.ease_knees = !before;
+        t.sprint_form = !before;
         takes.push_back(t);
     }
     anim::offline::RetargetParams rp = anim::offline::smplh_params();

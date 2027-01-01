@@ -18,12 +18,16 @@ namespace { float smooth01(float x) { x = std::clamp(x, 0.0f, 1.0f); return x * 
 void CharacterAnimator::posture_layer(const CharacterAnimationInput& in, glm::vec2 v_local, float speed) {
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
     const bool can = !in.first_person && held_ == HeldItem::Rifle && !in.swimming && !in.seated && in.grounded && in.dying <= 0.0f && in.action_clip < 0 && !in.holstered && tuning.fight_posture > 0.0f;
-    if (in.teleported || !started_) { fight_w_ = fight_wv_ = fight_turn_ = fight_turn_v_ = 0.0f; }
+    if (in.teleported || !started_) { fight_w_ = fight_wv_ = fight_turn_ = fight_turn_v_ = face_w_ = 0.0f; }
     const float aim = smooth01(aim_w_);
     const float want_w = can ? std::max({ aim, reload_t_ >= 0.0f ? 1.0f : 0.0f, since_shot_ < 0.45f ? 1.0f : 0.0f }) : 0.0f;
     spring_to(fight_w_, fight_wv_, want_w, 0.06f, dt);
     const float w = std::clamp(fight_w_, 0.0f, 1.0f) * tuning.fight_posture * (1.0f - smooth01(kneel_.u)) * (1.0f - smooth01(std::clamp(2.0f * in.crouch, 0.0f, 1.0f)));
-    if (w < 1e-3f) { fight_turn_ = fight_turn_v_ = 0.0f; return; }
+    // (a gun in the hands and nothing to do with it yet: he still looks where he goes, not at the sky - one captured walk has its performer
+    //  looking 16 degrees up. The player's head is his view's)
+    face_w_ += ((can && !in.head_look_aim ? tuning.fight_posture : 0.0f) - face_w_) * (1.0f - std::exp(-dt / 0.12f));
+    if (w < 1e-3f) fight_turn_ = fight_turn_v_ = 0.0f;
+    if (std::max(w, face_w_) < 1e-3f) return;
     const IAnimationRuntime& rt = *set_.runtime;
     const Rig& rig = rt.rig();
     const int base = rig[Role::Spine], neck = rig[Role::Neck], head = rig[Role::Head], lu = rig[Role::LeftUpLeg], ru = rig[Role::RightUpLeg], hips = rig[Role::Hips];
@@ -55,8 +59,8 @@ void CharacterAnimator::posture_layer(const CharacterAnimationInput& in, glm::ve
     const glm::vec3 f = model_rotation(head) * glm::vec3(0.0f, 0.0f, -1.0f);
     const float face = std::asin(std::clamp(f.y, -1.0f, 1.0f));
     const float u = reload_u_, glance = reload_t_ >= 0.0f ? smooth01(std::clamp((u - 0.10f) / 0.14f, 0.0f, 1.0f)) * (1.0f - smooth01(std::clamp((u - 0.84f) / 0.14f, 0.0f, 1.0f))) : 0.0f;
-    const float top = glm::mix(std::clamp(in.aim_pitch, -0.9f, 0.7f) - 0.05f, -0.30f, glance);
-    if (const float over = (face - top) * w; over > 1e-4f) {
+    const float top = glm::mix(std::clamp(in.aim_pitch, -0.9f, 0.7f) - 0.05f, -0.30f, glance), walk = std::clamp(in.aim_pitch, 0.0f, 0.7f) + 0.06f;
+    if (const float over = std::max((face - top) * w, (face - walk) * std::min(face_w_, 1.0f)); over > 1e-4f) {
         glm::vec3 ax = glm::cross(f, glm::vec3(0.0f, 1.0f, 0.0f));
         if (glm::dot(ax, ax) > 1e-6f) {
             ax = glm::normalize(ax);

@@ -34,8 +34,8 @@ void gunfx_tick(float dt, glm::vec3 eye);
 void gunfx_lights(const glm::mat4& inv_view);
 // The FX pass (fx.cpp): the flashes as billboards (centre, radius, HDR tint) and strips (3 points, half widths,
 // alphas, tint) of the existing flash / glow kinds. `min_w(p, w, px)`: no thinner than px render pixels. `flame(p, w, left, seed, burst)`:
-// burning gas from p[0] to p[1], w its half width, or a burst round p[0] (fx_ribbon.frag kind 20).
-void gunfx_draw(const glm::mat4& inv_view,
+// burning gas from p[0] to p[1], w its half width, or a burst round p[0] (fx_ribbon.frag kind 20). `day` 0 dark .. 1 full daylight.
+void gunfx_draw(const glm::mat4& inv_view, float day,
                 const std::function<void(glm::vec3, float, glm::vec3)>& billboard,
                 const std::function<void(const glm::vec3*, const float*, const float*, glm::vec3)>& strip3,
                 const std::function<float(glm::vec3, float, float)>& min_w,

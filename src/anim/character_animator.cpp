@@ -1921,7 +1921,7 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
     // Let the knees take some weight in a stationary third-person pose.
     // Fade back to the captured leg motion as the first step starts.
     const float settle = balance && tuning.foot_ik && held_ == HeldItem::Rifle
-        ? .032f * smooth01(aim_w_) * (1.f-smooth01(speed/1.2f)) *
+        ? .010f * smooth01(aim_w_) * (1.f-smooth01(speed/1.2f)) *
           (1.f-smooth01(in.crouch*2.f)) * smooth01(equip_t_) * (1.f-reload_w_) : 0.f;
     const float total_drop = std::min(drop + settle + std::max(dip_, 0.0f), std::max(pose_[size_t(hips)].t.y - 0.42f, 0.0f));
     pelvis_drop_ = airborne ? 0.0f : total_drop;
@@ -2971,6 +2971,16 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             rel+=mdir*(.045f*arc);
             t.y+=.035f*arc;
         }
+        // A FIGHTER'S FEET (2027-01-01): on film nobody aims standing with his feet side by side - the support side's is a foot ahead, the
+        // other a little back. The place changes at once and the held foot steps to it (STEPS below); moving, it eases away.
+        {
+            const bool aims = tuning.aim_stance > 0.0f && full && on_ground && held_ == HeldItem::Rifle && !in.first_person && aim_w_ > 0.5f && speed < 0.15f &&
+                              glm::length(in.desired_velocity) < 0.1f && in.crouch < 0.1f && !in.kneel && !in.seated && in.dying <= 0.0f && in.action_clip < 0 && level_;
+            const glm::vec2 place = aims ? tuning.aim_stance * (side == 0 ? glm::vec2(-0.010f, -0.135f) : glm::vec2(0.020f, 0.080f)) : glm::vec2(0.0f);
+            if (in.teleported || (lock_[side].on && speed < 0.15f)) stance_[side] = place;
+            else if (lock_[side].step < 0.0f || speed >= 0.15f) stance_[side] += (place - stance_[side]) * (1.0f - std::exp(-dt / 0.10f));
+            rel += stance_[side];
+        }
         t.x = hipP.x + rel.x;
         t.z = hipP.z + rel.y;
         // Foot lock: a foot the capture has on the ground stays where it stands in the world
@@ -3307,6 +3317,9 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         offset-=.014f*load.y+.034f*load.z+.012f*std::abs(load.x);
     }
     offset-=gait.sink*(1.f-.7f*motion_.support*motion_.support)*personal;
+    // (walking with a gun up: the strafe takes go at 0.88 legs, people on film at 0.95 - docs/systems/gameplay.md "Measured on real film")
+    if (full && on_ground && !in.first_person && held_ == HeldItem::Rifle)
+        offset += tuning.aim_walk_up * w * smooth01(aim_w_) * smooth01((speed-.3f)/.9f) * (1.f-smooth01((speed-2.6f)/1.f)) * (1.f-smooth01(2.f*in.crouch)) * (1.f-smooth01(kneel_.u));
     if (reaction_.active() && on_ground && !in.first_person && air_.phase==AirPhase::Ground) {
         // Move the hips only after capturing both ankle targets. The other
         // leg takes the weight while the original stride continues.
@@ -4248,12 +4261,15 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             const glm::vec3 B0(W0 * glm::vec4(weapon.butt, 1.0f));
             const glm::vec3 mov = glm::vec3(W * glm::vec4(weapon.butt, 1.0f)) - B0;
             const glm::vec3 rot = quat_to_scaled_axis(glm::normalize(glm::quat_cast(glm::mat3(W) * glm::transpose(glm::mat3(W0)))));
-            if (!gun_init_ || in.teleported) { gun_mov_s_ = mov; gun_rot_s_ = rot; gun_mov_v_ = gun_rot_v_ = glm::vec3(0.0f); gun_init_ = true; }
+            if (!gun_init_ || in.teleported) { gun_mov_s_ = mov; gun_rot_s_ = rot; gun_mov_v_ = gun_rot_v_ = glm::vec3(0.0f); gun_mov_t_ = mov; gun_rot_t_ = rot; gun_free_ = free; gun_turnw_ = turn_w; gun_init_ = true; }
             const float dts = std::clamp(in.dt, 0.0f, 0.1f);
-            if (kick < 1e-3f) {          // (a shot's kick is the gun's own: the answer waits for it to be over)
-                spring_to(gun_mov_s_, gun_mov_v_, mov, tuning.gun_halflife, dts);
-                spring_to(gun_rot_s_, gun_rot_v_, rot, tuning.gun_halflife, dts);
-            }
+            // (a shot's kick is the gun's own: the answer waits for it to be over - what it was by the weights of then, and they go on: 2027-01-01,
+            //  it all stood still until the kick was over, which in automatic fire is the end of the magazine; a rifle that had hung across
+            //  the body fired thirty rounds 13 degrees aside, and aimed it lay 12 cm too high, on top of the shoulder)
+            const bool burst = kick >= 1e-3f && kick_gain_ < 1.0f;
+            if (kick < 1e-3f || burst) { gun_mov_t_ = mov; gun_rot_t_ = rot; gun_free_ = free; gun_turnw_ = turn_w; }
+            spring_to(gun_mov_s_, gun_mov_v_, gun_mov_t_ * std::clamp(free / std::max(gun_free_, 1e-3f), 0.0f, 1.0f), tuning.gun_halflife, dts);
+            spring_to(gun_rot_s_, gun_rot_v_, gun_rot_t_ * std::clamp(turn_w / std::max(gun_turnw_, 1e-3f), 0.0f, 1.0f), turn_w > 1e-3f ? tuning.gun_halflife : 0.03f, dts);      // (level to fire: as quick as it comes up)
             const float ra = glm::length(gun_rot_s_);
             const glm::quat q = ra > 1e-6f ? glm::angleAxis(ra, gun_rot_s_ / ra) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
             W = glm::translate(glm::mat4(1.0f), gun_mov_s_) * about(B0, q) * W0;
@@ -4469,7 +4485,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             const bool rifle_grip = held_ == HeldItem::Rifle && (side == 1 || weapon.fore_r > 0.0f);
             const float follow_k = rifle_grip ? (side == 1 ? 1.0f : 1.0f - reload_w_) * (1.0f - lowered) : 0.0f;      // (the trigger hand stays as it is through a reload)
             const float turn_k = follow_k * (in.first_person ? weapon.fp_follow : 1.0f);      // (how far the hand turns on its grip: less in the own view, where the shoulder does it)
-            const float elbow_top = side == 0 ? weapon.l_elbow_top : weapon.r_elbow_top, inline_k = side == 0 ? weapon.l_inline : weapon.r_inline;
+            const float elbow_top = side == 0 ? weapon.l_elbow_top : weapon.r_elbow_top, inline_k = side == 0 ? weapon.l_inline : weapon.r_inline * (in.first_person ? 1.0f : glm::mix(weapon.r_inline_low, 1.0f, std::clamp(sw, 0.0f, 1.0f)));
             // (an arm a person has - anim/arm_swivel.h arm_pole: the forearm's pronation and the upper arm's twist inside their ranges)
             float fp_top_y = 1e9f;      // (the own view: the support elbow's top, model y - under the picture, set with the shoulder below)
             const int chest_j = rig[Role::Spine2];
