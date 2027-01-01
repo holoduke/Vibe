@@ -3718,6 +3718,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     // caller's view frame is facing_yaw + aim_yaw, so what it draws at view * weapon_offset agrees).
     const glm::mat4 V = glm::translate(glm::mat4(1.0f), in.eye_local) *
                         glm::mat4_cast(quat_yaw(-std::clamp(in.aim_yaw, -tuning.aim_yaw_max, tuning.aim_yaw_max)) * rot_x(in.aim_pitch));
+    if (in.gun_lift > 1e-3f) off[3] += glm::vec4(glm::transpose(glm::mat3(V)) * glm::vec3(0.0f, in.gun_lift, 0.0f) + glm::vec3(0.0f, 0.0f, in.gun_back), 0.0f);
     glm::mat4 W = V * off;
     const glm::mat3 ready_frame(glm::mat3_cast(quat_yaw(-std::clamp(in.aim_yaw, -tuning.aim_yaw_max, tuning.aim_yaw_max))));      // (the view's frame without its pitch)
     // Seen from outside, a rifle is held into the shoulder. The frame above is the one the
@@ -4105,6 +4106,19 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 const glm::vec3 hf = glm::normalize(rel * glm::vec3(0.0f, 0.0f, -1.0f));
                 head_pitch_ = std::asin(std::clamp(hf.y, -1.0f, 1.0f));
             }
+            // (OVER HIS COVER, not before his eye: in.gun_lift up and in.gun_back toward him - and no further than both arms hold it,
+            //  their elbows still a little bent)
+            if (in.gun_lift > 1e-3f) out_of_line([&] {
+                A[3] += glm::vec4(glm::vec3(0.0f, in.gun_lift, 0.0f) - glm::normalize(d) * in.gun_back, 0.0f);
+                const int sj[2] = { rig[Role::LeftArm], rig[Role::RightArm] };
+                for (int it = 0; it < 6 && sj[0] >= 0 && sj[1] >= 0; ++it)
+                    for (int s2 = 0; s2 < 2; ++s2) {
+                        const RifleHand hh = rifle_hand(s2, A * offset_for(0.0f), glm::vec3(0.0f), 0.0f);
+                        const glm::vec3 r0 = wrist_at(s2, hh.grip, hh.a1, hh.n1) - own_pos(sj[s2]);
+                        const float over = glm::length(r0) - (own_l1[s2] + own_l2[s2]) * 0.94f;
+                        if (over > 0.0f) A[3] -= glm::vec4(glm::normalize(r0) * over, 0.0f);
+                    }
+            });
             W = blend_frames(W, A * offset_for(kick), sw);
             off = glm::inverse(V) * W;
             W_sight0 = A * offset_for(0.0f);             // (no recoil: where a shot leaves)

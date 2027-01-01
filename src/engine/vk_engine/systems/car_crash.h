@@ -48,6 +48,7 @@ template<> struct VulkanEngine::Sys<CarCrashSysTag> : SysBase {
     // ray through a window goes on), and what the shot does to it (car_damage::shot: scorch, tyre, engine, fire,
     // blowing up). car_shot_tick: the fires, the blasts, the flat tyres' sparks (car_damage_tick calls it).
     bool      car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::vec3& n_out, JeepState*& car, size_t* panel = nullptr);
+    JeepState* car_at(glm::vec3 p, float skin) const;      // the car whose body holds that place (its box and `skin` m round it): a round its collision hull stopped between two panels
     void      car_shot_apply(JeepState& car, glm::vec3 hit, glm::vec3 dir, bool ours,
                              size_t panel = SIZE_MAX, glm::vec3 normal = {}, float scale = 1.f);
     void      car_shot_tick(float dt);

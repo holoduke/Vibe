@@ -156,8 +156,16 @@ bool VulkanEngine::film_view(glm::vec3 body, glm::vec3& eye, glm::vec3& look, fl
         static glm::vec3 at{ 0.0f }, dir{ 0.0f, 0.0f, -1.0f };
         static uint64_t last = 0;
         const bool men = s.mode == 'r';
+        static int nth = 0;
+        if (nth != s.nth) { nth = s.nth; car = -1; last = 0; }
         const auto runs = [&](const npc::View& v) { return men ? v.kind == npc::Kind::Person && !v.hidden && v.pose == npc::Pose::Run && npc::dress_of(v.look) == npc::Dress::Soldier : v.kind == npc::Kind::Car && !v.hidden && (v.style & npc::kCarPolice) && (v.style & npc::kCarSiren) && !(v.style & npc::kCarCarried); };
-        if (car < 0) {
+        if (car < 0 && !men && nth > 0) {      // (n<k>: the k-th nearest that stands)
+            std::vector<std::pair<float, int>> stand;
+            for (size_t n = 0; n < npc_views_.size(); ++n)
+                if (const npc::View& v = npc_views_[n]; v.kind == npc::Kind::Car && !v.hidden && (v.style & npc::kCarPolice) && std::abs(v.speed) < 0.5f) stand.push_back({ glm::distance(npc_views_[n].pos, player_.position), int(n) });
+            std::sort(stand.begin(), stand.end());
+            if (size_t(nth) <= stand.size() && stand[size_t(nth) - 1].first < 90.0f) { car = stand[size_t(nth) - 1].second; log::infof("[film] beside police car %d that stands %.0f m away", car, double(stand[size_t(nth) - 1].first)); }
+        } else if (car < 0) {
             float best = 1e9f;
             for (size_t n = 0; n < npc_views_.size(); ++n)
                 if (runs(npc_views_[n]) && npc_views_[n].speed > (men ? 2.0f : 12.0f))

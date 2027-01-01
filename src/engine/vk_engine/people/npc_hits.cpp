@@ -217,7 +217,7 @@ void InjurySys::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual, b
                 av.hit_age=0.f;
                 ++av.hit_seq;
                 // carried off his place along the shot, as far as there is room (anim/stagger.h)
-                if (!car && v.pose!=npc::Pose::Sit && injury.gait.low<.1f && injury.hits<2) {
+                if (!car && v.pose!=npc::Pose::Sit && npc::mood_of(v.mood)!=npc::Mood::Hide && injury.gait.low<.1f && injury.hits<2) {      // (crouched behind his cover: the flinch alone, no reeling upright)
                     glm::vec3 way(dir.x,0,dir.z);
                     if (glm::dot(way,way)>1e-4f) {
                         way=glm::normalize(way);

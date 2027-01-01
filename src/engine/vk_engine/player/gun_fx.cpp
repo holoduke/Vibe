@@ -38,8 +38,8 @@ struct GunFxState {
     // near misses: a faint streak where a round passed the head
     struct Near { glm::vec3 a{0.0f}, b{0.0f}; float age = 0.0f; };
     gunfx::Ring<Near, 8> nears;
-    struct Wisp { glm::vec3 pos{0.0f}, dir{0.0f}, vel{0.0f}; float seed = 0.0f, age = 0.0f, life = 1.0f, dense = 0.0f; };
-    gunfx::Ring<Wisp, 40> wisps;
+    struct Wisp { glm::vec3 pos{0.0f}, dir{0.0f}, vel{0.0f}; float seed = 0.0f, age = 0.0f, life = 1.0f, dense = 0.0f, scale = 1.0f; };
+    gunfx::Ring<Wisp, 72> wisps;
 };
 GunFxState& gs() { static GunFxState s; return s; }
 bool lg() { static const bool l = std::getenv("VIBE_LOG_GUNFX") != nullptr; return l; }      // VIBE_LOG_GUNFX=1: once a second the live flashes, shots and strikes made
@@ -95,6 +95,12 @@ void gunfx_shot(glm::vec3 muzzle, glm::vec3 dir, gunfx::Gun g, bool view_space, 
         S.wisps.push({ muzzle, dir, shooter_vel, S.rng.next(), 0.0f, 0.75f + 0.5f * S.rng.next(), st.smoke });
 }
 
+void gunfx_wisp(glm::vec3 pos, glm::vec3 dir, float dense, float scale, float life) {
+    GunFxState& S = gs();
+    if (!gunfx_on() || glm::distance(pos, S.eye) > gunfx::kSmokeNearM) return;
+    S.wisps.push({ pos, dir, glm::vec3(0.0f), S.rng.next(), 0.0f, life * (0.7f + 0.6f * S.rng.next()), dense, scale });
+}
+
 bool gunfx_impact(glm::vec3 pos, glm::vec3 n, glm::vec3 incoming, int mat, float floor_y) {
     if (!gunfx_on()) return false;
     GunFxState& S = gs();
@@ -104,9 +110,10 @@ bool gunfx_impact(glm::vec3 pos, glm::vec3 n, glm::vec3 incoming, int mat, float
     if (m == impact_sparks::Mat::Earth || m == impact_sparks::Mat::Glass) return false;
     if (glm::distance(pos, S.eye) > 150.0f) return false;
     ++S.impacts;
+    if (lg() && S.impacts <= 12) log::infof("[gunfx] strike %d at (%.1f, %.1f, %.1f), material %d, off (%.2f, %.2f, %.2f)", S.impacts, double(pos.x), double(pos.y), double(pos.z), mat, double(n.x), double(n.y), double(n.z));
     if (m == impact_sparks::Mat::Stone || m == impact_sparks::Mat::Metal) {
         gunfx::Flash f = gunfx::make_flash(pos + n * 0.03f, n, gunfx::Gun::Impact, S.rng);
-        if (m == impact_sparks::Mat::Metal) f.scale *= 1.3f;
+        if (m == impact_sparks::Mat::Metal) f.scale *= 0.85f;
         S.flashes.push(f);
     }
     if (!gpup::on()) return false;
@@ -134,11 +141,17 @@ bool gunfx_impact(glm::vec3 pos, glm::vec3 n, glm::vec3 incoming, int mat, float
         c.size = 0.007f; c.size_jit = 0.5f; c.life = 2.0f; c.life_jit = 0.4f;
         c.color = glm::vec3(0.46f, 0.45f, 0.43f); c.floor_y = floor_y;
         gpup::emit(c);
-        gpup::Burst d; d.kind = gpup::Dust; d.count = 5;        // the puff, lit by the scene, lingering
-        d.pos = pos + n * 0.08f; d.pos_jit = glm::vec3(0.04f);
-        d.vel = n * 1.3f; d.vel_jit = 0.45f;
-        d.size = 0.04f; d.size_jit = 0.35f; d.life = 0.9f; d.life_jit = 0.3f;      // (dust grows 0.4 m/s at birth: a 0.25 m puff)
-        d.color = glm::vec3(0.58f, 0.56f, 0.52f); d.opacity = 0.32f; d.floor_y = floor_y;
+        // the dust: torn plumes thrown off the surface, and a faint haze where they stood (2027-01-01; five soft sprites were five white balls)
+        for (int k = 0; k < 3; ++k) {
+            const float a = S.rng.next() * 6.2831853f, lean = 0.20f + 0.35f * S.rng.next();
+            const glm::vec3 off(std::cos(a), 0.3f, std::sin(a));
+            gunfx_wisp(pos + n * 0.01f, glm::normalize(n + off * lean), 0.48f, 0.45f + 0.45f * S.rng.next(), 0.75f);
+        }
+        gpup::Burst d; d.kind = gpup::Dust; d.count = 2;
+        d.pos = pos + n * 0.10f; d.pos_jit = glm::vec3(0.05f);
+        d.vel = n * 0.9f; d.vel_jit = 0.4f;
+        d.size = 0.05f; d.size_jit = 0.4f; d.life = 0.8f; d.life_jit = 0.3f;      // (dust grows 0.4 m/s at birth)
+        d.color = glm::vec3(0.46f, 0.44f, 0.41f); d.opacity = 0.11f; d.floor_y = floor_y;
         gpup::emit(d);
     } else if (m == impact_sparks::Mat::Wood) {
         gpup::Burst c; c.kind = gpup::Debris; c.count = 7;      // splinters
@@ -152,10 +165,8 @@ bool gunfx_impact(glm::vec3 pos, glm::vec3 n, glm::vec3 incoming, int mat, float
         d.size = 0.07f; d.life = 1.2f; d.color = glm::vec3(0.55f, 0.47f, 0.36f); d.opacity = 0.3f; d.floor_y = floor_y;
         gpup::emit(d);
     } else if (m == impact_sparks::Mat::Metal) {
-        gpup::Burst d; d.kind = gpup::Dust; d.count = 2;        // a little grey smoke off the strike
-        d.pos = pos + n * 0.05f; d.vel = n * 0.7f; d.vel_jit = 0.3f;
-        d.size = 0.06f; d.life = 1.0f; d.color = glm::vec3(0.5f); d.opacity = 0.22f; d.floor_y = floor_y;
-        gpup::emit(d);
+        // (a thin thread of smoke off the strike, torn as it goes: two soft sprites were two white balls beside the car, 2027-01-01)
+        gunfx_wisp(pos + n * 0.01f, n, 0.55f, 0.42f, 0.5f);
     }
     return rico;
 }
@@ -279,7 +290,7 @@ void gunfx_wisps(const std::function<void(glm::vec3, glm::vec3, float, float, gl
     gs().wisps.each([&](const GunFxState::Wisp& w) {
         const float t = w.age, out = 1.0f - std::exp(-9.0f * t), off = 0.30f * (1.0f - std::exp(-2.5f * t));
         const glm::vec3 up(0.0f, 1.0f, 0.0f), carried = w.vel * (0.3f * (1.0f - std::exp(-3.0f * t)) / 0.9f);
-        const float size = 0.6f + 0.6f * w.dense, turn = w.seed * 6.2831853f;
+        const float size = (0.6f + 0.6f * w.dense) * w.scale, turn = w.seed * 6.2831853f;
         const glm::vec3 drift = glm::vec3(std::cos(turn), 0.0f, std::sin(turn)) * (0.12f * t);
         const glm::vec3 a = w.pos + w.dir * (0.02f + off * size) + up * (0.30f * t * t) + carried + drift;
         const glm::vec3 b = w.pos + w.dir * ((0.08f + 0.75f * out) * size) + up * (0.10f * t + 0.38f * t * t) + carried + drift * 1.6f;

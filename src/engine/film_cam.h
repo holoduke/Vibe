@@ -8,7 +8,7 @@
 //     mode w   the numbers are places of the world
 //          g   the same, the heights over the ground there
 //          p   round the player: right, up from the feet, ahead - of the way he walks
-//          c   the same round the nearest police car that drives with its siren on (VIBE_TEST_SIREN=1: they all do)
+//          c   the same round the nearest police car that drives with its siren on (VIBE_TEST_SIREN=1: they all do); n<k>: the k-th nearest that stands
 //          r   the same round the first of the nearest soldiers on the run (VIBE_TEST_SQUAD=1: twelve in one column)
 //          j   the same round one of the charter's aircraft (VIBE_TEST_CHARTER says which)
 //          f   the same round one of the armed people who fight the player, ahead: toward the player; n<k>: the k-th nearest to him when it begins

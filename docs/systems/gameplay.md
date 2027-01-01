@@ -1011,12 +1011,31 @@ they stood upright at the middle of its side, rose to their full height to fire 
   left between that place and his own afterwards; at a stroller's 0.35 m/s an officer shuffled along his car for four seconds under fire
   while the simulation had him round the corner. With a gun in his hands: 3.2 m/s.
 - **No road flares at a shooting** (`security_world.cpp`): they burned on the road in the middle of it from the first shot.
+- **Pinned, he fires blindly** (`Stance::Blind`, `Brain::pinned_low`, `sink`): under fire behind something low he stays down, holds the
+  pistol up over it (`CharacterAnimationInput::gun_lift`, `gun_back`: moved after the sights are put before his eye, and never further than
+  both arms hold it with bent elbows - at 0.40 m it hung in the air above his hands) and fires for a second or so at a
+  quarter of his hit chance, 65 times in 100 instead of coming up. The round starts at the gun, not at his eye behind the car.
+- **Hit while he is down** he only flinches (`npc_hits.cpp`): the reeling clips stood him upright behind his cover.
+- **A round past his head** (`cover_stance.h passes_by`, `NpcsSys::shot_past`): under 0.9 m from the eye he ducks for half a second. Every
+  machine makes it of the shots it sees; whether he goes on firing is `combat_ai.h shot_near`'s affair.
+- **Hit, and from where** (`engine/hurt_mark.h`, drawn by `ui_gamehud.cpp`): a blade on a ring round the middle of the picture points at who
+  fired and turns with the view, the picture's edge on that side flushes red, the view jolts (`wanted_player_hit`). Before, alone in the
+  world, only the health bar moved. A round within 1.5 m of his own head makes the view start (`bullet_passby`). Tests `[hurt]`.
+- **A car that is struck** (`car_shot.cpp`): the strike's flash and wisp, flakes of the panel's own paint and now and then a ricochet, with
+  the sparks thrown off the real surface (they flew back at the gun). A window that holds throws crumbs and a breath of powder
+  (`car_damage.cpp car_glass_ray`); before, it only sounded.
+  A tyre lets its air out in two thin jets with crumbs of rubber. A round that the car's collision hull stops where no panel stands (an open
+  side, a seat) goes on to the panel behind it, or strikes the car there (`car_crash.h car_at`): it counted as stone, with dust, chips and a hole on nothing beside the car.
+- **What a strike throws up is torn, not round** (`gun_fx.cpp gunfx_wisp`): thin plumes of the muzzle smoke's ribbon, three off stone and
+  asphalt, one off metal and glass. The soft sprites they replace (`gpup::Dust`, `Smoke`) were white balls drifting away from the wall.
+  To look at it: `VIBE_TEST_CAR_SHOOT=0,700,3,24` with `VIBE_TEST_JEEP_AT` and a film camera beside the car; `VIBE_LOG_GUNFX=1` names the
+  first twelve strikes' places.
 - Somebody who had the target in his sights under 6 s ago is on it again in half the time (`armed.h Gun::knew`).
 - **Shoes of a uniform are black** whatever pair the build has (`people_shoes.glsl`, `mh_people.h kIssuedShoes`).
 - To see it: `VIBE_TEST_SHOOTOUT=<frame>,<cars>,<stars>[,<metres>]` stops patrol cars round the player, `VIBE_TEST_FIGHT=<frame>` lets
-  him fire back, `VIBE_FILM_CAM` with the mode `f` (and `n<k>`) films the nearest (k-th) of those who fight him, `VIBE_TEST_STANCE=<n>`
+  him fire back, `VIBE_FILM_CAM` with the mode `f` (and `n<k>`) films the nearest (k-th) of those who fight him (mode `c` with `n<k>`: the k-th nearest patrol car that stands), `VIBE_TEST_STANCE=<n>`
   holds everybody with a gun in one stance. `VIBE_LOG_WANTED=1`: the trace line has where he goes and his stance.
-- Tests: `[squad]` (the places round a car, the stances, over and round by turns), `[duty]` (the corner with a mover that stops short).
+- Tests: `[squad]` (the places round a car, the stances, over and round by turns, the duck, firing blindly only when pinned), `[duty]` (the corner with a mover that stops short).
 
 ## Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice")
 
@@ -1185,7 +1204,7 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
   0.3 -> 0.5): they skid and die. This changes every effect's sparks and chips (explosions too).
 - **Impacts** (`gunfx_impact`, from the hard-surface branch): a short flash (stone, metal x 1.3), stone chips + a small
   dust puff (lit by the scene, ~0.25 m - the GPU dust grows 0.4 m/s at birth), wood splinters, a wisp off metal. Earth,
-  water, glass, cars, people keep their own effects. Decals: the existing capped ring (unchanged).
+  water, glass, people keep their own effects (a car: `car_shot.cpp`, 2027-01-01). Decals: the existing capped ring (unchanged).
 - **Rook double barrel**. Press `5` or cycle past the pistol. One click fires both barrels,
   with one recoil impulse and twelve independent trajectories. The arcs around the dot project
   the spread cone. After 215 ms the gun breaks open for a 1.76 s reload. Switching weapons

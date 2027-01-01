@@ -433,6 +433,7 @@ void CustodySys::wanted_player_hit(float dmg, glm::vec3 from, glm::vec3 dir) {
     eng.mp_->hurt = 1.0f;
     ++eng.body_hit_seq_;
     eng.body_hit_dir_ = dir;
+    if (eng.view_shake_.trauma < 0.55f) eng.view_shake_add(0.36f, dir, "hit by a shot");
     if (eng.audio_) {      // (his own body: heard from inside, dull)
         static uint32_t take = 0;
         eng.audio_->play_local(ClipID(int(ClipID::ImpactFirst) + impact_audio::Flesh * impact_audio::variants + int(take++ % 3u)), 0.8f, 0.05f);
@@ -1099,7 +1100,7 @@ void CustodySys::wanted_tick(float dt) {
         const auto& wound = atDoor ? solstice::room().cast.at(int(i)).injury : eng.npc_injury_[i];
         const bool crawling = wound.person(v.id,v.look) && wound.gait.low > .1f;
         if (tg && A.fighting) W.squad.post({ int(i), tg->id, v.pos, sees, sees && A.fired < npc::combat::kFiringS, od.move && !od.sidestep, se.target });
-        const bool fire = A.gun.tick(sp, dt, !crawling && sees && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
+        const bool fire = A.gun.tick(sp, dt, !crawling && (sees || (tg && od.blind)) && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
         if (fire && !soldier && A.mag + 1 >= kPistolMag) { if (W.reload_until.size() < size_t(hotel_cast::limit)) W.reload_until.assign(size_t(hotel_cast::limit), -1.0f); W.reload_until[i] = float(W.clock) + kReloadS; }      // (the body's reload motion)
         if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; { glm::vec3 mp, md; if (eng.sys<NpcsSys>().npc_muzzle(uint32_t(i), mp, md)) gunfx_reload_begin(uint32_t(i) + 1u, mp - md * 0.14f - glm::vec3(0.0f, 0.07f, 0.0f), glm::vec3(0.0f), kReloadS, gunfx::Gun::Pistol, std::max(eng.sample_terrain_height(mp.x, mp.z), mp.y - 1.8f), false); } police_voice::note(police_voice::Note::Reload, v.pos, uint32_t(i)); if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
         if (sees && hostile) {
@@ -1112,6 +1113,7 @@ void CustodySys::wanted_tick(float dt) {
                 else if (A.holding) eng.npc_->hold(int(i), true, tg->eye);
             }
         } else if (A.holding && (A.held -= dt) <= 0.0f) { eng.npc_->hold(int(i), false); A.holding = false; }
+        if (od.blind && tg && hostile) { W.aim_until[i] = float(W.clock) + 0.25f; W.aim_at[i] = tg->chest; }      // (only the gun is up: it points where he knows him)
         if (!fire || !tg) continue;
         A.fired = 0.0f;
         // ---- a shot: hit or miss, the tracer, the sound, the flash; the others told
@@ -1120,7 +1122,8 @@ void CustodySys::wanted_tick(float dt) {
         MpAvatar* body = nullptr;
         for (MpAvatar& a : eng.npc_bodies_) if (a.id == uint32_t(i) + 1u && a.present) body = &a;
         const glm::vec3 fwd(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
-        const glm::vec3 o = (body && body->drawn) ? body->eye : eye + fwd * 0.3f;
+        glm::vec3 o = (body && body->drawn) ? body->eye : eye + fwd * 0.3f;
+        if (glm::vec3 mp, md; od.blind && eng.sys<NpcsSys>().npc_muzzle(uint32_t(i), mp, md)) o = mp;      // (from his gun: his eye is behind the car)
         const glm::vec3 d = ar::shot_dir(o, tg->chest, hit, A.rng);
         ++W.shots; W.hits += hit ? 1 : 0;
         // (the others armed near him hear it: they look all round - a guard with his back to the road turns)

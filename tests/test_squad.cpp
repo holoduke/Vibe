@@ -195,3 +195,46 @@ TEST_CASE("squad: behind a car he comes up over it and round its corner, by turn
     }
     CHECK(over_it > 100); CHECK(round_it > 100); CHECK(down > 200);
 }
+
+TEST_CASE("a round past his head makes him duck, one fired beside him or the other way does not", "[squad]") {
+    namespace cb = vibe::npc::combat;
+    const glm::vec3 eye(0.0f, 1.6f, 0.0f), o(20.0f, 1.6f, 0.0f);
+    CHECK(cb::passes_by(o, { -1.0f, 0.0f, 0.0f }, eye) < 1e-4f);
+    const float off = cb::passes_by(o + glm::vec3(0.0f, 0.0f, 0.7f), { -1.0f, 0.0f, 0.0f }, eye);
+    CHECK(off > 0.69f); CHECK(off < cb::kDuckNear);
+    CHECK(cb::passes_by(o, { 1.0f, 0.0f, 0.0f }, eye) < 0.0f);
+    CHECK(cb::passes_by(eye + glm::vec3(0.5f, 0.0f, 0.0f), { -1.0f, 0.0f, 0.0f }, eye) < 0.0f);
+    for (int i = 0; i < 7; ++i) {
+        const auto h = cb::hold_of(cb::Stance(i), false, true, false), d = cb::ducked(h);
+        CHECK(d.crouch >= h.crouch); CHECK(d.crouch <= 1.0f); CHECK(d.deep > h.deep); CHECK(d.lean == h.lean);
+    }
+}
+
+TEST_CASE("pinned behind a bonnet he stays down and fires with the gun alone over it, badly", "[squad][fight]") {
+    std::vector<CoverPoint> c;
+    vibe::npc::car_cover(glm::vec3(0), 1.5708f, 2.3f, 0.95f, 0.95f, 1.05f, 7, c);
+    const CoverPoint* mine = nullptr;
+    for (const CoverPoint& p : c) if (p.normal.z < -0.9f && p.over) mine = &p;
+    REQUIRE(mine);
+    for (const bool under_fire : { true, false }) {
+        Brain b;
+        Sense s; s.hostile = s.sees = true; s.target = glm::vec3(0, 0, -25);
+        b.tick(s, 0.02f);
+        s.me = mine->pos; b.cover(mine);
+        int gun_only = 0, upright = 0;
+        for (int i = 0; i < 50 * 40; ++i) {
+            s.heard = under_fire && i % 50 == 0; s.heard_at = s.target;      // (a shot a second, close by)
+            if (s.heard) b.shot_near();
+            s.sees = !(b.st == State::Fire && !b.up) && !b.blind;      // (down he does not see him)
+            const Order o = b.tick(s, 0.02f);
+            if (o.want_cover) b.cover(mine);
+            if (b.st != State::Fire) { s.me = mine->pos; continue; }
+            s.me = o.sidestep ? o.go : s.me;
+            if (o.stance == Stance::Blind) { ++gun_only; CHECK(o.crouch); CHECK(o.may_fire); CHECK(o.aim_k <= vibe::npc::combat::kBlindAim); }
+            else if (b.up) ++upright;
+            CHECK(o.blind == (o.stance == Stance::Blind));
+        }
+        if (under_fire) CHECK(gun_only > 50); else CHECK(gun_only == 0);
+        if (!under_fire) CHECK(upright > 200);
+    }
+}

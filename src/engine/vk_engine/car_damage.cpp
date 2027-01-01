@@ -27,6 +27,8 @@
 #include "engine/vk_engine/systems/car_stream.h"
 #include "engine/vk_engine/systems/car_lamps.h"
 #include "engine/vk_engine/systems/car_ground.h"
+#include "engine/gpu_particles.h"
+#include "engine/vk_engine/player/gun_fx_api.h"
 #include "engine/vk_engine/systems/car_crash.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/physics_world.h"
@@ -2069,7 +2071,21 @@ bool CarCrashSys::car_glass_ray(glm::vec3 a, glm::vec3 b, glm::vec3 dir) {
             const bool broke = car_damage::window_shot(C->st, w);
             ++C->changes;
             any = true;
-            if (!broke) eng.glass_sound(0, a + ab * t0);
+            if (!broke) {
+                const glm::vec3 at = a + ab * t0;
+                eng.glass_sound(0, at);
+                if (gpup::on()) {                              // (crumbs and a breath of powder, most of it back toward the gun)
+                    const glm::vec3 fly = ab / std::sqrt(L2);
+                    gpup::Burst g; g.kind = gpup::Debris; g.count = 9;
+                    g.pos = at - fly * 0.02f; g.pos_jit = glm::vec3(0.015f);
+                    g.vel = -fly * 1.7f + glm::vec3(0.0f, 0.5f, 0.0f); g.vel_jit = 0.9f; g.speed_jit = 0.5f;
+                    g.size = 0.0035f; g.size_jit = 0.5f; g.life = 2.2f; g.life_jit = 0.4f;
+                    g.color = glm::vec3(0.74f, 0.83f, 0.82f); g.floor_y = eng.sys<CarGroundSys>().car_ground(at.x, at.z) - 0.01f;
+                    gpup::emit(g);
+                    g.count = 5; g.pos = at + fly * 0.03f; g.vel = fly * 2.6f; gpup::emit(g);
+                    gunfx_wisp(at - fly * 0.02f, -fly, 0.5f, 0.32f, 0.4f);
+                }
+            }
             if (g_log()) log::infof("[car damage] %s: a shot through the %s%s", c->dir.c_str(), car_damage::window_name(w), broke ? ": it broke" : "");
         }
     }

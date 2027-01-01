@@ -995,8 +995,6 @@ void MultiplayerSys::mp_hud() {
         y += fs.y + 3.0f;
     }
     if (others > 0) {
-        if (eng.mp_->hurt > 0.0f)
-            dl->AddRect(ImVec2(0, 0), disp, IM_COL32(255, 30, 20, int(170.0f * eng.mp_->hurt)), 0.0f, 0, 28.0f);
         // Name tags over the other players.
         const glm::mat4 vpm = eng.current_frame_view_.vp;
         for (const auto& a : eng.mp_->avatars) {

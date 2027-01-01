@@ -16,6 +16,7 @@ template<> struct VulkanEngine::Sys<NpcsSysTag> : SysBase {
     // person is not drawn or holds no gun (then: eye height + the aim). Host and clients alike (npc_world.cpp, engine/held_muzzle.h).
     bool npc_muzzle(uint32_t agent_index, glm::vec3& pos, glm::vec3& dir) const;
     void      npc_tick(float dt);
+    void      shot_past(glm::vec3 origin, glm::vec3 dir);      // a round fired: the armed it passes close by duck
     void      npc_pose(float dt);
     void      draw_npc_bodies(VkCommandBuffer cmd, const glm::mat4& vp);
     void      npc_set_ground();      // (npc_world.cpp: the open land, for the hikers)
