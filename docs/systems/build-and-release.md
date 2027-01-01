@@ -405,6 +405,12 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      never still. *The megalodon* comes at 100 pictures after the camera lets go, so the eye is not alone in empty water for long; it bites with its mouth, not its nose (`npc/shark.h` `mouth`), and
      `VIBE_TEST_SHARK_EATS=2,0.3,0` lets the camera look on down its throat. The scene ends on the first black picture (`TRIM_END`). *The bus on the coast road* (`intro.seq`, shot 6): low behind it with the rock close on
      the right, into the sunrise.
+   - **Every movement fluent** (2027-01-01, the owner: "really make sure all camera movements are fluent"). `tools/video/fluent.py` goes through the whole planned take, picture by picture, without filming, and lists with
+     their time in the film: *jolts* (the head or the way changed all at once), turns that go *back* on themselves, and *stop and go*. Of film58's first plan it found 5 + 32 jolts and 61 corrections; now 0 + 12
+     (most of them as hard as a flight grows anyway) and 1. What made the difference: `tools/video/even.py`, the last step of `one_take.py plan` (`EVEN=0`: without), draws the film's whole camera once more as the
+     curve that changes least abruptly and stays within a hand's breadth of the plan (`tight`, `open` of a scene: how far it may leave it; where things are near, hardly); a flight takes longer by itself where its speed
+     would grow more than e^3.4-fold a second (`long_enough`: out of the bar it was 500-fold), and finds out itself how long to hold on to the way it leaves and comes in (`flight`, `ka`, `kb`: where a
+     scene begins the other way round it used to go a kilometre past it and back). `fluent.py eye <file>` does the same for the game's own camera (the story, the club).
    - **One clock for a picture** (2026-12-31, the owner: "person is falling and legs are twisting"): what goes by the world's time (a bowler, the crane, the lava, wind and water) was read at the *end* of a
      picture, when the film's clock had already run on by what that picture took to draw; a slow one put everybody 0.2 s ahead and the next one back. `FilmSys::hold` holds the clock for the whole
      picture. And `character_animator.cpp` no longer takes one such hop for speed when it blends out of it (test `[bowler][hop]`: no foot off the ground by it).
