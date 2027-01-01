@@ -2975,8 +2975,13 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         // other a little back. The place changes at once and the held foot steps to it (STEPS below); moving, it eases away.
         {
             const bool aims = tuning.aim_stance > 0.0f && full && on_ground && held_ == HeldItem::Rifle && !in.first_person && aim_w_ > 0.5f && speed < 0.15f &&
-                              glm::length(in.desired_velocity) < 0.1f && in.crouch < 0.1f && !in.kneel && !in.seated && in.dying <= 0.0f && in.action_clip < 0 && level_;
-            const glm::vec2 place = aims ? tuning.aim_stance * (side == 0 ? glm::vec2(-0.010f, -0.135f) : glm::vec2(0.020f, 0.080f)) : glm::vec2(0.0f);
+                              glm::length(in.desired_velocity) < 0.1f && in.crouch < 0.1f && !in.kneel && !in.seated && in.dying <= 0.0f && in.action_clip < 0 && in.base_override == nullptr;
+            glm::vec2 place = aims ? tuning.aim_stance * (side == 0 ? glm::vec2(-0.010f, -0.135f) : glm::vec2(0.020f, 0.080f)) : glm::vec2(0.0f);
+            // (on a slope too; not onto another tread or over an edge)
+            if (aims && in.ground_height) {
+                const glm::vec3 at(hipP.x + rel.x, 0.0f, hipP.z + rel.y);
+                if (std::abs(ground_at(in, at + glm::vec3(place.x, 0.0f, place.y)) - ground_at(in, at)) > 0.07f) place = glm::vec2(0.0f);
+            }
             if (in.teleported || (lock_[side].on && speed < 0.15f)) stance_[side] = place;
             else if (lock_[side].step < 0.0f || speed >= 0.15f) stance_[side] += (place - stance_[side]) * (1.0f - std::exp(-dt / 0.10f));
             rel += stance_[side];
@@ -4058,7 +4063,8 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     for (int s2 = 0; s2 < 2; ++s2) {
                         const RifleHand hh = rifle_hand(s2, Wb, glm::vec3(0.0f), 0.0f);
                         const glm::vec3 wr = wrist_at(s2, hh.grip, hh.a1, hh.n1), S = own_pos(sj[s2]);
-                        const float L = (own_l1[s2] + own_l2[s2]) * 0.975f + 0.015f;      // (the arm nearly straight; the girdle gives the rest)
+                        // (filmed, three shooters, 2027-01-01: the firing arm bent 18 - 26 degrees, the supporting one 31 - 37. It was 55 and 46)
+                        const float L = (own_l1[s2] + own_l2[s2]) * (s2 == 1 ? 0.980f : 0.962f) + tuning.pistol_girdle * (1.0f - 0.45f * std::clamp(std::abs(d.y) / 0.87f, 0.0f, 1.0f));      // (the shoulders come forward to the gun afterwards - steeply up or down less)
                         const float dist = glm::distance(wr, S);
                         if (dist <= L) continue;
                         // (how far back along d brings the wrist to L from the shoulder)

@@ -234,3 +234,40 @@ TEST_CASE("a pistol held low: both elbows are outside the trunk, standing, walki
         }
     }
 }
+
+// Arms out means arms out: on film the firing arm of somebody aiming a pistol is bent 18 - 26 degrees and the supporting one 31 - 37.
+TEST_CASE("aiming a pistol both arms are nearly straight, the sights at the eye", "[posture][pistol][asset]") {
+    AnimationSet set;
+    if (!load_set(set, false)) { WARN("the clips are not loaded: skipped"); return; }
+    for (const bool player : { true, false }) for (const float v : { 0.0f, 2.0f, -1.8f }) for (const float h : { 1.5f, 6.0f, -3.0f }) {
+        CharacterAnimator an(set);
+        if (player) body_drive::tune_new(an, set.db);
+        an.weapon = pistol::def();
+        const auto& rig = set.runtime->rig();
+        CharacterAnimationInput in;
+        in.aiming = true; in.has_aim_point = true; in.dt = 1.0f / 60.0f; in.held = HeldItem::Rifle; in.player_motion = player; in.sight_aim = true;
+        in.eye_local = glm::vec3(0.0f, game::Player::kBodyEyeHeight, -0.11f / game::Player::kBodyScale);
+        in.stand_eye_height = game::Player::kBodyEyeHeight; in.teleported = true;
+        float bend[2] = {}, most[2] = {}, gap = 0.0f; int n = 0;
+        for (int i = 0; i < 240; ++i) {
+            if (player) body_drive::tune_frame(an, true);
+            in.velocity = glm::vec3(0.0f, 0.0f, -v) * std::clamp(float(i - 40) / 24.0f, 0.0f, 1.0f); in.desired_velocity = in.velocity;
+            in.position += in.velocity * in.dt;
+            in.aim_point = in.position + glm::vec3(0.0f, h, -12.0f); in.aim_pitch = std::atan2(h - 1.6f, 12.0f);
+            an.update(in); in.teleported = false;
+            if (i < 120) continue;
+            const auto at = [&](Role r) { return glm::vec3(an.model()[size_t(rig[r])][3]); };
+            for (int s = 0; s < 2; ++s) {
+                const glm::vec3 u = at(s ? Role::RightArm : Role::LeftArm), e = at(s ? Role::RightForeArm : Role::LeftForeArm), w = at(s ? Role::RightHand : Role::LeftHand);
+                const float b = glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(e - u), glm::normalize(w - e)), -1.0f, 1.0f)));
+                bend[s] += b; most[s] = std::max(most[s], b);
+                gap = std::max(gap, glm::distance(an.debug().hand_target[s], w));
+            }
+            ++n;
+        }
+        INFO((player ? "player " : "officer ") << v << " m/s, aim at " << h << " m: support arm bent " << bend[0] / float(n) << " (to " << most[0] << "), firing arm " << bend[1] / float(n) << " (to " << most[1] << "), a hand off its grip by " << gap);
+        CHECK(gap < 0.012f);
+        CHECK(bend[1] / float(n) < 40.0f); CHECK(bend[0] / float(n) < (v > 0.0f ? 52.0f : 40.0f));      // (walking the shoulder swings back and forth under it)
+        CHECK(bend[1] / float(n) > 8.0f); CHECK(bend[0] / float(n) > 10.0f);
+    }
+}

@@ -6,7 +6,7 @@
 //   the "butt" is the slide's rear end (stock 0: no collarbone turned to it, no head canted - and the PISTOL aim pose grid,
 //     anim/aim_grid.h Class::Pistol);
 //   LOW READY (the gun out, not aimed): both hands in front of the belly, the muzzle about 45 degrees down; running the same;
-//   AIMED (sight_aim): the rear sight on the line from the eye to the target at nearly arm's length (eye_relief 0.44 m);
+//   AIMED (sight_aim): the rear sight on the line from the eye to the target as far out as the arms hold it (eye_relief, the arms' reach in arms());
 //   the SUPPORT HAND wraps the firing hand (fore_r 0: grip_l is the palm's own place, the fingers by pose_l): its palm on
 //     the grip's left side, the hand pointing forward and up from under the grip, the thumb forward along the frame; both
 //     elbows down and out (no in-line elbow rule);
@@ -59,7 +59,7 @@ inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     w.carry_yaw = 0.0f; w.carry_pitch = -0.80f; w.carry_roll = 0.0f;
     w.carry_shift = w.ready_shift;
     w.shoulder_pocket = glm::vec3(-0.16f, 0.20f, -0.50f);
-    w.eye_relief = 0.54f;      // (0.44 until 2026-12-13: the elbows bent to 113 degrees - arms out means nearly straight)
+    w.eye_relief = 0.64f;      // (0.44 until 2026-12-13, 0.54 until 2027-01-01: the elbows bent to 113 and 55 degrees. Past most arms: arms() brings it back to what they reach)
     w.hip_fire_hold = 0.4f;
     w.recoil_stroke = 0.025f; w.recoil_duration = 0.12f; w.recoil_pitch = 0.11f;
     w.kick_flip = kKickFlip; w.kick_rise = kKickRise;

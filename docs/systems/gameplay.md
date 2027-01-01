@@ -1093,8 +1093,11 @@ side. Degrees; "elbow" and "knee" are how far bent (0 straight).
 - **The player's pistol, low**: his right elbow was inside his belly, standing and running (up to 9 cm). Two reasons: the hold every officer
   has (`anim/pistol_hold.h`, 20 cm further out since December) was written out a second time for the player and had been left behind - there is
   one now -, and the rule that brings a rifleman's elbow in line with his hand worked at the belt too (`WeaponDef::r_inline_low`). Test `[pistol]`.
+- **A pistol is held out at arm's length**: three filmed shooters bend the firing arm 18 - 26 degrees and the supporting one 31 - 37; ours
+  were at 55 and 46. `eye_relief` is now past what most arms reach and `arms()` brings the gun back to what this body's do, its shoulders
+  coming forward counted in (`tuning.pistol_girdle`; steeply up or down they come less). Now 26 - 36 and 26 - 49 (walking, aiming down).
 - **Standing to aim, one foot is ahead of the other** (`tuning.aim_stance`, `feet()`), 19 cm, as everybody on film stands. He steps there when
-  he raises the gun and back when he lowers it, one foot after the other (the steps of a turn in place). Test `[stance]`.
+  he raises the gun and back when he lowers it, one foot after the other (the steps of a turn in place); on a slope too, not onto another tread or over an edge. Test `[stance]`.
 - **The flash by day** (`gun_fx.h day_size`, `day_light`): in ten minutes of filmed pistol and rifle fire in daylight hardly a shot shows one.
   By day most shots keep a lick at the muzzle, one in four shows a flash, and it no longer lights the one who fires; at night as before. It
   also sits at the muzzle: it stood 5 cm before it, where the gun had been before it kicked back.

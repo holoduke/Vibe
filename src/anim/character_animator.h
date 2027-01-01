@@ -463,6 +463,7 @@ struct AnimTuning {
     // trigger hand nearer its own shoulder than gun_near (m) pushes the gun out. false: the gun where the butt's anchor puts it.
     float stow_halflife = 0.07f;         // seconds (a spring: there in about 0.3 s)
     bool  gun_to_arms = true;
+    float pistol_girdle = 0.07f;      // m the shoulders come forward to a pistol held out: it is that much further than the arms alone reach
     float gun_turn_max = 0.25f, gun_move_max = 0.12f, gun_arm_reach = 0.90f, gun_near = 0.16f;
     float gun_slide = 0.05f, gun_girdle = 0.02f;      // (m: what the support hand's slide back along the fore-end and the shoulder's coming forward are counted on for before the gun turns)
     float gun_halflife = 0.10f;          // seconds: the gun's move and turn toward the arms, eased
