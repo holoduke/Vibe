@@ -150,6 +150,8 @@ bool World::shift(glm::vec3 d) {
     for (Threat& t : w.threats_in) t.pos += d;
     for (auto& f : w.falls) f.first += d;
     for (Impl::Closed& c : w.closed) c.p += d2;
+    for (Post& p : w.posts) p.at += d;
+    for (auto& two : w.post_at) for (Impl::PostAt& p : two) p.pos += d;
     w.keep_at += d; w.local_feet += d; w.companion.target += d;
     w.obs_at.clear(); w.hide_spots.clear(); w.flee_heard_from = glm::vec3(1.0e9f); w.flee_heard_step = -1;
     w.brain.shift(d2);

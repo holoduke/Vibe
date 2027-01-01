@@ -35,7 +35,7 @@ void Population::pair_hearts() {
     hearts.assign(size_t(stats.population),-1);
     std::array<int,8> waiting; waiting.fill(-1);
     for (int id=0;id<stats.population;++id) {
-        const auto kind=parties[id%kMaxAgents].kind;
+        const auto kind=parties[id%kTownSlots].kind;
         if (kind==Group::Family || kind==Group::Couple || chance(key(id),21)>.72f) continue;
         const int band=std::clamp((community.age(id+1,key(id))-18)/8,0,7);
         int& other=waiting[band];
@@ -55,7 +55,7 @@ Kin Population::kin(int a,int b,int day) const {
     // What happened between them comes first.
     if (h.pending==Story::Dispute && h.contact==uint32_t(b+1)) return Kin::Rival;
     if (household(a)==household(b)) {
-        switch (parties[a%kMaxAgents].kind) {
+        switch (parties[a%kTownSlots].kind) {
         case Group::Couple: return Kin::Partner;
         case Group::Family: return Kin::Family;
         case Group::Friends: return Kin::Friend;
@@ -84,10 +84,10 @@ std::vector<Tie> Population::ties(int id,int day) const {
     const auto& h=history[id];
     if (h.contact) add(int(h.contact)-1);
     if (size_t(id)<hearts.size()) add(hearts[id]);
-    const auto& group=parties[id%kMaxAgents];
+    const auto& group=parties[id%kTownSlots];
     if (group.kind!=Group::Solo && household(id)!=id) add(household(id));
     if (group.kind!=Group::Solo) for (int slot=group.leader;slot<=group.last;++slot) {
-        const int who=id-id%kMaxAgents+slot;
+        const int who=id-id%kTownSlots+slot;
         if (who<stats.population && household(who)==household(id)) add(who);
     }
     if (h.friend_id) add(int(h.friend_id)-1);
@@ -96,10 +96,10 @@ std::vector<Tie> Population::ties(int id,int day) const {
 }
 
 int Population::partner(int id,int day) const {
-    const auto kind=parties[id%kMaxAgents].kind;
+    const auto kind=parties[id%kTownSlots].kind;
     if (kind==Group::Couple) {
-        const auto& g=parties[id%kMaxAgents];
-        const int who=id-id%kMaxAgents+(id%kMaxAgents==g.leader ? g.last : g.leader);
+        const auto& g=parties[id%kTownSlots];
+        const int who=id-id%kTownSlots+(id%kTownSlots==g.leader ? g.last : g.leader);
         if (who!=id && who<stats.population && household(who)==household(id)) return who;
     }
     const int who=size_t(id)<hearts.size() ? hearts[id] : -1;

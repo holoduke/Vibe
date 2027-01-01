@@ -30,7 +30,7 @@ void World::road_incident(int victim,float closing,bool fatal,uint32_t driver,ui
     if (v.kind!=Kind::Person || v.hidden) return;
     const bool regular=size_t(victim)<w.agents.size();
     if (!regular && (victim<kMaxAgents || (victim-kMaxAgents)%2!=1)) return;
-    const int id=regular ? w.agents[victim].resident : kMaxAgents+(victim-kMaxAgents)/2;
+    const int id=regular ? w.agents[victim].resident : kTownSlots+(victim-kMaxAgents)/2;
     if (id<0 || id>=p.stats.population) return;
     int zone=regular ? int(w.agents[victim].zone) : p.district(id);
     // Road traffic has no site of its own. Only a nearby district can lose stock.
@@ -202,6 +202,7 @@ bool World::restore_moving(const std::string& data,double game_minutes,double se
             a.recovery_watch={};
             if (size_t(id)<w.agents.size()) {
                 const auto& orig=w.agents[id];
+                if (orig.post>=0) continue;      // (a post's car is at its post when a game begins: npc_posts.cpp)
                 if (orig.kind!=Kind::Car || orig.bus!=bus || orig.b_car!=beach ||
                     (a.cls==Police)!=(orig.cls==Police)) continue;
             } else if (bus || beach || a.depot) continue;
@@ -363,11 +364,11 @@ void World::Impl::town_begin(uint32_t seed, const std::string& shoreNav) {
         if (!in || in.tellg()<0 || in.tellg()>=32000000) return false;
         in.seekg(0);
         const std::string data{std::istreambuf_iterator<char>(in),{}};
-        if (!residents || initial==kMaxAgents) {
+        if (!residents || initial==kTownSlots) {
             std::istringstream header(data);
             int n; uint32_t world; std::string version;
             if (header>>version>>world>>n && world==seed && n>=town::kPreFootballSlots &&
-                n<=(residents?kMaxAgents:100000))
+                n<=(residents?kTownSlots:100000))
                 population.history.resize(n);
         }
         if (!population.restore(data)) {
@@ -417,13 +418,13 @@ void World::Impl::town_bind(Agent& a) {
     if (a.zone && leisure(a) && !population.history.empty()) {
         const auto& party=population.parties[slot];
         const int last=party.last<0 ? slot : party.last;
-        const int count=a.zone==shoreZone && a.role==Local ? 1 : 1+(population.stats.population-1-last)/kMaxAgents;
+        const int count=a.zone==shoreZone && a.role==Local ? 1 : 1+(population.stats.population-1-last)/kTownSlots;
         const int shift=int(std::clamp(hours,0.f,24.f)/4.f);
         float best=-1e9f;
         for (int j=0;j<count;++j) {
             // Reserve one complete cohort for the commuter fleet.
             if (population.tower && j==1) continue;
-            const int id=slot+j*kMaxAgents;
+            const int id=slot+j*kTownSlots;
             const int head=population.household(id);
             const auto key=population.key(head);
             const auto day=population.day(head,hours,fair);
@@ -446,7 +447,7 @@ void World::Impl::town_bind(Agent& a) {
     if (const auto it=pending_stays.find(slot); it!=pending_stays.end() && population.minute<=stays_until) {
         const auto& saved=it->second;
         if (a.zone==saved.zone && int(a.role)==saved.role && saved.id<population.stats.population &&
-            !(population.tower && saved.id>=kMaxAgents && saved.id<2*kMaxAgents)) a.resident=saved.id;
+            !(population.tower && saved.id>=kTownSlots && saved.id<2*kTownSlots)) a.resident=saved.id;
     }
     if (population.minute>=0 && a.resident>=0 && a.resident<population.stats.population)
         population.settle(a.resident,population.minute);
@@ -503,7 +504,7 @@ void World::Impl::town_tick() {
             ++stats.commuters;
             const int unit=int((i-kMaxAgents-1)/2);
             counts[unit]+=int(cur[i].civic.atHome);
-            if (!pop.homes.empty()) counts[unit]-=pop.routine[kMaxAgents+unit]==town::Routine::Home;
+            if (!pop.homes.empty()) counts[unit]-=pop.routine[kTownSlots+unit]==town::Routine::Home;
         }
         // A person seen in the street cannot simultaneously light up
         // their apartment. The small materialised set overrides estimates.

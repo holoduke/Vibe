@@ -314,7 +314,7 @@ struct Population {
     // Derived from the active map and fleet. Never serialise a render slot.
     int commuters=0;
     std::array<bool,kMaxAgents> staff{};
-    bool commuter(int id) const { return id>=kMaxAgents && id<kMaxAgents+commuters; }
+    bool commuter(int id) const { return id>=kTownSlots && id<kTownSlots+commuters; }
     bool workday(int id,int date) const;
     bool on_duty(int id,int date,float hour) const;
     bool employed(int id,int date) const;
@@ -389,9 +389,9 @@ struct Population {
     void advance(float hour,float fair);
     uint32_t key(int id) const { return hash(seed+uint32_t(id)*2654435761u); }
     int household(int id) const {
-        if (!homes.empty() && id>=kMaxAgents && id<2*kMaxAgents) return id;
-        const auto& group=parties[id%kMaxAgents];
-        return group.kind==Group::Solo ? id : id-id%kMaxAgents+group.leader;
+        if (!homes.empty() && id>=kTownSlots && id<2*kTownSlots) return id;
+        const auto& group=parties[id%kTownSlots];
+        return group.kind==Group::Solo ? id : id-id%kTownSlots+group.leader;
     }
     int district(int id) const {
         if (!homes.empty()) return homes[id]>=kFlats ? housing.shoreZone : 0;
@@ -402,7 +402,7 @@ struct Population {
             const int home=homes[id];
             return home<kFlats ? uint32_t(flat(home)) : uint32_t(100000+housing.houses[home-kFlats].number);
         }
-        return 1+uint32_t(parties[id%kMaxAgents].kind==Group::Friends ? id : household(id));
+        return 1+uint32_t(parties[id%kTownSlots].kind==Group::Friends ? id : household(id));
     }
     uint32_t job(int id) const { return 1+hash(key(id)^0x4017u)%uint32_t(districts*16); }
     int destination(int id,Routine r) const {

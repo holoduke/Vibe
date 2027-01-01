@@ -106,8 +106,10 @@ add_executable(vibe_tests
     test_place_traffic.cpp
     test_gate_junction.cpp
     test_security.cpp
+    test_posts.cpp
     test_wanted.cpp
     test_squad.cpp
+    test_tactics.cpp
     test_police_voice.cpp
     test_turn_round.cpp
     test_manoeuvre.cpp

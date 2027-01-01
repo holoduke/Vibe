@@ -77,8 +77,9 @@ TEST_CASE("an incident gets the nearest free unit, is held, and closed", "[secur
     REQUIRE(id != 0);
     std::vector<SecOrder> o;
     C.tick(0.2f, S.u, o);
-    REQUIRE(o.size() == 1);
+    REQUIRE(o.size() == 2);                                     // (as bad as this: the next nearest as well - kTwoFrom)
     REQUIRE(o[0].unit == 12);                                   // 300 m off, not 900
+    REQUIRE(o[1].unit == 5);
     REQUIRE(o[0].stand_off == 9.0f + 30.0f);                    // clear of the hole
     REQUIRE(o[0].hold_s == SecurityCentre::hold_seconds(IncidentKind::RoadCrater, 0.9f));
     REQUIRE(C.find(id)->state == Incident::Assigned);

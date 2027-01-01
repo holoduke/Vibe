@@ -127,7 +127,7 @@ void Population::init(uint32_t world,int count,int zones) {
     districts=std::max(zones,1);
     cursor=0; sampleMinute=-1; bus={}; director={}; stats={}; dirty=false;
     minute=sweep=-1;
-    stats.population=std::clamp(count,kMaxAgents,100000);
+    stats.population=std::clamp(count,kTownSlots,100000);
     colleagues.assign(stats.population,-1);
     std::vector<int> office(districts*16,-1);
     for (int id=0;id<stats.population;++id) {

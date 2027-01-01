@@ -49,11 +49,11 @@ bool Population::workday(int id,int date) const {
     return employed(id,date) && (homes.empty() || date%7<5 || key(id)%4==0);
 }
 bool Population::on_duty(int id,int date,float hour) const {
-    return workday(id,date) && shift(id-kMaxAgents,hour) &&
+    return workday(id,date) && shift(id-kTownSlots,hour) &&
         !on_leave(id,date*1440+int(hour*60));
 }
 bool Population::employed(int id,int date) const {
-    if (commuter(id) || (id>=0 && id<kMaxAgents && staff[id])) return true;
+    if (commuter(id) || (id>=0 && id<kTownSlots && staff[id])) return true;
     // Every fortnight a subset of contracts is reviewed. Sampling the
     // period directly also works when several weeks have gone by unseen.
     const auto k=key(id);
@@ -85,8 +85,8 @@ void Population::move_home(int id,int to) {
 // number go by it), nobody whose own front door is in the street (he is one of the quarter's walkers), and to a house in the
 // quarter only somebody whom no figure in the world stands for all the time.
 bool Population::may_move(int id,int to) const {
-    if (homes[id]<0 || parties[id%kMaxAgents].kind!=Group::Solo || (id>=kMaxAgents && id<kMaxAgents+kMaxCommuters)) return false;
-    return id>=2*kMaxAgents || (homes[id]<kFlats && to<kFlats);
+    if (homes[id]<0 || parties[id%kTownSlots].kind!=Group::Solo || (id>=kTownSlots && id<kTownSlots+kMaxCommuters)) return false;
+    return id>=2*kTownSlots || (homes[id]<kFlats && to<kFlats);
 }
 // On rent day (2026-12-27): together today and three weeks ago - then one of the two gives up his home and moves in with the other,
 // the one with the dearer rent; and when it is over, whoever moved in finds a place of his own. True: that was his rent day's news.
@@ -118,8 +118,8 @@ void Population::renew(int id,int date) {
     l.stress=std::min(10,l.stress+2);
     // Keep multi-person households together and commuter destinations fixed.
     const int old=homes[id];
-    if (old<80 || old>=kFlats || parties[id%kMaxAgents].kind!=Group::Solo ||
-        (id>=kMaxAgents && id<kMaxAgents+kMaxCommuters)) return;
+    if (old<80 || old>=kFlats || parties[id%kTownSlots].kind!=Group::Solo ||
+        (id>=kTownSlots && id<kTownSlots+kMaxCommuters)) return;
     const int limit=old/80*80;
     for (int i=0;i<limit;++i) {
         const int to=(int(key(id)%limit)+i)%limit;
@@ -145,7 +145,7 @@ void Population::assign_homes(const std::vector<int>& locals) {
         homes[id]=unit; --free[unit];
         if (unit<kFlats) ++inside[unit];
     };
-    for (int i=0;i<kMaxCommuters;++i) put(kMaxAgents+i,i);
+    for (int i=0;i<kMaxCommuters;++i) put(kTownSlots+i,i);
     int shore=kFlats;
     for (int id:locals) {
         while (shore<int(free.size()) && !free[shore]) ++shore;
@@ -158,9 +158,9 @@ void Population::assign_homes(const std::vector<int>& locals) {
     for (int size:{3,2}) {
         int unit=0;
         for (int id=0;id<n;++id) {
-            const auto group=parties[id%kMaxAgents];
-            if (homes[id]>=0 || (id>=kMaxAgents && id<2*kMaxAgents) ||
-                group.leader!=id%kMaxAgents || group.last-group.leader+1!=size ||
+            const auto group=parties[id%kTownSlots];
+            if (homes[id]>=0 || (id>=kTownSlots && id<2*kTownSlots) ||
+                group.leader!=id%kTownSlots || group.last-group.leader+1!=size ||
                 group.kind==Group::Friends || id+size>n) continue;
             while (unit<int(free.size()) && free[unit]<size) ++unit;
             if (unit==int(free.size())) break;

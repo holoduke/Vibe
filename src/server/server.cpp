@@ -231,11 +231,11 @@ void Server::step_security(float dt) {
     if (sec_acc_ < 0.2f) return;
     const float step = sec_acc_; sec_acc_ = 0.0f;
     police_.clear();
-    npc_->police_units(police_);
+    npc_->police_units(police_, true);
     std::vector<npc::SecUnit> units;
-    for (const auto& u : police_) { npc::SecUnit s; s.id = u.id; s.pos = u.pos; s.state = u.state; s.able = u.able; units.push_back(s); }
+    npc::units_of(police_, units);
     std::vector<npc::SecOrder> orders;
-    security_.tick(step, units, orders);
+    security_.tick(step, units, orders, [&](glm::vec3 to, const std::vector<npc::SecUnit>&, std::vector<float>& metres) { return npc_->police_metres(to, police_, metres); });
     for (const npc::SecOrder& o : orders) {
         if (o.what == npc::SecOrder::Release) { npc_->police_release(o.unit); continue; }
         if (!npc_->police_send(o.unit, o.pos, o.hold_s, o.stand_off)) security_.cannot(o.incident);

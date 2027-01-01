@@ -475,8 +475,8 @@ TEST_CASE("The shuttle and passengers have actual world slots even at maximum tr
         p={40,0,s}; d={0,1}; return true;
     };
     world.set_road(road);
-    world.populate(9,npc::kMaxAgents);
-    REQUIRE(world.agent_count()==npc::kMaxAgents);
+    world.populate(9,npc::kTownSlots);
+    REQUIRE(world.agent_count()==npc::kTownSlots);
     npc::Regional f;
     f.start(npc::Regional::Stand);
     f.t=190.f;

@@ -71,7 +71,7 @@ std::string site(int k, int riders) {
 void begin(World& w, std::shared_ptr<sector_logic::Program>& P, const std::shared_ptr<glm::vec3>& off, int riders) {
     P = std::make_shared<sector_logic::Program>(); std::string err;
     REQUIRE(sector_logic::parse(kLine, *P, &err));
-    w.configure_town({}, {}, kMaxAgents); w.set_hikers(false);
+    w.configure_town({}, {}, kTownSlots); w.set_hikers(false);
     w.set_ground([](float, float) { return 0.0f; }, [](float, float) { return true; });
     for (int k = 0; k < 2; ++k) REQUIRE(w.add_site_text(site(k, riders), glm::vec3(0.0f)));
     w.set_train(line_of(P, off));

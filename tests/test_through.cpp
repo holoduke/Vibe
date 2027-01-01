@@ -95,7 +95,7 @@ struct Trip {
     int  came = 0, joined = 0, touched = 0, near_ = 0; float nearest_new = 1e9f, worst_off = 0.0f, worst_step = 0.0f; double v_sum = 0.0; int v_n = 0; int most = 0;
     std::shared_ptr<const ThroughRoad> road;
     explicit Trip(int cars = 8) {
-        w.configure_town({}, {}, kMaxAgents);
+        w.configure_town({}, {}, kTownSlots);
         w.set_hikers(false);
         w.set_space(&space);
         w.set_ground([](float x, float) { return 0.01f * x; }, [](float, float) { return true; });
@@ -170,7 +170,7 @@ TEST_CASE("Cars drive the road between two places", "[npc][through]") {
         Trip a; World b; VehicleSpace s2;
         a.run(30.0f, [](float) { return glm::vec3(-800.0f, 0.0f, 0.0f); });
         CHECK(a.most == 0);
-        b.configure_town({}, {}, kMaxAgents); b.set_hikers(false); b.set_space(&s2);
+        b.configure_town({}, {}, kTownSlots); b.set_hikers(false); b.set_space(&s2);
         b.set_ground([](float x, float) { return 0.01f * x; }, [](float, float) { return true; });
         b.set_road(ring()); b.populate(91u, 8);
         for (float t = 0.0f; t < 30.0f; t += kStep) { b.set_eyes({ { -800.0f, 0.0f, 0.0f } }); b.update(kStep); }

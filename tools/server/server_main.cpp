@@ -40,6 +40,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -129,6 +132,14 @@ int main(int argc, char** argv) {
             npcw.set_crossings(&w.crossings);      // (who walks asks before he steps on to a zebra)
             npc_beach_cars_set(npcw);
             npc_bus_set(npcw,height);
+        }
+        // (where police and soldiers stand by: the file beside the level, home.posts - npc/posts.h. The game reads it too: both count the same people)
+        if (std::string f = level_path; f.ends_with(".server.level")) {
+            f.replace(f.size() - 13, 13, ".posts");
+            std::ifstream in(f); std::stringstream text; text << in.rdbuf();
+            std::vector<npc::Post> posts; std::string err;
+            if (!npc::parse_posts(text.str(), posts, err)) { std::printf("%s: %s\n", f.c_str(), err.c_str()); return 1; }
+            npcw.set_posts(std::move(posts));
         }
         npcw.configure_town("",{},0); // Match the game census without writing a player save.
         npcw.populate(20261124u + (months && argc > 3 ? uint32_t(std::atoi(argv[3])) - 1u : 0u));          // (the game's own seed)

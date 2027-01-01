@@ -699,3 +699,5 @@ spot terrace 111.85 0 97.42 -1.04  -54.00 14 0.00
 spot dogwalk 3.60 0 140.72 0
 spot dogwalk 57.73 0 129.90 0
 spot sweep 90.20 0 -119.07 0
+post airport patrol 84 30 the airport
+post airport-gate mp 46 107 the airport garden

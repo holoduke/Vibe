@@ -83,7 +83,7 @@ void World::Impl::station_tick(float dt) {
     if (stn_node < 0 || stn_beat < 0) return;
     for (size_t i = 0; i < agents.size(); ++i) {
         Agent& c = agents[i];
-        if (c.kind != Kind::Car || c.cls != Police) continue;
+        if (c.kind != Kind::Car || c.cls != Police || c.post >= 0) continue;      // (a post's car has its post)
         const int me = int(i);
         if (c.gone > 0.0f || c.driverless || c.hidden) { if (c.depot || stn_bays.of(me) >= 0) depot_drop(c); continue; }
         if (c.depot != 0) continue;

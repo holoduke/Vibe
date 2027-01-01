@@ -2206,7 +2206,7 @@ TEST_CASE("town: tower tenants wait at home overnight and leave for their actual
         int count=0;
         for (int k=0;k<4;++k) {
             const auto& driver=w.state()[npc::kMaxAgents+2*k+1];
-            REQUIRE(driver.civic.resident==uint32_t(npc::kMaxAgents+k+1));
+            REQUIRE(driver.civic.resident==uint32_t(npc::kTownSlots+k+1));
             if (driver.civic.atHome) ++count;
         }
         return count;
@@ -5083,7 +5083,7 @@ TEST_CASE("town: rent, vacancies, changing contracts and saved leases","[town][h
     int changes=0, moves=0;
     for (int i=0;i<p.stats.population;++i) {
         changes+=p.employed(i,0)!=p.employed(i,14);
-        if (p.unit(i)>320 && i<npc::kMaxAgents) p.history[i].cash=0;
+        if (p.unit(i)>320 && i<npc::kTownSlots) p.history[i].cash=0;
     }
     REQUIRE(changes>0);
     p.minute=42*1440;
@@ -5127,7 +5127,7 @@ TEST_CASE("town: Shoreside residents wake and walk from their homes","[town][hou
     run(w,2.f);
     int night=outside();
     REQUIRE(night==0);
-    std::array<uint32_t,npc::kMaxAgents> overnight{};
+    std::array<uint32_t,npc::kTownSlots> overnight{};
     int sleepers=0;
     for (auto& v:w.state()) if (!v.hidden && v.pos.x>800 && v.pose==npc::Pose::Sit && v.style==6) {
         ++sleepers;

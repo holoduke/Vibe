@@ -62,7 +62,7 @@ Road ring(float r) {
     return o;
 }
 void begin(World& w, bool cars) {
-    w.configure_town({}, {}, kMaxAgents);
+    w.configure_town({}, {}, kTownSlots);
     w.set_hikers(false);
     w.set_ground([](float, float) { return 0.0f; }, [](float, float) { return true; });
     if (cars) w.set_road(ring(180.0f));
@@ -95,7 +95,7 @@ TEST_CASE("A place's villagers live behind its doors and come out by day", "[npc
 TEST_CASE("A place with nightlife has people about at night, and they are out already when somebody comes", "[npc][village]") {
     // who is seen at an hour, just after the player came near and after a while; with and without `nightlife`
     const auto count = [](const char* more, float hour, int steps, int& on_steps) {
-        World w; w.configure_town({}, {}, kMaxAgents); w.set_hikers(false);
+        World w; w.configure_town({}, {}, kTownSlots); w.set_hikers(false);
         w.set_ground([](float, float) { return 0.0f; }, [](float, float) { return true; });
         REQUIRE(w.add_site_text(std::string(kSite) + "villagers 24\n" + more, glm::vec3(0.0f)));
         w.populate(77u, 0);
@@ -170,7 +170,7 @@ TEST_CASE("A place's world is made and stepped in next to no time", "[npc][villa
 
 TEST_CASE("A site read turned is the same site, turned", "[npc][village]") {
     World a, b;
-    for (World* w : { &a, &b }) { w->configure_town({}, {}, kMaxAgents); w->set_hikers(false); }
+    for (World* w : { &a, &b }) { w->configure_town({}, {}, kTownSlots); w->set_hikers(false); }
     const glm::vec3 at(5000.0f, 60.0f, -3000.0f);
     const float turn = 0.7f;
     REQUIRE(a.add_site_text(kSite, glm::vec3(0.0f))); REQUIRE(b.add_site_text(kSite, at, turn));
@@ -192,7 +192,7 @@ TEST_CASE("A site read turned is the same site, turned", "[npc][village]") {
 
 TEST_CASE("Cars keep to a small place's own road: its limit, one way, nobody turns round", "[npc][village]") {
     World w;
-    w.configure_town({}, {}, kMaxAgents); w.set_hikers(false);
+    w.configure_town({}, {}, kTownSlots); w.set_hikers(false);
     Road r = ring(120.0f); r.limit = 8.0f; r.one_way = true;
     w.set_road(r);
     REQUIRE(w.add_site_text(kSite, glm::vec3(0.0f)));
@@ -230,7 +230,7 @@ TEST_CASE("A city's cars drive on several streets, each on its own", "[npc][vill
     int looked = 0; for (float s = 0.0f; s < r.length; s = r.step(s, 10.0f)) { ++looked; glm::vec3 p; glm::vec2 d; REQUIRE(r.at(s, p, d)); }
     CHECK(looked < 290); CHECK(looked > 250);                       // (2,576 m of road: the nothing between them is not looked along)
 
-    World w; w.configure_town({}, {}, kMaxAgents); w.set_hikers(false);
+    World w; w.configure_town({}, {}, kTownSlots); w.set_hikers(false);
     w.set_road(r);
     REQUIRE(w.add_site_text(kSite, glm::vec3(0.0f)));
     w.populate(5u, 18);

@@ -54,6 +54,7 @@
 #include "engine/highway.h"
 #include "engine/jobs.h"
 #include "engine/log.h"
+#include "engine/resource.h"
 #include "engine/service_sites.h"
 #include "engine/terrain.h"
 #include "npc/hazard.h"
@@ -91,6 +92,7 @@ CraterState& cs() { static CraterState s; return s; }
 struct RoadFlare { glm::vec3 pos{0.0f}; float acc = 0.0f, acc2 = 0.0f; };
 struct SecState {
     npc::SecurityCentre centre;
+    const npc::World* world = nullptr;        // whose units it knows: home's, or a place's from outside (places/sector_people.cpp)
     float acc = 0.0f, t_log = 0.0f;
     std::vector<RoadFlare> flares; uint32_t flares_for = 0;
     bool cam_done = false;
@@ -242,11 +244,13 @@ bool CustodySys::offroad_solid(glm::vec3 p, float r) const {
     eng.sys<RoadFurnitureSys>().hw_rail_boxes(p, r + 3.0f, rails);
     for (const auto& b : rails) {
         const glm::vec2 d(p.x - b.center.x, p.z - b.center.z);
+        if (b.center.y + b.half_extents.y < p.y + 0.45f || b.center.y - b.half_extents.y > p.y + 3.0f) continue;      // (as a collider's: another road's, below or above)
+        // (its own z along it, turned about the vertical: z = (sin, cos). Tried both ways round until 2027-01-01: every rail had another
+        //  across it that nobody saw, and who ran there stood against nothing.)
         const float cs_ = std::cos(b.yaw), sn = std::sin(b.yaw);
-        const glm::vec2 l(d.x * cs_ + d.y * sn, -d.x * sn + d.y * cs_);
+        const glm::vec2 l(d.x * cs_ - d.y * sn, d.x * sn + d.y * cs_);
         const float ex = std::max(std::abs(l.x) - b.half_extents.x, 0.0f), ez = std::max(std::abs(l.y) - b.half_extents.z, 0.0f);
-        const float fx = std::max(std::abs(l.y) - b.half_extents.x, 0.0f), fz = std::max(std::abs(l.x) - b.half_extents.z, 0.0f);
-        if (std::min(ex * ex + ez * ez, fx * fx + fz * fz) < r * r) return true;
+        if (ex * ex + ez * ez < r * r) return true;
     }
     for (const rockf::Inst& in : rockf::instances())
         if (in.piece >= 0 && in.hi.y > p.y + 0.3f && p.x > in.lo.x - r && p.x < in.hi.x + r && p.z > in.lo.z - r && p.z < in.hi.z + r) return true;
@@ -262,7 +266,7 @@ bool CustodySys::offroad_solid(glm::vec3 p, float r) const {
 // for the common ones: 0 explosion, 1 road crater, 2 shots fired, 3 car wreck, 4 person hit).
 void CustodySys::security_report(int kind, glm::vec3 pos, float severity, float radius) {
     static const bool off = std::getenv("VIBE_NO_SECURITY") != nullptr;
-    if (off || !eng.npc_ || eng.npc_->replica() || eng.sys<SectorPeopleSys>().here()) return;      // (a hosted place has no police to send)
+    if (off || !eng.npc_ || eng.npc_->replica() || (eng.sys<SectorPeopleSys>().here() && eng.npc_->posts().empty())) return;      // (a hosted place without posts has no police to send)
     if (kind < 0 || kind >= int(npc::IncidentKind::kCount) || !std::isfinite(pos.x + pos.y + pos.z)) return;
     SecState& G = ss();
     // SHOTS FIRED (2026-12-03): every shot comes here (combat.cpp, car_shot.cpp). It is an incident when somebody of
@@ -284,10 +288,33 @@ void CustodySys::security_report(int kind, glm::vec3 pos, float severity, float 
     for (std::string line; std::getline(ls, line);) log::infof("%s", line.c_str());
 }
 
+npc::SecurityCentre& CustodySys::centre() { return ss().centre; }
+
+// THE POSTS (npc/posts.h): the city's own list. VIBE_NO_POSTS=1: nobody stands by anywhere.
+void CustodySys::security_posts(npc::World& w) {
+    static const char* kFile = "asset:world/home.posts";
+    if (std::getenv("VIBE_NO_POSTS") || !res::exists(kFile)) return;      // VIBE_NO_POSTS=1: no police or soldiers at posts (what they cost, by difference)
+    const res::Blob f = res::read(kFile);
+    std::vector<npc::Post> posts; std::string err;
+    if (!f.ok || !npc::parse_posts(f.text(), posts, err)) { log::errorf("[security] %s: %s", kFile, f.ok ? err.c_str() : f.error.c_str()); return; }
+    log::infof("[security] %zu posts of police and soldiers", posts.size());
+    w.set_posts(std::move(posts));
+}
+
 void CustodySys::security_tick(float dt) {
     static const bool off = std::getenv("VIBE_NO_SECURITY") != nullptr;
-    if (off || !eng.npc_ || dt <= 0.0f || eng.sys<SectorPeopleSys>().here()) return;
+    const bool outside = eng.sys<SectorPeopleSys>().here();      // (a place from outside: its own people and its own posts)
+    if (off || !eng.npc_ || dt <= 0.0f || (outside && eng.npc_->posts().empty())) return;
     SecState& G = ss();
+    if (G.world != eng.npc_.get()) {
+        // (other people, other units: what was going on where he came from is not this centre's any more)
+        if (G.world) { G.centre = npc::SecurityCentre(); G.flares.clear(); G.flares_for = 0; }
+        G.world = eng.npc_.get();
+        std::vector<std::pair<std::string, glm::vec3>> names;
+        for (const npc::Post& p : eng.npc_->posts()) names.push_back({ p.name, p.at });
+        G.centre.set_places(std::move(names));
+        if (outside) eng.npc_->set_solid([this](glm::vec3 p, float r) { return offroad_solid(p, r); });
+    }
     // (2026-12-03) A CLIENT decides nothing here: the flares the host's centre set out are told (src/server:
     // class Flare) and burn here as they do there.
     const bool shown = eng.npc_->replica();
@@ -297,12 +324,12 @@ void CustodySys::security_tick(float dt) {
         for (size_t i = 0; same && i < wf.size(); ++i) same = glm::distance(wf[i], G.flares[i].pos) < 0.1f;
         if (!same) { G.flares.clear(); for (const glm::vec3& p : wf) { RoadFlare f; f.pos = p; G.flares.push_back(f); } }
     }
-    if (!G.solid_given) { G.solid_given = true; eng.npc_->set_solid([this](glm::vec3 p, float r) { return offroad_solid(p, r); }); }
+    if (!G.solid_given && !outside) { G.solid_given = true; eng.npc_->set_solid([this](glm::vec3 p, float r) { return offroad_solid(p, r); }); }
     // THE LAND FOR THE MANOEUVRE PLANNER (2026-12-03; npc/manoeuvre.h PlanLand): what stands off the roads in a square
     // of ground - the same things offroad_solid knows (walls, trunks, colliders of every kind, guard rails, the rock
     // formations), handed over ONCE per square as boxes instead of being asked cell by cell -, the ground a car
     // stands on (car_ground: craters and all) and the water's level. A plan made on it keeps out of all of them.
-    if (!G.land_given && !shown) {
+    if (!G.land_given && !shown && !outside) {
         G.land_given = true;
         npc::PlanLand L;
         L.ground = [this](float x, float z) { return eng.sys<CarGroundSys>().car_ground(x, z); };
@@ -334,11 +361,8 @@ void CustodySys::security_tick(float dt) {
             std::vector<PhysicsWorld::OrientedBox> rails;
             eng.sys<RoadFurnitureSys>().hw_rail_boxes(c, half * 1.42f + 3.0f, rails);
             for (const auto& r : rails) {
-                // (offroad_solid tries a rail both ways round its yaw; so does this: the longer side along, and across)
-                npc::LandBox b; b.c = glm::vec2(r.center.x, r.center.z);
-                const float lo = std::min(r.half_extents.x, r.half_extents.z), hi = std::max(r.half_extents.x, r.half_extents.z);
-                b.yaw = r.yaw; b.hl = hi; b.hw = lo; out.push_back(b);
-                b.yaw = r.yaw + 1.5707963f; out.push_back(b);
+                npc::LandBox b; b.c = glm::vec2(r.center.x, r.center.z);      // (as offroad_solid: its own z along (sin, cos); a LandBox counts from (sin, -cos))
+                b.yaw = 3.1415927f - r.yaw; b.hl = r.half_extents.z; b.hw = r.half_extents.x; out.push_back(b);
             }
             for (const rockf::Inst& in : rockf::instances()) {
                 if (in.piece < 0 || in.hi.x < x0 || in.lo.x > x1 || in.hi.z < z0 || in.lo.z > z1) continue;
@@ -401,7 +425,7 @@ void CustodySys::security_tick(float dt) {
     // THE POLICE OFF THE COURSE (2026-12-03): every road the game has, as one network, for the police cars - the same
     // lines the ambulances and the lorries plan on (medic_world.cpp): the course closed, the ramps one-way in their
     // driving order, each road's own lane offset and asphalt width.
-    if (!G.roads_given && !shown && highway::ready()) {
+    if (!G.roads_given && !shown && !outside && highway::ready()) {
         G.roads_given = true;
         eng.npc_->set_traffic_centre(&srv_world().centre);      // (the commuters tell it where a road is closed: commute.cpp note_block)
         eng.npc_->set_crossings(&srv_world().crossings);        // (who walks asks before he steps on to a zebra: npc/crossing.h)
@@ -452,12 +476,13 @@ void CustodySys::security_tick(float dt) {
     if (!shown && G.acc >= 0.2f) {
         const float step = G.acc; G.acc = 0.0f;
         std::vector<npc::World::PoliceUnit> pu;
-        eng.npc_->police_units(pu);
+        eng.npc_->police_units(pu, true);
         std::vector<npc::SecUnit> units;
+        npc::units_of(pu, units);
         // (a unit on the hunt - wanted_world.cpp - is not the centre's: it cannot be sent, and no order of the centre's reaches it)
-        for (const auto& u : pu) { npc::SecUnit s; s.id = u.id; s.pos = u.pos; s.state = u.state; s.able = u.able; if (wanted_owns_unit(u.id)) { s.able = false; s.state = 0; } units.push_back(s); }
+        for (npc::SecUnit& s : units) if (wanted_owns_unit(s.id)) { s.able = false; s.state = 0; }
         std::vector<npc::SecOrder> orders;
-        G.centre.tick(step, units, orders);
+        G.centre.tick(step, units, orders, [&](glm::vec3 to, const std::vector<npc::SecUnit>&, std::vector<float>& metres) { return eng.npc_->police_metres(to, pu, metres); });
         for (const npc::SecOrder& o : orders) {
             if (wanted_owns_unit(o.unit)) { if (o.what == npc::SecOrder::Send) G.centre.cannot(o.incident); continue; }
             if (o.what == npc::SecOrder::Release) { eng.npc_->police_release(o.unit); continue; }

@@ -2556,3 +2556,5 @@ spot dogwalk -93.57 0 -12.82 0
 spot dogwalk 86.74 0 19.65 0
 spot dogwalk -61.09 0 290.27 0
 spot dogwalk 184.17 0 30.47 0
+post city-north patrol 0 -121 the city square
+post city-south mp 0 118 the south side of Neo City

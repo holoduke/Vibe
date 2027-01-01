@@ -155,6 +155,11 @@ def ground(q):
     furnish(q); ground_.use(q); mk.make('ground', ground_.ground, q.folder)
 
 
+# where a police car (mp: the soldiers') stands by with its crew of two (src/npc/posts.h): metres from the quarter's middle, near its street
+POSTS = {'neo-heights': ['post heights patrol 0 88 the Heights'], 'neo-lake': ['post lakes patrol 0 -44 the lakes'],
+         'neo-north': ['post lanterns patrol 0 -92 the lantern quarter'],
+         'neo-airport': ['post airport patrol 84 30 the airport', 'post airport-gate mp 46 107 the airport garden']}
+
 def nav(q):
     """The ways are the paving's bands (every second crossing of them) and the crossings of its streets; the towers' doors are where they live."""
     furnish(q); ground_.use(q); S = ground_.site(); R = random.Random(q.id); f = ground_.fine
@@ -245,6 +250,7 @@ def nav(q):
         c = min(T, key=lambda t: math.dist(t[0], (x, z)))[0]; out.append('spot terrace %.2f 0 %.2f %.2f  %.2f 14 %.2f' % (x, z, math.atan2(c[0] - x, -(c[1] - z)), c[0], c[1]))
     for x, z in some(2, 30.0): out.append('spot dogwalk %.2f 0 %.2f 0' % (x, z))
     for x, z in some(1, 30.0): out.append('spot sweep %.2f 0 %.2f 0' % (x, z))
+    out += POSTS.get(q.id, [])
     open(os.path.join(q.folder, q.id + '.nav'), 'w', newline='\n').write('\n'.join(out) + '\n')
     off = {n for n in off if n[0] != 'g'}
     print('nav        %d nodes, %d doors, %d corners put in; left out: %d (%s)' % (len(N) - len(off), p, ways, len(off), ' '.join(sorted(off)[:8])))

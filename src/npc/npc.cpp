@@ -153,6 +153,11 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
         } else if (kw == "dress") {             // ("dress worker": everybody of this site in high-vis and a hard hat - the quarry)
             std::string d; ls >> d; if (d == "worker" && zone > 0) worker_zones.push_back(zone);
             if (d == "medic" && zone > 0) medic_zones.push_back(zone);      // ("dress medic": the hospital's own people, in the paramedics' uniform)
+        } else if (kw == "post") {              // (a police car's or the soldiers' place by the road: npc/posts.h)
+            Post p; std::string err;
+            if (!parse_post(ls, p, err)) { clog << "[post] " << err << "\n"; return false; }
+            p.at = at_site(p.at);
+            if (posts.size() < size_t(kMaxPosts) && std::none_of(posts.begin(), posts.end(), [&](const Post& o) { return o.id == p.id; })) posts.push_back(std::move(p));
         } else if (kw == "cafe") {
             if (!(ls >> cafe_guests) || cafe_guests < 0 || !zone) return false;
         } else if (kw == "late") {              // (a site made after the others: its people come last, so everybody before keeps his number)
@@ -363,7 +368,7 @@ void World::populate(uint32_t seed, int traffic) {
     // passengers are in both, and whoever sits in the cabin sees them sit there from the one airport to the other)
     const bool airport=std::any_of(w.spots.begin(),w.spots.end(),[](const Place& p){return p.kind=="marshal";});
     const bool charter=airport || std::any_of(w.spots.begin(),w.spots.end(),[](const Place& p){return p.kind=="gate";});
-    const int crowdLimit=kMaxAgents-(charter ? 1+Regional::passengers : 0);
+    const int crowdLimit=kTownSlots-(charter ? 1+Regional::passengers : 0);
     w.recoveries.clear();
     w.suspended.clear(); w.handoff.clear();
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
@@ -744,7 +749,7 @@ void World::populate(uint32_t seed, int traffic) {
         }
     }
     // Allocate permanent identities at the field, before the first snapshot.
-    if (charter && w.agents.size()+1+Regional::passengers<=kMaxAgents) {
+    if (charter && w.agents.size()+1+Regional::passengers<=kTownSlots) {
         w.shuttle=int(w.agents.size());
         for (int i=0;i<=Regional::passengers;++i) {
             Agent a; a.regional=true; a.hidden=true; a.pos={1318,66.04f,-509};
@@ -772,7 +777,7 @@ void World::populate(uint32_t seed, int traffic) {
                 a.role=Local; a.home_spot=-1;
                 locals.push_back(int(j));
             }
-            while (int(locals.size())<entrances && w.agents.size()<kMaxAgents) {
+            while (int(locals.size())<entrances && w.agents.size()<kTownSlots) {
                 Agent a; a.kind=Kind::Person; a.role=Local; a.zone=uint8_t(w.shoreZone);
                 a.look=dressed(uint8_t(w.population.key(int(w.agents.size()))),Visitor);
                 a.hidden=a.asleep=true; a.pos=w.zones[a.zone-1].centre;
@@ -806,7 +811,7 @@ void World::populate(uint32_t seed, int traffic) {
     };
     for (size_t zi=0;zi<w.zones.size();++zi) {
         int opposite[3]{-1,-1,-1};
-        for (int i=0;i<int(w.spots.size()) && w.agents.size()<kMaxAgents;++i) {
+        for (int i=0;i<int(w.spots.size()) && w.agents.size()<kTownSlots;++i) {
             const auto& spot=w.spots[i];
             if (spot.zone!=zi+1) continue;
             const auto style=sports::station(spot.kind);
@@ -816,7 +821,7 @@ void World::populate(uint32_t seed, int traffic) {
             int& other=opposite[style-sports::court];
             if (other<0) { other=i; continue; }
             int first=int(w.agents.size());
-            if (first+2<=kMaxAgents && sports::side(spot.yaw)!=sports::side(w.spots[other].yaw)) {
+            if (first+2<=kTownSlots && sports::side(spot.yaw)!=sports::side(w.spots[other].yaw)) {
                 athlete(other,first+1);
                 athlete(i,first);
             }
@@ -826,22 +831,22 @@ void World::populate(uint32_t seed, int traffic) {
     // Append roadside dining after the court pairs. This preserves existing
     // residents, hikers, bus passengers and athletes and their saved IDs.
     for (size_t zi=0; zi<w.zones.size(); ++zi)
-        if (w.zones[zi].cafe_guests>=0 && !w.zones[zi].late) populate_zone(zi,kMaxAgents);
+        if (w.zones[zi].cafe_guests>=0 && !w.zones[zi].late) populate_zone(zi,kTownSlots);
     // Keep every existing resident's slot. Only field complete teams.
     for (int i=0;i<int(w.spots.size());++i) {
         const auto& spot=w.spots[i];
         const auto field=football::station(spot.kind);
         if (!field || !spot.zone) continue;
         football::Match match(int(w.agents.size()),field,spot.p,seed^uint32_t(i));
-        if (match.first+2*match.side>kMaxAgents) continue;
+        if (match.first+2*match.side>kTownSlots) continue;
         for (int j=0;j<2*match.side;++j) athlete(i,-1);
         w.matches.push_back(match);
     }
     // Append the pier crew after the teams to preserve prior agent numbers.
-    for (int i=0;i<int(w.spots.size()) && w.agents.size()<kMaxAgents;++i)
+    for (int i=0;i<int(w.spots.size()) && w.agents.size()<kTownSlots;++i)
         if (w.spots[i].zone && sports::fishing(sports::station(w.spots[i].kind))) athlete(i,-1);
     for (size_t zi=0; zi<w.zones.size(); ++zi)
-        if (w.zones[zi].late) populate_zone(zi,kMaxAgents);
+        if (w.zones[zi].late) populate_zone(zi,kTownSlots);
     // Stable cohorts of adjacent slots with the same site and activity set.
     for (int i=0;i<int(w.agents.size());) {
         const auto& a=w.agents[i];
@@ -858,7 +863,7 @@ void World::populate(uint32_t seed, int traffic) {
     w.population.pair_hearts();
     auto& pop=w.population;
     if (w.residential_tower)
-        pop.commuters=std::clamp(pop.stats.population-kMaxAgents,0,w.n_commuters);
+        pop.commuters=std::clamp(pop.stats.population-kTownSlots,0,w.n_commuters);
     for (int i=0;i<int(w.agents.size());++i) {
         const auto& a=w.agents[i];
         if (a.kind!=Kind::Person) continue;
@@ -872,6 +877,7 @@ void World::populate(uint32_t seed, int traffic) {
     }
     for (auto& a:w.agents) if (a.kind==Kind::Person) w.town_bind(a);
     w.through_make();      // (after everybody: nobody's number changes)
+    w.posts_make();        // (THE POSTS: npc_posts.cpp - and these after them)
     // The commuters (npc/commute.h): their own generator; the rest of the world is step for step what it is without them.
     if (w.commute) w.commute->populate((seed ? seed : 1u) * 2246822519u + 3266489917u, w.n_commuters);
     if (w.commute) w.commute->resume(w.population);
@@ -1117,7 +1123,10 @@ bool World::kill(int id) {
     //  empty where it is, its call over, and is cleared as any car whose driver was shot; never a new driver in view.)
     if (a.role == Officer && a.cm_place >= 0 && size_t(a.cm_place) < w.agents.size()) {
         Agent& pc = w.agents[size_t(a.cm_place)];
-        if (pc.kind == Kind::Car && pc.officer == id && !pc.driverless) { pc.driverless = true; pc.abandoned = 0.0f; pc.pose = Pose::Park; }
+        // (one of the two of a post's crew: the other one takes the wheel from now on)
+        if (const int m = pc.mate; pc.officer == id && m >= 0 && size_t(m) < w.agents.size() && w.agents[size_t(m)].gone <= 0.0f && w.agents[size_t(m)].cm_state != kOfficerDown) {
+            std::swap(pc.officer, pc.mate); w.agents[size_t(m)].cm_seat = -1; a.cm_seat = 1;
+        } else if (pc.kind == Kind::Car && pc.officer == id && !pc.driverless) { pc.driverless = true; pc.abandoned = 0.0f; pc.pose = Pose::Park; }
     }
     const bool runner = a.role == Runner;
     // (THE CROWD: who sees him fall is frightened - a Fall where he stood)
@@ -1390,6 +1399,7 @@ int  World::roads_closed() const { return d_->commute ? d_->commute->roads_close
 void World::set_road_lines(const std::vector<RoadGraph::LineIn>& lines) {
     Impl& w = *d_;
     w.graph.build(lines);
+    w.reach = {}; w.unit_node.clear();
     w.graph_course = -1;
     for (size_t i = 0; i < lines.size(); ++i) if (lines[i].closed) { w.graph_course = int(i); break; }
 }
@@ -1423,7 +1433,7 @@ bool World::equip_police(int id, Response type, const glm::vec3* report) {
     Impl& w = *d_;
     if (w.is_replica || id<0 || size_t(id)>=w.agents.size()) return false;
     Agent& c=w.agents[size_t(id)];
-    if (c.kind!=Kind::Car || c.cls!=Police || c.driverless || c.gone>0.f || c.hidden ||
+    if (c.kind!=Kind::Car || c.cls!=Police || c.post>=0 || c.driverless || c.gone>0.f || c.hidden ||
         c.call || c.out || c.cs!=Cruise || (c.depot && c.depot!=3) ||
         c.officer<0 || size_t(c.officer)>=w.agents.size()) return false;
     Agent& crew=w.agents[size_t(c.officer)];
@@ -1464,6 +1474,9 @@ void World::police_units(std::vector<PoliceUnit>& out, bool include_military) co
         const Agent& a = w.agents[i];
         if (a.kind != Kind::Car || a.cls != Police) continue;
         PoliceUnit u; u.id = int(i); u.pos = a.pos; u.state = a.call;
+        u.post = a.post; u.posted = a.posted;
+        if (a.posted) u.state = a.next_on ? 1 : 0;              // (at its post it is free; sent from it, its crew runs to the car)
+        else if (a.quiet) u.state = 0;                          // (on its way back there: free as well)
         u.type=response_of(a.look);
         if (!include_military && u.type!=Response::Patrol) continue;
         u.able = a.gone <= 0.0f && !a.driverless && !a.hidden && (a.cs == Cruise || a.cs == Approach || a.cs == OnRoute)
@@ -1476,7 +1489,22 @@ bool World::police_send(int id, glm::vec3 pos, float hold_s, float stand_off, fl
     Impl& w = *d_;
     if (w.is_replica || id < 0 || size_t(id) >= w.agents.size()) return false;
     Agent& c = w.agents[size_t(id)];
-    if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.driverless || (c.call != 0 && c.call != 1)) return false;
+    if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.driverless || (c.call != 0 && c.call != 1 && !c.posted)) return false;
+    // FROM ITS POST (npc_posts.cpp): on foot to a place close by; else its crew gets in first, and then it leaves (Impl::post_leave).
+    if (c.posted) {
+        if (c.call != 2 && !c.next_on) return false;
+        if (glm::distance(glm::vec2(pos.x, pos.z), glm::vec2(c.pos.x, c.pos.z)) < 60.0f && std::abs(pos.y - c.pos.y) < 8.0f) { w.post_afoot(c, pos, hold_s, radius); return true; }
+        if (!w.police_can(c, pos)) return false;
+        c.next_pos = pos; c.next_hold = hold_s; c.next_off = stand_off; c.next_rad = radius;
+        if (!c.next_on) { c.next_on = true; c.call = 3; c.call_t = 0.0f; c.chase = false; }
+        return true;
+    }
+    if (c.quiet) {                            // (on its way back to one: from where it is)
+        c.quiet = false;
+        if (w.police_go(c, pos, hold_s, stand_off, radius)) return true;
+        c.quiet = true;
+        return false;
+    }
     // THE POLICE STATION (npc_station.cpp): a car in its bay leaves for the call from there (backing out, through the gate, by
     // the roads); one on the plot's ways answers none; one on its way home turns to the call from where it is.
     if (c.depot >= 3) {
@@ -1488,17 +1516,25 @@ bool World::police_send(int id, glm::vec3 pos, float hold_s, float stand_off, fl
     }
     if (c.depot == 2) return false;
     if (c.depot == 1) w.depot_drop(c);
+    return w.police_go(c, pos, hold_s, stand_off, radius);
+}
+bool World::Impl::police_can(const Agent& c, glm::vec3 pos) const {
+    float s = 0.0f, g = 0.0f, d = 1e9f;
+    if (locate_own(c, pos, s, g, d) && d <= 600.0f) return true;
+    return graph.nearest(pos, &d) >= 0 && d < 700.0f;
+}
+bool World::Impl::police_go(Agent& c, glm::vec3 pos, float hold_s, float stand_off, float radius) {
     c.call_rad = std::max(radius, 0.0f);      // (its officer stops clear of it - npc/officer_scene.h)
     c.chase = false;
     float s = 0.0f, g = 0.0f, d = 1e9f;
-    const bool near_course = w.locate(pos, -1.0f, s, g, d) && d <= 600.0f;
+    const bool near_course = locate_own(c, pos, s, g, d) && d <= 600.0f;
     // THE POLICE OFF THE COURSE (2026-12-03): the road point nearest the place, on the whole network. Another road's
     // (and clearly nearer than the course): the car drives there by the roads - Impl::route_off_course.
-    if (c.cs == OnRoute) return w.route_retarget(c, pos, hold_s, stand_off);      // (off the course already - on a call, or on its way back: from where it is)
-    if (c.cs == Cruise && !w.graph.empty()) {
+    if (c.cs == OnRoute) return route_retarget(c, pos, hold_s, stand_off);      // (off the course already - on a call, or on its way back: from where it is)
+    if (c.cs == Cruise && !graph.empty()) {
         float dn = 1e9f;
-        const int tn = w.graph.nearest(pos, &dn);
-        if (tn >= 0 && dn < 700.0f && w.graph.node(tn).line != w.graph_course && (!near_course || dn + 15.0f < d)) {
+        const int tn = graph.nearest(pos, &dn);
+        if (tn >= 0 && dn < 700.0f && graph.node(tn).line != graph_course && (!near_course || dn + 15.0f < d)) {
             c.call = 1; c.call_t = 0.0f; c.call_pos = pos; c.call_hold = hold_s; c.siren = true; c.lights = false;
             c.call_route = 1; c.call_node = tn; c.call_off = std::max(stand_off, 8.0f); c.route_look = 0.0f; c.call_slow = false;
             return true;
@@ -1507,10 +1543,10 @@ bool World::police_send(int id, glm::vec3 pos, float hold_s, float stand_off, fl
     if (!near_course) return false;                                        // (nowhere near a road it can drive now)
     c.call_route = 0;
     // (it stops `stand_off` short of the place, from whichever side it comes: the place is ahead of it one way or the other)
-    const float ahead = w.sdiff(s, c.s) * float(c.dir);
-    const int dir_then = ahead >= -25.0f ? c.dir : -c.dir;
+    const float ahead = sdiff(s, c.s) * float(c.dir);
+    const int dir_then = ahead >= -25.0f || road.one_way ? c.dir : -c.dir;
     c.call = 1; c.call_t = 0.0f; c.call_pos = pos; c.call_hold = hold_s;
-    c.call_s = w.wrap_s(s - float(dir_then) * std::max(stand_off, 8.0f));
+    c.call_s = wrap_s(s - float(dir_then) * std::max(stand_off, 8.0f));
     c.siren = true; c.lights = false;
     return true;
 }
@@ -1525,9 +1561,11 @@ void World::police_release(int id) {
     Agent& c = w.agents[size_t(id)];
     if (c.kind != Kind::Car || c.cls != Police || c.call == 0) return;
     c.chase = false;
+    if (c.posted) { c.next_on = false; return; }      // (at its post: police_leaves has its crew stay)
+    if (c.quiet) return;
     if (c.depot >= 3) { if (c.call == 1) { c.call = 0; c.siren = false; c.siren_t = 90.0f; c.depot_call = false; } return; }      // (THE POLICE STATION: called off in its bay or on the plot - it stays, or drives out to its beat)
     if (c.depot == 1) return;                 // (on its way home: nobody's call)
-    if (w.stn_on) c.depot_due = true;         // (after a call it drives home, when a bay is free)
+    if (w.stn_on && c.post < 0) c.depot_due = true;         // (after a call it drives home, when a bay is free)
     if (c.call == 1) { c.call = 0; c.siren = false; c.siren_t = 90.0f; if (c.cs == OnRoute) w.route_back(c); else c.call_route = 0; }
     else if (c.call == 2) { c.call = 3; c.call_t = 0.0f; }
 }
@@ -1537,7 +1575,7 @@ bool World::police_chase(int id, glm::vec3 pos, float near, bool walk) {
     Impl& w = *d_;
     if (w.is_replica || id < 0 || size_t(id) >= w.agents.size()) return false;
     Agent& c = w.agents[size_t(id)];
-    if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.call != 2 || !std::isfinite(pos.x + pos.y + pos.z)) return false;
+    if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.call != 2 || c.posted || !std::isfinite(pos.x + pos.y + pos.z)) return false;
     c.chase_near = std::clamp(near, 1.5f, 30.0f);
     c.chase_walk = walk;
     c.chase = true; c.call_pos = pos; c.call_t = std::min(c.call_t, 1.6f);      // (held while it is given places; 1.6: its officer still gets out)
@@ -1565,7 +1603,7 @@ bool World::police_stop(int id) {
     Impl& w = *d_;
     if (w.is_replica || id < 0 || size_t(id) >= w.agents.size()) return false;
     Agent& c = w.agents[size_t(id)];
-    if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.driverless || c.call != 1 || c.depot) return false;      // (c.depot: on the station's ways - npc_station.cpp)
+    if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.driverless || c.call != 1 || c.depot || c.quiet) return false;      // (c.depot: on the station's ways - npc_station.cpp)
     c.call = 2; c.call_t = 0.0f; c.siren = false; c.lights = true;      // (it brakes where it is: police_on_call wants 0 at a scene)
     c.call_route = c.call_route == 2 ? 3 : 0;                            // (one off the course: at its scene there, as on arriving)
     return true;
@@ -1576,13 +1614,13 @@ int World::add_police(glm::vec3 near, float back, bool staged) {
     int dir=0;
     float at=0.f;
     if (!dispatch_lane(w,near,back,dir,at,staged)) return -1;
-    if (int(w.agents.size()) + 2 > kMaxAgents) {
+    if (int(w.agents.size()) + 2 > kTownSlots) {      // (no more cars on the road than there were: the numbers above are the posts')
         // THE WORLD IS FULL (the usual case): the farthest police car that cruises with nobody on a call, its officer in
         // it, out of every player's sight, is taken off the road where it was and put on this spot - unseen both ends.
         int best = -1; float far = staged ? 200.0f : 2.0f * back;
         for (size_t i = 0; i < w.agents.size(); ++i) {
             const Agent& c = w.agents[i];
-            if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.driverless || (c.call != 0 && c.call != 1) || c.cs != Cruise || c.out > 0 || c.depot) continue;      // (one on its way along the course too: uncalled, the hunt sends it again)
+            if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.driverless || (c.call != 0 && c.call != 1) || c.cs != Cruise || c.out > 0 || c.depot || c.post >= 0) continue;      // (one on its way along the course too: uncalled, the hunt sends it again)
             if (response_of(c.look)!=Response::Patrol || c.officer < 0 || size_t(c.officer) >= w.agents.size() || !w.agents[size_t(c.officer)].hidden) continue;
             if (!staged && w.space && w.space->seen(c.pos, 220.0f)) continue;
             const float dn = glm::distance(c.pos, near);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <limits>
 #include <queue>
 #include <unordered_map>
@@ -281,6 +282,35 @@ void RoadGraph::build(const std::vector<LineIn>& all, float step) {
         link(prev, an, T.out, T.in);
         ++turns_;
     }
+    back_.assign(nodes_.size(), {});
+    for (size_t i = 0; i < adj_.size(); ++i) for (const Edge& e : adj_[i]) back_[size_t(e.to)].push_back({ int(i), e.len });
+}
+
+void RoadGraph::Reach::start(const RoadGraph& g, int node) {
+    to = node; done = false; m.assign(g.nodes_.size(), 1e9f); q_.clear();
+    if (node < 0 || size_t(node) >= g.nodes_.size()) { done = true; return; }
+    m[size_t(node)] = 0.0f; q_.push_back({ 0.0f, node });
+}
+bool RoadGraph::Reach::step(const RoadGraph& g, int nodes) {
+    const auto later = std::greater<std::pair<float, int>>();
+    for (; nodes > 0 && !q_.empty(); --nodes) {
+        std::pop_heap(q_.begin(), q_.end(), later);
+        const auto [d, u] = q_.back(); q_.pop_back();
+        if (d > m[size_t(u)]) continue;
+        for (const Edge& e : g.back_[size_t(u)]) {
+            const float x = d + e.len;
+            if (x < m[size_t(e.to)]) { m[size_t(e.to)] = x; q_.push_back({ x, e.to }); std::push_heap(q_.begin(), q_.end(), later); }
+        }
+    }
+    return done = q_.empty();
+}
+
+glm::vec2 RoadGraph::way(int i) const {
+    const Node& n = nodes_[size_t(i)];
+    const auto of = [&](int j) { const glm::vec2 d(nodes_[size_t(j)].p.x - n.p.x, nodes_[size_t(j)].p.z - n.p.z); const float l = glm::length(d); return l > 1e-3f ? d / l : glm::vec2(0.0f, -1.0f); };
+    if (size_t(i) + 1 < nodes_.size() && nodes_[size_t(i) + 1].line == n.line) return of(i + 1);      // (a line's points follow each other)
+    if (i > 0 && nodes_[size_t(i) - 1].line == n.line) return -of(i - 1);
+    return glm::vec2(0.0f, -1.0f);
 }
 
 int RoadGraph::nearest(glm::vec3 p, float* d) const {

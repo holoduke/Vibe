@@ -206,7 +206,7 @@ struct Agent {
     bool talk_hold = false; float talk_left = 0.0f; glm::vec3 talk_to{0.0f};   // TALKING to a player (World::hold, 2026-12-07): stands, turned to talk_to; its day waits
     // IN A FIGHT (World::fight, 2026-12-10): goes to fight_to at fight_v, crouched or not, facing fight_face; let go he walks back
     // to fight_home (fight_back) and his day goes on
-    bool fight = false, fight_back = false, fight_crouch = false, fight_homed = false, fight_through = false; uint8_t fight_stance = 0; HeldUp held_up; glm::vec3 fight_to{0.0f}, fight_face{0.0f}, fight_home{0.0f}; float fight_v = 0.0f, fight_home_yaw = 0.0f; uint8_t fight_home_style = 0;
+    bool fight = false, fight_back = false, fight_crouch = false, fight_homed = false, fight_through = false; uint8_t fight_stance = 0; HeldUp held_up; float slip = 1.0f, slip_t = 0.0f; glm::vec3 fight_to{0.0f}, fight_face{0.0f}, fight_home{0.0f}; float fight_v = 0.0f, fight_home_yaw = 0.0f; uint8_t fight_home_style = 0;
     uint8_t act = 0; float act_t = 0.0f; glm::vec3 aim{0.0f};      // an Act in progress (npc.h)
     glm::vec3 from{0.0f}; float settle = 1.0f;   // sitting down: where it stood, and how far down it is (0..1)
     uint8_t b_who = 0; uint16_t b_num = 0; bool b_away = false, b_leave = false;      // THE BEACH: who he is there (beachday::Who) and his number; at home; on his way home
@@ -280,6 +280,11 @@ struct Agent {
     // road. depot_t: seconds of this patrol / in the bay. depot_road: how much of its way is the public road's (from there the
     // plot's). depot_call: it leaves for a call (kept in depot_c*). depot_due: its patrol ends at the next chance (after a hunt).
     uint8_t depot = 0; float depot_t = 0.0f, depot_road = 0.0f; bool depot_call = false, depot_due = false;
+    // A POST (npc/posts.h; npc_posts.cpp): which one this car's is (-1: a car of the beat), whether it stands there now (`call` 2, held for
+    // good, no lights), whether it is on its way there (`call` 1, no siren; post_dir: which way it is to face), and the second of its crew.
+    // next_*: it has been sent and leaves as soon as the crew sits. A person of the crew: cm_seat 1 is the one beside the driver.
+    int post = -1, mate = -1, post_dir = 0; bool posted = false, quiet = false, next_on = false;
+    glm::vec3 next_pos{0.0f}; float next_hold = 0.0f, next_off = 8.0f, next_rad = 0.0f, post_cool = 0.0f;
     glm::vec3 depot_cpos{0.0f}; float depot_chold = 0.0f, depot_coff = 8.0f;
     int lead_key = -1; float lead_gap = 0.0f;           // what it keeps behind in its lane and how far (logs: describe_road)
     bool hard = false;                                 // it brakes as hard as it can
@@ -1120,7 +1125,7 @@ struct World::Impl {
     //     road first - on a road too narrow for that it backs up to the first place wide enough) and is one of the
     //     traffic again.
     // A way it cannot finish (held 45 s by something that stands) ends where it is: the scene is held from there.
-    void route_set(Agent& c, const std::vector<glm::vec3>& pts, size_t from, float cut, bool ease);
+    void route_set(Agent& c, const std::vector<glm::vec3>& pts, size_t from, float cut, float ease);      // (ease: m toward the verge over its last stretch)
     // On the course, called to a place off it: 1 it leaves the course now, 0 not yet, 2 its way sets out behind it, -1 no way.
     int route_off_course(Agent& c);
     // Sent again while it is off the course (to something worse, or - on its way back - to the next call): from where it is.
@@ -1130,6 +1135,41 @@ struct World::Impl {
     // The call's own story while the car is off the course (on it: police_on_call).
     void route_call(Agent& c, float dt);
     void step_route(Agent& c, float dt);
+    bool police_leaves(Agent& c);                // at a scene, once a step: is it over, and does everybody sit?
+    bool police_go(Agent& c, glm::vec3 pos, float hold_s, float stand_off, float radius);      // (World::police_send, for a car that drives or may leave now)
+    bool police_can(const Agent& c, glm::vec3 pos) const;      // ... is there a road of its own near that place at all?
+    // THE POSTS (npc/posts.h; npc_posts.cpp). PostAt: where a post's car stands, for each way of driving its road - on the course a metre `s`,
+    // elsewhere a node of the graph; `lat`: how far right of the road's middle.
+    struct PostAt { bool ok = false, course = false; float s = 0.0f, lat = 4.4f; int dir = 1, node = -1; glm::vec3 pos{0.0f}; float yaw = 0.0f; };
+    std::vector<Post> posts; std::vector<std::array<PostAt, 2>> post_at; std::vector<int> post_side;
+    bool posts_found = false; int post_next = 0; float post_t = 0.0f, post_wait = 0.0f;
+    bool post_fits(const Agent& c, glm::vec3 p, glm::vec2 f) const;
+    float call_lat(const Agent& c) const;      // how far beside the course's middle a called car stands: at its own post, where that is
+    mutable int post_no[5] = {};      // why no place was good, the last post looked for: another road, a bend or a stop; the ground; something stands there; somebody; a footway
+    PostAt post_find(const Agent& c, const Post& p, int dir, bool course) const;
+    void posts_make();                           // populate: the cars and their crews
+    void post_dress(Agent& c);                   // what the car and its crew look like
+    void post_put(Agent& c, const PostAt& p);
+    void crew_put(const Agent& c, Agent& a);
+    void post_tick(float dt);
+    void post_hold(Agent& c);
+    void post_arrived(Agent& c);
+    bool post_resume(Agent& c);
+    void post_leave(Agent& c);
+    bool post_back(Agent& c);
+    bool post_way(const Agent& c, int from, std::vector<int>& path, float& ease) const;
+    void post_afoot(Agent& c, glm::vec3 pos, float hold_s, float radius);
+    void post_watch(Agent& a, const Agent& c, float dt);
+    bool at_post(const Agent& c) const;
+    bool crew_in(const Agent& c) const;          // everybody of its crew who is alive sits in it
+    glm::vec3 post_spot(const Agent& c, bool mate) const;      // where each of them stands by the car
+    void route_go(Agent& c, const std::vector<glm::vec3>& pts, float cut, float ease);
+    glm::vec3 scene_goal(const Agent& c, glm::vec3 from, bool mate) const;
+    bool post_again(Agent& c);                   // respawn: shot empty, towed or taken - it stands at its post again, when nobody sees that
+    int  post_mine(const Agent& c) const;        // which of its two places it stands at (-1: none)
+    bool locate_own(const Agent& c, glm::vec3 p, float& s, float& goff, float& d) const;      // (locate, on the circuit it drives)
+    std::array<RoadGraph::Reach, 2> reach; int reach_i = 0;      // (World::police_metres: the last two places asked for)
+    std::vector<std::pair<glm::vec3, int>> unit_node;            // (... and by unit: the road point it was at, and where it was then)
     // THROUGH TRAFFIC (npc/through.h; npc_through.cpp): agents thru_first .. + thru_n; gone > 0: nowhere (their time does not run out:
     // through_tick). thru_join: where on the course the road's first and last end meet it (-1: they do not).
     std::shared_ptr<const ThroughRoad> through;

@@ -131,7 +131,7 @@ TEST_CASE("lives: a couple moves in together, one who is left finds a place of h
     CHECK(most >= 40); CHECK(parted >= 2);
     // the commuters, the quarter's walkers and the families are where they were
     for (int i = 0; i < n; ++i)
-        if ((i >= npc::kMaxAgents && i < npc::kMaxAgents + npc::kMaxCommuters) || i == 40 || i == 41 || i == 42 || p.parties[size_t(i % npc::kMaxAgents)].kind != Group::Solo) CHECK(p.homes[i] == first[i]);
+        if ((i >= npc::kTownSlots && i < npc::kTownSlots + npc::kMaxCommuters) || i == 40 || i == 41 || i == 42 || p.parties[size_t(i % npc::kTownSlots)].kind != Group::Solo) CHECK(p.homes[i] == first[i]);
     Population q;
     q.init(92, housing.target(), 2); q.housing = housing; q.tower = true;
     REQUIRE(q.restore(p.encode()));

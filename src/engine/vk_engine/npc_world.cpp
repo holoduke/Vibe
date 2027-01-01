@@ -953,6 +953,7 @@ void NpcsSys::npc_tick(float dt) {
             // assets/police/station_people.nav, made of the package's anchors) and its police cars' home (npc_station.cpp). After
             // the hospital: everybody before keeps his number. VIBE_NO_STATION_PLAY=1 / VIBE_NO_PLACE=police_station: none.
             police_station_setup(*eng.npc_);
+            eng.sys<CustodySys>().security_posts(*eng.npc_);
             for (const char* id : {"gallery", "recycling", "gannet", "sports", "poppy_cafe", "pine_ember", "tide_club", "bruna_anglers", "russet_point"}) {
                 if (!place_package::record(id) || place_package::hook_names(std::getenv("VIBE_NO_PLACE"), id)) continue;
                 const auto* site = places::home().find(id);
@@ -5561,7 +5562,7 @@ void NpcsSys::npc_crowd_show(float dt) {
     static const bool lg = std::getenv("VIBE_LOG_CROWD") != nullptr;
     if (!eng.npc_->replica()) {
         const std::string cl = eng.npc_->crowd_log();      // (taken every frame, logged or not)
-        if (lg) { std::istringstream ls(cl); for (std::string line; std::getline(ls, line);) log::infof("[crowd] %s", line.c_str()); }
+        if (lg || cl.find("[post]") != std::string::npos) { std::istringstream ls(cl); for (std::string line; std::getline(ls, line);) if (lg || line.starts_with("[post]")) log::infof("%s%s", lg ? "[crowd] " : "", line.c_str()); }
     }
     if (lg && eng.frame_number_ % 60 == 0) {
         const npc::World::CrowdCount c = eng.npc_->crowd_count();

@@ -162,7 +162,7 @@ TEST_CASE("villages: somebody lives there, and walks round the houses, not throu
         if (n[int(v.kind)] > 1) continue;
         for (const float hour : { 11.0f, 2.0f }) {
             npc::World W;
-            W.configure_town({}, {}, npc::kMaxAgents); W.set_hikers(false);
+            W.configure_town({}, {}, npc::kTownSlots); W.set_hikers(false);
             W.set_ground([&](float x, float z) { return v.height_at({ x, z }); }, [](float, float) { return true; });
             REQUIRE(W.add_site_text(nav, glm::vec3(0.0f)));
             W.populate(5u, 0);

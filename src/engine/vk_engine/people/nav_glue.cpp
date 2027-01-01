@@ -39,6 +39,7 @@
 #include "game/level.h"
 #include "nav/nav_world.h"
 #include "npc/npc.h"
+#include "npc/tactics.h"
 
 #include <imgui.h>
 
@@ -115,17 +116,13 @@ void nav_shutdown() {
     if (G.w) G.w->stop();
 }
 
-// Where somebody can hide within r of c: what the navmesh knows (walls, low things, standing cars) and behind the trees near him.
-void TownWorkSys::cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) {
-    if (auto* q = nav_query()) q->cover_candidates(c, r, out);
-    // (THE CARS, 2027-01-01: behind their wheels, not in the middle of each side as the query has them - npc/nav_query.h car_cover. And
-    //  every car that stands there: the players' own and the parked ones were no cover at all.)
-    std::erase_if(out, [](const npc::CoverPoint& p) { return p.vehicle >= 0; });
+// Every car that stands within r of c: the traffic's, the players' own, those of the places. Its sides, its tops (npc/tactics.h Block).
+void TownWorkSys::standing_cars(glm::vec3 c, float r, std::vector<npc::combat::Block>& out) {
     const auto car = [&](glm::vec3 mid, float yaw, float hl, float hw, float bonnet, float boot, int id) {
         if ((mid.x - c.x) * (mid.x - c.x) + (mid.z - c.z) * (mid.z - c.z) > r * r || std::abs(mid.y - c.y) > 4.0f) return;
-        const size_t n = out.size();
-        npc::car_cover(mid, yaw, hl, hw, bonnet, boot, id, out);
-        for (size_t k = n; k < out.size(); ++k) out[k].pos.y = eng.sys<CarGroundSys>().car_ground(out[k].pos.x, out[k].pos.z);
+        npc::combat::Block b; b.mid = mid; b.yaw = yaw; b.hl = hl; b.hw = hw; b.bonnet = bonnet; b.boot = boot; b.id = id;
+        b.top = std::max(1.42f, std::max(bonnet, boot));
+        out.push_back(b);
     };
     for (const npc::View& v : eng.npc_views_) {
         if (v.kind != npc::Kind::Car || v.hidden || std::abs(v.speed) > 0.5f) continue;
@@ -143,13 +140,26 @@ void TownWorkSys::cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>
         const bool big = z1 - z0 > 5.2f || hx > 1.1f;
         car(glm::vec3(mid.x, eng.sys<CarGroundSys>().car_ground(mid.x, mid.z), mid.z), std::atan2(f.x, -f.z), 0.5f * (z1 - z0), hx, big ? 1.5f : 0.95f, big ? 1.9f : 1.08f, npc::kCoverPlayersCar + int(i));
     }
-    {
-        std::vector<PkgNav> pn;
-        eng.sys<PackagesSys>().pkg_nav_list(pn);
-        for (const PkgNav& p : pn) {
-            const float fy = std::atan2(p.X[0][0], -p.X[0][2]) - 1.5707963f;
-            for (const glm::vec4& k : p.cars) car(glm::vec3(p.X * glm::vec4(glm::vec3(k), 1.0f)), k.w + fy, 2.25f, 0.92f, 0.95f, 1.08f, npc::kCoverParkedCar);
-        }
+    std::vector<PkgNav> pn;
+    eng.sys<PackagesSys>().pkg_nav_list(pn);
+    for (const PkgNav& p : pn) {
+        const float fy = std::atan2(p.X[0][0], -p.X[0][2]) - 1.5707963f;
+        for (const glm::vec4& k : p.cars) car(glm::vec3(p.X * glm::vec4(glm::vec3(k), 1.0f)), k.w + fy, 2.25f, 0.92f, 0.95f, 1.08f, npc::kCoverParkedCar);
+    }
+}
+
+// Where somebody can hide within r of c: what the navmesh knows (walls, low things, standing cars) and behind the trees near him.
+void TownWorkSys::cover_spots(glm::vec3 c, float r, std::vector<npc::CoverPoint>& out) {
+    if (auto* q = nav_query()) q->cover_candidates(c, r, out);
+    // (THE CARS, 2027-01-01: behind their wheels, not in the middle of each side as the query has them - npc/nav_query.h car_cover. And
+    //  every car that stands there: the players' own and the parked ones were no cover at all.)
+    std::erase_if(out, [](const npc::CoverPoint& p) { return p.vehicle >= 0; });
+    std::vector<npc::combat::Block> cars;
+    standing_cars(c, r, cars);
+    for (const npc::combat::Block& b : cars) {
+        const size_t n = out.size();
+        npc::car_cover(b.mid, b.yaw, b.hl, b.hw, b.bonnet, b.boot, b.id, out);
+        for (size_t k = n; k < out.size(); ++k) out[k].pos.y = eng.sys<CarGroundSys>().car_ground(out[k].pos.x, out[k].pos.z);
     }
     int trees = 0;
     for (const auto& a : eng.wv_cols_) {

@@ -1,0 +1,16 @@
+# Where police and soldiers stand by in the city (npc/posts.h has the words; npc_posts.cpp what they do there). x, z: near the road they
+# stand by - the car takes the verge next to the nearest lane, clear of junctions, bus stops and footways. The name is what the radio says.
+post mall        patrol  1272 1640   the shopping centre
+post hospital    patrol  1790 3930   the hospital
+post quarry      patrol  -420 390    the quarry
+post harbour     patrol  1965 4640   the harbour
+post shoreside   patrol  1916 2700   the beach at Shoreside
+post northbank   patrol   870 -3500  Northbank circuit
+post westvale    patrol  -930 1360   the recycling yard
+post club        patrol   510 1676   the Afterglow club
+post garage      patrol  1560 600    the service station
+post russet      mp      1380 -2030  Russet Point
+post launch      mp      1600 715    the launch site
+post power       armour  1690 -3700  the power station
+post castle      mp       113 335    the castle
+post tower       mp      1880 4075   the tower

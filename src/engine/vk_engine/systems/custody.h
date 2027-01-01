@@ -3,6 +3,7 @@
 #include "engine/vk_engine.h"
 
 namespace vibe {
+namespace npc { class SecurityCentre; }
 
 using CustodySys = VulkanEngine::Sys<struct CustodySysTag>;
 
@@ -20,6 +21,8 @@ template<> struct VulkanEngine::Sys<CustodySysTag> : SysBase {
     bool offroad_solid(glm::vec3 p, float r) const;      // what stands off the road there (going round a hole)
     void security_report(int kind, glm::vec3 pos, float severity, float radius = 0.0f);      // THE ONE WAY IN for an incident (npc/security.h IncidentKind)
     void security_tick(float dt);      // (tick_fx) dispatch, the flares
+    void security_posts(npc::World& w);      // (npc_world.cpp, before populate) where police and soldiers stand by: levels/city/world/home.posts
+    npc::SecurityCentre& centre();           // the one centre: its radio() is what a receiver would hear (npc/radio.h)
     // WANTED (people/wanted_world.cpp, game/wanted.h, npc/armed.h; its state is that file's): the players' stars, the
     // police that hunt them, the armed people's fire. The host's (or a game alone) decides; a client is told.
     void wanted_crime(uint32_t who, int crime, glm::vec3 at, int victim = -1);      // a crime by that player (game::wanted::Crime); who: net id, 0 alone
