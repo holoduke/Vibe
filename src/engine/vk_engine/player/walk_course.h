@@ -7,7 +7,7 @@
 //   (a yaw of 900 + d: turned to the nearest rail or wall of a road and put d m before it)
 //   case <name> <x> <y> <z> <yaw deg> <keys> <wait s> <keys s> [<picture camera, as VIBE_TEST_TPS_ORBIT> [<frames a picture>]]
 // y: the feet; `g`: on the ground there. Yaw 0 looks at -z, 90 at +x. The keys: f b l r, s sprint, w a walk (the stick at 45 %),
-// c crouched, c<s> and f<s> only until that second, j<s> jump at that second (`fsj0.4`), t<deg/s> turning all the while (`ft40`). `wait`: standing there first (a place far off streams in).
+// c crouched, any of them with a number only until that second (`f1.2`), j<s> jump at that second (`fsj0.4`), t<deg/s> turning all the while (`ft40`). `wait`: standing there first (a place far off streams in).
 // The table (default build/trshot/course.tsv): case, second, feet, speed, grounded, vault, drawn hips, ankles and hands (world), the water there,
 // and while he goes over a barrier how far the nearest part of his legs is from it (m, as thick as legs are; below 0: in it) and which part.
 

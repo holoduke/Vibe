@@ -12,6 +12,7 @@
 #include <set>
 #include <vector>
 
+#include "game/vault.h"
 #include "npc/npc.h"
 #include "game/launch_alarm.h"
 #include "server/launch_pad.h"
@@ -5514,4 +5515,81 @@ TEST_CASE("npc: nobody stands about at a site that has nothing for him to do", "
         }
         CHECK(seen >= 4);      // (the guards are at their posts)
     }
+}
+
+// ------------------------------------------------------------------------------------------------ over a rail (npc_hop.cpp)
+namespace {
+// A road's rail 0.71 m high, `at` metres east of `from`, along z; it stops who walks into it, as the engine's does.
+void rail_east_of(npc::World& w, glm::vec3 from, float at, float high = 0.71f) {
+    static std::vector<game::Bar> bar;
+    bar = { game::Bar{ from + glm::vec3(at, 0.0f, 0.0f), { 0.0f, 1.0f }, 20.0f, 0.06f, high } };
+    w.set_solid([from, at](glm::vec3 p, float r) { return std::abs(p.x - from.x - at) < r + 0.06f && std::abs(p.z - from.z) < 20.0f; });
+    w.set_barrier([from](glm::vec3 feet, glm::vec2 way, float v, game::VaultPlan& plan) {
+        static float floor_y; floor_y = from.y;
+        game::VaultWorld k; k.bars = bar; k.ground = [](void*, float, float) { return floor_y; };
+        return game::find_climb(feet + glm::vec3(0.0f, 0.9f, 0.0f), 0.9f, way, v, true, v > 2.2f, true, false, {}, 0, &k, plan);
+    });
+}
+}
+
+TEST_CASE("an officer goes over a rail with both hands, and only when where he goes lies beyond it", "[npc][police][hop]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    const int id = police_officer_out(w, police_at_scene(w));
+    REQUIRE(id >= 0);
+    const glm::vec3 start = w.state()[size_t(id)].pos;
+    w.set_eyes({ start + glm::vec3(0, 2, 2) });
+    rail_east_of(w, start, 3.0f);
+    // up to it: no further
+    REQUIRE(w.fight(id, true, start + glm::vec3(2.3f, 0, 0), 3.6f));
+    for (int i = 0; i < 60; ++i) { w.update(npc::kStep); REQUIRE(w.state()[size_t(id)].act != npc::Act::Hop); }
+    REQUIRE(w.state()[size_t(id)].pos.x < start.x + 2.9f);
+    // and now to a place beyond it, from a start
+    REQUIRE(w.fight(id, true, start + glm::vec3(-1.0f, 0, 0), 3.6f));
+    run(w, 3.0f);
+    const glm::vec3 to = start + glm::vec3(9.0f, 0, 0);
+    REQUIRE(w.fight(id, true, to, 3.6f));
+    REQUIRE(w.officer_gun(id, true));                                   // (his pistol out, and told so all the while)
+    float highest = 0.0f, hopped = 0.0f, most = 0.0f;
+    glm::vec3 was = w.state()[size_t(id)].pos;
+    int over = 0;
+    for (float t = 0.0f; t < 7.0f; t += npc::kStep) {
+        w.update(npc::kStep);
+        CHECK(w.officer_gun(id, true));
+        const npc::View v = w.state()[size_t(id)];
+        most = std::max(most, glm::distance(v.pos, was));
+        was = v.pos;
+        highest = std::max(highest, v.pos.y - start.y);
+        if (v.act == npc::Act::Hop) {
+            hopped += npc::kStep; over = 1;
+            CHECK(int(v.style) == int(game::ClimbKind::Hurry));
+            CHECK((v.item & 15) == 0);                                  // (his hands are empty)
+            CHECK(std::abs(v.aim.x - start.x - 3.0f) < 0.02f);          // (they are on the rail)
+            CHECK(std::abs(v.aim.y - start.y - 0.71f) < 0.02f);
+        } else CHECK(std::abs(v.pos.x - start.x - 3.0f) > 0.25f);       // (never in the rail on his feet)
+    }
+    INFO("over it for " << hopped << " s, highest " << highest << " m, the longest step " << most << " m");
+    CHECK(over == 1);
+    CHECK(hopped > 0.7f);
+    CHECK(hopped < 1.6f);
+    CHECK(most < 4.2f * npc::kStep + 0.02f);
+    CHECK(highest < 0.35f);
+    CHECK(glm::distance(was, to) < 0.5f);
+    CHECK(std::abs(was.y - start.y) < 0.02f);
+    CHECK(npc::Item(w.state()[size_t(id)].item & 15) == npc::Item::Pistol);      // (and drawn again)
+    CHECK(w.sane());
+}
+
+TEST_CASE("nobody goes over a wall that is too high: it stops him", "[npc][police][hop]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    const int id = police_officer_out(w, police_at_scene(w));
+    REQUIRE(id >= 0);
+    const glm::vec3 start = w.state()[size_t(id)].pos;
+    w.set_eyes({ start + glm::vec3(0, 2, 2) });
+    rail_east_of(w, start, 3.0f, 1.9f);
+    REQUIRE(w.fight(id, true, start + glm::vec3(9.0f, 0, 0), 3.6f));
+    for (int i = 0; i < 200; ++i) { w.update(npc::kStep); REQUIRE(w.state()[size_t(id)].act != npc::Act::Hop); REQUIRE(w.state()[size_t(id)].pos.x < start.x + 3.0f); }
 }

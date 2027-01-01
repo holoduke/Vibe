@@ -1119,6 +1119,7 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     if (along) { a.stall_t = 0.0f; a.stall_d = 1e9f; }
     else if (dist < a.stall_d - 0.03f) { a.stall_d = dist; a.stall_t = 0.0f; }
     else if ((a.stall_t += dt) > 4.0f) { arrived = true; a.stall_t = 0.0f; a.stall_d = 1e9f; a.walk_v = 0.0f; a.speed = 0.0f; return; }
+    if (run > 0.0f && hop_over(a, d / dist, run, dist)) return;      // (a rail in the way of who runs: npc_hop.cpp)
     a.pass_time = a.crowd ? std::max(0.f,a.pass_time-dt) : 0.f;
     glm::vec2 want = steer_clear(a, d / dist, !a.crowd);
     float v_cap = 1e9f;
@@ -2035,6 +2036,7 @@ void World::Impl::step_person(Agent& a, float dt) {
         a.act = 0;
         if (v > 0.0f && dist > 0.25f) {
             const glm::vec2 u = d / dist;
+            if (hop_over(a, u, v, dist)) return;
             // Blend into an officer's run and slow down on the last strides.
             // Report the distance actually travelled to the gait matcher.
             const glm::vec2 was(a.pos.x, a.pos.z);

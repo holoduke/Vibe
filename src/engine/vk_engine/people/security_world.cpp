@@ -40,6 +40,7 @@
 #include "engine/vk_engine/systems/custody.h"
 #include "engine/vk_engine/systems/sector_people.h"
 #include "engine/vk_engine/systems/car_ground.h"
+#include "game/vault.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/road_furniture.h"
 #include "engine/vk_engine/settings_types.h"
@@ -64,6 +65,9 @@
 #include "npc/vehicle_space.h"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -259,6 +263,40 @@ bool CustodySys::offroad_solid(glm::vec3 p, float r) const {
     return false;
 }
 
+// What is before somebody that one goes over with both hands (npc_hop.cpp): the rails and walls of the roads, and what stands there as boxes. The
+// rails of the last few squares of ground people asked in are kept: a dozen who run ask a hundred times a second.
+bool CustodySys::low_barrier(glm::vec3 feet, glm::vec2 way, float v, game::VaultPlan& plan) const {
+    struct Cell { int x = INT_MIN, z = 0; double at = -1e9; std::vector<game::Bar> bars; };
+    static std::array<Cell, 16> kept;
+    constexpr float kCell = 8.0f;
+    const int cx = int(std::floor(feet.x / kCell)), cz = int(std::floor(feet.z / kCell));
+    Cell& c = kept[size_t((cx * 5 + cz * 3) & 15)];
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (c.x != cx || c.z != cz || std::abs(now - c.at) > 2.0) {
+        c.x = cx; c.z = cz; c.at = now; c.bars.clear();
+        eng.sys<RoadFurnitureSys>().hw_bars(glm::vec3((float(cx) + 0.5f) * kCell, feet.y, (float(cz) + 0.5f) * kCell), 0.71f * kCell + 3.5f, c.bars);
+    }
+    static std::vector<collision::AABB> boxes;
+    boxes.clear();
+    solid_grid(eng.world_.aabbs, eng.sys<PackagesSys>().pkg_colliders(), size_t(eng.sys<PackagesSys>().pkg_colliders_gen()), eng.wv_cols_, eng.obj_cols_)
+        .visit(feet.x - 3.5f, feet.z - 3.5f, feet.x + 3.5f, feet.z + 3.5f, [&](const collision::AABB& a) {
+            if (a.max.y > feet.y + 0.2f && a.min.y < feet.y + 2.2f && a.max.x > feet.x - 3.5f && a.min.x < feet.x + 3.5f && a.max.z > feet.z - 3.5f && a.min.z < feet.z + 3.5f) boxes.push_back(a);
+            return false;
+        });
+    if (boxes.empty() && c.bars.empty()) return false;
+    struct Here { const CustodySys* self; glm::vec3 feet; } here{ this, feet };
+    game::VaultWorld w;
+    w.user = &here;
+    w.ground = [](void* u, float x, float z) { return static_cast<Here*>(u)->self->eng.sys<CarGroundSys>().people_ground(x, z); };
+    w.roofed = [](void* u) {
+        const Here& h = *static_cast<Here*>(u);
+        return h.self->eng.physics_ && h.self->eng.physics_->raycast_static(h.feet + glm::vec3(0.0f, 1.85f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 6.0f).hit;
+    };
+    w.bars = c.bars;
+    constexpr float kHalfH = 0.9f;
+    return game::find_climb(feet + glm::vec3(0.0f, kHalfH, 0.0f), kHalfH, way, v, true, v > 2.2f, true, false, boxes, boxes.size(), &w, plan);
+}
+
 // ------------------------------------------------------------------------------------------------
 // THE SECURITY CENTRE
 // ------------------------------------------------------------------------------------------------
@@ -314,6 +352,7 @@ void CustodySys::security_tick(float dt) {
         for (const npc::Post& p : eng.npc_->posts()) names.push_back({ p.name, p.at });
         G.centre.set_places(std::move(names));
         if (outside) eng.npc_->set_solid([this](glm::vec3 p, float r) { return offroad_solid(p, r); });
+        eng.npc_->set_barrier([this](glm::vec3 p, glm::vec2 way, float v, game::VaultPlan& plan) { return low_barrier(p, way, v, plan); });
     }
     // (2026-12-03) A CLIENT decides nothing here: the flares the host's centre set out are told (src/server:
     // class Flare) and burn here as they do there.

@@ -341,6 +341,7 @@ void World::Impl::step_officer(Agent& a, float dt) {
         // (far from it - he ran after somebody - he jogs back: the car waits for him, nobody else drives it)
         const bool jog = (l > 12.0f && (a.cm_state == 4 || (c.post >= 0 && !c.posted))) || (c.next_on && a.cm_state == 4);      // (... and who is called from his post runs to his car)
         const float wv = a.foot_speed(jog ? 3.0f : 1.4f);
+        if (hop_over(a, d / l, wv, l)) return false;
         const float st = std::min(wv * dt, l);
         a.pos = on_ground(a.pos + glm::vec3(d.x, 0.0f, d.y) * (st / l));
         a.yaw = yaw_of(d / l); a.pose = wv > 2.f ? Pose::Run : Pose::Walk; a.speed = a.walk_v = wv;
@@ -399,6 +400,7 @@ void World::Impl::step_officer(Agent& a, float dt) {
             const float slack = kChaseNear < 1.5f ? 0.03f : 0.5f;      // (right up to him: to where he has to stand)
             if (dist > kChaseNear + (v_was > 0.05f ? std::min(slack, 0.05f) : slack)) {
                 const glm::vec2 u = to / dist;
+                if (hop_over(a, u, kChaseRun, dist - kChaseNear)) break;      // (he goes over what the other went over: npc_hop.cpp)
                 // (he sets off and comes to a stand as anybody does: walk_path.h)
                 const float vc = std::min({ v_was + walkpath::setting_off(v_was, kChaseRun, !c.chase_walk) * dt, kChaseRun, c.chase_walk ? walkpath::arriving(dist - kChaseNear) : std::sqrt(6.0f * (dist - kChaseNear)) + 0.1f });
                 const float st = std::min(vc * dt, dist - kChaseNear);

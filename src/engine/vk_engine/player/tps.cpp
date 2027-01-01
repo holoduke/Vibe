@@ -343,6 +343,10 @@ bool BodySys::tps_camera(glm::mat4& view) {
         S.land_off = glm::clamp(S.land_off, -0.35f, 0.0f);
         eye.y += S.land_off;
     }
+    const glm::vec3 own = eye;      // (the body's eye; below, the camera's: in a jump it stays with the body as it is drawn)
+    anim::jump::update(S.jump, eng.player_.on_ground || eng.player_swimming_, !eng.player_.vault.active && !S.chute.active, eng.player_.position.y, eng.player_.velocity.y,
+                       glm::length(glm::vec2(eng.player_.velocity.x, eng.player_.velocity.z)), 1.0e9f, dt);
+    eye.y -= S.jump.behind;
     const glm::vec3 fwd = eng.player_.forward();
     const glm::vec3 right = eng.player_.right();
     S.ads += ((eng.body_aim_ ? 1.0f : 0.0f) - S.ads) * ease(dt, 0.08f);
@@ -371,7 +375,7 @@ bool BodySys::tps_camera(glm::mat4& view) {
     }
     // Obstructions retract the rig immediately. Release lateral and diagonal
     // limits gradually so crossing a door jamb cannot kick the view sideways.
-    const bool cut = S.dist < 0.f || glm::distance(eye, S.eye) > 3.f;
+    const bool cut = S.dist < 0.f || glm::distance(own, S.eye) > 3.f;
     auto recover = [&](float& room, float limit, float half_life) {
         if (cut || room < 0.f || limit < room) room = limit;
         else room += (limit - room) * ease(dt, half_life);
@@ -398,7 +402,7 @@ bool BodySys::tps_camera(glm::mat4& view) {
         cam = eye + axis * reach * recover(S.corner_room, fraction, .14f);
     } else S.corner_room = 1.f;
     S.cam = cam;
-    S.eye = eye;
+    S.eye = own;
     S.aim_point = tps_aim_point(&eng, ph, cam, fwd, eye, ground);
     {   // the depth the body aims at, eased (on the camera's ray: the crosshair stays on it)
         const float raw = std::log(std::max(glm::dot(S.aim_point - cam, fwd), 0.5f));

@@ -291,6 +291,7 @@ void CharacterAnimator::reset() {
     action_clip_ = kNoClip;
     calm_blend_ = 0.f; fade_left_ = 0.f; dances_ = false;
     air_ = AirborneState{};
+    jump_ = jump::State{};
     cur_ = MatcherOutput{};
     started_ = have_good_ = false;
     gun_init_ = l_roll_init_ = false; pole_prev_ok_[0] = pole_prev_ok_[1] = false; stow_w_ = stow_v_ = 0.0f;      // (the weapon holds' eased choices: arms())
@@ -1541,10 +1542,14 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     dbg_.time_to_contact = air_.time_to_contact;
     dbg_.flights = air_.flights;
 
+    const bool outside = in.player_motion && !in.first_person && !in.base_override && tuning.jump_pose > 0.0f;
+    jump::update(jump_, in.grounded || in.swimming, outside && !in.swimming && in.dying <= 0.0f && !in.teleported, in.position.y, in.velocity.y, speed, air_.time_to_contact, dt);
+
     bool switched = false;
     if (ao.landed) {
         // The pelvis gives under the landing: a visual dip only, the controller is not slowed.
-        const float peak = std::min(ao.impact * tuning.land_dip, tuning.max_land_dip);
+        float peak = std::min(ao.impact * tuning.land_dip, tuning.max_land_dip);
+        if (outside) peak = glm::mix(peak, std::min(ao.impact * jump::kLandDip, jump::kLandMost), tuning.jump_pose * (1.0f - smooth01((speed - 0.6f) / 2.6f)));
         const float y = 4.0f * 0.69314718f / kDipHalflife * 0.5f;
         dip_v_ += peak * y * 2.7182818f;
         if (in.first_person && fp_init_) fp_land_v_ -= std::min(ao.impact * .11f, 2.f);
@@ -1996,6 +2001,7 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
     const float total_drop = std::min(drop + settle + std::max(dip_, 0.0f), std::max(pose_[size_t(hips)].t.y - 0.42f, 0.0f));
     pelvis_drop_ = airborne ? 0.0f : total_drop;
     pose_[size_t(hips)].t.y -= total_drop;
+    if (jump_.hips > 0.0f) { pose_[size_t(hips)].t.y -= jump_.hips * tuning.jump_pose; if (!airborne) pelvis_drop_ += jump_.hips * tuning.jump_pose; }      // (jump_pose.h)
     pose_[size_t(hips)].t.z += 0.10f * std::clamp(in.crouch, 0.0f, 1.0f);
     dbg_.pelvis_offset = -total_drop;
     if (in.dying > 0.0f) {
@@ -2124,6 +2130,8 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
             }
             // (down onto the knee and up from it the chest goes forward over the front foot: he let himself fall back onto it)
             if (!airborne && kneel_.u > 0.0f && kneel_.u < 1.0f) fwd_turn -= 0.42f * 4.0f * kneel_.u * (1.0f - kneel_.u) * gain;
+            // (jumping: over the knees as he pushes off and as they give on landing - jump_pose.h)
+            if (in.player_motion && !in.base_override && tuning.jump_pose > 0.0f) fwd_turn -= tuning.jump_pose * (jump_.lean + 1.1f * std::max(dip_, 0.0f) * (1.0f - smooth01((speed - 0.6f) / 2.6f))) * gain;
         }
         rotate_in_model(base, glm::angleAxis(std::clamp(ex * k, -0.6f, 0.6f), glm::vec3(0.0f, 0.0f, 1.0f)) * rot_x(fwd_turn));
     }
@@ -3000,6 +3008,7 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             }
         }
         base.y += pelvis_drop_;                // (the crouch's and the landing's hips drop is taken by the knees, not the feet)
+        if (!on_ground && jump_.t >= 0.0f) { base.y += (jump_.hips + jump_.foot[side]) * tuning.jump_pose; base.z += jump_.back * tuning.jump_pose; }      // (jumping: the feet stay behind, then are drawn up - jump_pose.h)
         glm::vec3 t = base;
         // Stride warp: the feet reach further along the way the character goes, so a foot on the
         // ground travels back under the body as fast as the ground does. A leg is only so long:

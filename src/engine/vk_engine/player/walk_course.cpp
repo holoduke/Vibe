@@ -112,16 +112,22 @@ bool keys(InputFrame& in, game::Player& p, uint64_t frame, std::string& orbit, s
     C.s = float(int(frame) - C.start) / 60.0f - c.wait;
     orbit = c.orbit == "-" ? std::string() : c.orbit;
     if (C.s < 0.0f) return moved;
-    for (const char* k = c.keys.c_str(); *k; ++k) {
-        if (*k == 'f') { char* e = nullptr; const float till = std::strtof(k + 1, &e); in.fwd = e == k + 1 || C.s < till; if (e > k + 1) k = e - 1; }
-        if (*k == 'b') in.back = true;
-        if (*k == 'l') in.left = true;
-        if (*k == 'r') in.right = true;
-        if (*k == 's') in.sprint = true;
-        if (*k == 'c') { char* e = nullptr; const float till = std::strtof(k + 1, &e); in.crawl = e == k + 1 || C.s < till; if (e > k + 1) k = e - 1; }
-        if (*k == 'w') in.move_y = 0.45f;
-        if (*k == 't') { char* e = nullptr; const float rate = std::strtof(k + 1, &e); p.yaw += glm::radians(rate) / 60.0f; if (e > k + 1) k = e - 1; }
-        if (*k == 'j') { char* e = nullptr; const float at = std::strtof(k + 1, &e); if (C.s >= at && C.s < at + 0.1f) in.jump = true; if (e > k + 1) k = e - 1; }
+    for (const char* k = c.keys.c_str(); *k;) {
+        // (a key, and the number behind it: until that second, of `j` at it, of `t` degrees a second)
+        const char key = *k++;
+        char* e = nullptr;
+        const float n = std::strtof(k, &e);
+        const bool on = e == k || C.s < n;
+        k = e;
+        if (key == 'f') in.fwd = on;
+        if (key == 'b') in.back = on;
+        if (key == 'l') in.left = on;
+        if (key == 'r') in.right = on;
+        if (key == 's') in.sprint = on;
+        if (key == 'c') in.crawl = on;
+        if (key == 'w' && on) in.move_y = 0.45f;
+        if (key == 't') p.yaw += glm::radians(n) / 60.0f;
+        if (key == 'j' && C.s >= n && C.s < n + 0.1f) in.jump = true;
     }
     if (const int n = int(frame) - C.start - int(c.wait * 60.0f); c.every > 0 && n % c.every == 0) {
         char b[256];

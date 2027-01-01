@@ -8,6 +8,7 @@
 // A function of one line stays here; a new long one: declare it here, write it in the file of its subject.
 #pragma once
 #include "npc/npc.h"
+#include "game/vault.h"
 #include "npc/people_grid.h"
 #include "npc/pastime.h"
 #include "npc/football.h"
@@ -157,6 +158,9 @@ struct Agent {
     // ---- a person
     bool regional = false;
     bool own_floor = false;      // on a stair or a vehicle's step and floor, which nothing solid stands for: his height is his own (View::mood kOwnFloor)
+    game::VaultPlan hop;         // (OVER A RAIL: npc_hop.cpp) his way over it, ...
+    float hop_ask = 0.0f, hop_wait = 0.0f;      // ... when he looks again, how long he has waited for somebody on it
+    uint8_t hop_style = 0, hop_item = 0;        // ... and what he has again beyond it
     Role role = Local;
     bool indoors=false;
     int porch=-1, mattress=-1, visiting=-1, visitEnd=-1;
@@ -471,6 +475,7 @@ struct World::Impl {
     std::function<float(float, float)> ground_h;     // the open land (set_ground)
     std::function<float(glm::vec3)> floor_top;       // the top of a solid thing under somebody's feet (set_floor)
     std::function<bool(glm::vec3, float)> solid;     // what stands off the road (set_solid): going round a hole over the verge
+    std::function<bool(glm::vec3, glm::vec2, float, game::VaultPlan&)> barrier;      // what he can go over before him (set_barrier; npc_hop.cpp)
     RoadGraph graph; int graph_course = -1;          // every road as one network (set_road_lines; THE POLICE OFF THE COURSE), and which of its lines is the course
     std::function<bool(float, float)>  ground_ok;
     std::vector<NoWalk> no_walk;
@@ -823,6 +828,8 @@ struct World::Impl {
 
     // Standing: round to `yaw`, eased. True once it faces that way.
     bool turn_to(Agent& a, float yaw, float dt);
+    bool hop_over(Agent& a, glm::vec2 way, float v, float goal);      // npc_hop.cpp: over what is before him, when where he goes (`goal` m on) is beyond it. True: this step is done
+    bool hop_step(Agent& a, float dt);
     // A soldier on the run: along the path at a steady pace, in two files, there and back.
     void step_runner(Agent& a, float dt);
     void respawn(Agent& a);
