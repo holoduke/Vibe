@@ -39,6 +39,7 @@
 #include "engine/globe.h"
 #include "engine/water_course.h"
 #include "engine/static_cells.h"
+#include "engine/vk_engine/systems/story.h"
 
 #include <algorithm>
 #include <cmath>
@@ -463,6 +464,8 @@ void RocksSys::rockf_poll() {
                 R.traced[i] = 0;   // already invisible and outside the trace exit band
         }
     }
+    // (A film's cut: what stands there stands there from the first picture. Faded in, a wall of rock beside the road was bare for a fifth of a second)
+    const bool cut = eng.sys<StorySys>().story_cut_now();
     for (const auto& candidate : R.candidates) {
         const auto [i, size, range, trace] = candidate;
         const rockf::Inst& in = I[i];
@@ -491,7 +494,7 @@ void RocksSys::rockf_poll() {
             }
         }
         const int target = rock_lod::resident(levels, state.level, want);
-        const bool fade = eng.plot_fades_ready_ && (in.why == 11 || size > .004f * d);        // (at .009 a formation at the end of its range, 130 x its size, never faded: 11 pixels at once)
+        const bool fade = eng.plot_fades_ready_ && !cut && (in.why == 11 || size > .004f * d);        // (at .009 a formation at the end of its range, 130 x its size, never faded: 11 pixels at once)
         static const bool pops = std::getenv("VIBE_LOG_ROCK_POPS") != nullptr;      // VIBE_LOG_ROCK_POPS=1: every rock that comes, goes or changes its mesh while it is over 4 pixels on the screen, and how tall it is there
         const int8_t was = state.level;
         if (state.update(target, eng.frame_number_, CastleMeshGpu::kPlotFrames, fade)) changed = true;

@@ -61,13 +61,13 @@ class Road:
         more = 60; e = self.ride(np.r_[f, f[-1] + 1 + np.arange(more)]); return tuple(v[:-more] for v in e)      # (a second more: what is smoothed has no end in the picture)
     def ride(self, f):
         S = self.S[np.clip(f - self.a, 0, len(self.S) - 1)]; u = (f - self.i0) / FPS; o = (f - self.mouth) / FPS; T = (self.mouth - self.i0) / FPS
-        # (at first on the road, a car's height over it; the higher, the less it cares for the bends: the road rounded over 90 m, over 260)
-        g = np.arange(0, self.s[-1], 5.0); P = np.stack([np.interp(g, self.s, self.p[:, k]) for k in range(3)], 1); W = [P] + [gaussian_filter1d(P, m / 5.0, axis=0, mode='nearest') for m in (90, 260)]; a, b = smooth((o + .3) / 1.7)[:, None], smooth((o - .8) / 2.8)[:, None]
+        # (at first on the road, a car's height over it; over the trees it cares less for the bends: the road rounded over 90 m, over 260. Sooner, and it goes through the crowns beside the road)
+        g = np.arange(0, self.s[-1], 5.0); P = np.stack([np.interp(g, self.s, self.p[:, k]) for k in range(3)], 1); W = [P] + [gaussian_filter1d(P, m / 5.0, axis=0, mode='nearest') for m in (90, 260)]; a, b = smooth((o - 1.1) / 1.8)[:, None], smooth((o - 1.7) / 2.8)[:, None]
         on = lambda m: (lambda q: (q[0] * (1 - a) + q[1] * a) * (1 - b) + q[2] * b)([np.stack([np.interp(m, g, w[:, k]) for k in range(3)], 1) for w in W])
         # (as fast as it is to go over the ground, whatever the bends it cuts: from the car's speed to the flight's)
         go = np.gradient(gaussian_filter1d(S, 4)) * FPS; go = np.where(o > 0, go[np.argmax(o >= 0)] + 70 * smooth((o - .3) / 6.0), go)
         for _ in range(12): V = np.linalg.norm(np.gradient(gaussian_filter1d(on(S), 3, axis=0), axis=0), axis=1) * FPS; S = np.r_[S[0], S[0] + np.cumsum(np.diff(S) * np.where(o > 0, np.clip(gaussian_filter1d(go / np.maximum(V, 5), 5), .6, 1.7), 1)[1:])]
-        up = gaussian_filter1d(np.interp(o, [-T, -T + .5, -.3, .4, 1.2, 2.2, 3.2, 4.2, 5.2, 6.2, 7.2], [1.0, 1.15, 1.7, 2.4, 5.0, 10, 17, 26, 37, 50, 66]), 12); aside = gaussian_filter1d(np.interp(u, [-.35, .15, .75, T], [0, 2.5, 2.7, 0]), 8)
+        up = gaussian_filter1d(np.interp(o, [-T, -T + .5, -.3, .2, .7, 1.2, 1.8, 2.5, 3.2, 4.2, 5.2, 6.2, 7.2], [1.0, 1.15, 1.7, 3.0, 7.0, 13, 20, 27, 33, 41, 49, 58, 70]), 12); aside = gaussian_filter1d(np.interp(u, [-.35, .15, .75, T], [0, 2.5, 2.7, 0]), 8)
         d = unit(on(S + 6) - on(S - 6)); eye = on(S) + np.stack([d[:, 2], 0 * u, -d[:, 0]], 1) * aside[:, None]; y = gaussian_filter1d(eye[:, 1], 5) + up
         if 'ground' in globals(): i = np.r_[np.arange(0, len(f), 6), len(f) - 1]; y = y + gaussian_filter1d(np.where(o > .6, np.maximum(np.interp(np.arange(len(f)), i, ground(eye[i][:, [0, 2]])) + .8 * up - y, 0), 0), 16)      # (and where it cuts a bend, over the slope there)
         eye[:, 1] = y; far = np.clip(np.maximum(V * .55, up * 4.6), 14, 190); at = on(S + far); at[:, 1] += np.interp(o, [0, 1, 4, 7], [1.1, 1.4, 3, 14]); q = f >= self.i0
@@ -158,7 +158,7 @@ def crater(t):
     return film(t, f, 440, [(World([(f + a[0], *a[1:], 0) for a in k]), None)], shake=.4, lean=.25)
 def bar(t):
     """In from the sea, over the rail, between the dancers to the lights, and round to the bar."""
-    f = 760; k = [(0, 35, 5.0, 49, 9, 1.8, 31, 66), (90, 23.5, 2.75, 37.5, 8, 1.75, 32, 68), (150, 17.2, 1.95, 33.0, 6.6, 1.7, 32.8, 72), (205, 14.0, 1.62, 32.05, 6.4, 1.65, 32.4, 76), (262, 12.72, 1.55, 31.05, 7.5, 1.6, 28.5, 78), (312, 12.05, 1.6, 29.7, 9.2, 1.75, 22, 76), (365, 11.8, 1.95, 27.0, 8.0, 2.6, 16, 72), (420, 12.6, 3.4, 24.0, 6.0, 3.4, 8, 70)]
+    f = 760; k = [(0, 62, 13.5, 68, 8, 2.6, 27, 62), (50, 40, 6.6, 52, 8.6, 2.0, 30, 65), (90, 26.8, 4.1, 41.2, 8, 1.75, 32, 68), (120, 21.3, 3.5, 37.0, 7.4, 1.7, 32.4, 70), (150, 17.3, 2.45, 33.9, 6.6, 1.7, 32.8, 72), (205, 14.0, 1.62, 32.05, 6.4, 1.65, 32.4, 76), (262, 12.72, 1.55, 31.05, 7.5, 1.6, 28.5, 78), (312, 12.05, 1.6, 29.7, 9.2, 1.75, 22, 76), (365, 11.8, 1.95, 27.0, 8.0, 2.6, 16, 72), (420, 12.6, 3.4, 24.0, 6.0, 3.4, 8, 70)]
     return film(t, f, 420, [(World([(f + a[0], 2018 + a[1], 23 + a[2], 2667 + a[3], 2018 + a[4], 23 + a[5], 2667 + a[6], a[7], 0) for a in k]), None)], shake=.5, lean=.3)
 
 # (the cargo ship's way over the sea, by the world's clock: second, east, south)

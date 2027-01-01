@@ -411,6 +411,8 @@ Start to "init done": 13.6 s before, 13.1 s after (one run each).
      curve that changes least abruptly and stays within a hand's breadth of the plan (`tight`, `open` of a scene: how far it may leave it; where things are near, hardly); a flight takes longer by itself where its speed
      would grow more than e^3.4-fold a second (`long_enough`: out of the bar it was 500-fold), and finds out itself how long to hold on to the way it leaves and comes in (`flight`, `ka`, `kb`: where a
      scene begins the other way round it used to go a kilometre past it and back). `fluent.py eye <file>` does the same for the game's own camera (the story, the club).
+     What numbers do not show, pictures do: out of the tunnel the camera cut the bends through the crowns beside the road (now it stays over the road until it is higher than the trees), it came to the beach bar
+     past a black hillside (now from the sea, the bar's lamps in view), and at the story's cut to the coast road the bus was gone for one picture (its rails ended before the cut) and the rocks faded in (`rock_formations_gpu.cpp`: at once after a cut).
    - **One clock for a picture** (2026-12-31, the owner: "person is falling and legs are twisting"): what goes by the world's time (a bowler, the crane, the lava, wind and water) was read at the *end* of a
      picture, when the film's clock had already run on by what that picture took to draw; a slow one put everybody 0.2 s ahead and the next one back. `FilmSys::hold` holds the clock for the whole
      picture. And `character_animator.cpp` no longer takes one such hop for speed when it blends out of it (test `[bowler][hop]`: no foot off the ground by it).

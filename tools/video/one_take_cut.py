@@ -39,7 +39,7 @@ SCENES = [
  dict(name='hike', open=.6, move='hike', drive=1, till=1560, cut=None, hour=10.6, held=0, far_in=9, far_out=900, at=(-2682.0, 200, 1666.8, 3.14, 0),
       more='VIBE_TEST_TPS=1;VIBE_TEST_WEAPON=3;cfg:player_mh=1;VIBE_FILM_WALK=260:walk:-2682.0,1666.8/-2686.0,1673.7/-2689.9,1680.6/-2693.7,1687.6/-2690.3,1694.6/-2691.4,1702.4/-2693.8,1710.1/-2691.2,1717.2/-2696.2,1722.7/-2703.1,1726.7/-2710.3,1730.1/-2711.1,1736.4/-2716.1,1741.9/-2723.1,1745.7',
       cam='VIBE_FILM_CAM=0:60:pe0.25:4.5,1.3,-11,0,2.9,3,62'),
- dict(name='tunThrough', open=[(2704, 9999, 4.0)], under=1, move='tunThrough', drive=1, engine=f'comet27 tunnel={TUN[0]},{TUN[1]} whine=1.2 pitch=1.26 near=13 bang=' + ':'.join(f'{a},{b}' for a, b in TUN_FLAMES), cut=None, till=3260, hour=[(0, 11.3), (1, 11.6)], held=0, far_out=140,
+ dict(name='tunThrough', open=[(2850, 9999, 4.0)], under=1, move='tunThrough', drive=1, engine=f'comet27 tunnel={TUN[0]},{TUN[1]} whine=1.2 pitch=1.26 near=13 bang=' + ':'.join(f'{a},{b}' for a, b in TUN_FLAMES), cut=None, till=3260, hour=[(0, 11.3), (1, 11.6)], held=0, far_out=140,
       at=(float(ROUTE[0]), float(ROUTE[1]) + 1.6, float(ROUTE[2]), 0, 0),
       more=f'VIBE_NO_WILDLIFE=1;VIBE_TEST_CAR=46;VIBE_TEST_JEEP_AT={ROUTE[0]},{ROUTE[2]};VIBE_TEST_DRIVE_GO=600;VIBE_TEST_DRIVE=file:20:tools/video/tunnel.route;VIBE_FILM_FLAMES=' + '|'.join(f'{a},{b}' for a, b in TUN_FLAMES) + ';cfg:exposure_speed_up=3;' + DRIVE),
  dict(name='neoCity', under=1, move='neoCity', cut=(NEO_FIRST, NEO_FIRST + 1 + int(60 * NEO_LONG)), hour=NEO_HOUR, far_in=800, far_out=800, at=(-22666, 51.4, -1900, 0, 0)),      # the city of towers through a day and a night (held: what is small there - the shops' goods, stools, lamps, people - comes with him)
