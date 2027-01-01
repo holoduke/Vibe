@@ -40,6 +40,7 @@
 // The engine draws, traces and collides with the slots as with the fixed list.
 #include "engine/stream_director.h"
 #include "engine/vk_engine/rock_formations.h"
+#include "engine/vk_engine/rock_flats.h"
 #include "engine/water_course.h"
 #include "engine/jobs.h"
 #include "engine/climate.h"
@@ -1250,6 +1251,23 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         }
         out.broken += edge.size();
         out.edge = std::move(edge);
+    }
+    // 9. THE FLATS at a face's foot and over its crest: old rock lying there (rock_flats.h)
+    static const bool no_flats = std::getenv("VIBE_NO_ROCK_FLATS") != nullptr;      // level ground beside a wall without its rocks, as until 2027-01-01 (to compare)
+    if (!no_flats) {
+        std::vector<glm::vec3> faces;
+        for (size_t s = 0; s < all.size(); ++s) if (comp_n[size_t(comp[s])] >= kMinFace) faces.push_back(all[s].p);
+        std::vector<const Inst*> stand;
+        for (const Inst& in : out.walls) if (in.hi.y - in.lo.y > 2.5f) stand.push_back(&in);
+        const float m = float(kMargin) * kGrid;
+        for (const Inst& in : instances())
+            if (in.piece >= 0 && in.why != 5 && in.why != 8 && in.why != 10 && in.hi.y - in.lo.y > 3.0f && in.lo.x < x0 + kCell + m && in.hi.x > x0 - m && in.lo.z < z0 + kCell + m && in.hi.z > z0 - m) stand.push_back(&in);
+        if (!faces.empty() || !stand.empty()) {
+            const FlatsGround fg{ hh.data(), G, kGrid, gx0, gz0, kMargin };
+            const size_t had = out.edge.size();
+            flats_lay(env, fg, flats_near(fg, faces, stand), stand, high_here ? 0.36f : 0.55f, 30, out.edge);
+            out.broken += out.edge.size() - had;
+        }
     }
     // In the white sandstone country the walls and their scree are that sandstone: its colours from
     // level strata (look 3 -> normal index -12: rock_form.glsl / sandstone_region.glsl sand_strata_key).

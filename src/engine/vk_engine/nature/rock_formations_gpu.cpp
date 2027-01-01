@@ -16,6 +16,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/buried.h"
 #include "engine/vk_engine/systems/rocks.h"
+#include "engine/vk_engine/systems/plants.h"
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
@@ -166,6 +167,7 @@ void RocksSys::rockf_poll() {
     }
     if (!rockf_here()) {
         R.tiled = false;
+        eng.sys<PlantsSys>().rock_plants_leave();
         if (!R.draw.empty()) { R.draw.clear(); R.tris = 0; std::fill(R.lod.begin(), R.lod.end(), rock_lod::State{}); ++eng.hw_gen_; }
         rockf_drop_colliders();
         // (a cliff cell still being made read the home chart's ground: it is dropped when it comes, else
@@ -343,6 +345,7 @@ void RocksSys::rockf_poll() {
     }
     if (R.all_dirty) {
         R.all_dirty = false;
+        ++R.list_gen;
         R.candidates_at = glm::vec3(1e9f);
         CPU_SCOPE("+rockf-relist");
         const std::vector<rockf::Inst>& F = rockf::instances();
@@ -435,6 +438,7 @@ void RocksSys::rockf_poll() {
     const std::vector<rockf::Inst>& I = R.all;
     if (I.empty()) return;
     { CPU_SCOPE("+rockf-tops"); rockf_tops_poll(); }
+    { CPU_SCOPE("+rockf-plants"); eng.sys<PlantsSys>().rock_plants_poll(I, R.list_gen, ground); }
     if (buried::on() && eng.frame_number_ % 500 == 499) buried::report();
     const glm::vec3 eye = eng.player_.eye_position();
     const uint32_t now = uint32_t(eng.frame_number_);
@@ -577,6 +581,9 @@ void RocksSys::rockf_poll() {
                 if (in.look == 2) { g.tex_normal = -11; g.ssdm = 0.06f; }       // (white sandstone: its colour from the bake's key - rock_form.glsl rf_sand_colour)
                 if (in.look == 3) { g.tex_normal = -12; }                       // (a cliff wall / scree in the sandstone country: the same colours from level strata - rock_cliffs.cpp)
                 if (in.look == 6) { g.tex_normal = -11; g.tex_albedo = 9; g.ssdm = 0.03f; }      // (the river's bluff: rf_sand_colour tells it by the soil's index - rf_bank_colour)
+                // (a scanned piece: 2 to 5 cm between a joint's bottom and the face beside it, by its size - ssdm_height.frag)
+                static const bool no_relief = std::getenv("VIBE_NO_ROCK_RELIEF") != nullptr;      // scanned rocks without their displaced joints and cracks
+                if (!no_relief && rockf::scanned(in.piece)) g.ssdm = std::min(0.05f, 0.014f + 0.012f * glm::distance(in.lo, in.hi));
                 // (each formation a shade of its own: warmer or cooler, lighter or darker by a few percent)
                 const uint32_t h = uint32_t(i) * 2654435761u;
                 const float t0 = float(h & 255u) / 255.0f, t1 = float((h >> 8) & 255u) / 255.0f;

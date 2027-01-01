@@ -203,6 +203,7 @@ add_executable(vibe_tests
     test_object_field.cpp
     test_ground_cells.cpp
     test_stone_carpet.cpp
+    test_rock_plants.cpp
     test_river_bank.cpp
     test_river_bluff.cpp
     test_river_sound.cpp
@@ -304,6 +305,7 @@ add_executable(vibe_tests
     test_minigame.cpp
     test_hud_mode.cpp
     test_nav.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/rock_plants.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/road_joins.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/mesh_lod.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/chunk_store.cpp

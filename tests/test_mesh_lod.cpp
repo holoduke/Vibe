@@ -202,6 +202,9 @@ TEST_CASE("a displaced part takes its levels beyond the displacement's reach", "
     CHECK(vibe::part_ssdm_whole(0.02f, vibe::kSsdmWholeWithin));
     CHECK_FALSE(vibe::part_ssdm_whole(0.02f, vibe::kSsdmWholeWithin + 1.0f));      // beyond: its levels
     CHECK_FALSE(vibe::part_ssdm_whole(0.16f, 400.0f));
+    // (a scanned rock: whole as far as its height is fed, its levels beyond; the shader's fade ends where the feed does)
+    CHECK(vibe::part_ssdm_whole(0.05f, vibe::kSsdmScanReach + 0.5f, vibe::kSsdmScanReach + 1.0f));
+    CHECK_FALSE(vibe::part_ssdm_whole(0.05f, vibe::kSsdmScanReach + 2.0f, vibe::kSsdmScanReach + 1.0f));
 }
 
 #include "engine/vk_engine/part_imp_rules.h"

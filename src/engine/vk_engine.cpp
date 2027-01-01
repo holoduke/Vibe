@@ -220,6 +220,7 @@ float VulkanEngine::plant_max_d(int species) const {
                       : species == 15 ? std::max(rt_.ground_draw_distance, rt_.flower_draw_distance)   // grass tufts
                       : species == 17 ? std::clamp(rt_.grass_raymarch_distance, 24.0f, 75.0f) * 0.85f                // turf (plant_gpu.cpp places it to that range)
                       : species == 18 ? 230.0f * 0.85f                                                               // flowering meadow (plant_gpu.cpp places it to that range)
+                      : species >= ScatterSet::kRockPlants ? std::clamp(2.0f * rt_.ground_draw_distance, 90.0f, 170.0f)                 // what hangs over the rock (rock_plants.cpp kRange)
                       : species >= 8 ? rt_.ground_draw_distance : rt_.flower_draw_distance;
         return std::max(10.0f, d) / 0.85f;
     }

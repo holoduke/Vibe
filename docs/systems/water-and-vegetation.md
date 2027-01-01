@@ -178,6 +178,26 @@ Every mesh of a tree still has each limb in the same place (test `[treelimbs]`),
 Whole frame, five views in and near woods, 3440 x 1400: between -0.3 and +0.3 ms of 11 to 17 (drawing the near trees +0.1 to +0.3, their light +0.1 to +0.2).
 The roots alone are 9,000 to 15,000 triangles of a near tree (test `[roots]` prints them): the first place to look if this has to be cheaper.
 
+## Plants that hang over the rock (2027-01-01)
+
+The owner: "overhanging grass / foliage on rocks, basically falling down the rock - grass on top of rocks, but also falling off". Before, grass stood on
+flat tops alone (`rockf_tops_poll`); nothing knew where a rock ends.
+
+**Where.** One picture of the land from above, an eighth of a metre a texel: the ground as drawn, over it every rock's triangles. A plant may root where
+it is level behind and drops in front (`rock_plants::edge_at`): soil that ends above a cutting, a ledge half-way up a cliff, a block's flat top are the
+same case. The drop in front gives the way it hangs, how far the edge is, how the face leans and how long it may be (never longer than the drop). Not on: a bank of
+earth, a round boulder's shoulder, rock the water or the sea washes, white sandstone, desert, above the snow line as the climate counts it (the long range is green far higher).
+Patches of 5 m and of 1.6 m make a wall lush here and bare there; creepers ask for 1.6 m of upright wall, ferns for a small ledge.
+
+**How it is drawn.** Three species at the end of the plants' list (`ScatterSet::kRockPlants`), so `plant_cull.comp` decides range, sight and level of detail per plant on the card. The
+meshes lie flat; `rp_bend` lays one over its edge and down the face, and lets what hangs free swing in the wind. Shadows in the two near maps. Winter: frost on the grass, the creepers stay green.
+
+**Streaming.** 16 m tiles out to 176 m, on one background worker, the nearest first, 24 a round (1 - 180 ms on the worker). A tile is made again when a rock on it changed; the list goes
+to the card only when it differs. The same place gives the same plants in every chart (the pattern repeats once a chart tile).
+
+**Cost** (main PC, the owner's settings): not measurable on the card - 10.90 ms with, 10.87 without at the greenest cutting; 11.52 / 11.55 at the castle road. About 1 MB of video memory.
+`VIBE_NO_ROCK_PLANTS=1` turns them off, `VIBE_LOG_ROCK_PLANTS=1` says what each round made.
+
 ## Forest stands
 
 Until 2026-12-19 a tree was a conifer by one die against its height, so every wood was the same even mix of conifers and broadleaves at a given altitude. `engine/forest_stand.h` now gives the share of conifers at a spot. The streamed woods in `nature/veg_stream.cpp` and the home tile's planting in `world_props.cpp` both ask it.

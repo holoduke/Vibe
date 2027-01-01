@@ -11,6 +11,7 @@ namespace vibe {
 
 struct VulkanEngine::PlantGpuState {
     uint32_t      total = 0, packed_cap = 0;
+    uint32_t      rock_count[3] = {};                 // what hangs over the rock, by kind, behind the `total` hand-placed ones in inst_buf (rock_plants.cpp)
     // THE PACKED LISTS' ROOM (2026-12-20, engine/plant_lists.h, shaders/plant_lists.glsl): per (species, level) list its
     // worst case (every plant of the species + the GPU-placed room) and the room it has now - sized from what the
     // lists hold, grown when the cull shaders count records that did not fit. `cmds`: the template's commands

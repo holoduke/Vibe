@@ -98,6 +98,9 @@ vec3 ssdm_vn(ivec2 p) {
     if (f.w >= 0.0) return normalize(f.xyz);
     return ssdm_oct_decode(texelFetch(u_g1, p, 0).xy);
 }
+// A surface whose own fine normal and picture already show the relief it is moved by (a photo-scanned rock: ssdm_height.frag feeds its normal twice as
+// long): its pixels only change place. Turned by the displaced surface's slope and averaged on its steep sides as the masonry is, it came out soft.
+bool ssdm_keeps_look(ivec2 p) { vec4 f = texelFetch(u_hn, p, 0); return f.w >= 0.0 && dot(f.xyz, f.xyz) > 2.0; }
 // The surface byte compared between neighbours (game: g_baseColor.y & 255): our material id.
 float ssdm_mat(ivec2 p) { return floor(texelFetch(u_g0, clamp(p, ivec2(0), ivec2(pc.size.xy) - 1), 0).a * 255.0 + 0.5); }
 // The game's stencil class (& 127), mapped from what our G-buffer says:

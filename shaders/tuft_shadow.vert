@@ -33,6 +33,7 @@ layout(set = 0, binding = 45) uniform sampler3D u_wind;
 
 #include "tuft_cd.glsl"
 #include "strand_place.glsl"
+#include "rock_plants.glsl"
 
 // Past what this map shows. The sun's two maps (model[1].x = 1): by the map's own square, seen from the sun - on the ground it reaches
 // further along the sun's way than a circle round the eye, and a caster cut at that circle threw its whole shadow from one frame to the
@@ -48,6 +49,14 @@ bool outside(vec3 base, vec2 d) {
 void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vec3  base = inPosScale.xyz;
+    // What hangs over the rock: as scatter.vert bends it, without the wind, past 40 m a shadow under the map's texels.
+    if (rp_part(inUv.x)) {
+        vec2 dd = base.xz - pc.model[0].xz;
+        if (outside(base, dd)) return;
+        vec3 n = vec3(0.0, 1.0, 0.0);
+        gl_Position = pc.mvp * vec4(rp_bend(inPos, n, base, inPosScale.w, inRotTint.x, inRotTint.y, inRotTint.z, 0.0, 0.0), 1.0);
+        return;
+    }
     // Only what the placement made: hand-placed tufts are in the CPU cells' pass.
     // Small debris (parts 20..27: scatter_debris_meshes.inl, placed by tuft_place.comp): lying flat,
     // turned about the vertical - its small shadow in the near map (clutter_shadow.cpp, layer 1).

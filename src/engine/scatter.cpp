@@ -38,6 +38,7 @@ void water_boulder_add(glm::vec2 p, float ground, float r);     // (vk_engine/wa
 #include "engine/scatter_reef_meshes.inl"    // ... the underwater world: giant kelp, corals, sponges, schools, jellyfish, rays
 #include "engine/scatter_flora_meshes.inl"   // ... and THE WILD FLORA's own plants (species 45..48: sea thrift, gorse, cushion, bramble - engine/flora_community.h)
 #include "engine/scatter_photo_meshes.inl"   // ... and the plants put together from photographed leaves and flowers (species 0, 1, 5, 8..11)
+#include "engine/scatter_rock_meshes.inl"    // ... and what hangs over the rock: grass, a creeper, a fern (species kRockPlants ..)
 
 ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                          uint32_t queue_family, const Heightmap& hm,
@@ -224,6 +225,8 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             case 58: case 59: case 60: case 61: case 62: case 63: case 64: case 65: case 66: case 67: case 68: case 69: case 70: case 71:
                 static_assert(ScatterSet::kReef == 58 && ScatterSet::kReefKinds == 14);
                 build_reef_life(pv, pi, sp - ScatterSet::kReef, 0); break;      // (scatter_reef_meshes.inl)
+            case ScatterSet::kRockPlants: case ScatterSet::kRockPlants + 1: case ScatterSet::kRockPlants + 2:
+                build_rock_plant(pv, pi, sp - ScatterSet::kRockPlants, 0); break;      // (scatter_rock_meshes.inl)
             case ScatterSet::kRoadScraps: case ScatterSet::kRoadScraps+1:
                 road_debris::sheet(pv, pi, 51 + sp - ScatterSet::kRoadScraps, 0); break;
             case 49: case 50: case 51: case 52: case 53: case 54: case 55:
@@ -327,7 +330,8 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             } else if (sp >= ScatterSet::kReef) {
                 for (int lv = 1; lv <= 2; ++lv) {      // (its own lighter builds, as the sea's life)
                     std::vector<Vertex> fv; std::vector<uint32_t> fi;
-                    build_reef_life(fv, fi, sp - ScatterSet::kReef, lv);
+                    if (sp >= ScatterSet::kRockPlants) build_rock_plant(fv, fi, sp - ScatterSet::kRockPlants, lv);
+                    else build_reef_life(fv, fi, sp - ScatterSet::kReef, lv);
                     (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
