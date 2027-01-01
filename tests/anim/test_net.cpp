@@ -8,8 +8,10 @@
 #include "engine/net/net_anim.h"
 #include "fixtures.h"
 
+#include <cmath>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <random>
 
 using namespace vibe;
@@ -184,7 +186,8 @@ TEST_CASE("net: wire form of a player state", "[net]") {
     CHECK(sizeof(PackedState) == 50);      // (protocol 16: the lean byte; 37: the key of the car ridden in; 48: the body; 53: the seat)
     std::mt19937 rng(5);
     std::uniform_real_distribution<float> ang(-20.0f, 20.0f), pit(-1.55f, 1.55f), pos(-90000.0f, 90000.0f), vel(-2000.0f, 2000.0f);
-    float worst_yaw = 0.0f, worst_pitch = 0.0f;
+    double worst_yaw = 0.0;
+    float worst_pitch = 0.0f;
     for (int i = 0; i < 5000; ++i) {
         PlayerState s;
         s.px = pos(rng); s.py = pos(rng); s.pz = pos(rng); s.vx = vel(rng); s.vy = vel(rng); s.vz = vel(rng);
@@ -195,7 +198,10 @@ TEST_CASE("net: wire form of a player state", "[net]") {
         REQUIRE(o.vx == s.vx); REQUIRE(o.vy == s.vy); REQUIRE(o.vz == s.vz);
         REQUIRE(o.flags == s.flags); REQUIRE(o.health == s.health); REQUIRE(o.weapon == s.weapon);
         REQUIRE(o.move == s.move); REQUIRE(o.shot_seq == s.shot_seq);
-        worst_yaw = std::max(worst_yaw, std::abs(wrap_angle(o.yaw - s.yaw)));
+        // The input can be several turns from the decoded yaw. Subtracting in float
+        // can round away more than the tolerance before we even remove those turns.
+        const double yaw_error = std::remainder(double(o.yaw) - double(s.yaw), 2.0 * std::numbers::pi);
+        worst_yaw = std::max(worst_yaw, std::abs(yaw_error));
         worst_pitch = std::max(worst_pitch, std::abs(o.pitch - s.pitch));
         REQUIRE(std::abs(o.crouch - s.crouch) <= 0.5f / 255.0f + 1e-6f);
     }
