@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require      // (rock_pictures.glsl)
 #include "depth_conv.glsl"
 
 // The small plants, the grass and the loose stones: their colour, normal and roughness into the G-buffer. The lighting

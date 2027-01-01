@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1556 hooks.
+1554 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1075,8 +1075,6 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_ROAD_RIDE` | `engine/vk_engine/jeep.cpp` | VIBE_ROAD_RIDE=<share>: how uneven the roads are to the wheels (engine/road_ride.h; 0: smooth to the millimetre, as they were; default 1) |  |
 | `VIBE_ROCKET_SIMTEST` | `levels/city/code/rocket.cpp` | VIBE_ROCKET_SIMTEST=1: fly the whole mission now, in numbers (the log). | Leaving the planet (state: 2026-11-18) |
 | `VIBE_ROCKS_ON_ROADS` | `engine/road_clear.h` | rocks on a road counted and logged, but left standing (road_clear.h) | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
-| `VIBE_ROCK_BAKE_HALF` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_scans.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
-| `VIBE_ROCK_BAKE_ONE_ARRAY` | `engine/vk_engine/nature/rock_bake.cpp` | one array for every kit, the 512 bakes doubled (A/B of the memory round) | File sizes and memory, third round (2026-12-06) |
 | `VIBE_ROCK_FAR` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | trees': object_far_, 3.8 km). VIBE_ROCK_FAR=<m> caps it (900 = as before). | Distant cliffs |
 | `VIBE_ROCK_LEVEL` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | VIBE_ROCK_LEVEL=0/1/2: every rock formation and cliff wall in range wears this one of its three meshes (to lay the pictures over each other) | Distant cliffs |
 | `VIBE_ROCK_NO_ROAD_GATE` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |

@@ -132,7 +132,7 @@ void layout_transition(VkCommandBuffer cb, VkImage img,
     b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     b.subresourceRange.baseMipLevel = base_mip;
     b.subresourceRange.levelCount = mip_count;
-    b.subresourceRange.baseArrayLayer = 0; b.subresourceRange.layerCount = 1;
+    b.subresourceRange.baseArrayLayer = 0; b.subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
     VkDependencyInfo dep{};
     dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dep.imageMemoryBarrierCount = 1; dep.pImageMemoryBarriers = &b;
@@ -314,8 +314,9 @@ VkComponentMapping packed_swizzle(uint32_t pformat) {
     if (pformat == texpack::kFormatBC5) { m.b = VK_COMPONENT_SWIZZLE_ZERO; m.a = VK_COMPONENT_SWIZZLE_ONE; }
     return m;
 }
-VkFormat stream_vk_format(const TextureStreamSource& s) { return packed_vk_format(s.pformat, s.format); }
 } // namespace
+
+VkFormat texture_stream_format(const TextureStreamSource& s) { return packed_vk_format(s.pformat, s.format); }
 
 void texture_stream_opt_in(const std::string& prefix, uint32_t tail_dim) {
     std::lock_guard<std::mutex> lk(g_stream_mu);
@@ -343,15 +344,16 @@ void texture_stream_forget(VkImage image) {
 static TextureStreamStaged stage_packed(VkDevice device, VmaAllocator alloc, const TextureStreamSource& s,
                                         uint32_t top, const std::vector<uint8_t>* decoded) {
     TextureStreamStaged st{};
-    const VkFormat vf = stream_vk_format(s);
+    const VkFormat vf = texture_stream_format(s);
     if (vf == VK_FORMAT_UNDEFINED || !s.width || !s.height || top >= s.mips ||
         s.mips > texpack::full_mip_count(s.width, s.height)) return st;
     const size_t at = texpack::mip_offset(s.width, s.height, top, s.pformat);
     const size_t total = texpack::mip_offset(s.width, s.height, s.mips, s.pformat);
-    if (decoded && decoded->size() != total - at) return st;
+    const size_t one = total - at, bytes = one * s.layers;      // (one layer's levels from `top` on, all layers')
+    if (decoded && decoded->size() != bytes) return st;
     VkBufferCreateInfo bci{};
     bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bci.size = total - at; bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    bci.size = bytes; bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_CPU_ONLY;
@@ -363,16 +365,23 @@ static TextureStreamStaged stage_packed(VkDevice device, VmaAllocator alloc, con
         std::memcpy(info.pMappedData, decoded->data(), decoded->size());
         ok = true;
     } else if (FILE* fp = std::fopen(s.path.c_str(), "rb")) {
-        texpack::Header h{};
-        ok = std::fread(&h, sizeof(h), 1, fp) == 1 && h.width == s.width && h.height == s.height && h.mips == s.mips && h.format == s.pformat &&
-             texpack::read_tail(fp,h,top,info.pMappedData,total-at);
+        if (s.at) {
+            ok = true;
+            for (uint32_t l = 0; ok && l < s.layers; ++l)
+                ok = _fseeki64(fp, static_cast<long long>(s.at + uint64_t(l) * total + at), SEEK_SET) == 0 &&
+                     std::fread(static_cast<uint8_t*>(info.pMappedData) + one * l, 1, one, fp) == one;
+        } else {
+            texpack::Header h{};
+            ok = std::fread(&h, sizeof(h), 1, fp) == 1 && h.width == s.width && h.height == s.height && h.mips == s.mips && h.format == s.pformat &&
+                 texpack::read_tail(fp,h,top,info.pMappedData,one);
+        }
         std::fclose(fp);
     }
-    if (!ok || vmaFlushAllocation(alloc, st.alloc, 0, total - at) != VK_SUCCESS) {
+    if (!ok || vmaFlushAllocation(alloc, st.alloc, 0, bytes) != VK_SUCCESS) {
         vmaDestroyBuffer(alloc, st.buf, st.alloc);
         return {};
     }
-    st.bytes = total - at; st.top = top;
+    st.bytes = bytes; st.top = top;
     {
         const uint32_t w = (std::max)(1u, s.width >> top), h = (std::max)(1u, s.height >> top), mips = s.mips - top;
         VkImageCreateInfo ici{};
@@ -380,7 +389,7 @@ static TextureStreamStaged stage_packed(VkDevice device, VmaAllocator alloc, con
         ici.imageType = VK_IMAGE_TYPE_2D;
         ici.format = vf;
         ici.extent = { w, h, 1 };
-        ici.mipLevels = mips; ici.arrayLayers = 1;
+        ici.mipLevels = mips; ici.arrayLayers = s.layers;
         ici.samples = VK_SAMPLE_COUNT_1_BIT;
         ici.tiling = VK_IMAGE_TILING_OPTIMAL;
         ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -393,12 +402,12 @@ static TextureStreamStaged stage_packed(VkDevice device, VmaAllocator alloc, con
         VkImageViewCreateInfo vci{};
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = st.image;
-        vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vci.viewType = s.layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
         vci.format = vf;
         vci.components = packed_swizzle(s.pformat);
         vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         vci.subresourceRange.levelCount = mips;
-        vci.subresourceRange.layerCount = 1;
+        vci.subresourceRange.layerCount = s.layers;
         if (vkCreateImageView(device, &vci, nullptr, &st.view) != VK_SUCCESS) {
             vmaDestroyImage(alloc, st.image, st.image_alloc); vmaDestroyBuffer(alloc, st.buf, st.alloc); return TextureStreamStaged{};
         }
@@ -417,25 +426,26 @@ void texture_stream_discard(VkDevice device, VmaAllocator alloc, TextureStreamSt
 }
 
 // Both the loading screen and the streamer submit the same tightly packed
-// mip chain. A 32-bit image dimension has at most 32 levels.
+// mip chain, layer after layer.
 static void record_packed_copy(VkCommandBuffer cb, const TextureStreamStaged& st,
-                               uint32_t w, uint32_t h, uint32_t mips, uint32_t format) {
+                               uint32_t w, uint32_t h, uint32_t mips, uint32_t format, uint32_t layers = 1) {
     layout_transition(cb, st.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                       VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0,
                       VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, 0, mips);
-    std::array<VkBufferImageCopy, 32> regions;
+    std::vector<VkBufferImageCopy> regions(size_t(mips) * layers);
     VkDeviceSize offset = 0;
-    for (uint32_t m = 0; m < mips; ++m) {
-        auto& rg = regions[m];
-        rg = {};
+    for (uint32_t i = 0; i < regions.size(); ++i) {
+        const uint32_t m = i % mips;
+        auto& rg = regions[i];
         rg.bufferOffset = offset;
         rg.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         rg.imageSubresource.mipLevel = m;
+        rg.imageSubresource.baseArrayLayer = i / mips;
         rg.imageSubresource.layerCount = 1;
         rg.imageExtent = { (std::max)(1u, w >> m), (std::max)(1u, h >> m), 1 };
         offset += texpack::mip_bytes(w, h, m, format);
     }
-    vkCmdCopyBufferToImage(cb, st.buf, st.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mips, regions.data());
+    vkCmdCopyBufferToImage(cb, st.buf, st.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(regions.size()), regions.data());
     layout_transition(cb, st.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                       VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                       VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
@@ -450,8 +460,8 @@ Texture2D texture_stream_upload(VkDevice device, VmaAllocator alloc, VkQueue que
     const uint32_t w = (std::max)(1u, s.width >> st.top), h = (std::max)(1u, s.height >> st.top), mips = s.mips - st.top;
     r.image = st.image; r.alloc = st.image_alloc; r.view = st.view;
     gpu_async_submit(device, queue, qf,
-        [st, w, h, mips, pf = s.pformat](VkCommandBuffer cb) {
-            record_packed_copy(cb, st, w, h, mips, pf);
+        [st, w, h, mips, pf = s.pformat, layers = s.layers](VkCommandBuffer cb) {
+            record_packed_copy(cb, st, w, h, mips, pf, layers);
         },
         [alloc, st, done]() mutable {
             vmaDestroyBuffer(alloc, st.buf, st.alloc);

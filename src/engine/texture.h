@@ -111,6 +111,8 @@ struct TextureStreamSource {
     uint32_t pformat = 1;                       // texpack::kFormatBC7 / kFormatRGBA8
     VkFormat format = VK_FORMAT_UNDEFINED;      // what the caller samples it as (R8G8B8A8 _SRGB / _UNORM)
     uint32_t top = 0;                           // the level the image starts at (0 = whole)
+    uint64_t at = 0;                            // not 0: no packed file but plain levels, from this byte of `path` on, largest first
+    uint32_t layers = 1;                        // ... of so many pictures one after the other, each with all its levels (more than one: an array texture)
 };
 // Textures whose label / path starts with `prefix` are uploaded with only their levels of at most
 // `tail_dim` texels a side when their packed copy is there (the rest comes by need).
@@ -119,6 +121,7 @@ void texture_stream_opt_clear();
 // The packed source of an image uploaded by this file's functions; false: none (plain RGBA8).
 bool texture_stream_source(VkImage image, TextureStreamSource& out);
 void texture_stream_forget(VkImage image);
+VkFormat texture_stream_format(const TextureStreamSource& s);      // what the image is sampled as (VK_FORMAT_UNDEFINED: cannot be)
 struct TextureStreamStaged {
     VkBuffer buf = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; VkDeviceSize bytes = 0; uint32_t top = 0; bool ok = false;
     VkImage image = VK_NULL_HANDLE; VmaAllocation image_alloc = nullptr; VkImageView view = VK_NULL_HANDLE;

@@ -48,6 +48,7 @@ struct Piece {
     std::string     name;
     Lod             lod[kLevels];
     glm::vec3       bmin{0.0f}, bmax{0.0f};
+    float           uv_per_m = 0.0f;        // how densely its bake and its photograph lie on it (engine/mesh_uv.h)
     // the solid cells: `cell` metres a side from `org`, x fastest, then y, then z
     glm::vec3       org{0.0f};
     float           cell = 1.0f;

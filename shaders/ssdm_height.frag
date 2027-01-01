@@ -13,6 +13,7 @@
 // is ever pushed below the drawn surface (the ray-traced shadows are cast by that surface;
 // see docs/ARCHITECTURE.md).
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require      // (rock_pictures.glsl)
 #include "depth_conv.glsl"
 #include "scene_ubo.glsl"
 

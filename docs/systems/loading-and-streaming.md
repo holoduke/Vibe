@@ -235,6 +235,17 @@ The owner: "every object has a simplified version loaded at start, replaced by h
   (not streamed): the ground's material arrays, leaf / bark / plant atlases, the baked pictures, anything nobody tracks.
   **Rule for a new slot**: add it to `by_need_slot` only when every user of it is a mesh part, a brush or a dynamic prop;
   a texture sampled by a shader on its own (a full-screen pass, the ground) must stay pinned.
+- **The rocks' pictures** (2027-01-01; kinds 4, 5 and 6 of the GPU side): 124 baked pieces (form, height, shade; 3 layers each), 33 photographs and their
+  fine normals were five array textures that lay whole in video memory wherever the eye was, 470 MB. They are a texture each now, read as tables of
+  textures (`shaders/rock_pictures.glsl`, scene bindings 76, 85, 86). Who needs what: `rock_scans.cpp rock_pictures_near` goes over the rocks that stand
+  round the eye (and round the next film shot's), `engine/rock_pictures.h photo_of` says which photograph a piece wears - **the twin of `rk_scan_place` in
+  `rock_breaker.glsl`: change both** (`[rockpictures]` reads the shader's numbers). A rock asks for 1.5 levels more than its pixels need, so that the finer
+  one is there before it is seen. The files are as they were (`RKB1`, `RKP1`: plain levels one after the other); `TextureStreamSource::at` is where in
+  the file a picture's levels begin.
+  Measured, 3440 x 1400: textures 2128 -> 1548 MB in the same six views, GPU times and pictures the same (what differs is what two runs of the old one
+  differ by); on a jet flight and a drive no rock was seen coarser than a pixel once the walls stood. `VIBE_LOG_TEX_STREAM=1` counts that.
+- **A building's own textures were put back whole** every frame after the start (the tick asked `by_need_slot`, which knows only the fixed slots, and so
+  pinned every `place/...` texture from 2026-12-27 on). It asks the texture itself now (`Tex::by_need`): they leave when nobody is near.
 - **Packed copies**: a texture streams only from a packed file with all its levels. The run-time cache (`engine/tex_cache`)
   now also keeps plain RGBA8 level files for the maps BC7 is refused for (normal maps under the quality bar, 1024 a side
   and more), in `cache/tex/` (the folder grew from about 0.7 to 1.3 GB; it is made on the player's machine, a release

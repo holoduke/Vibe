@@ -79,6 +79,7 @@ struct Config {
 struct Item {
     uint32_t w = 1, h = 1, mips = 1;  // the whole chain
     uint32_t format = 1;              // texpack::kFormatBC7 / kFormatRGBA8 (bytes per level)
+    uint32_t layers = 1;              // pictures in it (an array texture: a rock's three)
     int   tail = 0;                   // the coarsest top it is ever cut to
     int   resident = 0;               // top level in video memory now
     int   target = -1;                // a load under way to this top (-1: none)
@@ -118,7 +119,7 @@ struct Planner {
 private:
     // Recomputed only when a texture is replaced or reformatted.
     struct Chain {
-        uint32_t w = 0, h = 0, format = 0;
+        uint32_t w = 0, h = 0, format = 0, layers = 0;
         std::vector<uint64_t> bytes;
     };
     std::vector<Chain> chains_;

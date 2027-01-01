@@ -5,6 +5,7 @@
 // fills the bindings; from then on update_scene_ubo() is the only per-frame
 // descriptor work (memcpy into a host-mapped UBO buffer).
 
+#include "engine/rock_pictures.h"
 #include "engine/climate.h"
 #include "engine/globe.h"
 #include "engine/terrain.h"
@@ -481,8 +482,7 @@ void VulkanEngine::init_descriptors() {
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
         all_bindings.push_back(x);
     }
-    // Binding 63 (rock_bake.cpp; shaders/rock_breaker.glsl): the rock kit's bake and the breaker
-    // pattern, an array texture. Written in init_rock_bake (from init_ground_fx).
+    // Binding 63 (rock_bake.cpp; shaders/rock_breaker.glsl): the breaker pattern's two layers. Written in init_rock_bake (from init_ground_fx).
     {
         VkDescriptorSetLayoutBinding x{};
         x.binding = 63;
@@ -491,13 +491,13 @@ void VulkanEngine::init_descriptors() {
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
         all_bindings.push_back(x);
     }
-    // Binding 76 (rock_bake.cpp; shaders/rock_breaker.glsl u_rock_bake_h): the half-size rock kits' bakes, an array
-    // texture of their own (2026-12-06). Written in init_rock_bake.
+    // Binding 76 (rock_bake.cpp; shaders/rock_pictures.glsl): the rock pieces' bakes, a texture each (engine/rock_pictures.h). Written in
+    // init_rock_bake; rewritten as their levels come and go (tex_stream_gpu.cpp), so UPDATE_AFTER_BIND (below), as 85 and 86.
     {
         VkDescriptorSetLayoutBinding x{};
         x.binding = 76;
         x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        x.descriptorCount = 1;
+        x.descriptorCount = rockf::kPieceSlots;
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
         all_bindings.push_back(x);
     }
@@ -507,7 +507,7 @@ void VulkanEngine::init_descriptors() {
         VkDescriptorSetLayoutBinding x{};
         x.binding = slot;
         x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        x.descriptorCount = 1;
+        x.descriptorCount = slot == 87u ? 1 : rockf::kPhotoSlots;
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         all_bindings.push_back(x);
     }
@@ -693,7 +693,8 @@ void VulkanEngine::init_descriptors() {
     std::vector<VkDescriptorBindingFlags> all_flags(all_bindings.size(), 0);
     for (size_t i = 0; i < all_bindings.size(); ++i)
         if (all_bindings[i].binding == 3 || all_bindings[i].binding == 4 || all_bindings[i].binding == 12 || all_bindings[i].binding == 17 ||      // (17: the full height map, terrain/height_maps.cpp)
-            all_bindings[i].binding == nheight::kBinding || all_bindings[i].binding == story_atlas::kBinding || all_bindings[i].binding == live_screens::kBinding)      // (74 was left out until 2026-12-06: the streamer rewrote it in a set frames in flight had bound - the validation layer's report)
+            all_bindings[i].binding == nheight::kBinding || all_bindings[i].binding == story_atlas::kBinding || all_bindings[i].binding == live_screens::kBinding ||
+            all_bindings[i].binding == 76 || all_bindings[i].binding == 85 || all_bindings[i].binding == 86)      // (74 was left out until 2026-12-06: the streamer rewrote it in a set frames in flight had bound - the validation layer's report)
             all_flags[i] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
     VkDescriptorSetLayoutBindingFlagsCreateInfo lfi{};
     lfi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;

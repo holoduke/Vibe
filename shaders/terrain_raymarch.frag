@@ -7,6 +7,7 @@
 //     (see CMakeLists.txt). The two used to be ~3100-line near-copies;
 //     the pass-specific parts are the VIBE_WATER blocks below.
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require      // (rock_pictures.glsl)
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_control_flow_attributes : require   // ([[dont_unroll]]: loops that keep one copy of a large function in the code)
 // [forest 2026-12-05] The ground pass proper shares its sun-shadow rays across each 2 x 2 quad of pixels

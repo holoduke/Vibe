@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/rock_pictures.h"
 #include "engine/cliff_assets.h"
 #include "engine/giant_boulders.h"
 #include "engine/rock_folds.h"
@@ -411,6 +412,46 @@ TEST_CASE("the scanned boulders: meshes, bake, pictures and the shader's numbers
     for (int i = 0; i < rockf::kScatteredCount; ++i) { list += (i ? ", " : "") + std::to_string(rockf::kScattered[i].piece); CHECK(rockf::kScattered[i].flat == (i % 3 == 1)); CHECK(rockf::kScattered[i].piece < rockf::kBoulders); }
     CHECK(ss.str().find(list + ");") != std::string::npos);
     CHECK(ss.str().find("kRkBoulders = " + std::to_string(rockf::kBoulders) + ".0, kRkBoulderOwn = " + std::to_string(rockf::kBoulderOwn) + ".0,") != std::string::npos);
+}
+
+// WHICH ROCK WEARS WHICH PICTURE (engine/rock_pictures.h): texture streaming keeps a picture sharp for the rocks this table says wear it, the shader
+// reads it by its own sums (rock_breaker.glsl rk_scan_place, below the same in C++): one wrong number, and a rock at arm's length stays a blur.
+TEST_CASE("a rock's picture is the one that is kept sharp for it", "[seacliff][rock][rockpictures]") {
+    const rockf::PhotoOrder o{ 53, 20, 12 };      // (boulders 32, shore 21; twenty walls, twelve with a picture of their own)
+    std::ifstream in(VIBE_SOURCE_DIR "/shaders/rock_pictures.glsl"); std::stringstream ss; ss << in.rdbuf();
+    CHECK(ss.str().find("u_rock_bake[" + std::to_string(rockf::kPieceSlots) + "]") != std::string::npos);
+    CHECK(ss.str().find("u_scan_col[" + std::to_string(rockf::kPhotoSlots) + "]") != std::string::npos);
+    CHECK(ss.str().find("u_scan_nrm[" + std::to_string(rockf::kPhotoSlots) + "]") != std::string::npos);
+    CHECK(o.count() <= rockf::kPhotoSlots);
+    const float x = float(o.first), y = float(o.n), z = float(o.own), B = float(rockf::kBoulders), own_b = float(rockf::kBoulderOwn);
+    const float after = z + std::ceil((y - z) * 0.25f - 0.01f);
+    CHECK(o.stones() == int(after + 0.5f));      // (rp_stones)
+    std::vector<int> worn(size_t(o.count()), 0);
+    for (int piece = 0; piece < o.first + o.n + rockf::kVaryCount + rockf::kCutCount + 9; ++piece) {
+        CAPTURE(piece);
+        const rockf::PhotoOf got = rockf::photo_of(o, piece);
+        const bool loose = float(piece) < B - 0.5f;
+        float k = float(piece) - (loose ? 0.0f : x);
+        const bool is_scan = (k > -0.5f && k < y + 11.5f + float(rockf::kCutCount)) || loose;
+        if (!is_scan) { CHECK(got.slot == -1); continue; }
+        const float own = loose ? own_b : z;
+        float layer = k, part = 1.0f;
+        if (!loose && k > y + 11.5f) {
+            layer = after + 2.0f + own_b + std::ceil((B - own_b) * 0.25f) + std::floor((k - y - 12.0f) * 0.5f + 0.01f);
+            k = 0.0f;
+        } else if (!loose && k > y - 0.5f) layer = k = float(rockf::kVary[int(k - y + 0.5f)].from);
+        if (k > own - 0.5f) { layer = own + std::floor((k - own) * 0.25f + 0.01f); part = 0.5f; }
+        if (loose) layer += after + 2.0f;
+        CHECK(got.slot == int(layer + 0.5f));
+        CHECK(got.part == part);
+        REQUIRE(got.slot >= 0); REQUIRE(got.slot < o.count());
+        ++worn[size_t(got.slot)];
+    }
+    for (int i = 0; i < o.count(); ++i) { CAPTURE(i); CHECK((worn[size_t(i)] > 0) == (i != o.stones() && i != o.face())); }
+    rockf::PictureNeed need;
+    need.touch(o, 53, 4.0f); need.touch(o, 53, 9.0f); need.touch(o, o.first + o.n, 2.0f);      // (the first wall, and a mountain's wall made from it)
+    CHECK(need.photo[0] == 2.0f); CHECK(need.bake[53] == 4.0f); CHECK(need.bake[size_t(o.first + o.n)] == 2.0f); CHECK(need.photo[1] == rockf::PictureNeed::unused);
+    need.touch(o, 1000, 1.0f); need.touch(o, -1, 1.0f);
 }
 
 // THE ROCK'S BEDS (engine/rock_folds.h): the shaders draw the folds the walls are turned to; gentle everywhere, one way over a hundred metres.

@@ -1,5 +1,6 @@
 #pragma once
 // nature/rock_bake.cpp, nature/rock_scans.cpp, nature/sea_rocks.cpp, nature/rock_formations_gpu.cpp, nature/rock_fall.cpp: a system of the engine (engine/systems.h). New functions and variables of it go here.
+#include "engine/rock_pictures.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/rock_formations.h"
 
@@ -8,6 +9,8 @@
 #include <vector>
 
 namespace vibe {
+
+struct TextureStreamSource;
 
 using RocksSys = VulkanEngine::Sys<struct RocksSysTag>;
 
@@ -27,9 +30,11 @@ template<> struct VulkanEngine::Sys<RocksSysTag> : SysBase {
     void      rockf_ground_changed(float x0, float z0, float x1, float z1);      // a place from outside brought ground: what stood there is looked at again
     void init_rock_bake();
     void destroy_rock_bake();
+    bool rock_picture(const TextureStreamSource& s, uint32_t tail, VulkanEngine::TextureSlot& out);      // a picture's small levels, as a texture of its own
     void init_rock_scans(int first, int n);  // the scanned cliff walls' photographs (rock_scans.cpp)
     void destroy_rock_scans();
     glm::vec4 rock_scan_block() const;       // (gfx.scan)
+    void rock_pictures_near(glm::vec3 eye, rockf::PictureNeed& need) const;      // how near each picture's nearest rock is (texture streaming)
     void init_sea_rocks();                   // how far the nearest rock is, for the sea's wash (sea_rocks.cpp)
     void sea_rocks_draw(float sea);
     void sea_rocks_poll();

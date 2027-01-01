@@ -20,7 +20,8 @@ vec3 mf_tone(vec3 wp, float face) {
 // pieces of it, 36 m each, each another piece, some turned over, the one's borders in the middle of the other's; where they meet the brighter rock stands
 // over the darker, so that no edge shows and no tile. Over it the same picture at a sixth of the size (its light and dark), so that there is something to see from close by too.
 void mf_side(vec2 q, float fp, out vec3 c, out vec3 n) {
-    const float layer = gfx.scan.z + ceil((gfx.scan.y - gfx.scan.z) * 0.25 - 0.01) + 1.0;      // (the layer after the small stones': rock_scans.cpp)
+    const int   pic = rp_stones() + 1;      // (the picture after the small stones': rock_scans.cpp)
+    float size = float(textureSize(u_scan_col[pic], 0).x);      // (smaller than it was made when video memory is short)
     // (the beds bend over a hundred metres: level rows of pieces were a ripple over a whole mountain)
     q += vec2(12.0, 26.0) * (vec2(rs_vn(q.yx * vec2(0.013, 0.004) + 7.0), rs_vn(q * vec2(0.010, 0.004))) - 0.5);
     // (0.6 fp is a pixel of the picture as it is drawn; under an upscaler, which finds finer detail over the frames, as much finer as every other
@@ -30,7 +31,7 @@ void mf_side(vec2 q, float fp, out vec3 c, out vec3 n) {
 #else
     float finer = RM_TEX_BIAS;
 #endif
-    float lod = max(log2(0.6 * fp * gfx.scan.w / 48.0) - finer, 0.0);
+    float lod = max(log2(0.6 * fp * size / 48.0) - finer, 0.0);
     c = vec3(0.0); n = vec3(0.0);
     float sum = 0.0;
     for (int k = 0; k < 2; ++k) {
@@ -40,9 +41,9 @@ void mf_side(vec2 q, float fp, out vec3 c, out vec3 n) {
         float w = smoothstep(0.0, 0.26, e.x) * smoothstep(0.0, 0.26, e.y) + 0.004;
         if (w < 0.02 && sum > 0.5) continue;
         float h = rs_h21(cell + float(k) * vec2(19.0, 7.0)), over = fract(h * 13.7) > 0.5 ? -1.0 : 1.0;
-        vec3 at = vec3(0.75 * vec2(over < 0.0 ? 1.0 - f.x : f.x, 1.0 - f.y) + 0.25 * vec2(fract(h * 5.3), fract(h * 91.7)), layer);
-        vec3 p = textureLod(u_scan_col, at, lod).rgb / 0.22;
-        vec2 s = (textureLod(u_scan_nrm, at, lod).rg * 2.0 - 1.0) / 0.75;
+        vec2 at = 0.75 * vec2(over < 0.0 ? 1.0 - f.x : f.x, 1.0 - f.y) + 0.25 * vec2(fract(h * 5.3), fract(h * 91.7));
+        vec3 p = textureLod(u_scan_col[pic], at, lod).rgb / 0.22;
+        vec2 s = (textureLod(u_scan_nrm[pic], at, lod).rg * 2.0 - 1.0) / 0.75;
         w *= w * w * (0.15 + min(dot(p, vec3(0.333)), 2.0));
         float r = dot(s, s);
         vec3 t = vec3(2.0 * s, 1.0 - r) / (1.0 + r);
@@ -51,8 +52,8 @@ void mf_side(vec2 q, float fp, out vec3 c, out vec3 n) {
     }
     c /= sum;
     vec2 g = abs(fract(q / 16.0 + 0.31 * rs_vn(q * 0.03)) * 2.0 - 1.0);
-    float lod2 = max(log2(0.6 * fp * gfx.scan.w / 8.0) - finer, 0.0);
-    float l = dot(textureLod(u_scan_col, vec3(g, layer), lod2).rgb, vec3(0.3333)) / 0.22;
+    float lod2 = max(log2(0.6 * fp * size / 8.0) - finer, 0.0);
+    float l = dot(textureLod(u_scan_col[pic], g, lod2).rgb, vec3(0.3333)) / 0.22;
     c *= mix(1.0, clamp(l, 0.3, 1.9), 0.6);
     n = normalize(n);
 }

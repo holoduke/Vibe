@@ -1,23 +1,27 @@
 // The rock kits' bakes (tools/rocks: scan_boulders.py, make_scan_cliffs.py, make_formations.py) on
-// the GPU: one array texture of two-channel block-compressed layers with mips, at scene
-// binding 63 (shaders/rock_breaker.glsl u_rock_bake):
-//   three layers a piece  - (normal x, normal z), (normal y, height), (occlusion, the ground's
-//                           weight on tops) - the piece's own axes, its own unwrap (the mesh's uv);
-//   then two layers       - the BREAKER pattern every steep rock face shares, formation or
-//                           cliff: (strata tone, stain tone), (relief, cracks); a tile is 24 m.
+// the GPU, and the BREAKER pattern every steep rock face shares.
+//   A PIECE'S BAKE, three layers: (normal x, normal z), (normal y, height), (occlusion, the ground's weight on
+//     tops) - the piece's own axes, its own unwrap (the mesh's uv). A texture of its own (scene binding 76,
+//     shaders/rock_pictures.glsl), 512 or 1024 a side as its kit was made, uploaded with its small levels; the
+//     others come when a rock that wears it is near (core/tex_stream_gpu.cpp).
+//   THE BREAKER, two layers (binding 63): (strata tone, stain tone), (relief, cracks); a tile is 24 m.
 // What the shaders may use is told in the ground effects' block (gfx.rock: ground_fx.cpp
 // reads rock_bake_block()). Switches, each takes one part away:
 //   VIBE_NO_ROCK_TOPS=1     the ground's material on tops and ledges
 //   VIBE_NO_ROCK_BAKE=1     the baked normal and height (occlusion and the tops' weight stay)
 //   VIBE_NO_ROCK_BREAKER=1  the breaker pattern and the colour strip by altitude
 //   VIBE_NO_ROCK_ACCUM=1    snow lying on up faces with a crisp edge, near detail roughness
-// The binding is always valid: without the file (or without the format) a 4 x 4 stand-in.
+// The bindings are always valid: without a file (or without the format) a 4 x 4 stand-in.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/rocks.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/rock_bake.h"
 #include "engine/log.h"
-#include "engine/cliff_assets.h"
+#include "engine/rock_pictures.h"
+#include "engine/tex_pack.h"
+#include "engine/tex_stream.h"
+#include "engine/texture.h"
+#include "engine/mesh.h"
 #include "engine/vk_initializers.h"
 
 #include <cstdio>
@@ -26,6 +30,33 @@
 #include <vector>
 
 namespace vibe {
+
+// The levels of a picture that are always there, as a texture of its own; the finer ones come by need. All tails together: one submit (GpuAsyncBatch).
+bool RocksSys::rock_picture(const TextureStreamSource& s, uint32_t tail, TextureSlot& out) {
+    TextureStreamStaged st = texture_stream_read(eng.device_, eng.allocator_, s, uint32_t(texstream::tail_level(s.width, s.height, s.mips, tail)));
+    const Texture2D t = texture_stream_upload(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_, s, st, nullptr);
+    if (t.ok) out = { t.image, t.alloc, t.view };
+    return t.ok;
+}
+
+namespace {
+// A bake file ("RKB1", then size, layers, mips, pieces (u32), a number a piece, then every layer, mip by mip): what its head says.
+struct BakeFile { uint32_t size = 0, layers = 0, mips = 0, pieces = 0; uint64_t at = 0, layer_bytes = 0; };
+bool bake_head(const char* path, BakeFile& f) {
+    FILE* fp = std::fopen(path, "rb");
+    if (!fp) return false;
+    char magic[4]; uint32_t h[4] = {};
+    bool ok = std::fread(magic, 1, 4, fp) == 4 && std::memcmp(magic, "RKB1", 4) == 0 && std::fread(h, 4, 4, fp) == 4 &&
+              h[0] >= 64 && h[0] <= 4096 && (h[0] & (h[0] - 1)) == 0 && h[3] <= 64 && h[1] == h[3] * 3 + 2 && h[2] >= 1 && h[2] <= 8 && (h[0] >> (h[2] - 1)) >= 4;
+    if (ok) {
+        f = { h[0], h[1], h[2], h[3], 20 + 4 * uint64_t(h[3]), texpack::mip_offset(h[0], h[0], h[2], texpack::kFormatBC5) };
+        ok = std::fseek(fp, 0, SEEK_END) == 0 && uint64_t(std::ftell(fp)) == f.at + f.layer_bytes * f.layers;
+    }
+    std::fclose(fp);
+    return ok;
+}
+constexpr uint32_t kBakeTail = 128;      // the levels of a bake that are always there: this many texels a side and less
+}
 
 void RocksSys::init_rock_bake() {
     if (!eng.rock_bake_) eng.rock_bake_ = new RockBakeState();
@@ -36,64 +67,24 @@ void RocksSys::init_rock_bake() {
     VkFormatProperties fp{};
     vkGetPhysicalDeviceFormatProperties(eng.physical_device_, fmt, &fp);
     const bool fmt_ok = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
+    GpuAsyncBatch batch(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_);
 
-    struct BakeReader {
-        std::vector<uint8_t> bytes;
-        size_t pos = 0;
-        size_t read(void* dst, size_t stride, size_t count) {
-            if (!count || count > (bytes.size()-pos)/stride) return 0;
-            std::memcpy(dst, bytes.data()+pos, stride*count);
-            pos += stride*count;
-            return count;
-        }
-    };
-    std::vector<uint8_t> data;
-    uint32_t hdr[4] = { 4, 1, 1, 0 };                    // size, layers, mips, pieces
-    bool ok = false;
-    if (fmt_ok && !std::getenv("VIBE_NO_ROCK_BAKE_FILE")) {
-        if (BakeReader fp2; segpack::read_file_or_packed(rockf::kBreakerBake, fp2.bytes)) {
-            char magic[4];
-            ok = fp2.read(magic, 1, 4) == 4 && std::memcmp(magic, "RKB1", 4) == 0 && fp2.read(hdr, 4, 4) == 4 &&
-                 hdr[0] >= 64 && hdr[0] <= 4096 && (hdr[0] & (hdr[0] - 1)) == 0 && hdr[1] >= 1 && hdr[1] <= 256 && hdr[2] >= 1 && hdr[2] <= 8 &&
-                 hdr[3] * 3 + 2 == hdr[1] && (hdr[0] >> (hdr[2] - 1)) >= 4;
-            if (ok) {
-                B.range.resize(hdr[3]);
-                ok = fp2.read(B.range.data(), 4, hdr[3]) == hdr[3];
-                size_t per = 0;
-                for (uint32_t m = 0; m < hdr[2]; ++m) { const size_t s = hdr[0] >> m; per += (s / 4) * (s / 4) * 16; }
-                data.resize(per * hdr[1]);
-                ok = ok && fp2.read(data.data(), 1, data.size()) == data.size();
-            }
-        }
-    }
-    // THE SHORE KIT's bake (tools/shore/make_shore_kit.py -> assets/shore/shore_bake.bin): its
-    // pieces follow the rock kit's in the kit (rock_formations_gpu.cpp loads assets/shore/shore.rockf
-    // as a second kit, appended), so their layers go between the rock pieces' and the breaker's.
-    // Its layers are half the size (512): each mip is taken one level down, the top level made
-    // by doubling the 512 one (nearest, block by block - BC5 is two BC4 blocks: the endpoints
-    // stay, every texel's 3-bit index is the source texel's it covers).
-    // THE CLIFF WALLS' bake (make_scan_cliffs.py -> assets/cliffs/scans_bake.bin, 512)
-    // the same way after the shore kit's: the third kit (rock_cliffs.cpp) follows the shore kit -
-    // when the shore kit is wanted but its bake is not there, the cliffs' is not taken either
-    // (its layers would stand where the shore pieces' belong).
-    bool prev_ok = true;
-    // THE HALF-SIZE KITS IN AN ARRAY OF THEIR OWN (2026-12-06): the 512 bakes (shore, cliffs, river: 141 of
-    // 290 layers) were doubled into the 1024 array - four times their bytes, 197 MB of video memory for
-    // what 49 MB holds. They now go as they are into a second array (scene binding 76) whose levels are
-    // the first array's from its second on, so a sample finds the texels it found before; the shader
-    // (rock_breaker.glsl rk_bake) picks the array by the piece's number. Only kits that follow one
-    // another go there (half_first, half_pieces); another half-size kit is doubled as before.
-    // VIBE_ROCK_BAKE_ONE_ARRAY=1: everything doubled into the one array, as before.
-    std::vector<uint8_t> hdata;
-    uint32_t half_first = 0, half_pieces = 0, hsize = 0, hmips = 0;
-    const bool two_arrays = !std::getenv("VIBE_ROCK_BAKE_ONE_ARRAY");   // one array for every kit, the 512 bakes doubled (A/B of the memory round)
-    // THE BIG RIVER ROCKS' bake (make_formations.py --set river -> assets/rocks/river_bake.bin, 512) after the
-    // cliffs': the fourth kit (rock_formations_gpu.cpp, rock_formations.cpp place_river_big_rocks).
-    // THE WATER-WORN ROCKS' bake (make_formations.py --set worn -> assets/rocks/worn_bake.bin) after the
-    // river rocks': the fifth kit (rock_formations_gpu.cpp loads it only after the river kit).
-    // THE WHITE SANDSTONE's bake (make_formations.py --set sand -> assets/rocks/sand_bake.bin, 1024) after the
-    // water-worn rocks': the sixth kit (rock_formations_gpu.cpp loads it only right after the worn kit). Its
-    // third layer's second channel is the albedo's key, not the tops' weight (rock_form.glsl rf_sand_colour).
+    // THE BREAKER: whole, always (2.7 MB).
+    BakeFile br;
+    const bool ok = fmt_ok && !std::getenv("VIBE_NO_ROCK_BAKE_FILE") && bake_head(rockf::kBreakerBake, br);
+    TextureSlot pattern;
+    if (ok) {
+        TextureStreamSource s;
+        s.path = rockf::kBreakerBake; s.label = "the rock breaker's pattern"; s.width = s.height = br.size; s.mips = br.mips; s.pformat = texpack::kFormatBC5;
+        s.format = VK_FORMAT_R8G8B8A8_UNORM; s.at = br.at + br.layer_bytes * (br.layers - 2); s.layers = 2;
+        rock_picture(s, br.size, pattern);
+    } else
+        log::warnf("[rocks] %s %s - the rocks have no bake and steep rock no breaker pattern (tools/rocks/make_scan_cliffs.py makes it)", rockf::kBreakerBake,
+                   fmt_ok ? "missing or not understood" : "cannot be used: no two-channel block format on this GPU");
+    B.size = ok ? int(br.size) : 4;
+
+    // THE PIECES, kit after kit in the order their meshes are read (rock_formations_gpu.cpp): a piece's number is its place in all of them together,
+    // so the kits behind one whose bake is missing are not taken either.
     const bool cliffs = !std::getenv("VIBE_NO_CLIFF_WALLS");
     const bool river = !std::getenv("VIBE_NO_RIVER_BIG_ROCKS");
     const bool worn = river && !std::getenv("VIBE_NO_WORN_ROCKS");
@@ -107,153 +98,36 @@ void RocksSys::init_rock_bake() {
         {rockf::kCutBake, "road cutting", cliffs && rockf::cliff_cut_there()},
         {"assets/rocks/river_bake.bin", "river rock", river},
         {"assets/rocks/worn_bake.bin", "water-worn", worn},
-        {"assets/rocks/sand_bake.bin", "sandstone", sand},
+        {"assets/rocks/sand_bake.bin", "sandstone", sand},      // (its third layer's second channel is the colour's key, not the tops' weight: rock_form.glsl rf_sand_colour)
         {"assets/river/banks_bake.bin", "river bluff", sand},
     };
     int scan_first = 0, scan_n = 0;                        // (the scanned cliff walls' pieces: rock_scans.cpp has their photographs)
-    for (const auto& [bake_path, label, wanted] : kits) {
-    bool merged = false;
-    if (ok && wanted && prev_ok) {
-        if (BakeReader fs; segpack::read_file_or_packed(bake_path, fs.bytes)) {
-            char magic[4]; uint32_t hs[4] = {};
-            bool sok = fs.read(magic, 1, 4) == 4 && std::memcmp(magic, "RKB1", 4) == 0 && fs.read(hs, 4, 4) == 4 &&
-                       hs[3] >= 1 && hs[3] <= 64 && hs[1] == hs[3] * 3 + 2 && hs[2] >= 1 && hs[2] <= 8 &&
-                       (hs[0] == hdr[0] || (hs[0] * 2 == hdr[0] && hs[2] + 1 >= hdr[2]));
-            std::vector<float> srange;
-            std::vector<uint8_t> sdata;
-            size_t sper = 0;
-            if (sok) {
-                srange.resize(hs[3]);
-                sok = fs.read(srange.data(), 4, hs[3]) == hs[3];
-                for (uint32_t m = 0; m < hs[2]; ++m) { const size_t s = hs[0] >> m; sper += (s / 4) * (s / 4) * 16; }
-                sdata.resize(sper * size_t(hs[3]) * 3);         // (its pieces' layers; its breaker is not read)
-                sok = sok && fs.read(sdata.data(), 1, sdata.size()) == sdata.size();
-            }
-            std::vector<uint8_t>().swap(fs.bytes);
-            if (sok) {
-                size_t per = 0;
-                for (uint32_t m = 0; m < hdr[2]; ++m) { const size_t s = hdr[0] >> m; per += (s / 4) * (s / 4) * 16; }
-                const bool half = hs[0] != hdr[0];
-                const bool own = half && two_arrays && hdr[2] >= 2 && hs[2] + 1 >= hdr[2] &&
-                                 (half_pieces == 0 || (half_first + half_pieces == hdr[3] && hs[0] == hsize));
-                if (own) {
-                    if (half_pieces == 0) { half_first = hdr[3]; hsize = hs[0]; hmips = hdr[2] - 1; }
-                    size_t hper = 0;
-                    for (uint32_t m = 0; m < hmips; ++m) { const size_t s2 = hsize >> m; hper += (s2 / 4) * (s2 / 4) * 16; }
-                    for (uint32_t l = 0; l < hs[3] * 3; ++l) hdata.insert(hdata.end(), sdata.begin() + sper * l, sdata.begin() + sper * l + hper);
-                    half_pieces += hs[3];
-                    B.range.insert(B.range.end(), srange.begin(), srange.end());
-                    hdr[3] += hs[3];
-                    log::infof("[rocks] the %s kit's bake: %u pieces (512, in the half-size array)", label, hs[3]);
-                    merged = true;
-                } else {
-                std::vector<uint8_t> out;
-                out.reserve(per * (size_t(hdr[1]) + size_t(hs[3]) * 3));
-                out.insert(out.end(), data.begin(), data.begin() + per * size_t(hdr[3] - half_pieces) * 3);   // the rock pieces
-                auto bc4_double = [](const uint8_t* src, int qx, int qy, uint8_t* dst) {
-                    uint64_t si = 0, di = 0;
-                    for (int b = 0; b < 6; ++b) si |= uint64_t(src[2 + b]) << (8 * b);
-                    for (int y = 0; y < 4; ++y)
-                        for (int x = 0; x < 4; ++x) {
-                            const int s = (qy * 2 + y / 2) * 4 + (qx * 2 + x / 2);
-                            di |= ((si >> (3 * s)) & 7u) << (3 * (y * 4 + x));
-                        }
-                    dst[0] = src[0]; dst[1] = src[1];
-                    for (int b = 0; b < 6; ++b) dst[2 + b] = uint8_t(di >> (8 * b));
-                };
-                for (uint32_t l = 0; l < hs[3] * 3; ++l) {
-                    const uint8_t* L = sdata.data() + sper * l;
-                    // the source's mips' offsets
-                    std::vector<size_t> so(hs[2], 0);
-                    for (uint32_t m = 1; m < hs[2]; ++m) { const size_t s = hs[0] >> (m - 1); so[m] = so[m - 1] + (s / 4) * (s / 4) * 16; }
-                    for (uint32_t m = 0; m < hdr[2]; ++m) {
-                        const uint32_t s = hdr[0] >> m, nb = s / 4;
-                        if (!half) { out.insert(out.end(), L + so[m], L + so[m] + size_t(nb) * nb * 16); continue; }
-                        if (m > 0) { out.insert(out.end(), L + so[m - 1], L + so[m - 1] + size_t(nb) * nb * 16); continue; }
-                        const uint32_t snb = nb / 2;
-                        const size_t at = out.size();
-                        out.resize(at + size_t(nb) * nb * 16);
-                        for (uint32_t by = 0; by < nb; ++by)
-                            for (uint32_t bx = 0; bx < nb; ++bx) {
-                                const uint8_t* sb = L + (size_t(by / 2) * snb + bx / 2) * 16;
-                                uint8_t* db = out.data() + at + (size_t(by) * nb + bx) * 16;
-                                bc4_double(sb, int(bx & 1), int(by & 1), db);
-                                bc4_double(sb + 8, int(bx & 1), int(by & 1), db + 8);
-                            }
-                    }
-                }
-                out.insert(out.end(), data.begin() + per * size_t(hdr[3] - half_pieces) * 3, data.end());       // the breaker
-                data.swap(out);
-                B.range.insert(B.range.end(), srange.begin(), srange.end());
-                hdr[3] += hs[3];
-                hdr[1] += hs[3] * 3;
-                log::infof("[rocks] the %s kit's bake: %u pieces%s", label, hs[3], half ? " (512, doubled to the rock kit's size)" : "");
-                merged = true;
-                }
-            } else {
-                log::warnf("[rocks] %s missing or not understood - those pieces have no bake", bake_path);
-            }
+    double whole = 0.0;
+    for (const auto& [path, name, wanted] : kits) {
+        if (!ok || !wanted) continue;
+        BakeFile k;
+        const int first = int(B.bake.size());
+        bool there = bake_head(path, k) && first + int(k.pieces) <= rockf::kPieceSlots;
+        for (uint32_t i = 0; there && i < k.pieces; ++i) {
+            TextureStreamSource s;
+            s.path = path; s.label = std::string("rock bake: ") + name; s.width = s.height = k.size; s.mips = k.mips; s.pformat = texpack::kFormatBC5;
+            s.format = VK_FORMAT_R8G8B8A8_UNORM; s.at = k.at + k.layer_bytes * 3 * i; s.layers = 3;
+            TextureSlot t;
+            there = rock_picture(s, kBakeTail, t);
+            if (there) B.bake.push_back(t);
         }
+        if (!there) { log::warnf("[rocks] %s missing or not understood - those pieces and the kits' after them have no bake", path); break; }
+        if (path == rockf::kScanBake) { scan_first = first; scan_n = int(k.pieces); }
+        whole += double(k.layer_bytes) * 3.0 * k.pieces;
     }
-    if (merged && bake_path == rockf::kScanBake) { scan_n = int(B.range.size()) - scan_first; }
-    else if (!scan_n) scan_first = int(B.range.size());
-    if (wanted) prev_ok = merged;
-    }
-    if (!ok) {
-        hdr[0] = 4; hdr[1] = 1; hdr[2] = 1; hdr[3] = 0;
-        data.assign(16, 0);
-        data[0] = data[1] = data[8] = data[9] = 128;
-        B.range.clear();
-        log::warnf("[rocks] %s %s - the rocks have no bake and steep rock no breaker pattern (tools/rocks/make_scan_cliffs.py makes it)", rockf::kBreakerBake,
-                   fmt_ok ? "missing or not understood" : "cannot be used: no two-channel block format on this GPU");
-    }
-    // THE VRAM BUDGET: with less than 6 GB of video memory for the game (a smaller card, or other
-    // programs holding it - VK_EXT_memory_budget), the array starts at its second mip: a quarter of
-    // its ~370 MB, the rocks a little softer close up. VIBE_ROCK_BAKE_HALF=1 / =0 forces it.
-    if (ok && hdr[2] >= 2 && (hdr[0] >> 1) >> (hdr[2] - 2) >= 4) {
-        bool drop = false;
-        if (const char* e = std::getenv("VIBE_ROCK_BAKE_HALF")) drop = std::atoi(e) != 0;
-        else {
-            const VkPhysicalDeviceMemoryProperties* mp = nullptr;
-            vmaGetMemoryProperties(eng.allocator_, &mp);
-            VmaBudget bud[VK_MAX_MEMORY_HEAPS]{};
-            vmaGetHeapBudgets(eng.allocator_, bud);
-            double budget = 0.0;
-            for (uint32_t h = 0; h < mp->memoryHeapCount; ++h)
-                if (mp->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) budget += double(bud[h].budget);
-            drop = budget > 0.0 && budget < 6.0 * 1073741824.0;
-        }
-        if (drop) {
-            size_t per = 0, top = (hdr[0] / 4) * (hdr[0] / 4) * 16;
-            for (uint32_t m = 0; m < hdr[2]; ++m) { const size_t s = hdr[0] >> m; per += (s / 4) * (s / 4) * 16; }
-            std::vector<uint8_t> out;
-            out.reserve((per - top) * hdr[1]);
-            for (uint32_t l = 0; l < hdr[1]; ++l)
-                out.insert(out.end(), data.begin() + per * l + top, data.begin() + per * (l + 1));
-            data.swap(out);
-            hdr[0] >>= 1; hdr[2] -= 1;
-            if (half_pieces && hmips >= 2) {       // (the half-size array the same: it stays the first one's levels from the second on)
-                size_t hper = 0; const size_t htop = (hsize / 4) * (hsize / 4) * 16;
-                for (uint32_t m = 0; m < hmips; ++m) { const size_t s2 = hsize >> m; hper += (s2 / 4) * (s2 / 4) * 16; }
-                std::vector<uint8_t> ho;
-                ho.reserve((hper - htop) * half_pieces * 3);
-                for (uint32_t l = 0; l < half_pieces * 3; ++l) ho.insert(ho.end(), hdata.begin() + hper * l + htop, hdata.begin() + hper * (l + 1));
-                hdata.swap(ho);
-                hsize >>= 1; hmips -= 1;
-            }
-            log::infof("[rocks] little video memory: the bake array starts at %u (its largest mip dropped)", hdr[0]);
-        }
-    }
-    B.size = int(hdr[0]); B.layers = int(hdr[1]); B.mips = int(hdr[2]); B.pieces = int(hdr[3]);
-    B.half_first = int(half_first); B.half_pieces = int(half_pieces);
 
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ici.imageType = VK_IMAGE_TYPE_2D;
-    ici.format = fmt_ok ? fmt : VK_FORMAT_R8G8B8A8_UNORM;
-    ici.extent = { hdr[0], hdr[0], 1 };
-    ici.mipLevels = hdr[2];
-    ici.arrayLayers = hdr[1];
+    ici.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ici.extent = { 4, 4, 1 };
+    ici.mipLevels = 1;
+    ici.arrayLayers = 3;
     ici.samples = VK_SAMPLE_COUNT_1_BIT;
     ici.tiling = VK_IMAGE_TILING_OPTIMAL;
     ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -261,15 +135,27 @@ void RocksSys::init_rock_bake() {
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &B.image, &B.alloc, nullptr), "rock bake image");
-    vmaSetAllocationName(eng.allocator_, B.alloc, "rock bake array");
-    VkImageViewCreateInfo vci{};
-    vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vci.image = B.image;
-    vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-    vci.format = ici.format;
-    vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, hdr[2], 0, hdr[1] };
-    vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &B.view), "rock bake view");
+    if (!pattern.image) {                                  // (the stand-in: flat grey)
+        vk_check(vmaCreateImage(eng.allocator_, &ici, &aci, &pattern.image, &pattern.alloc, nullptr), "rock bake stand-in");
+        VkImageViewCreateInfo vci{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+        vci.image = pattern.image; vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY; vci.format = ici.format;
+        vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 3 };
+        vk_check(vkCreateImageView(eng.device_, &vci, nullptr, &pattern.view), "rock bake stand-in view");
+        vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
+            VkImageMemoryBarrier b{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+            b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED; b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image = pattern.image; b.subresourceRange = vci.subresourceRange;
+            b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+            const VkClearColorValue grey{ { 0.5f, 0.5f, 0.5f, 1.0f } };
+            vkCmdClearColorImage(cb, pattern.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &grey, 1, &vci.subresourceRange);
+            b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+        });
+    }
+    B.image = pattern.image; B.alloc = pattern.alloc; B.view = pattern.view;
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;
@@ -277,74 +163,9 @@ void RocksSys::init_rock_bake() {
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     si.anisotropyEnable = VK_TRUE;
     si.maxAnisotropy = 4.0f;
-    si.maxLod = float(hdr[2] - 1);
+    si.maxLod = VK_LOD_CLAMP_NONE;
     vk_check(vkCreateSampler(eng.device_, &si, nullptr, &B.sampler), "rock bake sampler");
-
-    // The half-size kits' array: the same format and sampler.
-    if (half_pieces) {
-        VkImageCreateInfo hci = ici;
-        hci.extent = { hsize, hsize, 1 };
-        hci.mipLevels = hmips;
-        hci.arrayLayers = half_pieces * 3;
-        vk_check(vmaCreateImage(eng.allocator_, &hci, &aci, &B.half_image, &B.half_alloc, nullptr), "rock bake image (half size)");
-        vmaSetAllocationName(eng.allocator_, B.half_alloc, "rock bake array (half-size kits)");
-        VkImageViewCreateInfo hv = vci;
-        hv.image = B.half_image;
-        hv.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, hmips, 0, half_pieces * 3 };
-        vk_check(vkCreateImageView(eng.device_, &hv, nullptr, &B.half_view), "rock bake view (half size)");
-    }
-    // The upload: one staging buffer, a copy per layer and mip (the file's order).
-    auto upload = [&](VkImage image, const std::vector<uint8_t>& data, uint32_t size0, uint32_t mips, uint32_t layers) {
-    const uint32_t hdr[3] = { size0, layers, mips };
-    VkBuffer stage = VK_NULL_HANDLE;
-    VmaAllocation sa = nullptr;
-    {
-        VkBufferCreateInfo bci{};
-        bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bci.size = fmt_ok ? data.size() : 64;
-        bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        VmaAllocationCreateInfo bac{};
-        bac.usage = VMA_MEMORY_USAGE_AUTO;
-        bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        VmaAllocationInfo info{};
-        vk_check(vmaCreateBuffer(eng.allocator_, &bci, &bac, &stage, &sa, &info), "rock bake staging");
-        if (fmt_ok) std::memcpy(info.pMappedData, data.data(), data.size());
-        else std::memset(info.pMappedData, 128, 64);
-        vmaFlushAllocation(eng.allocator_, sa, 0, VK_WHOLE_SIZE);
-    }
-    std::vector<VkBufferImageCopy> regs;
-    VkDeviceSize off = 0;
-    for (uint32_t l = 0; l < hdr[1]; ++l)
-        for (uint32_t m = 0; m < hdr[2]; ++m) {
-            const uint32_t s = hdr[0] >> m;
-            VkBufferImageCopy r{};
-            r.bufferOffset = off;
-            r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, m, l, 1 };
-            r.imageExtent = { s, s, 1 };
-            regs.push_back(r);
-            off += VkDeviceSize(s / 4) * (s / 4) * 16;
-        }
-    vkinit::one_time_submit(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_, [&](VkCommandBuffer cb) {
-        VkImageMemoryBarrier b{};
-        b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        b.image = image;
-        b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, hdr[2], 0, hdr[1] };
-        b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-        vkCmdCopyBufferToImage(cb, stage, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(regs.size()), regs.data());
-        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-    });
-    vmaDestroyBuffer(eng.allocator_, stage, sa);
-    };
-    upload(B.image, data, hdr[0], hdr[2], hdr[1]);
-    if (half_pieces) upload(B.half_image, hdata, hsize, hmips, half_pieces * 3);
+    B.sampler_ci = si;
 
     // The tops picture: empty until rockf_tops_poll fills it.
     {
@@ -387,22 +208,20 @@ void RocksSys::init_rock_bake() {
     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w.pImageInfo = &ii;
     vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
-    // (binding 76: the half-size kits' array - the first array when there is none, never read then)
-    VkDescriptorImageInfo hi{ B.sampler, B.half_view ? B.half_view : B.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-    w.dstBinding = 76; w.pImageInfo = &hi;
+    std::vector<VkDescriptorImageInfo> each(size_t(rockf::kPieceSlots), ii);      // (a slot without a piece: the breaker's, never read)
+    for (size_t i = 0; i < B.bake.size(); ++i) each[i].imageView = B.bake[i].view;
+    w.dstBinding = 76; w.descriptorCount = uint32_t(each.size()); w.pImageInfo = each.data();
     vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
-    init_rock_scans(ok ? scan_first : 0, ok ? scan_n : 0);
+    init_rock_scans(scan_first, scan_n);
     init_sea_rocks();
-    if (ok) log::infof("[rocks] bake: %d pieces + the breaker pattern, %d layers of %d x %d with %d mips (%.1f MB), %d layers of %u x %u for the half-size kits (%.1f MB), switches %d",
-                       B.pieces, B.layers, B.size, B.size, B.mips, double(data.size()) / (1024.0 * 1024.0), B.half_pieces * 3, hsize, hsize, double(hdata.size()) / (1024.0 * 1024.0), B.switches);
+    if (ok) log::infof("[rocks] the breaker pattern and the bakes of %zu pieces, a texture each: %.0f MB whole, their levels by need (tex_stream_gpu.cpp); switches %d", B.bake.size(), whole / 1048576.0, B.switches);
 }
 
-// (x pieces with a bake - 0: none, nothing of it may be read -, y the switches, z the breaker's first layer, w the bake's size)
+// (x pieces with a bake - 0: none, nothing of it may be read -, y the switches, w the breaker's size: the largest bakes' too, which their detail fades by)
 glm::vec4 RocksSys::rock_bake_block() const {
     if (!eng.rock_bake_) return glm::vec4(0.0f);
-    // (y also carries which pieces lie in the half-size array: the first from bit 4, how many from bit 12 - rock_breaker.glsl rk_bake)
     const RockBakeState& B = *eng.rock_bake_;
-    return glm::vec4(float(B.pieces), float(B.switches | (B.half_first << 4) | (B.half_pieces << 12)), float((B.pieces - B.half_pieces) * 3), float(B.size));
+    return glm::vec4(float(B.bake.size()), float(B.switches), 0.0f, float(B.size));
 }
 
 VkImageView RocksSys::rock_tops_view() const { return eng.rock_bake_ ? eng.rock_bake_->tops_view : VK_NULL_HANDLE; }
@@ -453,8 +272,7 @@ void RocksSys::destroy_rock_bake() {
     if (B.tops_sampler) vkDestroySampler(eng.device_, B.tops_sampler, nullptr);
     if (B.tops_view) vkDestroyImageView(eng.device_, B.tops_view, nullptr);
     if (B.tops_image) vmaDestroyImage(eng.allocator_, B.tops_image, B.tops_alloc);
-    if (B.half_view) vkDestroyImageView(eng.device_, B.half_view, nullptr);
-    if (B.half_image) vmaDestroyImage(eng.allocator_, B.half_image, B.half_alloc);
+    for (const TextureSlot& t : B.bake) { texture_stream_forget(t.image); vkDestroyImageView(eng.device_, t.view, nullptr); vmaDestroyImage(eng.allocator_, t.image, t.alloc); }
     if (B.sampler) vkDestroySampler(eng.device_, B.sampler, nullptr);
     if (B.view) vkDestroyImageView(eng.device_, B.view, nullptr);
     if (B.image) vmaDestroyImage(eng.allocator_, B.image, B.alloc);
