@@ -529,7 +529,7 @@
                 at_blend))
         // Per-layer surface height for the height-aware blend — the
         // displacement packed into each layer's normal alpha.
-        #define MAT_H(i, s) (texture(u_normal[i], uvm * (s)).a)
+        #define MAT_H(i, s) (nm_height(i, 1.0, uvm * (s)))
         // Pick the grass-band TEXTURE based on the eligibility mask:
         // slot 8 (stylized PNG, green blade ground) where grass grows,
         // slot 12 (procedural grass, the OLD pre-stylized look) where
@@ -584,7 +584,7 @@
         // Road: trodden dirt verge, then the cobbles (POM-shifted uvm).
         m = mix(m, MAT_A(kMatDirt, kScDirt) * vec3(0.82, 0.76, 0.68), verge_w);
         m = mix(m, texture(u_albedo[kMatRoad], road_uv).rgb, road_w);
-        hcur = mix(hcur, texture(u_normal[kMatRoad], road_uv).a, road_w);
+        hcur = mix(hcur, nm_height(kMatRoad, 1.0, road_uv), road_w);
         #undef MAT_A
         #undef MAT_H
         // Carry the final splat height + a rock/snow specular weight to

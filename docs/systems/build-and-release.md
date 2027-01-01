@@ -95,7 +95,7 @@ Checked: all 129 tests, a run of the close view (no errors in the log), the paus
 compact forms; the tree itself keeps its sources and the game reads them as before. 0.8.1 staged this way: 4.4 GB -> 1.4 GB
 installed, two zips of 2.15 GB -> one.
 - **Textures (`.vtex`, `src/engine/tex_pack.h`)**: the maps that go through `engine/texture.cpp` (the castle's sets, their
-  height maps, the stylized grass's normal + height, the rocky ground) as BC7 with every mip made offline, at most 4096 a
+  height maps, the mesh terrain's rocky ground) as BC7 with every mip made offline, at most 4096 a
   side (`build/vibe_texpack.exe`, encoder `tools/third_party/bc7enc`, MIT). `<source>.vtex` is taken when the source is not
   there, or when the source's size and time are the ones it was made from - so running the packer next to a source in the
   tree gives a developer the same (a quarter of the video memory, no decode); `VIBE_NO_VTEX=1` ignores them. A map BC7 keeps
@@ -303,10 +303,10 @@ The owner: "Do another file sizes round. Optimize where needed." Measured first,
 
 Start to "init done": 13.6 s before, 13.1 s after (one run each).
 
-**Checked and left as it is**: the beach and the pit bring no new texture, the heath cards are part of the plant atlas (cached in its block format), the weapon icons are 1280 x 256; the textures still held as RGBA8 are the ground's scan sets (first proposal below); the ground's scan sets ship only the two maps the game reads (colour, normal); the 270 sounds are mono 16 bit at 44.1 kHz (46 MB) and the five records at 24 kHz (25 MB); shaders are built with `-O` and without debug text; the pipeline cache is not in a release; no shipped file over 0.1 MB is unread except the `.blend` above.
+**Checked and left as it is**: the beach and the pit bring no new texture, the heath cards are part of the plant atlas (cached in its block format), the weapon icons are 1280 x 256; the ground's scan sets ship only the two maps the game reads (colour, normal); the 270 sounds are mono 16 bit at 44.1 kHz (46 MB) and the five records at 24 kHz (25 MB); shaders are built with `-O` and without debug text; the pipeline cache is not in a release; no shipped file over 0.1 MB is unread except the `.blend` above.
 
 **Proposed, not done** (bytes, and why not):
-- The ground's scan sets' heights out of the normal maps' alpha (12 maps of 21.3 MB in RGBA8 -> BC5 + BC4, about 155 MB of video memory): every read in the terrain and road shaders has to go through `nm_height`; those files were being edited by others during this round.
+- (The ground's scan sets' heights out of the normal maps' alpha: done 2027-01-01, performance.md.)
 - The two R32F height pictures of 4097 x 4097 (66 MB each, bindings 8 and 17): the delta as R16F would save 33 MB; needs a look at precision on the highest ground.
 - `levels/city/office/tex/screens.png` (4096 x 6144, 40 MB in a release, decoded at every start to find its cached copy) and the ground's 14 normal JPGs (92 MB, 9 - 10 MB each where BC5 with mips is 5.6): shipping packed copies needs the `stbi_load` paths of `world_textures.cpp` to take a `.vtex` - about 75 MB of a release and a shorter start.
 - The sounds as a compressed format (72 MB -> about 10): the engine loops must stay seamless and are read at start; a decoder path and a load-time measurement first.

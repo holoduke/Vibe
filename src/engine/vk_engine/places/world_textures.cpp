@@ -446,10 +446,8 @@ void WorldTexturesSys::init_textures() {
     //   [1] PaintedBricks001  (albedo idx 4) — keep walls
     //   [2] Tiles130          (albedo idx 5) — courtyard floor
     //   [3] Tiles074          (albedo idx 6) — keep interior floor
-    //   [4] stylized-grass1 (albedo idx kTexGrass / 8) -- terrain grass
-    //                       band material (ground under blades); also
-    //                       sampled by .tese for vertex displacement
-    //                       on the grass band.
+    //   [4] nothing (the drawn grass it held until 2027-01-01: no surface wears slot 8)
+    //   [5] the mesh terrain's rocky ground: load_mesh_terrain_textures
     // Displacement maps — already decoded during init_world by the
     // early-kickoff handle. Just upload the finished CPU buffers.
     {
@@ -475,198 +473,54 @@ void WorldTexturesSys::init_textures() {
         }
     } TTM();
 
-    // Stylized-grass texture set (assets/stylized_grass/...). Used as the
-    // ground beneath where grass blades grow -- replaces the procedurally
-    // baked grass at slot kTexGrass (8). Feeds:
-    //   - cube.frag's is_terrain splat path (per-texel grass detail under
-    //     the blades) via albedo_textures_[8] + normal_textures_[8].
-    //   - cube.frag's per-pixel SPOM displacement in the is_terrain block
-    //     and terrain_tess.tese's vertex displacement, both via
-    //     spom_height_textures_[4] (height_idx_for_albedo returns 4 for
-    //     albedo idx 8).
-    // The albedo is multiplied by the AO map at load time to bake in the
-    // crevice darkening before sampling (no extra texture binding, no
-    // per-frame ALU). Paths probed under multiple roots so the engine
-    // runs from build/ (Windows) or the project root (CI) alike.
-    auto resolve_grass_path = [&](const char* tail) -> std::string {
-        const std::string roots[] = {
-            std::string("assets/stylized_grass/stylized-grass1-bl/") + tail,
-            std::string("../assets/stylized_grass/stylized-grass1-bl/") + tail,
-            std::string("../../assets/stylized_grass/stylized-grass1-bl/") + tail,
-        };
-        for (const std::string& p : roots) {
-            if (texture_file_exists(p)) return p;   // (or its packed copy: a release)
-        }
-        return std::string();
-    };
-    auto probe_grass = [&](const char* tail, VkFormat fmt) -> TextureSlot {
-        std::string p = resolve_grass_path(tail);
-        if (!p.empty()) {
-            Texture2D r = upload_texture_from_file(
-                eng.device_, eng.allocator_, eng.graphics_queue_,
-                eng.graphics_queue_family_, p, fmt);
-            if (r.ok) {
-                TextureSlot s{};
-                s.image = r.image; s.alloc = r.alloc; s.view = r.view;
-                return s;
-            }
-        }
-        log::warnf("[texture] stylized-grass %s missing on every probe path",
-                   tail);
-        return {};
-    };
-    // Build the AO-multiplied albedo CPU-side. stbi_load is brought in by
-    // texture.cpp's TU; the prototypes are re-declared at file scope above
-    // to avoid pulling stb_image.h into world.cpp.
-    TextureSlot sg_alb{};
-    {
-        std::string alb_path = resolve_grass_path("stylized-grass1_albedo.png");
-        std::string ao_path  = resolve_grass_path("stylized-grass1_ao.png");
-        if (!alb_path.empty()) {
-            int aw = 0, ah = 0, ac = 0;
-            unsigned char* alb_px = stbi_load(alb_path.c_str(),
-                                              &aw, &ah, &ac, 4);
-            if (alb_px) {
-                int ow = 0, oh = 0, oc = 0;
-                unsigned char* ao_px = ao_path.empty()
-                    ? nullptr
-                    : stbi_load(ao_path.c_str(), &ow, &oh, &oc, 4);
-                // Multiply RGB by AO.r. If the AO map size differs from
-                // the albedo (it shouldn't with this asset, but be safe)
-                // use nearest sampling rather than skipping the AO bake.
-                if (ao_px) {
-                    for (int y = 0; y < ah; ++y) {
-                        int ay = (oh > 0) ? (y * oh / ah) : 0;
-                        for (int x = 0; x < aw; ++x) {
-                            int ax = (ow > 0) ? (x * ow / aw) : 0;
-                            int ai = (y  * aw + x ) * 4;
-                            int oi = (ay * ow + ax) * 4;
-                            unsigned int ao = ao_px[oi]; // R channel
-                            // gamma-aware-ish: AO maps are usually linear,
-                            // so multiply straight on the sRGB-encoded
-                            // albedo. Slightly stronger than linear-space
-                            // would be, which matches the artistic intent
-                            // (deepen the crevices).
-                            for (int c = 0; c < 3; ++c) {
-                                unsigned int v = alb_px[ai + c];
-                                alb_px[ai + c] =
-                                    static_cast<unsigned char>((v * ao) / 255U);
-                            }
-                        }
-                    }
-                    stbi_image_free(ao_px);
-                }
-                Texture2D r = upload_texture_from_pixels(
-                    eng.device_, eng.allocator_, eng.graphics_queue_,
-                    eng.graphics_queue_family_, alb_px, aw, ah,
-                    VK_FORMAT_R8G8B8A8_SRGB, "stylized-grass1_albedo*AO");
-                stbi_image_free(alb_px);
-                if (r.ok) {
-                    sg_alb.image = r.image;
-                    sg_alb.alloc = r.alloc;
-                    sg_alb.view  = r.view;
-                }
-            } else {
-                log::warnf("[texture] stylized-grass albedo decode failed");
-            }
-        } else {
-            log::warnf("[texture] stylized-grass albedo missing on every probe path");
-        }
-    } TTM();
-    TextureSlot sg_nrm = probe_grass(
-        "stylized-grass1_normal-ogl.png", VK_FORMAT_R8G8B8A8_UNORM);
-    TextureSlot sg_h   = probe_grass(
-        "stylized-grass1_height.png",     VK_FORMAT_R8G8B8A8_UNORM);
-    // Swap the procedural-grass slot for the stylized-grass albedo/normal.
-    // The procedural bake just ran above, so destroy its slot-8 image to
-    // avoid leaking before overwriting. If the disk asset failed to load
-    // (probe miss) we keep the procedural fallback intact.
-    auto kill_slot = [&](TextureSlot& s) {
-        if (s.image) texture_upload_batch_sync(eng.device_, eng.allocator_, eng.graphics_queue_);   // may be mid-upload
-        if (s.view)  vkDestroyImageView(eng.device_, s.view, nullptr);
-        if (s.image) vmaDestroyImage(eng.allocator_, s.image, s.alloc);
-        s = {};
-    };
-    if (sg_alb.image) {
-        kill_slot(eng.albedo_textures_[kTexGrass]);
-        eng.albedo_textures_[kTexGrass] = sg_alb;
-    } TTM();
-    if (sg_nrm.image) {
-        kill_slot(eng.normal_textures_[kTexGrass]);
-        eng.normal_textures_[kTexGrass] = sg_nrm;
-    } TTM();
-    // SPOM slot 4 is the stylized-grass height. Always populated; cube.frag's
-    // height_idx_for_albedo() returns 4 for albedo idx kTexGrass, and the
-    // .tese reads it through u_height[4] for vertex displacement.
-    eng.spom_height_textures_[4] = sg_h;
-
-    // Restore the rocky-rugged-terrain PNG on the ROCK slot (kTexRock).
-    // The user originally asked for this asset; the earlier integration
-    // put it on the grass slot and the stylized-grass swap replaced it.
-    // Rocky terrain (cliffs / steep slopes) is the natural home for a
-    // realistic rock texture, so we overwrite the procedural rock slot
-    // with the PNGs. Probes follow the same multi-root pattern as
-    // probe_grass so the engine still finds them from build/ or root.
-    auto resolve_rock_path = [&](const char* tail) -> std::string {
-        const std::string roots[] = {
-            std::string("assets/rocky_terrain/rocky-rugged-terrain-bl/") + tail,
-            std::string("../assets/rocky_terrain/rocky-rugged-terrain-bl/") + tail,
-            std::string("../../assets/rocky_terrain/rocky-rugged-terrain-bl/") + tail,
-        };
-        for (const std::string& p : roots) {
-            if (texture_file_exists(p)) return p;   // (or its packed copy: a release)
-        }
-        return std::string();
-    };
-    auto probe_rock = [&](const char* tail, VkFormat fmt) -> TextureSlot {
-        std::string p = resolve_rock_path(tail);
-        if (!p.empty()) {
-            Texture2D r = upload_texture_from_file(
-                eng.device_, eng.allocator_, eng.graphics_queue_,
-                eng.graphics_queue_family_, p, fmt);
-            if (r.ok) {
-                TextureSlot s{};
-                s.image = r.image; s.alloc = r.alloc; s.view = r.view;
-                return s;
-            }
-        }
-        log::warnf("[texture] rocky-rugged %s missing on every probe path",
-                   tail);
-        return {};
-    };
-    TextureSlot rr_alb = probe_rock(
-        "rocky-rugged-terrain_1_albedo.png",    VK_FORMAT_R8G8B8A8_SRGB);
-    TextureSlot rr_nrm = probe_rock(
-        "rocky-rugged-terrain_1_normal-ogl.png", VK_FORMAT_R8G8B8A8_UNORM);
-    TextureSlot rr_h   = probe_rock(
-        "rocky-rugged-terrain_1_height.png",    VK_FORMAT_R8G8B8A8_UNORM);
-    // SPOM slot 5 = rocky-rugged height. Lets the tess displacement +
-    // per-pixel SPOM bump where the visible STONES are (not where the
-    // grass-height noise wanted them).
-    if (rr_h.image) {
-        kill_slot(eng.spom_height_textures_[5]);
-        eng.spom_height_textures_[5] = rr_h;
-    } TTM();
-    // Rocky-rugged goes into the GRASS-BAND NON-MASK FALLBACK slot
-    // (kTexProcGrass / slot 12). cube.frag's grass splat lerps:
-    //   grass_mask = 1  -> kTexGrass slot 8  (stylized green grass)
-    //   grass_mask = 0  -> kTexProcGrass slot 12 (now rocky-rugged)
-    // So on the green terrain band, areas without grass blades read
-    // as rocky ground -- which is what the user wants visible.
-    // Cliffs / steep slopes keep the procedural rock at kTexRock.
-    if (rr_alb.image) {
-        kill_slot(eng.albedo_textures_[kTexProcGrass]);
-        eng.albedo_textures_[kTexProcGrass] = rr_alb;
-    } TTM();
-    if (rr_nrm.image) {
-        kill_slot(eng.normal_textures_[kTexProcGrass]);
-        eng.normal_textures_[kTexProcGrass] = rr_nrm;
-    } TTM();
-
     load_terrain_pbr_overrides(); TTM();
     load_foliage_textures(); TTM();
     // Only missing channels need procedural stand-ins.
     bake_terrain_materials(); TTM();
+}
+
+// The pictures only the MESH terrain reads (cube_main_terrain.glsl, terrain.vert; the menu's "Procedural terrain" switched off): the rocky
+// ground where no grass grows - colour and normal in slot 12 (kTexProcGrass), its height in u_height[5]. 30 MB of video memory that the
+// normal, procedural ground never looks at: they come when that renderer is first used (2027-01-01; before, at every start - with a
+// drawn grass set beside them that Grass004 then replaced).
+void WorldTexturesSys::load_mesh_terrain_textures() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    eng.wait_gpu_frames_idle();      // (called from the frame loop: the slots and the scene set are in use)
+    auto load = [&](TextureSlot& slot, uint32_t binding, uint32_t element, const char* tail, VkFormat fmt) {
+        for (const char* root : { "", "../", "../../" }) {
+            const std::string p = std::string(root) + "assets/rocky_terrain/rocky-rugged-terrain-bl/rocky-rugged-terrain_1_" + tail;
+            if (!texture_file_exists(p)) continue;      // (or its packed copy: a release)
+            const Texture2D t = upload_texture_from_file(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_, p, fmt);
+            if (!t.ok) break;
+            // (what stood there is a stand-in that other slots may share: it goes with the last of them)
+            int users = 0;
+            for (int i = 0; i < kTextureCount; ++i)
+                users += (eng.albedo_textures_[i].image == slot.image) + (eng.normal_textures_[i].image == slot.image);
+            if (slot.image && users == 1) {
+                vkDestroyImageView(eng.device_, slot.view, nullptr);
+                vmaDestroyImage(eng.allocator_, slot.image, slot.alloc);
+            }
+            slot = { t.image, t.alloc, t.view };
+            const VkDescriptorImageInfo ii{ eng.material_sampler(), slot.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            VkWriteDescriptorSet w{};
+            w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w.dstSet = eng.scene_desc_set_;
+            w.dstBinding = binding;
+            w.dstArrayElement = element;
+            w.descriptorCount = 1;
+            w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            w.pImageInfo = &ii;
+            vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
+            return;
+        }
+        log::warnf("[texture] the mesh terrain's %s missing", tail);
+    };
+    load(eng.albedo_textures_[kTexProcGrass], 3, uint32_t(kTexProcGrass), "albedo.png", VK_FORMAT_R8G8B8A8_SRGB);
+    load(eng.normal_textures_[kTexProcGrass], 4, uint32_t(kTexProcGrass), "normal-ogl.png", VK_FORMAT_R8G8B8A8_UNORM);
+    load(eng.spom_height_textures_[5], 12, 5, "height.png", VK_FORMAT_R8G8B8A8_UNORM);
+    texture_upload_batch_sync(eng.device_, eng.allocator_, eng.graphics_queue_);
 }
 
 // ----------------------------------------------------------------------
@@ -1578,20 +1432,22 @@ void WorldTexturesSys::load_foliage_textures() {
 
 void WorldTexturesSys::load_terrain_pbr_overrides() {
 
-    struct PbrSet { int slot; const char* name; const char* res = "2K"; bool rough_in_alpha = false; };
+    // rough: the scan's roughness is kept too, beside the height (water_bed.glsl). unit: meshes wear the set and read a whole normal, so x and
+    // y go in as the unit normal's (tex_format.h label_says_pair: the ground reads x and y alone, and wants them as the scan has them).
+    struct PbrSet { int slot; const char* name; const char* res = "2K"; bool rough = false; bool unit = false; };
     static const PbrSet sets[] = {
         { kTexRock,  "RockFace03" },       // (a photo-scanned rock face, made neutral: tools/textures/make_rock_scan.py)
         { kTexGrass, "Grass004"  },
         { kTexDirt,  "Ground024" },
         { kTexSand,  "Ground027" },
         { kTexSnow,  "Snow006"   },
-        { kTexRoof,  "RoofingTiles012A" },
-        { kTexRoad,  "PavingStones142" },       // (old cobbles for the castle road; PavingStones131 before)
-        { kTexBark,  "Bark012" },
+        { kTexRoof,  "RoofingTiles012A", "2K", false, true },
+        { kTexRoad,  "PavingStones142", "2K", false, true },       // (old cobbles for the castle road; PavingStones131 before)
+        { kTexBark,  "Bark012", "2K", false, true },
         { kTexAsphalt, "Asphalt031" },
         { kTexGravel,  "Gravel040" },
         // the water's bed (shaders/water_bed.glsl): river stones, silt, steep rock, growth - 1K, the
-        // roughness in the colour's alpha (assets/terrain_pbr/LICENSE.md)
+        // roughness beside the height (assets/terrain_pbr/LICENSE.md)
         { kTexBed + 0, "Rocks024S", "1K", true },
         { kTexBed + 1, "Ground083", "1K", true },
         { kTexBed + 2, "Rock046S",  "1K", true },
@@ -1600,7 +1456,7 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
         { kTexCast,    "Concrete046", "1K" },       // (cast concrete's grain: bridge_finish.glsl)
         { kTexWoodFloor,     "Ground023", "1K" },          // (a wood's floor: leaves ...
         { kTexWoodFloor + 1, "forest_leaves_04", "1K" },   //  ... and needles)
-        { kTexLaneWall, "lane_wall", "2K" },       // (a narrow road's dry-stone wall: lane_edge.cpp)
+        { kTexLaneWall, "lane_wall", "2K", false, true },       // (a narrow road's dry-stone wall: lane_edge.cpp)
     };
     auto resolve = [](const std::string& tail) -> std::string {
         const std::string roots[] = {
@@ -1626,6 +1482,7 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
     struct CpuSet {
         unsigned char* alb = nullptr; int aw = 0, ah = 0;
         unsigned char* nrm = nullptr; int nw = 0, nh = 0;
+        std::vector<uint8_t> hgt;      // the height (r; b too), and in g the roughness where the set keeps it, else the height again
     };
     constexpr int kSets = int(sizeof(sets) / sizeof(sets[0]));
     static CpuSet cpu[kSets];
@@ -1716,37 +1573,26 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
                            set.name, mean, kFloor);
             }
         }
-        // (the water's bed sets: the scan's roughness into the colour's alpha)
-        if (set.rough_in_alpha) {
-            if (std::string p_r = resolve(base + "Roughness.jpg"); !p_r.empty()) {
-                int rw = 0, rh = 0, rc = 0;
-                if (unsigned char* rg = stbi_load(p_r.c_str(), &rw, &rh, &rc, 4)) {
-                    for (int y = 0; y < ah; ++y)
-                        for (int x = 0; x < aw; ++x)
-                            alb[(y * aw + x) * 4 + 3] = rg[((y * rh / ah) * rw + (x * rw / aw)) * 4];
-                    stbi_image_free(rg);
-                }
-            }
-        }
         out.alb = alb; out.aw = aw; out.ah = ah;
 
-        // Normal with Displacement packed into alpha.
+        // The normal, and the height (the displacement map) in a picture of its own (nheight.h; 2027-01-01). In the normal map's alpha the
+        // height was one of four unrelated channels, which no block format keeps: those maps stayed RGBA8, 4 bytes a texel, 21 MB each at
+        // 2048. BC5 + BC4: 1.5. The ground's shaders read the height there and nowhere else (nm_height.glsl nm_ground).
         int nw = 0, nh = 0, nc = 0;
         unsigned char* nrm = stbi_load(p_nrm.c_str(), &nw, &nh, &nc, 4);
-        if (nrm && !p_disp.empty()) {
-            int dw = 0, dh = 0, dc = 0;
-            unsigned char* dsp = stbi_load(p_disp.c_str(), &dw, &dh, &dc, 4);
-            if (dsp) {
-                for (int y = 0; y < nh; ++y) {
-                    int dy = (dh > 0) ? (y * dh / nh) : 0;
-                    for (int x = 0; x < nw; ++x) {
-                        int dx = (dw > 0) ? (x * dw / nw) : 0;
-                        nrm[(y * nw + x) * 4 + 3] = dsp[(dy * dw + dx) * 4];
-                    }
-                }
-                stbi_image_free(dsp);
-            }
-        }
+        if (nrm) out.hgt.assign(size_t(nw) * nh * 4, 255);
+        auto channel_in = [&](const std::string& path, std::initializer_list<int> to) {
+            if (!nrm || path.empty()) return;
+            int sw = 0, sh = 0, sc = 0;
+            unsigned char* src = stbi_load(path.c_str(), &sw, &sh, &sc, 1);
+            if (!src) return;
+            for (int y = 0; y < nh; ++y)
+                for (int x = 0; x < nw; ++x)
+                    for (int c : to) out.hgt[(size_t(y) * nw + x) * 4 + c] = src[size_t(y * sh / nh) * sw + x * sw / nw];
+            stbi_image_free(src);
+        };
+        channel_in(p_disp, { 0, 1, 2 });
+        if (set.rough) channel_in(resolve(base + "Roughness.jpg"), { 1 });
         out.nrm = nrm; out.nw = nw; out.nh = nh;
     };
     {
@@ -1773,12 +1619,17 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
             eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
             c.alb, c.aw, c.ah, VK_FORMAT_R8G8B8A8_SRGB, set.name);
         stbi_image_free(c.alb);
-        Texture2D t_nrm{};
+        // (the labels tell the cook what each is: tex_format.cpp. A set that is missing has a flat height.)
+        Texture2D t_nrm{}, t_hgt{};
         if (c.nrm) {
-            t_nrm = upload_texture_from_pixels(
-                eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
-                c.nrm, c.nw, c.nh, VK_FORMAT_R8G8B8A8_UNORM, set.name);
+            auto up = [&](const unsigned char* px, const std::string& label) {
+                return upload_texture_from_pixels(eng.device_, eng.allocator_, eng.graphics_queue_, eng.graphics_queue_family_,
+                                                  px, c.nw, c.nh, VK_FORMAT_R8G8B8A8_UNORM, label.c_str());
+            };
+            t_nrm = up(c.nrm, std::string(set.name) + (set.unit ? "_normal" : "_slope_pair"));
             stbi_image_free(c.nrm);
+            t_hgt = up(c.hgt.data(), std::string(set.name) + (set.rough ? "_relief_pair" : "_relief"));
+            std::vector<uint8_t>().swap(c.hgt);
         }
         if (t_alb.ok) {
             retired.push_back(eng.albedo_textures_[set.slot]);
@@ -1788,11 +1639,14 @@ void WorldTexturesSys::load_terrain_pbr_overrides() {
             retired.push_back(eng.normal_textures_[set.slot]);
             eng.normal_textures_[set.slot] = { t_nrm.image, t_nrm.alloc, t_nrm.view };
         }
+        if (t_hgt.ok)
+            if (const nheight::Slot old = nheight::put(set.slot, { t_hgt.image, t_hgt.alloc, t_hgt.view }); old.image)
+                retired.push_back({ old.image, old.alloc, old.view });
         ++loaded;
     }
     for (TextureSlot& s : retired) kill_slot(s);   // first one syncs the batch
     log::infof("[terrain pbr] %d/7 photogrammetry layer sets loaded "
-               "(AO-baked albedo, displacement in normal alpha)", loaded);
+               "(AO-baked albedo, heights in their own textures)", loaded);
 }
 
 // ----------------------------------------------------------------------

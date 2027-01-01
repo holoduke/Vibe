@@ -297,23 +297,24 @@ float height_lerp(float w, float ha, float hb) {
 //               stylized grass ground (kMatGrass, x1.5 tile) where it does.
 //   rock band : rock (x1) blended toward dirt (x1.25) by `pdw`.
 // Mip level for the relief taps, set once per pixel before the march
+#include "nm_height.glsl"      // nm_ground_h: a ground scan's height
 // (explicit LOD: implicit derivatives are undefined inside the
 // divergent march loop, and LOD 0 at range thrashes the texture cache).
 float g_tpom_lod = 0.0;
 float tpom_h_grass(vec2 u, float gp) {
     // Branch to ONE fetch where the grass mask is saturated (most pixels).
     if (gp < 0.02) return textureLod(u_height[5], u, g_tpom_lod).r;
-    if (gp > 0.98) return textureLod(u_normal[kMatGrass], u * 1.5, g_tpom_lod).a;
+    if (gp > 0.98) return nm_ground_h(kMatGrass, u * 1.5, g_tpom_lod);
     return mix(textureLod(u_height[5], u, g_tpom_lod).r,
-               textureLod(u_normal[kMatGrass], u * 1.5, g_tpom_lod).a, gp);
+               nm_ground_h(kMatGrass, u * 1.5, g_tpom_lod), gp);
 }
 float tpom_h_rock(vec2 u, float pdw) {
-    if (pdw < 0.02) return textureLod(u_normal[kMatRock], u, g_tpom_lod).a;
-    return mix(textureLod(u_normal[kMatRock], u, g_tpom_lod).a,
-               textureLod(u_normal[kMatDirt], u * 1.25, g_tpom_lod).a, pdw);
+    if (pdw < 0.02) return nm_ground_h(kMatRock, u, g_tpom_lod);
+    return mix(nm_ground_h(kMatRock, u, g_tpom_lod),
+               nm_ground_h(kMatDirt, u * 1.25, g_tpom_lod), pdw);
 }
 float tpom_h(vec2 u, int kind, float k) {
-    if (kind == 2) return textureLod(u_normal[kMatRoad], u, g_tpom_lod).a;
+    if (kind == 2) return nm_ground_h(kMatRoad, u, g_tpom_lod);
     return (kind == 0) ? tpom_h_grass(u, k) : tpom_h_rock(u, k);
 }
 

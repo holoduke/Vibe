@@ -1,6 +1,7 @@
 // terrain_rm_heightfield.glsl - part of terrain_raymarch.frag (included there, in place; not a standalone shader).
 // Terrain height (FBM + ground relief) and the ray march against it
 
+#include "nm_height.glsl"      // nm_ground_h: a ground scan's height
 #include "soil_relief.glsl"
 
 // (RM_ONE_COPY: [[dont_unroll]] where the includer defines it so, as terrain_raymarch.frag does;
@@ -214,7 +215,7 @@ float rm_ground_detail_raw(vec2 wp, float t, float h) {
     else if (g_rm_relief_lite) sn_d = (soil_relief(g1, 0.14, 0.5)) * road_keep + rsand;
     else {
     float lod = log2(max(t * 2.0 * scene.viewport.w * 0.45 * 2048.0, 1.0));
-    float disp = textureLod(u_normal[9], wp * TILE_FREQ(0.45), lod).a;
+    float disp = nm_ground_h(9, wp * TILE_FREQ(0.45), lod);
     float g2 = 1.0 - smoothstep(0.0, 0.25, abs(tile_noise2(wp, 1.485, qo * 2.7 + 3.1) * 2.0 - 1.0));  // side cracks
     float d = soil_relief(g1, g2, disp);
     float sand = 1.0 - smoothstep(scene.water_params.y + 0.4, scene.water_params.y + 2.5, h);
@@ -1342,7 +1343,7 @@ float rm_near_march(vec3 ro, vec3 rd, float t, vec3 p, vec2 gr) {
                 vec3  q  = ro + rd * tt;
                 vec2  dq = q.xz - p.xz;
                 vec2  uv = ruv0 + vec2(rdir.x * dq.y - rdir.y * dq.x, dot(dq, rdir)) / RM_ROAD_TILE + rm_road_warp(q.xz);
-                float st = textureLod(u_normal[kRmMatRoad], uv, lodr).a * hmax;
+                float st = nm_ground_h(kRmMatRoad, uv, lodr) * hmax;
                 if (q.y - (hp + dot(gr, dq)) < st) { t1 = tt; break; }
                 t0 = tt;
             }
@@ -1352,7 +1353,7 @@ float rm_near_march(vec3 ro, vec3 rd, float t, vec3 p, vec2 gr) {
                     vec3  q  = ro + rd * tm;
                     vec2  dq = q.xz - p.xz;
                     vec2  uv = ruv0 + vec2(rdir.x * dq.y - rdir.y * dq.x, dot(dq, rdir)) / RM_ROAD_TILE + rm_road_warp(q.xz);
-                    if (q.y - (hp + dot(gr, dq)) < textureLod(u_normal[kRmMatRoad], uv, lodr).a * hmax) t1 = tm; else t0 = tm;
+                    if (q.y - (hp + dot(gr, dq)) < nm_ground_h(kRmMatRoad, uv, lodr) * hmax) t1 = tm; else t0 = tm;
                 }
                 t = t1;
             }

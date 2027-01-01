@@ -1111,7 +1111,7 @@
             if (ai == kMatRoad) {
                 vec3  scan = textureGrad(u_albedo[ai], muv, du1, du2).rgb * 0.5;
                 float lm   = dot(textureLod(u_albedo[ai], muv, 16.0).rgb * 0.5, vec3(0.2126, 0.7152, 0.0722));
-                float ph   = textureGrad(u_normal[ai], muv, du1, du2).a;
+                float ph   = nm_ground_h_grad(ai, muv, du1, du2);
                 albedo = rp_cobble_colour(scan, lm, ph, vWorldPos.xz) * mesh_pom_shade;
             }
             if (use_normal) {

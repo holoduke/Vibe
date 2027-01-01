@@ -60,7 +60,7 @@ fi
 echo "staging $DEST (DLLs and Vibe.cmd from $PREV)"
 
 # Textures loaded through engine/texture.cpp (world_textures.cpp: kWorldTexSpecs, kWorldSpomPaths,
-# the stylized grass's normal + height, the rocky ground's three maps). They ship packed only.
+# the mesh terrain's rocky ground's three maps). They ship packed only.
 # (Not the loading screen's picture: it is a blit source, which a block format cannot be.)
 PACK_TEX="
 assets/tex/Ground054/Ground054_2K-JPG_Color.jpg
@@ -81,8 +81,6 @@ assets/tex/Tiles130/Tiles130_SSDM.png
 assets/tex/Tiles074/Tiles074_8K-JPG_Color.jpg
 assets/tex/Tiles074/Tiles074_8K-JPG_NormalGL.jpg
 assets/tex/Tiles074/Tiles074_8K-JPG_Displacement.jpg
-assets/stylized_grass/stylized-grass1-bl/stylized-grass1_normal-ogl.png
-assets/stylized_grass/stylized-grass1-bl/stylized-grass1_height.png
 assets/rocky_terrain/rocky-rugged-terrain-bl/rocky-rugged-terrain_1_albedo.png
 assets/rocky_terrain/rocky-rugged-terrain-bl/rocky-rugged-terrain_1_normal-ogl.png
 assets/rocky_terrain/rocky-rugged-terrain-bl/rocky-rugged-terrain_1_height.png
@@ -93,8 +91,9 @@ assets/rocky_terrain/rocky-rugged-terrain-bl/rocky-rugged-terrain_1_height.png
 #    assets/rocket/rocket.blend, 8.4 MB) - 2026-12-06;
 #  - Bricks078 / Tiles130 Displacement: their _SSDM.png replaced them (kWorldSpomPaths);
 #  - Bricks067, Bricks076A, PaintedPlaster017, PavingStones131: named only in comments;
+#  - assets/stylized_grass (the drawn grass: no surface wears it since 2027-01-01);
 #  - the texture packs' previews, metallic maps, thumbnails, the rocky ground's AO.
-DROP_RE='(/places\.index$|\.qtc$|\.vtex$|\.pmesh$|\.tmp$|\.blend1$|\.blend$|/src/|/preview_|_preview\.|_metallic\.png$|^assets/level1_heights\.bin$|^assets/tex/(Bricks078|Tiles130)/.*_Displacement|^assets/tex/(Bricks067|Bricks076A|PaintedPlaster017)/|^assets/terrain_pbr/PavingStones131/|^assets/terrain_pbr/([A-Za-z0-9]+)/\4\.png$|rocky-rugged-terrain_1_ao\.png$)'
+DROP_RE='(/places\.index$|\.qtc$|\.vtex$|\.pmesh$|\.tmp$|\.blend1$|\.blend$|/src/|/preview_|^assets/stylized_grass/|_preview\.|_metallic\.png$|^assets/level1_heights\.bin$|^assets/tex/(Bricks078|Tiles130)/.*_Displacement|^assets/tex/(Bricks067|Bricks076A|PaintedPlaster017)/|^assets/terrain_pbr/PavingStones131/|^assets/terrain_pbr/([A-Za-z0-9]+)/\4\.png$|rocky-rugged-terrain_1_ao\.png$)'
 
 cd "$REPO"
 if [ -f assets/lafan/lafan1.zip ]; then

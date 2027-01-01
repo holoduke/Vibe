@@ -224,10 +224,8 @@ layout(set = 0, binding = 7) uniform sampler2DShadow u_sun_shadow_map;
 // SPOM (parallax-occlusion) displacement map array. cube.frag picks the
 // right entry per fragment via height_idx_for_albedo() below; non-SPOM
 // materials skip the parallax march entirely. Order MUST match the
-// spom_height_textures_ array on the host (vk_engine.h). Slot [4] is the
-// stylized-grass1 height for the kTexGrass / grass-band terrain
-// material -- sampled in cube.frag's is_terrain block for SPOM-style
-// pixel displacement AND in terrain_tess.tese for vertex displacement.
+// spom_height_textures_ array on the host (vk_engine.h). Slot [4] is
+// empty, slot [5] the mesh terrain's rocky ground (cube_main_terrain.glsl).
 layout(set = 0, binding = 12) uniform sampler2D u_height[6];
 
 // Grass eligibility mask (RG8). Same binding as in grass_raymarch.frag /
@@ -279,12 +277,6 @@ layout(set = 0, binding = 16, std430) buffer ReservoirCur {
 int height_idx_for_albedo(int a) {
     if (a == 1) return 0;   // Bricks078         — castle outer walls
     if (a == 4) return 1;   // PaintedBricks001  — keep walls
-    if (a == 8) return 4;   // stylized-grass1 (kTexGrass / grass band).
-                            // Used by the in-terrain SPOM pixel-displacement
-                            // path inside the is_terrain block, NOT by the
-                            // outer SPOM brush path (terrain bypasses that
-                            // path via the is_terrain gate -- terrain uses
-                            // its own splat-aware march, see below).
     // Floor tiles (courtyard): their slabs are 0.5 m thin, so parallax on
     // the SIDE faces showed depth past the slab - the brush path only
     // allows these on up-facing faces (see spom_path).

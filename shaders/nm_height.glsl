@@ -16,4 +16,13 @@ float nm_height(int slot, float alpha, vec2 uv) { return min(alpha, texture(u_nh
 float nm_height_lod(int slot, float alpha, vec2 uv, float lod) { return min(alpha, textureLod(u_nheight[slot], uv, lod).r); }
 float nm_height_grad(int slot, float alpha, vec2 uv, vec2 dx, vec2 dy) { return min(alpha, textureGrad(u_nheight[slot], uv, dx, dy).r); }
 
+// THE GROUND'S PHOTO-SCANNED SETS (2027-01-01; C++ load_terrain_pbr_overrides: the slots of its list) ALWAYS keep their height here and
+// never in the alpha: a height alone is one read of this small texture (half a byte a texel - the marches through the cobbles and the
+// soil), and the normal's two channels are not touched for it. Every reader of a ground slot's height takes one of these.
+float nm_ground_h(int slot, vec2 uv, float lod) { return textureLod(u_nheight[slot], uv, lod).r; }
+float nm_ground_h_grad(int slot, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(u_nheight[slot], uv, dx, dy).r; }
+// The normal (x and y as stored; blue is not: nm_full) and the height together. A caller that leaves out the one pays for the other only.
+#define nm_ground(slot, uv, lod) vec4(textureLod(u_normal[slot], uv, lod).xyz, nm_ground_h(slot, uv, lod))
+#define nm_ground_grad(slot, uv, dx, dy) vec4(textureGrad(u_normal[slot], uv, dx, dy).xyz, nm_ground_h_grad(slot, uv, dx, dy))
+
 #endif

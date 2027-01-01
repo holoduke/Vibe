@@ -21,8 +21,9 @@ template<> struct VulkanEngine::Sys<WorldTexturesSysTag> : SysBase {
     void bake_terrain_materials();
     // Phase 1 AAA terrain: photogrammetry PBR sets over the procedural
     // bakes (assets/terrain_pbr). AO baked into albedo, displacement
-    // packed into the normal alpha for the POM marcher.
+    // in a texture of its own (nheight.h).
     void load_terrain_pbr_overrides();
+    void load_mesh_terrain_textures();      // (once, when the mesh terrain is first drawn)
     void load_foliage_textures();
     void      leaf_prep_start();
     void      early_texture_prep();

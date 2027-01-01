@@ -683,7 +683,7 @@ void VulkanEngine::init_descriptors() {
         x.binding = nheight::kBinding;
         x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         x.descriptorCount = kTextureCount;
-        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;      // (vertex: the ground scans' heights in the terrain's height formula, terrain_patch.vert)
         all_bindings.push_back(x);
     }
     // The texture arrays (3 albedo, 4 normal, 12 relief heights, 74 the normal maps' own heights) may be rewritten while frames are in

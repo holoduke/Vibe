@@ -2,7 +2,7 @@
 // After the reference game: its bed is its ordinary ground layers continuing under the water,
 // plus a "growth" set (moss / weed: colour, normal, height, roughness) tiled at 8 m and 3.15 m on
 // submerged up-facing ground. Here four CC0 scans (assets/terrain_pbr/LICENSE.md), texture slots
-// 43..46 (vk_engine.h kTexBed; the normal's alpha = height, the colour's alpha = roughness):
+// 43..46 (vk_engine.h kTexBed; u_nheight: height in r, roughness in g - wb_scan):
 //   43 river stones (Rocks024S)   - where the water runs fast
 //   44 silt / wet sand (Ground083) - slow and deep water
 //   45 rock with moss (Rock046S)   - where the bed is steep
@@ -54,6 +54,17 @@ WbW wb_weights(vec2 xz, float speed, float below, float ny, float px) {
     return W;
 }
 
+// One set laid out as A: its slope (xy as stored, tangent space), height (z) and roughness (w). (The height and the roughness share a
+// texture, u_nheight: world_textures.cpp load_terrain_pbr_overrides.)
+vec4 wb_scan(int i, RmAt A, float lod) {
+    vec4 n = vec4(0.0);
+    for (int j = 0; j < A.n; ++j) {
+        vec2 v = textureLod(u_normal[kWbSlot + i], A.uv[j], lod).xy - 0.5, cs = A.cs[j];
+        vec2 hr = textureLod(u_nheight[kWbSlot + i], A.uv[j], lod).rg;
+        n += vec4(vec2(cs.x * v.x + cs.y * v.y, cs.x * v.y - cs.y * v.x) + 0.5, hr) * A.w[j];
+    }
+    return n;
+}
 // One set's height (0..1) at xz.
 float wb_h1(int i, vec2 xz, float cell, float lod) {
     RmAt A = rm_at(xz / TILE_CELL(cell), lod);
@@ -76,15 +87,14 @@ WbMat wb_material(vec2 xz, WbW W) {
     vec4 hv = vec4(0.0);
     vec3 al[3]; vec4 nr[3]; float rg[3];
     for (int i = 0; i < W.n; ++i) {
-        al[i] = vec3(0.0); nr[i] = vec4(0.5, 0.5, 1.0, 0.0); rg[i] = 0.8;
+        al[i] = vec3(0.0); nr[i] = vec4(0.5, 0.5, 0.0, 0.8); rg[i] = 0.8;
         if (W.w[i] < 0.02) continue;
         float li = max(W.lod + log2(kWbCell.x / kWbCell[i]), 0.0);
         RmAt A = rm_at(xz / TILE_CELL(kWbCell[i]), li);
-        nr[i] = rm_at_normal(kWbSlot + i, A, li);
-        vec4 a = vec4(0.0);
-        for (int j = 0; j < A.n; ++j) a += textureLod(u_albedo[kWbSlot + i], A.uv[j], li) * A.w[j];
-        al[i] = a.rgb; rg[i] = a.a;
-        hv[i] = nr[i].a;
+        nr[i] = wb_scan(i, A, li);
+        al[i] = rm_at_albedo(kWbSlot + i, A, li);
+        rg[i] = nr[i].w;
+        hv[i] = nr[i].z;
     }
     vec4 hm = vec4(wb_relief(0, hv.x), wb_relief(1, hv.y), wb_relief(2, hv.z), 0.0);
     vec4 s = hm + W.w * 0.06;
@@ -110,12 +120,10 @@ vec4 wb_dominant(vec2 xz, WbW W, out vec2 tn, out float hm) {
     int d = W.w.x >= W.w.y ? (W.w.x >= W.w.z ? 0 : 2) : (W.w.y >= W.w.z ? 1 : 2);
     float li = max(W.lod + log2(kWbCell.x / kWbCell[d]), 0.0);
     RmAt A = rm_at(xz / TILE_CELL(kWbCell[d]), li);
-    vec4 nr = rm_at_normal(kWbSlot + d, A, li);
-    vec4 a = vec4(0.0);
-    for (int j = 0; j < A.n; ++j) a += textureLod(u_albedo[kWbSlot + d], A.uv[j], li) * A.w[j];
+    vec4 nr = wb_scan(d, A, li);
     tn = nr.xy * 2.0 - 1.0;
-    hm = wb_relief(d, nr.a);
-    return vec4(a.rgb, nr.a);
+    hm = wb_relief(d, nr.z);
+    return vec4(rm_at_albedo(kWbSlot + d, A, li), nr.z);
 }
 
 // The growth: the moss scan at the reference's two scales (8 m and 3.15 m), darker and more olive
@@ -125,19 +133,15 @@ void wb_growth(inout WbMat M, vec2 xz, float lod, float growth) {
         float lg = lod + log2(kWbCell.x / 3.15);
         RmAt A1 = rm_at(xz / TILE_CELL(3.15), max(lg, 0.0));
         RmAt A2 = rm_at(xz / TILE_CELL(8.0) + 0.37, max(lg - 1.34, 0.0));
-        vec4 n1 = rm_at_normal(kWbSlot + 3, A1, max(lg, 0.0)), n2 = rm_at_normal(kWbSlot + 3, A2, max(lg - 1.34, 0.0));
-        vec4 a1 = vec4(0.0), a2 = vec4(0.0);
-        for (int j = 0; j < A1.n; ++j) a1 += textureLod(u_albedo[kWbSlot + 3], A1.uv[j], max(lg, 0.0)) * A1.w[j];
-        for (int j = 0; j < A2.n; ++j) a2 += textureLod(u_albedo[kWbSlot + 3], A2.uv[j], max(lg - 1.34, 0.0)) * A2.w[j];
-        vec4 a = mix(a1, a2, 0.4);
-        vec4 nn = mix(n1, n2, 0.4);
+        vec4 nn = mix(wb_scan(3, A1, max(lg, 0.0)), wb_scan(3, A2, max(lg - 1.34, 0.0)), 0.4);
+        vec4 a = vec4(mix(rm_at_albedo(kWbSlot + 3, A1, max(lg, 0.0)), rm_at_albedo(kWbSlot + 3, A2, max(lg - 1.34, 0.0)), 0.4), nn.w);
         float l = dot(a.rgb, vec3(0.2126, 0.7152, 0.0722));
         vec3 gc = mix(vec3(l), a.rgb, 0.7) * vec3(0.80, 0.85, 0.55);      // (under water: less saturated, toward olive)
         M.alb = mix(M.alb, gc, growth);
         M.tn = mix(M.tn, nn.xy * 2.0 - 1.0, growth);
         M.rough = mix(M.rough, a.a, growth);
-        M.h = mix(M.h, wb_relief(3, nn.a) + 0.008, growth);      // (a mat a little over the stones' joints)
-        M.hn = clamp(mix(M.hn, 0.5 + 0.5 * nn.a, growth), 0.0, 1.0);
+        M.h = mix(M.h, wb_relief(3, nn.z) + 0.008, growth);      // (a mat a little over the stones' joints)
+        M.hn = clamp(mix(M.hn, 0.5 + 0.5 * nn.z, growth), 0.0, 1.0);
     }
 }
 

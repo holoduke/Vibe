@@ -340,7 +340,7 @@ bool rk_march_begin(vec3 p, float t, out vec4 site) {
     return true;
 }
 float rk_march_step(vec3 q, vec4 site) {
-    float d = textureLod(u_normal[kWoodFloor + int(site.x > 3.5)], q.xz * kWoodFloorK + g_rk_shift, site.z + 1.0).a;
+    float d = nm_ground_h(kWoodFloor + int(site.x > 3.5), q.xz * kWoodFloorK + g_rk_shift, site.z + 1.0);
     float heap = clamp(g_rk_drift.x + dot(g_rk_drift.yz, q.xz - g_rk_base.xz), 0.0, 1.0);
     return ((site.x > 3.5 ? 0.007 : 0.011) * max(d - 0.20, 0.0) / 0.80 + kDriftH * heap) * site.y;
 }
