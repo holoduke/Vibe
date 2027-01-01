@@ -152,10 +152,17 @@ bool parse_face_bind(const uint8_t* data, size_t size, uint32_t hair_nv, uint32_
 void emotion_weights(const float f[8], float w[kWeights]) {
     const float smile = f[0], wide = f[1], furrow = f[2], cheek = f[3], nose = f[4], jaw = f[5], brow = f[6], lid = f[7];
     auto both = [&](int left, float v) { w[left] += v; w[right_of(left)] += v; };
-    if (smile > 0.0f) both(MouthSmileLeft, smile); else both(MouthFrownLeft, -smile);
+    // (2027-01-01: with the muscles that go with them, by the face coding literature's combinations - a smile's dimples and, when it is a
+    //  big one, the upper teeth; a sad mouth's chin; anger's tight lids and pressed lips; worry's brows up in the middle AND together)
+    if (smile > 0.0f) {
+        both(MouthSmileLeft, smile); both(MouthDimpleLeft, 0.15f * smile);
+        const float teeth = std::clamp((smile - 0.40f) / 0.60f, 0.0f, 1.0f);
+        both(MouthUpperUpLeft, 0.34f * teeth); both(MouthLowerDownLeft, 0.16f * teeth); w[JawOpen] += 0.05f * teeth * std::clamp(1.0f - 10.0f * jaw, 0.0f, 1.0f);
+    } else { both(MouthFrownLeft, -smile); w[MouthShrugLower] += -0.40f * smile; }
     if (wide > 0.0f) both(MouthStretchLeft, wide);
     else { w[MouthPucker] += -0.8f * wide; w[MouthFunnel] += -0.4f * wide; }
-    if (furrow > 0.0f) both(BrowDownLeft, furrow); else w[BrowInnerUp] += -furrow;
+    if (furrow > 0.0f) { both(BrowDownLeft, furrow); both(EyeSquintLeft, 0.35f * furrow); both(MouthPressLeft, 0.38f * furrow * std::clamp(1.0f - 8.0f * std::max(jaw, 0.0f), 0.0f, 1.0f)); }
+    else { w[BrowInnerUp] += -furrow; both(BrowDownLeft, -0.28f * furrow); }
     both(CheekSquintLeft, std::max(cheek, 0.0f));
     w[EyeSquintLeft] += 0.3f * std::max(cheek, 0.0f); w[EyeSquintRight] += 0.3f * std::max(cheek, 0.0f);
     both(NoseSneerLeft, std::max(nose, 0.0f));

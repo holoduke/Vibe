@@ -462,6 +462,13 @@ float FacesSys::face_morph_gp_w(uint32_t id, const SkinMesh* drawn) const {
     return 0.0f;
 }
 
+void FacesSys::face_live(uint32_t id, const facemorph::Live& now) {
+    if (!eng.face_morph_ || !id) return;
+    FaceMorphState::Said* to = nullptr;
+    for (auto& s : eng.face_morph_->said) { if (s.id == id) { to = &s; break; } if (!to || s.frame < to->frame) to = &s; }
+    *to = { id, now, eng.frame_number_ };
+}
+
 bool FacesSys::face_morph_drives(uint32_t id) const {
     if (!eng.face_morph_ || !eng.face_morph_->pipe || !id) return false;
     for (const auto& s : eng.face_morph_->slots) if (s.id == id) return true;
@@ -620,6 +627,15 @@ bool FacesSys::face_morph_dispatch(VkCommandBuffer cmd) {
         else if (test_on && fid == F.nearest_id) std::memcpy(w, test_w, sizeof(w));
         else {
             emotion_weights(a.face, w);
+            // (VIBE_OLD_FACES=1: the expression alone, left and right the same, as before 2027-01-01)
+            static const bool old_faces = std::getenv("VIBE_OLD_FACES") != nullptr;
+            if (!old_faces) {
+                Live now; now.calm = 0.0f;
+                for (const auto& s : F.said) if (s.id == fid && s.frame + 2 >= eng.frame_number_) { now = s.now; break; }
+                personal(fid, now.one, w);
+                at_rest(fid, now.clock, now.calm, w);
+                if (now.speaks) speech(now.open, now.wide, w);
+            }
             float t[kWeights] = {};
             ::talk_face_add(a.person, t);      // (people/talk.cpp: a recorded line's face, for the person talked to)
             if (bartender_head(cand[c].head)) talk_gain_mh(t);      // (her MetaHuman shapes: the mouth lifted - face_curve.h; tuned on nadia alone)

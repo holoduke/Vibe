@@ -195,14 +195,15 @@ void views_overlap_check(const std::vector<npc::View>& views, glm::vec3 eye);   
 //   smile (-1 mouth corners down .. 1 up), wide (-1 pursed .. 1 stretched), furrow (-1 the inner
 //   brows up: worry .. 1 down and together: anger), cheek (0 .. 1 raised), nose (0 .. 1 wrinkled,
 //   the upper lip lifted), jaw (radians open), brow (-1 .. 1 raised), lid (-1 wide .. 1 nearly shut)
-// VIBE_NPC_FACE=<n>: everybody wears expression n (to look at them).
+// VIBE_NPC_FACE=<n>[,<step>[,<frames each>]]: everybody wears expression n (to look at them); with a step n + step x his number: they side by
+// side; with frames four further every so many.
 namespace {
 struct Emotion { const char* name; float smile, wide, furrow, cheek, nose, jaw, brow, lid; };
 constexpr Emotion kEmotions[] = {
     { "neutral",     0.00f,  0.00f,  0.00f, 0.0f, 0.0f, 0.00f,  0.0f,  0.00f },
     { "content",     0.28f,  0.05f,  0.00f, 0.2f, 0.0f, 0.00f,  0.1f,  0.05f },
     { "happy",       0.65f,  0.20f,  0.00f, 0.6f, 0.0f, 0.02f,  0.2f,  0.18f },
-    { "laughing",    1.00f,  0.45f,  0.00f, 1.0f, 0.2f, 0.24f,  0.3f,  0.40f },
+    { "laughing",    0.92f,  0.28f,  0.00f, 0.85f, 0.10f, 0.155f, 0.15f, 0.20f },
     { "amused",      0.42f,  0.00f,  0.00f, 0.3f, 0.0f, 0.00f,  0.4f,  0.10f },
     { "sad",        -0.65f, -0.10f, -0.80f, 0.0f, 0.0f, 0.00f,  0.0f,  0.25f },
     { "grieving",   -1.00f,  0.10f, -1.00f, 0.4f, 0.1f, 0.08f,  0.0f,  0.45f },
@@ -211,7 +212,7 @@ constexpr Emotion kEmotions[] = {
     { "surprised",   0.00f, -0.10f, -0.20f, 0.0f, 0.0f, 0.20f,  1.0f, -1.00f },
     { "afraid",     -0.30f,  0.55f, -0.70f, 0.0f, 0.0f, 0.10f,  0.8f, -1.00f },
     { "disgusted",  -0.45f, -0.05f,  0.50f, 0.3f, 1.0f, 0.02f, -0.3f,  0.32f },
-    { "scornful",   -0.20f, -0.20f,  0.20f, 0.0f, 0.5f, 0.00f,  0.3f,  0.35f },
+    { "scornful",    0.26f, -0.05f,  0.12f, 0.15f, 0.20f, 0.00f, 0.20f, 0.30f },      // (one corner of the mouth drawn in and up: face_person.h `one`)
     { "bored",      -0.15f,  0.00f,  0.00f, 0.0f, 0.0f, 0.00f, -0.2f,  0.48f },
     { "tired",      -0.10f,  0.00f, -0.20f, 0.0f, 0.0f, 0.04f, -0.3f,  0.68f },
     { "focused",    -0.05f, -0.15f,  0.45f, 0.0f, 0.0f, 0.00f, -0.2f,  0.20f },
@@ -229,8 +230,10 @@ enum { kENeutral, kEContent, kEHappy, kELaughing, kEAmused, kESad, kEGrieving, k
 // Which expression somebody wears now: by what they are doing, a new one every 5 - 11 s (each at
 // moments of their own).
 int npc_emotion(const npc::View& v, uint32_t id, double now, bool player_close, uint32_t moment) {
-    static const int kForce = std::getenv("VIBE_NPC_FACE") ? std::atoi(std::getenv("VIBE_NPC_FACE")) : -1;
-    if (kForce >= 0) return kForce % kEmotionN;
+    static const int kForce = std::getenv("VIBE_NPC_FACE") ? std::atoi(std::getenv("VIBE_NPC_FACE")) : -1;      // (above)
+    static const int kStep = kForce >= 0 && std::strchr(std::getenv("VIBE_NPC_FACE"), ',') ? std::atoi(std::strchr(std::getenv("VIBE_NPC_FACE"), ',') + 1) : 0;
+    static const int kEach = kStep && std::strchr(std::strchr(std::getenv("VIBE_NPC_FACE"), ',') + 1, ',') ? std::atoi(std::strrchr(std::getenv("VIBE_NPC_FACE"), ',') + 1) : 0;
+    if (kForce >= 0) return int((uint32_t(kForce) + uint32_t(kStep) * (id % 4u) + (kEach > 0 ? 4u * (uint32_t(now * 60.0 + 0.5) / uint32_t(kEach)) : 0u)) % uint32_t(kEmotionN));
     const double period = 5.0 + double(id % 7u);
     const uint32_t slot = npc::mood_of(v.mood) == npc::Mood::Calm ? moment : uint32_t((now + double(id) * 2.3) / period);      // (calm: npc/face_life.h's moments)
     uint32_t h = (slot * 2654435761u) ^ (id * 2246822519u); h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
@@ -3812,9 +3815,10 @@ void NpcsSys::npc_pose(float dt) {
         }
         });
         if (!fchat.on && a.lod <= 1 && near_[k].d < 25.0f && !in_car && !tp && !reacting && !wounded && !a.die && !(a.dress & kDressEscort) && !v.hidden) {
+            static const bool kAllChat = std::getenv("VIBE_TEST_CHAT") != nullptr;      // VIBE_TEST_CHAT=1: any two who stand or sit together chat, all the time (to look at their faces)
             const int o = chat_mate(eng.npc_views_, size_t(&v - eng.npc_views_.data()), eng.frame_number_);
             const bool leisure = v.pose == npc::Pose::Sit && v.style != 4 && v.style != npc::kStyleRider, group = v.pose == npc::Pose::Stand && v.style == 6;
-            if (o >= 0) { fchat = npc::facelife::chat(uint32_t(v.id), uint32_t(eng.npc_views_[size_t(o)].id), life_now, leisure || group ? 0.72f : 0.30f); chat_with = o; }
+            if (o >= 0) { fchat = npc::facelife::chat(uint32_t(v.id), uint32_t(eng.npc_views_[size_t(o)].id), life_now, kAllChat ? 1.0f : leisure || group ? 0.72f : 0.30f); chat_with = o; }
         }
         if (performing) {
             gallery_pose::apply(in,a.animator->weapon,beat);
@@ -4472,31 +4476,40 @@ void NpcsSys::npc_pose(float dt) {
                     emo=v.pose==npc::Pose::Walk ? kEPain : kETired; much=.7f;
                 }
             }
+            // (near enough for a face of shapes: what it does besides the expression - engine/face_person.h)
+            const bool shaped = eng.sys<FacesSys>().face_morph_drives(a.id);
+            facemorph::Live live; live.clock = life_now; live.one = emo == kEScornful ? (tp ? 1.0f : std::min(much * 1.3f, 1.0f)) : 0.0f;
+            live.calm = tp || a.die || v.still ? 0.0f : npc::mood_of(v.mood) == npc::Mood::Calm ? 1.0f - 0.7f * std::min(much, 1.0f) : 0.25f;
             if (tp || a.die) face_toward(a, kEmotions[emo], std::max(dt, 1e-3f));
             else {
                 static const bool forced = std::getenv("VIBE_NPC_FACE") != nullptr;
                 const Emotion& e = kEmotions[emo];
                 fl::Face f = fl::mix(fl::resting(a.id), fl::Face{ e.smile, e.wide, e.furrow, e.cheek, e.nose, e.jaw, e.brow, e.lid }, forced ? 1.0f : much);
                 const bool chats = fchat.on && chat_with >= 0 && npc::mood_of(v.mood) == npc::Mood::Calm && !forced, voiced = ambient && socialCue.line;
-                if (chats) f = fl::chatting(uint32_t(v.id), uint32_t(eng.npc_views_[size_t(chat_with)].id), fchat, f);
+                if (chats) f = fl::chatting(uint32_t(v.id), uint32_t(eng.npc_views_[size_t(chat_with)].id), fchat, f, !shaped);
+                if (chats && fchat.mine && !fchat.laugh && shaped) { const fl::Mouth m = fl::speaking(uint32_t(v.id), fchat); live.open = m.open; live.wide = m.wide; live.speaks = true; }
                 if (chats && voiced) f.jaw = 0.0f;      // (a line with a voice moves the mouth itself, below)
                 // the sun: eyes narrowed out of doors on the beach; who lies in it has them shut for spells
                 const float day = 1.0f - glm::clamp(eng.env_->night, 0.0f, 1.0f);
                 const bool lies = v.pose == npc::Pose::Sit && (v.style == 5 || v.style == 6);
                 if (npc::dress_of(v.look) == npc::Dress::Beach) { f.lid = std::max(f.lid, 0.0f) + 0.15f * day; f.cheek += 0.12f * day; }
+                // (a blink every four seconds or so; twice as many while one speaks, a third over a page or a screen)
+                a.animator->tuning.blink_rate = chats ? (fchat.mine ? 1.7f : 1.15f) : stands_as.row >= 0 && stands_as.phone ? 0.4f : 1.0f;
                 a.animator->tuning.blink_hold = v.still ? 1.0f : lies && !chats ? fl::dozing(a.id, life_now) : 0.0f;
                 face_toward(a, Emotion{ "", f.smile, f.wide, f.furrow, std::min(f.cheek, 1.0f), f.nose, f.jaw, f.brow, std::min(f.lid, 0.9f) }, std::max(dt, 1e-3f), chats && fchat.mine);
             }
             in.face_jaw = std::max(a.face[5], 0.0f); in.face_brow = a.face[6]; in.face_lid = a.face[7];
             // (a face among the nearest full-detail ones: jaw, brows and lids are its face shapes - people/face_morph.cpp;
             //  a spoken line's jaw and brows stay on the bones)
-            if (eng.sys<FacesSys>().face_morph_drives(a.id)) { in.face_jaw = 0.0f; in.face_brow = 0.0f; in.face_lid = 0.0f; }
+            if (shaped) { in.face_jaw = 0.0f; in.face_brow = 0.0f; in.face_lid = 0.0f; }
             const int recorded=town_voice::encounter_line(v.id);
             if (!tp && !a.die && (recorded || (ambient && socialCue.line)) && near_[k].d<12.f) {
                 const auto lips=town_voice::mouth(recorded ? recorded : socialCue.line,socialCue.resident,socialCue.phase);
-                in.face_jaw+=.18f*lips.x;
+                if (shaped) { live.open=std::min(1.3f*lips.x,1.f); live.wide=lips.y; live.speaks=true; }
+                else in.face_jaw+=.18f*lips.x;
                 a.face_pack=face_pack_of(a.face[0],std::clamp(a.face[1]+.28f*lips.y,-1.f,1.f),a.face[2],a.face[3],a.face[4]);
             }
+            if (shaped) { if (live.speaks) live.calm = 0.0f; eng.sys<FacesSys>().face_live(a.id, live); }
             if (tp) {      // (speaking: the jaw and the lips' width follow the line's letters - game/dialog.h mouth_at; the brows lift on it)
                 in.face_jaw += tp->jaw; in.face_brow += tp->brow;
                 a.face_pack = face_pack_of(a.face[0], std::clamp(a.face[1] + tp->wide, -1.0f, 1.0f), a.face[2], a.face[3], a.face[4]);

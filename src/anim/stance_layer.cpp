@@ -226,7 +226,13 @@ void CharacterAnimator::keep_hands(const CharacterAnimationInput& in, float dt) 
             const Layer::Grip& G = o ? L.now[k] : L.old[k]; float w = o ? G.w : was; if (G.to == Anchor::None || w < 0.01f) continue;
             const int A = G.to == Anchor::Pelvis ? rig[Role::Hips] : G.to == Anchor::Head ? rig[Role::Head] : rig[Role::Spine2], a = rig[kArm[k][1]], f = rig[kArm[k][2]], h = rig[kArm[k][3]];
             if (A < 0 || a < 0 || f < 0 || h < 0) continue;
-            const glm::mat4 M = model_[size_t(A)] * G.at; const glm::vec3 now(model_[size_t(h)][3]), want(M[3]); const float off = glm::length(want - now);
+            const glm::mat4 M = model_[size_t(A)] * G.at; const glm::vec3 now(model_[size_t(h)][3]); glm::vec3 want(M[3]);
+            // (a hand that lies on the other arm goes along it: a cuff drawn straight, an elbow rubbed)
+            if (o && L.row->stir != Stir::None && (holds_arm(L.c.to.arm[k]) || L.c.to.arm[k] == Arm::Over)) {
+                const int e = rig[kArm[1 - k][2]], q = rig[kArm[1 - k][3]];
+                if (e >= 0 && q >= 0) { const glm::vec3 d(model_[size_t(q)][3] - model_[size_t(e)][3]); if (glm::length(d) > 0.05f) want += glm::normalize(d) * stirred(L.row->stir, L.t - L.c.arm_at[k] - L.c.arm_takes[k]).along; }
+            }
+            const float off = glm::length(want - now);
             w *= 1.0f - glm::smoothstep(0.10f, 0.22f, off);      // (too far to be that: a head turned right round, an arm pulled away)
             if (w < 0.01f || off < 0.0008f) continue;
             const glm::quat turned = glm::normalize(glm::slerp(glm::quat_cast(glm::mat3(model_[size_t(h)])), glm::quat_cast(glm::mat3(M)), w));
@@ -256,7 +262,11 @@ float CharacterAnimator::stance_fingers(int side, HandPose& p) {
     if (!standing_ || !standing_->on) return 0.0f;
     stance::Layer& L = *standing_; const float u = glm::smoothstep(0.30f, 0.95f, L.c.arm(side, L.t));
     const bool clip = L.c.to.arm[side] == stance::Arm::Clip;      // (who speaks: the hands go with the words, as ever)
-    const HandPose to = clip ? p : stance::fingers(L.c.to.arm[side], L.who, side, time_);
+    HandPose to = clip ? p : stance::fingers(L.c.to.arm[side], L.who, side, time_);
+    if (!clip && L.row->stir != stance::Stir::None && (side == 0) == L.left) {      // (the hand of the side that carries is the upper one, or the one that holds)
+        const stance::Stirred s = stance::stirred(L.row->stir, L.t - L.c.arm_at[side] - L.c.arm_takes[side]);
+        for (auto& f : to.curl) { f[0] += s.curl; f[1] += s.curl; } to.thumb[0] += s.thumb; to.thumb[1] += 0.5f * s.thumb;
+    }
     p = mix(L.had ? L.from[side] : p, to, u); L.shown[side] = p;
     return clip ? 0.0f : L.had ? 1.0f : u;
 }

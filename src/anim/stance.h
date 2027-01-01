@@ -72,8 +72,17 @@ enum Who : uint32_t {
 
 };
 
+// What the hands do there meanwhile (2027-01-01; the owner of the small gestures as they were: "look at those hands and fingers. Look like
+// zombies" - they hung bent before the belly and met nothing). Only a hand that LIES on something does any of this:
+//   Tug    the hand round the other wrist draws the cuff straight, twice        Rub    the hand on the other arm goes up and down it
+//   Thumb  the hands lie together and the upper one's thumb strokes the other
+enum class Stir : uint8_t { None, Tug, Rub, Thumb };
+struct Stirred { float along = 0.0f, curl = 0.0f, thumb = 0.0f; };      // metres down the arm it lies on (+ to the hand); the fingers tighter, the thumb across (radians)
+Stirred stirred(Stir s, float t);                                       // `t`: seconds since the hand got there
+
 struct Stance {
     std::string name;
+    Stir stir = Stir::None;
     uint32_t who = 0;
     float often = 1.0f;                        // how often, against the others
     // the legs (metres, radians). `on` 0: both carry; 1: one leg carries all but a tenth

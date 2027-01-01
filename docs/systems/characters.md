@@ -1803,3 +1803,42 @@ offduty police pilot medic worker beach bar lifeguard.
 - `VIBE_TEST_POSTURE=<row>,0`: in a certain posture ([standing](../animation/standing.md)). `VIBE_TEST_PHONE=14|15`: at a phone.
 - Whole bodies: 7 columns at 2.5 m; hands: 4 at 1.25 m, the camera down half a radian; faces: 4 at 0.95 m. A light spot without
   anything before them: the tennis court, (1609, 67, 4063), at eleven in the morning.
+
+## Faces: moods, lips, lids, left and right (2027-01-01)
+
+The owner: "facial expressions must be realistic". What a face does besides its expression is `src/engine/face_person.h` (plain functions of the person's number and a clock; `FacesSys::face_live` hands them to
+`people/face_morph.cpp`, for the eight nearest faces - four before). `VIBE_OLD_FACES=1`: as before.
+
+- **Nobody's face is the same left and right** (`personal`): one corner of the mouth higher, one brow further up, always the same one of that person. Scorn is one-sided: one corner in and up (muscles 12 + 14
+  on one side). Whether people's faces are more lopsided than that in general is not settled: [for](https://pmc.ncbi.nlm.nih.gov/articles/PMC10525663/), [against](https://pmc.ncbi.nlm.nih.gov/articles/PMC2668537).
+- **Never quite still** (`at_rest`): slow shifts of brows and lips, and every 10 - 30 s a habit: lips pressed, rolled in, pushed aside, a wrinkled nose, brows up.
+- **Lips that speak** (`speech`): jaw and lower lip open, round, spread, and meet between two syllables. Chats (`npc/face_life.h`) use it for shaped faces, the bones' jaw further off.
+- **The moods** (`face_morph_data.cpp emotion_weights`) follow the combinations of muscles found for them: sadness 1+4+15, anger 4+5+7+23, fear 1+2+4+5+20+26
+  ([table](https://pmc.ncbi.nlm.nih.gov/articles/PMC7264164/table/T3), [table](https://pmc.ncbi.nlm.nih.gov/articles/PMC7403199/table/T1)). A smile takes 0.50 - 0.67 s to come
+  ([Frontiers 2018](https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2018.00202/full)).
+- **Blinks** (`character_animator.cpp`): the lid is down in about 80 ms and takes more than twice as long to open ([closing is the quicker half](https://pubmed.ncbi.nlm.nih.gov/18565090/), [the lid's
+  speeds](https://www.frontiersin.org/journals/systems-neuroscience/articles/10.3389/fnsys.2023.1242654/pdf)); 17 a minute at rest, 26 in a conversation, 4 - 5 while reading
+  ([count](https://pubmed.ncbi.nlm.nih.gov/9399231/)): `tuning.blink_rate`. A large shift of the gaze often takes a blink with it.
+- **The eye** (`shaders/people.glsl people_mh_eye`): the iris lies behind a cornea that bends the view, the pupil goes with the light, the white is greyer and darker under the lid. `VIBE_OLD_EYES=1`.
+
+To look: `VIBE_NPC_FACE=<mood>,<step>,<frames each>` with a line-up, `VIBE_TEST_CHAT=1` (any two together chat all the time), `VIBE_LOG_FACE=1`. Photograph lips at 20 pictures a second: five a second is the
+syllables' own rate, and the mouth looks shut in all of them. Cost: 0.09 - 0.14 ms of the GPU for three faces; 28 people before the camera take the same frame time with and without. Tests: `[face]`.
+
+## Light on people (2027-01-01)
+
+The owner: "can we improve lighting on the characters as well". Measured: the same cheek at 15:00 was 13 times as bright in the sun as in the shade (a real one some 5 - 6), and the shade was purple-grey; in the mall
+by day people were silhouettes before lit walls. In `shaders/deferred_lighting.frag`:
+
+- people get nearly all of the light the ground and walls throw back (`gi_strength` is an artistic three tenths for the world): all of it out of doors by day, four fifths in rooms and by night. Not where there is black
+  light (the club: its dark figures are meant);
+- "A FACE IN THE SHADE": more of the sky's light for skin, its blue drawn two thirds to a warm white (hair by the same step, or grey hair is sky blue), a little for cloth;
+- white cloth stops at about 0.6 of full brightness (`people_surface`), so that its folds are seen at noon.
+
+What stays dark is what the light really does not reach: with the floodlights behind them, faces on the court at night are against the light. To look: `VIBE_PEOPLE_CAPS_DEBUG=3` (the bounce alone, times four; skin is not to
+be read there, the blur of the skin adds to it).
+
+## Everybody a face of his own, in uniform too (2027-01-01)
+
+`player_body.cpp base_people_look`: the change of skin, brows, lips, nose and hair colour that made one identity into many (`mh_people.cpp portrait`) went only to people in their own clothes: two officers on a corner were twins. Now
+uniforms have it too (not the General, the escort and the bartender, who are somebody), and everybody is up to 3 % taller or shorter and 4 % broader or slimmer. Hair goes grey only where it was going grey.
+`VIBE_OLD_CAST=1`: as before.

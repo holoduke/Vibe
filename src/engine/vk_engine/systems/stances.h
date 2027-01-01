@@ -4,6 +4,7 @@
 #include "anim/stance.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/state/people.h"
+#include "npc/stand_pick.h"
 
 #include <atomic>
 #include <future>
@@ -32,7 +33,8 @@ template<> struct VulkanEngine::Sys<StancesSysTag> : SysBase {
     bool free_arms(int row) const;
 
 private:
-    anim::stance::Table table_; size_t postures_ = 0;
+    anim::stance::Table table_; size_t postures_ = 0;      // (the postures, the same with the arms free to speak, what idle hands do: npc/stand_pick.h)
+    npc::standlife::Visits visits_;
     struct Known { bool ok = false; uint32_t key = 0, cast = 0; Stands s; };
     std::vector<Known> known_;
     std::unique_ptr<Worn[]> worn_; std::future<void> measuring_; std::atomic<bool> stop_{false};

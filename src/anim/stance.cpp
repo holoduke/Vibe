@@ -525,6 +525,19 @@ HandPose fingers(Arm a, uint32_t who, int side, float time) {
     return p;
 }
 
+Stirred stirred(Stir s, float t) {
+    Stirred r; if (t <= 0.0f || s == Stir::None) return r;
+    const auto rise = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+    const auto pull = [&](float at) { const float x = (t - at) / 0.75f; return x <= 0.0f || x >= 1.0f ? 0.0f : std::sin(3.14159265f * x) * std::sin(3.14159265f * x); };
+    switch (s) {
+    case Stir::Tug: { const float p = pull(0.35f) + 0.7f * pull(1.35f); r.along = 0.014f * p; r.curl = 0.10f * p; break; }
+    case Stir::Rub: { const float on = rise((t - 0.25f) / 0.6f) * (1.0f - rise((t - 3.3f) / 0.7f)); r.along = 0.024f * on * std::sin(5.2f * (t - 0.25f)); break; }
+    case Stir::Thumb: { const float on = rise((t - 0.4f) / 0.5f); r.thumb = 0.13f * on * std::sin(3.1f * (t - 0.4f)); break; }
+    default: break;
+    }
+    return r;
+}
+
 // ---- the table ----
 namespace {
 std::string_view word(std::string_view& s) {

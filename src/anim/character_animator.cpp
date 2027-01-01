@@ -2904,8 +2904,10 @@ void CharacterAnimator::face_layer(const CharacterAnimationInput& in) {
     if (!rng_seeded_) return;                                   // (the idle layer seeds the sequence)
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
     const float dying = std::clamp(in.dying, 0.0f, 1.0f);
-    // ---- blinking: every few seconds, a tenth of a second; sometimes twice; with a turn of the eyes ----
-    blink_left_ -= dt;
+    // ---- blinking: every few seconds, a quarter of a second; sometimes twice; with a large turn of the eyes ----
+    blink_left_ -= dt * std::clamp(tuning.blink_rate, 0.0f, 4.0f);
+    if (std::abs(gaze_want_yaw_ - gaze_was_) > 0.35f) { gaze_was_ = gaze_want_yaw_; if (rnd() < 0.6f) blink_left_ = std::min(blink_left_, 0.0f); }
+    else gaze_was_ += (gaze_want_yaw_ - gaze_was_) * (1.0f - std::exp(-dt / 0.5f));
     if (blink_left_ <= 0.0f && blink_t_ < 0.0f) {
         blink_t_ = 0.0f;
         ++blinks_;
@@ -2914,10 +2916,12 @@ void CharacterAnimator::face_layer(const CharacterAnimationInput& in) {
     float shut = 0.0f;
     if (blink_t_ >= 0.0f) {
         blink_t_ += dt;
-        const float kDown = 0.055f, kUp = 0.11f;                 // (down faster than up)
-        shut = blink_t_ < kDown ? blink_t_ / kDown : 1.0f - (blink_t_ - kDown) / kUp;
-        if (blink_t_ >= kDown + kUp) { blink_t_ = -1.0f; shut = 0.0f; }
-        shut = smooth01(std::clamp(shut, 0.0f, 1.0f));
+        // (2027-01-01, measured blinks: the lid is down in 75 - 100 ms and takes twice as long to go up, the last part slowly.
+        //  It was 55 and 110: a flicker)
+        const float kDown = 0.080f, kShut = 0.020f, kUp = 0.20f;
+        const float up = std::clamp((blink_t_ - kDown - kShut) / kUp, 0.0f, 1.0f);
+        shut = blink_t_ < kDown ? smooth01(blink_t_ / kDown) : (1.0f - up) * (1.0f - up) * (1.0f + 2.0f * up) * (1.0f - 0.35f * up);
+        if (up >= 1.0f) { blink_t_ = -1.0f; shut = 0.0f; }
     }
     shut = std::max({ shut, smooth01(dying) * 0.85f, std::clamp(tuning.blink_hold, 0.0f, 1.0f) });
     lid_ = shut;

@@ -195,6 +195,9 @@ its local variables and are not self-contained.
 | Order of a frame's first steps (camera, poses, TLAS) | `frame.cpp`: `pose_characters_for_frame` runs before `submit_tlas_build` because the TLAS build skins the soldiers' ray-tracing copies |
 | What the animator is told about the local player; the bone palette; the animation debug overlay | `player_body.cpp`; the skinning itself: `shaders/cube_skin.vert` (pipelines in `pipelines_setup.cpp`, palette buffer = scene set binding 33 in `descriptors.cpp`) |
 | How people stand: the postures, each hand on what it lies on, the change from one to the next, who takes which; a phone in the hand | `assets/character/stances.txt`, `src/anim/stance.{h,cpp}`, `src/anim/stance_layer.{h,cpp}`, `src/npc/stand_pick.h`, `vk_engine/people/stances.cpp`, `src/anim/phone_grip.h`, `vk_engine/people/phone_prop.h`; `docs/animation/standing.md`; tests `[stance]`, `[phone]` |
+| A face besides its expression: left and right, habits, lips that speak; blinks; moods; the eye | `src/engine/face_person.h`, `src/engine/face_morph_data.cpp` (`emotion_weights`), `vk_engine/people/face_morph.cpp`; who chats and when: `src/npc/face_life.h`; blinks: `src/anim/character_animator.cpp`; the eye: `shaders/people.glsl` (`people_mh_eye`) |
+| Light on people | `shaders/deferred_lighting.frag` ("A FACE IN THE SHADE", the bounce with `person`) |
+| What idle hands do: a cuff, an elbow, hands together; counting on fingers, rubbed palms | `src/npc/stand_pick.h` (`with_visits`, `visit_at`), `anim::stance::Stir`; `src/npc/hand_habits.h` |
 | The cast side by side, to look at (`VIBE_TEST_LINEUP`) | `vk_engine/people/cast_lineup.{h,cpp}` |
 | How a pose is made (order of layers, warps, feet, arms, recoil, reload) | `src/anim/character_animator.cpp`; tuning: `AnimTuning` in its header |
 | Which captured frame is played next | `src/anim/motion_matcher.cpp` (ground), `src/anim/airborne.cpp` (jumps, falls, landings) |

@@ -295,6 +295,7 @@ struct AnimTuning {
     // it: they force the lids shut / the jaw open / the eyes to a side, whatever else is going on.
     float face = 1.0f;                   // 0 = a still face
     float blink_hold = 0.0f, jaw_hold = 0.0f, eyes_hold = 0.0f;
+    float blink_rate = 1.0f;             // how often he blinks, of 14 - 15 times a minute (people: 17 at rest, 26 and more speaking, 5 - 10 reading)
     float idle_look = 1.0f;              // not aiming: the head looks about, at others, or nowhere for a while (0 = never)
     // STANDING AND STOPPING (2026-12-25, life_layers): the hips' way over the leg that carries (metres; at 2.2 cm nobody saw it),
     // the head ahead of a turn of the body (seconds of the turn's rate, at most turn_lead_max radians; the eyes and the head go
@@ -1287,7 +1288,7 @@ private:
     float     shift_left_ = 3.0f, shift_t_ = 0.0f, shift_ = 0.0f, shift_v_ = 0.0f;
     float     rnd();                                   // 0 .. 1, this animator's own sequence
     // the face
-    float     blink_left_ = 2.0f, blink_t_ = -1.0f, lid_ = 0.0f;
+    float     blink_left_ = 2.0f, blink_t_ = -1.0f, lid_ = 0.0f, gaze_was_ = 0.0f;
     int       blinks_ = 0;
     float     eye_yaw_ = 0.0f, eye_pitch_ = 0.0f, dart_yaw_ = 0.0f, dart_pitch_ = 0.0f, dart_left_ = 1.0f;
     float     jaw_ = 0.0f, jaw_v_ = 0.0f, brow_ = 0.0f, brow_v_ = 0.0f;

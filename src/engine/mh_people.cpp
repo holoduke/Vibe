@@ -338,9 +338,14 @@ Portrait portrait(uint32_t person, glm::vec3 hair) {
     // Keep roots, brows and distant hair related to the original groom.
     // Less pigment can reveal a warm chestnut or cooler silver strands.
     const float tone = signed_byte(g >> 8);
-    const float grey = glm::clamp((signed_byte(g >> 16) - .74f) * 2.8f, 0.f, .68f);
+    // (2027-01-01: one in eight of ANY age went grey - young women with olive-grey hair. Grey comes to who has begun to: a groom that is
+    //  light and has little colour left. The others, when their hair is not black, have it fairer: dark blond to blond.)
+    const float some = glm::clamp((signed_byte(g >> 16) - .74f) * 2.8f, 0.f, .68f);
+    const float light = glm::dot(hair, glm::vec3(.2126f, .7152f, .0722f)), pale = hair.b / std::max(hair.r, 1e-4f);
+    const bool  greying = light > .10f && pale > .55f;
+    const float grey = greying ? some : 0.f, fair = !greying && light > .03f ? some : 0.f;
     const glm::vec3 dye = tone > 0 ? glm::vec3(.18f,.064f,.028f) : glm::vec3(.014f,.010f,.008f);
-    p.hair = glm::mix(glm::mix(hair, dye, .53f * std::abs(tone)), glm::vec3(.28f,.255f,.228f), grey);
+    p.hair = glm::mix(glm::mix(glm::mix(hair, dye, greying ? 0.f : .53f * std::abs(tone)), glm::vec3(.28f,.255f,.228f), grey), glm::vec3(.235f,.142f,.066f), fair);
     return p;
 }
 

@@ -9,6 +9,7 @@
 // pc.grass_params.w = 1 + the head's first vec4). Both buffers have one region per frame in flight.
 #include "engine/vk_engine.h"
 #include "engine/face_morph_cache.h"
+#include "engine/face_person.h"
 #include "engine/vk_engine/state/people.h"
 
 #include "engine/jobs.h"
@@ -21,7 +22,7 @@
 namespace vibe {
 
 struct VulkanEngine::FaceMorphState {
-    static constexpr uint32_t kSlots = 4;          // faces shaped a frame (the nearest)
+    static constexpr uint32_t kSlots = 8;          // faces shaped a frame (the nearest; 4 until 2027-01-01: of a group of five one had a mask)
     static constexpr uint32_t kMaxVerts = 24576;   // Unreal portrait heads including brows reach 23.4k vertices
     static constexpr uint32_t kBinding = 77;       // in the scene set (descriptors.cpp)
     struct Head { uint32_t vbase = 0, vcount = 0; bool ok = false; };
@@ -46,7 +47,9 @@ struct VulkanEngine::FaceMorphState {
     // faces that move. Now a person's shapes (both levels) are read by a worker when he is among the nearest kPacks drawn
     // with a detailed head, and make room for somebody else's when he is not. Until they are in, the face is as from
     // further away (bones only): they are asked for well before a face is large.
-    static constexpr int kPacks = 10;
+    static constexpr int kPacks = 14;
+    struct Said { uint32_t id = 0; facemorph::Live now; uint64_t frame = 0; };
+    Said said[32];                                 // (face_live: who does what with his face now)
     static constexpr int group_of(int head) { return head < kPeopleHeads ? head : kPeopleHeads + (head - kPeopleHeads) / kMhLevels; }
     struct Pack {
         enum St { Free, Reading, Copying, In } st = Free;

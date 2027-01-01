@@ -70,5 +70,5 @@ TEST_CASE("what people do with both hands: before the belly, unhurried, now and 
     }
     int busy = 0, cold = 0, all = 0;
     for (uint32_t who = 1; who < 200; ++who) for (double t = 0; t < 400; t += 1.3) { ++all; busy += hb::idle(who, t, false, false).kind != hb::None; cold += hb::idle(who, t, false, true).kind == hb::Rub; }
-    CHECK(float(busy) / float(all) > 0.04f); CHECK(float(busy) / float(all) < 0.16f); CHECK(cold > busy / 4);
+    CHECK(busy == 0); CHECK(float(cold) / float(all) > 0.02f); CHECK(float(cold) / float(all) < 0.08f);      // (palms are rubbed in the cold; what idle hands do else is a posture: npc/stand_pick.h)
 }

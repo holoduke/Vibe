@@ -52,7 +52,7 @@ void StancesSys::init() {
     if (!segpack::read_file_or_packed("assets/character/stances.txt", text) || !anim::stance::parse(std::string_view(reinterpret_cast<const char*>(text.data()), text.size()), table_, &why)) {
         log::warnf("[stances] assets/character/stances.txt: %s - people stand as the clips have them", why.empty() ? "missing" : why.c_str()); table_ = {}; return;
     }
-    postures_ = npc::standlife::with_talk(table_);
+    postures_ = npc::standlife::with_talk(table_); visits_ = npc::standlife::with_visits(table_, postures_);
     worn_ = std::make_unique<Worn[]>(size_t(kMhIds) * size_t(kFits));
     std::vector<Job> jobs; const size_t nb = eng.body_bones_.size();
     for (int m = 0; m < kMhIds; ++m) {
@@ -107,13 +107,15 @@ StancesSys::Stands StancesSys::stands(const npc::View& v, const PersonLook& look
     namespace sl = npc::standlife;
     Stands s; if (!ok()) return s;
     // (asked every frame, answered once: until he changes, or what he does)
-    const uint32_t spell = sl::spell_at(uint32_t(v.id), clock), key = (spell << 12) ^ (uint32_t(v.look) << 4) ^ (uint32_t(v.item & 15) << 20) ^ (uint32_t(v.style) << 25) ^ (listens ? 1u : 0u) ^ (talks ? 2u : 0u) ^ (worn(look) ? 4u : 0u);
+    const uint32_t spell = sl::spell_at(uint32_t(v.id), clock); uint32_t key = (spell << 12) ^ (uint32_t(v.look) << 4) ^ (uint32_t(v.item & 15) << 20) ^ (uint32_t(v.style) << 25) ^ (listens ? 1u : 0u) ^ (talks ? 2u : 0u) ^ (worn(look) ? 4u : 0u);
+    const bool tidy = ((v.look >> 4) & 7) <= 1 || npc::is_police(v.look);
+    const sl::Visit visit = talks || (v.item & 15) ? sl::kNoVisit : sl::visit_at(uint32_t(v.id), clock, tidy, listens); key ^= uint32_t(visit) << 29;
     if (known_.size() <= size_t(v.id)) known_.resize(size_t(v.id) + 64);
     Known& had = known_[size_t(v.id)];
     static const char* kTest = std::getenv("VIBE_TEST_POSTURE");      // VIBE_TEST_POSTURE=<row>[,<frames>[,<by>]]: whoever stands about takes the postures of stances.txt from that row on (0 frames: keeps it)
     if (!kTest && had.ok && had.key == key && had.cast == v.cast) return had.s;
     sl::Ask a; a.who = uint32_t(v.id); a.clock = clock; a.listens = listens || talks; a.woman = look.female;
-    a.tidy = ((v.look >> 4) & 7) <= 1 || npc::is_police(v.look);
+    a.tidy = tidy;
     const glm::vec3 hair(look.row[1]); const float grey = (hair.r + hair.g + hair.b) / 3.0f; a.old = look.mh >= 0 && grey > 0.16f && hair.r - hair.b < 0.35f * grey;
     a.pockets = pockets(look);
     if (const uint8_t item = v.item & 15) a.busy = item == uint8_t(npc::Item::Clipboard) || item == uint8_t(npc::Item::Tablet) ? 3 : 2;
@@ -123,11 +125,15 @@ StancesSys::Stands StancesSys::stands(const npc::View& v, const PersonLook& look
     if (kTest) {
         int from = 0, each = 360, by = 1; std::sscanf(kTest, "%d,%d,%d", &from, &each, &by);
         const uint32_t n = uint32_t(from) + uint32_t(v.id) + (each > 0 ? uint32_t((eng.frame_number_ + 20) / uint64_t(each)) * uint32_t(by) : 0u);
-        s.row = int(n % uint32_t(postures_)); s.phone = (table_.rows[size_t(s.row)].who & anim::stance::kPhone) != 0; s.left = s.phone || ((n / uint32_t(postures_)) & 1u);
+        const uint32_t all = uint32_t(table_.rows.size() - postures_), m = n % all; s.row = int(m < postures_ ? m : m + postures_);      // (after the postures: what idle hands do)
+        s.phone = (table_.rows[size_t(s.row)].who & anim::stance::kPhone) != 0; s.left = s.phone || ((n / all) & 1u);
         return s;
     }
     const sl::Pick p = sl::pick(table_, postures_, a);
-    if (p.row >= 0) { s.row = talks ? p.row + int(postures_) : p.row; s.left = p.left; s.phone = a.phone; }
+    if (p.row >= 0) {
+        s.row = talks ? p.row + int(postures_) : p.row; s.left = p.left; s.phone = a.phone;
+        if (visit != sl::kNoVisit && !a.phone) if (const int first = visits_.row[size_t(p.row)]; first >= 0) s.row = first + int(visit) - 1;
+    }
     had = { true, key, v.cast, s };
     return s;
 }

@@ -83,7 +83,8 @@ TEST_CASE("there are more than fifty postures, and each is one of its own", "[an
 TEST_CASE("every posture stands on every body: the feet, the weight, the hands", "[anim][stance]") {
     const World& w = world(); REQUIRE(w.ok);
     double wide = 0.0, toes = 0.0, share = 0.0; int one_leg = 0, all = 0; std::map<std::string, float> worst; const auto most = [&](const char* k, float v) { auto it = worst.find(k); if (it == worst.end()) worst[k] = v; else it->second = std::max(it->second, v); };
-    for (const One& o : w.bodies) for (const st::Stance& r : w.table.rows) for (int left = 0; left < 2; ++left) for (uint32_t who = 1; who <= 8; ++who) {
+    st::Table t = w.table; npc::standlife::with_visits(t, w.rows); REQUIRE(t.rows.size() > w.rows + 20u);      // (and what idle hands do: on every body too)
+    for (const One& o : w.bodies) for (const st::Stance& r : t.rows) for (int left = 0; left < 2; ++left) for (uint32_t who = 1; who <= 8; ++who) {
         INFO(o.name << " " << r.name << (left ? " left" : " right") << " as " << who);
         st::Posed p; st::solve(w.body(o), r, left != 0, st::own_of(who * 7919u), nullptr, p); REQUIRE(p.ok);
         std::vector<glm::vec3> P; std::vector<glm::quat> R; w.fk(o, p.local, P, R); const auto at = [&](Role j) { return P[size_t(w.rig[j])]; };
@@ -97,7 +98,7 @@ TEST_CASE("every posture stands on every body: the feet, the weight, the hands",
         const bool crossed = r.apart < 0.06f; const float gap = glm::length(glm::vec2(foot[1].x - foot[0].x, foot[1].z - foot[0].z)); if (!crossed) { CHECK(foot[1].x - foot[0].x > 0.07f); } CHECK(gap > 0.07f);
         // the weight: over the foot that carries, or between the two
         const int on = left ? 0 : 1; const float aim = glm::mix(0.5f * (p.ankle[0].x + p.ankle[1].x), p.ankle[on].x, 0.9f * r.on); CHECK(std::abs(p.mass.x - aim) < 0.03f); most("mass", 100.0f * std::abs(p.mass.x - aim));
-        wide += r.often * std::abs(foot[1].x - foot[0].x); toes += r.often * 0.5 * (p.yaw[1] - p.yaw[0]); share += r.often; one_leg += r.on > 0.5f; ++all;
+        if (r.stir == st::Stir::None) { wide += r.often * std::abs(foot[1].x - foot[0].x); toes += r.often * 0.5 * (p.yaw[1] - p.yaw[0]); share += r.often; one_leg += r.on > 0.5f; ++all; }
         // the head is level, more or less, and over the body
         const glm::vec3 up = R[size_t(w.rig[Role::Head])] * glm::vec3(0.0f, 1.0f, 0.0f); CHECK(D * std::acos(std::clamp(up.y, -1.0f, 1.0f)) < 30.0f);
         for (int k = 0; k < 2; ++k) {
@@ -157,6 +158,28 @@ TEST_CASE("from every posture to the next by stepping: no foot slides, nothing j
         }
     }
     INFO("fastest hand " << fastest << " m/s, longest " << longest << " s, a foot on the ground moves " << 1000.0f * drift << " mm in a frame, " << steps << " steps, " << still << " without one"); CHECK(steps > 100); CHECK(fastest > 0.5f);
+}
+
+TEST_CASE("idle hands take a wrist, an elbow, each other: the feet stay, and now and then", "[anim][stance][standlife][hands]") {
+    const World& w = world(); REQUIRE(w.ok); namespace sl = npc::standlife; st::Table t = w.table; const size_t n = sl::with_talk(t); const sl::Visits v = sl::with_visits(t, n); int rows = 0;
+    const One& o = w.bodies[1]; const st::Body b = w.body(o);
+    for (size_t i = 0; i < n; ++i) {
+        const st::Stance& r = t.rows[i]; const bool free = r.arm_on == st::Arm::Hang && r.arm_off == st::Arm::Hang && !(r.who & st::kPhone); CHECK((v.row[i] >= 0) == free); if (!free) continue;
+        for (int k = 0; k < sl::kVisits - 1; ++k) for (int left = 0; left < 2; ++left) {
+            const st::Stance& s = t.rows[size_t(v.row[i] + k)]; INFO(s.name); ++rows; REQUIRE(s.stir != st::Stir::None); CHECK((s.who & st::kTidy) == (r.who & st::kTidy));
+            for (int back = 0; back < 2; ++back) {      // (there and back again: not a step)
+                st::Change c; st::solve(b, back ? s : r, left != 0, st::own_of(7u), nullptr, c.from); st::solve(b, back ? r : s, left != 0, st::own_of(7u), nullptr, c.to); c.plan(b, 7u);
+                CHECK(!c.foot[0].on); CHECK(!c.foot[1].on); CHECK(c.takes < 2.4f); CHECK(glm::length(c.to.hips - c.from.hips) < 0.02f);
+            }
+        }
+    }
+    CHECK(rows >= 50);
+    for (const st::Stir s : { st::Stir::Tug, st::Stir::Rub, st::Stir::Thumb }) {      // (small, slow, and it begins and ends at rest)
+        st::Stirred was; float most = 0.0f, quick = 0.0f; for (float x = 0.0f; x < 9.0f; x += 1.0f / 60.0f) { const st::Stirred a = st::stirred(s, x); most = std::max(most, std::abs(a.along) + std::abs(a.thumb)); quick = std::max(quick, 60.0f * std::abs(a.along - was.along)); was = a; }
+        CHECK(most > 0.01f); CHECK(most < 0.15f); CHECK(quick < 0.16f); CHECK(std::abs(st::stirred(s, 0.0f).along) < 1e-6f); CHECK(std::abs(st::stirred(s, 8.0f).along) < 1e-4f);
+    }
+    for (const bool listens : { false, true }) { int on = 0, all = 0, kinds[sl::kVisits]{}; for (uint32_t who = 1; who < 300; ++who) for (double s = 0.0; s < 400.0; s += 0.5) { const sl::Visit k = sl::visit_at(who, s, who % 3 == 0, listens); ++all; on += k != sl::kNoVisit; ++kinds[k]; if (who % 3 == 0) CHECK(k != sl::kElbow); }
+        INFO(double(on) / all); CHECK(double(on) / all > 0.05); CHECK(double(on) / all < 0.18); for (int k : kinds) CHECK(k > 0); }
 }
 
 TEST_CASE("who waits takes another posture about twice a minute, from his own few", "[anim][stance][standlife]") {
