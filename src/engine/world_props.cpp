@@ -564,6 +564,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
     };
     std::vector<glm::vec2> rock_belly(by_species[3].size(), glm::vec2(-1e9f));      // (a shape's belly and top at scale 1, once asked for: rock_rule.h)
     int rocks_kept_off = 0;             // (rocks whose footprint reached into a kept-clear place: left out)
+    int rocks_over_edge = 0;            // (rocks over the edge of a bank: left out)
     auto add_rock_ex =[&](float x, float z, float s, float ysq, int variant, float sink) {
         const auto& pool = by_species[3];
         size_t pi = variant >= 0 ? size_t(variant) % pool.size()
@@ -598,6 +599,9 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         }
         const float y0 = gy - s * ysq * sink;
         if (drop_steep || drop_thin) return;
+        // OVER AN EDGE (2027-01-01, a boulder of six metres hung out over the castle lane's cutting): where the ground under its rim lies lower than
+        // it can be let down to, no boulder comes to rest. After the u() calls, as the rest here.
+        if (!kOldRocks && variant < 0 && gy - rim_low > 0.85f * s * ysq) { ++rocks_over_edge; return; }
         // (2026-12-10: the WHOLE footprint is asked, not only the centre - a cluster's member or a pavement reached into
         //  the castle car park from outside its keep-out discs: rock_rule.h reaches_into. After the u() calls above, so
         //  the random sequence - and every tree after the rocks - stays as it was.)
@@ -734,7 +738,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
             if (pavements < 4) log::infof("[rock] pavement at (%.1f, %.1f, %.1f) size %.1f", x, h, z, s);
             ++pavements;
         }
-        log::infof("[rock] %d limestone pavements; %d rocks left out whose footprint reached into a kept-clear place", pavements, rocks_kept_off);
+        log::infof("[rock] %d limestone pavements; %d rocks left out whose footprint reached into a kept-clear place, %d over the edge of a bank", pavements, rocks_kept_off, rocks_over_edge);
     }
     // Trees. max_trees counts trees only (out already holds the rocks).
 

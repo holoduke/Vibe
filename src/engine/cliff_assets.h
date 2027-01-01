@@ -48,4 +48,13 @@ constexpr Vary kVary[] = {
     { "vary_l4a", 3, true }, { "vary_l4b", 3, false }, { "vary_m1a", 4, true }, { "vary_m3a", 6, true }, { "vary_m4a", 7, true }, { "vary_m5a", 8, true },
 };
 constexpr int kVaryCount = int(sizeof(kVary) / sizeof(kVary[0]));
+// ROCK THAT WAS CUT FOR A ROAD (2027-01-01, tools/rocks/cut_faces.py): steep, sheared faces with the halves of the holes they were blasted by, a ledge
+// behind their crest; rock_cliffs.cpp cutting_block stands them along every road that was dug into a hill. They follow the mountains' walls in the kit's numbers and in the
+// bake; two share a photograph, the second of them its mirror image (rock_breaker.glsl kRkCut has the number of faces). Their photographs are the
+// last layers, after the boulders'.
+constexpr auto kCutKit   = "assets/cliffs/cut.rockf";
+constexpr auto kCutBake  = "assets/cliffs/cut_bake.bin";
+constexpr auto kCutPhoto = "assets/cliffs/cut_photo.bin";
+constexpr const char* kCut[] = { "cut_a1", "cut_a2", "cut_b1", "cut_b2", "cut_c1", "cut_c2" };
+constexpr int kCutCount = int(sizeof(kCut) / sizeof(kCut[0])), kCutPhotos = kCutCount / 2;
 } // namespace vibe::rockf

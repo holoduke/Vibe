@@ -147,17 +147,27 @@ layout(set = 0, binding = 86) uniform sampler2DArray u_scan_nrm;
 const float kRkBlocks = 4.0, kRkStacks = 3.0;       // (engine/cliff_assets.h kScanBlocks, kScanStacks)
 const float kRkBoulders = 32.0, kRkBoulderOwn = 8.0, kRkBoulderStereo = 0.5;      // (the first kit, its pictures after the walls', the small stones' and the mountains' ground: kBoulders, kBoulderOwn)
 const int kRkScattered[8] = int[8](0, 2, 15, 17, 13, 18, 3, 20);      // (the pieces that lie scattered over the home land: kScattered)
-struct RkScan { vec3 c; vec3 n; float fp; };
+struct RkScan { vec3 c; vec3 n; float fp; float near; };
 // The mountains' walls (tools/rocks/vary_cliffs.py, engine/cliff_assets.h kVary: a test compares them) come after those: which wall each is made
 // from - its photograph -, less than 0 its mirror image (-1 - the wall).
 const int kRkVary[12] = int[12](-1, 0, -2, 1, -3, 2, -4, 3, -5, -7, -8, -9);
-bool rk_is_scan(float piece) { float k = floor(piece + 0.5) - gfx.scan.x; return gfx.scan.y > 0.5 && ((k > -0.5 && k < gfx.scan.y + 11.5) || (piece > -0.5 && piece < kRkBoulders - 0.5)); }
+// The faces cut for a road (tools/rocks/cut_faces.py, kCut) after those, two to a photograph, the second its mirror image; their photographs are the last
+// layers, after the boulders'.
+const float kRkCut = 6.0;
+bool rk_is_cut(float piece) { return piece > gfx.scan.x + gfx.scan.y + 11.5; }      // (of a scanned piece)
+bool rk_is_scan(float piece) { float k = floor(piece + 0.5) - gfx.scan.x; return gfx.scan.y > 0.5 && ((k > -0.5 && k < gfx.scan.y + 11.5 + kRkCut) || (piece > -0.5 && piece < kRkBoulders - 0.5)); }
+// wx, wy: how the point in the world changes across a pixel.
 // lean: the bake's normal there (RkBake.o). On a mountain's wall that is how its bent plane leans, which the photograph's fine normal goes along with.
-RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean) {
+RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean, vec3 wx, vec3 wy) {
     bool  loose = piece < kRkBoulders - 0.5;
     float k = floor(piece + 0.5) - (loose ? 0.0 : gfx.scan.x), own = loose ? kRkBoulderOwn : gfx.scan.z, layer = k, over = 1.0;
     bool  vary = k > gfx.scan.y - 0.5 && !loose;
-    if (vary) {
+    if (vary && rk_is_cut(piece)) {
+        float q = k - gfx.scan.y - 12.0;
+        over = mod(q, 2.0) > 0.5 ? -1.0 : 1.0;
+        layer = gfx.scan.z + ceil((gfx.scan.y - gfx.scan.z) * 0.25 - 0.01) + 2.0 + kRkBoulderOwn + ceil((kRkBoulders - kRkBoulderOwn) * 0.25) + floor(q * 0.5 + 0.01);
+        k = 0.0;                                         // (a wall with a picture of its own)
+    } else if (vary) {
         int w = kRkVary[clamp(int(k - gfx.scan.y + 0.5), 0, 11)];
         over = w < 0 ? -1.0 : 1.0;
         layer = k = float(w < 0 ? -1 - w : w);
@@ -173,11 +183,27 @@ RkScan rk_scan(vec2 uv, float piece, mat3 m, vec3 Nv, vec3 lean) {
     if (loose) layer += gfx.scan.z + ceil((gfx.scan.y - gfx.scan.z) * 0.25 - 0.01) + 2.0;
     bool above = loose || k > gfx.scan.y - kRkBlocks - 0.5;      // (broken rock lying about, the last pieces of the walls' kit, and every boulder: seen from above)
     RkScan r;
+    r.fp = max(length(dx), length(dy)) * gfx.scan.w;
+    // WHERE THE PICTURE IS DRAWN OUT (2027-01-01). A wall was photographed from in front: on a flank that faces along it a texel reaches
+    // across decimetres one way and a centimetre the other, and the photograph ran over it as stripes. How far it is drawn out at this
+    // point is known from how the picture and the world change across a pixel (the two stretches' squares: the eigenvalues of H^-1 G);
+    // there it is read as coarse the short way as it is the long way, and the caller's grain takes over (`near`).
+    vec3  G = vec3(dot(dx, dx), dot(dx, dy), dot(dy, dy)), H = vec3(dot(wx, wx), dot(wx, wy), dot(wy, wy));
+    float dh = max(H.x * H.z - H.y * H.y, 1e-16), tr = 0.5 * (G.x * H.z + G.z * H.x - 2.0 * G.y * H.y) / dh, dt = max(G.x * G.z - G.y * G.y, 0.0) / dh;
+    float ro = sqrt(max(tr * tr - dt, 0.0)), lo = sqrt(max(dt / max(tr + ro, 1e-16), 1e-16)), hi = sqrt(tr + ro);      // (the picture's share to a metre: the long way, the short way)
+    float drawn = clamp(hi / lo / 1.6, 1.0, 10.0);
+    dx *= drawn; dy *= drawn;
     r.c = textureGrad(u_scan_col, vec3(uv, layer), dx, dy).rgb / 0.22;
     r.c.b = min(r.c.b, max(r.c.r, r.c.g));               // (over a warm mean the grey of a lichen came out blue: no rock is)
     if (above) r.c = mix(vec3(dot(r.c, vec3(0.3333))), r.c, 0.4);      // (the boulders are of two colours: the light and dark of it, on the place's rock)
-    r.fp = max(length(dx), length(dy)) * gfx.scan.w;
     // stereographic from the front of the wall: x along it, y up it, z out of it - a wall is made leaning back 25 degrees
+    // CLOSER BY THAN THE PHOTOGRAPH CAN SHOW (2027-01-01; a texel of it is 1 to 2 cm, a walker on the castle lane stands a metre off): its
+    // smallest marks, blown up, were soft blots of light all over the stone. There the fine normal keeps its broad forms - a coarser mip - and
+    // `near` tells the caller to lay its own grain over it at full strength.
+    float fine = lo * sqrt(sqrt(dh)) * gfx.scan.w;      // (texels a pixel, the long way)
+    r.near = 1.0 - smoothstep(0.22, 0.80, fine);
+    float fd = r.fp * drawn, wide = mix(fd, max(fd, 3.2), r.near) / max(fd, 1e-4);
+    dx *= wide; dy *= wide;
     vec2 e = (textureGrad(u_scan_nrm, vec3(uv, layer), dx, dy).rg * 2.0 - 1.0) / (loose ? kRkBoulderStereo : 0.75);
     float s = dot(e, e);
     vec3 t = vec3(2.0 * e, 1.0 - s) / (1.0 + s);

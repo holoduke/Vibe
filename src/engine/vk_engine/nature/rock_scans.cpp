@@ -5,7 +5,7 @@
 //
 // The file (kScanPhoto): "RKP1", then size, mips, layers, pieces, pieces with a layer of their own (u32), then every layer's colour,
 // mip by mip, then every layer's normal. The last kScanSmall + kScanBlocks pieces lie four to a layer. After the walls' layers come the
-// small stones' picture, the mountains' ground and the boulders' own (kBoulderPhoto).
+// small stones' picture, the mountains' ground, the boulders' own (kBoulderPhoto) and the faces cut for a road (kCutPhoto).
 // Without the file, or without the formats, gfx.scan says there are none and the walls wear the tiling rock scan.
 //   VIBE_NO_ROCK_SCANS=1   without them, to compare
 #include "engine/vk_engine.h"
@@ -48,11 +48,12 @@ void RocksSys::init_rock_scans(int first, int n) {
         if (!ok) log::warnf("[rocks] %s missing or not understood - the cliff walls have no photographs (tools/rocks/make_scan_cliffs.py makes it)", rockf::kScanPhoto);
     }
     // The small stones' picture, the mountains' ground and the boulders' pictures: more layers of the same size and formats; plain grey without the file.
-    static constexpr int kMore = 3;
+    static constexpr int kMore = 4;
     static constexpr uint32_t kBoulderLayers = uint32_t(rockf::kBoulderOwn + (rockf::kBoulders - rockf::kBoulderOwn + 3) / 4);
     static constexpr struct { const char* file; const char* without; uint32_t layers; } kLayer[kMore] = {
         { rockf::kStonePhoto, "the small stones are plain (tools/rocks/make_stones.py makes it)", 1 }, { rockf::kFacePhoto, "the mountains' steep ground is plain (tools/rocks/mountain_face.py makes it)", 1 },
-        { rockf::kBoulderPhoto, "the boulders are plain (tools/rocks/scan_boulders.py makes it)", kBoulderLayers } };
+        { rockf::kBoulderPhoto, "the boulders are plain (tools/rocks/scan_boulders.py makes it)", kBoulderLayers },
+        { rockf::kCutPhoto, "the rock cut for a road is plain (tools/rocks/cut_faces.py makes it)", uint32_t(rockf::kCutPhotos) } };
     std::vector<uint8_t> more[kMore];
     for (int i = 0; ok && i < kMore; ++i) {
         std::vector<uint8_t>& p = more[i];

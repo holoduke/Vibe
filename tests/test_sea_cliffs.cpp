@@ -288,6 +288,73 @@ TEST_CASE("the mountains' walls: meshes, bake and the shader's list ship togethe
     std::ifstream in(root + "shaders/rock_breaker.glsl"); std::stringstream ss; ss << in.rdbuf(); INFO(list); CHECK(ss.str().find(list + ");") != std::string::npos);
 }
 
+// ROCK THAT WAS CUT FOR A ROAD (engine/cliff_assets.h kCut): in the order the shader reads its photographs by, whole at every level, its bake and pictures with it.
+TEST_CASE("the faces cut for a road: meshes, bake, pictures and the shader's number ship together", "[seacliff][rock][rock_rule][cut]") {
+    const std::string root = VIBE_SOURCE_DIR "/";
+    std::ifstream mesh(root + rockf::kCutKit, std::ios::binary), bake(root + rockf::kCutBake, std::ios::binary), photo(root + rockf::kCutPhoto, std::ios::binary), walls(root + rockf::kScanPhoto, std::ios::binary);
+    REQUIRE(starts(mesh, "RKF2"));
+    REQUIRE(word(mesh) == uint32_t(rockf::kCutCount));
+    for (const char* name : rockf::kCut) {
+        char label[25]{};
+        REQUIRE(mesh.read(label, 24).good());
+        CAPTURE(name);
+        REQUIRE(std::string(label) == name);
+        REQUIRE(word(mesh) == 3);
+        uint32_t prev = 1000000;
+        for (int l = 0; l < 3; ++l) {
+            const auto nv = word(mesh), ni = word(mesh);
+            REQUIRE(nv > 0); REQUIRE(ni > 0); REQUIRE(ni < prev); REQUIRE(ni % 3 == 0); prev = ni;
+            float bounds[6]; REQUIRE(mesh.read(reinterpret_cast<char*>(bounds), sizeof(bounds)).good());
+            std::vector<float> v(8 * size_t(nv)); REQUIRE(mesh.read(reinterpret_cast<char*>(v.data()), 32LL * nv).good());
+            std::vector<uint32_t> index(ni); REQUIRE(mesh.read(reinterpret_cast<char*>(index.data()), 4LL * ni).good());
+            int bad = 0, out_of = 0, front = 0, ledge = 0;
+            for (size_t j = 0; j < v.size(); j += 8) {
+                for (int k = 0; k < 8; ++k) bad += !std::isfinite(v[j + size_t(k)]);
+                front += v[j + 7] < 0.74f; ledge += v[j + 7] > 0.985f;      // (rock_cliffs.cpp load_cliff_kit tells the face and the ledge's far edge by the picture's height)
+            }
+            for (const uint32_t i : index) out_of += i >= nv;
+            CAPTURE(l);
+            CHECK(bad == 0); CHECK(out_of == 0); CHECK(front > 100); CHECK(ledge >= 5);
+            CHECK(bounds[3] - bounds[0] > 5.0f); CHECK(bounds[3] - bounds[0] < 9.5f); CHECK(bounds[4] > 4.5f);
+        }
+        mesh.seekg(16, std::ios::cur);
+        const auto nx = word(mesh), ny = word(mesh), nz = word(mesh);
+        REQUIRE(nx * ny * nz > 0);
+        mesh.seekg(int64_t(nx) * ny * nz, std::ios::cur);
+    }
+    REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(root + rockf::kCutKit)));
+    REQUIRE(starts(bake, "RKB1"));
+    const auto dim = word(bake), layers = word(bake), mips = word(bake);
+    REQUIRE(word(bake) == uint32_t(rockf::kCutCount)); REQUIRE(dim == 512); REQUIRE(layers == uint32_t(rockf::kCutCount) * 3 + 2);
+    uint64_t bytes = 20 + 4 * uint64_t(rockf::kCutCount);
+    for (uint32_t m = 0; m < mips; ++m) bytes += uint64_t(layers) * (dim >> m) * (dim >> m);
+    REQUIRE(std::filesystem::file_size(root + rockf::kCutBake) == bytes);
+    REQUIRE(starts(photo, "RKP1")); REQUIRE(starts(walls, "RKP1"));
+    const auto size = word(photo), pm = word(photo); CHECK(size == word(walls)); CHECK(pm == word(walls)); CHECK(word(photo) == uint32_t(rockf::kCutPhotos));
+    bytes = 24; for (uint32_t m = 0; m < pm; ++m) bytes += uint64_t(rockf::kCutPhotos) * ((size >> m) / 4) * ((size >> m) / 4) * 24;
+    CHECK(std::filesystem::file_size(root + rockf::kCutPhoto) == bytes);
+    std::ifstream in(root + "shaders/rock_breaker.glsl"); std::stringstream ss; ss << in.rdbuf();
+    CHECK(ss.str().find("const float kRkCut = " + std::to_string(rockf::kCutCount) + ".0;") != std::string::npos);
+}
+
+// EVERY KIT HAS ITS BAKE, piece for piece: the pieces' numbers run through all kits, and one kit whose bake is left out (rock_bake.cpp asked for the
+// mountains' walls before they were loaded, 2026-12-31) gives every kit after it the relief of another rock.
+TEST_CASE("the rock kits and their bakes have the same pieces", "[seacliff][rock][rock_rule][cut]") {
+    const std::string root = VIBE_SOURCE_DIR "/";
+    const char* kits[][2] = { { rockf::kBoulderKit, rockf::kBoulderBake }, { "assets/shore/shore.rockf", "assets/shore/shore_bake.bin" }, { rockf::kScanKit, rockf::kScanBake },
+        { rockf::kVaryKit, rockf::kVaryBake }, { rockf::kCutKit, rockf::kCutBake }, { "assets/rocks/river.rockf", "assets/rocks/river_bake.bin" }, { "assets/rocks/worn.rockf", "assets/rocks/worn_bake.bin" },
+        { "assets/rocks/sand.rockf", "assets/rocks/sand_bake.bin" }, { "assets/river/banks.rockf", "assets/river/banks_bake.bin" } };
+    std::ifstream in(root + "src/engine/vk_engine/nature/rock_bake.cpp"); std::stringstream ss; ss << in.rdbuf(); const std::string reader = ss.str();
+    CHECK(reader.find("_loaded()") == std::string::npos);      // (whether meshes are loaded says nothing yet when the bakes are read)
+    for (const auto& k : kits) {
+        CAPTURE(k[0]);
+        std::ifstream mesh(root + k[0], std::ios::binary), bake(root + k[1], std::ios::binary);
+        REQUIRE(starts(mesh, "RKF2")); REQUIRE(starts(bake, "RKB1"));
+        const auto pieces = word(mesh); word(bake); word(bake); word(bake);
+        CHECK(pieces == word(bake));
+    }
+}
+
 // THE BOULDERS, STACKS AND OUTCROPS (engine/cliff_assets.h kBoulderKit): the pieces the world asks for by name, on a root, the giants no wider than they
 // are given room for; their bake and pictures, and the shader's two numbers, with them.
 TEST_CASE("the scanned boulders: meshes, bake, pictures and the shader's numbers ship together", "[seacliff][rock][rock_rule][boulders]") {

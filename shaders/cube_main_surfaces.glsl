@@ -764,9 +764,9 @@
             RkBake rb = rk_bake(vUv, pc.color.a - 2.0, mat3(pc.model), rf_ng);
             RkScan rs;
             if (rf_scan) {
-                rs = rk_scan(vUv, pc.color.a - 2.0, mat3(pc.model), rf_ng, rb.o);
+                rs = rk_scan(vUv, pc.color.a - 2.0, mat3(pc.model), rf_ng, rb.o, dFdx(vWorldPos), dFdy(vWorldPos));
                 rb.n = rs.n;
-                rf_bump *= 0.62 * rf_near;
+                rf_bump *= mix(0.62, 1.20, rs.near) * rf_near;
                 rf.h = mix(0.5, rf.h, rf_near);
             }
             bool  rf_chalk = int(vTexParams.y - 0.5) == -10;      // (the white look of a sea cliff)
@@ -788,7 +788,7 @@
             N = normalize(rf_base + rf_bump);
             rf.nrm = N;
             if (rf_scan) {
-                float grain = mix(1.0, clamp(dot(rf.alb / rf_mean, vec3(0.333)), 0.5, 1.6), 0.5 * rf_near);
+                float grain = mix(1.0, clamp(dot(rf.alb / rf_mean, vec3(0.333)), 0.5, 1.6), mix(0.5, 0.95, rs.near) * rf_near);
                 albedo = rf_scan_colour(vWorldPos, rf_ng, N, rs.c, grain, int(vTexParams.y - 0.5)) * vColor;
                 rf.h = clamp(0.45 * rf.h + 0.55 * clamp(0.42 * dot(rs.c, vec3(0.333)), 0.0, 1.0), 0.0, 1.0);      // (pale stands out, dark lies in: for what the ground lays over it)
             } else if (rf_chalk) {
@@ -870,7 +870,7 @@
                 // (a knee-high rock's top is swept clean by rain and wind, soil only in its hollows: a cap of it with the bare rim round
                 //  it looked like a bowl filled with mud, 2026-12-28)
                 B *= mix(0.22, 1.0, smoothstep(0.9, 2.6, rf_hgt));
-                if (rf_scan && pc.color.a - 2.0 > gfx.scan.x + gfx.scan.y - 0.5) B *= 0.30;      // (a mountain's wall lies back more than it was photographed, and its ledges are metres deep: whole slopes of it lay under earth)
+                if (rf_scan && pc.color.a - 2.0 > gfx.scan.x + gfx.scan.y - 0.5 && !rk_is_cut(pc.color.a - 2.0)) B *= 0.30;      // (a mountain's wall lies back more than it was photographed, and its ledges are metres deep: whole slopes of it lay under earth)
                 B *= smoothstep(0.38, 0.62, rf_ng.y);             // (no soil on a steep side: it was drawn out into pale stripes down it)
                 if (rf_sand) B *= 0.35;                           // (slickrock and caprock are mostly bare: a little sand in the hollows of the tops only)
                 if (B > 0.004) {
@@ -895,6 +895,9 @@
             g_gp_h = rf.h;
             g_gp_self_rock = true;
             g_gp_rock_above = rf_hgt;
+            // (a road's cut face runs up close along the sheer bank behind it: measured at the point itself the ground lay a hand away up to a
+            //  metre high, and the face's foot was smeared with earth; 2027-01-01)
+            if (rf_scan && rk_is_cut(pc.color.a - 2.0)) g_gp_front = vec3(pc.model[2].x, 0.0, pc.model[2].z) * inversesqrt(max(dot(pc.model[2].xz, pc.model[2].xz), 1e-8));
         } else if (KIT_BUILD && use_albedo && is_mesh_draw && pc.grass_params.z < 0.5) {
             // Static mesh: real UVs + derivative (cotangent) tangent frame
             // (Schueler 2013). NormalGL green = image-up = -dP/dv.
