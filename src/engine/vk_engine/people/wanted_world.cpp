@@ -1000,7 +1000,12 @@ void CustodySys::wanted_tick(float dt) {
         se.mobile_officer=cop; se.run_fire = true; se.soldier = soldier;
         if (const auto s = tg ? W.shot_at.find(tg->id) : W.shot_at.end(); s != W.shot_at.end()) se.quiet = float(W.clock - s->second);
         A.fired += dt;
-        if (tg && A.fighting) se.team = W.squad.look(int(i), tg->id, v.pos);
+        if (tg && A.fighting) {
+            const glm::vec3 at = sees || !A.brain.known ? tg->eye - glm::vec3(0.0f, 1.6f, 0.0f) : A.brain.last;
+            se.team = W.squad.look(int(i), tg->id, v.pos, &at);
+            // (room only where he can walk; else the other one steps aside)
+            if (glm::dot(se.team.room, se.team.room) > 0.0f && !Q.raycast_walkable(v.pos, v.pos + 1.3f * se.team.room)) se.team.room = glm::vec3(0.0f);
+        }
         // (ON THE RADIO: another further off, or a car, has had him in sight for a moment - kRadioS to say it: he knows where)
         if (tg && A.fighting && !sees && !se.team.told)
             if (const auto s = W.seen_at.find(tg->id); s != W.seen_at.end() && W.clock - s->second.at < 0.5 && W.clock - s->second.since > double(npc::combat::kRadioS)) { se.team.told = true; se.team.told_at = s->second.pos; }
@@ -1066,7 +1071,7 @@ void CustodySys::wanted_tick(float dt) {
             // (only a cover he can see the player from when he is up: combat_ai.h pick_cover_seen - the eye over it, through a fence)
             const glm::vec3 seen_at = tg ? tg->chest : se.target + glm::vec3(0.0f, 1.2f, 0.0f);
             std::erase_if(W.covers,[&](const npc::CoverPoint& c) {
-                for (const auto& [who, at] : W.held) if (who != i && glm::dot(at - c.pos, at - c.pos) < 2.25f) return true;
+                for (const auto& [who, at] : W.held) if (who != i && glm::dot(at - c.pos, at - c.pos) < 4.0f) return true;
                 return A.brain.was_at(c.pos) || (cop && !W.routes.available(c.pos));
             });
             glm::vec3 step(0.0f); float top = 1.0f; bool over = true;

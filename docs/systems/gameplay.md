@@ -1176,6 +1176,8 @@ The owner: "also work on the AI, path calculating. Hiding spots and strategies. 
   when he still gets no further he takes two steps aside and goes on (`steps aside at (...)` in the log). Who runs past the car that is his cover, to somewhere else, goes round it: only the
   last 3 m to his own place beside it go straight (three officers ran to and fro in a corner of a forecourt, turned back by a cover they had long left).
   A guard rail is solid along its own line only (`CustodySys::offroad_solid`; until 2027-01-01 each had a second one across it that nobody saw).
+- **Room.** In the open they stand 3 m apart as the target sees them: who has nothing to hide behind steps aside with the gun up until there is
+  (`Team::room`, from 2 m on), two covers taken are 2 m apart at least, and nobody fires while one of his own stands in his line (`Squad::between`).
 - **Hurt and alone** he falls back to a cover further off, and calls for help: the security centre sends one unit more than the stars ask, for 45 s.
 - **He stops firing** (1.5 to 5 s): he reloads - that is when they run. A round past his head while he is up: the next time he comes up the other way.
 - **Soldiers and police differ.** A soldier fires at where the target was while his own run, and comes to 13 m; an officer does not fire at what he

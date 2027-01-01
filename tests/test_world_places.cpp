@@ -1265,16 +1265,19 @@ TEST_CASE("places: home's file gives the station its ground and every place its 
     std::string err;
     REQUIRE(R.parse(ss.str(), &err));
     auto sstep = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
-    auto station_out = [](glm::vec2 wp, float b = 22.0f) {      // (b: the blend on its three walled sides - the woods' 22 m; the ground's is 2 m since 2026-12-07)
+    auto station_out = [](glm::vec2 wp, float b = 22.0f) {      // (b: the blend on its three walled sides - the woods' 22 m)
         const glm::vec2 c(0.5f * (kStationRect[0] + kStationRect[2]), 0.5f * (kStationRect[1] + kStationRect[3]));
         const glm::vec2 e(0.5f * (kStationRect[2] - kStationRect[0]), 0.5f * (kStationRect[3] - kStationRect[1]));
         const glm::vec2 q = glm::max(glm::abs(wp - c) - e, glm::vec2(0.0f));
         const float dx = q.x / (wp.x > c.x ? 5.0f : b), dz = q.y / b;
         return std::min(std::sqrt(dx * dx + dz * dz), 1.0f);
     };
+    // (the level that is walked on ends at the walls' outside, 1587.5 508.5 .. 581.5, in 10 cm - place station_terrace, 2027-01-01)
     auto station = [&](float h, glm::vec2 wp) {
-        if (std::abs(wp.x - 1614.5f) > 51.0f || std::abs(wp.y - 545.0f) > 61.0f) return h;
-        return glm::mix(kStationH, h, sstep(0.0f, 1.0f, station_out(wp, 2.0f)));
+        const glm::vec2 c(0.5f * (1587.5f + 1643.0f), 545.0f), e(0.5f * (1643.0f - 1587.5f), 36.5f);
+        const glm::vec2 q = glm::max(glm::abs(wp - c) - e, glm::vec2(0.0f));
+        const float dx = q.x / (wp.x > c.x ? 5.0f : 0.1f), dz = q.y / 0.1f;
+        return glm::mix(kStationH, h, sstep(0.0f, 1.0f, std::min(std::sqrt(dx * dx + dz * dz), 1.0f)));
     };
     auto tower_out = [](glm::vec2 wp) {
         auto out = [&](const float* r) {
@@ -1520,7 +1523,10 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(70.f,1450.f,-430.f) - 65.70f) < .001f);
     CHECK(std::abs(R.ground(60.f, 1455.f, -470.f) - 65.70f) < .001f);
     CHECK(std::abs(R.ground(70.f, 1478.f, -470.f) - 66.14f) < .001f);
-    CHECK(print == 74843067424509190ull);      // (2026-12-31: the river's pools keep the woods off their banks)
+    // The service station is level up to its walls' outside (1587.45, 508.45 .. 581.55), and not a step further: beside them is the slope that is drawn.
+    CHECK(R.ground(36.f,1588.f,545.f) == 41.825f); CHECK(R.ground(36.f,1587.3f,545.f) == 36.f);
+    CHECK(R.ground(36.f,1600.f,509.f) == 41.825f); CHECK(R.ground(36.f,1600.f,508.3f) == 36.f); CHECK(R.ground(36.f,1600.f,581.7f) == 36.f);
+    CHECK(print == 5449546905752987815ull);      // (2027-01-01: that strip round the station)
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);
