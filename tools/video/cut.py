@@ -3,7 +3,7 @@
 FILM0 = 72.5                       # the opening's length: the score's drop is on the picture after it
 INTRO = 'tools/video/intro.ogg'    # its sound, mixed: voice, score, bus, rain
 # (picture 1210, the first of the bus on the coast: its trees come a picture later, so the one before the cut stays a picture longer)
-LOOK = {'intro': "select='ne(n,1210)',fps=60,eq=gamma=1.12", 'clubWay': 'eq=gamma=1.1', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1'}
+LOOK = {'intro': "select='not(eq(n,1210))',fps=60,eq=gamma=1.12", 'clubWay': 'eq=gamma=1.1', 'clubFloor': 'eq=gamma=1.1', 'clubLight': 'eq=gamma=1.1'}
 def crash(*s): return [f"{'' if n.startswith('glass') else 'crash/'}{n} {g} @t{t}" for n, t, g in s]
 def steps(kind, n, g=-15, first=.2, every=.54): return [f'step_{kind}_{i % 4 + 1} {g} @{first + i * every:.2f}+.45' for i in range(n)]
 SEA = 'harbor/boat_wash -21'
