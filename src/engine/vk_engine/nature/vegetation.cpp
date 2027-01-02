@@ -950,7 +950,8 @@ float PlantsSys::veg_lod_res_scale() const {
     const float rs = glm::clamp(float(eng.render_extent_.height) / float(std::max(1u, eng.swapchain_extent_.height)), 0.25f, 1.0f);
     // (0.8, 2026-12-30: a thinned tree's enlarged sprays now keep their leaves' size - veg.vert, `sprays` - so every level holds up from a fifth
     //  nearer: 0.12 ms less in a wood at 2560 x 1440, and nothing to be seen of it. In here because the ray scene and the shadows ask the same.)
-    return 0.8f * glm::mix(1.0f, rs, 0.75f);
+    // (0.5, 2027-01-02, was 0.75: a fifth more of every tree at half the resolution, 0.2 ms at the edge of a wood - the owner: worth it)
+    return 0.8f * glm::mix(1.0f, rs, 0.5f);
 }
 
 void PlantsSys::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {

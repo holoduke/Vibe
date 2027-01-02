@@ -181,7 +181,7 @@ The owner asked whether trees could have a higher render resolution of their own
 2. *One shade and one tilt for a whole card.* `veg_leaf.glsl` `veg_spray_own` gives each spray its own numbers; `cube.frag` lets it lie deeper or further out and lean its own way.
 3. *Green frames between the trees.* The outermost pixels of a card of many sprays all come from one line of the picture. `veg_card_sample` `rim` cuts them, in the depth pass and the colour pass alike; a card seen from its side no longer is a bright stroke.
 
-Measured at 3440 x 1400 (50 %), old and new by turns: the edge of a wood 11.06 -> 11.10 ms, inside one 11.27 -> 11.05; the trees' own passes +0.01 to +0.05. Shimmer of a held view without wind 21 % less, with wind the same. Full tree detail instead would have cost 0.8 ms at the edge of a wood, three quarters of the way (0.6) 0.2.
+Measured at 3440 x 1400 (50 %), old and new by turns: the edge of a wood 11.06 -> 11.10 ms, inside one 11.27 -> 11.05; the trees' own passes +0.01 to +0.05. Shimmer of a held view without wind 21 % less, with wind the same. On top of that every tree has a fifth more detail at half the resolution (`veg_lod_res_scale` 0.6 instead of 0.5; the owner: worth it): +0.2 ms at the edge of a wood and inside it, nothing measurable over open land. Full detail (0.8) would cost 0.8 ms.
 
 ## No nets and grids on trees (2026-12-31)
 
