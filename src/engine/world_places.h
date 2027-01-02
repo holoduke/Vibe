@@ -245,6 +245,12 @@ public:
     // How much of the formula's woods is left at (x, z): 0 on a place that wants none .. 1.
     float woods(float x, float z) const;
     // A tag's bit (0: no place has that tag).
+    // THE DRAWN SHAPES LAID INTO A MAP OF HEIGHTS (rows z0 .. z1 - 1 of a grid W wide, its first point at ox, oz, a point
+    // every `cell`): every point a shape's box holds, once, in the laying order - as the shader lays them over the formula.
+    // How many points changed. (The home tile's stored heights: places/world.cpp. Until 2027-01-02 that was two blocks with a
+    // box of numbers each, and the airfield's ended 46 m short of its terrace's broken edge: along 900 m of hillside what
+    // stands on the stored heights - stones, trees, people - hung up to 17 m over the ground as drawn.)
+    size_t lay_rows(float* h, int W, float ox, float oz, float cell, int z0, int z1) const;
     uint32_t tag(std::string_view name) const;
     const std::vector<Stamp>& stamps() const { return stamps_; }
     // THE SHADER'S COPY (GpuGround above). Whether the windows of `g` must be made again for a camera at `cam`

@@ -1336,3 +1336,32 @@ beyond the baked kilometre. They now read a picture of heights (terrain.md "The 
 | a meadow among hills, at eye height, 18:00 | 1.32 | 1.24 | 11.72 -> 11.51 |
 
 The pictures before and after show the same shadows, near and far. The program that reads the ground is a sixth smaller. A flight at 300 m/s: the frame times as before (median 6.4 ms, 1 in 100 over 14).
+
+## 2027-01-02: the ground from the air
+
+After the shadow the search for the ground itself (`terrain_hit`) was the largest thing that still asked the landscape's formula per pixel: beyond the mesh patches each ray walked down to the land, 5 to 15
+looks a pixel. It now walks by the stored heights and asks the formula once (terrain.md "The ground itself is found in the same pictures").
+
+| 400 m over the hills, `terrain_hit` in ms | |
+|---|---|
+| as it was | 1.98 |
+| no search at all (what there is to win) | 0.64 |
+| stored heights down to 30 m over the land, then the formula | 1.73 |
+| stored heights, and up to three looks at the formula inside the same loop | 1.63 |
+| stored heights, and ONE look after the loop | 1.13 |
+| stored heights alone (edges move, roads float) | 0.89 |
+
+The last but one is what is built; with the patches' own points settled the same way:
+
+| 3440 x 1400 | `terrain_hit` before | after | the whole frame |
+|---|---|---|---|
+| 120 m over the hills | 1.07 | 0.50 | 11.09 -> 10.60 |
+| 400 m over the hills | 1.98 | 1.28 | 10.88 -> 10.21 |
+| over the mountain pass | 1.78 | 1.38 | 10.46 -> 9.97 |
+| 900 m, toward the far range | 1.44 | 0.77 | 8.71 -> 8.00 |
+| 3000 m | 1.20 | 0.85 | 9.21 -> 9.02 |
+| at eye height | 0.31, 0.80 | 0.31, 0.77 | the same |
+
+**Worth remembering.** A heavy call inside a loop is run again for every group of pixels that reaches it at another step: three looks in the loop cost 0.5 ms more than one behind it, and not because of the
+two extra looks. Walk with something cheap, leave the loop, then ask. And a correction needs the land's own fall there, not the ray's slant: with the slant alone the snow's edge on the far range curled.
+

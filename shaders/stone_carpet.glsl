@@ -27,9 +27,9 @@ float scp_noise(vec2 wp, float k, vec2 off) {
     return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
 }
 #include "stony_land.glsl"
-float scp_stony(vec2 xz, float above) {
-    return stonyLand(scp_noise(xz, 1.0 / 520.0, vec2(91.0, 17.0)), scp_noise(xz, 1.0 / 170.0, vec2(7.0, 53.0)),
-                     scp_noise(xz, 1.0 / 47.0, vec2(29.0, 3.0)), above, xz.x, xz.y);
+float scp_stony(vec2 xz, float above, vec2 land) {      // land: the lie of the land and the loose rock there (stony_land.glsl stonyPlace)
+    return stonyPlace(scp_noise(xz, 1.0 / 520.0, vec2(91.0, 17.0)), scp_noise(xz, 1.0 / 170.0, vec2(7.0, 53.0)),
+                     scp_noise(xz, 1.0 / 47.0, vec2(29.0, 3.0)), above, xz.x, xz.y, land.x, land.y);
 }
 // a stone's size across (m) from its rank in the cell and a hash (0..1 within it): the power law's inverse, the blocks first
 float scp_power(float u, float lo, float hi, float alpha) {
@@ -41,8 +41,8 @@ float scp_rank_size(uint rank, float u, float per_cell) {
                              : scp_power(1.0 - (float(rank - kScpBlocks) + u) / (per_cell - float(kScpBlocks)), kScpSizeMin, kScpSizeMax, kScpAlpha);
 }
 // HOW STONY THE GROUND IS, 0..1: rock by the slope and the scree's patches (terrain_rm_main_ground.glsl "GROUND LAYERS"),
-// the stony high ground, the sandstone country. ny: the landscape's normal's y; wl: the water's level there.
-float scp_weight(vec2 xz, float h, float ny, float wl, float sand) {
+// the stony high ground, the sandstone country, slopes' feet and crests (land: scp_stony). ny: the landscape's normal's y; wl: the water's level there.
+float scp_weight(vec2 xz, float h, float ny, float wl, float sand, vec2 land) {
     if (h < wl + 0.25) return 0.0;
     float rockw = 1.0 - smoothstep(0.5, 0.8, ny);
     float hold  = smoothstep(0.28, 0.45, ny);
@@ -53,7 +53,7 @@ float scp_weight(vec2 xz, float h, float ny, float wl, float sand) {
     float high   = smoothstep(75.0, 95.0, h) * (0.25 + 0.75 * patchy);      // (round 2: over the grass's line)
     float w = max(scr, 0.65 * rock * (0.45 + 0.55 * patchy));
     w = max(w, max(0.45 * high, 0.75 * sand * (0.45 + 0.55 * patchy)));
-    w = max(w, 0.92 * scp_stony(xz, h - wl) * (0.45 + 0.55 * patchy));      // (the rich rocky stretches: stony_land.glsl)
+    w = max(w, 0.92 * scp_stony(xz, h - wl, land) * (0.45 + 0.55 * patchy));      // (the rich rocky stretches: stony_land.glsl)
     return clamp(w * hold, 0.0, 1.0);
 }
 float scp_clump(vec2 xz) { return smoothstep(0.25, 0.70, scp_noise(xz, 0.55, vec2(5.0, 9.0)) * 0.65 + scp_noise(xz, 1.7, vec2(2.0, 3.0)) * 0.35); }

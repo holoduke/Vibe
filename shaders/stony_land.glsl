@@ -34,5 +34,19 @@ STONY_FN float stonyLand(float a, float b, float c, float above, float x, float 
     float mountain = 0.95f * stonyStep(0.20f, 0.42f, n) * stonyStep(34.0f, 58.0f, above) * stonyStep(120.0f, 260.0f, out_m);
     return (stretch > mountain ? stretch : mountain) * (1.0f - 0.86f * stonyHeadland(x, z));
 }
+// ... AND BY HOW THE PLACE LIES (2027-01-02; engine/land_lie.h). By height alone a whole hill over 79 m was stony, its gullies and its knolls the same.
+// Water and soil gather in a hollow: the green climbs higher there and covers the stones; a crest is bare from lower down; and what breaks off steep
+// land gathers at its foot. lie: +1 in a hollow .. -1 on a crest; loose: the rock that gathers there, 0 .. 1.
+STONY_FN float stonyPlace(float a, float b, float c, float above, float x, float z, float lie, float loose) {
+    float half_up = above > 6.0f ? 0.5f * (above - 6.0f) : 0.0f;
+    float lift = lie > 0.0f ? (half_up < 18.0f ? half_up : 18.0f) * lie : 16.0f * lie;      // (land_lie.h lift: the trees' own)
+    float s = stonyLand(a, b, c, above - lift, x, z) * (1.0f - 0.55f * stonyStep(0.15f, 0.65f, lie) * (1.0f - stonyStep(0.10f, 0.40f, loose)));
+    return s > loose ? s : loose;
+}
+// BARE ROCK ON A SHARP CREST: how much steeper the ground counts there than it is, where rock or soil is decided by the slope (taken off its
+// normal's y). n: the patches, 0 .. 1.
+STONY_FN float stonyBare(float lie, float loose, float n) {
+    return 0.42f * stonyStep(0.45f, 0.72f, -lie) * stonyStep(0.10f, 0.45f, loose) * stonyStep(0.40f, 0.62f, n);
+}
 #undef STONY_FN
 #endif

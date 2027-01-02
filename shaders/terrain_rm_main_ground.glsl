@@ -153,7 +153,7 @@
             // On a steep slope (from about 45 degrees) the picture laid out from above shows as streaks down the
             // slope: there its colour and normal are read two levels up (a patch of colour, no streak left in it)
             // and the scan gives back all that is finer.
-            float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y);
+            float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y - rm_bare(pos.xz));
             trk_rock = rockw;
             float far_s = 1.0 - smoothstep(20.0, 30.0, t), far_e = 1.0 - smoothstep(5.0, 9.0, t);
             float sm = rm_scree(pos, rockw), lw_;
@@ -255,7 +255,7 @@
     if (rm_baked && t > 6.0 && t < 2200.0 && !water_only && hw_pave < 0.5 && sand_cov < 0.5 && g_snow < 0.3 && !RMDBG(2)) {
         vec3 gm;
         if (rm_bake_macro_n(pos, t, gm)) {
-            float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y);
+            float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y - rm_bare(pos.xz));
             // (from where the block above lets go: earth at 5 - 9 m, rock at 20 - 30. It began at 20 for both: earth between was the bare picture)
             float ers  = max(smoothstep(0.15, 0.6, rockw), grn_scree);
             float kf   = smoothstep(mix(5.0, 20.0, ers), mix(10.0, 32.0, ers), t) * (1.0 - smoothstep(1300.0, 2200.0, t));
@@ -599,7 +599,7 @@
             det_dry = smoothstep(0.40, 0.62, det_dry);
             int kEarth = kSoil;
             if (floor_here) kSoil = kWoodFloor + int(wf_pine);
-            float rockw = 1.0 - smoothstep(0.5, 0.8, nor.y);
+            float bare_rock = rm_bare(pos.xz), rockw = 1.0 - smoothstep(0.5, 0.8, nor.y - bare_rock);
             float fp = t * 2.0 * scene.viewport.w;                       // ~metres per pixel
             float bL = max(log2(t / 6.0) * 0.5, 0.0);                    // band: 0 to 6 m, +1 per four times the distance
             float bi = floor(bL), bw = smoothstep(0.0, 1.0, bL - bi);
@@ -784,7 +784,7 @@
                 // scree: where the slope is between turf and rock, in patches of a few metres
                 // (and in the rich rocky stretches away from the volcano, on ground of any slope: rm_scree, the frame's grain reads the same)
                 float sm = (1.0 - g_rm_tidy) * clamp(1.0 - rm_road.x - rm_road.y, 0.0, 1.0);
-                if (sm > 0.01) sm *= rm_scree(pos, 1.0 - smoothstep(0.5, 0.8, slope_n.y));
+                if (sm > 0.01) sm *= rm_scree(pos, 1.0 - smoothstep(0.5, 0.8, slope_n.y - bare_rock));
 #ifdef VIBE_BAKE
                 // (what has come down off a rock wall lies at its foot, thinning out in patches: a lawn's edge ran along the rock like a green ribbon)
                 sm = max(sm, 0.72 * g_wall_foot);

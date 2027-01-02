@@ -396,6 +396,30 @@ float Registry::woods(float x, float z) const {
     return w;
 }
 
+size_t Registry::lay_rows(float* h, int W, float ox, float oz, float cell, int z0, int z1) const {
+    size_t n = 0;
+    std::vector<glm::ivec2> runs;      // (the points of a row inside a box: first, last)
+    for (int z = z0; z < z1; ++z) {
+        const float wz = oz + float(z) * cell;
+        runs.clear();
+        for (const Stamp& s : stamps_) {
+            if (s.kind == Stamp::Woods || s.unseen || wz < s.box.y || wz > s.box.w) continue;
+            const glm::ivec2 r((std::max)(0, int(std::floor((std::max)((s.box.x - ox) / cell, 0.0f)))), (std::min)(W - 1, int(std::ceil((std::min)((s.box.z - ox) / cell, float(W))))));
+            if (r.x <= r.y) runs.push_back(r);
+        }
+        std::sort(runs.begin(), runs.end(), [](const glm::ivec2& a, const glm::ivec2& b) { return a.x < b.x; });
+        int next = 0;      // (boxes lie over each other: a point is laid once)
+        for (const glm::ivec2& r : runs)
+            for (int x = (std::max)(r.x, next); x <= r.y; ++x) {
+                float& v = h[size_t(z) * size_t(W) + size_t(x)];
+                const float nv = ground(v, ox + float(x) * cell, wz, 0u, 0u, true);
+                if (nv != v) { v = nv; ++n; }
+                next = x + 1;
+            }
+    }
+    return n;
+}
+
 uint32_t Registry::tag(std::string_view name) const {
 
     for (size_t i = 0; i < tag_names_.size(); ++i) if (tag_names_[i] == name) return 1u << i;

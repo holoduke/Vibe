@@ -114,11 +114,12 @@ struct Schedule {
 namespace land_rule {
 #include "../../shaders/stony_land.glsl"
 }
-inline float stony(float x, float z, float above) {      // stone_carpet.glsl scp_stony
-    return land_rule::stonyLand(noise(x, z, 1.0f / 520.0f, 91.0f, 17.0f), noise(x, z, 1.0f / 170.0f, 7.0f, 53.0f),
-                                noise(x, z, 1.0f / 47.0f, 29.0f, 3.0f), above, x, z);
+inline float stony(float x, float z, float above, float lie = 0.0f, float loose = 0.0f) {      // stone_carpet.glsl scp_stony
+    return land_rule::stonyPlace(noise(x, z, 1.0f / 520.0f, 91.0f, 17.0f), noise(x, z, 1.0f / 170.0f, 7.0f, 53.0f),
+                                noise(x, z, 1.0f / 47.0f, 29.0f, 3.0f), above, x, z, lie, loose);
 }
-inline float weight(float x, float z, float h, float ny, float wl, float sand) {
+// lie, loose: how the place lies and what gathers there (engine/land_lie.h)
+inline float weight(float x, float z, float h, float ny, float wl, float sand, float lie = 0.0f, float loose = 0.0f) {
     if (h < wl + 0.25f) return 0.0f;                                    // (not in or at the water)
     const float rockw = 1.0f - sstep(0.5f, 0.8f, ny);
     const float hold  = sstep(0.28f, 0.45f, ny);                        // (faces over ~70 degrees hold none; 55 - 70: knobs let into the face - carpet_place)
@@ -129,7 +130,7 @@ inline float weight(float x, float z, float h, float ny, float wl, float sand) {
     const float high   = sstep(75.0f, 95.0f, h) * (0.25f + 0.75f * patchy);      // (round 2: over the grass's line - 62 m put stones on the meadows by the mall)
     float w = std::fmax(scr, 0.65f * rock * (0.45f + 0.55f * patchy));
     w = std::fmax(w, std::fmax(0.45f * high, 0.75f * sand * (0.45f + 0.55f * patchy)));
-    w = std::fmax(w, 0.92f * stony(x, z, h - wl) * (0.45f + 0.55f * patchy));
+    w = std::fmax(w, 0.92f * stony(x, z, h - wl, lie, loose) * (0.45f + 0.55f * patchy));
     return std::fmin(std::fmax(w * hold, 0.0f), 1.0f);
 }
 // The clumps: stones gather in drifts a metre or two across with sparser soil between.

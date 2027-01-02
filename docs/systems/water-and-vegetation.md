@@ -131,6 +131,25 @@ On an even slope and on a plain it is 0 and nothing changes. What goes by it:
 The number of trees stayed the same (three places from the air: 55.5 -> 55.2, 70.0 -> 70.5, 44.5 -> 45.5 thousand); they stand elsewhere. Roads, places, the trail and
 everything else that keeps trees away come first, as before.
 
+### Loose rock and bare crests (2027-01-02)
+
+Stones too went by height and noise alone: over 79 m a whole hill was stony, its gullies and its knolls the same, and below that none lay where they fall. A second number, **loose, 0 .. 1**
+(`land_lie::loose`), says where rock gathers: at the foot of land steeper than about 27 - 39 degrees, thinning out over some 40 m, and on a sharp crest, where wind and rain
+took the soil. What goes by it, always together with the lie of the land:
+
+| what | at a slope's foot | on a crest | in a hollow | where |
+|---|---|---|---|---|
+| how stony the land is | as stony as `loose` | from 16 m lower down | from up to 18 m higher, and half of it under the soil | `stony_land.glsl stonyPlace` (C++ and shader): `rm_rocky`, `scp_stony`, `scarpet::stony` |
+| the ground | rubble, in patches (`rm_scree`) | **bare rock** in patches of some 10 m, rubble round them: the ground counts as steeper there (`stonyBare`, `rm_bare`) | as it was | `terrain_rm_main_ground.glsl`, `getMaterial` |
+| loose stones, blocks of 0.3 - 3 m | more, and larger | more | fewer | `stone_carpet.glsl`, `places/objects.cpp` |
+| blocks and slabs from the scans | in a fan, half sunk, where it is gentler than 26 degrees | low slabs | none | `nature/rock_flats.cpp flats_by_land` |
+| the turf | gives way to the stones | none on bare rock | climbs up to 18 m higher | `tuft_place.comp` |
+
+None round the castle and on the volcano (both have their own), little on the green headland (`land_lie::loose_room`), none near ground that is dead level: no land is, so it was levelled for
+building and its edge is no crest. 16 % of home's land has some. In the map it is the third channel of picture 0; the flora grid packs it with the lie (`fl_grid`). `VIBE_NO_LOOSE_ROCK=1`: without it.
+
+### How it is kept
+
 - **One lattice for everybody.** The card reads a picture of 1024 x 1024 points round the eye (`terrain/land_map.cpp`, binding 90, `land_map.glsl land_lie`; two more with heights alone: terrain.md "The land's shadow reads no formula any more"); a streamed cell
   reads its copy in memory, or works the same numbers out from heights of its own (25 x 25) where the map is not there yet or on another chart; the home tile has a lattice of
   its own at start-up. The numbers are the same bit for bit (test `[landlie]`), so a tree does not depend on who asked first.

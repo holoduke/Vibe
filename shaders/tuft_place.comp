@@ -736,7 +736,8 @@ bool stone_column_outside(vec4 side, vec2 xz, float pad) {
     return dot(plane.xy, xz) + plane.z < -pad * (w.x + w.y);
 }
 
-vec3 fl_grid(vec2 xz);
+vec4 fl_grid(vec2 xz);
+float fl_lift(float h, float lie) { return min(0.5 * max(h - pc.misc.z - 6.0, 0.0), 18.0) * max(lie, 0.0); }      // (the turf climbs higher in a hollow: land_lie.h lift)
 
 // The surveyed ground on Mount Bruna. Off the cone, and with
 // VIBE_NO_BRUNA_LITTER, `land` is 0 and no texture is read.
@@ -881,7 +882,7 @@ void carpet_place(uint PB, uint idx) {
     vec3  Nn = normalize(vec3(ground_h(xz - vec2(e, 0.0)) - ground_h(xz + vec2(e, 0.0)), 2.0 * e,
                               ground_h(xz - vec2(0.0, e)) - ground_h(xz + vec2(0.0, e))));
     float wl = pc.misc.z + sea_at(PB, xz).y;
-    float w  = scp_weight(xz, h, Nn.y, wl, sand_ground(xz));
+    float w  = scp_weight(xz, h, Nn.y, wl, sand_ground(xz), fl_grid(xz).zw);
     // The foot of a face lies full of what broke off it, its rim less so; the largest up to half a metre.
     vec2 clf = h > wl - 0.4 && h < 150.0 ? cliff_near(xz, h) : vec2(0.0);
     clf *= smoothstep(0.28, 0.45, Nn.y) * (1.0 - smoothstep(0.0, 0.35, sand_ground(xz)));
@@ -1163,13 +1164,13 @@ void carpet_place(uint PB, uint idx) {
 // features, the cars, the hard ground; it ends in the snow. Records go to the lists of the slot's mesh (species 0..14, 45..48;
 // 15 and 36 for its blade plants, which keep their own colour: blue + 2). scatter.vert reads a negative size as GPU-placed.
 // THE FLORA GRID (plant_gpu.cpp): par[par[0].w] = origin x z, step, n; then two nodes a vec4 (forest and, in
-// its whole part, the lie of the land in 255 steps; river distance).
-vec3 fl_grid_node(uint G, ivec2 i, int n) {
+// its whole part, the lie of the land in 255 steps and loose rock in 31; river distance).
+vec4 fl_grid_node(uint G, ivec2 i, int n) {
     int k = i.y * n + i.x;
     vec4 r = par[G + 1u + uint(k >> 1)];
     vec2 v = (k & 1) == 0 ? r.xy : r.zw;
-    float lie = floor(v.x * 0.5);
-    return vec3(v.x - 2.0 * lie, v.y, lie / 127.5 - 1.0);
+    float whole = floor(v.x * 0.5), loose = floor(whole / 256.0);
+    return vec4(v.x - 2.0 * whole, v.y, (whole - 256.0 * loose) / 127.5 - 1.0, loose / 31.0);
 }
 bool fl_grid_inside(vec2 xz) {     // (the flora grid covers xz: its forest is known there)
     uint G = uint(par[0].w + 0.5);
@@ -1178,16 +1179,16 @@ bool fl_grid_inside(vec2 xz) {     // (the flora grid covers xz: its forest is k
     vec2 g = (xz - H.xy) / max(H.z, 1.0);
     return all(greaterThanEqual(g, vec2(0.0))) && all(lessThan(g, vec2(H.w - 1.001)));
 }
-vec3 fl_grid(vec2 xz) {                   // x the forest's density, y the distance to a river (m), z the lie of the land (+1 a hollow .. -1 a crest)
+vec4 fl_grid(vec2 xz) {                   // x the forest's density, y the distance to a river (m), z the lie of the land (+1 a hollow .. -1 a crest), w loose rock (land_lie.h)
     uint G = uint(par[0].w + 0.5);
-    if (G == 0u) return vec3(0.0, 1e4, 0.0);
+    if (G == 0u) return vec4(0.0, 1e4, 0.0, 0.0);
     vec4 H = par[G];
     int  n = int(H.w + 0.5);
     vec2 g = (xz - H.xy) / max(H.z, 1.0);
-    if (n < 2 || any(lessThan(g, vec2(0.0))) || any(greaterThan(g, vec2(float(n) - 1.001)))) return vec3(0.0, 1e4, 0.0);
+    if (n < 2 || any(lessThan(g, vec2(0.0))) || any(greaterThan(g, vec2(float(n) - 1.001)))) return vec4(0.0, 1e4, 0.0, 0.0);
     ivec2 i = ivec2(floor(g));
     vec2 fr = g - vec2(i);
-    vec3 a = fl_grid_node(G, i, n), b = fl_grid_node(G, i + ivec2(1, 0), n), c = fl_grid_node(G, i + ivec2(0, 1), n), d = fl_grid_node(G, i + ivec2(1, 1), n);
+    vec4 a = fl_grid_node(G, i, n), b = fl_grid_node(G, i + ivec2(1, 0), n), c = fl_grid_node(G, i + ivec2(0, 1), n), d = fl_grid_node(G, i + ivec2(1, 1), n);
     return mix(mix(a, b, fr.x), mix(c, d, fr.x), fr.y);
 }
 // Bruna's old soil supports plants above the lowland summer snow line.
@@ -1197,6 +1198,7 @@ float brunaUnderstory(vec2 xz,float h,float trees) {
     if (h<65. || xz.x>=-360. || xz.x<=-7100. || xz.y<=340. || xz.y>=6960.) return 0.;
     return smoothstep(65.,108.,h)*smoothstep(.10,.43,trees);
 }
+vec2 g_fl_land = vec2(0.0);      // (fl_ground: the lie of the land and the loose rock there)
 // The ground's facts for the community rule at xz (h the ground's height there, Nn its normal).
 FlGround fl_ground(uint PB, vec2 xz, float h, vec3 Nn, bool home) {
     FlGround g;
@@ -1206,7 +1208,8 @@ FlGround fl_ground(uint PB, vec2 xz, float h, vec3 Nn, bool home) {
     g.hw = h - (pc.misc.z + so.y);
     g.slope = 90.0 - Nn.y * 90.0;
     g.sunny = Nn.z;
-    vec3 fg = fl_grid(xz);
+    vec4 fg = fl_grid(xz);
+    g_fl_land = fg.zw;
     g.forest = fg.x;
     if (home) g.forest = max(g.forest, textureLod(u_shade, xz / kSide + 0.5, 0.0).r);
     g.river = fg.y;
@@ -1299,7 +1302,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         if (hk > 0.0 && cl_hash01(cell_id, 0x58000000u + cand, kind_k) < 0.4 + 0.6 * hk) return;
     }
     float carpet = 0.0;
-    if (pc.misc.w > 2.5) carpet = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - kept);
+    if (pc.misc.w > 2.5) carpet = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0, g_fl_land) * scp_clump(xz) * (1.0 - kept);
     if (fl_excluded(grows, G.hw, carpet, false)) return;
     if (carpet > 0.03 && cl_hash01(cell_id, 0x5D000000u + cand, kind_k) < carpet) return;
     if (fl_sb > 0.01 && cl_hash01(cell_id, 0x5F000000u + cand, kind_k) < fl_sb * 1.3) return;      // (THE STONY STREAM BANKS: the wet plants stand at the band's top, not on the gravel)
@@ -1794,7 +1797,7 @@ void main() {
             brunaTurf=brunaUnderstory(xz,h0,fl_grid(xz).x);
         if (hkind == 0 && P_LAWN < 1.5) verge = near_verge(nfa, kept);      // (the turf)
         shore_k = shore_turf(xz, h0 - pc.misc.z);
-        grows = shore_k * (planted || hkind > 0 || nf_range() ? 1.0 : max(max(.54*brunaTurf, hill_turf(h0)),1.0 - smoothstep(52.0, 70.0, h0 > 52.0 ? h0 - max(40.0 * stonyHeadland(xz.x, xz.y), kValleyLow * green_valley(xz)) : h0))) *      // (the long range: its bake says where the turf ends)
+        grows = shore_k * (planted || hkind > 0 || nf_range() ? 1.0 : max(max(.54*brunaTurf, hill_turf(h0)),1.0 - smoothstep(52.0, 70.0, h0 > 52.0 ? h0 - max(max(40.0 * stonyHeadland(xz.x, xz.y), kValleyLow * green_valley(xz)), fl_lift(h0, fl_grid(xz).z)) : h0))) *      // (the long range: its bake says where the turf ends)
                 (verge >= 0.0 ? verge_tuft(xz, verge) : smoothstep(0.25, 0.75, nfa)) * fieldw * (1.0 - smoothstep(0.05, 0.6, root));
     } else {
         if (!home) return;
@@ -1934,9 +1937,14 @@ void main() {
     }
     // THE STONE CARPET (2026-12-13; pc.misc.w > 2.5 while it is drawn): the grass gives way where the stones lie thick -
     // the same rule and clumps (stone_carpet.glsl). Only the dense near layer needs to displace grass.
+    vec2 land = !planted && P_LAWN < 2.5 && hkind == 0 ? fl_grid(xz).zw : vec2(0.0);
+    // (bare rock on a sharp crest: terrain_rm_shading_helpers.glsl rm_bare, the same patches)
+    if (land.x < -0.45 && land.y > 0.1 &&
+        cl_hash01(cell_id, 0x53000000u + candidate, kind_k) < smoothstep(0.06, 0.22, stonyBare(land.x, land.y, tile_noise2(xz, 0.071, vec2(19.0, 7.0)) * 0.65 + tile_noise2(xz, 0.31, vec2(3.0, 51.0)) * 0.35)))
+        return;
     if (!planted && P_LAWN < 2.5 && hkind == 0 && pc.misc.w > 2.5 && d3 < 45.0) {
-        float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3)) * (1.0 - kept);
-        sw = max(sw, 1.45 * scp_stony(xz, h - pc.misc.z) * smoothstep(0.34, 0.66, scp_noise(xz, 0.19, vec2(57.0)) * 0.7 + scp_noise(xz, 0.71, vec2(11.0)) * 0.3) * (1.0 - smoothstep(30.0, 45.0, d3)));      // (where the ground shows its scree)
+        float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0, land) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3)) * (1.0 - kept);
+        sw = max(sw, 1.45 * scp_stony(xz, h - pc.misc.z, land) * smoothstep(0.34, 0.66, scp_noise(xz, 0.19, vec2(57.0)) * 0.7 + scp_noise(xz, 0.71, vec2(11.0)) * 0.3) * (1.0 - smoothstep(30.0, 45.0, d3)));      // (where the ground shows its scree)
         if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + candidate, kind_k) < 0.45 * sw) return;      // (round 2: 0.45, was 0.8 - blades stand among the stones and over some of them)
     }
     // under water (the debris: the water's own level there - the sea stands under the datum, THE SEA)
@@ -1959,7 +1967,7 @@ void main() {
             line=0.; // the lowland dry band doesn't apply here
         }
         if (nf_range() && nf_inside(xz)) { keep = 1.0; line = 0.0; }
-        if (P_LAWN > 0.5 && P_LAWN < 2.5 && home && hkind == 0) keep *= max(1.0 - smoothstep(55.0, 75.0, h > 55.0 ? h - kValleyLow * green_valley(xz) : h), hill_turf(h));      // (not the debris: needles lie where no grass grows)
+        if (P_LAWN > 0.5 && P_LAWN < 2.5 && home && hkind == 0) keep *= max(1.0 - smoothstep(55.0, 75.0, h > 55.0 ? h - max(kValleyLow * green_valley(xz), fl_lift(h, fl_grid(xz).z)) : h), hill_turf(h));      // (not the debris: needles lie where no grass grows)
     }
     // Winter (P_FADE2.z = the snow cover, 0..1): the sheet of snow lies 9 - 64 cm deep
     // (snow_depth.glsl), so short grass is under it and long grass

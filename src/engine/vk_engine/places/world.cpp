@@ -41,8 +41,6 @@
 #include "engine/highway.h"
 #include "engine/stream_keep.h"
 #include "engine/ramp_wall.h"
-#include "engine/airfield.h"
-#include "engine/quarry.h"
 #include "engine/texture.h"
 #include "engine/static_cells.h"
 #include "engine/home_ground_dump.h"
@@ -471,47 +469,19 @@ void SitesSys::init_world() {
                 log::infof("[stream banks] grid: %d footprint-edge cells in the water, %d seam cells", edge_bad, seam);
             }
         } WTM();
-        // The airfield's terrace inside the home tile (engine/airfield.h): the shader makes it
-        // from the formula (wm_airfield) and adds (ground - baseline) from the bake, so it is cut
-        // into both, by the same rule - as a road's shelf below. (Before the shelf: the formula
-        // has the terrace inside the road.)
+        // THE PLACES' GROUND INSIDE THE HOME TILE - the airfield's terrace and paving, the quarry's pit, benches and yard, whatever
+        // a places file lays there (engine/world_places.h). The shader makes it from the formula (wm_stamps) and adds
+        // (ground - baseline) from the bake, so it is laid into both, by the same rule - as a road's shelf below. (Before the
+        // shelf: the formula has the terrace inside the road.)
         {
             const int Wv = hm.width();
             const bool base_ok = terrain_baseline.size() == hm.heights.size();
-            size_t cut = 0;
-            const places::Registry& PL = places::home();
-            const uint32_t af_tag = PL.tag("airfield");
-            const int x0 = std::max(0, int((airfield::kBox[0] - hm.origin_x) / hm.cell)), x1 = std::min(Wv - 1, int((airfield::kBox[2] - hm.origin_x) / hm.cell) + 1);
-            const int z0 = std::max(0, int((airfield::kBox[1] - hm.origin_z) / hm.cell)), z1 = std::min(Wv - 1, int((airfield::kBox[3] - hm.origin_z) / hm.cell) + 1);
-            for (int z = z0; z <= z1; ++z)
-                for (int x = x0; x <= x1; ++x) {
-                    const size_t k = size_t(z) * Wv + x;
-                    const float wx = hm.origin_x + float(x) * hm.cell, wz = hm.origin_z + float(z) * hm.cell;
-                    // (the airfield's ground shapes: levels/city/world/home.places, tag `airfield` - engine/world_places.h)
-                    const float nh = PL.ground(hm.heights[k], wx, wz, 0u, af_tag);
-                    if (nh != hm.heights[k]) { hm.heights[k] = nh; ++cut; }
-                    if (base_ok) terrain_baseline[k] = PL.ground(terrain_baseline[k], wx, wz, 0u, af_tag);
-                }
-            log::infof("[airfield] its terrace cut into %zu cells of the home tile", cut);
-        } WTM();
-        // The sandstone quarry (engine/quarry.h): its pit, benches, ramp and yard, the same way.
-        {
-            const int Wv = hm.width();
-            const bool base_ok = terrain_baseline.size() == hm.heights.size();
-            size_t cut = 0;
-            const uint32_t qr_tag = places::home().tag("quarry");
-            const int x0 = std::max(0, int((quarry::kBox[0] - hm.origin_x) / hm.cell)), x1 = std::min(Wv - 1, int((quarry::kBox[2] - hm.origin_x) / hm.cell) + 1);
-            const int z0 = std::max(0, int((quarry::kBox[1] - hm.origin_z) / hm.cell)), z1 = std::min(Wv - 1, int((quarry::kBox[3] - hm.origin_z) / hm.cell) + 1);
-            for (int z = z0; z <= z1; ++z)
-                for (int x = x0; x <= x1; ++x) {
-                    const size_t k = size_t(z) * Wv + x;
-                    const float wx = hm.origin_x + float(x) * hm.cell, wz = hm.origin_z + float(z) * hm.cell;
-                    // (the quarry's ground: levels/city/world/home.places, tag `quarry` - a `ground feature`)
-                    const float nh = places::home().ground(hm.heights[k], wx, wz, 0u, qr_tag);
-                    if (nh != hm.heights[k]) { hm.heights[k] = nh; ++cut; }
-                    if (base_ok) terrain_baseline[k] = places::home().ground(terrain_baseline[k], wx, wz, 0u, qr_tag);
-                }
-            log::infof("[quarry] its pit and yard cut into %zu cells of the home tile (%.2f m a cell)", cut, double(hm.cell));
+            std::atomic<size_t> cut{0};
+            jobs::parallel_for(Wv, 64, [&](int r0, int r1) {
+                cut += places::home().lay_rows(hm.heights.data(), Wv, hm.origin_x, hm.origin_z, hm.cell, r0, r1);
+                if (base_ok) places::home().lay_rows(terrain_baseline.data(), Wv, hm.origin_x, hm.origin_z, hm.cell, r0, r1);
+            });
+            log::infof("[places] their ground laid into %zu cells of the home tile (%.2f m a cell)", cut.load(), double(hm.cell));
         } WTM();
         // A road's shelf inside the home tile (the castle lane: engine/highway.h). The tile's
         // ground is these baked heights, so the shelf is cut into them - and into the BASELINE

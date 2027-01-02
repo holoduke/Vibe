@@ -444,16 +444,23 @@ float grassCastShadow(vec3 pos, vec3 sunDir) {
 // affects both blades and the green underground tint in lock-step.
 // Altitude + water gating stay per-pixel since they need terrainY.
 #include "stony_land.glsl"
-float rm_stony(vec3 p) {
-    return stonyLand(tile_noise2(p.xz, 1.0 / 520.0, vec2(91.0, 17.0)), tile_noise2(p.xz, 1.0 / 170.0, vec2(7.0, 53.0)),
-                     tile_noise2(p.xz, 1.0 / 47.0, vec2(29.0, 3.0)), p.y - scene.water_params.y, p.x, p.z);
+float rm_stony(vec3 p, vec2 land) {
+    return stonyPlace(tile_noise2(p.xz, 1.0 / 520.0, vec2(91.0, 17.0)), tile_noise2(p.xz, 1.0 / 170.0, vec2(7.0, 53.0)),
+                     tile_noise2(p.xz, 1.0 / 47.0, vec2(29.0, 3.0)), p.y - scene.water_params.y, p.x, p.z, land.x, land.y);
+}
+// How stony the land is by where it lies: the rich stretches of home's land, and what gathers at slopes' feet and on crests anywhere (land_map.glsl)
+float rm_rocky(vec3 p) { vec2 land = land_lie_loose(p.xz); return rm_far_chart() ? land.y : rm_stony(p, land); }
+// Bare rock on the sharp crests: how much steeper the ground counts there (stony_land.glsl stonyBare; tuft_place.comp keeps the grass off it)
+float rm_bare(vec2 p) {
+    vec2 land = land_lie_loose(p);
+    return land.x < -0.45 && land.y > 0.1 ? stonyBare(land.x, land.y, tile_noise2(p, 0.071, vec2(19.0, 7.0)) * 0.65 + tile_noise2(p, 0.31, vec2(3.0, 51.0)) * 0.35) : 0.0;
 }
 // WHERE SCREE LIES, 0 .. 1 (rockw: the share of rock by the slope): in patches where the slope is between turf and rock, and on ground of
 // any slope in the stony stretches (stony_land.glsl). ONE rule for the bake, which lays it, and for the frame, which puts its fine grain
 // back per pixel (2026-12-29: that one did not know the stony stretches and gave their stones the earth's grain - a mush).
 float rm_scree(vec3 p, float rockw) {
     float top = 1.0 - smoothstep(0.62, 0.95, rockw), w = smoothstep(0.06, 0.32, rockw) * top;
-    float st = rm_far_chart() ? 0.0 : rm_stony(p) * top;
+    float st = rm_rocky(p) * top;
     if (w <= 0.01 && st <= 0.01) return 0.0;
     float n = tile_noise2(p.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(p.xz, 0.71, vec2(11.0)) * 0.3;
     return max(w * smoothstep(0.34, 0.60, n), 0.94 * st * smoothstep(0.30, 0.62, n));
@@ -837,7 +844,8 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     grass = lie_tone(grass, lie);
     // Shoulders shed soil more readily than sheltered slopes. Keep the
     // photographed relief visible through the broken edge of the turf.
-    rock_edge = upland * (0.12 * exposure + 0.06 * (local - 0.5));
+    float bare_rock = lie < -0.2 ? rm_bare(pos.xz) : 0.0;
+    rock_edge = upland * (0.12 * exposure + 0.06 * (local - 0.5)) + bare_rock;
 #endif
     vec3 snow  = vec3(0.62, 0.65, 0.70);
     vec3 sand  = scene.terrain_sand_color.rgb;
@@ -882,6 +890,9 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     // can read as bright lit-green near the player and a darker
     // muted hue at distance (or whatever the user picks).
     float grass_amt = grassEligibility(pos.xz, h);
+#ifndef VIBE_WATER
+    grass_amt *= 1.0 - smoothstep(0.06, 0.22, bare_rock);
+#endif
 #ifdef VIBE_BAKE
     float cam_d     = g_bake_cam_d;      // (the baked ground texture: the level's own distance - terrain_rm_bake.glsl)
 #else

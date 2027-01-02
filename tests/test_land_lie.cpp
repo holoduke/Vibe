@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/land_lie.h"
+#include "engine/stone_carpet.h"
 
 #include <cmath>
 #include <fstream>
@@ -87,4 +88,67 @@ TEST_CASE("The land's pictures: the shader reads the metres that were written, a
     CHECK(reach(4.0f, 192.0f, 64.0f) > 1700.0f);
     CHECK(reach(16.0f, 512.0f, 256.0f) > 7000.0f);
     CHECK(reach(64.0f, 2048.0f, 1024.0f) > 28000.0f);
+}
+
+// Loose rock (land_lie.h loose): a slope falling to a plain along x, its foot at node `foot`.
+TEST_CASE("Loose rock gathers at a steep slope's foot and on a crest, not on the plain, the gentle slope or round a levelled plot", "[landlie]") {
+    constexpr int n = 41, foot = 20;
+    const auto rock = [&](auto&& height, std::vector<float>* lie_out = nullptr) {
+        std::vector<float> h(size_t(n) * n), out;
+        for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) h[size_t(j) * n + size_t(i)] = height(float(i) * 16.0f, float(j) * 16.0f);
+        const auto lie = numbers(n, 0.0f, height);
+        land_lie::loose(h.data(), lie.data(), n, n, 0.0f, out);
+        if (lie_out) *lie_out = lie;
+        return out;
+    };
+    const auto at = [&](const std::vector<float>& v, int i) { return v[size_t(20) * n + size_t(i)]; };
+    const float fx = float(foot) * 16.0f;
+    // (the plain rises a little, as land does)
+    const auto steep = rock([&](float x, float z) { return 40.0f + 0.01f * (x + z) + 0.9f * std::max(fx - x, 0.0f); });
+    CHECK(at(steep, foot) > 0.4f);
+    CHECK(at(steep, foot + 1) < at(steep, foot));
+    CHECK(at(steep, foot + 6) == 0.0f);
+    CHECK(at(steep, foot - 8) < 0.6f);              // (the slope itself: its own rules)
+    const auto gentle = rock([&](float x, float z) { return 40.0f + 0.01f * (x + z) + 0.3f * std::max(fx - x, 0.0f); });
+    for (int i = 6; i < n - 6; ++i) CHECK(at(gentle, i) == 0.0f);
+    const auto crest = rock([&](float x, float z) { return 90.0f + 0.05f * z - 0.45f * std::fabs(x - fx); });
+    CHECK(at(crest, foot) > 0.4f);
+    CHECK(at(crest, foot + 8) == 0.0f);
+    // A plot cut out of the hill and made level: neither its edge nor the two nodes beside it
+    const auto plot = rock([&](float x, float z) { return x > fx - 1.0f ? 40.0f : 40.0f + 0.01f * z + 0.9f * (fx - x); });
+    for (int i = foot - 1; i < n - 6; ++i) CHECK(at(plot, i) == 0.0f);
+    // Under water and on the beach there is none
+    const auto shore = rock([&](float x, float z) { return 1.0f + 0.005f * z + 0.9f * std::max(fx - x, 0.0f); });
+    CHECK(at(shore, foot) == 0.0f);
+}
+
+TEST_CASE("How stony a place is: a hollow's soil covers the stones, a crest is bare from lower down", "[landlie]") {
+    using namespace scarpet;
+    for (float x = -900.0f; x < 900.0f; x += 173.0f) {
+        const float flat = stony(x, 300.0f, 62.0f);
+        CHECK(stony(x, 300.0f, 62.0f, 0.0f, 0.0f) == flat);
+        CHECK(stony(x, 300.0f, 62.0f, 0.9f, 0.0f) <= flat);
+        CHECK(stony(x, 300.0f, 62.0f, -0.9f, 0.0f) >= flat);
+        CHECK(stony(x, 300.0f, 20.0f, 0.5f, 0.7f) >= 0.7f);      // (a slope's foot, in a hollow or not)
+    }
+    using land_rule::stonyBare;
+    CHECK(stonyBare(-0.9f, 0.8f, 0.8f) > 0.4f);
+    CHECK(stonyBare(-0.9f, 0.0f, 0.8f) == 0.0f);      // (the castle, the volcano, a levelled plot: loose is 0 there)
+    CHECK(stonyBare(-0.9f, 0.8f, 0.3f) == 0.0f);
+    CHECK(stonyBare(0.3f, 0.8f, 0.8f) == 0.0f);
+    // The flora grid packs forest, lie and loose into one number; the card takes them apart the same way.
+    const auto text = [](const char* p) { std::ifstream f(std::string(VIBE_SOURCE_DIR) + p); std::stringstream ss; ss << f.rdbuf(); return ss.str(); };
+    CHECK(text("/src/engine/vk_engine/nature/plant_gpu.cpp").find("2.0f * std::round(127.5f * (lie + 1.0f)) + 512.0f * std::round(31.0f *") != std::string::npos);
+    CHECK(text("/shaders/tuft_place.comp").find("(whole - 256.0 * loose) / 127.5 - 1.0, loose / 31.0") != std::string::npos);
+    for (int lo = 0; lo <= 31; ++lo)
+        for (int li = 0; li <= 255; li += 5) {
+            const float v = 0.625f + 2.0f * float(li) + 512.0f * float(lo), whole = std::floor(v * 0.5f), loose = std::floor(whole / 256.0f);
+            CHECK((loose == float(lo) && whole - 256.0f * loose == float(li) && v - 2.0f * whole == 0.625f));
+        }
+}
+
+TEST_CASE("The bare rock on a crest is the same patches for the ground and for the grass", "[landlie]") {
+    const auto text = [](const char* p) { std::ifstream f(std::string(VIBE_SOURCE_DIR) + p); std::stringstream ss; ss << f.rdbuf(); return ss.str(); };
+    CHECK(text("/shaders/terrain_rm_shading_helpers.glsl").find("tile_noise2(p, 0.071, vec2(19.0, 7.0)) * 0.65 + tile_noise2(p, 0.31, vec2(3.0, 51.0)) * 0.35") != std::string::npos);
+    CHECK(text("/shaders/tuft_place.comp").find("tile_noise2(xz, 0.071, vec2(19.0, 7.0)) * 0.65 + tile_noise2(xz, 0.31, vec2(3.0, 51.0)) * 0.35") != std::string::npos);
 }

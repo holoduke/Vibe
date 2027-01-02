@@ -46,6 +46,7 @@
 #include "engine/vk_engine/state/regions.h"
 #include "engine/frustum.h"
 #include "engine/globe.h"
+#include "engine/land_lie.h"
 #include "engine/highway.h"
 #include "engine/log.h"
 #include "engine/terrain.h"
@@ -708,6 +709,8 @@ void PropsSys::objects_poll() {
                     };
                     const float kR = gcell::cell_size(5.0f);
                     const float x0 = float(c.x) * cell_m, z0 = float(c.y) * cell_m, x1 = x0 + cell_m, z1 = z0 + cell_m;
+                    // (where rock gathers by the lie of the land, slopes' feet and crests: engine/land_lie.h)
+                    const auto land = land_lie::over(x0 - 16.0f, z0 - 16.0f, x1 + 16.0f, z1 + 16.0f, globe::chart_serial(), wl, true, [&](float x, float z) { return world_drawn_ground_height(x, z, wl, 6); });
                     for (float iz = std::floor(z0 / kR) - 1.0f; iz <= std::floor(z1 / kR); iz += 1.0f)
                         for (float ix = std::floor(x0 / kR) - 1.0f; ix <= std::floor(x1 / kR); ix += 1.0f) {
                             // (the landscape's slope at the cell's middle, as the terrain's coarse normal gives it)
@@ -720,7 +723,7 @@ void PropsSys::objects_poll() {
                             const float lava=volcano::lava::cover(mx,mz,n.y,volcano::sample(mx,mz));
                             // (away from the cone: the same blocks and chips on the rich rocky stretches - shaders/stony_land.glsl)
                             // (not in the sandstone country: black blocks there, the sand on their tops the ground's own colour, looked like bowls in the air)
-                            const float stretch=lava>0.f ? 0.f : .80f*scarpet::stony(mx,mz,ground(mx,mz)-wl)*glm::smoothstep(.62f,.80f,n.y)*(1.f-glm::smoothstep(0.f,.35f,rockf::sand_ground(mx,mz)));
+                            const float stretch=lava>0.f ? 0.f : .80f*scarpet::stony(mx,mz,ground(mx,mz)-wl,land->at(mx,mz),land->loose_at(mx,mz))*glm::smoothstep(.62f,.80f,n.y)*(1.f-glm::smoothstep(0.f,.35f,rockf::sand_ground(mx,mz)));
                             if (stretch>.02f) {
                                 if (mx>=x0 && mx<x1 && mz>=z0 && mz<z1 && !volcano::touches_lava(mx,mz,6.f)) {
                                     const auto group=volcano::lava::group(ix,iz,stretch,oc);

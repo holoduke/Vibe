@@ -1086,12 +1086,12 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
                             const float scrub=volcano::woodland::scrub(x,z,h-wl,ny,volcano::sample(x,z));
                             shelter=std::max(shelter,1.35f*scrub);
                         }
-                        C = glm::vec4(x, z, std::clamp(shelter,0.f,1.f) + 2.0f * std::round(127.5f * (lie + 1.0f)), std::min(world_river_distance(x, z), 1e4f));
+                        C = glm::vec4(x, z, std::clamp(shelter,0.f,1.f) + 2.0f * std::round(127.5f * (lie + 1.0f)) + 512.0f * std::round(31.0f * eng.sys<TerrainDataSys>().land_loose(x, z)), std::min(world_river_distance(x, z), 1e4f));
                         ++fresh;
                     }
                     const bool ok = C.x == x && C.y == z;
                     const int n = j * N + i;
-                    spec[FG + 1 + n / 2][(n & 1) * 2 + 0] = ok ? C.z : 255.0f;      // (2 x 127.5: open ground, neither hollow nor crest)
+                    spec[FG + 1 + n / 2][(n & 1) * 2 + 0] = ok ? C.z : 254.0f;      // (2 x 127: open ground, neither hollow nor crest)
                     spec[FG + 1 + n / 2][(n & 1) * 2 + 1] = ok ? C.w : 1e4f;
                 }
             spec[FG] = glm::vec4(org, st, float(N));

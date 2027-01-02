@@ -1180,6 +1180,34 @@ TEST_CASE("places: home's ground shapes are the launch site's and the tower's te
     REQUIRE(changed > 50000);
 }
 
+// The home tile's stored heights (places/world.cpp) get every drawn shape as far as it reaches: everything that stands on them
+// stands on the ground as drawn. (A box of numbers in the code ended 46 m short of the airfield terrace's broken edge.)
+TEST_CASE("places: a map of heights gets each drawn shape once and out to its very edge", "[places]") {
+    std::stringstream ss(test::home_level_text(false, "airfield_gate"));
+    Registry R;
+    std::string err;
+    REQUIRE(R.parse(ss.str(), &err));
+    constexpr int W = 1025;
+    constexpr float cell = 2.0f, o = -1024.0f;
+    std::vector<float> was(size_t(W) * size_t(W));
+    for (size_t i = 0; i < was.size(); ++i) was[i] = 60.0f + 50.0f * std::sin(float(i % size_t(W)) * 0.05f) * std::cos(float(i / size_t(W)) * 0.04f);
+    std::vector<float> h = was;
+    size_t n = 0;
+    for (int z = 0; z < W; z += 100) n += R.lay_rows(h.data(), W, o, o, cell, z, std::min(z + 100, W));
+    size_t changed = 0, wrong = 0, past = 0;
+    for (int z = 0; z < W; ++z)
+        for (int x = 0; x < W; ++x) {
+            const size_t k = size_t(z) * size_t(W) + size_t(x);
+            const float wx = o + float(x) * cell, wz = o + float(z) * cell, want = R.ground(was[k], wx, wz, 0u, 0u, true);
+            changed += want != was[k];
+            wrong += h[k] != want;
+            past += want != was[k] && wx > 100.0f && wx < 1000.0f && wz > -190.0f && wz < -140.0f;
+        }
+    CHECK(wrong == 0);
+    CHECK(n == changed);
+    CHECK(past > 1000);      // (the strip the box of numbers left out)
+}
+
 // The airfield's ground as engine/airfield.h had it (ground: the terrace over three rectangles,
 // its rise, the dip under the paving) against the two places in home's file.
 TEST_CASE("places: home's file gives the airfield the ground the code gave it", "[places]") {
