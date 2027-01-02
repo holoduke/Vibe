@@ -475,6 +475,14 @@ def join_groups(objs):
 
 
 hair_files = sorted(glob.glob(f"{B}/Grooms/Hair_*_CardsMesh_Group*_LOD*.fbx"))
+# (2027-01-02: A BUILD MADE AGAIN WITH ANOTHER HAIRCUT KEEPS THE OLD ONE'S FILES. Marta and Lena wore both, one over the other, the old one's locks with
+#  the new one's strand picture on them: paper curls. Which one it is: game.json "groom")
+GROOMS = sorted({os.path.basename(p).split("_CardsMesh")[0] for p in hair_files})
+if len(GROOMS) > 1:
+    if GAME.get("groom") not in GROOMS:
+        raise SystemExit(f"{WHO}: the export holds {len(GROOMS)} haircuts ({', '.join(GROOMS)}): name the one he or she wears as \"groom\" in game.json")
+    GROOMS = [GAME["groom"]]
+    hair_files = [p for p in hair_files if os.path.basename(p).split("_CardsMesh")[0] in GROOMS]
 HAIR = {}
 HAIR_NAME = None
 for p in hair_files:
@@ -482,7 +490,7 @@ for p in hair_files:
     HAIR_NAME = os.path.basename(p).split("_CardsMesh")[0]
 HAIR_GROUPS = max([len(v) for v in HAIR.values()] or [0])
 HAIR = {l: join_groups(v) for l, v in HAIR.items()}
-helmet = sorted(glob.glob(f"{B}/Grooms/Hair_*_Helmet_LOD5.fbx") + glob.glob(f"{B}/Grooms/Hair_*_Mesh_LOD5.fbx"))
+helmet = sorted(p for k in (GROOMS or ["Hair_*"]) for e in ("Helmet", "Mesh") for p in glob.glob(f"{B}/Grooms/{k}_{e}_LOD5.fbx"))
 HELMET = imp_mesh(helmet[0]) if helmet else None
 
 

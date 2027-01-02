@@ -164,6 +164,23 @@ int BodySys::body_bone(const char* name) const {
 
 // Reads one .qchar. with_bones: this is the file the skeleton is taken from (and the scale that
 // puts the model's eyes at the player's eye height); every other file must be on that skeleton.
+// How loose the top and the trousers of a MetaHuman's body sit, 0..1 (tools/character/cloth_loose.py); nothing known of it: no folds are drawn in them.
+static glm::vec2 cloth_loose_of(std::string_view path) {
+    static const std::unordered_map<std::string, glm::vec2> all = [] {
+        std::unordered_map<std::string, glm::vec2> m;
+        std::vector<uint8_t> raw;
+        if (!segpack::read_file_or_packed("assets/people_mh/cloth.loose", raw)) { log::warn("[people] assets/people_mh/cloth.loose is not there: no folds in the clothes"); return m; }
+        std::istringstream in(std::string(raw.begin(), raw.end()));
+        std::string name;
+        for (glm::vec2 v; in >> name >> v.x >> v.y;) m[name] = glm::max(v, glm::vec2(0.0f));
+        return m;
+    }();
+    const size_t from = path.rfind("mh_"), end = path.rfind("_lod0");
+    if (from == path.npos || end == path.npos || end < from + 3) return glm::vec2(0.0f);
+    const auto it = all.find(std::string(path.substr(from + 3, end - from - 3)));
+    return it == all.end() ? glm::vec2(0.0f) : it->second;
+}
+
 bool BodySys::load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, bool rt_part, std::vector<glm::vec3>* joints,
                                   bool defer, bool rt_only) {
     if (rt_only && eng.people_) {
@@ -249,7 +266,10 @@ bool BodySys::load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, b
     if (rt_only) return true;
     out.index_count = ni;
     out.vertex_count = nv;
-    if (mh && eng.people_ && std::strstr(file, "_body") && std::strstr(file, "_lod0.") && !std::strstr(file, "_body_fp")) eng.people_->body_files[&out] = path;
+    if (mh && eng.people_ && std::strstr(file, "_body") && std::strstr(file, "_lod0.") && !std::strstr(file, "_body_fp")) {
+        eng.people_->cloth_loose[&out] = cloth_loose_of(path);
+        eng.people_->body_files[&out] = path;
+    }
     if (defer) {
         eng.people_->detail.push_back({&out, std::move(path), std::move(bytes)});
         out.detail_slot = uint32_t(eng.people_->detail.size());
@@ -2173,6 +2193,9 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
         const int outfit=look.mh==mh ? look.outfit : kOutfitTee;
         const SkinMesh* worn=level(eng.people_->bodies[pbuild][outfit]);
         if (!worn && outfit!=kOutfitTee) worn=level(eng.people_->bodies[pbuild][kOutfitTee]);
+        if (const auto sits = lod < 2 ? eng.people_->cloth_loose.find(eng.people_->bodies[pbuild][outfit]) : eng.people_->cloth_loose.end(); sits != eng.people_->cloth_loose.end()) {
+            look.row[0].x = sits->second.x; look.row[0].y = sits->second.y;      // (people.glsl people_folds)
+        }
         if (worn) body=worn;
         const bool own_view = head == nullptr;      // (the player's own eyes: no head, no hair)
         head = own_view ? nullptr : level(eng.people_->mh_head[mh]);

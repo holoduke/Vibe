@@ -1020,7 +1020,9 @@ vec3 football_sock(vec3 team,vec3 trim) {
 // of a head of hair: the same lightness, a third less colour.
 vec3 people_hair_tone(vec3 c) {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    return mix(vec3(1.06, 0.99, 0.92) * l, c, 0.66) * mix(1.0, 0.62, smoothstep(0.16, 0.36, l));      // (white and grey hair glowed)
+    // (2027-01-02: a third of every colour went to grey, against orange locks; dark blond came out olive. Fair hair keeps its own)
+    float fair = smoothstep(0.05, 0.13, l) * smoothstep(0.35, 0.60, 1.0 - c.b / max(c.r, 1e-4));
+    return mix(vec3(1.06, 0.99, 0.92) * l, c, mix(0.66, 0.98, fair)) * mix(1.0, 0.62, smoothstep(0.16, 0.36, l));      // (white and grey hair glowed)
 }
 // One hair's own share of the head's colour `c` (STRANDS, below): its number 0..1, its place from root to tip 0..1.
 vec3 people_hair_pigment(vec3 c, float own, float place) {
@@ -1098,15 +1100,68 @@ float people_noise3(vec3 x) {
     vec4 lo, hi; ch_h3(i, lo, hi);
     return ch_mix3(lo, hi, f);
 }
-vec3 people_cloth_close(vec3 N, inout vec3 rgb) {
+// FOLDS WHERE CLOTH IS PUSHED TOGETHER (2027-01-02): the crook of the elbow, above the cuff, the armpit, the waist, behind the knee, over the shoe. The
+// garments' mesh has a point every two or three centimetres, and a jumper had nothing between that and its yarn: smooth as plastic. Rings round the limb
+// or the trunk, some four centimetres apart and nine long, a little askew; at elbow and knee as deep as the joint is bent now. Left out on what sits tight.
+//   q: the rest pose, canonical metres; loose 0..1 (assets/people_mh/cloth.loose); gives the height in metres, and `deep` 0..1: how far down between two
+float people_bent(int base, int bone, vec3 upper, vec3 lower) {      // (how far a joint is bent now: 0 straight .. 1 past a right angle)
+    int  a = base + bone * 3;
+    vec3 u = vec3(dot(people_rows[a].xyz, upper), dot(people_rows[a + 1].xyz, upper), dot(people_rows[a + 2].xyz, upper));
+    vec3 l = vec3(dot(people_rows[a + 3].xyz, lower), dot(people_rows[a + 4].xyz, lower), dot(people_rows[a + 5].xyz, lower));
+    return 1.0 - smoothstep(-0.1, 0.95, dot(u, l) * inversesqrt(max(dot(u, u) * dot(l, l), 1e-12)));
+}
+float people_rings(vec3 at, vec3 axis, float along, float side) {
+    float n = (people_noise3(at * 11.0 + axis * (along * 17.0) + vec3(5.3 * side, 1.7, 0.0)) - 0.5) * 6.0;
+    return exp(-n * n);      // (a round crest: with a sharp one it was folded paper)
+}
+float people_folds(vec3 q, int base, bool trousers, float loose, out float deep) {
+    float s = q.x < 0.0 ? -1.0 : 1.0, t = q.y, h = 0.0;
+    vec3  at = vec3(abs(q.x), q.yz);
+    deep = 0.0;
+    if (trousers) {
+        float knee = people_bent(base, s < 0.0 ? 54 : 58, vec3(s * 0.089, -0.993, -0.075), vec3(s * 0.100, -0.994, 0.038));
+        float how = 0.10 + exp(-pow((t - 0.53) / 0.07, 2.0)) * mix(0.30, 1.0, smoothstep(-0.10, 0.0, q.z)) * mix(0.35, 1.2, knee)
+            + 0.8 * (1.0 - smoothstep(0.16, 0.30, t)) + 0.55 * exp(-pow((t - 0.87) / 0.05, 2.0)) * (1.0 - smoothstep(0.06, 0.22, at.x));
+        float n = people_rings(q, vec3(0.0, 1.0, 0.0), t, 0.0);
+        h = n * how; deep = (1.0 - n) * how;
+    } else {
+        const vec3 kUp = vec3(0.660, -0.751, -0.003), kFore = vec3(0.507, -0.482, -0.713);      // (an arm at rest: shoulder to elbow, elbow to wrist)
+        vec3  e = at - vec3(0.366, 1.268, 0.019);
+        float up = dot(e, kUp), sleeve = smoothstep(-0.11, -0.07, at.x - (0.162 + (1.50 - t) * 0.88)) * step(0.95, t) * smoothstep(-0.33, -0.27, up);
+        if (sleeve > 0.0) {
+            float fore = smoothstep(-0.03, 0.05, up), along = mix(up, dot(e, kFore), fore);
+            float elbow = people_bent(base, s < 0.0 ? 6 : 25, vec3(s * kUp.x, kUp.yz), vec3(s * kFore.x, kFore.yz));
+            float how = 0.14 + exp(-along * along / 0.0045) * mix(0.30, 1.0, smoothstep(-0.03, 0.03, dot(e, vec3(-0.197, 0.347, -0.917)))) * mix(0.30, 1.25, elbow)
+                + 0.6 * smoothstep(0.10, 0.19, along) + 0.55 * (1.0 - smoothstep(-0.27, -0.20, along));
+            float n = people_rings(at, mix(kUp, kFore, fore), along, s);
+            h = n * how * sleeve; deep = (1.0 - n) * how * sleeve;
+        }
+        if (sleeve < 1.0) {
+            float how = 0.06 + 0.6 * exp(-pow((t - 1.07) / 0.07, 2.0)) * mix(0.45, 1.0, smoothstep(0.04, 0.14, at.x))
+                + 0.6 * smoothstep(0.09, 0.16, at.x) * exp(-pow((t - 1.36) / 0.06, 2.0));
+            float n = people_rings(q, vec3(0.0, 1.0, 0.0), t, 0.0);
+            h += n * how * (1.0 - sleeve); deep += (1.0 - n) * how * (1.0 - sleeve);
+        }
+    }
+    loose = sqrt(loose);
+    deep = min(deep, 1.0) * loose;
+    return h * loose * 0.0046;
+}
+vec3 people_cloth_close(vec3 N, int base, int part, float scale, float loose, inout vec3 rgb) {
     vec3  dx = dFdx(g_people_rest), dy = dFdy(g_people_rest);
     float px = max(length(dx), length(dy));
     if (px > 0.006 || px <= 0.0) return N;
     vec3  p = g_people_rest;
     float worn = 1.0 - smoothstep(0.0025, 0.006, px), h = 0.0;
     vec3  w = p * 21.0 + 3.7;
-    h += (abs(people_noise3(w) - 0.5) - 0.2) * -0.0022 * worn;
+    float c = people_noise3(w) - 0.5;
+    h += (sqrt(c * c + 0.004) - 0.2) * -0.0022 * worn;
     h += (people_noise3(p * 52.0 + 11.0) - 0.5) * 0.0009 * worn;
+    float deep;
+    if (loose > 0.02 && worn > 0.0) {
+        h += people_folds(p / scale, base, part == 3, loose, deep) * worn;
+        rgb *= 1.0 - 0.14 * deep * worn;
+    }
     float grain = 0.0;
     float a1 = 1.0 - smoothstep(0.0004, 0.0013, px), a2 = 1.0 - smoothstep(0.0011, 0.0032, px);
     if (a1 > 0.0) grain += (people_noise3(p * vec3(980.0, 330.0, 980.0)) - 0.5) * 0.20 * a1;
@@ -1176,6 +1231,17 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             float off = smoothstep(0.0, 0.12, hair_on.x);      // (whole already where the painted hairline thins out: its last strokes stood on the forehead like a comb)
             c.rgb = mix(c.rgb, bare.rgb, off); nm = mix(nm, bare_nm, off);
         }
+        // (2027-01-02: MAKE-UP. Many of the cast's women have a dark shade painted all round the eye, made to be seen in a studio's light; with the
+        //  hollow's own shade on it every other one had two black eyes. Half of it is left - of the broad shade: the lash line and the skin's grain stay)
+        if (part == 0) {
+            vec2  e = vec2(abs(uv.x - 0.249) - 0.061, uv.y - 0.348) / vec2(0.046, 0.060);
+            float lid = 1.0 - smoothstep(0.45, 1.0, dot(e, e));
+            if (lid > 0.0) {
+                vec2 at = vec2(float(id % cols), float(id / cols));
+                vec3 cheek = textureLod(u_albedo[kPeopleMhSlot], (at + vec2(0.164, 0.39)) * s, 5.0).rgb, shade = textureLod(u_albedo[kPeopleMhSlot], auv, 4.0).rgb;
+                c.rgb *= pow(clamp(cheek * 0.92 / max(shade, vec3(1e-3)), 1.0, 6.0), vec3(0.55 * lid));
+            }
+        }
         g_people_mat = 4;
         g_people_rough = clamp(nm.b, 0.3, 0.85);
         // (2026-12-08 "skinlit": the map's SPECULAR - a, the MetaHuman material's Specular, 0.5 the usual; the cook puts no
@@ -1221,8 +1287,9 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             // (fair and grey: short hairs over skin are never lighter than it - a grey stubble was shaving foam - and show less)
             const vec3 lw = vec3(0.2126, 0.7152, 0.0722);
             vec3  tone = people_hair_tone(L1.rgb) * 0.9;
-            float light = dot(tone, lw), most = 0.72 * dot(skin, lw);
-            skin = mix(skin, tone * min(1.0, most / max(light, 1e-4)), 0.80 * cover * mix(1.0, 0.62, smoothstep(1.0, 2.2, light / max(most, 1e-4))));
+            // (and take its colour: what one sees between and through them is skin. In the hair's own grey, a fair man's shorn head was a rubber cap)
+            float light = dot(tone, lw), most = 0.72 * dot(skin, lw), thin = smoothstep(0.35, 1.3, light / max(most, 1e-4));
+            skin = mix(skin, mix(tone * min(1.0, most / max(light, 1e-4)), skin * 0.66, 0.60 * thin), 0.80 * cover * mix(1.0, 0.70, thin));
             g_people_rough = mix(g_people_rough, 0.74, 0.8 * cover);
             g_people_spec *= 1.0 - 0.55 * cover;      // (short hairs break the skin's shine: with it a shorn head was a purple cap under the sky)
         }
@@ -1288,7 +1355,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
 #endif
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
 #ifndef PEOPLE_FAR
-        if (part != 11) N = people_cloth_close(N, c.rgb);
+        if (part != 11) N = people_cloth_close(N, base, part, L4.a > 0.0 ? max(L4.a, 0.5) : 1.0, part == 3 ? L0.g : L0.r, c.rgb);
 #endif
         if (!gl_FrontFacing) N = -N;
         if (L3.a>1.5 && part==11)
@@ -1387,11 +1454,13 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             float front = (1.0 - beard) * smoothstep(-0.015, -0.050, q.z) * smoothstep(1.735, 1.760, q.y) * (1.0 - smoothstep(1.5, 4.0, lod));
             coverage *= mix(1.0, smoothstep(-0.05, 0.34, nm.a + 0.22 * (c.g - 0.5)), 0.9 * front);
             // (how near that line, engine/hair_line.h: hair by hair fewer, by each one's own number. Cards lie six deep there, so half of each is no
-            //  thinner to look at: one hair in thirty at the very edge, one in six half a centimetre in)
+            //  thinner to look at: one hair in thirty at the very edge, one in six half a centimetre in.
+            //  And toward a lock's end, where its hairs are of all lengths: a metre off, each ended in one piece, cut out of paper)
             float line = people_cavity() * (1.0 - beard) * smoothstep(-0.015, -0.050, q.z) * smoothstep(1.735, 1.760, q.y);
-            if (line > 0.01) {
+            float most = max(0.86 * pow(line, 0.4), 0.84 * smoothstep(0.55, 1.0, nm.a) * (1.0 - beard));
+            if (most > 0.02) {
                 vec2  hairs = uv * vec2(8192.0 / 1.6, 8192.0 / 14.0) * exp2(-floor(lod));      // (a pixel or two wide, ten long)
-                float own = mix(people_vnoise(hairs), people_vnoise(hairs * 0.5), fract(lod)), most = 0.86 * pow(line, 0.4);
+                float own = mix(people_vnoise(hairs), people_vnoise(hairs * 0.5), fract(lod));
                 coverage *= smoothstep(most - 0.08, most + 0.08, own);
             }
 #endif

@@ -2757,6 +2757,9 @@ void dl_main(ivec2 frag, float z_buf) {
                 pndl = max(pndl, 1e-3);
                 skin_dw = people_skin_wrap(pndl_raw) / pndl;
                 if (pndl_raw <= 0.0) sl = vec3(0.0);
+                // (2027-01-02: and no shine from down in a crease, a millimetre under what hangs over it: a floodlight behind the head drew a white line
+                //  on the wet edge between closed lips. The lamp's ray starts too far out to meet the upper one)
+                sl *= smoothstep(0.35, 0.80, p2_fao);
             }
             // (hair: the light scattered in it, as the sun's above - it had a wall's plain diffuse here, and dark hair under a lamp was a flat grey-brown)
             if (material_id == 9) {
@@ -2920,7 +2923,7 @@ void dl_main(ivec2 frag, float z_buf) {
     //  left for a road in the open is the land's bounce on its slope)
     if (road_mesh) gi_indirect = land_light(N) * (pow(ao, max(scene.ambient.w, 0.5)) * near_occ);
     // (the mouth's inside, 17: the sky's fill, the bounce and the lamps, too, only as far as they come in through the lips)
-    if (material_id == 17) { sky_fill *= eye_ao; gi_indirect *= eye_ao; point_term *= eye_ao; }
+    if (material_id == 17) { sky_fill *= eye_ao; gi_indirect *= eye_ao; point_term *= eye_ao * eye_ao * eye_ao; }      // (a lamp as the sun)
     // (people's capsules, pcap: the bounce rays and the sky's fill see no person - they are traced against what stands still)
     // Close to trees, the crown breaks up the reflected sky. Diffuse light scattered
     // through the canopy picks up the surface colour and reveals the form of shaded bark.
