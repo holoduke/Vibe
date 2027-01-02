@@ -120,7 +120,7 @@
 #else
         bool resolve_surf = su_on() && wt_surfk > 0.01 && wt_shore && !WSKIP(3);
 #ifdef VIBE_WATER_PASS
-        float wt_bed_y = wt_bed_stored(wpos.xz, rd);      // (2027-01-01: no longer the landscape's formula, 1.7 ms of a river's 6 - terrain_rm_water.glsl)
+        float wt_bed_y = wt_bed_stored(wpos.xz, rd, wt_seak);      // (2027-01-01: no longer the landscape's formula, 1.7 ms of a river's 6 - terrain_rm_water.glsl)
         // (but in the surf: the hit pass stood its thin sheets on the formula's smooth sand, and a centimetre is half of one)
         if (su_on() && !wt_in_stream && wt_surfk > 0.01 && t_water < 400.0) {
             float d = water_y - wt_bed_y, k = 1.0 - smoothstep(2.5, 4.0, d);

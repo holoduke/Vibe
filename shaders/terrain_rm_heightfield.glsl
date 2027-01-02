@@ -1119,7 +1119,7 @@ vec2 rm_height_bounds(vec2 wp, float footprint) {
 }
 
 float g_far_from = 0.0;      // (how far from the eye the patches have shown the air to be empty: rm_distant_hit)
-vec3  g_far_mesh = vec3(-1.0, 0.0, 0.0);      // (rm_distant_hit's guess for raymarch_far to settle first: how far, a pixel's size there - 0: no guess -, what to answer if it does not settle: -1 the march)
+vec2  g_far_mesh = vec2(-1.0, 0.0);      // (rm_distant_hit's point for raymarch_far to settle: how far, a pixel's size there - 0: no point)
 // The march for that: only used above 1 km, for rays the normal march
 // cannot reach. Looking down from the air there is nothing near the eye,
 // so this is a plain walk through the slab that holds the landscape.
@@ -1144,11 +1144,51 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
     int n_steps = (whole && ro.y <= maxH) || range ? 300 : 160;
     // ONE copy of the height in the code (2026-12-25: there were four, and the driver compiles each): a loop that asks for the
     // height at the next point, and what it does with it goes by `mode`. The same points in the same order as before.
-    const int kWalk = 0, kCross = 1, kDown = 2, kOut = 3, kMesh = 4;
+    const int kWalk = 0, kCross = 1, kDown = 2, kOut = 3, kOnce = 4;
     int   mode = kWalk, i = 0, k = 0, side = 0;
     float ta = 0.0, tb = 0.0, ha = 0.0, hb = 0.0, tq = t;
     bool  last = false;
-    if (g_far_mesh.y > 0.0) { mode = kMesh; tq = g_far_mesh.x; }
+    // ONE LOOK AT THE FORMULA for a point that is nearly right already: how fast the ray comes down on the land there (metres a metre: on a steep
+    // face far more than its own slant), and how far the point may move.
+    float fall = max(-rd.y, 0.15), leeway = min(30.0, g_far_mesh.y * 4.0);
+    if (g_far_mesh.y > 0.0) { mode = kOnce; tq = g_far_mesh.x; }      // (the patches' own point)
+#ifdef LAND_MAP_GLSL
+    // THE WALK GOES BY THE LAND'S STORED HEIGHTS (2027-01-02; land_map.glsl land_cast: every 64 m out here, 32 km each way). It asked the formula at
+    // every step: two thirds of the hit pass from the air. Now the pictures say where the ray comes down - a loop of its own, so that all the pixels
+    // are through with it before the first asks for the formula - and the formula is asked once, there. Where no picture is (beyond 32 km, or
+    // just arrived) the walk below goes on by the formula as before, from where the pictures ended.
+    else for (; i < n_steps; ++i) {
+        if (t > t_end) {
+            if (t_prev >= t_end) return -1.0;
+            t = t_end; last = true;
+        }
+        vec3 p = ro + rd * t;
+        if (rd.y > 0.0 && p.y > maxH) return -1.0;
+        float land = land_cast(p), h = p.y - land;
+        if (land < -1e8) break;
+        if (last && h >= 0.0) return -1.0;
+        if (h < 0.0012 * t) {
+            float a = t_prev, b = t, fa = max(h_prev, 1e-3), fb = min(h, -1e-3);
+            for (int j = 0; j < 5; ++j) {      // (two halvings, then the false position: as below)
+                float c = j < 2 ? 0.5 * (a + b) : (a * fb - b * fa) / (fb - fa);
+                vec3  q = ro + rd * c;
+                float f = q.y - land_cast(q);
+                if (f > 0.0) { a = c; fa = f; } else { b = c; fb = f; }
+            }
+            fall = clamp((fa - fb) / max(b - a, 0.01), max(-rd.y, 0.04), 2.0);
+            mode = kOnce; tq = b; leeway = 0.02 * b;
+            break;
+        }
+        t_prev = t; h_prev = h;
+        float stride = max(h * 0.55 * (1.0 + min(t * 0.006, 2.5)), 0.0025 * t);      // (the strides as below, for the same reasons)
+        if (cone && distance(p.xz,brunaCentre) < 4400.) stride = min(stride, max(48.,h*.46));
+        if (range) stride = max(stride, 0.004 * t);
+        if (range && !cone && rd.y > 0.0 && p.y > terrainBaseCap() && t + stride < range_t) stride = range_t - t;
+        t += stride;
+    }
+    if (mode == kWalk && i >= n_steps) return rd.y > -0.02 && h_prev > 0.02 * t ? -1.0 : t_prev;
+    last = false;
+#endif
     RM_ONE_COPY for (int guard = 0; guard < 315; ++guard) {
         if (mode == kWalk) {
             // The end of the range (the water plane, an object, the far limit): look AT it before
@@ -1165,15 +1205,7 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
         vec3 p = ro + rd * tq;
         if (mode == kWalk && rd.y > 0.0 && p.y > maxH) return -1.0;
         float h = p.y - terrainM_lod(p.xz, tq);      // as much detail as a pixel resolves there: with all of it, the part finer than a pixel showed as ruled lines
-        if (mode == kMesh) {      // (the patches' own point, put on the formula: three rounds at most)
-            if (abs(h) < 0.28 * g_far_mesh.y) return tq;
-            tq += h / max(-rd.y, 0.15);
-            if (++k == 3 || tq <= 0.0 || tq > t_end || abs(tq - g_far_mesh.x) > min(30.0, g_far_mesh.y * 4.0)) {
-                if (g_far_mesh.z >= 0.0) return g_far_mesh.z;
-                mode = kWalk; k = 0;
-            }
-            continue;
-        }
+        if (mode == kOnce) return abs(h / fall) > leeway ? tq : min(tq + h / fall, t_end);
         if (mode == kCross) {
             if (h > 0.0) { ta = tq; ha = h; if (side > 0) hb *= 0.5; side = k < 2 ? 0 : 1; }
             else         { tb = tq; hb = h; if (side < 0) ha *= 0.5; side = k < 2 ? 0 : -1; }
@@ -1285,7 +1317,7 @@ float bk_march_step(vec2 xz, vec4 site);
 // this pixel: no ground within the patches' reach. A patch further off: none much before it.
 // -> how far that is; -1: raymarch_far has to say (with g_far_mesh for its first guess where there is one).
 float rm_distant_hit(vec3 ro, vec3 rd, float limit, bool air) {
-    g_far_mesh = vec3(-1.0, 0.0, 0.0);
+    g_far_mesh = vec2(-1.0, 0.0);
     if (scene.height_origin.z<1501.) return -1.;
     float z=texelFetch(u_patch_depth,ivec2(gl_FragCoord.xy),0).r;
     float t=z>0. ? (kPatchNear/z)/max(dot(vec3(pc.mvp[0][3],pc.mvp[1][3],pc.mvp[2][3]),rd),1e-4) : 1e9;
@@ -1299,9 +1331,9 @@ float rm_distant_hit(vec3 ro, vec3 rd, float limit, bool air) {
     // AT THE SKYLINE THE MESH IS THE OUTLINE (2026-12-23): a level ray's strides out there are longer than a ridge's crest is thick,
     // so the march went through some and stopped at others - hooks, steps and white slivers along the far hills. A ray that
     // skims the land, or one the steps below do not settle, takes the mesh's own point (not at its outer rim: the skirt).
-    float mesh_t = t>.95*scene.height_origin.z ? -1. : t;
-    if (rd.y>-.025) return mesh_t;
-    g_far_mesh=vec3(t,pixel,mesh_t);      // (settled there, in the march's loop: 2026-12-28, one copy of the height fewer)
+    if (t>.95*scene.height_origin.z) return -1.;
+    if (rd.y>-.025) return t;
+    g_far_mesh=vec2(t,pixel);      // (settled there, in the march's one look at the formula: one copy of the height fewer)
     return -1.;
 }
 // THE NEAR MARCH of rm_patch_hit: along the ray as it left the eye, over the MESH it met at p (t along it, its slope gr): what stands on the

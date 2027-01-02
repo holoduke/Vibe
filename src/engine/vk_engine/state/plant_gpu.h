@@ -71,7 +71,7 @@ struct VulkanEngine::PlantGpuState {
     glm::vec4      puffs[6] = { {0,0,0,-1}, {0,0,0,-1}, {0,0,0,-1}, {0,0,0,-1}, {0,0,0,-1}, {0,0,0,-1} };      // a diver's breath: where, the clock then (-1 none; water_fx.cpp tick_under_water)
     uint32_t       carpet_room = 0;                 // THE STONE CARPET (2026-12-13): room in each list of its species 37..44 (engine/stone_carpet.h; 0 with VIBE_NO_STONE_CARPET)
     uint32_t       flora_room = 0;                  // THE WILD FLORA (2026-12-13): room in each list of species 0..14, 45..48 (engine/flora_community.h; 0 with VIBE_NO_FLORA)
-    std::vector<glm::vec4> flora_cache;             // the flora grid's nodes (x, z, forest + 2 x the lie of the land in 0 .. 255, river distance), 64 x 64 toroidal; x = 1e9: not worked out yet
+    std::vector<glm::vec4> flora_cache;             // the flora grid's nodes (x, z, forest + 2 x the lie of the land in 0 .. 255 + 512 x loose rock in 0 .. 31, river distance), 64 x 64 toroidal; x = 1e9: not worked out yet
     std::vector<glm::vec4> sea_cache;               // 32 x 32 nodes, toroidal
     bool           sea_near = false;                // some sea within the grid this frame
     glm::vec2      near_middle{0.0f};               // the middle of the near ground's gliding window (veg_stream.cpp wv_nf_poll)

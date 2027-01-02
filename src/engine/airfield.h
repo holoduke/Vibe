@@ -80,7 +80,8 @@ constexpr float kPaved[kPavedN][4] = {
 constexpr float kStaffAisleY = 12.0f, kStaffInX = 210.0f, kStaffOutX = 128.0f, kStaffRow = 5.25f;
 constexpr float kStaffBay0 = 138.0f, kStaffPitch = 2.6f, kStaffWalkX = 189.1f;
 constexpr int kStaffBays = 24;
-// What the formula needs to look at all (terrace + blend): x0, z0, x1, z1.
+// Where the rules about its paving and its woods look at all: x0, z0, x1, z1. (Not how far its ground reaches: that is the
+// shapes' own box, world_places.h - the terrace's broken edge goes 46 m farther.)
 constexpr float kBox[4] = { 40.0f, -685.0f, 1570.0f, -190.0f };
 // The model's origin (tools/airfield/make_airfield.py: everything of the base is laid out from
 // here; x, z in home coordinates, y the terrace level there).

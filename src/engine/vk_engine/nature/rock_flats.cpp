@@ -1,5 +1,6 @@
 // OLD ROCK ON THE FLATS BESIDE A STEEP FACE: rock_flats.h.
 //   * AT THE FOOT what fell off it: scanned blocks, large at the wall, few and small 16 m off, in fans (a noise of 11 m), not in a row.
+//   * The same at the foot of any steep slope and on sharp crests, with no face near (flats_by_land).
 //   * OVER THE CREST the same bed shows through the turf: wide low slabs, all lying along the rock's strike, two thirds in the ground.
 // Each is let in until the LOWEST ground under its outline covers its foot - on its uphill side it is deeper in - and left out where too
 // little of it would show. Its soil line, moss and the grass round it are what every rock on the ground has (shaders/ground_paste.glsl).
@@ -76,6 +77,24 @@ FlatsNear flats_near(const FlatsGround& g, const std::vector<glm::vec3>& faces, 
     for (int j = 0; j < E; ++j) for (int i = 0; i < E; ++i) { from(i, j, i - 1, j, s); from(i, j, i, j - 1, s); from(i, j, i - 1, j - 1, q); from(i, j, i + 1, j - 1, q); }
     for (int j = E - 1; j >= 0; --j) for (int i = E - 1; i >= 0; --i) { from(i, j, i + 1, j, s); from(i, j, i, j + 1, s); from(i, j, i + 1, j + 1, q); from(i, j, i - 1, j + 1, q); }
     return F;
+}
+
+// (as if a face stood half the strip's width off, or nearer where a lot of rock gathers)
+bool flats_by_land(const FlatsGround& g, const land_lie::Map& land, FlatsNear& F) {
+    const int E = g.G - 2;
+    bool any = false;
+    for (int j = 0; j < E; ++j)
+        for (int i = 0; i < E; ++i) {
+            const float x = g.x0 + float(i) * g.grid, z = g.z0 + float(j) * g.grid, much = land.loose_at(x, z);
+            if (much < 0.2f) continue;
+            const float d = land_lie::kStep;      // (what rolls down comes to rest on gentle ground: none half-way a slope)
+            if (std::hypot(land.height_at(x + d, z) - land.height_at(x - d, z), land.height_at(x, z + d) - land.height_at(x, z - d)) > 2.0f * d * 0.48f) continue;
+            const bool crest = land.at(x, z) < -0.45f;
+            const float off = (crest ? kTopWide : kFootWide) * (1.0f - 0.55f * much);
+            const size_t k = size_t(j) * size_t(E) + size_t(i);
+            if (off < F.off[k]) { F.off[k] = off; F.level[k] = crest ? -1e9f : 1e9f; any = true; }
+        }
+    return any;
 }
 
 void flats_lay(const Env& env, const FlatsGround& g, const FlatsNear& F, const std::vector<const Inst*>& walls, float gentle, int most, std::vector<Inst>& out) {

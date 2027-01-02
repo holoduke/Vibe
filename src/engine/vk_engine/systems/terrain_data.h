@@ -38,6 +38,7 @@ template<> struct VulkanEngine::Sys<TerrainDataSysTag> : SysBase {
     void      destroy_land_map();
     glm::vec4 land_map() const;                          // the chart place of its first height; z 1 = it is there
     bool      land_map_here() const;                     // ... round the eye: the baked ground waits for it (nobody waits above kTop)
+    float     land_loose(float x, float z) const;        // how much loose rock gathers there, 0 .. 1 (engine/land_lie.h loose)
     float     land_lie(float x, float z) const;          // +1 in a hollow .. -1 on a crest (engine/land_lie.h); 0 where it is not known
     static constexpr float kTop = 4000.0f;
     void init_terrain_bake();

@@ -18,6 +18,7 @@ constexpr float kStep  = 16.0f;      // metres between two heights (the same lat
 constexpr int   kReach = 8;          // nodes a point's number looks out to (2 near, then 6 round those)
 constexpr float kNear[3] = { 0.375f, 0.25f, 0.0625f };                                                   // 1 4 6 4 1
 constexpr float kWide[7] = { 0.1581f, 0.1467f, 0.1172f, 0.0806f, 0.0477f, 0.0243f, 0.0045f };            // a bell of 2.55 nodes, cut at 6
+constexpr float kSteepLow = 0.50f, kSteepHigh = 0.80f;      // the slope (over 32 m) from which rock breaks off, and at which it is all rock
 constexpr float kHalfNear = 1.6f, kHalfWide = 4.5f;      // metres under the mean at which each says "half"
 
 inline float soft(float v, float half) { return v / (std::fabs(v) + half); }
@@ -76,19 +77,78 @@ inline float woods(float lie) {
     return 1.0f - 0.38f * t * t * (3.0f - 2.0f * t);
 }
 
+// WHERE LOOSE ROCK GATHERS, 0 .. 1, on the same lattice: what breaks off steep land rolls down and lies at its foot, thick at first and thinning out
+// over some 40 m; and on a sharp crest the soil is blown and washed off, so the rock looks through. (The steep land itself keeps a third of it:
+// the slope's own rules lay its rock, and a green hillside stays green.) None within two nodes of ground that is dead level: no land is, so it was
+// levelled for building, and its edge is no crest. `lie`: make()'s numbers. The outer 4 nodes lean on the grid's edge.
+inline float rise(float a, float b, float v) { const float t = std::clamp((v - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
+inline void loose(const float* h, const float* lie, int nx, int nz, float sea, std::vector<float>& out) {
+    const size_t n = size_t(nx) * size_t(nz);
+    std::vector<float> was(n), steep;
+    out.resize(n);
+    const auto at = [&](int i, int j) { return std::max(h[size_t(std::clamp(j, 0, nz - 1)) * size_t(nx) + size_t(std::clamp(i, 0, nx - 1))], sea); };
+    for (int j = 0; j < nz; ++j)
+        for (int i = 0; i < nx; ++i)
+            out[size_t(j) * size_t(nx) + size_t(i)] = rise(kSteepLow, kSteepHigh, std::hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (2.0f * kStep));
+    steep = out;
+    for (int pass = 0; pass < 3; ++pass) {      // (a node further down each time)
+        was.swap(out);
+        for (int j = 0; j < nz; ++j)
+            for (int i = 0; i < nx; ++i) {
+                const size_t k = size_t(j) * size_t(nx) + size_t(i);
+                float v = was[k];
+                for (int b = std::max(j - 1, 0); b <= std::min(j + 1, nz - 1); ++b)
+                    for (int a = std::max(i - 1, 0); a <= std::min(i + 1, nx - 1); ++a) {
+                        const float w = was[size_t(b) * size_t(nx) + size_t(a)];
+                        const bool diag = a != i && b != j;
+                        if (w > v && h[size_t(b) * size_t(nx) + size_t(a)] - h[k] > (diag ? 0.35f : 0.25f) * kStep) v = std::max(v, w - (diag ? 0.44f : 0.31f));
+                    }
+                out[k] = v;
+            }
+    }
+    for (size_t k = 0; k < n; ++k) out[k] = h[k] < sea + 3.0f ? 0.0f : rise(3.0f, 9.0f, h[k] - sea) * std::max(std::min(1.5f * (out[k] - 0.65f * steep[k]), 1.0f), 0.8f * rise(0.55f, 0.90f, -lie[k]));
+    for (int j = 1; j + 1 < nz; ++j)
+        for (int i = 1; i + 1 < nx; ++i) {
+            const size_t k = size_t(j) * size_t(nx) + size_t(i);
+            if (h[k] < sea + 0.3f || std::abs(h[k] - h[k + 1]) + std::abs(h[k] - h[k - 1]) + std::abs(h[k] - h[k + size_t(nx)]) + std::abs(h[k] - h[k - size_t(nx)]) > 0.02f) continue;
+            for (int b = std::max(j - 2, 0); b <= std::min(j + 2, nz - 1); ++b)
+                for (int a = std::max(i - 2, 0); a <= std::min(i + 2, nx - 1); ++a) out[size_t(b) * size_t(nx) + size_t(a)] = 0.0f;
+        }
+}
+
 // The card's picture as it is kept in memory, for whoever works out of the frame's thread (terrain/land_map.cpp). The same numbers as
 // make() gives for the same lattice, so it does not matter which of the two a cell had.
 struct Map {
     float x0 = 0.0f, z0 = 0.0f;      // the chart place of node (0, 0)
     int   n = 0;
     uint32_t serial = 0;             // globe::chart_serial() it was made in
-    std::vector<float> h, lie;
+    std::vector<float> h, lie, loose;
     bool covers(float ax, float az, float bx, float bz) const {
         const float in = float(kReach) * kStep, side = float(n - 1) * kStep;
         return n > 2 * kReach && ax >= x0 + in && az >= z0 + in && bx <= x0 + side - in && bz <= z0 + side - in;
     }
     float at(float x, float z) const { return between(lie.data(), n, n, (x - x0) / kStep, (z - z0) / kStep); }
+    float height_at(float x, float z) const { return between(h.data(), n, n, (x - x0) / kStep, (z - z0) / kStep); }
+    float loose_at(float x, float z) const { return between(loose.data(), n, n, (x - x0) / kStep, (z - z0) / kStep); }
 };
 std::shared_ptr<const Map> round_eye();      // null before the first is made
+// How much of the loose rock a place takes, 0 .. 1: none round the castle and on the volcano (both have their own), little on the green headland.
+float loose_room(float x, float z, float h, float sea, bool home);
+// For a thread that fills a cell: the numbers over the box from (ax, az) to (bx, bz), corners on the lattice - the map round the eye where it
+// lies over it, else one of its own from the same heights. `height(x, z)`: world_drawn_ground_height with 6 octaves, as the map.
+template <class H> std::shared_ptr<const Map> over(float ax, float az, float bx, float bz, uint32_t serial, float sea, bool home, H&& height) {
+    if (auto m = round_eye(); m && m->serial == serial && m->covers(ax, az, bx, bz)) return m;
+    auto m = std::make_shared<Map>();
+    m->x0 = ax - float(kReach) * kStep; m->z0 = az - float(kReach) * kStep; m->serial = serial;
+    m->n = int(std::max(bx - ax, bz - az) / kStep + 0.5f) + 1 + 2 * kReach;
+    m->h.resize(size_t(m->n) * size_t(m->n));
+    for (int j = 0; j < m->n; ++j)
+        for (int i = 0; i < m->n; ++i) m->h[size_t(j) * size_t(m->n) + size_t(i)] = height(m->x0 + kStep * float(i), m->z0 + kStep * float(j));
+    make(m->h.data(), m->n, m->n, sea, m->lie);
+    loose(m->h.data(), m->lie.data(), m->n, m->n, sea, m->loose);
+    for (size_t k = 0; k < m->loose.size(); ++k)
+        if (m->loose[k] > 0.0f) m->loose[k] *= loose_room(m->x0 + kStep * float(k % size_t(m->n)), m->z0 + kStep * float(k / size_t(m->n)), m->h[k], sea, home);
+    return m;
+}
 
 }  // namespace vibe::land_lie

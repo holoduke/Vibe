@@ -1,10 +1,10 @@
 // THE LAND ROUND ABOUT as pictures, three of them, each 1024 x 1024 points round the eye (the first 2026-12-29, the other two 2027-01-02):
-//   0  every 16 m, 8 km each way: the ground's height and the lie of the land (+1 in a hollow .. -1 on a crest, engine/land_lie.h)
+//   0  every 16 m, 8 km each way: the ground's height, the lie of the land (+1 in a hollow .. -1 on a crest) and where loose rock gathers (engine/land_lie.h)
 //   1  every 4 m, 2 km each way: heights
 //   2  every 64 m, 32 km each way: heights
-// Read by the hills' own sun shadow (calcShadow: beyond the heights baked round the eye it asked the landscape's formula for every step of
+// Read by the search for the ground beyond the patches (raymarch_far_impl), the hills' own sun shadow (calcShadow: beyond the heights baked round the eye it asked the landscape's formula for every step of
 // the ray), the water's mirrored rays (shaders/water_mirror.glsl), the ground's colour (getMaterial, through the baked ground) and, from the
-// copy of the first one kept here, by what grows (plant_gpu.cpp, veg_stream.cpp). shaders/land_map.glsl reads them. Twelve megabytes.
+// copy of the first one kept here, by what grows (plant_gpu.cpp, veg_stream.cpp). shaders/land_map.glsl reads them. Sixteen megabytes.
 // Worked out on low-priority threads when the eye has gone some way from a picture's middle: only the strips that are new, the rest moves
 // along. One at a time, the first one first. When the coordinates shift by whole tiles (charts.cpp) the pictures stay and only move.
 #include "engine/vk_engine.h"
@@ -14,8 +14,11 @@
 
 #include "engine/globe.h"
 #include "engine/jobs.h"
+#include "engine/bruna_trees.h"
+#include "engine/bruna_vent.h"
 #include "engine/land_lie.h"
 #include "engine/log.h"
+#include "engine/stone_carpet.h"
 #include "engine/terrain.h"
 #include "engine/vk_initializers.h"
 
@@ -48,10 +51,12 @@ constexpr float kLow = -128.0f, kSpan = 65535.0f / 16.0f;
 
 // VIBE_NO_LAND_LIE=1: what grows and the ground's colour without the lie of the land, to compare
 const bool kOff = std::getenv("VIBE_NO_LAND_LIE") != nullptr;
+// VIBE_NO_LOOSE_ROCK=1: no more rock at the slopes' feet and on the crests than until 2027-01-02, to compare
+const bool kNoLoose = kOff || std::getenv("VIBE_NO_LOOSE_ROCK") != nullptr;
 
 struct Made {
     std::shared_ptr<land_lie::Map> map;
-    std::vector<uint32_t> px;          // a node: height and lie, 16 bits each; the other two: a half float and what it leaves of the height, another
+    std::vector<uint32_t> px;          // a node: height, lie, loose rock and nothing, 16 bits each (two words); the other two: a half float and what it leaves of the height, another
 };
 std::mutex g_now_mu;
 std::shared_ptr<land_lie::Map> g_now;      // the first picture's numbers
@@ -84,7 +89,7 @@ void land_make(VkDevice dev, VmaAllocator al, VkQueue queue, uint32_t family, Vk
         Land& L = g_land[k];
         VkImageCreateInfo ici{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
         ici.imageType = VK_IMAGE_TYPE_2D;
-        ici.format = k == 0 ? VK_FORMAT_R16G16_UNORM : VK_FORMAT_R16G16_SFLOAT;
+        ici.format = k == 0 ? VK_FORMAT_R16G16B16A16_UNORM : VK_FORMAT_R16G16_SFLOAT;
         ici.extent = { uint32_t(kN), uint32_t(kN), 1 };
         ici.mipLevels = 1; ici.arrayLayers = 1;
         ici.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -100,7 +105,7 @@ void land_make(VkDevice dev, VmaAllocator al, VkQueue queue, uint32_t family, Vk
         ii[k] = { sampler, L.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     }
     VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
-    bci.size = VkDeviceSize(kN) * kN * sizeof(uint32_t);
+    bci.size = VkDeviceSize(kN) * kN * 2 * sizeof(uint32_t);
     bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     VmaAllocationCreateInfo sci{};
     sci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
@@ -118,7 +123,7 @@ void land_make(VkDevice dev, VmaAllocator al, VkQueue queue, uint32_t family, Vk
     vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
 }
 
-Made make(int which, glm::vec2 corner, float sea, uint32_t serial, std::shared_ptr<const land_lie::Map> old) {
+Made make(int which, glm::vec2 corner, float sea, uint32_t serial, bool home, std::shared_ptr<const land_lie::Map> old) {
     const float kStep = kSpec[which].step;
     jobs::LowPriority low;
     const auto t0 = std::chrono::steady_clock::now();
@@ -154,11 +159,17 @@ Made make(int which, glm::vec2 corner, float sea, uint32_t serial, std::shared_p
         rows();
         for (auto& f : help) f.get();
     }
-    made.px.resize(out->h.size());
+    made.px.resize(out->h.size() * (which == 0 ? 2 : 1));
     if (which == 0) {
         land_lie::make(out->h.data(), kN, kN, sea, out->lie);
         if (kOff) std::fill(out->lie.begin(), out->lie.end(), 0.0f);
-        for (size_t i = 0; i < out->h.size(); ++i) made.px[i] = glm::packUnorm2x16({ (out->h[i] - kLow) / kSpan, 0.5f + 0.5f * out->lie[i] });
+        land_lie::loose(out->h.data(), out->lie.data(), kN, kN, sea, out->loose);
+        for (size_t i = 0; i < out->h.size(); ++i) {
+            float& l = out->loose[i];
+            if (l > 0.0f) l *= land_lie::loose_room(corner.x + kStep * float(i % size_t(kN)), corner.y + kStep * float(i / size_t(kN)), out->h[i], sea, home);
+            made.px[2 * i] = glm::packUnorm2x16({ (out->h[i] - kLow) / kSpan, 0.5f + 0.5f * out->lie[i] });
+            made.px[2 * i + 1] = glm::packUnorm2x16({ l, 0.0f });
+        }
     } else {
         for (size_t i = 0; i < out->h.size(); ++i) {
             const float h = out->h[i];
@@ -172,6 +183,14 @@ Made make(int which, glm::vec2 corner, float sea, uint32_t serial, std::shared_p
     return made;
 }
 }  // namespace
+
+float land_lie::loose_room(float x, float z, float h, float sea, bool home) {
+    if (kNoLoose) return 0.0f;
+    if (!home) return 1.0f;
+    using namespace scarpet::land_rule;
+    const float k = stonyStep(120.0f, 260.0f, std::max(std::abs(x), std::abs(z))) * (1.0f - 0.86f * stonyHeadland(x, z));
+    return k > 0.0f && volcano::sample(x, z).weight > 0.02f ? 0.0f : k;
+}
 
 std::shared_ptr<const land_lie::Map> land_lie::round_eye() {
     std::lock_guard<std::mutex> lk(g_now_mu);
@@ -200,6 +219,10 @@ bool TerrainDataSys::land_map_here() const {
 float TerrainDataSys::land_lie(float x, float z) const {
     // (the frame's thread alone changes g_now)
     return !kOff && g_now && land_map().z > 0.5f && g_now->covers(x, z, x, z) ? g_now->at(x, z) : 0.0f;
+}
+
+float TerrainDataSys::land_loose(float x, float z) const {
+    return !kNoLoose && g_now && land_map().z > 0.5f && g_now->covers(x, z, x, z) ? g_now->loose_at(x, z) : 0.0f;
 }
 
 // The coordinates have shifted by whole tiles (charts.cpp globe_shift_history): the land is the same, the pictures move with it. 6400 m
@@ -257,7 +280,7 @@ void TerrainDataSys::land_map_poll() {
         W.which = k;
         W.chart = chart;
         W.serial = serial;
-        W.job = std::async(std::launch::async, make, k, corner, eng.rt_.water_level, serial, std::shared_ptr<const land_lie::Map>(overlap ? L.kept : nullptr));
+        W.job = std::async(std::launch::async, make, k, corner, eng.rt_.water_level, serial, chart->home, std::shared_ptr<const land_lie::Map>(overlap ? L.kept : nullptr));
         return;
     }
 }

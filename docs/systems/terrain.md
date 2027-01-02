@@ -1268,6 +1268,11 @@ runs from one into the next, by the distance and not by where a picture ends, so
 baked heights. Made on low-priority threads: 0.2 s each at a new place (one after the other; until the first is there the far land has no shadow of its own), a strip of
 50 - 80 ms every few hundred metres after that. When the coordinates shift by whole tiles they move along (`land_map_shift`). The numbers: performance.md "The hills' shadow without the formula".
 
+**The ground itself is found in the same pictures (2027-01-02).** Beyond the mesh patches the hit pass walked each ray down to the land with the landscape's formula, 5 to 15 times a pixel. It now
+walks by `land_cast` (`raymarch_far_impl`), finds where the ray crosses the stored land (two halvings, three false positions), and asks the formula ONCE, there, for the last metres: the height
+it is off by, over the land's own fall between the two heights that held the crossing. Where the formula says something quite else than the picture (more than 2 % of the distance off: the ray grazes an edge) the picture's point stays.
+The mesh patches' own points take the same one look. Beyond 32 km and in the first half second at a new place the old walk goes on. The numbers: performance.md "The ground from the air".
+
 ## The ground close up: material layers (2026-12-09, agent "ground2")
 The owner: "work on terrain ground close-up. We need much better quality. How is the reference game doing this ... the
 rocky terrain, grass terrain. So not the foliage but the terrain itself."

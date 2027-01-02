@@ -116,13 +116,27 @@ vec3 wt_stored_n(vec2 p) {
 // ray is at hand (the patches' picture): there the stored heights are put right, and the same correction holds close to it. So
 // at the water's edge, where a centimetre counts, the two points fall together and the bed is the drawn ground itself; out
 // where it is deep the ray meets the bed metres on, and the stored height will do.
-float wt_bed_stored(vec2 p, vec3 rd) {
+float wt_bed_near(vec2 p, vec3 rd) {
     float h  = mirrorLand(p), zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
     if (zg <= 0.0) return h > -1e8 ? h : scene.water_params.y - 20.0;
     vec3  g  = scene.camera_pos.xyz + rd * ((kPatchNear / zg) / max(dot(vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]), rd), 1e-4));
     float hg = mirrorLand(g.xz), r = wt_on_home(p) || nf_height(p) > -1e8 ? 1.0 : 14.0;
     if (min(h, hg) < -1e8) return h > -1e8 ? h : g.y;
     return h + (g.y - hg) * (1.0 - smoothstep(r, 5.0 * r, distance(g.xz, p)));
+}
+// THE OPEN SEA PAST THE STORED HEIGHTS (2027-01-02; they end 8 km out): from 9 km up the sea out there was taken for 20 m deep or for the
+// patches' coarse outer tiles, and its bed lay bare - a grey square with straight edges. What makes the bed is at hand there: how far out
+// to sea a place is (82 km each way), shallows, a shelf, then the deep - world_map.glsl wm_height_core's own line, KEEP IN STEP.
+float wt_bed_open(vec2 p) {
+    float v = rm_world_vr4(p).x;
+    return scene.water_params.y - 3.5 - 14.0 * (1.0 - smoothstep(-0.012, 0.0, v)) - 45.0 * (1.0 - smoothstep(-0.09, -0.01, v));
+}
+float wt_bed_stored(vec2 p, vec3 rd, float sea) {
+    vec2  out_m = abs(p - scene.water_mirror.zw - 0.5 * kLandMapN * kLandMapStep);      // (from the 16 m picture's middle; its last 600 m run into the open sea's line)
+    float open = scene.water_mirror.y > 1.5 ? sea * smoothstep(7500.0, 8100.0, max(out_m.x, out_m.y)) : 0.0;
+    if (open > 0.999) return wt_bed_open(p);
+    float h = wt_bed_near(p, rd);
+    return open > 0.0 ? mix(h, wt_bed_open(p), open) : h;
 }
 // The ground's colour where no picture of it is at hand (the first frames after a jump).
 vec3 wt_plain_ground(float ny) { return mix(scene.rm_rock.rgb, scene.rm_ground_green.rgb, smoothstep(0.60, 0.85, ny)); }

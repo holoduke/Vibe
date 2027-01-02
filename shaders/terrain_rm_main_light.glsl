@@ -603,9 +603,9 @@
         float out_k = smoothstep(kHeightmapSide * 0.5 - 170.0, kHeightmapSide * 0.5 - 10.0, max(tq.x, tq.y));
         float wl = scene.water_params.y;
         float gvale = green_valley(pos.xz);
-        float turf = out_k * smoothstep(wl + 1.2, wl + 2.6, pos.y) * (1.0 - smoothstep(52.0, 70.0, pos.y - kValleyLow * gvale)) *
+        float turf = out_k * smoothstep(wl + 1.2, wl + 2.6, pos.y) * (1.0 - smoothstep(52.0, 70.0, pos.y - max(kValleyLow * gvale, lie_lift(pos.y - wl, max(land_lie(pos.xz), 0.0))))) *
                      (1.0 - smoothstep(0.25, 0.60, 1.0 - nor.y));
-        float land_s = turf > 0.0 && !rm_far_chart() ? rm_stony(pos) * (1.0 - g_rm_tidy) : 0.0;      // (the rich rocky stretches: stony_land.glsl)
+        float land_s = turf > 0.0 ? rm_rocky(pos) * (1.0 - g_rm_tidy) : 0.0;      // (the rich rocky stretches: stony_land.glsl; slopes' feet and crests)
         if (land_s > 0.0) {
             float sp = smoothstep(0.30, 0.62, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3);
             sp = mix(sp, 0.55, smoothstep(150.0, 500.0, t));
@@ -614,6 +614,7 @@
         // (dry country: the turf yellows, thins out and is gone - dry_ground.glsl)
         float turf_dry = turf > 0.0 ? rm_dry(pos.xz) : 0.0, turf_n = 0.0;
         if (turf_dry > 0.2) { turf_n = dry_patches(pos.xz); turf *= 1.0 - smoothstep(0.52, 0.70, turf_dry + 0.26 * turf_n); }
+        if (turf > 0.0) turf *= 1.0 - smoothstep(0.06, 0.22, rm_bare(pos.xz));
         if (turf > 0.0) {
             // The patches of green and brown: value noise read straight has edges along the world's
             // grid (ruled lines across the meadow, seen from a little way up). Read on a bent copy

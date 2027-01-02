@@ -45,6 +45,7 @@
 #include "engine/jobs.h"
 #include "engine/climate.h"
 #include "engine/globe.h"
+#include "engine/terrain.h"
 #include "engine/highway.h"
 #include "engine/cut_roads.h"
 #include "engine/vk_engine/rock_sandstone.h"
@@ -1278,10 +1279,14 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         const float m = float(kMargin) * kGrid;
         for (const Inst& in : instances())
             if (in.piece >= 0 && in.why != 5 && in.why != 8 && in.why != 10 && in.hi.y - in.lo.y > 3.0f && in.lo.x < x0 + kCell + m && in.hi.x > x0 - m && in.lo.z < z0 + kCell + m && in.hi.z > z0 - m) stand.push_back(&in);
-        if (!faces.empty() || !stand.empty()) {
-            const FlatsGround fg{ hh.data(), G, kGrid, gx0, gz0, kMargin };
+        const bool by_face = !faces.empty() || !stand.empty();
+        const FlatsGround fg{ hh.data(), G, kGrid, gx0, gz0, kMargin };
+        FlatsNear near_face = flats_near(fg, faces, stand);
+        const auto land = land_lie::over(gx0, gz0, x0 + kCell + m, z0 + kCell + m, globe::chart_serial(), env.water, globe::current().home,
+                                         [&](float x, float z) { return world_drawn_ground_height(x, z, env.water, 6); });
+        if (flats_by_land(fg, *land, near_face) || by_face) {
             const size_t had = out.edge.size();
-            flats_lay(env, fg, flats_near(fg, faces, stand), stand, high_here ? 0.36f : 0.55f, 30, out.edge);
+            flats_lay(env, fg, near_face, stand, high_here ? 0.36f : 0.55f, by_face ? 30 : 14, out.edge);
             out.broken += out.edge.size() - had;
         }
     }

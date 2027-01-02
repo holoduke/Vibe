@@ -1,7 +1,8 @@
 // land_map.glsl - the land round about as three pictures (vk_engine/terrain/land_map.cpp, made on low-priority threads):
-//   0  every 16 m, 8 km each way: r the ground's height, g the lie of the land, +1 in a hollow .. -1 on a crest (engine/land_lie.h)
+//   0  every 16 m, 8 km each way: r the ground's height, g the lie of the land, +1 in a hollow .. -1 on a crest, b where loose rock gathers (engine/land_lie.h)
 //   1  every 4 m, 2 km each way, and  2  every 64 m, 32 km each way: the height alone, r + g
-// Read by the hills' own sun shadow (terrain_rm_shading_helpers.glsl calcShadow: land_cast), the water's mirrored rays (water_mirror.glsl),
+// Read by the search for the ground beyond the patches (terrain_rm_heightfield.glsl raymarch_far_impl: land_cast), the hills' own sun shadow
+// (terrain_rm_shading_helpers.glsl calcShadow: land_cast), the water's mirrored rays (water_mirror.glsl),
 // the ground's colour (getMaterial) and the stones' old snow (volcanic_rock.glsl). scene.water_mirror: y over 1.5 = the first is there; zw =
 // its corner. scene.land_maps: the corners of the other two.
 #ifndef LAND_MAP_GLSL
@@ -42,5 +43,10 @@ float lie_woods(float lie) { return 1.0 - 0.38 * smoothstep(0.30, 0.80, -lie); }
 float land_lie(vec2 p) {
     vec2 uv = ((p - scene.water_mirror.zw) / kLandMapStep + 0.5) / kLandMapN, e = 0.5 - abs(uv - 0.5);
     return scene.water_mirror.y > 1.5 ? (textureLod(u_land_map[0], uv, 0.0).g * 2.0 - 1.0) * smoothstep(0.008, 0.04, min(e.x, e.y)) : 0.0;
+}
+// ... and, y, how much loose rock gathers at p, 0 .. 1: at a slope's foot, on a sharp crest
+vec2 land_lie_loose(vec2 p) {
+    vec2 uv = ((p - scene.water_mirror.zw) / kLandMapStep + 0.5) / kLandMapN, e = 0.5 - abs(uv - 0.5);
+    return scene.water_mirror.y > 1.5 ? (textureLod(u_land_map[0], uv, 0.0).gb * vec2(2.0, 1.0) - vec2(1.0, 0.0)) * smoothstep(0.008, 0.04, min(e.x, e.y)) : vec2(0.0);
 }
 #endif
