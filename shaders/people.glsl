@@ -1170,7 +1170,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
                 vec2  t2 = vec2(0.196, 0.249) + (1.0 - abs(1.0 - mod((uv + vec2(0.0137, 0.0191)) / vec2(0.037, 0.029), 2.0))) * vec2(0.037, 0.029);
                 vec3  p1 = textureGrad(u_albedo[kPeopleMhSlot], (at + t1) * s, pdu1 * s, pdu2 * s).rgb / max(textureLod(u_albedo[kPeopleMhSlot], (at + t1) * s, 3.0).rgb, vec3(1e-3));
                 vec3  p2 = textureGrad(u_albedo[kPeopleMhSlot], (at + t2) * s, pdu1 * s, pdu2 * s).rgb / max(textureLod(u_albedo[kPeopleMhSlot], (at + t2) * s, 3.0).rgb, vec3(1e-3));
-                bare = vec4(broad * clamp(mix(p1, p2, smoothstep(0.35, 0.65, people_vnoise(uv * vec2(2048.0, 1024.0) / 31.0))), 0.75, 1.30), 1.0);
+                bare = vec4(broad * mix(vec3(1.0), clamp(mix(p1, p2, smoothstep(0.35, 0.65, people_vnoise(uv * vec2(2048.0, 1024.0) / 31.0))), 0.75, 1.30), 0.55), 1.0);
 #endif
             }
             float off = smoothstep(0.0, 0.12, hair_on.x);      // (whole already where the painted hairline thins out: its last strokes stood on the forehead like a comb)
@@ -1181,6 +1181,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // (2026-12-08 "skinlit": the map's SPECULAR - a, the MetaHuman material's Specular, 0.5 the usual; the cook puts no
         //  cavity in it - into the G-buffer: the deferred pass takes skin's reflectance from it, people_skin_f0)
         g_people_spec = nm.a;
+        vec3 round_n = N;
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
         N = people_mh_micro(uv, N, pgu, pgv, pdu1, pdu2);
         // THE DARKEST SKIN (2026-12-10, agent "castfix"; the owner's tour: "a walking beach woman is near BLACK in full sun"). Three
@@ -1201,7 +1202,11 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // (the hair that grows here, its roots and short strands on the skin: under a beard's cards, and where a haircut begins)
         if (part == 0 && max(hair_on.y, hair_on.z) > 0.0) {
             float grown = max(hair_on.y, hair_on.z);
-            float px = max(length(pdu1), length(pdu2)) * 2048.0;      // (texels a pixel; the head's picture has 3 a millimetre)
+            // (texels a pixel; the head's picture has 3 a millimetre. 2027-01-02: by the distance and the round head, not by the picture's own slope: that is one
+            //  number a triangle, and the grain on a shorn head went out in rings, triangle row by triangle row)
+            vec3  to_eye = scene.camera_pos.xyz - vWorldPos;
+            float dist_eye = max(length(to_eye), 0.05);
+            float px = 3000.0 * dist_eye * 2.0 / (scene.viewport.y * length(vec3(scene.lp_vp[0].y, scene.lp_vp[1].y, scene.lp_vp[2].y))) / max(abs(dot(round_n, to_eye)) / dist_eye, 0.3);
             vec2  way = hair_on.z > hair_on.y ? vec2(0.75, 0.42) : vec2(0.62, 0.36);      // (on the scalp 0.16 drew strokes of a centimetre)
             vec2  tx = uv * vec2(2048.0, 1024.0);
 #ifdef PEOPLE_FAR
@@ -1211,7 +1216,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
 #endif
             float cover = smoothstep(0.0, 1.0, grown * 1.25 + (roots - 0.5) * 1.1 * (1.0 - grown * 0.6) * smoothstep(0.0, 0.15, grown));
 #ifndef PEOPLE_FAR
-            cover *= 1.0 - 0.55 * people_vnoise(tx * 0.9 + 5.0) * (1.0 - smoothstep(1.5, 4.5, px)) * step(hair_on.z, hair_on.y);      // (skin between shorn hairs)
+            cover *= 1.0 - (hair_on.z > hair_on.y ? 0.75 : 0.38) * people_vnoise(tx * (hair_on.z > hair_on.y ? vec2(0.80, 0.42) : vec2(0.9)) + 5.0) * (1.0 - smoothstep(1.5, 4.5, px));      // (skin between shorn hairs, and between a day's growth on a jaw)
 #endif
             // (fair and grey: short hairs over skin are never lighter than it - a grey stubble was shaving foam - and show less)
             const vec3 lw = vec3(0.2126, 0.7152, 0.0722);

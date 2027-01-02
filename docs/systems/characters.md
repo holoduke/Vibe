@@ -2034,3 +2034,7 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
 - **Zigzag button strips, collars and hems** (`engine/cloth_lines.h`, as the mesh is read; `[clothlines]`): the raw garments' points lie 2 - 3 mm beside the line. Lines along which cloth turns sharply or ends are evened out along
   themselves, 4 mm at most; corners stay. No file changed.
 - **Where a haircut begins** over the forehead and the temples the cards' roots come out hair by hair (`people.glsl`, near program).
+- **Purple caps on shorn heads** (`people.glsl`, "the hair that grows here"): the grain of short hair went out by the slope of the picture on the screen, one number a triangle - rings over the skull; it goes by the distance and the
+  round head now. And the edge light on dark short hair is the hair's colour, not the blue sky's (`deferred_lighting.frag`, `shorn`). A day's growth on a jaw has hairs in it, not an even grey.
+- **Blue teeth, slate brows**: teeth and brow cards (materials 17, 18) get the same warm shade as skin and hair ("A FACE IN THE SHADE"). By night a face before the floodlit turquoise court is grey: that is the court's light on
+  skin, left so (1.7 times the bounce made 7 %).

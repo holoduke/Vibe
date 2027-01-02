@@ -2955,18 +2955,20 @@ void dl_main(ivec2 frag, float z_buf) {
     //  painted court's green - to a warm white: blood under the skin takes the blue out, and an eye used to the shade sees it so.)
     // (2027-01-01 late, the owner: "dark face, light arms". The colours of face and arms are the same; a face with the sun beside it had one cheek at a
     //  sixth of the light on the forearm below it, and the half under the hair at a third. Now about a quarter and a half.)
-    if (material_id == 4 || material_id == 9 || material_id == 10 || material_id == 11) {
+    const bool teeth = material_id == 17 || material_id == kPeoplePlain;      // (and brows; 2027-01-02: left out here they had the shade's blue sky as it came - blue teeth, slate brows)
+    if (material_id == 4 || material_id == 9 || material_id == 10 || material_id == 11 || teeth) {
         float day = smoothstep(0.10, 0.45, scene.sun_color.a * sun_gate) * smoothstep(0.02, 0.25, sky_factor);
         float out_of_sun = 1.0 - (1.0 - shadow) * smoothstep(-0.1, 0.35, ndl_raw);
         float dark = 1.0 - smoothstep(0.04, 0.22, dot(diff_albedo, vec3(0.2126, 0.7152, 0.0722)));
-        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 2.70 + 0.80 * dark : material_id == 9 ? 0.75 + 0.95 * dark : 0.50);      // (hair too, 2026-12-25: a lock's own shade made brown sideburns a black patch beside lit brown hair)
+        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 2.70 + 0.80 * dark : material_id == 9 ? 0.75 + 0.95 * dark : teeth ? 0.35 : 0.50);      // (hair too, 2026-12-25: a lock's own shade made brown sideburns a black patch beside lit brown hair)
         vec3 warm = mix(vec3(1.0), vec3(1.07, 1.0, 0.91), clamp(k - 1.0, 0.0, 1.0));      // (off sunlit ground: warmer than the sky)
         ambient_term *= k * warm;
-        if (material_id == 4 || material_id == 9) {      // (hair: grey hair in the shade was sky blue)
+        if (material_id == 4 || material_id == 9 || teeth) {      // (hair: grey hair in the shade was sky blue)
             vec3  e = ambient_combined + gi_indirect;
             float el = dot(e, vec3(0.2126, 0.7152, 0.0722));
-            vec3  un = mix(vec3(1.0), vec3(1.06, 1.0, 0.90) * el / max(e, vec3(0.3 * el + 1e-6)), 0.66 * max(day * out_of_sun, 0.5));
+            vec3  un = mix(vec3(1.0), vec3(1.06, 1.0, 0.90) * el / max(e, vec3(0.3 * el + 1e-6)), teeth ? 0.85 : 0.66 * max(day * out_of_sun, 0.5));
             ambient_term *= un; gi_indirect *= un; sky_fill *= un;
+            if (teeth) spec_ambient *= un;
         }
         // (not the bounced light: on somebody who moves it has little history and is grainy - lifted 2.3 times, dark arms and necks in
         //  the shade were covered in spots, and at a quarter of the lift still faintly)
@@ -3054,7 +3056,9 @@ void dl_main(ivec2 frag, float z_buf) {
             float rim = pow(1.0 - NoV, 3.0) * smoothstep(-0.35, 0.45, N.y + 0.25);
             float back = clamp(dot(-Vv, L), 0.0, 1.0);
             vec3  sun_e = sl_sun(sun_gate * (1.0 - shadow)) * sun_tint;
-            vec3  tint = mix(vec3(1.0), diff_albedo * 1.6, material_id == 4 ? 0.35 : 0.6);
+            // (a shorn head is skin under short dark hairs: they have no white edge - with it the head wore a purple cap under a blue sky)
+            float shorn = material_id == 4 ? 1.0 - smoothstep(0.035, 0.065, dot(diff_albedo, kYp)) : 0.0;
+            vec3  tint = mix(vec3(1.0), diff_albedo * 1.6, material_id == 4 ? mix(0.35, 0.92, shorn) : 0.6);
             // (2026-12-08, the MetaHumans' hair - "grey hair": light through hair comes out in the hair's own colour, deepened
             //  by every strand it crossed - not 40 % white. A bob's crown and sides are all edge seen face-on; with white in the
             //  tint a brown head of hair read light grey in daylight; with its colour's square root still a light dun.)
