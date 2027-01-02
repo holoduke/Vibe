@@ -1254,7 +1254,13 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
 #endif
         if (part == 6 && (scene.lp_flags.x & 4096) == 0) return people_mh_eye(u_albedo[kPeopleMhSlot + 1], uv, vec2(16.0, 16.0 / vs), N, pgu, pgv * vs, pdu1, pdu2);      // (VIBE_OLD_EYES=1: flat, below)
     }
-    vec4 c = textureGrad(u_albedo[kPeopleMhSlot + 1], uv, pdu1, pdu2);
+    // (BROWS AND LASHES, 2027-01-02: their hairs are a tenth of a millimetre and drawn several times that. From half a metre off a pixel is wider than a hair:
+    //  a brow was hatching in pencil, lashes were clots. `fine_far` 0..1: lashes are read that much softer and cover what hairs that thin do; a brow's hairs
+    //  differ less in shade and let more of the brow painted under them through - read softer as well it fell apart into crumbs)
+    float fine_far = 0.0;
+    if (part == 5 || part == 8) fine_far = smoothstep(0.0003, 0.0009, length(fwidth(vWorldPos)));
+    float wide = part == 8 ? 1.0 + 1.8 * fine_far : 1.0;
+    vec4 c = textureGrad(u_albedo[kPeopleMhSlot + 1], uv, pdu1 * wide, pdu2 * wide);
     vec4 nm = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1, pdu2);
     // (a worker's hard hat: smooth plastic, the shell's own shape, a few dull scuffs)
     if (part == 12 && L3.a < -1.5) {
@@ -1365,7 +1371,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // (2027-01-02: THE LASHES' picture was made smaller than a lash is thick - its hairs cover a fifth to a third of a texel, and nearly
         //  all of them fell under the threshold below: nobody had lashes, only a crumb here and there. A hair thinner than a pixel is a
         //  part of it, so lashes and brows take the whole range of thresholds)
-        if (part == 8) coverage *= 1.8;
+        if (part == 8) coverage *= mix(1.8, 0.95, fine_far);
         float beard = 0.0;                          // (hair on the chin and the lip)
         if (part == 4) {
             coverage *= 1.0 + 0.20 * smoothstep(0.0,3.0,lod);
@@ -1394,7 +1400,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  thresholds a lock was a slab cut out with scissors, a brow a black bar. Far off the band is the old one: calm.)
         float soft = 0.22 * (1.0 - smoothstep(1.0, 3.0, lod));
         if (part != 4 || beard > 0.5) soft = 0.23;      // (a beard's edge on the cheek: thin hairs, not black crumbs)
-        if (clamp(coverage,0.0,1.0) * (part == 5 ? 0.54 : 1.0) < mix(0.25 - soft, 0.75 + soft, k)) discard;
+        if (clamp(coverage,0.0,1.0) * (part == 5 ? mix(0.54, 0.40, fine_far) : 1.0) < mix(0.25 - soft, 0.75 + soft, k)) discard;
         if (part == 4) {
             g_people_mat = 9;
             g_people_rough = kPeopleHairRough;
@@ -1449,7 +1455,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  brown 0.076 -> 0.14 (was 0.046), black 0.012 -> 0.023, blond 0.35 -> 0.30. And three quarters of the cards'
         //  coverage: single hairs over the shade painted under them, not a dotted bar. The lashes stay deep.)
         // (2027-01-02: each hair of a brow its own shade and pigment too, as on the head - people_hair_pigment)
-        if (part == 5) return people_hair_pigment(people_hair_tone(L1.rgb), c.g, 0.3) * mix(1.0, c.r * 2.0, 0.7) * mix(1.9, 0.85, smoothstep(0.03, 0.30, L1.r)) + vec3(0.004);
+        if (part == 5) return people_hair_pigment(people_hair_tone(L1.rgb), mix(c.g, 0.5, 0.6 * fine_far), 0.3) * mix(1.0, c.r * 2.0, mix(0.7, 0.25, fine_far)) * mix(1.9, 0.85, smoothstep(0.03, 0.30, L1.r)) + vec3(0.004);
         return L1.rgb * 0.30 + vec3(0.006);
     }
     if (part == 6) {                           // the eyes: the MetaHuman's own iris and white, wet

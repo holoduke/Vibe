@@ -2095,7 +2095,8 @@ void dl_main(ivec2 frag, float z_buf) {
         vec3  qa = 2.0404 * diff_albedo - 0.3324, qb = -4.7951 * diff_albedo + 0.6417, qc = 2.7552 * diff_albedo + 0.6903;
         // (and the three look at the same hollow - the short rays, the capsules, the depth picture: mostly the darkest of them, not their product)
         float rays = ao / max(pcap, 0.02), caps = pcap / max(p2_fao, 0.02), one = mix(ao, min(min(rays, caps), p2_fao), cloth ? 0.4 : 0.75);
-        if (cloth) one = max(one, 0.13);
+        // (skin: light that has met the cheek and the nose comes into every hollow of a face, sunlight most of all - which these occlusions do not know)
+        one = max(one, cloth ? 0.13 : 0.45 * smoothstep(0.02, 0.20, one));
         ambient_term *= max(vec3(one), ((one * qa + qb) * one + qc) * one) / max(ao_floored, 0.05);
         if (!cloth) {
             float both = mix(pcap, min(caps, p2_fao), 0.75);
@@ -2970,10 +2971,11 @@ void dl_main(ivec2 frag, float z_buf) {
         float day = smoothstep(0.10, 0.45, scene.sun_color.a * sun_gate) * smoothstep(0.02, 0.25, sky_factor);
         float out_of_sun = 1.0 - (1.0 - shadow) * smoothstep(-0.1, 0.35, ndl_raw);
         float dark = 1.0 - smoothstep(0.04, 0.22, dot(diff_albedo, vec3(0.2126, 0.7152, 0.0722)));
-        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 2.70 + 0.80 * dark : material_id == 9 ? 0.75 + 0.95 * dark : teeth ? 0.35 : 0.50);      // (hair too, 2026-12-25: a lock's own shade made brown sideburns a black patch beside lit brown hair)
+        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 2.70 + 0.80 * dark : material_id == 9 ? 0.75 + 0.95 * dark : material_id == 10 ? 1.90 : teeth ? 0.35 : 0.50);      // (hair too, 2026-12-25: a lock's own shade made brown sideburns a black patch beside lit brown hair)
         vec3 warm = mix(vec3(1.0), vec3(1.07, 1.0, 0.91), clamp(k - 1.0, 0.0, 1.0));      // (off sunlit ground: warmer than the sky)
         ambient_term *= k * warm;
-        if (material_id == 4 || material_id == 9 || teeth) {      // (hair: grey hair in the shade was sky blue)
+        // (the eye, 2027-01-02: lifted as little as cloth and left in the sky's blue, its white was slate in the middle of a shaded face)
+        if (material_id == 4 || material_id == 9 || material_id == 10 || teeth) {      // (hair: grey hair in the shade was sky blue)
             vec3  e = ambient_combined + gi_indirect;
             float el = dot(e, vec3(0.2126, 0.7152, 0.0722));
             vec3  un = mix(vec3(1.0), vec3(1.06, 1.0, 0.90) * el / max(e, vec3(0.3 * el + 1e-6)), teeth ? 0.85 : 0.66 * max(day * out_of_sun, 0.5));

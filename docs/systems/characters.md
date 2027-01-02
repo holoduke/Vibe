@@ -2053,6 +2053,10 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
   of detail of 3.9. Four noises cost 0.11 ms with 112 people from 3 m, two cost 0.02 (measuring noise 0.03). Faded out from a level of 2 on it did next to nothing: hair seen from 1 m is at 2 - 3 already.
   A noise mixed over two sizes must give the same numbers at a whole step of the distance (no offset between the two), or a seam runs over the head; the haircut's edge had that mistake too.
   Lamps light hair with the sun's scattering now (it had a wall's plain diffuse), and hair asks the sun and the lamps whether they reach the person, never its own head's coarse copy.
+- **Eyes in a shaded face** (2027-01-02; A FACE IN THE SHADE in `deferred_lighting.frag`): skin out of the sun took up to 3.7 times the place's light and a warm tint, an eye 1.5 times and the sky's blue as it came: a slate-grey
+  white. Now 2.9 times and the same tint. The occlusion of skin in a hollow is never under 0.45 (sunlight that has met the cheek and the nose comes in there, which no occlusion knows).
+- **Brows and lashes by a hair's real width** (`people.glsl` `fine_far`, by a pixel's size in metres: 0 at 0.3 mm, 1 at 0.9): lashes are read 2.8 times softer and cover half as much; a brow's hairs differ less in shade and cover 0.40
+  instead of 0.54, over the brow painted under them. A brow read softer as well fell apart into crumbs.
 - **Cloth lights cloth** (`deferred_lighting.frag`, SKIN LIGHTS SKIN): the cubic for light going round in a hollow for garments too; armpits and folds in the shade keep their colour. The inside of a collar stays near black: every
   ray there meets the body, so the pixel counts as a closed room (`sky_vis` and `open_k` both 0). Lifting it by a share of the open sky was tried and did nothing for that reason.
 - Cost of these three with 112 people from 3 m: 13.55 -> 13.59 ms (noise 0.03).
