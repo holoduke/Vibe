@@ -48,6 +48,8 @@ enum ClipTag : uint32_t {
     kTagStrafe     = 1u << 9,   // (2026-12-13) the strafe set (anim/offline/strafe_set.h): rifle-ready walking any way while facing the aim.
                                 // Searched only while a rifle is aimed, and then alone while the body moves (character_animator.cpp
                                 // "THE STRAFE SET"); never mirrored (motion_db.cpp) - the set has its own left and right
+    kTagAside      = 1u << 11,  // (2027-01-02) a take that goes sideways or backward, found as the database is loaded: nobody who strolls
+                                // straight on is given one (at half a metre a second a sidestep's slow moments came nearest)
 };
 
 struct ClipInfo {

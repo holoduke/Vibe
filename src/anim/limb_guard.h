@@ -149,7 +149,8 @@ constexpr float kSettleNear = 0.14f, kSettleMost = 0.24f;
 // / tau)) and the pose is made again from the eased turns, every bone carried by its parent (rigid). A correction that
 // holds is reached exactly; one that flips arrives over a few frames; one that flickers settles between. `e`: one per
 // body, kept by the caller; `have` false = a body not seen last frame (the first pose is the guard's own).
-struct Eased { std::vector<glm::quat> dq; glm::vec3 shift{0.0f}; bool have = false; };
+// (in two steps, one after the other: with one it set off at its full pace, and where the guard goes from one side of a thing to the other a hand jumped 4 cm)
+struct Eased { std::vector<glm::quat> dq, half; glm::vec3 shift{0.0f}, shift_half{0.0f}; bool have = false; };
 // R_in / P_in: the pose before guard_pose; R / P: after it (eased in place). parents: before children.
 void ease_correction(std::span<const glm::mat3> R_in, std::span<const glm::vec3> P_in, std::span<glm::mat3> R, std::span<glm::vec3> P,
                      std::span<const int> parents, Eased& e, float alpha);

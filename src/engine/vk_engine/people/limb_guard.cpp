@@ -152,8 +152,12 @@ float LimbsSys::limb_guard_weight(glm::vec3 c) const {
 }
 
 void LimbsSys::limb_guard_apply(std::vector<glm::vec3>& joints, int build, const anim::limb::World* world) {
-    if (!eng.limb_guard_ || !eng.limb_guard_->on || !world || world->weight <= 0.0f) return;
+    if (!eng.limb_guard_ || !eng.limb_guard_->on || !world) return;
     LimbGuardState& G = *eng.limb_guard_;
+    if (world->weight <= 0.0f) {      // (left as he is - a posture that is right by itself: when the guard takes him on again it starts from nothing. It started whole, and a hand out of folded arms jumped 42 cm; 2027-01-02)
+        if (G.key) { LimbGuardState::Kept& K = G.kept[G.key]; K.frame = eng.frame_number_; K.e.have = true; K.e.shift = K.e.shift_half = glm::vec3(0.0f); K.e.dq.assign(std::min({ eng.body_R_.size(), joints.size(), eng.body_bones_.size() }), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)); K.e.half = K.e.dq; }
+        return;
+    }
     const anim::limb::Body& B = world->own ? *world->own : G.body[build > 0 && build < kPeopleBuilds && G.body[build].ok ? build : 0];
     if (!B.ok) return;
     const auto t0 = std::chrono::steady_clock::now();
@@ -178,7 +182,7 @@ void LimbsSys::limb_guard_apply(std::vector<glm::vec3>& joints, int build, const
         parents.resize(nj);
         for (size_t i = 0; i < nj; ++i) parents[i] = eng.body_bones_[i].parent;
         const float dt = glm::clamp(eng.last_frame_dt_, 0.001f, 0.05f) * float(std::max<uint64_t>(gap, 1));
-        anim::limb::ease_correction(R_in, P_in, std::span<glm::mat3>(eng.body_R_.data(), nj), std::span<glm::vec3>(joints.data(), nj), parents, K.e, 1.0f - std::exp(-dt / 0.07f));
+        anim::limb::ease_correction(R_in, P_in, std::span<glm::mat3>(eng.body_R_.data(), nj), std::span<glm::vec3>(joints.data(), nj), parents, K.e, 1.0f - std::exp(-dt / 0.045f));
         // (bodies that are gone: forgotten now and then)
         if (eng.frame_number_ % 1800 == 0)
             for (auto it = G.kept.begin(); it != G.kept.end();) it = eng.frame_number_ - it->second.frame > 600 ? G.kept.erase(it) : std::next(it);

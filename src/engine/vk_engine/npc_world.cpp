@@ -4230,7 +4230,8 @@ void NpcsSys::npc_pose(float dt) {
             eng.sys<PartySys>().party_bowler_size(int(v.id), own, grip);
             const bowler_pose::Held h = v.style == partyplay::kTake ? bowler_pose::taken(bowler_pose::take(rtm, 1), v.act_t, glm::vec3(0.0f, party::kReturnY, -party::kTakeReach) / own, grip)
                                                                     : bowler_pose::swung(bowler_pose::take(rtm, 0), v.style == partyplay::kThrow ? v.act_t : 0.0f, grip);
-            bowler_pose::put(in, h, v.style == partyplay::kThrow ? 0.03f : 0.08f);
+            // (to the ball on the return the hands set off slowly and are there when it is lifted, kTakeLift: at one pace from the start the elbow jumped 7 cm)
+            bowler_pose::put(in, h, v.style == partyplay::kThrow ? 0.03f : v.style == partyplay::kTake && h.hands ? glm::mix(0.5f, 0.06f, party::ease(0.3f, 0.8f, v.act_t)) : 0.08f);
         };
         if (v.style == partyplay::kCarry && v.kind == npc::Kind::Person && npc::mood_of(v.mood) == npc::Mood::Calm) bowler_holds();
         if (party_at) { vibe::fn_part([&] {
@@ -4829,9 +4830,9 @@ void NpcsSys::npc_pose(float dt) {
                     }
                 }
                 // VIBE_LOG_DANCE=<frames>: every so many frames, of whoever dances at the beach bar or in the club: the dance, and (body_push_pose) elbows and wrists after each step, his own right, up, back
-                static const int kDanceLog = std::getenv("VIBE_LOG_DANCE") ? std::max(1, std::atoi(std::getenv("VIBE_LOG_DANCE"))) : 0;      // VIBE_LOG_DANCE=<frames>: every so many frames, a dancer's elbows and wrists after each step of the drawn pose
+                static const int kDanceLog = std::getenv("VIBE_LOG_DANCE") ? std::max(1, std::atoi(std::getenv("VIBE_LOG_DANCE"))) : 0;      // VIBE_LOG_DANCE=<frames>: every so many frames, a dancer's elbows and wrists after each step of the drawn pose (or, with VIBE_LOG_ODD_WHO, that body's whatever it does)
                 static const glm::mat4 kOwn(1.0f);
-                if (kDanceLog && lv && lv->pose == npc::Pose::Stand && (lv->style == 13 || lv->style == partyplay::kDance) && eng.frame_number_ % uint64_t(kDanceLog) == 0) {
+                if (kDanceLog && lv && (oddmoves::one() ? uint32_t(a.id) == oddmoves::one() : lv->pose == npc::Pose::Stand && (lv->style == 13 || lv->style == partyplay::kDance)) && eng.frame_number_ % uint64_t(kDanceLog) == 0) {
                     const anim::ClipId c = r.in.action_clip;
                     log::infof("[dance] frame %llu person %u build %d lod %d at %.1f %.1f %.1f yaw %.2f: %s %.2f s, over it %s, hold %d", (unsigned long long)eng.frame_number_, unsigned(lv->id), a.build, a.lod, double(lv->pos.x), double(lv->pos.y), double(lv->pos.z), double(lv->yaw),
                                c >= 0 ? eng.anim_set_.runtime->clip(c).name.c_str() : "-", double(r.in.action_time), r.in.layer_clip >= 0 ? eng.anim_set_.runtime->clip(r.in.layer_clip).name.c_str() : "-", int(r.in.hold_hands));

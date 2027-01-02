@@ -360,6 +360,10 @@ struct AnimTuning {
     float foot_lock_max_speed = 20.0f;   // m/s: above it feet are never held (was 4: at a walk and a sprint a planted foot slid 9 - 11 % of the speed; held, 0 %)
     float foot_lock_break_fast = 0.10f;  // metres a held foot may lag at 5.5 m/s and more (foot_lock_break below 2.5; between: in proportion) - a long hold at speed snapped the knee on release
     float foot_lock_max_accel = 1000.0f; // m/s^2: a hard start or stop lets go at once (2026-12-01: was 30 - the planted foot slid 2 - 3.6 m/s through a reversal; now held, and a recovery step when it falls too far behind)
+    // (2027-01-02) A FOOT THAT PUSHES OFF ROLLS OVER ITS BALL: what stays on the ground is the ball, the ankle comes up and goes forward over
+    // it. Held by the ankle, the leg was dragged out to its full length behind him and the knee snapped 20 degrees in the frame it was let go
+    // (at 1.35 m/s its bend at the toes' leaving was 7 degrees; people walking: 35 - 40). 1 = so, 0 = held by the ankle, as it was.
+    float roll_over = 1.0f;
     float foot_lock_break = 0.22f;       // metres a held foot may lag before it is let go
     float lock_reach = 0.65f;            // share of the leg's length a held foot may be from its hip (across the ground) before it is let go (0 = no limit)
     float pivot_step_min = 0.06f;        // metres: recover_step_min through such a pivot
@@ -395,7 +399,7 @@ struct AnimTuning {
     // frame to the next - a hold let go, a clip changed. A foot off the ground answers with no more than this acceleration
     // (m/s^2, at a walk and at a sprint; a captured swing stays under it), and what it could not follow is an offset with its
     // own speed that dies away over carry_halflife (as the inertializer does for the joints). 0: off.
-    float carry_accel_walk = 130.0f, carry_accel_run = 220.0f, carry_halflife = 0.06f, carry_max = 0.20f, carry_plant = 0.10f;      // (carry_max: metres it may be behind)
+    float carry_accel_walk = 50.0f, carry_accel_run = 220.0f, carry_halflife = 0.06f, carry_max = 0.20f, carry_plant = 0.10f;      // (carry_max: metres it may be behind)
     // (carry_plant: a carried foot that lands stands where it is drawn, up to this far (m) beyond what it carries: through a turn
     //  about the pose's own foot has moved on as well, and the plant slid after it)
     // A STEPPING FOOT IS AS HIGH AS ITS WAY ASKS FOR: metres of lift per metre from where it stood or to where it lands (the
@@ -1056,6 +1060,9 @@ private:
     float rest_weight(int side) const { return rest_k_[side & 1]; }
   private:
     float hold_w_[2] = { 0.0f, 0.0f };
+    float hold_again_[2] = { 1.0f, 1.0f };      // 0 .. 1: how far a hand that took hold again before it had let go is on its way to the new grip
+    bool  hold_had_[2]{};
+    float hold_tuck_[2]{};                      // (the caller's, as it was while the hand held)
     glm::vec3 hold_beyond_[2]{};
     // How far each hand is on what it carries (0 .. 1; tests, the renderer: an item follows the hand while it comes).
 public:
@@ -1253,6 +1260,7 @@ private:
         glm::vec3 previous_target{}, previous_delta{};
         glm::vec3 carry{}, carry_v{};      // (AnimTuning::carry_accel_*)
         float free_w = 1.f, free_v = 0.f;  // (0 held .. 1 free: how the leg's reach is judged)
+        float ease_w = 0.f, ease_v = 0.f;  // (how much softer the leg's reach is while the foot comes off: grown into, not there at once)
         float interrupted=0.f;
         bool  carried=false;               // (previous_target is last frame's)
         bool from_rest=false;
@@ -1262,6 +1270,7 @@ private:
                   float step = -1.0f; glm::vec3 step_from{0.0f}; bool quick = false;     // (quick: a recovery step while moving)
                   float pitch = 0.0f, pitch_v = 0.0f, roll = 0.0f, roll_v = 0.0f;
                   float stride_lift = 0.f;
+                  float sole_far = 0.0f, sole_low = 0.0f; bool sole_had = false;      // (how far the ball of the foot was from the ankle seen from above last frame, the lowest the ankle has been in this stand: roll_over)
                   glm::vec3 drawn{0.0f}; bool have_drawn = false; } lock_[2];     // (where the foot was drawn last frame: touchdown)     // (the sole's tilt to the ground, eased)
     // turn in place: the legs' yaw from the facing (+ right), whether they are turning, seconds the body has been still
     float  legs_yaw_ = 0.0f, dyaw_ = 0.0f, still_t_ = 0.0f;

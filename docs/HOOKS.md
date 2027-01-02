@@ -305,7 +305,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_CROWD` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_CROWD | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_LOG_CUT` | `engine/vk_engine/places/world.cpp` |  | The water reviewed (2026-11-26, late) |
 | `VIBE_LOG_CUTTINGS` | `engine/vk_engine/nature/rock_cliffs.cpp` | VIBE_LOG_CUTTINGS=1: where the roads of the whole network are cut into rock: every road with its blocks that got faces, and how long the looking took | The cliffs are photographed rock (2026-12-28) |
-| `VIBE_LOG_DANCE` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_DANCE=<frames>: every so many frames, a dancer's elbows and wrists after each step of the drawn pose |  |
+| `VIBE_LOG_DANCE` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_DANCE=<frames>: every so many frames, a dancer's elbows and wrists after each step of the drawn pose (or, with VIBE_LOG_ODD_WHO, that body's whateve... |  |
 | `VIBE_LOG_DECALS` | `engine/vk_engine/render/gpu_decals.cpp` |  | Bullet impacts |
 | `VIBE_LOG_DOORS` | `engine/vk_engine/places/doors.cpp` | VIBE_LOG_DOORS: what every door near the eye does, who moved it, and the sound that starts | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
 | `VIBE_LOG_DRAPE` | `engine/vk_engine/people/drape_people.cpp` | VIBE_LOG_DRAPE=1: once a second whose clothes are simulated, how many particles, what the pass costs the card; which outfits' nets are there | Cloth that is simulated (2027-01-02) |

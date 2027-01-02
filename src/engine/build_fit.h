@@ -28,7 +28,10 @@ struct Limb { int root = -1, mid = -1, end = -1; };
 // Bends the limb (R: model rotations from rest, P: model positions - the build's joints) so its end comes `w` of the
 // way to `target` (as far as the limb reaches). `below`: the joints under the end (fingers, toes), moved with it.
 // Returns how far the end moved.
-float reach(std::span<glm::mat3> R, std::span<glm::vec3> P, const Limb& l, glm::vec3 target, float w, std::span<const int> below);
+// `knee` (model space, given for a leg): the way its middle joint bends. Without it a limb bends on the way it is bent now - and a leg the clip stretches a
+// little too far is bent backwards by a hair: drawn on shorter legs that became 3 cm backwards, and 6 cm of knee in one picture when it passed straight
+// (2027-01-02, every walk with the hands in the pockets). `soft`: the share of the whole length over which it eases into full stretch.
+float reach(std::span<glm::mat3> R, std::span<glm::vec3> P, const Limb& l, glm::vec3 target, float w, std::span<const int> below, const glm::vec3* knee = nullptr, float soft = 0.0f);
 
 // The foot's target: the build's ankle (Pb_end) at the height over its own rest height (g_y) that the clip's ankle
 // has over the soldier's (clip_y - rest_y); the correction is at most `most` metres (a limb never jumps).

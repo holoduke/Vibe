@@ -523,4 +523,22 @@ the mall, the beach, the police station and the hospital. What it found, and the
 - **Somebody who looks at something** stands in one of the solved postures too, and a barman between two things turns (`partyplay::kTurn`) instead of taking up the pose of a guest who watches.
 
 Tests: `[npc][smooth]` (twelve minutes at 60 pictures a second: nobody is shown turning faster than 6 rad/s or put higher at once), `[seatsteps]`, `[limits]`.
-Still to do: the head of who talks (`talk_a`), a bowler who threw and watches, quick hands of who talks in a group, short walks that slide, and eight recordings that twitch themselves (`[clip_twitch]` lists them).
+### Second round: the walk itself, and the hands
+
+Two tests now play people without the game and report every joint that jumps (`tests/anim/test_no_jumps.cpp`, `[nojumps]`; `VIBE_TEST_JUMPS=1` prints the table): every walking and standing loop on eight people's own bodies, and
+somebody who walks at 0.5 - 1.7 m/s straight on, round a bend, stopping and setting off, slower and quicker, in the five ways of walking. Jumps over 1.2 cm in those 40 minutes: 5366 -> about 560, the worst 6.2 -> 3.2 cm.
+
+- **A stroll was caught in the end of a take.** At half a metre a second the pose most like the last picture of a sidestep's take is that same take's end: it was played again, seven times a second, the head thrown
+  back 2.5 cm each time. Who walks is only sent to a piece with 0.6 s left in it (`MatcherParams::walk_entry_left`), never to a standing take, and not to one that goes sideways or backward (`kTagAside`, found as
+  the database is loaded).
+- **A foot that pushes off rolls over its ball** (`AnimTuning::roll_over`). It was held by the ankle, so the leg was dragged out straight and the knee snapped 20 degrees in the picture it was let go. Now the ankle goes
+  forward over the ball: the ball slides a fifth less and the knee is bent 5 - 6 degrees more as the toes leave (20 at 1.35 m/s; recorded people have 35 - 40, so there is more to be had).
+- **Off the ground and down on it gently**: the softer reach of a leg and the extra lift of a swing grow from the lift-off (they were there at once), a free foot's acceleration at a walk is at most 50 m/s2 on level ground
+  (`carry_accel_walk`, 130 before and still on stairs), the last centimetres of a step are let down instead of dropped.
+- **A walk's loop is no cut**: everybody froze for one picture each time a walk began again. **The knee** of a leg put on somebody's own body bends the way the knee faces (`build_fit::reach`): 6.1 -> 0.4 cm.
+- **Hands**: what the drawn arm reaches past the skeleton's fades (a bowler's arm jumped 13.5 cm after the throw); a hand that takes hold again before it has let go travels there; the elbow keeps its tuck while a hand lets go;
+  the limb guard's correction sets off softly, and starts from nothing on somebody it had left alone (a hand out of folded arms jumped 42 cm).
+- **A new posture** out of one that is still changing counted that change twice: the head of who talks jumped 7 cm.
+
+Further than 13 m from the eye the feet are not held (`anim_lod`): the 2 - 4 cm the log shows there are a pixel or two.
+Still to do: beach sand (not level: knees up to 4.6 cm), the knee at the toes' leaving, getting up from a stool, and eight recordings that twitch themselves (`[clip_twitch]` lists them).

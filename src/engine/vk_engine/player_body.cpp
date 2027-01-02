@@ -1579,10 +1579,10 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
         for (int i = 0; i < 6; ++i) if (kJ[i] >= 0 && size_t(kJ[i]) < J.size()) q[i] = glm::vec3(*t_lying_log * glm::vec4(J[size_t(kJ[i])], 1.0f));
         log::infof("[lying]   %-9s elbowL (%.2f %.2f %.2f) wristL (%.2f %.2f %.2f) elbowR (%.2f %.2f %.2f) wristR (%.2f %.2f %.2f) hips (%.2f %.2f %.2f) chest (%.2f %.2f %.2f)", stage,
                    q[0].x, q[0].y, q[0].z, q[1].x, q[1].y, q[1].z, q[2].x, q[2].y, q[2].z, q[3].x, q[3].y, q[3].z, q[4].x, q[4].y, q[4].z, q[5].x, q[5].y, q[5].z);
-        static const int kS[3] = { body_bone("LeftArm"), body_bone("RightArm"), body_bone("Neck") };
-        glm::vec3 a[3]{};
-        for (int i = 0; i < 3; ++i) if (kS[i] >= 0 && size_t(kS[i]) < J.size()) a[i] = glm::vec3(*t_lying_log * glm::vec4(J[size_t(kS[i])], 1.0f));
-        log::infof("[lying]   %-9s shoulders (%.2f %.2f %.2f) (%.2f %.2f %.2f) neck (%.2f %.2f %.2f)", stage, a[0].x, a[0].y, a[0].z, a[1].x, a[1].y, a[1].z, a[2].x, a[2].y, a[2].z);
+        static const int kS[4] = { body_bone("LeftArm"), body_bone("RightArm"), body_bone("Neck"), body_bone("Head") };
+        glm::vec3 a[4]{};
+        for (int i = 0; i < 4; ++i) if (kS[i] >= 0 && size_t(kS[i]) < J.size()) a[i] = glm::vec3(*t_lying_log * glm::vec4(J[size_t(kS[i])], 1.0f));
+        log::infof("[lying]   %-9s shoulders (%.2f %.2f %.2f) (%.2f %.2f %.2f) neck (%.2f %.2f %.2f) head (%.3f %.3f %.3f)", stage, a[0].x, a[0].y, a[0].z, a[1].x, a[1].y, a[1].z, a[2].x, a[2].y, a[2].z, a[3].x, a[3].y, a[3].z);
         // (2026-12-10, guns3: and the legs - a seat's knees and ankles in the same frame)
         static const int kL[4] = { body_bone("LeftLeg"), body_bone("LeftFoot"), body_bone("RightLeg"), body_bone("RightFoot") };
         glm::vec3 l[4]{};
@@ -1692,7 +1692,8 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
     lylog("fit", eng.body_Pb_);
     mark_arms(1);
     if (eng.limb_guard_pending_ && t_build_fit && t_build_fit->guard < 1.0f) {      // (a posture: its hands lie on the body already; on their way there they are guarded)
-        if (t_build_fit->guard > 0.0f) { thread_local anim::limb::World some; some = *eng.limb_guard_pending_; some.weight *= t_build_fit->guard; eng.sys<LimbsSys>().limb_guard_apply(eng.body_Pb_, build, &some); }
+        if (t_build_fit->guard <= 0.0f) { static const anim::limb::World kLeft = [] { anim::limb::World w; w.weight = 0.0f; return w; }(); eng.sys<LimbsSys>().limb_guard_apply(eng.body_Pb_, build, &kLeft); }
+        else { thread_local anim::limb::World some; some = *eng.limb_guard_pending_; some.weight *= t_build_fit->guard; eng.sys<LimbsSys>().limb_guard_apply(eng.body_Pb_, build, &some); }
     } else if (eng.limb_guard_pending_) eng.sys<LimbsSys>().limb_guard_apply(eng.body_Pb_, build, eng.limb_guard_pending_);
     // Keep an animated shoe from passing through a hard tread. Bend the
     // knee on its current plane and carry the toes with the ankle. Never

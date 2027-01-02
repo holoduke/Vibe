@@ -108,7 +108,8 @@ MatcherOutput update_matcher(const MotionDatabase& db, MatcherState& st, const M
         float pose_w = st.frame < 0 ? 0.0f : 1.0f;
         if (speed > p.fast_speed) pose_w *= p.fast_pose_weight;
         q.group_weight[kFootPos] = q.group_weight[kFootVel] = q.group_weight[kHipVel] = pose_w;
-        q.min_left = uint32_t(std::max(p.min_entry_left, 0.0f) * db.sample_rate());
+        const bool on_foot = ref > 0.1f && ref < p.steady_max_speed && !(in.require_tags & (kTagStrafe | kTagIdle));
+        q.min_left = uint32_t(std::max(on_foot ? std::max(p.walk_entry_left, p.min_entry_left) : p.min_entry_left, 0.0f) * db.sample_rate());
         MotionMatch best = db.search(q);
         if (best.frame < 0 && q.min_left > 0) { q.min_left = 0; best = db.search(q); }      // (nothing long enough: as before)
         if (best.frame < 0 && steady_band) { q.exclude_tags = in.exclude_tags; best = db.search(q); }

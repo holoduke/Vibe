@@ -25,20 +25,28 @@ glm::mat3 arc(glm::vec3 from, glm::vec3 to) {          // (the smallest turn tak
 }
 }  // namespace
 
-float reach(std::span<glm::mat3> R, std::span<glm::vec3> P, const Limb& l, glm::vec3 target, float w, std::span<const int> below) {
+float reach(std::span<glm::mat3> R, std::span<glm::vec3> P, const Limb& l, glm::vec3 target, float w, std::span<const int> below, const glm::vec3* knee, float soft) {
     const int n = int(std::min(R.size(), P.size()));
     if (w <= 0.0f || l.root < 0 || l.mid < 0 || l.end < 0 || l.root >= n || l.mid >= n || l.end >= n) return 0.0f;
     const glm::vec3 a = P[size_t(l.root)], b = P[size_t(l.mid)], c = P[size_t(l.end)];
     const glm::vec3 t = glm::mix(c, target, std::min(w, 1.0f));
     const float l1 = glm::length(b - a), l2 = glm::length(c - b);
-    if (l1 < 1e-5f || l2 < 1e-5f || glm::distance(t, c) < 1e-5f) return 0.0f;
+    if (l1 < 1e-5f || l2 < 1e-5f || (!knee && glm::distance(t, c) < 1e-5f)) return 0.0f;
     glm::vec3 to = t - a;
     float d = glm::length(to);
     if (d < 1e-5f) return 0.0f;
     const glm::vec3 dir = to / d;
+    if (const float s = soft * (l1 + l2), from = l1 + l2 - s; s > 0.0f && d > from) d = from + s * (1.0f - std::exp(-(d - from) / s));
     d = std::clamp(d, std::fabs(l1 - l2) + 1e-4f, (l1 + l2) * 0.9995f);
     // (the bend's side: where the middle joint is now, across the new line; a straight limb keeps the old plane's)
     glm::vec3 side = (b - a) - dir * glm::dot(b - a, dir);
+    if (knee) {
+        const glm::vec3 k = *knee - dir * glm::dot(*knee, dir);
+        if (const float kl = glm::length(k); kl > 1e-3f) {      // (as it is when it is well bent, the knee's own way when it is straight or past it)
+            const float bent = glm::dot(side, k) / kl; const float u = std::clamp(1.0f - bent / (0.12f * l1), 0.0f, 1.0f);
+            side += k / kl * (std::max(0.0f, -bent) + 0.06f * l1 * u * u * (3.0f - 2.0f * u));
+        }
+    }
     if (glm::dot(side, side) < 1e-10f) {
         side = glm::cross(glm::cross(c - a, b - a), dir);
         if (glm::dot(side, side) < 1e-10f) return 0.0f;
@@ -274,7 +282,8 @@ float fit_pose(std::span<glm::mat3> R, std::span<glm::vec3> Pb, std::span<const 
         const int a = L.legs[s].end;
         if (a < 0 || a >= n) continue;
         const glm::vec3 t = foot_target(Pb[size_t(a)], g[size_t(a)].y, P[size_t(a)].y, rest[size_t(a)].y, 0.08f, drawn, seat);
-        most = std::max(most, reach(R, Pb, L.legs[s], t, 1.0f, L.below[s]));
+        const glm::vec3 knee = L.legs[s].root >= 0 && L.legs[s].root < n ? R[size_t(L.legs[s].root)] * glm::vec3(0.0f, 0.0f, -1.0f) : glm::vec3(0.0f);
+        most = std::max(most, reach(R, Pb, L.legs[s], t, 1.0f, L.below[s], &knee, 0.02f));
     }
     for (int s = 0; s < 2; ++s) {
         const int h = L.arms[s].end;

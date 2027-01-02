@@ -80,10 +80,19 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
     // action() can mark the clip started before this layer receives its first target.
     // A newly visible carrier already holds the item. Only ease an actual change of grip.
     const bool first = !started_ || in.teleported || post_lod_ < 0 || post_lod_ == 3;
-    bool any = false; hold_beyond_[0] = hold_beyond_[1] = glm::vec3(0.0f);
+    bool any = false;
+    // (what the drawn arm goes on past the skeleton's own reach: given by hold_exact below, and gone by half in 0.12 s once the hand lets go -
+    //  it was gone at once, and a bowler's arm jumped 13 cm when he turned from the throw to watching his ball)
+    for (glm::vec3& b : hold_beyond_) { b = first ? glm::vec3(0.0f) : b * std::exp(-dt * 0.69314718f / 0.12f); if (glm::dot(b, b) < 1e-8f) b = glm::vec3(0.0f); }
     for (int side = 0; side < 2; ++side) {
         const float want = (in.hold_hands >> side) & 1u ? 1.0f : 0.0f;
         if (first) hold_w_[side] = want;
+        // (TAKEN AGAIN BEFORE IT HAD QUITE LET GO: the hand is on its way from the last grip still, and goes on from there to the new one over half a second. It took
+        //  the new one at once, and a bowler's elbow jumped 7 - 18 cm as he reached for his ball with the last throw not out of his arm yet; 2027-01-02)
+        if (first || hold_w_[side] <= 0.0f) hold_again_[side] = 1.0f;
+        else if (want > 0.0f && !hold_had_[side]) hold_again_[side] = 0.0f;
+        else hold_again_[side] = std::min(1.0f, hold_again_[side] + dt / 0.5f);
+        hold_had_[side] = want > 0.0f;
         // (the grip is the caller's while the hand holds; letting go, the caller says nothing more of it -
         //  hold_grip was then the model's origin, and the arm was swung to the feet as it eased out: a
         //  hand 103 rad/s, a forearm 62 at a phone put away; 2026-12-02. It lets go from the last grip.)
@@ -92,14 +101,15 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         //  moves the hand quickly, never in one frame)
         if (want > 0.0f) {
             const bool fresh = first || hold_w_[side] <= 0.0f || in.hold_exact || in.hold_point[side];      // (a pointing hand: the caller's path as it is - "press")
-            const float g = fresh ? 1.0f : 1.0f - std::exp(-dt * 0.69314718f / CharacterAnimationInput::kGripHalflife);
+            const float way = hold_again_[side] * hold_again_[side] * (3.0f - 2.0f * hold_again_[side]);
+            const float g = fresh ? (way >= 1.0f ? 1.0f : 1.0f - std::exp(-dt * 0.69314718f / glm::mix(0.40f, 0.01f, way))) : 1.0f - std::exp(-dt * 0.69314718f / CharacterAnimationInput::kGripHalflife);
             auto dir = [&](glm::vec3 from, glm::vec3 to) { const glm::vec3 m = glm::mix(from, to, g); return glm::length(m) > 1e-4f ? glm::normalize(m) : to; };
             hold_grip_[side] = glm::mix(hold_grip_[side], in.hold_grip[side], g);
             hold_fingers_[side] = dir(hold_fingers_[side], in.hold_fingers[side]);
             hold_palm_[side] = dir(hold_palm_[side], in.hold_palm[side]);
-            hold_curl_[side] += (in.hold_curl[side] - hold_curl_[side]) * g;
-            hold_elbow_[side] = fresh ? in.hold_elbow[side] : glm::mix(hold_elbow_[side], in.hold_elbow[side], g);
-            hold_posed_ = in.hold_posed; hold_pointed_[side] = in.hold_point[side]; hold_pose_[side] = in.hold_pose[side]; if (side) hold_on_ = in.hold_on_finger;
+            hold_curl_[side] += (in.hold_curl[side] - hold_curl_[side]) * g; hold_tuck_[side] += (in.hold_tuck[side] - hold_tuck_[side]) * g;
+            hold_elbow_[side] = glm::mix(hold_elbow_[side], in.hold_elbow[side], g);
+            hold_posed_ = in.hold_posed; hold_pointed_[side] = in.hold_point[side]; hold_pose_[side] = fresh && g < 1.0f ? mix(hold_pose_[side], in.hold_pose[side], g) : in.hold_pose[side]; if (side) hold_on_ = in.hold_on_finger;
         }
         hold_w_[side] += (want - hold_w_[side]) * e;
         if (hold_w_[side] < 1e-3f) hold_w_[side] = 0.0f;
@@ -191,7 +201,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         // the wrist and slightly ahead of the ribs through that arc.
         glm::vec3 pole = glm::mix(glm::vec3(sx * .9f, -1.f, .5f),
                                   glm::vec3(sx * .38f, -1.f, -.53f),
-                                  std::clamp(in.hold_tuck[side], 0.f, 1.f)) + hang * glm::vec3(-sx * .65f, 0.f, .7f);      // (hanging: the elbow back, not out)
+                                  std::clamp(hold_tuck_[side], 0.f, 1.f)) + hang * glm::vec3(-sx * .65f, 0.f, .7f);      // (hanging: the elbow back, not out)
         if (glm::dot(hold_elbow_[side], hold_elbow_[side]) > .01f) pole = hold_elbow_[side];
         const glm::mat3 F0(H.a0, H.n0, H.b0), F1(a1, n1, glm::cross(a1, n1));
         const glm::quat G = glm::quat_cast(F1 * glm::transpose(F0));
@@ -247,6 +257,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         }
         if (in.hold_exact) {      // (out of this arm's reach: the drawn body's own goes on to it; the skeleton's own shoulder gives a little, as a heavy ball pulls it)
             const glm::vec3 sh(model_[size_t(ua)][3]), to = wrist - sh; const float far = glm::length(to), arm = 0.998f * (glm::length(pose_[size_t(fa)].t) + glm::length(pose_[size_t(hd)].t));
+            hold_beyond_[side] = glm::vec3(0.0f);
             if (far > arm) {
                 const glm::vec3 short_by = to * ((far - arm) / far); const int above = rt.skeleton().parents[size_t(ua)];
                 if (in.body_rest.empty() && above >= 0) {

@@ -77,16 +77,22 @@ void ease_correction(std::span<const glm::mat3> R_in, std::span<const glm::vec3>
     if (!e.have || e.dq.size() != n) {                               // (the first pose: as the guard has it)
         e.dq.resize(n);
         for (size_t j = 0; j < n; ++j) e.dq[j] = glm::normalize(glm::quat_cast(R[j] * glm::transpose(R_in[j])));
-        e.shift = shift;
+        e.half = e.dq;
+        e.shift = e.shift_half = shift;
         e.have = true;
         return;
     }
     alpha = std::clamp(alpha, 0.0f, 1.0f);
-    e.shift = glm::mix(e.shift, shift, alpha);
+    e.shift_half = glm::mix(e.shift_half, shift, alpha);
+    e.shift = glm::mix(e.shift, e.shift_half, alpha);
+    const auto toward = [alpha](glm::quat& q, glm::quat to) {
+        float c = glm::dot(q, to);
+        if (c < 0.0f) { to = -to; c = -c; }
+        q = glm::normalize(c > 0.97f ? glm::mix(q, to, alpha) : glm::slerp(q, to, alpha));      // (a small turn: straight across is as good)
+    };
     for (size_t j = 0; j < n; ++j) {
-        glm::quat now = glm::normalize(glm::quat_cast(R[j] * glm::transpose(R_in[j])));
-        if (glm::dot(now, e.dq[j]) < 0.0f) now = -now;
-        e.dq[j] = glm::normalize(glm::slerp(e.dq[j], now, alpha));
+        toward(e.half[j], glm::normalize(glm::quat_cast(R[j] * glm::transpose(R_in[j]))));
+        toward(e.dq[j], e.half[j]);
     }
     // the pose again, from the eased turns: every bone carried by its parent's (rigid, as the guard's own pose is)
     for (size_t j = 0; j < n; ++j) {
