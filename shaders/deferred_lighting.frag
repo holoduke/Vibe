@@ -46,6 +46,9 @@ layout(early_fragment_tests) in;
 // carried the code of skin, hair, cloth, car paint, signs, brushed metal and road through all of its lighting. The pass is drawn once for each: with
 // the constant 1 or 2 the compiler knows the material and drops the rest; 0: any surface. Same source, same picture.
 layout(constant_id = 0) const int kDlKind = 0;
+// (THE VIEWS of the light's terms - VIBE_DEBUG_NEAR_OCC, VIBE_GI_DEBUG, VIBE_PEOPLE_CAPS_DEBUG, VIBE_RM_SKIP 1073741824 -: what they show has to be kept
+//  to the last line by every pixel of every frame. Only the program for any surface has them; while one is on it draws everything: deferred_lighting.cpp one_program)
+const bool kDlViews = kDlKind == 0;
 #else
 // (the mask: what the lighting's draws are tested against, KEEP IN STEP with deferred_lighting.cpp kDlMask*. Not written: any other surface.)
 const float kDlMaskMarked = 0.2, kDlMaskPlain = 0.4, kDlMaskLeaf = 0.6;
@@ -416,7 +419,10 @@ bool lv_sel_take(ivec2 px, vec3 world_pos, vec3 N, bool leafy, out int sh_i[4], 
         if (c.x < 0 || c.y < 0 || c.x >= size.x || c.y >= size.y) continue;
         vec4 ck = imageLoad(u_lv_raw_k, lv_sample_xy(c));
         if (!(ck.x > 0.0) || int(ck.y + 0.5) != (frame & 63)) continue;
-        float w = lv_sel_w(lv_join_w(key, ck.x, leafy ? 1.0 : dot(lv_unoct(ck.zw), N)), vec2(c - px));
+        // (only WHICH lamps is lent, and that changes over metres: among leaves and blades a neighbour a few decimetres nearer or further will do,
+        //  on a wall one turned up to 60 degrees by its picture - a brick's edge. The light and its shadow are this pixel's own.)
+        float ndn = dot(lv_unoct(ck.zw), N);
+        float w = lv_sel_w(leafy ? exp(-abs(key - ck.x) / (0.08 * key + 0.2)) : lv_join_w(key, ck.x, ndn > 0.5 ? max(ndn, 0.77) : 0.0), vec2(c - px));
         if (w > bw) { bw = w; best = c; }
         spr_wt[i] = w;
         if (w > 0.0) { spr_c[i] = imageLoad(u_lv_spr, lv_sample_xy(c)).rgb; spr_l[i] = dot(spr_c[i], vec3(0.2126, 0.7152, 0.0722)); }
@@ -605,9 +611,18 @@ void dl_main(ivec2 frag, float z_buf) {
     int  material_id = surface_material(int(g0.a * 255.0 + 0.5));
     if ((int(scene.globe_info.w) & 1610612736) == 536870912) discard;
     if (lv_lit_pixel(material_id, albedo, z)) {
-        if (material_id == 1) gl_FragDepth = kDlMaskPlain;
-        else if (material_id == 2 && texelFetch(u_gbuffer1, frag, 0).a > 0.83) gl_FragDepth = kDlMaskLeaf;
-        else discard;
+        vec4 m1 = texelFetch(u_gbuffer1, frag, 0);
+        bool leaf = material_id == 2 && m1.a > 0.83;
+        if (material_id != 1 && !leaf) discard;
+        // A PIXEL THAT MUST CHOOSE ITS LAMPS ITSELF (2027-01-02; lv_sel_take finds no neighbour alike: a brick's edge, a twig) goes to the whole
+        // program. One in a hundred, but strewn over every wall: in the two kinds' draws each of them kept its group of 32 waiting while it
+        // walked the lamps - a quarter of the lighting in a street of houses. In a draw of their own they wait for each other.
+        vec3 wp = scene.camera_pos.xyz + dl_relative(ndc, z_buf);
+        if (vl_on() && (int(scene.render_budget.z) & 128) != 0 && !vl_none(wp)) {
+            int i4[4]; float w4[4]; int n4, p4; vec3 s4;
+            if (!lv_sel_take(frag, wp, octa_decode(m1.xy), leaf, i4, w4, n4, s4, p4)) discard;
+        }
+        gl_FragDepth = leaf ? kDlMaskLeaf : kDlMaskPlain;
         outColor = vec4(0.0);      // (drawn over by its own program)
         return;
     }
@@ -733,6 +748,18 @@ void dl_main(ivec2 frag, float z_buf) {
     // ASPHALT ON A MESH (16; road_mesh.glsl, cube.frag): lit as the road the ground draws - Lambert, and what
     // asphalt mirrors of the sun and the sky by road_sheen (the ground's own formula) in place of the plain highlight.
     bool  road_mesh = material_id == 16;
+    // (... without its grain: the depth picture's own slope, taken here - the only thing in this pass that needs the pixels beside it)
+    vec3  road_nm = vec3(0.0, 1.0, 0.0);
+    if (road_mesh) {
+        vec3 nm = cross(dFdy(world_pos), dFdx(world_pos));
+        nm = dot(nm, nm) > 1e-18 ? normalize(nm) : vec3(0.0, 1.0, 0.0);
+        if (nm.y < 0.0) nm = -nm;
+        if (nm.y >= 0.6) road_nm = nm;              // (less: a pixel on the mesh's edge, its neighbour is something else)
+    }
+    // NO LIGHT FOR HELPERS (2027-01-02): the card shades blocks of 2 x 2, and a pixel of a block that is not this draw's - beside a leaf, a twig,
+    // an edge, a pixel of another kind - ran the whole lighting with its rays for nothing. Nothing below asks a neighbour: they stop here.
+    // (Below this line: no dFdx, no fwidth, no texture() without a level.)
+    if (gl_HelperInvocation) { outColor = vec4(0.0); return; }
     // CAR PAINT (2026-12-01; cube.frag writes it, jeep.cpp picks the finish): two layers. On top a clear coat
     // (roughness cc_r - 0.06 polished, lower wet, higher dusty or scratched; its strength cc_k falls as it
     // roughens), which takes the single reflection ray below (sharp mirror of the sky, the buildings, the other
@@ -927,9 +954,9 @@ void dl_main(ivec2 frag, float z_buf) {
             const float kSearchUv = 3.0 / kSide;
             for (int j = -1; j <= 1; ++j) {
                 for (int i = -1; i <= 1; ++i) {
-                    vec2 sv = texture(u_terrain_shadow,
+                    vec2 sv = textureLod(u_terrain_shadow,
                                       uv_b + vec2(float(i), float(j)) *
-                                             kSearchUv).rg;
+                                             kSearchUv, 0.0).rg;
                     cover += sv.r;
                     dsum  += sv.g * sv.r;
                 }
@@ -953,7 +980,7 @@ void dl_main(ivec2 frag, float z_buf) {
                 for (int j = 0; j < 5; ++j) {
                     for (int i = 0; i < 5; ++i) {
                         vec2 off2 = vec2(float(i - 2), float(j - 2)) * step_uv;
-                        sh_bake += texture(u_terrain_shadow, uv_b + off2).r *
+                        sh_bake += textureLod(u_terrain_shadow, uv_b + off2, 0.0).r *
                                    kW[j * 5 + i];
                     }
                 }
@@ -2255,14 +2282,9 @@ void dl_main(ivec2 frag, float z_buf) {
     // sun and a third brighter in the shade: a line at every join. The surface without its grain: the depth
     // picture's own slope (the G-buffer's normal carries the grain).
     vec3  prb_sun = sun_term / max(diff_albedo, vec3(1e-4)), prb_sheen = spec_ambient; float prb_ao = ao_floored;      // (road_probe.glsl)
-    vec3  road_nm = vec3(0.0, 1.0, 0.0);      // (asphalt on a mesh: the surface without its grain, for the sun and the lamps)
-    if (road_mesh) {
+    if (road_mesh) {      // (road_nm: the surface without its grain, for the sun and the lamps)
         float rgl = road_rough_to_gloss_d(roughness);
-        vec3  nm = cross(dFdy(world_pos), dFdx(world_pos));
-        nm = dot(nm, nm) > 1e-18 ? normalize(nm) : vec3(0.0, 1.0, 0.0);
-        if (nm.y < 0.0) nm = -nm;
-        if (nm.y < 0.6) nm = vec3(0.0, 1.0, 0.0);              // (a pixel on the mesh's edge: its neighbour is something else)
-        road_nm = nm;
+        vec3  nm = road_nm;
         float rdif = sl_ground_cos(N, nm, L, cam_dist);      // (surface_light.glsl: the ground's own cosine)
         vec3  rsun = sl_sun((1.0 - shadow) * sun_gate) * sun_tint;
         float rao = pow(ao, max(scene.ambient.w, 0.5));
@@ -2980,7 +3002,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // VIBE_PEOPLE_CAPS_DEBUG=1 / 2 / 3 (people_info.w = 1 + it): the occlusion with the capsules / the capsules alone / the
     // bounce light (x 4), grey
     // (round two: 4 = the lamps' shade by the capsules, the least of this pixel's lamps; 5 = the fine occlusion alone)
-    if (scene.people_info.w > 1.5) {
+    if (kDlViews && scene.people_info.w > 1.5) {
         float dv = scene.people_info.w > 5.5 ? p2_fao : scene.people_info.w > 4.5 ? p2_lamp_shade
                  : scene.people_info.w > 3.5 ? dot(gi_indirect, vec3(0.2126, 0.7152, 0.0722)) * 4.0 : scene.people_info.w > 2.5 ? pcap : ao;
         outColor = vec4(vec3(dv), 1.0);
@@ -2989,16 +3011,16 @@ void dl_main(ivec2 frag, float z_buf) {
     // VIBE_DEBUG_NEAR_OCC (rm_perf bits 1048576 / 2097152; THE GROUND UNDER A CAR): 2 = r 1 - near_occ, g 1 where this
     // pixel sent its own rays (no record from the visibility pass), b dark (a mesh road brighter); 3 = the
     // terms of this pixel (4: see below) (luminance x 8): r the sun, g the ambient term, b the bounce light (diffuse); alpha unused.
-    if ((scene.rm_perf.flags & 3145728) == 3145728) {      // (4: r the specular ambient - the sky's reflection -, g the whole pixel as lit, b sky_fill; luminance x 8)
+    if (kDlViews && (scene.rm_perf.flags & 3145728) == 3145728) {      // (4: r the specular ambient - the sky's reflection -, g the whole pixel as lit, b sky_fill; luminance x 8)
         const vec3 kYs = vec3(0.2126, 0.7152, 0.0722);
         outColor = vec4(8.0 * dot(spec_ambient, kYs), 8.0 * dot(lit, kYs), 8.0 * dot(sky_fill, kYs), 1.0);
         return;
     }
-    if ((scene.rm_perf.flags & 1048576) != 0) {
+    if (kDlViews && (scene.rm_perf.flags & 1048576) != 0) {
         outColor = vec4(1.0 - near_occ, near_own ? 1.0 : 0.0, road_mesh ? 0.5 : 0.25, 1.0);
         return;
     }
-    if ((scene.rm_perf.flags & 2097152) != 0) {
+    if (kDlViews && (scene.rm_perf.flags & 2097152) != 0) {
         const vec3 kYn = vec3(0.2126, 0.7152, 0.0722);
         outColor = vec4(8.0 * dot(sun_term, kYn), 8.0 * dot(ambient_term, kYn), 8.0 * dot(diff_albedo * gi_indirect, kYn), 1.0);
         return;
@@ -3006,7 +3028,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // VIBE_RM_SKIP bit 1073741824: this pass's light terms - r the sun's visibility (1 - shadow),
     // g the sky visibility, b the AO; with 536870912 as well: r sun term, g ambient term,
     // b bounce + sky fill + specular ambient (luminance x 8).
-    if ((int(scene.globe_info.w) & 1073741824) != 0) {
+    if (kDlViews && (int(scene.globe_info.w) & 1073741824) != 0) {
         if ((int(scene.globe_info.w) & 268435456) != 0) { outColor = vec4(road_probe(gl_FragCoord.xy, lit, diff_albedo, prb_sun, ambient_term / max(diff_albedo, vec3(1e-4)), gi_indirect, prb_sheen, prb_ao, point_term / max(diff_albedo, vec3(1e-4))), 1.0); return; }
         const vec3 kY = vec3(0.2126, 0.7152, 0.0722);
         outColor = (int(scene.globe_info.w) & 536870912) != 0
@@ -3129,7 +3151,7 @@ void dl_main(ivec2 frag, float z_buf) {
         lit += flashlight_beam(scene.camera_pos.xyz, fb_to / max(fb_d, 1e-3), fb_d,
                                hash12(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 7.31, 3.7)));
     }
-    if ((scene.lp_flags.x & kGiDbg) != 0) {       // (VIBE_GI_DEBUG: who traces bounce rays, and why - g_gi_dbg)
+    if (kDlViews && (scene.lp_flags.x & kGiDbg) != 0) {       // (VIBE_GI_DEBUG: who traces bounce rays, and why - g_gi_dbg)
         const vec3 kYd = vec3(0.2126, 0.7152, 0.0722);
         lit = g_gi_dbg * clamp(2.0 * dot(lit, kYd), 0.5 * dot(scene.ambient.rgb + scene.sky_color.rgb, kYd) + 1e-3, 4.0);
     }

@@ -1240,7 +1240,7 @@ In the yard at (532, 1945) at one in the afternoon the lamps were 1.0 of the 2.6
   but everywhere, and the card works in groups of 32 pixels: one of them makes its group wait. With up to 256 lights in the world (any day; some nights) the
   squares of 12 m round the eye now hold the short list of the lights that reach them (`engine/light_tree.h list_reach`, `light_list.glsl vl_square`): a few
   tests in place of a walk, and exact, where the walk draws one light for a far cluster. Every shader that asks the tree gains by it. More than 16 in a
-  square, or a town at night: the tree, as before. 0.01 ms on the processor. `VIBE_NO_LIGHT_REACH=1`: as before.
+  square, or a town at night: the tree, as before (since 2027-01-02 up to 64, and at night: below). 0.01 ms on the processor. `VIBE_NO_LIGHT_REACH=1`: as before.
 - *Leaves and grass in the sun traced four shadow rays* to lamps that gave them nothing one can see. The rule walls have had (a lamp under 1/250 of the daylight on
   the spot is left out) holds for them too, at 1/80: among leaves no edge of it can show.
 
@@ -1291,3 +1291,33 @@ trees on the ridge, which the formula had not.
 
 Real function calls for the noise (not written out) were slower: 7.2. Taking out the shadow march and the material alone made it slower too (5.5), only with the bed's
 height formula gone as well does the driver find a better order: judge a cut with all its parts.
+
+## 2027-01-02: streets of houses, and no light for helpers
+
+In Shoreside's street (G1916,1.7,2700) the lighting pass took 2.8 ms, by day as at night. Left out one at a time: the lamps were 1.7 of it, though by day nobody sees them;
+and not their shadow rays but the CHOICE of them. Five causes, each small:
+
+| what | instead |
+|---|---|
+| **helpers**: the card shades blocks of 2 x 2; a pixel of a block that is not the draw's own - beside a leaf, a twig, an edge, a pixel of the other kind of surface - ran the whole lighting, rays and all, for nothing | nothing in the pass asks the pixels beside it any more (one slope of the road's mesh, taken at the top; two `texture()` without a level), and `gl_HelperInvocation` returns before the light |
+| a house's lamp reached 34 m, through every wall of the street | 17 m, with a curve that is the same in the room (`lights.cpp lamp_light`) |
+| a place with more than 16 lamps, or a world with more than 256, walked the lights' tree | lists of up to 64 a square of 12 m, at night too: half the work. 0.07 ms on the processor in the street, 0.18 in Neo City with its 1100 lamps |
+| the one pixel in a hundred that no neighbour can lend a choice (a brick's edge, a twig) kept its group of 32 waiting | the mask draw sends it to the whole program, where such pixels wait for each other |
+| a neighbour's choice was refused for a small difference in depth (leaves) or direction (a wall's picture) | only WHICH lamps is lent, and that changes over metres: leaves within some decimetres, walls up to 60 degrees. The light and the shadow are the pixel's own |
+
+The views of the light's terms (VIBE_DEBUG_NEAR_OCC and the like) are in the whole program only, which then draws everything: 0.1 ms.
+
+| whole frame, ms | before | after |
+|---|---|---|
+| Shoreside's street at noon | 13.0 | 11.3 |
+| the same at night | 12.8 | 11.05 |
+| Neo City's square at night (G-22560,1.7,-2120) | 11.0 | 10.3 |
+| launch site at night (G1406,3,824) | 12.3 | 11.9 |
+| castle yard at night | 11.05 | 10.8 |
+| yard with lamps, day (G532,2,1945) | 11.5 | 11.1 |
+| the woods, day, no lamp near (G300,1.7,900) | 11.25 | 11.1 |
+
+**Worth remembering.** (1) A pass that is heavy for each pixel and is cut out by a depth test or a mask pays for helpers along every edge; one `dFdx`, or one `texture()` without
+a level, is enough to keep them. Leaves cost half as much without. (2) The same trial gave 1.89 ms and then 1.14: a run measured while the card's driver still built its
+program. Trials are run twice, in another order. (3) A cost of "code that is there" and a cost of "pixels that go there" are told apart by a condition the compiler cannot
+see through and that is never true (`scene.viewport.x < 0.0`): here it was the pixels.

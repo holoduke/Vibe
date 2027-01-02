@@ -205,7 +205,11 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
             pc.depth_write = true;
             pc.depth_compare = VK_COMPARE_OP_ALWAYS;
             vkpipe::build_graphics_pipeline_startup(device_, pc, &s.pipeline);
-            static const bool one_program = std::getenv("VIBE_DL_ONE_PROGRAM") != nullptr;      // VIBE_DL_ONE_PROGRAM=1: every surface lit by the whole program, as before (to compare)
+            static const bool one_program = [] {      // VIBE_DL_ONE_PROGRAM=1: every surface lit by the whole program, as before (to compare)
+                for (const char* view : { "VIBE_DL_ONE_PROGRAM", "VIBE_DEBUG_NEAR_OCC", "VIBE_GI_DEBUG", "VIBE_PEOPLE_CAPS_DEBUG" }) if (std::getenv(view)) return true;
+                const char* skip = std::getenv("VIBE_RM_SKIP");      // (the views of the light's terms are in the whole program only: kDlViews)
+                return skip && (std::atoi(skip) & 1073741824) != 0;
+            }();
             for (size_t k = 0; k < std::size(kDlKinds) && !one_program; ++k) {
                 vkpipe::GraphicsPipelineConfig kc = cfg;
                 kc.frag_constant = kDlKinds[k].constant;
