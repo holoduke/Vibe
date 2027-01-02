@@ -1014,6 +1014,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/ragdoll.cpp
     src/engine/vk_engine/people/gore.cpp
     src/engine/vk_engine/render/body_rt.cpp
+    src/engine/vk_engine/render/gun_rt.cpp
     src/engine/net/net.cpp
     src/engine/cluster_lod.cpp
     src/engine/mesh_lod.cpp

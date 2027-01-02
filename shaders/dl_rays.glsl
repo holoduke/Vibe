@@ -75,6 +75,10 @@ bool g_rq_body = false;        // (the last hit was a person's traced copy - rt.
 // the far side of the hand). Before, every body hit within 15 cm of the start was looked through: a hand or arm a few cm
 // off the belly cast nothing, or - at about 15 cm, ray by ray - a dither of hit and miss.
 bool g_rq_body_faces = false;
+// FROM ANYTHING BUT A PERSON a body always counts, however close (2027-01-02). The 15 cm a copy is looked through (below) were
+// made for people's own pixels, but the ground's rays went by them too: round every foot 15 cm of lit ground between the
+// shoe and its shadow, and no shoe in a polished floor. Set by dl_surface and refl_trace.comp.
+bool g_rq_off_people = false;
 bool any_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float t_hit, out bool from_behind) {
     rayQueryEXT rq;
     rayQueryInitializeEXT(rq, topLevelAS,
@@ -113,6 +117,7 @@ bool any_hit_m(vec3 origin, vec3 dir, float t_max, uint mask) {
             if (k == 3 || !(own_face && (g_rq_body || g_rq_from_solid))) return true;
             g_rq_T = T0;                   // (the leaves are counted again by the ray carried on)
         } else {
+            if (g_rq_off_people && g_rq_body) return true;
             bool body = g_rq_body && t < 0.15;
             if (k == 1) return !(near_body && body);
             if (!body && !(g_rq_from_solid && own_face)) return true;
@@ -208,8 +213,8 @@ bool closest_hit_m(vec3 origin, vec3 dir, float t_max, uint mask, out float out_
         bool own_face = behind && t < 0.30, on = false;
         if (g_rq_body_faces) on = k < 3 && own_face && (g_rq_body || g_rq_from_solid);
         else {
-            bool body = g_rq_body && t < 0.15;
-            if (k == 0) { on = body || (g_rq_from_solid && own_face); near_body = body; }
+            bool body = g_rq_body && t < 0.15 && !g_rq_off_people;
+            if (k == 0) { on = body || (g_rq_from_solid && own_face && !(g_rq_off_people && g_rq_body)); near_body = body; }
             else if (near_body && body) return false;
         }
         if (!on) {

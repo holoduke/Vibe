@@ -55,6 +55,7 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z_buf, vec3 rel_pos, vec3 N, int ma
     // (the road's guard rail) shadowed itself or not by rounding.
     vec3 Ng = N;
     g_rq_from_solid = material_id != 3 && !foliage;
+    g_rq_off_people = !(material_id == 4 || material_id == 9 || material_id == 10 || material_id == 11 || material_id == 18);
     if (material_id != 3 && !foliage && cam_dist < 90.0) {
         // Keep native depth through unprojection. Converting reversed Z
         // through 1-z rounds away the slope of distant faces.

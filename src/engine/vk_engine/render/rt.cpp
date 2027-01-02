@@ -22,6 +22,7 @@
 #include "engine/vk_engine/systems/packages.h"
 #include "engine/vk_engine/systems/doors.h"
 #include "engine/vk_engine/systems/airfield.h"
+#include "engine/vk_engine/systems/gun_rt.h"
 #include "engine/vk_engine/state/branch_shadows.h"
 #include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/state/part_blas.h"
@@ -858,6 +859,10 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         if (b.rest && n < tlas_max_instances_) hits.person(tlas_dyn_prevs_.size(), b.rest, b.indices, b.look);
         write_instance(b.model, b.prev_model, glm::vec4(b.color, 1.0f), glm::vec3(0.0f), false, b.blas, kNoTex, 0x3F, kBodyRayTag);
     }
+
+    // What they hold (render/gun_rt.cpp). No tag of a body's: a gun is traced as it is drawn, not as a coarser copy. 0x3B: it moves.
+    for (const auto& g : sys<GunRtSys>().held)
+        write_instance(g.model, g.prev, glm::vec4(0.045f, 0.047f, 0.05f, 1.0f), glm::vec3(0.0f), false, g.blas, kNoTex, 0x3Bu);
 
     if (branch_shadow::enabled) {
         const auto before = n;

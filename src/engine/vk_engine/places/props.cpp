@@ -7,6 +7,7 @@
 #include "engine/vk_engine/systems/hud.h"
 #include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/systems/body.h"
+#include "engine/vk_engine/systems/gun_rt.h"
 #include "engine/vk_engine/systems/combat.h"
 #include "engine/vk_engine/systems/story.h"
 #include "engine/vk_engine/systems/injury.h"
@@ -403,9 +404,22 @@ void PropsSys::init_viewmodel() {
             if (!load_gun("assets/pistol_lod1.glb", place, eng.pistol_gltf_[1], eng.pistol_root_offset_[1], mz, none, 0.2172f)) eng.pistol_gltf_[1].clear();
         } else log::info("viewmodel: no assets/pistol.glb - an officer with a pistol holds the rifle");
     }
+    // Their shadows and reflections (render/gun_rt.cpp).
+    const auto traced = [&](int slot, const std::vector<ViewmodelMesh>& meshes, const glm::mat4& root) {
+        std::vector<const Mesh*> parts;
+        for (const auto& vm : meshes) if (!vm.lens && !vm.sight_dot) parts.push_back(&vm.mesh);
+        eng.sys<GunRtSys>().add(slot, parts, root);
+    };
+    traced(0, eng.viewmodel_gltf_, eng.viewmodel_root_offset_);
+    traced(2, eng.rifle_gltf_, eng.rifle_root_offset_);
+    traced(3, eng.pistol_gltf_[0], eng.pistol_root_offset_[0]);
+    std::vector<const Mesh*> rook;
+    for (const auto& p : rook_parts) if (p.joint != 'S') rook.push_back(&p.mesh);
+    eng.sys<GunRtSys>().add(4, rook, glm::translate(glm::mat4(1.0f), rook::origin));
 }
 
 void PropsSys::destroy_viewmodel() {
+    eng.sys<GunRtSys>().destroy();
     for (auto& p : rook_parts) destroy_mesh(eng.allocator_,p.mesh);
     rook_parts.clear();
     eng.sys<CombatSys>().destroy_flashlight_meshes();

@@ -1966,3 +1966,25 @@ The owner: "work on shaders of hair, so it's realistic looking". The hair is car
   more, as the sun did not (`people_hair_sun`): a floodlight made a brown-haired man blond.
 - **Shorn heads**: skin shows between the short hairs (`people.glsl`, the hair that grows on the skin), and the last strokes of a hairline that is only painted on the skin are gone from the forehead.
 - **Cost**: 16 people filling a 2560 x 1440 picture, four runs each way: 25.31 ms before, 25.36 after (the light of all of it, `deferred_lighting_main`, + 0.13; people's draw and shadow rays - 0.08).
+
+## Shadows that start at the shoe; guns in the shadow (2027-01-02)
+
+Close up, people stood beside their shadow: in rags round the ankles, and 15 cm of sunlit ground between a shoe and its
+shade. Three causes, each found by taking the others away:
+
+- **The ground's rays looked through bodies.** A ray that met a body's copy within 15 cm of its start went on through it, a
+  rule of 2026-11-29 against blotches on people's own skin. It also held for the ground, a floor, a chair. `dl_rays.glsl
+  g_rq_off_people` (set by `dl_surface` and `refl_trace.comp`): from anything but a person a body always counts.
+- **Seams came apart.** `skin_rt.comp` pulls the copy 1.2 cm into the drawn body along its normals; where a place has two
+  normals it became two places, up to 3 cm from each other. `body_rt.cpp pack_pull` gives every place one way to go (the
+  mean), packed above the bone numbers of the card's copy; the normals stay as they are, mirrors shade with them.
+- **Thin things turned inside out.** A shoe's collar and its lining went through each other and stood round the ankle as a
+  loose ring. Nothing goes further than a third of the way to a side that faces the other way; a sole is not lifted.
+  Worked out at the start, 32 ms on six threads.
+
+`render/gun_rt.cpp` (`GunRtSys`) puts **the guns people hold** in the ray-traced scene, one fixed structure for each kind (14.6 MB in
+all), placed as `draw_viewmodel` places them: whoever aimed threw the shadow of empty hands. The gun now also shades the hand
+and the sleeve under it. Not there: the tablet, the torch, a magazine on its way, what people carry (bags, boxes, phones), and the
+player's own gun while he looks through its sight (it is drawn a little aside then). `VIBE_NO_GUN_RT=1` compares.
+
+Cost, 16 people filling 2560x1440, two runs each: 25.28 and 25.05 ms before, 25.17 and 25.31 after.
