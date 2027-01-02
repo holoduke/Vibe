@@ -2066,6 +2066,11 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
 - **Checks and stripes are as sharp as the screen near by** (`people.glsl`): what is dyed and what is not ends within a pixel when the picture is magnified.
   Light comes through thin cloth, so a garment's inside is no longer near black (`kPeopleInside`, `deferred_lighting.frag`). All of this together: 0.05 - 0.09 ms
   with 112 people close by (people's drawing pass 1.15 -> 1.20 - 1.24 ms, 2560x1421).
+- **Soldiers** (2027-01-02). Vest, pouches and helmet cover are olive drab (`people.glsl`, one tile of the wardrobe: its picture has cream webbing on black
+  mesh, 30 to 1). The shirt's collar under the jacket is olive too, not a passer-by's colour (`player_body.cpp`). `tools/character/helmet_hair.py`: no hair
+  through the helmet, what hangs out below its rim stays; run it after those three's hair is cooked, then `head_maps.py`.
+- **A fringe does not grow on the forehead** (`head_maps.py hairlines`, 2027-01-02): the shade of hair on the skin ended 2 cm above the brows under every fringe,
+  in a brown band with a step. Hair that grows lies within 3 mm of the skin and a fringe hangs 4 - 10 mm off it: that gives each haircut its own hairline.
 - **Front teeth are mouth**: the two upper ones lie so far forward that they counted as no mouth at all and took the shade of a surface out of doors - two dark blocks behind nearly closed lips. All teeth count as 0.22 deep at least.
 - **Patches of light on hair** (2027-01-02; indoors by day a smooth grey-brown area on black hair, beside locks without any). By `VIBE_DEBUG_NEAR_OCC=3` it is the sun's highlight: `people.glsl` STRANDS gives each hair its own lean, but
   those numbers average out from about a metre off and a whole lock lay one way. GLINTS adds wisps that are a pixel or two wide and some forty long at any distance, leaning to the tip and to the side; near program only, gone by a level

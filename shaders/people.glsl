@@ -1417,6 +1417,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // (2027-01-01: A UNIFORM'S TROUSERS whatever the cloth was: who wore jeans under a uniform's shirt was an officer in washed
         //  blue denim. The garment's own folds and seams stay, in the force's navy or the ambulance's green; belt and bands as below.)
         bool duty = part == 10 && L3.a < -0.5 && L3.a > -3.5 && g_people_rest.y < 1.07;
+        // (2027-01-02: A SOLDIER'S VEST, POUCHES AND HELMET COVER are olive drab. Their picture has cream webbing on black mesh, thirty to one: black
+        //  and white blocks across the chest. One tile of the wardrobe's: webbing 0.16, mesh 0.035, as weathered nylon is.)
+        if (part == 10 && ivec2(uv * vec2(8.0, 12.0)) == ivec2(3, 6)) {
+            const float much = dot(c.rgb, vec3(0.30, 0.59, 0.11));
+            return (vec3(0.78, 0.80, 0.47) + 0.25 * c.rgb / max(much, 0.01)) * (0.030 + 0.26 * much);
+        }
         if (part == 10 && !duty) return c.rgb;
         if (duty && L3.a < -2.5 && abs(g_people_rest.y - 1.005) < 0.026) { g_people_rough = 0.45; g_people_mat = 1; return vec3(0.018, 0.018, 0.02); }
         if (duty) {

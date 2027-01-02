@@ -2896,6 +2896,8 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
                     if (c.x >= 0.0f) row = glm::vec4(c * v.range(0.9f, 1.1f), row.w);
                 }
             }
+            // (a soldier's shirt under the jacket: its collar had a passer-by's colour, white wedges on the camouflage)
+            if (d == npc::Dress::Soldier || escort) L.row[3] = glm::vec4(0.085f, 0.085f, 0.048f, L.row[3].w);
             // (THE DRESS RULES: a row's own colours - the shops' staff shirt, a technician's overall blue - and its reflective bands)
             if (wear >= 0) {
                 const mhp::Wear& wr = g_mh_wear.rows[size_t(wear)];
