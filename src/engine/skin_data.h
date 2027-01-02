@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/mesh.h"
+#include "engine/skin_lod.h"
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -24,6 +25,7 @@ constexpr uint8_t kOwnRow = 95;
 struct SkinData {
     std::vector<Vertex> rest, skin;
     std::vector<uint32_t> indices;
+    skinlod::Lods lods;      // (the coarser index lists; their own points are after the file's in `rest` and `skin`)
     size_t bytes() const { return rest.size()*2*sizeof(Vertex)+indices.size()*4; }
     bool decode(const std::vector<uint8_t>& raw, float scale, uint32_t nv, uint32_t ni) {
         struct FileVert { float p[3], n[3], uv[2]; uint8_t b[4], w[4]; };
@@ -49,6 +51,17 @@ struct SkinData {
             skin[i] = {glm::vec3(b[0],b[1],b[2]),glm::vec3(b[3],w[0],w[1]),glm::vec2(w[2],w[3])};
         }
         return true;
+    }
+    // The levels of detail (engine/skin_lod.h). split: a hair file's indices that are hair of the head. On a worker.
+    size_t split = size_t(-1);      // (a hair file: how many of its indices are hair of the head)
+    void add_lods(size_t of_head) {
+        split = std::min(of_head, indices.size());
+        lods = skinlod::cached(rest.data(), rest.size(), indices.data(), indices.size(), split);
+        rest.reserve(rest.size() + lods.copy_of.size()); skin.reserve(skin.size() + lods.copy_of.size());
+        for (size_t i = 0; i < lods.copy_of.size(); ++i) {
+            Vertex v = rest[lods.copy_of[i]]; v.position = lods.copy_at[i];
+            rest.push_back(v); skin.push_back(Vertex(skin[lods.copy_of[i]]));
+        }
     }
 };
 } // namespace vibe::startup

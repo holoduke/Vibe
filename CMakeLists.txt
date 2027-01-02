@@ -1018,6 +1018,7 @@ add_library(vibe_engine STATIC
     src/engine/net/net.cpp
     src/engine/cluster_lod.cpp
     src/engine/mesh_lod.cpp
+    src/engine/skin_lod.cpp
     src/engine/chunk_store.cpp
     src/engine/far_model.cpp
     src/engine/vk_engine/render/cluster_draw.cpp

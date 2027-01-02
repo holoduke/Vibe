@@ -232,6 +232,7 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "stride_reach") tu.stride_reach = v;
     else if (k == "counter_rotation") tu.counter_rotation = v;
     else if (k == "leg_soft") tu.leg_soft = v;
+    else if (k == "knee_accel") tu.knee_accel = v;
     else if (k == "roll_over") tu.roll_over = v;
     else if (k == "pivot_break") tu.pivot_break = v;
     else if (k == "recover_step_min") tu.recover_step_min = v;

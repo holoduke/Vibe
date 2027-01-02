@@ -251,6 +251,7 @@ bool BodySys::load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, b
         out.detail_slot = uint32_t(eng.people_->detail.size());
     } else {
         upload_skin(out,data);
+        if (mh && eng.people_ && !std::strstr(file, "_body_fp")) eng.people_->coarse.push_back({&out, path, {}});
         // Keep only the CPU copies needed for the ray-traced bodies. The
         // same head can be referenced by multiple outfits.
         const std::string_view name(file);
@@ -268,10 +269,63 @@ void BodySys::append_rt_skin(const startup::SkinData& data) {
 }
 
 void BodySys::upload_skin(SkinMesh& out,const startup::SkinData& data) {
+    // (the levels of detail's lists after the mesh's own, their points after its own)
+    static_assert(std::size(decltype(SkinMesh::lod.first){}) == skinlod::kLevels);
+    const skinlod::Lods& L = data.lods;
+    std::vector<uint32_t> all;
+    out.lod = {};
+    if (L.levels) {
+        all.reserve(data.indices.size() + L.indices.size());
+        all.assign(data.indices.begin(), data.indices.end());
+        all.insert(all.end(), L.indices.begin(), L.indices.end());
+        out.lod.levels = L.levels; out.lod.split = uint32_t(data.split); out.lod.copies = uint32_t(L.copy_of.size());
+        for (int k = 0; k < L.levels; ++k) { out.lod.first[k] = out.index_count + L.first[k]; out.lod.count[k] = L.count[k]; out.lod.before[k] = L.before[k]; out.lod.error[k] = L.error[k]; }
+    }
+    const std::vector<uint32_t>& idx = L.levels ? all : data.indices;
     out.rest = create_mesh_from_data(eng.device_,eng.allocator_,eng.graphics_queue_,eng.graphics_queue_family_,
-                                    data.rest.data(),out.vertex_count,data.indices.data(),out.index_count);
+                                    data.rest.data(),uint32_t(data.rest.size()),idx.data(),uint32_t(idx.size()));
     out.skin = create_mesh_from_data(eng.device_,eng.allocator_,eng.graphics_queue_,eng.graphics_queue_family_,
-                                    data.skin.data(),out.vertex_count,data.indices.data(),3);
+                                    data.skin.data(),uint32_t(data.skin.size()),data.indices.data(),3);
+}
+
+// A hair file's indices that are hair of the head - the beard after them is drawn by itself (people/face_mix.cpp) -; anything else: all of it.
+size_t BodySys::hair_split(const SkinMesh* m) const {
+    const SkinMesh* first = &eng.people_->mh_hair[0][0];
+    const size_t n = size_t(kMhIds) * size_t(kBodyLods);
+    if (m < first || m >= first + n) return size_t(-1);
+    const size_t at = size_t(m - first);
+    return size_t(eng.sys<FaceMixSys>().scalp(int(at / size_t(kBodyLods)), int(at % size_t(kBodyLods))));
+}
+
+// The meshes that were there from the start get their levels of detail: two at a time, when nothing nearer is wanted.
+void BodySys::coarse_step(startup::FrameBudget& budget) {
+    auto& p = *eng.people_;
+    size_t busy = 0;
+    for (size_t i = 0; i < p.coarse.size() && busy < 2; ++i) {
+        auto& c = p.coarse[i];
+        if (!c.ready.valid()) {
+            ++busy;
+            c.ready = p.workers->submit(8, 8, [path = c.path, scale = eng.body_scale_, nv = c.target->vertex_count, ni = c.target->index_count, split = hair_split(c.target)] {
+                startup::SkinData mesh;
+                std::vector<uint8_t> raw;
+                if (!segpack::read_file_or_packed(path, raw) || !mesh.decode(raw, scale, nv, ni)) return startup::SkinData{};
+                mesh.add_lods(split);
+                return mesh;
+            });
+            continue;
+        }
+        if (c.ready.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { ++busy; continue; }
+        if (!budget.take(size_t(c.target->vertex_count) * sizeof(Vertex) * 2 + c.target->index_count * 8)) break;
+        const startup::SkinData mesh = c.ready.get();
+        if (mesh.lods.levels && c.target->rest.vertex_buffer) {
+            for (const Mesh* old : { &c.target->rest, &c.target->skin }) { eng.retire_buffer(old->vertex_buffer, old->vertex_alloc); eng.retire_buffer(old->index_buffer, old->index_alloc); }
+            GpuAsyncBatch upload(eng.device_, eng.graphics_queue_, eng.graphics_queue_family_);
+            upload_skin(*c.target, mesh);
+        }
+        p.coarse.erase(p.coarse.begin() + ptrdiff_t(i));
+        if (p.coarse.empty()) { p.coarse.shrink_to_fit(); log::info("[people] every mesh has its levels of detail"); }
+        break;      // (one a frame)
+    }
 }
 
 // A request is made by the mesh selector, never by distance to an unrelated
@@ -296,7 +350,7 @@ bool BodySys::stream_people(startup::FrameBudget& budget) {
         }
         if (n) log::infof("[people] %d close-up meshes let go, %.0f MB",n,double(freed)/1048576.0);
     }
-    if (!p.streaming) return false;
+    if (!p.streaming) { coarse_step(budget); return false; }
     unsigned active=0;
     for (const auto& d:p.detail) active += d.ready.valid();
     bool waiting=false;
@@ -307,12 +361,13 @@ bool BodySys::stream_people(startup::FrameBudget& budget) {
         if (!d.ready.valid() && active<8) {
             ++active;
             d.ready=p.workers->submit(-urgency,16,
-                [path=d.path, prefix=d.prefix, scale=eng.body_scale_, nv=m.vertex_count, ni=m.index_count] {
+                [path=d.path, prefix=d.prefix, scale=eng.body_scale_, nv=m.vertex_count, ni=m.index_count, split=hair_split(&m)] {
                     startup::SkinData mesh;
                     std::vector<uint8_t> raw;
                     if (!segpack::read_file_or_packed(path,raw) || raw.size()<prefix.size() ||
                         !std::equal(prefix.begin(),prefix.end(),raw.begin()) || !mesh.decode(raw,scale,nv,ni))
                         return startup::SkinData{};
+                    mesh.add_lods(split);
                     return mesh;
                 });
         }
@@ -2178,9 +2233,20 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     }
     // (k: which of the body's meshes - another body's draw is indirect when the people's occlusion
     //  test has a slot for it this frame: chr_occl.cpp, 0 instances when hidden)
-    auto draw_mesh = [&](const SkinMesh& m, uint32_t k = 4u, uint32_t from = 0u, uint32_t most = ~0u) {
-        const uint32_t count = std::min(m.index_count - from, most);
+    // THE LEVEL OF DETAIL BY THE SIZE ON THE SCREEN (2027-01-02, engine/skin_lod.h): the coarsest list whose error is under 0.6 of a pixel where he stands.
+    static const bool kNoLods = std::getenv("VIBE_NO_SKIN_LOD") != nullptr || kForceMesh >= 0;      // VIBE_NO_SKIN_LOD=1: people drawn with all of their mesh, as before 2027-01-02 (to compare)
+    static const float kLodPx = std::getenv("VIBE_SKIN_LOD_PX") ? float(std::atof(std::getenv("VIBE_SKIN_LOD_PX"))) : skinlod::kPx;      // VIBE_SKIN_LOD_PX=<px>: the error a person's level of detail may make on the screen (default 0.6)
+    const float px_m = !kNoLods && eng.mp_->draw ? 0.5f * float(eng.swapchain_extent_.height) * std::abs(eng.current_frame_view_.proj[1][1]) /
+                                                       std::max(glm::distance(eng.mp_->draw->eye, eng.current_frame_view_.eye_pos) - 0.35f, 0.1f) : 0.0f;
+    auto draw_mesh = [&](const SkinMesh& m, uint32_t k = 4u, uint32_t from = 0u, uint32_t most = ~0u, bool written = false) {
+        uint32_t count = std::min(m.index_count - from, most);
         if (!count) return;
+        if (const int lv = px_m > 0.0f && !(written && m.lod.copies) ? skinlod::pick(m.lod.error, m.lod.levels, px_m, k == 1u ? kLodPx * skinlod::kHeadPart : kLodPx) : -1; lv >= 0) {      // (written: the face shapes wrote its points - only the file's)
+            if (from == 0u && count == m.index_count) { from = m.lod.first[lv]; count = m.lod.count[lv]; }
+            else if (from == 0u && count == m.lod.split) { from = m.lod.first[lv]; count = m.lod.before[lv]; }
+            else if (from == m.lod.split && from + count == m.index_count) { from = m.lod.first[lv] + m.lod.before[lv]; count = m.lod.count[lv] - m.lod.before[lv]; }
+            if (!count) return;
+        }
         const VkBuffer streams[2] = { m.rest.vertex_buffer, m.skin.vertex_buffer };
         const VkDeviceSize offs[2] = { 0, 0 };
         vkCmdBindVertexBuffers(cmd, 0, 2, streams, offs);
@@ -2230,19 +2296,29 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
                                  float(palette), palette_prev >= 0 ? float(palette_prev + 1) : 0.0f, 0.0f);
     if (cap) pc.grass_params.x=float(body_bone("Head")+1);
     // (his clothes simulated on the card, people/drape_people.cpp: .w says where how far they are from this pose)
-    pc.grass_params.w = mh >= 0 && !piece ? eng.sys<DrapeSys>().drawn(eng.mp_->draw, body) : 0.0f;
-    vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
-    draw_mesh(*body, piece ? 4u : 0u);
-    if (pc.grass_params.w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
+    // WHOSE PROGRAM (2027-01-02, shaders/people.frag): a whole, living person of the cast by the people's own; under kFarPx pixels a metre by its simpler
+    // build. By the large one (cube_gbuf_skin) only who has something on him that it alone draws: a wound, soot, race gear, a stump.
+    static const bool kOneProgram = std::getenv("VIBE_ONE_PEOPLE_PROGRAM") != nullptr;      // VIBE_ONE_PEOPLE_PROGRAM=1: everybody by the large program, as before 2027-01-02 (to compare)
+    static const float kFarPx = std::getenv("VIBE_FAR_PEOPLE_PX") ? float(std::atof(std::getenv("VIBE_FAR_PEOPLE_PX"))) : 90.0f;      // VIBE_FAR_PEOPLE_PX=<px a metre>: who is drawn by the simpler one (90)
+    bool own = !kOneProgram && mh >= 0 && eng.people_->mh_ok[mh] && !piece && !cap && !built_in && eng.pipeline_people_[0] && eng.skin_pipeline() == eng.pipeline_skin_gbuf_ &&
+               !(eng.body_palette_map_ && eng.body_palette_map_[size_t(palette) + kRaceRow].w > 0.5f);
+    if (own && eng.mp_->draw) for (const auto& w : eng.mp_->draw->wounds) own &= w.bone < 0;
     // (a full-detail head among the nearest faces: its face shapes - .w = 1 + its first vec4 in the shapes' output; face_morph.cpp)
     // (the player's own head, seen in a talk: it speaks - its slot goes by kOwnFaceId, people/face_morph.cpp)
     const uint32_t face_id = eng.mp_->draw ? (eng.mp_->draw->own ? kOwnFaceId : (person ? eng.mp_->draw->id : 0u)) : 0u;
+    const float fm_w = (face_id && head && !cap) ? eng.sys<FacesSys>().face_morph_gp_w(face_id, head) : 0.0f;      // (an old head's level 0; a MetaHuman's level 0 or 1)
+    // (whose face has its shapes this frame, the nearest eight, is no small figure: without them a brow is smooth and the lips stand open)
+    const bool simple = own && px_m > 0.0f && px_m < kFarPx && fm_w == 0.0f && eng.pipeline_people_[1];
+    if (own) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, eng.pipeline_people_[simple ? 1 : 0]);
+    pc.grass_params.w = mh >= 0 && !piece && !simple ? eng.sys<DrapeSys>().drawn(eng.mp_->draw, body) : 0.0f;
+    vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+    draw_mesh(*body, piece ? 4u : 0u);
+    if (pc.grass_params.w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     if (cap && head) {
         pc.tex_params.w=-.45f;
         pc.grass_params.x=0.f;
         vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     }
-    const float fm_w = (face_id && head && !cap) ? eng.sys<FacesSys>().face_morph_gp_w(face_id, head) : 0.0f;      // (an old head's level 0; a MetaHuman's level 0 or 1)
     if (fm_w > 0.0f) { pc.grass_params.w = fm_w; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     if (head) draw_mesh(*head, 1u);
     if (fm_w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
@@ -2252,7 +2328,7 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
         const float hair_w = fm_w > 0.0f && mh >= 0 ? eng.sys<FacesSys>().face_morph_gp_w(face_id, extra[xi]) : 0.0f;
         const bool others = xi == 0 && others_hair;      // (cube_skin.vert: from the head it was made for onto this one)
         if (hair_w > 0.0f || others) { pc.grass_params.w = hair_w; pc.color.a = others ? 2.0f : 1.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
-        draw_mesh(*extra[xi], 2u + xi, extra_from[xi], extra_count[xi]);
+        draw_mesh(*extra[xi], 2u + xi, extra_from[xi], extra_count[xi], hair_w > 0.0f);
         if (hair_w > 0.0f || others) { pc.grass_params.w = 0.0f; pc.color.a = 1.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     }
     // Test hook: VIBE_BODY_CROWD=<n> draws the local body n more times in a block ahead

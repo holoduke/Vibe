@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1567 hooks.
+1572 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -152,6 +152,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FACE_CURVE` | `engine/vk_engine/people/face_morph.cpp` | VIBE_FACE_CURVE=<file.face>[,<from frame>]: the nearest shaped face plays a recorded line's face curve (assets/voice/...), round and round, 0.5 s apart, from... | MetaHuman people, stage 4: faces that talk, blink and emote (2026-12-08, agent "mh4f") |
 | `VIBE_FACE_TALK` | `engine/vk_engine/people/face_morph.cpp` | VIBE_FACE_TALK=1 / "<viseme>:<s> ...": the nearest shaped face speaks a line of visemes, round and round (people/face_morph.cpp) | People who look like people; what people carry (2026-11-27) |
 | `VIBE_FACE_TEST` | `engine/vk_engine/people/face_morph.cpp` | VIBE_FACE_TEST=<face unit/viseme/pose>[:<w>][+...] / cycle[:<frames>] / seq:<frames>:<a>,<b>,...: the nearest shaped face held in that shape (people/face_mor... | People who look like people; what people carry (2026-11-27) |
+| `VIBE_FAR_PEOPLE_PX` | (not committed yet) `engine/vk_engine/player_body.cpp` | VIBE_FAR_PEOPLE_PX=<px a metre>: who is drawn by the simpler one (90) | Many people: levels of detail, programs of their own, seen from further off (2027-01-02) |
 | `VIBE_FEET_AT` | `engine/vk_engine/game_loop_test.cpp` |  | Stairs: the eye over steps, the ground under the way down (2026-12-08) |
 | `VIBE_FEET_PADS` | `engine/vk_engine/game_loop_test.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_FFMPEG` | `engine/video_rec.cpp` | VIBE_FFMPEG=<path to ffmpeg.exe>: the movie recorder's encoder program (else next to vibe.exe, tools/ffmpeg/, PATH) | Movie recorder (F6 / F7, 2026-12-14, agent "rec") |
@@ -855,6 +856,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SIGNS` | `engine/vk_engine/places/highway_furniture.cpp` |  | Highways: roads from a line (2026-11-22) |
 | `VIBE_NO_SIREN` | `engine/vk_engine/vehicles/car_audio.cpp` |  | Cars strike cars; traffic that follows and overtakes; the military police (2026-11-25, night) |
 | `VIBE_NO_SKIN_BLUR` | `engine/vk_engine/render/skin_blur.cpp` |  | People who look like people; what people carry (2026-11-27) |
+| `VIBE_NO_SKIN_LOD` | (not committed yet) `engine/vk_engine/player_body.cpp` | VIBE_NO_SKIN_LOD=1: people drawn with all of their mesh, as before 2027-01-02 (to compare) | Many people: levels of detail, programs of their own, seen from further off (2027-01-02) |
 | `VIBE_NO_SKY_SNAP` | `engine/vk_engine/render/light_port.cpp`, `engine/vk_engine/render/radiance_cache.cpp` | VIBE_NO_SKY_SNAP=1 / VIBE_NO_HIT_ALBEDO=1: the same as VIBE_LP_SKY_RESCALE=0 / VIBE_LP_BOUNCE_ALBEDO=0 | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_NO_SLOPED_RIVER` | `engine/vk_engine/water/water_fx.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | Terrain round of 2026-11-27: bolts on all ground, the far woods, sandy stones, plant roots, the river re-dug |
 | `VIBE_NO_SNOW_TRACKS` | `engine/vk_engine/render/post_fx.cpp` |  | Post effects after the reference game (2026-11-26) |
@@ -926,6 +928,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_WORN_ROCKS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  |  |
 | `VIBE_NO_YACHTS` | `levels/city/code/yachts.cpp` | VIBE_NO_YACHTS=1: none |  |
 | `VIBE_NPC_ACT` | `engine/vk_engine/npc_world.cpp` |  |  |
+| `VIBE_NPC_BODIES` | (not committed yet) `engine/vk_engine/npc_world.cpp` | VIBE_NPC_BODIES=<n>: at most so many people shown (40: as before 2027-01-02) |  |
 | `VIBE_NPC_BRAIN` | `engine/vk_engine/npc_world.cpp` |  | The brain: one scheduler for every NPC agent's level of simulation (2026-12-04) |
 | `VIBE_NPC_CAM` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/player_body.cpp` |  | Gestures around town |
 | `VIBE_NPC_CAM_AT` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/player_body.cpp` | VIBE_NPC_CAM_AT=<frame>:<spec>;<frame>:<spec>..: VIBE_NPC_CAM specs by frame (several people in one run) | Pedestrian faces and fabrics |
@@ -995,6 +998,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_TYRE_FEEL` | `engine/cage_car.cpp` | no warning. VIBE_OLD_TYRE_FEEL=1: as before (60 / 1.32, the slide's fall as below without the * 0.3 and + 0.05). | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
 | `VIBE_OLD_WATER_PASS` | `engine/vk_engine/water/water_wet.cpp` | VIBE_OLD_WATER_PASS=1: the water pass's work as before 2026-12-05 (terrain_rm_main_water.glsl WOPT: the same picture, slower) | The terrain in passes: hit, ground, water (2026-11-27) |
 | `VIBE_ONE_LINE` | `npc/npc_people.cpp`, `npc/commute.cpp` | VIBE_ONE_LINE=1: everybody on foot on one and the same line, as before 2026-12-26 (npc/own_line.h; to compare) | Everybody his own line (2026-12-26) |
+| `VIBE_ONE_PEOPLE_PROGRAM` | (not committed yet) `engine/vk_engine/player_body.cpp` | VIBE_ONE_PEOPLE_PROGRAM=1: everybody by the large program, as before 2027-01-02 (to compare) | Many people: levels of detail, programs of their own, seen from further off (2027-01-02) |
 | `VIBE_PARTS_UNCACHED` | `engine/vk_engine/places/castle_mesh.cpp` | VIBE_PARTS_UNCACHED=1: made again at every call, as before (to compare). | World sound and live engines (2026-11-30) |
 | `VIBE_PART_IMP_DEBUG` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_PART_IMP_OLD` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_PART_IMP_OLD=1: far cards only for the four lists of before 2026-12-04 | World sound and live engines (2026-11-30) |
@@ -1110,7 +1114,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_SHOP_SYNC` | `engine/vk_engine/places/shop_goods.cpp` | VIBE_SHOP_SYNC=1: a shop bin's level is merged and its levels of detail made on the frame thread, as before 2026-12-10 (to compare) | Loading and hiccups while moving, 2026-12-10 (agent "hitch") |
 | `VIBE_SHOT_AT` | `engine/vk_engine/car_smoke.cpp` | VIBE_SHOT_AT="<s>,<s>,...": pictures P_t0.png .. by seconds at the wheel; the last is the --screenshot one and ends the run | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_SHOT_AT_MS` | `engine/vk_engine/net/net_audit.cpp` |  | Round 2 (2026-12-03, protocols 27 to 29): seen with two instances, more in the server module, the level in a file |
-| `VIBE_SHOT_CAM` | `engine/vk_engine/game_loop_test.cpp` | VIBE_SHOT_CAM=orbit/dolly/path,...: the held camera makes a move (splash captures) | Afterglow, the party centre (2026-12-22) |
+| `VIBE_SHOT_CAM` | `engine/vk_engine/game_loop_test.cpp` | VIBE_SHOT_CAM=orbit/dolly/path,...: the held camera makes a move (splash captures) | Many people: levels of detail, programs of their own, seen from further off (2027-01-02) |
 | `VIBE_SHOT_CLOCK` | `engine/vk_engine.cpp`, `levels/city/code/beach_music.cpp`, `levels/city/code/party_centre.cpp` | VIBE_SHOT_CLOCK=1: the clock of water, wind, clouds, lamps (glfwGetTime) steps a 60th of a second a frame like the simulation - video captures at the game's ... | The third lizard, its textures, the ground round the stone (2026-12-11, agent "lizard") |
 | `VIBE_SHOT_FRAMES` | `engine/vk_engine/npc_world.cpp` |  | Animation round 5 (2026-12-09, agent "anim5"): shot bodies thrown by their reaction clip, small people, arms in the air, the player's height |
 | `VIBE_SHOT_NO_BODY` | `engine/vk_engine/player_body.cpp`, `engine/vk_engine/render/world_render.cpp`, `main.cpp` | clean pictures on foot: no arms, no weapon - player_body.cpp | A line-up: the cast side by side (2027-01-01) |
@@ -1121,6 +1125,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_SIREN_CAM` | `engine/vk_engine/people/vehicle_space_world.cpp` |  | One space for every vehicle: no vehicle passes through another (2026-12-01) |
 | `VIBE_SIREN_GAIN` | `engine/vk_engine/vehicles/car_audio.cpp` |  | Cars strike cars; traffic that follows and overtakes; the military police (2026-11-25, night) |
 | `VIBE_SKIN_BLUR_MM` | `engine/vk_engine/render/skin_blur.cpp` | width of the scatter, metres (VIBE_SKIN_BLUR_MM, default 9) | People who look like people; what people carry (2026-11-27) |
+| `VIBE_SKIN_LOD_PX` | (not committed yet) `engine/vk_engine/player_body.cpp` | VIBE_SKIN_LOD_PX=<px>: the error a person's level of detail may make on the screen (default 0.6) | Many people: levels of detail, programs of their own, seen from further off (2027-01-02) |
 | `VIBE_SKIP_SP` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_SKIP_SP=<bit mask>: leave species out (to see which plant is which). | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |
 | `VIBE_SL_LOG` | `engine/vk_engine/render/dlss.cpp` | VIBE_SL_LOG=1: Streamline's own info lines too (verbose) | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
 | `VIBE_SMOKE_AIR` | `engine/vk_engine/smoke_volume.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |

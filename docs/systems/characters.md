@@ -1988,3 +1988,28 @@ and the sleeve under it. Not there: the tablet, the torch, a magazine on its way
 player's own gun while he looks through its sight (it is drawn a little aside then). `VIBE_NO_GUN_RT=1` compares.
 
 Cost, 16 people filling 2560x1440, two runs each: 25.28 and 25.05 ms before, 25.17 and 25.31 after.
+
+## Many people: levels of detail, programs of their own, seen from further off (2027-01-02)
+
+The owner: "We need many people and still high fps", "proper lod for people".
+
+- **How many, how far**: 128 bodies are out at once (`kNpcBodiesOut`, `npc_world.cpp`; 40 before), who is in view chosen first and then the nearest, up to 260 m (`kNpcBodyReach`; 150 before) and down to 5 pixels tall
+  (`kNpcLeastPx`; 14 before: a hundred metres at full HD). Under 14 pixels somebody is posed one frame in four (`kNpcSpeckPx`). Nobody goes home or comes back within 200 m before one's eyes (`npc_town.cpp`).
+- **The mesh by its error on the screen** (`engine/skin_lod.h`, `[skinlod]`): under the three cooked files each mesh has up to six shorter index lists over the same points, each about half the last, with the largest distance it is off
+  in metres. `draw_player_body` takes the shortest list that is under 0.6 pixel (`kPx`) off where he stands, so a change of level is never seen. Steps never merge across a seam of the pictures or of two joints' weights, and a mesh
+  keeps nine tenths of its surface. A head may be off by a seventh of that only (`kHeadPart`): a lip or a lid three millimetres back is under a pixel too, and the teeth and the whites of the eyes shine through it at night. Short hair is hundreds of loose cards that no simplifier can merge: of those a level keeps one card in 2, 4 or 8, each larger by the root of it, as extra points at the end of the file.
+  The lists are made by the workers after the start and kept in `cache/skl_*.bin`. `VIBE_NO_SKIN_LOD=1`, `VIBE_SKIN_LOD_PX=<px>`; `[.skinlodcast]` prints the cast's levels.
+- **Programs of their own** (`shaders/people.frag`): a person was drawn by a build of `cube.frag` that had the kits' materials, wounds, soot, race gear and the sharks in it, and wrote its depth itself. A card sets registers aside for the
+  longest way through a program whichever way a pixel goes. Now a whole, living person of the cast has a program a tenth of that size, and who is under 90 pixels a metre (9 m at full HD) a simpler one still, with
+  `cube_skin.vert`'s `VIBE_SKIN_FAR` - but for the eight nearest, whose faces have their shapes (face_morph.cpp). One source for all of them: `people.glsl`, where `PEOPLE_LIVING` leaves out what only the large program draws and `PEOPLE_FAR` what is finer than a pixel. Who is wounded, burnt or in race gear goes
+  to the large one. `VIBE_ONE_PEOPLE_PROGRAM=1`, `VIBE_FAR_PEOPLE_PX=<px a metre>`. With the cloth held still the near program's picture is the old one's.
+- **Lit by programs of their own**: rendering.md, "One program a kind of surface".
+- **The shade between people by screen tiles** (`engine/people_caps.h tiles_of`, binding 30 of the lighting's set): every pixel asked all twelve nearest people's capsules; now a 32 x 18 grid says which people can reach a tile, and 24 people
+  are in it. `[peoplecaps]`.
+- **Their bounce light rests**: a person's pixel whose light has settled traces its ray every other frame, in blocks of 16 x 16 pixels (`gi_rest`). A person has one ray a frame, the rest of the world eight: the
+  guards against a single bright ray are made for eight, and with one they threw the light itself away (at night by a floodlight a face was a fifth darker). A person keeps the plain mean of his rays (`one_ray`).
+
+**To look at after a change here**: film the way up to a crowd, with and without (`VIBE_SHOT_CAM=dolly,..` at `VIBE_TEST_LINEUP=..`), not stills alone: half the heads were drawn 1.4 times as large or without their skin
+between five and fourteen metres (a head with many loose hairs in its brows was thinned as a haircut is), and four stills had been looked at and passed. `[skinlod]` now goes through every head.
+
+A new effect on people goes in `people.glsl`. Ask first whether everybody has it: if not, it goes behind `PEOPLE_LIVING` and its wearer to the large program (`player_body.cpp`, "WHOSE PROGRAM").

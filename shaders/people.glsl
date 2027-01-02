@@ -16,6 +16,9 @@
 // 1 the rest - the deferred pass lights these their own way) and the roughness (or, for hair and
 // the eye, what people_gbuf.glsl says).
 
+// PEOPLE_LIVING (people.frag): the cast alone, whole and alive - no wounds, soot, race gear, older bodies. PEOPLE_FAR (people_far.frag): and small
+// on the screen - the same regions, dyes, bands and badges; what is finer than a pixel there left out.
+
 layout(set = 0, binding = 33, std430) readonly buffer PeopleLook { vec4 people_rows[]; };
 
 const int   kPeopleLookRow = 62 * 3;           // (player_body.cpp kLookRow)
@@ -63,6 +66,7 @@ vec3 people_surface_base(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3
 // RULE: anything drawn by height on a person's clothes uses g_people_rest; wounds, which are placed where a hit was, keep p.
 vec3 g_people_rest = vec3(0.0);
 
+#ifndef PEOPLE_LIVING      // (wounds, a stump, a race driver: who has those is drawn by the whole shader)
 // The two rows per hit are the posed centre and age, then the direction
 // towards the entry and the impact scale (player_body.cpp, avatar_wound).
 // Work in model metres. Keep pore and fibre detail on the rest surface.
@@ -503,6 +507,14 @@ vec3 people_race_wear(vec3 col, vec4 G, vec4 F, int region, vec3 paint, vec3 ban
     #undef RW_IN
 }
 
+#endif
+// WHITE CLOTH (2027-01-01): 0.72 and more, as the wardrobe has it, is the white of fresh paper: in the sun the whole shirt burnt out to one
+// flat white, no fold, no seam. Worn cotton gives back some 0.6; what is under 0.40 stays as it is.
+void people_white_cloth(inout vec3 col) {
+    float wl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    if (g_people_mat == 11 && wl > 0.40) col *= (0.40 + 0.20 * (1.0 - exp(-(wl - 0.40) / 0.20))) / wl;
+}
+#ifndef PEOPLE_LIVING
 vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, float pixel) {
     if (vTexParams.w < -0.47) discard; // Headgear included in an outfit mesh.
     // (drawn from both sides for the garments' insides alone: skin, hair cards, eyes and the older bodies from the front, as before)
@@ -512,12 +524,7 @@ vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, f
     }
     // (a burst head, w -0.45: its mesh is pressed flat onto the neck, and the neck's end is a stump like a limb's - people_stump)
     vec3 N0 = N, col = people_medic_bands(people_surface_base(atlas, vuv, base, N, p), vuv, base, p);
-    // WHITE CLOTH (2027-01-01): 0.72 and more, as the wardrobe has it, is the white of fresh paper: in the sun the whole shirt burnt out to one
-    // flat white, no fold, no seam. Worn cotton gives back some 0.6; what is under 0.40 stays as it is.
-    if (g_people_mat == 11) {
-        float wl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        if (wl > 0.40) col *= (0.40 + 0.20 * (1.0 - exp(-(wl - 0.40) / 0.20))) / wl;
-    }
+    people_white_cloth(col);
     vec4 G = people_rows[base + kPeopleRaceRow];
     if (G.w > 0.5)
         col = people_race_wear(col, G, people_rows[base + kPeopleRaceRow + 1], int(floor(vuv.x * 0.25)), people_rows[base + kPeopleLookRow + 1].rgb, people_rows[base + kPeopleLookRow + 5].rgb, N, N0, p, pixel);
@@ -541,6 +548,7 @@ vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, f
     if (g_people_mat == 1) g_people_mat = kPeoplePlain;
     return col;
 }
+#endif
 
 // CLOSE UP (2026-12-01; after the reference game's character shaders, dev notes in
 // cd-shaders/characters/REPORT.md): hair strands with a direction, the eye seen through its
@@ -770,6 +778,9 @@ const vec4  kMhMicroRect  = vec4(0.0, 0.0, 0.0625, 0.0625);
 const float kMhMicroTiles = 24.0;              // repeats over a 1024-texel half of a skin tile (a head: ~1.2 cm a repeat)
 const float kMhMicroK     = 0.85;              // its strength against the picture's normal
 vec3 people_mh_micro(vec2 uv, vec3 N, vec3 gu, vec3 gv, vec2 du1, vec2 du2) {
+#ifdef PEOPLE_FAR
+    return N;
+#endif
     if (kMhMicroRect.z <= 0.0) return N;
     vec2  t  = uv * vec2(2.0, 1.0) * kMhMicroTiles;              // (each half of the tile its own repeats)
     vec2  g1 = du1 * vec2(2.0, 1.0) * kMhMicroTiles, g2 = du2 * vec2(2.0, 1.0) * kMhMicroTiles;
@@ -923,6 +934,10 @@ vec3 fabric_dye(int style, vec3 base, vec3 accent, vec2 cloth, vec2 fw) {
 float skin_blob(vec3 p, vec3 c, float r) { vec3 d = (p - c) / r; return exp(-dot(d, d)); }
 vec3 living_skin(vec3 skin, vec3 p, float face, float pixel) {
     float lum = dot(skin, vec3(0.2126, 0.7152, 0.0722));
+#ifdef PEOPLE_FAR
+    g_people_rough = clamp(g_people_rough + 0.05, 0.36, 0.88);
+    return mix(vec3(lum), skin, 0.74);
+#endif
     float pale = smoothstep(0.05, 0.30, lum);
     float keep = 1.0 - smoothstep(0.004, 0.012, pixel);            // (metres a pixel covers: far off the even tone is right)
     vec2  a = vec2(p.x + 0.7 * p.z, p.y - 0.4 * p.z), b = vec2(0.8 * p.z - 0.6 * p.x, p.y + 0.3 * p.x);
@@ -1135,9 +1150,15 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             float px = max(length(pdu1), length(pdu2)) * 2048.0;      // (texels a pixel; the head's picture has 3 a millimetre)
             vec2  way = hair_on.z > hair_on.y ? vec2(0.75, 0.42) : vec2(0.62, 0.36);      // (on the scalp 0.16 drew strokes of a centimetre)
             vec2  tx = uv * vec2(2048.0, 1024.0);
+#ifdef PEOPLE_FAR
+            const float roots = 0.5;
+#else
             float roots = 0.5 + 0.65 * (people_vnoise(tx * way) - 0.5) * (1.0 - smoothstep(0.8, 2.5, px)) + 0.60 * (people_vnoise(tx * way * 0.38 + 17.0) - 0.5) * (1.0 - smoothstep(2.0, 6.0, px));
+#endif
             float cover = smoothstep(0.0, 1.0, grown * 1.25 + (roots - 0.5) * 1.1 * (1.0 - grown * 0.6) * smoothstep(0.0, 0.15, grown));
+#ifndef PEOPLE_FAR
             cover *= 1.0 - 0.55 * people_vnoise(tx * 0.9 + 5.0) * (1.0 - smoothstep(1.5, 4.5, px)) * step(hair_on.z, hair_on.y);      // (skin between shorn hairs)
+#endif
             // (fair and grey: short hairs over skin are never lighter than it - a grey stubble was shaving foam - and show less)
             const vec3 lw = vec3(0.2126, 0.7152, 0.0722);
             vec3  tone = people_hair_tone(L1.rgb) * 0.9;
@@ -1166,6 +1187,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         vec2 wsz = vec2(textureSize(u_albedo[kPeopleMhSlot + 1], 0));
         float vs = wsz.x / wsz.y;
         uv.y *= vs; pdu1.y *= vs; pdu2.y *= vs;
+#ifdef PEOPLE_FAR
+        if (part == 6) {
+            g_people_mat = 10; g_people_rough = kPeopleCorneaRough; g_people_aux = 0.55;      // (a pixel or two: in the lids' shade)
+            return textureGrad(u_albedo[kPeopleMhSlot + 1], uv, pdu1, pdu2).rgb * 0.75;
+        }
+#endif
         if (part == 6 && (scene.lp_flags.x & 4096) == 0) return people_mh_eye(u_albedo[kPeopleMhSlot + 1], uv, vec2(16.0, 16.0 / vs), N, pgu, pgv * vs, pdu1, pdu2);      // (VIBE_OLD_EYES=1: flat, below)
     }
     vec4 c = textureGrad(u_albedo[kPeopleMhSlot + 1], uv, pdu1, pdu2);
@@ -1185,10 +1212,14 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // (THREADS, 2026-12-25: under a light that only grazes the cloth - somebody before a lit window - each thread of a coarse
         //  linen was lit on one flank and black on the other: smears down pale trousers. A yarn is round and furry and passes light
         //  on. What is finer than ~8 texels of the map counts for less than half; folds and seams are as they were.)
+#ifndef PEOPLE_FAR
         if (part != 11) {
             vec2 broad = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1 * 8.0 + vec2(0.0015, 0.0), pdu2 * 8.0 + vec2(0.0, 0.0015)).rg;
             nm.rg = mix(broad, nm.rg, 0.42);
         }
+#else
+        if (part != 11) nm.rg = mix(vec2(0.5), nm.rg, 0.6);
+#endif
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
         if (!gl_FrontFacing) N = -N;
         if (L3.a>1.5 && part==11)
@@ -1349,6 +1380,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
     return a;
 }
 
+#ifndef PEOPLE_LIVING
 // A RACE DRIVER'S HELMET (region 13; tools/character/make_race_helmet.py, player_body.cpp): the shell has no picture - visor, bands and
 // trim are drawn from the place on it (metres from its middle: x aside, y up, the face to -z), sharp at any distance. `paint`, `band`: the car's.
 vec3 people_race_helmet(vec3 N, bool padding, vec3 paint, vec3 band) {
@@ -1586,3 +1618,4 @@ vec3 people_surface_base(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3
     }
     return t.rgb;
 }
+#endif

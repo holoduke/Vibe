@@ -25,6 +25,8 @@ namespace vibe::people_caps {
 
 constexpr int kCaps = 18;          // capsules a person
 constexpr int kPeople = 12;        // people in the scene block, nearest the camera first
+constexpr int kNear = 24;          // people whose shade on the place's light is counted (people_caps.glsl pc_near)
+constexpr float kReach = 5.0f;     // radii: how far a capsule's shade is counted (beyond: under 4 %)
 constexpr float kRange = 30.0f;    // m from the eye: further off a person has no capsules (the shade is sub-pixel)
 
 // The joints a person's capsules are made from: the posed head of each bone named (HeadTop: the head bone's tail).
@@ -96,6 +98,32 @@ inline float occlusion(glm::vec3 p, glm::vec3 n, const Capsule& k) {
         res /= 3.14159265f;
     }
     return std::clamp(res, 0.0f, 1.0f);
+}
+
+// WHO COUNTS WHERE (2027-01-02, the owner: "we need many people and still high fps"). Every pixel near people asked all 18 capsules of
+// everybody about, 216 of them in a crowd, and nearly all said "too far": 1.5 ms of a picture full of people. Now the picture is in
+// kTilesX x kTilesY tiles, and each is told beforehand which capsules can matter to what is drawn in it: those whose reach, a ball round the
+// capsule's middle, covers any of it. Same picture: the pixel asks the same question of the ones left.
+constexpr int kTilesX = 32, kTilesY = 18;
+inline float reach_of(const Capsule& c) { return 0.5f * glm::length(c.b - c.a) + kReach * c.r; }
+struct Rect { int x0 = 0, y0 = 0, x1 = -1, y1 = -1; };      // (tiles, both ends included; x1 < x0: none)
+// The tiles a ball may be drawn in. c: its middle as the camera sees it (x right, y up, -z ahead), r its radius; px, py: the projection's
+// [0][0] and [1][1] (py < 0: y runs down the picture); w, h the picture, tile: a tile's side, all in pixels.
+inline Rect tiles_of(glm::vec3 c, float r, float px, float py, float w, float h, float tile) {
+    const float ahead = -c.z;
+    if (ahead + r <= 0.0f) return {};      // (all of it behind)
+    const auto span = [&](float side, float scale, float size, float& lo, float& hi) {
+        lo = 0.0f; hi = size;
+        const float l2 = side * side + ahead * ahead;
+        if (ahead - r <= 1e-3f || l2 <= r * r * 1.0001f) return;      // (round the eye, or across its plane: anywhere)
+        const float mid = std::atan2(side, ahead), half = std::asin(std::min(r / std::sqrt(l2), 1.0f));
+        const float a = std::tan(mid - half) * scale, b = std::tan(mid + half) * scale;
+        lo = (0.5f + 0.5f * std::min(a, b)) * size - 2.0f; hi = (0.5f + 0.5f * std::max(a, b)) * size + 2.0f;      // (two pixels over: the picture's own shake)
+    };
+    float x0, x1, y0, y1; span(c.x, px, w, x0, x1); span(c.y, py, h, y0, y1);
+    if (x1 < 0.0f || y1 < 0.0f || x0 >= w || y0 >= h) return {};
+    const auto at = [&](float p, int last) { return std::clamp(int(std::floor(std::clamp(p, -1e6f, 1e6f) / tile)), 0, last); };
+    return { at(x0, kTilesX - 1), at(y0, kTilesY - 1), at(x1, kTilesX - 1), at(y1, kTilesY - 1) };
 }
 
 // What is left of the ambient light at (p, n) with a set of capsules about: the product of what each lets

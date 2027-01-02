@@ -543,5 +543,9 @@ somebody who walks at 0.5 - 1.7 m/s straight on, round a bend, stopping and sett
 - **The chin** (`life_layers.cpp ease_free_arms`): who walks with nothing to look at looks a little down, at the ground ahead. A quarter of what was too much used to be let through and a stroller was hardly held:
   the face 7 - 11 degrees over the level in most ways of walking, now at most 2 (`[freearms]`, `VIBE_TEST_ARMS=1` prints the table).
 
+- **The knee has a speed of its own** (`AnimTuning::knee_accel`, `character_animator.cpp` "THE KNEE HAS A SPEED OF ITS OWN"). Near its full length a leg turns a centimetre at the foot into five at the knee: it snapped back 3 - 7 cm in one
+  picture. It follows as fast as a knee can, the foot up to 6 mm out of place meanwhile where it stands. Off while he is struck, on steep slopes and while aiming: there the feet come first.
+- **Told to walk, and standing** (`npc/still_hold.h`, `[stillhold]`): somebody who is sent on for a few pictures at no speed at all (making way, a queue that closes up) kept leaving his posture and taking it up again.
+
 Further than 13 m from the eye the feet are not held (`anim_lod`): the 2 - 4 cm the log shows there are a pixel or two.
 Still to do: beach sand (not level: knees up to 4.6 cm), the knee at the toes' leaving, getting up from a stool, and eight recordings that twitch themselves (`[clip_twitch]` lists them).

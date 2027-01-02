@@ -123,6 +123,8 @@ struct VulkanEngine::PeopleState {
         bool own = false;       // the player's own body: kept
     };
     std::vector<Detail> detail;
+    struct Coarse { SkinMesh* target; std::string path; std::future<startup::SkinData> ready; };
+    std::vector<Coarse> coarse;      // the meshes loaded at start that still wait for their levels of detail (engine/skin_lod.h): made on the workers, after the start
     std::unordered_map<const SkinMesh*, std::string> body_files;      // the MetaHumans' bodies at their finest: their files (people/drape_people.cpp)
     double swept = 0.0;
     std::unordered_map<std::string,startup::SkinData> rt_sources;

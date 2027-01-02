@@ -2,7 +2,7 @@
 // shade they give). Each frame the nearest people_caps::kPeople people within kRange of the eye who were posed
 // this frame - NPCs, the visible third-person player, other players and bodies on the ground - each as kCaps capsules in world space,
 // into the scene block: people_caps (two rows a capsule: a.xyz r, b.xyz), people_cbound (a sphere round
-// each person's capsules), people_info.z = how many people.
+// each person's capsules), people_info.z = how many people + 64 x which region of the near people's buffer this frame has (the shaders: & 63).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/systems/body.h"
@@ -12,18 +12,57 @@
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/people_caps.h"
+#include "engine/log.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <cstring>
 
 namespace vibe {
 
 namespace pk = people_caps;
 static_assert(sizeof(SceneUBO::people_caps) == sizeof(glm::vec4) * 2 * pk::kCaps * pk::kPeople, "two rows a capsule");
 static_assert(sizeof(SceneUBO::people_cbound) == sizeof(glm::vec4) * pk::kPeople, "a sphere a person");
+
+// WHO COUNTS WHERE (engine/people_caps.h tiles_of): what shaders/people_caps.glsl PcRegion reads. KEEP IN STEP.
+namespace {
+struct NearRegion {
+    glm::ivec4 grid{0};                                   // z: a tile's side in pixels, w: people
+    glm::vec4  caps[pk::kNear * pk::kCaps * 3]{};         // a capsule: a and its radius; b; its middle and the square of its reach
+    uint32_t   who[pk::kTilesX * pk::kTilesY]{};          // the people that count in a tile, a bit each
+    uint32_t   part[pk::kTilesX * pk::kTilesY * pk::kNear]{};      // and which of his capsules (set where his bit is)
+};
+static_assert(pk::kNear <= 32 && sizeof(NearRegion) % 16 == 0);
+struct Near { VkBuffer buffer = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; NearRegion* map = nullptr; };
+Near& near_people() { static Near n; return n; }
+}  // namespace
+
+VkBuffer FacesSys::people_near_buffer() {
+    Near& n = near_people();
+    if (!n.buffer) {
+        VkBufferCreateInfo bci{};
+        bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bci.size = sizeof(NearRegion) * kFrameOverlap;
+        bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        VmaAllocationCreateInfo aci{};
+        aci.usage = VMA_MEMORY_USAGE_AUTO;
+        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VmaAllocationInfo info{};
+        if (vmaCreateBuffer(eng.allocator_, &bci, &aci, &n.buffer, &n.alloc, &info) != VK_SUCCESS) { n = {}; log::info("[people] no memory for who shades what"); return VK_NULL_HANDLE; }
+        n.map = static_cast<NearRegion*>(info.pMappedData);
+        std::memset(n.map, 0, size_t(bci.size));
+    }
+    return n.buffer;
+}
+
+void FacesSys::people_near_destroy() {
+    Near& n = near_people();
+    if (n.buffer) vmaDestroyBuffer(eng.allocator_, n.buffer, n.alloc);
+    n = {};
+}
 
 void FacesSys::people_caps_fill(SceneUBO& d) {
     eng.sys<GroundSys>().legs.clear();
@@ -75,8 +114,8 @@ void FacesSys::people_caps_fill(SceneUBO& d) {
     if (eng.net_) for (const MpAvatar& a : eng.mp_->avatars) add(a);
     for (const Corpse& c : eng.corpses_) if (c.rag) add(c.av);
     std::sort(cand, cand + nc, [](const Cand& x, const Cand& y) { return x.d2 < y.d2; });
-    // VIBE_PEOPLE_CAPS_MAX=<n>: at most n people (default and most pk::kPeople) - to weigh the cost
-    static const int cap_max = std::getenv("VIBE_PEOPLE_CAPS_MAX") ? std::clamp(std::atoi(std::getenv("VIBE_PEOPLE_CAPS_MAX")), 0, pk::kPeople) : pk::kPeople;
+    // VIBE_PEOPLE_CAPS_MAX=<n>: at most n people (default and most pk::kNear; 12: as before 2027-01-02) - to weigh the cost
+    static const int cap_max = std::getenv("VIBE_PEOPLE_CAPS_MAX") ? std::clamp(std::atoi(std::getenv("VIBE_PEOPLE_CAPS_MAX")), 0, pk::kNear) : pk::kNear;
     const int n = std::min(nc, cap_max);
     // somebody's joints as they are drawn (nullptr: the player's own body), `from` .. `to`; returns how much wider than his build he is
     const auto joints = [&](const MpAvatar* a, int from, int to, std::array<glm::vec3, pk::kJoints>& J, glm::mat4* model = nullptr) {
@@ -126,6 +165,12 @@ void FacesSys::people_caps_fill(SceneUBO& d) {
         for (int k = 0; snow && k < nc && legs.size() < 24; ++k)
             if (const MpAvatar* a = cand[k].a; a && !a->corpse && !a->seated && a->ride == 0) add_legs(a, who_of(a));
     }
+    static NearRegion near_now;      // (made here and copied: the card's memory is slow to read back)
+    const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
+    const float W = float(std::max(eng.render_extent_.width, 1u)), H = float(std::max(eng.render_extent_.height, 1u));
+    const int tile = std::max(int(std::ceil(std::max(W / float(pk::kTilesX), H / float(pk::kTilesY)))), 1);
+    near_now.grid = glm::ivec4(pk::kTilesX, pk::kTilesY, tile, n);
+    std::memset(near_now.who, 0, sizeof(near_now.who));
     for (int k = 0; k < n; ++k) {
         std::array<glm::vec3, pk::kJoints> J{};
         glm::mat4 bm{1.0f};
@@ -134,6 +179,18 @@ void FacesSys::people_caps_fill(SceneUBO& d) {
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (int i = 0; i < pk::kCaps; ++i) {
             const pk::Capsule& c = caps[size_t(i)];
+            const glm::vec3 mid = (c.a + c.b) * 0.5f; const float reach = pk::reach_of(c);
+            glm::vec4* row = near_now.caps + size_t(k * pk::kCaps + i) * 3;
+            row[0] = glm::vec4(c.a, c.r); row[1] = glm::vec4(c.b, 0.0f); row[2] = glm::vec4(mid, reach * reach);
+            // (the feet: their contact on the floor is counted further out than their shade - people_quality.glsl people_sole_weight)
+            const pk::Rect t = pk::tiles_of(glm::vec3(eng.current_frame_view_.view * glm::vec4(mid, 1.0f)), (i >= 16 ? std::max(reach, 0.5f * glm::length(c.b - c.a) + 0.16f + 2.6f * c.r + 0.25f) : reach) + 0.005f,
+                                            eng.current_frame_view_.proj[0][0], eng.current_frame_view_.proj[1][1], W, H, float(tile));
+            for (int y = t.y0; y <= t.y1; ++y) for (int x = t.x0; x <= t.x1; ++x) {
+                const size_t at = size_t(y * pk::kTilesX + x); uint32_t& part = near_now.part[at * pk::kNear + size_t(k)];
+                if (!(near_now.who[at] & (1u << k))) { near_now.who[at] |= 1u << k; part = 0u; }
+                part |= 1u << i;
+            }
+            if (k >= pk::kPeople) continue;      // (the scene block holds the nearest twelve: a lamp's shade, the snow on them)
             d.people_caps[size_t(k * pk::kCaps + i) * 2 + 0] = glm::vec4(c.a, c.r);
             d.people_caps[size_t(k * pk::kCaps + i) * 2 + 1] = glm::vec4(c.b, 0.0f);
             // (.w of the first: the snow that fell on him; of the shins and feet: how high it clings to them - people_caps.glsl people_snow)
@@ -141,6 +198,7 @@ void FacesSys::people_caps_fill(SceneUBO& d) {
             else if (i >= 14) d.people_caps[size_t(k * pk::kCaps + i) * 2 + 1].w = eng.sys<GroundSys>().snow_on_legs(who_of(cand[k].a));
             lo = glm::min(lo, glm::min(c.a, c.b) - c.r); hi = glm::max(hi, glm::max(c.a, c.b) + c.r);
         }
+        if (k >= pk::kPeople) continue;
         // (round two: w < 0 marks one of the bodies in the ray-traced scene - its lamp shadows are traced, so the
         //  capsules' lamp shade - people_caps.glsl people_caps_light - leaves it out; the frame's list or the last's)
         bool traced = false;
@@ -149,7 +207,8 @@ void FacesSys::people_caps_fill(SceneUBO& d) {
         const float rad = glm::length(hi - lo) * 0.5f;
         d.people_cbound[size_t(k)] = glm::vec4((lo + hi) * 0.5f, traced ? -rad : rad);
     }
-    d.people_info.z = float(n);
+    d.people_info.z = n > 0 && people_near_buffer() ? float(std::min(n, pk::kPeople) + 64 * int(slot)) : 0.0f;      // (the slot: which region of the buffer is this frame's)
+    if (near_people().map) std::memcpy(near_people().map + slot, &near_now, sizeof(near_now));
 }
 
 } // namespace vibe

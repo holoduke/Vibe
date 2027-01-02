@@ -181,6 +181,8 @@ The first draw writes its marks (`gl_FragDepth`), the lighting takes its depth f
 
 Nearly every lit pixel is ordinary material (1) or a leaf or blade (2), and each carried the code for skin, hair, cloth, car paint, signs, brushed metal and road through its whole lighting. The first draw now marks those two kinds in the mask as well (0.2 done, 0.4 ordinary, 0.6 leaf; anything else is not written: 1), and the lighting is drawn once a kind, EQUAL against its mark. The same module is built three times with a different `layout(constant_id = 0) kDlKind`: with 1 or 2 the compiler knows the material and drops the rest (`GraphicsPipelineConfig::frag_constant`). The two small ones are built in the background; until they are ready the whole program draws their pixels. `VIBE_DL_ONE_PROGRAM=1`: always (to compare).
 
+Since 2027-01-02 cloth, skin and hair have a program each too (`kDlKinds`, the marks `kDlMaskCloth`, `kDlMaskSkin`, `kDlMaskHair`): a crowd of 40 from 3 m, `deferred_lighting_main` 5.88 -> 4.36 ms at 1920 x 1080.
+
 Since 2027-01-02 (performance.md "streets of houses, and no light for helpers"): a pixel that has to choose its lamps itself (`lv_sel_take` finds no neighbour alike) is not marked either and goes to the whole program; the views of the light's terms (`kDlViews`) are in the whole program only, and one of them asked for means that program draws everything; and the pass asks nothing of the pixels beside it after its first lines, so a helper pixel returns before the light (`gl_HelperInvocation`): **no `dFdx`, `fwidth` or `texture()` without a level below that line.**
 
 | `deferred_lighting_main`, 3440 x 1400, owner's settings | before | after |

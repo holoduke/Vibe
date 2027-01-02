@@ -35,6 +35,8 @@ template<> struct VulkanEngine::Sys<BodySysTag> : SysBase {
     void upload_skin(SkinMesh& out, const startup::SkinData& data);
     void append_rt_skin(const startup::SkinData& data);
     bool stream_people(startup::FrameBudget& budget);
+    size_t hair_split(const SkinMesh* m) const;      // (a hair file's indices that are hair of the head: the beard comes after them)
+    void coarse_step(startup::FrameBudget& budget);      // (levels of detail for the meshes loaded at start)
     void destroy_people();
     int  body_mesh_lod(glm::vec3 pos, int previous) const;      // by height on screen
     int  body_push_pose(std::vector<glm::vec4>* keep = nullptr, int build = 0, bool on_build = false);      // body_R_ / body_P_ -> palette (on a build's joints: people.h); first row, or -1 when full

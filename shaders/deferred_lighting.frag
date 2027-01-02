@@ -45,13 +45,14 @@ layout(early_fragment_tests) in;
 // ONE PROGRAM A KIND OF SURFACE (2027-01-01; deferred_lighting.cpp DlKind). Nearly every lit pixel is ordinary material (1) or a leaf or blade (2), and
 // carried the code of skin, hair, cloth, car paint, signs, brushed metal and road through all of its lighting. The pass is drawn once for each: with
 // the constant 1 or 2 the compiler knows the material and drops the rest; 0: any surface. Same source, same picture.
+// (2027-01-02, the owner: "we need many people and still high fps": and people's clothes - 11 -, skin - 4 - and hair - 9 - each have theirs.)
 layout(constant_id = 0) const int kDlKind = 0;
 // (THE VIEWS of the light's terms - VIBE_DEBUG_NEAR_OCC, VIBE_GI_DEBUG, VIBE_PEOPLE_CAPS_DEBUG, VIBE_RM_SKIP 1073741824 -: what they show has to be kept
 //  to the last line by every pixel of every frame. Only the program for any surface has them; while one is on it draws everything: deferred_lighting.cpp one_program)
 const bool kDlViews = kDlKind == 0;
 #else
 // (the mask: what the lighting's draws are tested against, KEEP IN STEP with deferred_lighting.cpp kDlMask*. Not written: any other surface.)
-const float kDlMaskMarked = 0.2, kDlMaskPlain = 0.4, kDlMaskLeaf = 0.6;
+const float kDlMaskMarked = 0.2, kDlMaskPlain = 0.4, kDlMaskLeaf = 0.6, kDlMaskCloth = 0.8, kDlMaskSkin = 11.0 / 15.0, kDlMaskHair = 13.0 / 15.0;
 #endif
 
 layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
@@ -613,7 +614,8 @@ void dl_main(ivec2 frag, float z_buf) {
     if (lv_lit_pixel(material_id, albedo, z)) {
         vec4 m1 = texelFetch(u_gbuffer1, frag, 0);
         bool leaf = material_id == 2 && m1.a > 0.83;
-        if (material_id != 1 && !leaf) discard;
+        bool worn = material_id == 11 || material_id == 4 || material_id == 9;
+        if (material_id != 1 && !leaf && !worn) discard;
         // A PIXEL THAT MUST CHOOSE ITS LAMPS ITSELF (2027-01-02; lv_sel_take finds no neighbour alike: a brick's edge, a twig) goes to the whole
         // program. One in a hundred, but strewn over every wall: in the two kinds' draws each of them kept its group of 32 waiting while it
         // walked the lamps - a quarter of the lighting in a street of houses. In a draw of their own they wait for each other.
@@ -622,7 +624,7 @@ void dl_main(ivec2 frag, float z_buf) {
             int i4[4]; float w4[4]; int n4, p4; vec3 s4;
             if (!lv_sel_take(frag, wp, octa_decode(m1.xy), leaf, i4, w4, n4, s4, p4)) discard;
         }
-        gl_FragDepth = leaf ? kDlMaskLeaf : kDlMaskPlain;
+        gl_FragDepth = leaf ? kDlMaskLeaf : material_id == 11 ? kDlMaskCloth : material_id == 4 ? kDlMaskSkin : material_id == 9 ? kDlMaskHair : kDlMaskPlain;
         outColor = vec4(0.0);      // (drawn over by its own program)
         return;
     }
@@ -1302,6 +1304,25 @@ void dl_main(ivec2 frag, float z_buf) {
         if (person && scene.people_info.w > 0.5) taken_gi = 1;
         if (obj_moves) taken_gi = 1;
         bool ic_hit = false, ic_trace = true, ic_coarse = false;
+        // MANY PEOPLE (2027-01-02, the owner: "we need many people and still high fps"): in a crowd these single rays were a fifth of
+        // what lighting everybody costs. A person's pixel whose light has settled (kRestM samples kept, the same surface there last
+        // frame) goes without a new ray in half of the frames, in blocks by chance - by a pattern, a body moving a pixel a frame would
+        // stay on the resting squares -, and shows what it knows.
+        bool gi_rest = false;
+        if (person && p2 && !ic_on) {
+            const float kRestM = 6.0;
+            vec2 rest_uv = obj_moves ? obj_puv : gi_clip.w > 1e-3 ? (gi_clip.xy / gi_clip.w) * 0.5 + 0.5 : vec2(-9.0);
+            if (all(greaterThan(rest_uv, vec2(0.0))) && all(lessThan(rest_uv, vec2(1.0))) &&
+                hash12(vec2(uvec2(gl_FragCoord.xy) >> 4u) + fseed + vec2(19.0, 83.0)) < 0.5) {
+                ivec2 rp = ivec2(rest_uv * scene.viewport.xy);
+                float ra = (scene.rt_flags.w & 1) == 0 ? imageLoad(u_gi_hist1, rp).a : imageLoad(u_gi_hist0, rp).a;
+                if (ra >= kRestM * 32.0 && ra <= 1600.0 && dot(octa_decode(texelFetch(u_gbuffer1, rp, 0).rg), N) > 0.85) {
+                    vec4 rw = pc.inv_vp * vec4(rest_uv * 2.0 - 1.0, texelFetch(u_depth, rp, 0).r, 1.0);
+                    gi_rest = abs(distance(rw.xyz / rw.w, scene.camera_pos.xyz) - cam_dist) < 0.02 * cam_dist + 0.05;
+                }
+            }
+            ic_trace = !gi_rest;
+        }
         int  ic_why = 1;
         int  gopt = scene.lp_flags.x;
         ivec4 ic_cell;
@@ -1335,7 +1356,7 @@ void dl_main(ivec2 frag, float z_buf) {
                 if (ic_trace && (gopt & kGiFeed1) != 0) taken_gi = 1;
             }
         }
-        g_gi_dbg = !ic_on ? vec3(1.0, 0.45, 0.0)
+        g_gi_dbg = gi_rest ? vec3(0.0, 0.6, 0.3) : !ic_on ? vec3(1.0, 0.45, 0.0)
                  : ic_hit ? (ic_coarse ? (ic_trace ? vec3(0.5, 0.0, 1.0) : vec3(0.0, 1.0, 1.0))
                                        : (ic_trace ? vec3(0.0, 0.25, 1.0) : vec3(0.0, 1.0, 0.0)))
                  : ic_why == 2 ? vec3(1.0, 1.0, 0.0) : ic_why == 3 ? vec3(1.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
@@ -1618,7 +1639,7 @@ void dl_main(ivec2 frag, float z_buf) {
                                  dot(shift_px, shift_px) > 0.75 * 0.75 &&
                                  imageSize(u_lv_k0) == vmax + 1 && imageSize(u_lv_k1) == vmax + 1;
                     bool centre_ok = !keyed;
-                    for (int ti = 0; ti < 13; ++ti) {
+                    for (int ti = 0; ti < (gi_rest ? 5 : 13); ++ti) {
                         ivec2 off = ivec2(round(kTapF[ti] * blur_stride));
                         ivec2 tp = clamp(ppx + off, ivec2(0), vmax);
                         vec4 hv = ti == 0 ? center_hist :
@@ -1697,6 +1718,7 @@ void dl_main(ivec2 frag, float z_buf) {
                 prevRgb *= scene.lp_params.z;
                 if (fast_prev >= 0.0) fast_prev *= scene.lp_params.z;
             }
+            if (gi_rest) { gi_indirect = prevRgb; sv_raw = prevSv; }      // (no ray this frame: what it knows)
             // Per-channel disocclusion: history that can't plausibly
             // belong to this surface (e.g. sky-blue irradiance on a
             // beige wall — equal LUMINANCE would fool a scalar test)
@@ -1705,7 +1727,11 @@ void dl_main(ivec2 frag, float z_buf) {
             // outlier ray bundle must not flash the pixel. Cap the fresh
             // estimate at 3x history + eps BEFORE the ratio test, so noise
             // spikes neither display nor trigger a history reset.
-            if (prevM >= 8.0 && mv < 0.5) {
+            // (MANY PEOPLE, 2027-01-02: a person has ONE ray a frame, not eight: in a yard with one floodlight most of them meet the dark and the
+            //  few that do not ARE the light. Cut at three times what was known, tested against it and against their own three-frame mean, they were
+            //  lost: a face was a fifth darker than the plain mean of its rays. So a person keeps the plain mean - of fewer frames where he moves -)
+            bool one_ray = person && p2;
+            if (!one_ray && prevM >= 8.0 && mv < 0.5) {
                 gi_indirect = min(gi_indirect, prevRgb * 3.0 + vec3(0.05));
             }
             // Offset scales with the pixel's luminance: a flat +0.05 let
@@ -1737,7 +1763,8 @@ void dl_main(ivec2 frag, float z_buf) {
             float thr_hi = mix(8.0, 3.0, mv);
             float thr_lo = mix(2.8, 2.0, mv);
             float m_lo   = mix(8.0, 3.0, mv);
-            if (ratio > thr_hi) {
+            if (one_ray) {
+            } else if (ratio > thr_hi) {
                 prevRgb = gi_indirect; prevSv = sv_raw; prevM = 0.0;
             } else if (ratio > thr_lo) {
                 prevM = min(prevM, m_lo);
@@ -1753,11 +1780,11 @@ void dl_main(ivec2 frag, float z_buf) {
             // it: ghost trails collapse in a few frames instead of
             // dragging for seconds.
             float lum_fresh = dot(gi_indirect, vec3(0.299, 0.587, 0.114));
-            float fast_new = (fast_prev < 0.0)
+            float fast_new = gi_rest && fast_prev >= 0.0 ? fast_prev : (fast_prev < 0.0)
                                  ? lum_fresh
                                  : mix(lum_fresh, fast_prev, 0.667);
             float lum_slow = dot(prevRgb, vec3(0.299, 0.587, 0.114));
-            if (prevM > 6.0 && fast_prev >= 0.0) {
+            if (prevM > 6.0 && fast_prev >= 0.0 && !one_ray) {
                 float eps_d = 0.05 + 0.25 * lum_slow;
                 float fl = fast_new + eps_d;
                 float sl = lum_slow + eps_d;
@@ -1790,8 +1817,8 @@ void dl_main(ivec2 frag, float z_buf) {
             // Static cap 28 (was 48): measured residual at 48 was 1 LSB,
             // so there is headroom to halve the lighting-change lag
             // (ghost trails) and stay invisible (~2 LSB).
-            float Mnew = min(prevM + 1.0, mix(28.0, 12.0, mv));
-            float w_h = (Mnew - 1.0) / Mnew;
+            float Mnew = min(prevM + (gi_rest ? 0.0 : 1.0), mix(28.0, 12.0, mv));
+            float w_h = max(Mnew - 1.0, 0.0) / max(Mnew, 1.0);
             gi_indirect = mix(gi_indirect, prevRgb, w_h);
             // Accumulate sky_vis with the SAME weight as the irradiance.
             // This was THE static "broken light" flicker: burst-diffs

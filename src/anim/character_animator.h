@@ -408,6 +408,7 @@ struct AnimTuning {
     float free_leg = 1.2f;               // share of a leg's length a foot that is not held may be from its hip, unless the pose has it further: past it the foot comes UP (toe-off), the knee keeps a bend
     float heel_ground = 0.9f;            // share of the higher ground behind the body a heel swung up there is not lifted by (downhill it went into the sprinter's hip)
     float sink_reach = 0.965f, sink_max = 0.06f;      // a held foot further off than this share of its leg brings the hips down to it (at most sink_max metres), up to a slow run
+    float knee_accel = 180.0f;           // rad/s2: how fast the speed of a knee may change at a walk (0: no limit); four times that at a run - see THE KNEE HAS A SPEED OF ITS OWN
     float leg_soft_run = 0.02f;          // leg_soft more at a run
     float aim_stance = 1.0f;             // standing and aiming, one foot ahead of the other (feet()); 0 side by side
     float aim_walk_up = 0.021f;          // m the hips are higher walking with a gun up (feet())
@@ -1260,6 +1261,7 @@ private:
         glm::vec3 previous_target{}, previous_delta{};
         glm::vec3 carry{}, carry_v{};      // (AnimTuning::carry_accel_*)
         float free_w = 1.f, free_v = 0.f;  // (0 held .. 1 free: how the leg's reach is judged)
+        float knee = 0.f, knee_v = 0.f, knee_off = 0.f, knee_off_v = 0.f; bool knee_on = false;      // (how far the knee is bent, as drawn, its speed, and what is left of what it did not follow)
         float ease_w = 0.f, ease_v = 0.f;  // (how much softer the leg's reach is while the foot comes off: grown into, not there at once)
         float interrupted=0.f;
         bool  carried=false;               // (previous_target is last frame's)
@@ -1353,6 +1355,7 @@ private:
     float     warp_carry_t_ = 0.0f;                    // seconds since the warp's carry began to be let go
     float     sit_w_ = -1.0f;                          // how much the weight's shift is a seated one (eased; -1: not yet)
     uint32_t  hit_seq_ = 0;
+    float     struck_ = 0.0f;                  // s left of a hit: his knees give way as they will (feet())
     uint32_t  impact_seq_ = 0;
     HitReaction reaction_;
     struct JointResponse {

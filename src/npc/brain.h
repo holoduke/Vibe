@@ -61,7 +61,7 @@ public:
     struct Rule { float full_in, full_out, far_in, far_out, sleep_in, sleep_out; };
     struct Config {
         Rule  rule[3] = {
-            {  80.0f, 100.0f, 170.0f, 150.0f, 1e9f, 1e9f },      // a person (bodies are drawn to 150 m; replicated at 10/s to 50 m, 3/s to 120 m)
+            {  80.0f, 100.0f, 170.0f, 150.0f, 1e9f, 1e9f },      // a person (bodies are drawn to 260 m, who is further off than 170 a handful of pixels tall; replicated at 10/s to 50 m, 3/s to 120 m)
             { 230.0f, 270.0f, 480.0f, 430.0f, 1e9f, 1e9f },      // a car (replicated at 10/s to 120 m, 4/s to 350 m, 1/s to 900 m)
             {   0.0f,   0.0f,   0.0f,   0.0f, 560.0f, 430.0f },  // a site (its people go when the last player is 560 m from its edge, come at 430 m)
         };

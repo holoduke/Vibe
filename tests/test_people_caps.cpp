@@ -63,6 +63,23 @@ TEST_CASE("people caps: a standing body shades the armpit and the floor at its f
     REQUIRE(pk::ambient_left({ 0.135f, 1.20f, 0.0f }, { 1.0f, 0.0f, 0.0f }, big.data(), pk::kCaps) < pit);
 }
 
+TEST_CASE("people caps: a tile knows every capsule whose reach is drawn in it", "[peoplecaps]") {
+    uint32_t seed = 7u; const auto r = [&] { seed = seed * 1664525u + 1013904223u; return float(seed >> 8) / 16777216.0f; };
+    const float w = 1280.0f, h = 720.0f, tile = 40.0f, px = 1.43f, py = -2.54f; int drawn = 0; double tiles = 0.0; int balls = 0;
+    for (int k = 0; k < 4000; ++k) {
+        const glm::vec3 c(6.0f * r() - 3.0f, 3.0f * r() - 1.5f, 0.6f - 9.0f * r()); const float R = 0.1f + 0.7f * r(); const pk::Rect t = pk::tiles_of(c, R, px, py, w, h, tile);
+        if (c.z < -3.0f) { ++balls; tiles += double(std::max(t.x1 - t.x0 + 1, 0)) * double(std::max(t.y1 - t.y0 + 1, 0)); }
+        for (int i = 0; i < 40; ++i) {
+            glm::vec3 d(2.0f * r() - 1.0f, 2.0f * r() - 1.0f, 2.0f * r() - 1.0f); if (glm::length(d) > 1.0f) d = glm::normalize(d); const glm::vec3 p = c + d * R;
+            if (p.z > -0.05f) continue;
+            const float x = (0.5f + 0.5f * p.x * px / -p.z) * w, y = (0.5f + 0.5f * p.y * py / -p.z) * h; if (x < 0.0f || y < 0.0f || x >= w || y >= h) continue;
+            const int tx = int(x / tile), ty = int(y / tile); ++drawn; CAPTURE(c.x, c.y, c.z, R, x, y, t.x0, t.x1, t.y0, t.y1);
+            CHECK((tx >= t.x0 && tx <= t.x1 && ty >= t.y0 && ty <= t.y1));
+        }
+    }
+    CHECK(drawn > 20000); CHECK(tiles / double(balls) < 120.0);      // (and not simply everywhere: 576 tiles)
+}
+
 TEST_CASE("people caps: a lamp's shade - an arm between, a body beside, its own limb never", "[peoplecaps]") {
     const pk::Capsule arm{ { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.3f, 0.0f }, 0.04f };
     const glm::vec3 to_lamp(1.0f, 0.0f, 0.0f);
