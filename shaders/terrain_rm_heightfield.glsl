@@ -1479,6 +1479,15 @@ vec3 rm_mesh_face(vec2 dx, vec2 dy, float hx, float hy) {
     float l = length(c);
     return l > 1e-12 && l < 1e12 ? c * ((c.y < 0.0 ? -1.0 : 1.0) / l) : vec3(0.0, 1.0, 0.0);
 }
+// The step to the next pixel along one way of the screen (`q` 1 pixel, `drd` the ray's change over it), on the SURFACE of this one. Where a small
+// ridge hides the ground behind it the two pixels of a quad lie metres apart, and the plane through them was a cliff: a few pixels of bare rock in a
+// dotted line along every fold of a slope, black on snow (2027-01-02). Of the two neighbours the nearer one in depth is on the same ground.
+vec3 rm_mesh_step(ivec2 q, vec3 rd, vec3 drd, float t) {
+    vec3  axis = vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]);
+    float za = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy) + q, 0).r, zb = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy) - q, 0).r;
+    float ta = za > 0.0 ? (kPatchNear / za) / max(dot(axis, rd + drd), 1e-4) : 1e9, tb = zb > 0.0 ? (kPatchNear / zb) / max(dot(axis, rd - drd), 1e-4) : 1e9;
+    return abs(ta - t) <= abs(tb - t) ? (rd + drd) * ta - rd * t : rd * t - (rd - drd) * tb;
+}
 float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
     if (zg <= 0.0) return -1.0;
@@ -1546,6 +1555,11 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             vec3 e3 = rd * t;
             sdx = dFdx(e3.xz); sdy = dFdy(e3.xz);
             shx = dFdx(e3.y); shy = dFdy(e3.y);
+            vec3 rx = dFdx(rd), ry = dFdy(rd);
+            if (off >= 0.3 && t < 45.0 && rm_mesh_face(sdx, sdy, shx, shy).y < 0.42) {
+                vec3 ex = rm_mesh_step(ivec2(1, 0), rd, rx, t), ey = rm_mesh_step(ivec2(0, 1), rd, ry, t);
+                sdx = ex.xz; sdy = ey.xz; shx = ex.y; shy = ey.y;
+            }
             if (off >= 0.3 && t < 45.0 && rm_mesh_face(sdx, sdy, shx, shy).y < 0.42) { lip = true; off = mix(-0.05, 0.3, smoothstep(10.0, 45.0, t)); }      // (close by all of it: from five centimetres on, the lowest hand's width of the rock was still lawn)
             if (abs(p.y - hp) <= off) break;
             side = 0;
