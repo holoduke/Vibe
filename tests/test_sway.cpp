@@ -105,6 +105,33 @@ TEST_CASE("sway: hangs still on a still body; settles after a push", "[sway]") {
     for (size_t i = 0; i < r.t.size(); ++i) { CHECK(glm::distance(r.s.x[i], r.t[i]) < 2e-3f); CHECK(glm::length(r.s.v[i]) < 5e-3f); }
 }
 
+TEST_CASE("sway: hair made slanting backward hangs down, and lies on the back when there is one", "[sway]") {
+    // (two bones of 8 cm going 35 degrees back, as the cook's: on a garment's row it keeps the shape, on a hair's it hangs)
+    const auto text = [](int row) {
+        return "sway 1\nchain " + std::to_string(row) + " 2 28 0.26 0.8 0.2 0.015 1\np 0 1.60 0.10  0 1 0 0 0 0 0 0\np 0 1.5345 0.1459  0 1 0 0 0 0 0 0\np 0 1.4690 0.1918  0 1 0 0 0 0 0 0\n";
+    };
+    const auto back = [](const Run& r) { return r.s.x[2].z - r.s.x[0].z; };
+    for (const int row : { 96, 128 }) {
+        Run r;
+        r.d = {};
+        REQUIRE(sway::parse(text(row), 1.0f, r.d));
+        r.pose({});
+        for (int i = 0; i < 600; ++i) r.frame(1.0f / 60.0f);
+        INFO("row " << row << ": " << back(r) * 100.0f << " cm back over 16 cm of hair (made 9.2)");
+        if (row == 96) CHECK_THAT(back(r), WithinAbs(0.0918, 1e-3));
+        else { CHECK(back(r) < 0.05f); CHECK(back(r) > 0.0f); }
+        for (size_t i = 1; i < 3; ++i) CHECK_THAT(glm::distance(r.s.x[i], r.s.x[i - 1]), WithinAbs(0.08, 1e-3));
+        for (const glm::vec3& v : r.s.v) CHECK(glm::length(v) < 5e-3f);
+        if (row == 96) continue;
+        // (a back 3 cm behind the root, its skin upright)
+        std::array<people_caps::Capsule, people_caps::kCaps> caps{};
+        caps[0].a = { 0.0f, 1.0f, 0.03f }; caps[0].b = { 0.0f, 1.55f, 0.03f }; caps[0].r = 0.10f;
+        r.caps = caps.data();
+        for (int i = 0; i < 600; ++i) r.frame(1.0f / 60.0f);
+        CHECK(r.s.x[2].z > 0.03f + 0.10f + 0.015f - 2e-3f);      // (on the skin, not in it)
+    }
+}
+
 TEST_CASE("sway: a tilted body - the chain hangs toward the ground, its bones keep their length", "[sway]") {
     Run r;
     r.pose({});

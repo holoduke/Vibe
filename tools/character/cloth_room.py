@@ -78,6 +78,12 @@ def room(path, bodies):
     if mt is not None:
         inw = np.minimum(inw, 0.45 * march(mt, q, -dq, IN_MOST)); free = march(mt, q, dq, 0.066)
     else: free = np.full(len(q), 1.0)
+    # the dog tags' chain (off duty; mh_kit.py dogtags) hangs over the garment in straight links that go along at their corners only:
+    # between them the cloth may not come out, or it swallows the chain
+    hung = (region[t[:, 0]] == 26) & (size[c] < TRIM) if "_off_body" in name else np.zeros(len(c), bool)
+    if hung.any():
+        H, hi = samples(p, t[hung], 0.006); by = cKDTree(H).query(q)[0] < 0.020
+        free = np.where(by, 0.0022, free); inw = np.where(by, np.minimum(inw, 0.0030), inw)
     # as smooth as the cloth: over what hangs together
     key = np.round(p[used] * 2e4).astype(np.int64); _, w = np.unique(np.c_[key, region[used]], axis=0, return_inverse=True); w = w.ravel(); m = w.max() + 1
     back = np.full(len(v), -1); back[used] = w; e = np.concatenate([back[t[:, [0, 1]]], back[t[:, [1, 2]]], back[t[:, [2, 0]]]])

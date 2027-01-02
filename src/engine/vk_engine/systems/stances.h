@@ -19,7 +19,8 @@ template<> struct VulkanEngine::Sys<StancesSysTag> : SysBase {
     ~Sys();
 
     // an identity in one of its outfits. shoulder: how far from the middle its cloth begins on top of the shoulders and goes on to the arm (the file's metres; 0: they are bare)
-    struct Worn { anim::stance::Hull hull; bool skirt = false; float shoulder = 0.0f; std::atomic<bool> ready{false}; };
+    // nape: up to what height it covers the back of the neck (0: not)
+    struct Worn { anim::stance::Hull hull; bool skirt = false; float shoulder = 0.0f, nape = 0.0f; std::atomic<bool> ready{false}; };
     void init();                                  // (when the people are loaded: the outfits are measured on a thread of their own)
     void shutdown();
     bool ok() const { return postures_ > 0; }

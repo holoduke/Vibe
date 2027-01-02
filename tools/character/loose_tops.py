@@ -5,9 +5,12 @@
 # shirt. Of every cooked body (assets/people_mh/mh_<name>_lod{0,1,2}.qchar; default: all) with a top hanging over its trousers,
 # shorts or skirt, nothing of the lower one is left further up than ABOVE inside the top's hem, by the way round; what is left
 # there lies INSIDE the top. hide_covered.py did the former by hand for the uniforms; this finds them. Running it again changes nothing.
+# AND THE OTHER WAY ROUND, tuck(): a top worn in the trousers lies inside them from the waistband down - it came through in patches the
+# size of a coin. And a strip of an undershirt's hem that was left under a closed jacket goes: strips().
 #   <python with numpy and scipy> tools/character/loose_tops.py --write
 import glob, os, struct, sys
 import numpy as np
+from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -15,6 +18,7 @@ DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "asse
 VT = np.dtype([("p", "<3f4"), ("n", "<3f4"), ("uv", "<2f4"), ("b", "4u1"), ("w", "4u1")])
 CLOTH = (18, 19, 26, 28)                         # the garments' regions (make_mh_people.py PART + 16); not the shoes
 N, ABOVE, INSIDE, MOST = 32, 0.04, 0.004, 0.010  # ways round; metres
+TUCKED = 0.005
 
 
 def read(path):
@@ -104,6 +108,100 @@ def run(path, write):
     return said
 
 
+def tuck(path, write):
+    """a top worn in the trousers: inside them from the waistband down"""
+    head, v, t, tail = read(path)
+    p = v["p"].astype(np.float64)
+    region = np.floor(v["uv"][t[:, 0], 0] / 4).astype(int)
+    cloth = np.where(np.isin(region, CLOTH))[0]
+    if not len(cloth):
+        return None
+    c = np.full(len(t), -1); c[cloth] = pieces(p, t[cloth])
+    top = low = None
+    for k in np.unique(c[cloth]):
+        q = p[np.unique(t[c == k])]; lo, hi = q[:, 1].min(), q[:, 1].max(); n = (c == k).sum()
+        if hi > 1.30 and lo < 1.12 and (np.abs(q[:, 0]) < 0.22).any() and (top is None or n > (c == top).sum()): top = k
+        if 1.0 < hi < 1.27 and lo < 0.88 and np.ptp(q[:, 0]) > 0.25 and (low is None or n > (c == low).sum()): low = k
+    if top is None or low is None or p[np.unique(t[c == top]), 1].min() > p[np.unique(t[c == low]), 1].max() - 0.01:
+        return None
+    tl = t[c == low]; b = p[np.unique(tl)]; waist = b[b[:, 1] > b[:, 1].max() - 0.15]; mid = 0.5 * (waist[:, 2].min() + waist[:, 2].max())
+    brim = np.zeros(N); np.maximum.at(brim, sector(b, mid), b[:, 1]); line = np.median([np.roll(brim, k) for k in range(-3, 4)], axis=0)
+    # (a splinter of them that stands up out of the waistband goes)
+    way = sector(p, mid); spike = (c == low) & (p[t, 1].max(1) > line[way[t]].max(1) + 0.010) & (p[t, 1].min(1) > line[way[t]].min(1) - 0.03)
+    if spike.sum() > 12: spike[:] = False
+    brim = np.minimum(brim, line + (0.01 if not spike.any() else 0.0))
+    # the trousers' outside, as points 4 mm apart with the way it looks
+    a0, a1, a2 = p[tl[:, 0]], p[tl[:, 1]], p[tl[:, 2]]
+    face = np.cross(a1 - a0, a2 - a0); size = np.linalg.norm(face, axis=1); face /= np.maximum(size, 1e-12)[:, None]
+    out = (a0 + a1 + a2) / 3 - np.array([0, 0, mid]); out[:, 1] = 0; out /= np.maximum(np.linalg.norm(out, axis=1), 1e-9)[:, None]
+    use = ((face * out).sum(1) > 0.3) & (np.maximum(np.maximum(a0[:, 1], a1[:, 1]), a2[:, 1]) > brim.max() - 0.25)
+    at, look = [], []
+    for k in np.where(use)[0]:
+        m = max(1, int(np.ceil(np.sqrt(size[k]) / 0.004)))
+        for i in range(m + 1):
+            for j in range(m + 1 - i):
+                at.append(a0[k] + (a1[k] - a0[k]) * i / m + (a2[k] - a0[k]) * j / m); look.append(out[k])
+    if not at:
+        return None
+    at, look = np.array(at), np.array(look); near = cKDTree(at)
+    own = region[np.where(c == top)[0][0]]
+    tv = np.unique(t[(region == own) & (c != low)]); q = p[tv]; was = q.copy(); f = ((np.arctan2(q[:, 0], q[:, 2] - mid) / (2 * np.pi) + 0.5) * N - 0.5) % N
+    i0 = f.astype(int) % N; w = f - np.floor(f); edge = brim[i0] * (1 - w) + brim[(i0 + 1) % N] * w
+    belly = (np.abs(q[:, 0]) < 0.25) & (q[:, 1] < edge + 0.03) & (q[:, 1] > edge - 0.22)
+    # (worn in them: most of it lies inside already; a top that hangs over them is not this one's)
+    below = belly & (q[:, 1] < edge - 0.005)
+    if np.percentile(p[np.unique(t[c == top]), 1], 1) > np.median(line) - 0.04:       # (its hem ends at the waistband: nothing to put away)
+        belly[:] = False
+    d, k = near.query(q)
+    deep = ((q - at[k]) * look[k]).sum(1)
+    if below.sum() < 12 or (deep[below] < 0).mean() < 0.6:
+        return None
+    for _ in range(3):
+        d, k = near.query(q)
+        deep = ((q - at[k]) * look[k]).sum(1)
+        how = np.clip((edge + 0.03 - q[:, 1]) / 0.03, 0, 1)
+        more = np.where(belly & (d < 0.04), np.maximum(deep + TUCKED, 0) * how, 0.0)
+        q = q - look[k] * np.minimum(more, 0.02)[:, None]
+    moved = np.linalg.norm(q - was, axis=1)
+    if moved.max() < 5e-4 and not spike.any():
+        return None
+    if write:
+        v["p"][tv] = q.astype(np.float32); keep = t[~spike]
+        if spike.any():                                                  # (where it stood the waistband dips: level with the rest again)
+            lt = np.sort(np.unique(np.round(p * 2e4).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1)[t[(c == low) & ~spike]][:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1)
+            ends, n = np.unique(lt, axis=0, return_counts=True); rim = np.zeros(lt.max() + 1, bool); rim[ends[n == 1]] = True
+            place = np.unique(np.round(p * 2e4).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1)
+            for x in np.unique(t[(c == low) & ~spike]):
+                up = line[way[x]] - p[x, 1]
+                if rim[place[x]] and 0.002 < up < 0.02: v["p"][x, 1] = line[way[x]]
+        h = bytearray(head); struct.pack_into("<I", h, 12, int(keep.size))
+        open(path, "wb").write(bytes(h) + v.tobytes() + keep.astype("<u4").tobytes() + tail)
+    return f"{os.path.basename(path)[3:-6]}: worn in the trousers, {(moved > 5e-4).sum()} points moved in, {moved.max() * 1000:.0f} mm at the most" + (f", {spike.sum()} splinters gone" if spike.any() else "")
+
+
+def strips(path, write):
+    """what is left of an undershirt's hem under a closed jacket (its collar, seen at the neck, stays)"""
+    head, v, t, tail = read(path)
+    p = v["p"].astype(np.float64)
+    region = np.floor(v["uv"][t[:, 0], 0] / 4).astype(int)
+    cloth = np.where(np.isin(region, CLOTH))[0]
+    if not len(cloth):
+        return None
+    c = np.full(len(t), -1); c[cloth] = pieces(p, t[cloth])
+    def box(k): q = p[np.unique(t[c == k])]; return q[:, 1].min(), q[:, 1].max(), np.ptp(q[:, 0])
+    jacket = [k for k in np.unique(c[region == 26]) if k >= 0 and box(k)[1] > 1.45 and box(k)[0] < 0.95 and box(k)[2] > 0.3]
+    if not jacket:
+        return None
+    area = np.linalg.norm(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]), axis=1)
+    gone = (region == 18) & (p[t, 1].max(1) < 1.45)
+    if not gone.any() or area[gone].sum() > 0.25 * area[np.isin(c, jacket)].sum():      # (a shirt of its own, under a jacket that is open)
+        return None
+    if write:
+        keep = t[~gone]; h = bytearray(head); struct.pack_into("<I", h, 12, int(keep.size))
+        open(path, "wb").write(bytes(h) + v.tobytes() + keep.astype("<u4").tobytes() + tail)
+    return f"{os.path.basename(path)[3:-6]}: {gone.sum()} triangles of an undershirt under the jacket gone"
+
+
 if __name__ == "__main__":
     write = "--write" in sys.argv; names = [a for a in sys.argv[1:] if not a.startswith("--")]
     files = sorted(f for f in glob.glob(os.path.join(DIR, "mh_*_body*_lod[012].qchar")) if not names or os.path.basename(f)[3:].rsplit("_lod", 1)[0] in names)
@@ -111,4 +209,7 @@ if __name__ == "__main__":
     for f in files:
         said = run(f, write)
         if said: n += 1; print(said)
+        for more in (strips,) if said else (strips, tuck):
+            also = more(f, write)
+            if also: print(also)
     print(f"{n} of {len(files)} files have a top hanging over what is under it")

@@ -51,6 +51,9 @@ constexpr float kStretch = 1.04f, kFold = 0.45f;   // a tie's length, in shares 
 // may swing out as far as its limit, but stands kStand off them at the hem, goes only this far up the limb (the skin ends 2 cm
 // above a hem) and to the side unless a limb pushes it there, metres. Without it a fast dance left the cloth behind and the thighs came through every hem in triangles.
 constexpr float kStand = 0.008f, kRise = 0.010f, kSide = 0.06f;
+// HAIR HANGS (2027-01-02): the cook's hair was made lying on another back - its ends slant 35 degrees backward - and kept that shape, off every back and
+// round with the head, as if it blew. This share of its weight is no longer held up by the shape: it hangs until it lies on the shoulders and the back.
+constexpr float kHairHang = 0.85f;
 constexpr float kJump = 1.2f;       // the root moved further than this in a frame: put back on the targets
 
 struct Particle {
@@ -108,6 +111,7 @@ struct Env {
     float time = 0.0f;              // for the gusts
     float gravity = 9.81f;
     int   steps_max = kStepsMax;
+    float hair_hang = kHairHang;
     float phase = 0.0f;             // the gusts' phase at the space's origin (gust_phase of the anchor: they do not jump when it moves)
 };
 

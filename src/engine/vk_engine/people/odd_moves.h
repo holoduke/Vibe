@@ -52,6 +52,7 @@ struct All { std::unordered_map<uint32_t, Who> who; std::map<std::pair<std::stri
 inline All& all() { static All a; return a; }
 
 // VIBE_LOG_ODD_EACH=<n>: the first n of them as they happen as well, each with what was going on in him (`why`)
+inline uint32_t one() { static const uint32_t n = std::getenv("VIBE_LOG_ODD_WHO") ? uint32_t(std::atoi(std::getenv("VIBE_LOG_ODD_WHO"))) : 0u; return n; }      // VIBE_LOG_ODD_WHO=<body>: with it, this one's hips, head, elbows and hands in every picture (the body numbers are the same every run)
 inline int each() { static const int n = std::getenv("VIBE_LOG_ODD_EACH") ? std::atoi(std::getenv("VIBE_LOG_ODD_EACH")) : 0; return n; }
 
 template <class Why>
@@ -86,6 +87,11 @@ void person(uint32_t id, std::span<const glm::vec4> rows, std::span<const glm::v
     ++A.watched; ++A.played[what];
     for (int k = 3; k > 0; --k) { w.p[size_t(k)] = w.p[size_t(k - 1)]; w.dt[size_t(k)] = w.dt[size_t(k - 1)]; w.what[size_t(k)] = w.what[size_t(k - 1)]; w.ats[size_t(k)] = w.ats[size_t(k - 1)]; }
     w.p[0] = now; w.dt[0] = dt; w.what[0] = what; w.ats[0] = at;
+    if (one() && id == one()) {
+        std::string s;
+        for (const int k : { 0, 2, 4, kHandL, 7, kHandR, kFootL, kFootR }) { char b[64]; const glm::vec3 q = at + now[size_t(k)]; std::snprintf(b, sizeof b, " | %s %.3f %.3f %.3f", names()[size_t(k)], double(std::fmod(q.x, 10.0f)), double(std::fmod(q.y, 10.0f)), double(std::fmod(q.z, 10.0f))); s += b; }
+        log::infof("[oddwho] frame %llu %s%s | %s", static_cast<unsigned long long>(frame), what.c_str(), s.c_str(), why().c_str());
+    }
     const std::string change = w.have >= 2 && w.what[2] != what ? " (from " + w.what[2] + ")" : w.have >= 1 && w.what[1] != what ? " (from " + w.what[1] + ")" : "";
     const float even = dt * 60.0f;                            // (a longer frame moves things further)
     if (w.have >= 3) {

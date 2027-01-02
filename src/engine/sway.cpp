@@ -259,7 +259,7 @@ void step(const Def& d, State& s, std::span<const glm::vec3> target, std::span<c
                     const float g1 = std::sin(time * 1.9f + env.phase + glm::dot(x, kGustDir)), g2 = std::sin(time * 0.7f + 1.3f + float(i) * 0.37f);
                     air = env.wind * (0.6f + 0.3f * g1 + 0.2f * g2) + wside * (0.25f * std::sin(time * 2.6f + float(i) * 1.1f));
                 }
-                const glm::vec3 hang = i < tilt.size() ? g - tilt[i] * g : glm::vec3(0.0f);
+                const glm::vec3 hang = i < tilt.size() ? g - tilt[i] * g * (k.row >= kHairRow ? 1.0f - env.hair_hang : 1.0f) : glm::vec3(0.0f);
                 const glm::vec3 acc = k.stiff * (t - x) + c * (vt - v) + k.wind * depth * (air - v) + hang * depth;
                 v += acc * h;
                 glm::vec3 xn = x + v * h;

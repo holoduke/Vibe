@@ -322,6 +322,7 @@ struct AnimTuning {
     //  9 - 47 cm. The pose as it was SHOWN is carried over then too. Empty hands only: a gun, a wheel is where it is.)
     bool  carry_cuts = true;
     float cut_halflife = 0.16f;
+    float cut_hand_speed = 1.3f;         // m/s: a hand's, at such a change, of somebody who stands
     float head_to_sights = 1.0f;         // seen from outside: the head leans to the stock (0 = stays upright)
     int aim_performer = 1;              // LaFAN1 stationary upper body, selected before playback
     float moving_aim = 0.f; // player-only moving torso layer

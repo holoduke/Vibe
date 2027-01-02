@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1564 hooks.
+1565 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -388,8 +388,9 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_NPC_SMOOTH` | `engine/vk_engine/npc_world.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_LOG_NPC_TURN` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_NPC_TURN=1: what the NPC bodies' way ahead costs, and a walker's whole animation update (every 600 frames) | Turning corners: a walker's way as a curve, and WalkAhead (2026-12-11, agent "turns") |
 | `VIBE_LOG_OBJECTS` | `engine/vk_engine/places/objects.cpp` |  | World sound and live engines (2026-11-30) |
-| `VIBE_LOG_ODD_EACH` | (not committed yet) `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_EACH=<n>: the first n of them as they happen as well, each with what was going on in him (`why`) |  |
-| `VIBE_LOG_ODD_MOVES` | (not committed yet) `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_MOVES=<metres>: jerks, sliding feet, jumps of everybody that near, as drawn, by the clip that played (people/odd_moves.h) |  |
+| `VIBE_LOG_ODD_EACH` | `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_EACH=<n>: the first n of them as they happen as well, each with what was going on in him (`why`) |  |
+| `VIBE_LOG_ODD_MOVES` | `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_MOVES=<metres>: jerks, sliding feet, jumps of everybody that near, as drawn, by the clip that played (people/odd_moves.h) |  |
+| `VIBE_LOG_ODD_WHO` | (not committed yet) `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_WHO=<body>: with it, this one's hips, head, elbows and hands in every picture (the body numbers are the same every run) |  |
 | `VIBE_LOG_OFF_CPU` | `engine/thread_prio.cpp` | VIBE_LOG_OFF_CPU=<ms>: a watched stretch (tlas, +physics, the frame) that took that long logs how much of it its thread was running - the rest it waited or w... | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
 | `VIBE_LOG_OUTDOOR` | `engine/vk_engine/places/outdoor.cpp` | VIBE_LOG_OUTDOOR=1: every 300 frames the CPU time and the parts drawn |  |
 | `VIBE_LOG_OVERLAP` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/people/vehicle_space_world.cpp` |  | Tow trucks that ghost (item 26) |
@@ -980,7 +981,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_SHOES` | `engine/vk_engine/player_body.cpp` | VIBE_OLD_SHOES=1: everybody's shoes in the colours of their build (to compare) | Shoes of one's own (2026-12-24) |
 | `VIBE_OLD_SHOULDERS` | `engine/vk_engine/people/face_mix.cpp` | VIBE_OLD_SHOULDERS=1: the skin on top of the shoulders stays where it is under a shirt (to compare) | Clothes that stay outside (2027-01-01) |
 | `VIBE_OLD_SIGN_CARDS` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_OLD_SIGN_CARDS=1: a self-lit picture on a far card at a light's day strength (0.12, not 0.45), as before 2026-12-12 (a before / after picture) |  |
-| `VIBE_OLD_SIT` | (not committed yet) `engine/vk_engine/npc_world.cpp` | VIBE_OLD_SIT=1: people are carried from where they stand to their seat and back, as before 2027-01-02 (to compare) |  |
+| `VIBE_OLD_SIT` | `engine/vk_engine/npc_world.cpp` | VIBE_OLD_SIT=1: people are carried from where they stand to their seat and back, as before 2027-01-02 (to compare) |  |
 | `VIBE_OLD_SLIDE` | `engine/cage_car.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_SLOPE` | `engine/cage_car.cpp`, `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_STANCES` | `engine/vk_engine/people/stances.cpp` | VIBE_OLD_STANCES=1: people stand as the standing clips have them (as before 2027-01-01, to compare) |  |

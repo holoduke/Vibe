@@ -180,6 +180,8 @@ TEST_CASE("who works the bar goes his round without a jump", "[party]") {
         did[int(b.doing)] = true;
         REQUIRE(std::abs(b.along) <= party::kBarHalf + 1e-4f);
         REQUIRE(std::abs(b.along - was.along) < 0.04f);
+        REQUIRE(std::abs(b.speed - was.speed) < 0.06f);      // (sets off and stops as somebody does, and the pace his legs walk at is the pace he goes)
+        REQUIRE(std::abs(std::abs(b.along - was.along) * 60.0f - 0.5f * (b.speed + was.speed)) < 0.05f);
         REQUIRE(std::abs(std::remainder(b.turn - was.turn, 6.2831853f)) < 0.12f);
         if (b.doing == party::Bar::Shake || b.doing == party::Bar::Draw || b.doing == party::Bar::Serve) REQUIRE(std::cos(b.turn) > 0.99f);      // (at the counter: his face to the guests)
         was = b;

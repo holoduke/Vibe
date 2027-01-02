@@ -11,7 +11,7 @@
 
 namespace vibe::partyplay {
 // View::style of a member of the centre's cast (after the lounge's, engine/solstice.h; posed as Stand)
-enum Style : uint8_t { kThrow = 90, kTake, kMiss, kWatch, kCheer, kArcade, kPool, kCue, kShake, kTap, kDance, kSway, kDj, kFold, kClasp, kStop, kWave, kServe, kShelf, kWash, kLast = kWash, kCarry };      // (kCarry: on his way with the ball before him - he walks as anybody does)
+enum Style : uint8_t { kThrow = 90, kTake, kMiss, kWatch, kCheer, kArcade, kPool, kCue, kShake, kTap, kDance, kSway, kDj, kFold, kClasp, kStop, kWave, kServe, kShelf, kWash, kLast = kWash, kCarry, kTurn };      // (kCarry: on his way with the ball before him - he walks as anybody does)
 inline bool bowls(uint8_t style) { return style == kThrow || style == kTake; }      // (these move over the floor by their own clip: the caller carries the body along)
 inline bool at_it(const npc::View& v) {
     return v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.style >= kThrow && v.style <= kLast && v.pose == npc::Pose::Stand &&

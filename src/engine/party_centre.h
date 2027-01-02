@@ -123,16 +123,22 @@ inline Barman barman_at(double clock) {
     constexpr float q = 1.5707963f, L = kBarHalf;
     // (a quarter turn in 0.8 s, a half one in 1.3 - 0.45 and 0.7 until 2027-01-02: he spun round at 300 degrees a second)
     static constexpr Leg leg[] = {
-        { 7.5f, -L, -L, 0, 0, Bar::Shake, false },  { 0.8f, -L, -L, 0, q, Bar::Turn, false },          { 1.75f, -L, L, q, q, Bar::Walk, false },  { 0.8f, L, L, q, 0, Bar::Turn, false },
+        { 7.5f, -L, -L, 0, 0, Bar::Shake, false },  { 0.8f, -L, -L, 0, q, Bar::Turn, false },          { 2.1f, -L, L, q, q, Bar::Walk, false },  { 0.8f, L, L, q, 0, Bar::Turn, false },
         { 7.0f, L, L, 0, 0, Bar::Draw, true },      { 1.3f, L, L, 0, 2 * q, Bar::Turn, true },          { 4.5f, L, L, 2 * q, 2 * q, Bar::Shelf, false },
-        { 0.8f, L, L, 2 * q, 3 * q, Bar::Turn, true }, { 0.95f, L, 0, 3 * q, 3 * q, Bar::Walk, true }, { 0.8f, 0, 0, 3 * q, 4 * q, Bar::Turn, true }, { 3.2f, 0, 0, 4 * q, 4 * q, Bar::Serve, true },
-        { 0.8f, 0, 0, 4 * q, 3 * q, Bar::Turn, false }, { 0.95f, 0, -L, 3 * q, 3 * q, Bar::Walk, false }, { 0.8f, -L, -L, 3 * q, 4 * q, Bar::Turn, false } };
+        { 0.8f, L, L, 2 * q, 3 * q, Bar::Turn, true }, { 1.25f, L, 0, 3 * q, 3 * q, Bar::Walk, true }, { 0.8f, 0, 0, 3 * q, 4 * q, Bar::Turn, true }, { 3.2f, 0, 0, 4 * q, 4 * q, Bar::Serve, true },
+        { 0.8f, 0, 0, 4 * q, 3 * q, Bar::Turn, false }, { 1.25f, 0, -L, 3 * q, 3 * q, Bar::Walk, false }, { 0.8f, -L, -L, 3 * q, 4 * q, Bar::Turn, false } };
     float all = 0.0f; for (const Leg& l : leg) all += l.s;
     float t = float(clock - std::floor(clock / double(all)) * double(all));
     for (const Leg& l : leg) {
         if (t >= l.s) { t -= l.s; continue; }
         const float u = t / l.s, e = u * u * (3.0f - 2.0f * u);
-        return { l.x0 + (l.x1 - l.x0) * (l.doing == Bar::Walk ? u : e), l.a0 + (l.a1 - l.a0) * e, t, l.doing == Bar::Walk ? std::abs(l.x1 - l.x0) / l.s : 0.0f, l.doing, l.glass };
+        if (l.doing == Bar::Walk) {      // (he sets off and comes to a stand in kOff each; until 2027-01-02 at full pace from one picture to the next, and his feet slid)
+            constexpr float kOff = 0.4f;
+            const float pace = std::abs(l.x1 - l.x0) / (l.s - kOff), left = l.s - t;
+            const float gone = t < kOff ? 0.5f * pace * t * t / kOff : left < kOff ? std::abs(l.x1 - l.x0) - 0.5f * pace * left * left / kOff : pace * (t - 0.5f * kOff);
+            return { l.x0 + (l.x1 > l.x0 ? gone : -gone), l.a0, t, pace * std::min({ 1.0f, t / kOff, left / kOff }), l.doing, l.glass };
+        }
+        return { l.x0 + (l.x1 - l.x0) * e, l.a0 + (l.a1 - l.a0) * e, t, 0.0f, l.doing, l.glass };
     }
     return { -L };
 }

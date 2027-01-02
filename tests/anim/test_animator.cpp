@@ -2086,6 +2086,39 @@ TEST_CASE("real asset: to a seat beside him and off it again he steps - a foot i
     }
 }
 
+TEST_CASE("real asset: out of a clip that bends over, into standing and back, nothing jumps (carry_cuts)", "[anim][animator][asset][life][cuts]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const Rig& rig = set.runtime->rig();
+    const std::array<std::pair<const char*, int>, 7> joints{ { { "head", rig[Role::Head] }, { "chest", rig[Role::Spine2] }, { "left elbow", rig[Role::LeftForeArm] }, { "left hand", rig[Role::LeftHand] },
+                                                              { "right elbow", rig[Role::RightForeArm] }, { "right hand", rig[Role::RightHand] }, { "hips", rig[Role::Hips] } } };
+    int seen = 0;
+    for (const char* name : { "kimodo_party_arcade_play", "kimodo_party_bar_tap", "kimodo_party_bar_shake", "till", "wk_mix", "cashier", "table_eat" }) {
+        const ClipId c = first_clip(set, { name });
+        if (c < 0) continue;
+        ++seen;
+        CharacterAnimator a(set);
+        std::array<std::array<glm::vec3, 7>, 4> p{};
+        float worst = 0.0f; int which = 0, when = 0;
+        for (int i = 0; i < 360; ++i) {
+            const bool clip = i < 120 || i >= 240;
+            CharacterAnimationInput in = somebody(3, clip ? c : ClipId(-1), float(i) / 60.0f);
+            in.lod = 1; in.pedestrian_motion = true;
+            a.update(in);
+            p[3] = p[2]; p[2] = p[1]; p[1] = p[0];
+            for (size_t k = 0; k < 7; ++k) p[0][k] = glm::vec3(a.model()[size_t(joints[k].second)][3]);
+            if (i < 60) continue;
+            for (size_t k = 0; k < 7; ++k) {      // (a step that stands out from the one before and the one after it: a jump, not a movement)
+                const float jump = glm::distance(p[1][k], p[2][k]) - std::max(glm::distance(p[0][k], p[1][k]), glm::distance(p[2][k], p[3][k]));
+                if (jump > worst) { worst = jump; which = int(k); when = i - 1; }
+            }
+        }
+        INFO(name << ": " << joints[size_t(which)].first << " " << worst * 100.0f << " cm in picture " << when << " (the clip ends at 120 and begins again at 240)");
+        CHECK(worst < 0.012f);
+    }
+    CHECK(seen > 0);
+}
+
 namespace {
 // The fastest a joint of the body turns (model space, rad/s) over `frames` frames of `make(i)` at `dt`; which joint, which frame.
 template <class F>

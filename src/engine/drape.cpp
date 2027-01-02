@@ -40,6 +40,27 @@ std::span<const uint8_t> room_of(std::span<const uint8_t> file, std::string_view
     return {};
 }
 
+// The place of triangle a b c nearest to p, as shares of its corners.
+static glm::vec3 nearest_of(glm::vec3 p, glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+    const glm::vec3 ab = b - a, ac = c - a, ap = p - a;
+    const float d1 = glm::dot(ab, ap), d2 = glm::dot(ac, ap);
+    if (d1 <= 0.0f && d2 <= 0.0f) return { 1, 0, 0 };
+    const glm::vec3 bp = p - b;
+    const float d3 = glm::dot(ab, bp), d4 = glm::dot(ac, bp);
+    if (d3 >= 0.0f && d4 <= d3) return { 0, 1, 0 };
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) { const float t = d1 / (d1 - d3); return { 1 - t, t, 0 }; }
+    const glm::vec3 cp = p - c;
+    const float d5 = glm::dot(ab, cp), d6 = glm::dot(ac, cp);
+    if (d6 >= 0.0f && d5 <= d6) return { 0, 0, 1 };
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) { const float t = d2 / (d2 - d6); return { 1 - t, 0, t }; }
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0f && d4 - d3 >= 0.0f && d5 - d6 >= 0.0f) { const float t = (d4 - d3) / (d4 - d3 + d5 - d6); return { 0, 1 - t, t }; }
+    const float k = 1.0f / (va + vb + vc);
+    return { 1 - (vb + vc) * k, vb * k, vc * k };
+}
+
 // Of a cooked body's bones by their names: which arm each is of.
 static std::vector<uint8_t> parts_of(std::span<const uint8_t> q, uint32_t nb) {
     std::vector<uint8_t> out(nb, Body);
@@ -105,6 +126,10 @@ bool build(std::span<const uint8_t> qchar, float scale, std::span<const uint8_t>
     struct Pair { uint32_t i; uint16_t a, b; };
     std::vector<Pair> pairs;
     pairs.reserve(indices.size());
+    std::vector<std::array<uint32_t, 3>> tris;
+    std::vector<uint32_t> piece(n);
+    for (uint32_t i = 0; i < n; ++i) piece[i] = i;
+    auto piece_of = [&](uint32_t i) { while (piece[i] != i) i = piece[i] = piece[piece[i]]; return i; };
     for (size_t t = 0; t + 2 < indices.size(); t += 3) {
         uint32_t c[3];
         bool ok = true;
@@ -113,11 +138,13 @@ bool build(std::span<const uint8_t> qchar, float scale, std::span<const uint8_t>
         const glm::vec3 f = glm::cross(pos[c[1]] - pos[c[0]], pos[c[2]] - pos[c[0]]);
         if (glm::dot(f, nrm[c[0]] + nrm[c[1]] + nrm[c[2]]) < 0.0f) std::swap(c[1], c[2]);
         for (int k = 0; k < 3; ++k) pairs.push_back({ c[k], uint16_t(c[(k + 1) % 3]), uint16_t(c[(k + 2) % 3]) });
+        tris.push_back({ c[0], c[1], c[2] });
+        for (int k = 1; k < 3; ++k) if (const uint32_t a = piece_of(c[0]), b = piece_of(c[k]); a != b) piece[std::max(a, b)] = std::min(a, b);
     }
     std::stable_sort(pairs.begin(), pairs.end(), [](const Pair& x, const Pair& y) { return x.i < y.i; });
     out.particles.resize(n);
     out.ring.assign(size_t(n) * kRing, 0);
-    std::vector<uint8_t> count(n, 0);
+    std::vector<uint8_t> count(n, 0), edge(n, 0);
     size_t p0 = 0;
     for (uint32_t i = 0; i < n; ++i) {
         size_t p1 = p0;
@@ -151,7 +178,62 @@ bool build(std::span<const uint8_t> qchar, float scale, std::span<const uint8_t>
                 }
             }
         count[i] = uint8_t(m);
+        edge[i] = m > 0 && !closed;
         p0 = p1;
+    }
+    // ---- SEAMS (2027-01-02): a sleeve and the body of a jumper are pieces of their own, the one's edge a few millimetres under the other. Left to
+    // themselves they parted - a slit at the shoulder that one saw through. Such an edge goes along with the very place of the other it lies on. (One piece
+    // it may be, joined somewhere else: what counts is that it is 3 cm and more away along the cloth.)
+    std::vector<uint8_t> sewn(n, 0);
+    {
+        constexpr float kSeam = 0.010f, kSide = 0.03f, kAlong = 0.03f;
+        std::vector<uint32_t> size(n, 0), edges;
+        for (uint32_t i = 0; i < n; ++i) if (count[i]) ++size[piece_of(i)];
+        for (uint32_t i = 0; i < n; ++i) if (edge[i] && kind[i] == Free) edges.push_back(i);
+        std::stable_sort(edges.begin(), edges.end(), [&](uint32_t a, uint32_t b) { return size[piece_of(a)] < size[piece_of(b)]; });      // (the small piece onto the large one)
+        auto box = [&](glm::vec3 p, int r) { return Key{ int32_t(std::floor(p.x / kSide)), int32_t(std::floor(p.y / kSide)), int32_t(std::floor(p.z / kSide)), r }; };
+        std::unordered_map<Key, std::vector<uint32_t>, KeyHash> near_;
+        for (uint32_t i : edges) near_[box(pos[i], region[i])];
+        for (uint32_t t = 0; t < tris.size(); ++t) {
+            const auto& c = tris[t];
+            const Key lo = box(glm::min(pos[c[0]], glm::min(pos[c[1]], pos[c[2]])) - kSeam, region[c[0]]), hi = box(glm::max(pos[c[0]], glm::max(pos[c[1]], pos[c[2]])) + kSeam, region[c[0]]);
+            for (int z = lo.z; z <= hi.z; ++z) for (int y = lo.y; y <= hi.y; ++y) for (int x = lo.x; x <= hi.x; ++x)
+                if (const auto it = near_.find(Key{ x, y, z, lo.r }); it != near_.end()) it->second.push_back(t);
+        }
+        std::vector<uint8_t> host(n, 0);
+        std::vector<uint32_t> seen(n, 0), todo;
+        std::vector<float> way(n, 0.0f);
+        uint32_t turn = 0;
+        for (uint32_t i : edges) {
+            if (host[i]) continue;
+            // (what is near along the cloth: marked with this edge's number)
+            ++turn; todo.assign(1, i); seen[i] = turn; way[i] = 0.0f;
+            for (size_t at_ = 0; at_ < todo.size(); ++at_) {
+                const uint32_t a = todo[at_];
+                if (sewn[a]) continue;      // (its ring is its hosts now)
+                for (uint32_t k = 0; k < count[a]; ++k) {
+                    const uint32_t b = out.ring[size_t(a) * kRing + k] & 0x7FFFu;
+                    const float w = way[a] + glm::distance(pos[a], pos[b]);
+                    if (w > kAlong || (seen[b] == turn && way[b] <= w)) continue;
+                    way[b] = w; seen[b] = turn; todo.push_back(b);
+                }
+            }
+            float best = kSeam;
+            glm::vec3 share(0.0f);
+            const std::array<uint32_t, 3>* on = nullptr;
+            for (uint32_t t : near_[box(pos[i], region[i])]) {
+                const auto& c = tris[t];
+                if (seen[c[0]] == turn || seen[c[1]] == turn || seen[c[2]] == turn || kind[c[0]] != Free || kind[c[1]] != Free || kind[c[2]] != Free || sewn[c[0]] || sewn[c[1]] || sewn[c[2]]) continue;
+                const glm::vec3 s = nearest_of(pos[i], pos[c[0]], pos[c[1]], pos[c[2]]);
+                const float d = glm::distance(pos[i], pos[c[0]] * s.x + pos[c[1]] * s.y + pos[c[2]] * s.z);
+                if (d < best) { best = d; share = s; on = &c; }
+            }
+            if (!on) continue;
+            uint16_t* r = out.ring.data() + size_t(i) * kRing;
+            for (int k = 0; k < 3; ++k) { host[(*on)[size_t(k)]] = 1; r[k] = uint16_t((*on)[size_t(k)]); r[3 + k] = uint16_t(std::lround(std::clamp(share[k], 0.0f, 1.0f) * 65535.0f)); }
+            count[i] = 3; sewn[i] = 1; kind[i] = Along;
+        }
+        out.sewn = uint32_t(std::count(sewn.begin(), sewn.end(), uint8_t(1)));
     }
     // ---- what goes along with the cloth it lies on: the three nearest places of that
     std::unordered_map<Key, std::vector<uint32_t>, KeyHash> grid;
@@ -161,7 +243,7 @@ bool build(std::span<const uint8_t> qchar, float scale, std::span<const uint8_t>
     for (uint32_t i = 0; i < n; ++i) {
         Particle& P = out.particles[i];
         const glm::vec3 p = pos[i];
-        if (kind[i] == Along) {
+        if (kind[i] == Along && !sewn[i]) {
             std::array<std::pair<float, uint32_t>, 3> best;
             best.fill({ 1e9f, 0u });
             const Key c = cell(p, region[i]);
