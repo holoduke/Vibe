@@ -1898,8 +1898,18 @@ The owner: "focus on making the clothing really fit correctly ... And no clippin
   and 3.5 cm (at most 6 edges: 6 cm) that belongs to one triangle only and closes it between the vertices that are there: over 1000 holes. Small pieces that are open by themselves (a button's
   back) stay. And the folds: the thinning had pulled some 2000 corners over their neighbour, so a triangle lay inside out - black on a striped shirt. Such a corner goes back between those
   round it. One pass leaves what lies next to a corner it moved: run it until it says 0 (recook_bodies.sh does).
+- **Seams** (the same tool, 2027-01-02): a garment is made of panels, and a seam between two of them was closed only while he stood still. Where one side has a point halfway an edge of the other, the
+  point follows its own bones and the edge runs straight: thin dark slits at both armholes, along a hem's rib, over a hip, as soon as somebody walked. Both sides have each other's points now
+  (6200 points in the five worst people alone), points a hair apart are one place with the same bones, and where two edges lie up to 5 mm apart a strip of cloth goes between them. Open seams per
+  person: 1.6 -> 0.5 m (stitches, ribbons of a millimetre with the cloth under them, are not counted).
+- **The coarser levels are made of the finest** (`tools/character/thin_clothes.cpp`, target `vibe_thin_clothes`): they used to be thinned panel by panel - a notch in the hem at the hip, open seams down the
+  legs, stripes and checks that ran crooked on everybody drawn lower than 300 px. Thinned as one cloth now, every vertex one of the finest level's: seams open 2.1 -> 0.3 m at level 1 and 1.8 -> 0.1 m at level 2, buttons and
+  pockets where they belong. Triangles of cloth: level 1 2640 -> 2570, level 2 870 -> 950.
+- **Skin through the coarser levels** (`covered_skin.py`, `inside()` and `over_neck()`): where the finest level has cloth over the skin, a coarse one's big triangles may not cut through it: the body's
+  skin goes in (3 cm at most), or out where nobody misses it; over the neck and the top of the chest, which are the head's, the cloth is laid over. 17000 places -> 1400, those at the ends of sleeves.
 
-After a cook (`tools/character/recook_bodies.sh`, with `PY` set) loose_tops, covered_skin and close_holes run by themselves; then `cloth_room.py` (below).
+**After a cook**: `PY=<python> BODIES=<dir> bash tools/character/finish_clothes.sh` does all of this in the right order for every body, in two minutes (build `vibe_thin_clothes` first).
+Look at all three levels: `VIBE_MESH_LOD=<0|1|2>`.
 
 ## Cloth that is simulated (2027-01-02)
 
