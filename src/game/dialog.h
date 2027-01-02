@@ -267,8 +267,17 @@ struct Runner {
     void start(const Dialog& dlg, long long& cash) { d = &dlg; enter(d->find(d->start), cash); }
     void enter(int i, long long& cash) {
         paid = 0;
-        for (int guard = 0; guard < 8 && i >= 0; ++guard) {
+        // Silent nodes lead on inside this one entry, however many of them there are, so the bound
+        // is the dialogue's own size, not a fixed number a long chain can run past. A silent node
+        // met twice in one entry is a circle (check refuses it in a file; a Dialog built by hand
+        // can still hold one): stop before its cash / pay is applied a second time.
+        std::vector<int> silent;
+        for (size_t guard = 0; guard <= d->nodes.size() && i >= 0; ++guard) {
             const Node& n = d->nodes[size_t(i)];
+            if (n.say.empty()) {
+                if (std::find(silent.begin(), silent.end(), i) != silent.end()) { phase = Phase::Done; return; }
+                silent.push_back(i);
+            }
             if (n.pay > 0 && cash < n.pay) {
                 if (n.pay_else.empty()) { phase = Phase::Done; return; }
                 i = d->find(n.pay_else);
