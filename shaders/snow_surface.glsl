@@ -66,11 +66,14 @@ vec4 snow_relief(vec2 p, float px, float up) {
 float snow_edge(float m, vec2 p, float px, float fill) {
     if (m < 0.004) return 0.0;
     if (m > 0.996 && fill >= 0.0) return 1.0;
-    float n = 0.46 * tile_noise2_rot(p, vec3(3.0, 4.0, 5.0), vec2(1.0 / 26.0, 1.0 / 15.0), vec2(19.0))
-            + 0.32 * mix(0.5, tile_noise2_rot(p, vec3(7.0, 24.0, 25.0), vec2(1.0 / 5.0), vec2(4.0)), snow_fade(px, 5.0))
-            + 0.22 * mix(0.5, tile_noise2_rot(p, vec3(5.0, 12.0, 13.0), vec2(1.0 / 1.1), vec2(8.0)), snow_fade(px, 1.1));
+    float n = 0.43 * tile_noise2_rot(p, vec3(3.0, 4.0, 5.0), vec2(1.0 / 26.0, 1.0 / 15.0), vec2(19.0))
+            + 0.28 * mix(0.5, tile_noise2_rot(p, vec3(7.0, 24.0, 25.0), vec2(1.0 / 5.0), vec2(4.0)), snow_fade(px, 5.0))
+            + 0.17 * mix(0.5, tile_noise2_rot(p, vec3(5.0, 12.0, 13.0), vec2(1.0 / 1.1), vec2(8.0)), snow_fade(px, 1.1));
+    // (a hand's width: clods and tufts that stand through its rim. Without it a bare place on a bank was a smooth, soft-edged blot, 2027-01-02)
+    float fine = snow_fade(px, 0.27);
+    n += fine > 0.0 ? 0.12 * mix(0.5, tile_noise2_rot(p, vec3(8.0, 15.0, 17.0), vec2(1.0 / 0.27), vec2(3.0)), fine) : 0.06;
     n = clamp((n - 0.5) * 1.55 + 0.5, 0.0, 1.0);
-    float w = mix(0.07, 0.30, smoothstep(0.3, 5.0, px));
+    float w = mix(0.045, 0.30, smoothstep(0.3, 5.0, px));
     m = clamp(m + 0.38 * fill * smoothstep(0.0, 0.25, m), 0.0, 1.0);
     return smoothstep(n - w, n + w, mix(-w, 1.0 + w, m));
 }

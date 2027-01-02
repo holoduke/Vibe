@@ -253,9 +253,7 @@ void main() {
         float bw = inRotTint.w;
         float bury = stone_bury(bw, rot, dist);
         vec3  build = stone_build(base.xz);
-        // Winter's snow lies deeper than most of these stand out of the ground: only a stone well over it is there. (One that
-        // just broke the surface was a bright flat chip on the snow, its foot cut off by a sheet with no trace of it.)
-        if (2.0 * inUv.y * build.y * scale * (1.0 - bury) < scene_snow() * 0.42) {
+        if (stone_snowed_in(inUv.y, build.y, scale, bury, scene_snow())) {
             vCullKill = 1.0;
             gl_Position = vec4(2.0, 2.0, dz_buf(2.0), 1.0);
             vPrevClip   = gl_Position;

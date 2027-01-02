@@ -69,9 +69,10 @@ void main() {
         vec2  oe = vec2(floor(q / 2048.0), mod(q, 2048.0)) / 2047.0 * 2.0 - 1.0;
         vec3  up = normalize(vec3(oe.x, max(1.0 - abs(oe.x) - abs(oe.y), 0.05), oe.y));
         float bury = stone_bury(inRotTint.w, inRotTint.x, distance(base, scene.camera_pos.xyz));
-        vec3  lp = inPos;
+        vec3  lp = inPos, build = stone_build(base.xz);
+        if (stone_snowed_in(inUv.y, build.y, -inPosScale.w, bury, scene_snow())) return;
         lp.y += inUv.y * (1.0 - 2.0 * bury);
-        lp *= stone_build(base.xz);
+        lp *= build;
         float c = cos(inRotTint.x), s = sin(inRotTint.x);
         vec3  gt = normalize(cross(up, vec3(0.0, 0.0, 1.0)));
         vec3  w = mat3(gt, up, cross(gt, up)) * (vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z) * -inPosScale.w) + base;

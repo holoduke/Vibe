@@ -1055,6 +1055,7 @@ void carpet_place(uint PB, uint idx) {
     // culled and drawn, for the picture and for the shadows. What stands out by less than a third of a pixel is not there.
     if (0.8 * sz * (1.0 - bury) * P_PIX.x < 0.33 * dd) return;
     if (cone > 0. && 0.8 * sz * (1.0 - bury) < brunaShows(bg.drift)) return;      // (nor what the volcano's old snow covers)
+    if (P_FADE2.z > 0.0 && stone_snowed_in(0.45, stone_build(xz).y, sz, bury, P_FADE2.z)) return;      // (nor what winter's does)
     // the up axis: the slope's normal, tilted a little each its own way (a stone does not lie square to the slope)
     // (what broke off and rolled lies more askew)
     vec2 tj = (vec2(cl_hash01(cell_id, 0x36000000u + cand, kind_k), cl_hash01(cell_id, 0x37000000u + cand, kind_k)) - 0.5) * mix(0.36, 0.95, max(broken_k, max(cone, hole)));

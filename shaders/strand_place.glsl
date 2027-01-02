@@ -43,6 +43,11 @@ vec3 stone_build(vec2 at) {
     vec3 h = fract(sin(vec3(dot(at, vec2(41.3, 17.9)), dot(at, vec2(23.7, 61.1)), dot(at, vec2(71.9, 11.3)))) * 951.135);
     return vec3(mix(0.72, 1.0, h.x), mix(0.78, 1.34, h.y * h.y), mix(0.72, 1.0, h.z));
 }
+// Winter's snow lies deeper than most of these stand out of the ground: only a stone well over it is there. (One that just broke the
+// surface was a bright flat chip on the snow, its foot cut off by a sheet with no trace of it.) Asked where they are placed, by the
+// flattest guess, by the picture and by the shadow's map (until 2027-01-02 not there: a shadow lay on the snow with nothing to cast it).
+// half_h: half the mesh's height (uv.y; under 0.45 for all: test_stone_carpet.cpp).
+bool stone_snowed_in(float half_h, float build_y, float scale, float bury, float snow) { return 2.0 * half_h * build_y * scale * (1.0 - bury) < snow * 0.42; }
 // A boulder laid by hand of the rules on the CPU (rot < 0: the stones in the water, scatter.cpp) sinks out of sight at the end of its range.
 const float kLaidRange = 250.0;
 float stone_bury(float w, float rot, float dist) {
