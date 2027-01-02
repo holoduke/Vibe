@@ -453,7 +453,10 @@ inline void grip(Hold& h, int side, glm::vec3 at, glm::vec3 fingers, glm::vec3 p
 // How `item` is carried by somebody whose chest (Spine2) is at C in model space (+x right, +y up,
 // -z forward). drink: 0 .. 1, how far a cup is on its way to the mouth; look: 0 .. 1, how far a
 // board, a tablet or a phone is up to be read.
-constexpr glm::vec3 kCupAtMouth{ 0.035f, 0.30f, -0.135f };      // (from the chest's joint)
+// (the mouth of the 54 heads of the cast is 1.5 cm under the head's joint and 12 before it - until 2027-01-02 a cup came up to the collarbone: both from the
+//  chest's joint, for who is far off, and from the head's joint, for who is seen. A cup by its rim, tipped 0.62; a cigarette by its filter.)
+constexpr glm::vec3 kCupAtMouth{ 0.0f, 0.39f, -0.25f }, kSmokeAtMouth{ 0.012f, 0.415f, -0.21f };
+constexpr glm::vec3 kCupAtLips{ 0.0f, -0.041f, -0.190f }, kSmokeAtLips{ 0.010f, -0.018f, -0.150f };
 inline Hold carried(uint8_t item, glm::vec3 C, float drink, float look) {
     Hold h;
     switch (npc::Item(item)) {
@@ -465,11 +468,11 @@ inline Hold carried(uint8_t item, glm::vec3 C, float drink, float look) {
     case npc::Item::Cup: {
         const glm::vec3 low = C + glm::vec3(0.17f, -0.30f, -0.23f), mouth = C + kCupAtMouth;
         const float d = drink * drink * (3.0f - 2.0f * drink);
-        h.M = frame(glm::mix(low, mouth, d), 0.95f * d);
+        h.M = frame(glm::mix(low, mouth, d), 0.62f * d);
         grip(h, 1, anim::cup::kGrip, anim::cup::kForward, anim::cup::kPalm, .9f);
         break; }
     case npc::Item(kCigaretteItem): {      // (between two fingers: by the hip, up to the lips and down again; its filter end toward him)
-        const glm::vec3 low = C + glm::vec3(0.27f, -0.36f, -0.15f), mouth = C + glm::vec3(0.022f, 0.292f, -0.178f);
+        const glm::vec3 low = C + glm::vec3(0.27f, -0.36f, -0.15f), mouth = C + kSmokeAtMouth;
         const float d = drink * drink * (3.0f - 2.0f * drink);
         glm::vec3 at = glm::mix(low, mouth, d); at += glm::vec3(0.05f, 0.0f, -0.10f) * std::sin(d * 3.14159f);
         h.M = frame(at, glm::mix(-0.9f, -1.45f, d));
@@ -1882,6 +1885,7 @@ void NpcsSys::npc_tick(float dt) {
             if (w == "bartender") return v.kind == npc::Kind::Person && (v.pose == npc::Pose::Stand || v.pose == npc::Pose::Work) && v.style == 12;    // (the beach bar's: face close-ups, VIBE_FACE_CAM)
             // (somebody at work by his clothes: the shops' staff, a technician - wear.txt `shop`, `tech`)
             if (w == "clerk") return v.kind == npc::Kind::Person && v.car == npc::kNoCar && npc::is_shop_staff(uint8_t(v.look));
+            if (w == "cup") return v.kind == npc::Kind::Person && v.pose == npc::Pose::Stand && v.item == uint8_t(npc::Item::Cup) && (v.id == held || std::abs(v.speed) < 0.1f);      // (somebody with a cup in his hand)
             if (w == "technician") return v.kind == npc::Kind::Person && v.car == npc::kNoCar && npc::dress_of(v.look) == npc::Dress::Technician;
             if (w == "worker") return v.kind == npc::Kind::Person && v.car == npc::kNoCar && npc::dress_of(v.look) == npc::Dress::Worker;
             if (v.act != npc::Act::None) return false;
@@ -2594,7 +2598,7 @@ void NpcsSys::npc_pose(float dt) {
                 //  stands some way of its own or plainly)
                 static const char* kTalkStand[4] = { nullptr, "look_hips", nullptr, "look_crossed" };
                 static const char* kWatchStand[4] = { nullptr, "look_hips", nullptr, "look_crossed" };      // (2026-12-09: was look_far first - a hand up over the eyes, 30 cm over the shoulder, at a window or a rail a few metres off: "waving in the air". look_far is the lifeguard's, the spotters' and the gate guard's alone - style 4)
-                loop_nm = v.style == 5 ? nullptr : v.style == 6 ? kTalkStand[v.id & 3] : v.style == 7 ? kWatchStand[v.id & 3] : kLook[v.style % 5][v.id & 1];
+                loop_nm = v.style == 5 ? nullptr : v.style == 6 ? kTalkStand[v.id & 3] : v.style == 7 ? kWatchStand[v.id & 3] : v.style == partyplay::kTurn ? nullptr : kLook[v.style % 5][v.id & 1];      // (kTurn: a barman between two things, on his own feet)
                 if (!have(loop_nm)) loop_nm = v.style >= 5 ? nullptr : kLook[v.style % 5][0];
                 // Physical training (style 8, the "drill" spots): the whole squad does the same
                 // exercise - warming up, jumping jacks, stretches, lifting - and changes together
@@ -2665,7 +2669,7 @@ void NpcsSys::npc_pose(float dt) {
                 // HOW PEOPLE STAND, TALK AND LISTEN (2026-12-24, npc/stand_life.h): one speaks, the others listen to him; who
                 // waits has ways of his own. VIBE_OLD_STAND=1: the stances above, as before (to compare)
                 static const bool kOldStand = std::getenv("VIBE_OLD_STAND") != nullptr;
-                if (!kOldStand && v.style <= 6 && npc::mood_of(v.mood) == npc::Mood::Calm && a.unarmed && have(npc::standlife::kWait[0])) { vibe::fn_part([&] {
+                if (!kOldStand && v.style <= 7 && npc::mood_of(v.mood) == npc::Mood::Calm && a.unarmed && have(npc::standlife::kWait[0])) { vibe::fn_part([&] {
                     auto& stances = eng.sys<StancesSys>();
                     namespace sl = npc::standlife;
                     using Reaction = npc::town::Reaction;
@@ -2697,7 +2701,7 @@ void NpcsSys::npc_pose(float dt) {
                         chat_with = talk_to; fchat = { true, speaker < 0, sl::laughs(group, now.n) && now.t < 3.2f, now.t, now.n };
                         st = speaker >= 0 ? sl::listening(me, group, now) : sl::speaking(me, now.n);
                     } else if (v.style <= 2) st = sl::waiting(me, life_clock, ((v.look >> 4) & 7) <= 1 || npc::is_police(v.look));
-                    else if (v.style != 3 || !stances.ok()) return;
+                    else if ((v.style != 3 && v.style != 7) || !stances.ok()) return;      // (7: who looks at something - a rack of clothes, a view - stands as anybody does, 2027-01-02: it was one clip with the arms folded, a cup in the one hand)
                     // (2027-01-01: a posture worked out on his own body, by what people were seen to do - docs/animation/standing.md; who speaks or laughs has the
                     //  clip's arms on it. The clip is given all the same: what the animator falls back on)
                     if (stances.ok()) {
@@ -3545,7 +3549,8 @@ void NpcsSys::npc_pose(float dt) {
                     // (walking faster the sip is let go of gradually - 2026-12-02: cut at 1.0 m/s, and a person
                     //  speeding up through it had the cup at the mouth and at the waist on alternate frames, the
                     //  forearm 62 rad/s; VIBE_LOG_NPC_ANIM)
-                    if (ph < 2.6f) drink = glm::clamp(std::sin(ph / 2.6f * 3.14159f) * 1.7f, 0.0f, 1.0f) * (1.0f - glm::smoothstep(0.7f, 1.2f, std::abs(v.speed)));
+                    // (up in 1.1 s, a second at the lips, down in 1.3: until 2027-01-02 the hand was there in half a second)
+                    if (ph < 3.4f) drink = glm::clamp(std::min(ph / 1.1f, (3.4f - ph) / 1.3f), 0.0f, 1.0f) * (1.0f - glm::smoothstep(0.7f, 1.2f, std::abs(v.speed)));
                 }
                 // A PASTIME'S THING: a draw at the cigarette every 7 - 10 s; the phone up at the ear, or before the face for a picture
                 if (item == carry::kCigaretteItem) {
@@ -3596,17 +3601,23 @@ void NpcsSys::npc_pose(float dt) {
                 };
                 // WHO DANCES WITH A GLASS has it before his own chest, however he turns (2026-12-31, the owner: "the arms are sometimes too far behind"): it stayed
                 // before the way he stood, and with a shoulder turned forward the elbow had nowhere to go but straight back.
-                if (item == uint8_t(npc::Item::Cup) && !act_item && (bc_dance[k].clip >= 0 || (v.pose == npc::Pose::Stand && (v.style == partyplay::kDance || v.style == partyplay::kSway)))) {
-                    const glm::mat3 own = glm::mat3(glm::rotate(glm::mat4(1.0f), sh.turn, glm::vec3(0.0f, 1.0f, 0.0f)));
+                // (2027-01-02: everybody, not only dancers, and a phone and a cigarette too. Who turned to a rack of clothes with a cup in his hand drank with the
+                //  elbow over his own head, and it changed sides from one picture to the next. Walking less of it: the shoulders swing there, the cup does not.)
+                const bool dances = bc_dance[k].clip >= 0 || (v.pose == npc::Pose::Stand && (v.style == partyplay::kDance || v.style == partyplay::kSway));
+                const bool to_lips = item == uint8_t(npc::Item::Cup) || item == carry::kCigaretteItem;
+                if (!act_item && (to_lips || item == uint8_t(npc::Item::Phone)) && (dances || sh.chest_ok)) {
+                    const float d = to_lips ? drink * drink * (3.0f - 2.0f * drink) : 0.0f, face = std::clamp(std::atan2(-sh.head_drawn[0].z, sh.head_drawn[0].x), sh.turn - 0.7f, sh.turn + 0.7f);
+                    const glm::mat3 own = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::mix((walking ? 0.4f : 1.0f) * sh.turn, sh.chest_ok ? face : sh.turn, d), glm::vec3(0.0f, 1.0f, 0.0f)));
                     move(h, glm::translate(glm::mat4(1.0f), C) * glm::mat4(own) * glm::translate(glm::mat4(1.0f), -C));
                     // (a sip: to the mouth where the dance has it now, in a bow before him, the elbow out and forward)
-                    const float d = drink * drink * (3.0f - 2.0f * drink);
-                    if (const int hd = art.rig()[anim::Role::Head]; sh.chest_ok && hd >= 0 && sp2 >= 0) {
-                        const glm::vec3 lips = carry::kCupAtMouth + art.skeleton().rest_pos[size_t(sp2)] - art.skeleton().rest_pos[size_t(hd)];
-                        move(h, glm::translate(glm::mat4(1.0f), (glm::vec3(sh.head * glm::vec4(lips, 1.0f)) - C - own * carry::kCupAtMouth) * d + own * glm::vec3(0.02f, 0.0f, -0.09f) * std::sin(d * 3.14159f)));
+                    if (to_lips && sh.chest_ok) {
+                        const glm::vec3 lips_at = item == uint8_t(npc::Item::Cup) ? carry::kCupAtMouth : carry::kSmokeAtMouth;
+                        const glm::vec3 lips = item == uint8_t(npc::Item::Cup) ? carry::kCupAtLips : carry::kSmokeAtLips;
+                        move(h, glm::translate(glm::mat4(1.0f), (glm::vec3(sh.head_drawn * glm::vec4(lips, 1.0f)) - C - own * lips_at) * d + own * glm::vec3(0.02f, 0.0f, -0.09f) * std::sin(d * 3.14159f)));
                     }
-                    in.hold_elbow[1] = own * glm::normalize(glm::mix(glm::vec3(0.35f, -1.0f, 0.0f), glm::vec3(0.8f, -0.75f, -0.55f), d));
-                    in.hold_exact = true;
+                    if (to_lips) in.hold_elbow[1] = own * glm::normalize(glm::mix(glm::vec3(0.35f, -1.0f, 0.0f), glm::vec3(0.8f, -0.75f, -0.55f), d));
+                    else h.elbow = own * h.elbow;
+                    in.hold_exact = dances;
                 }
                 // THE PHONE AT THE EAR goes with the head, wherever that looks (it was tied to the chest: at the collar of whoever looked down)
                 if (item == carry::kPhoneAtEar && sh.chest_ok && !act_item) {
@@ -4929,7 +4940,7 @@ void NpcsSys::npc_pose(float dt) {
                     // (and which way the shoulders are turned: a dancer's glass goes round with them)
                     const auto& rig = eng.anim_set_.runtime->rig(); const glm::vec3 across = glm::vec3(a.animator->model()[size_t(rig[anim::Role::RightArm])][3] - a.animator->model()[size_t(rig[anim::Role::LeftArm])][3]);
                     sh.turn = std::clamp(std::atan2(-across.z, across.x), -1.3f, 1.3f); if (const int hd = rig[anim::Role::Head]; hd >= 0) {
-                        sh.head = sh.head_drawn = a.animator->model()[size_t(hd)]; if (sh.item == carry::kPhoneAtEar) if (const int b = eng.sys<BodySys>().body_bone("Head"); b >= 0 && size_t(b) < eng.body_Pb_.size()) sh.head_drawn[3] = glm::vec4(eng.body_Pb_[size_t(b)], 1.0f);
+                        sh.head = sh.head_drawn = a.animator->model()[size_t(hd)]; if (sh.item == carry::kPhoneAtEar || sh.item == carry::kCigaretteItem || sh.item == uint8_t(npc::Item::Cup)) if (const int b = eng.sys<BodySys>().body_bone("Head"); b >= 0 && size_t(b) < eng.body_Pb_.size()) sh.head_drawn[3] = glm::vec4(eng.body_Pb_[size_t(b)], 1.0f);
                     }
                 }
                 // (and where the tool is: from the hands as the clip has just put them)

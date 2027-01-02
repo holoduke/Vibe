@@ -32,7 +32,7 @@ struct Net {
     std::vector<uint16_t> ring;            // kRing a particle: a neighbour | 0x8000 when it and the next one (the first after the last) make a
                                            // triangle with it. Kind::Along: three hosts, then their three shares (of 65535)
     std::vector<uint16_t> of;              // per vertex: 1 + its particle; 0: not cloth
-    uint32_t free = 0, along = 0, fixed = 0;
+    uint32_t free = 0, along = 0, fixed = 0, sewn = 0;      // (sewn: of `along`, the edges of one piece that lie on another)
 };
 
 // The part of cloth.room that is `name`'s ("lena_body_shirt"): two bytes a vertex; empty: none, or for another number of vertices.

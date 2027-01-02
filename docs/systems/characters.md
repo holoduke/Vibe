@@ -658,7 +658,7 @@ All in the cook (`tools/character/make_mh_people.py`); no engine or shader chang
   Checked in game for all 22 identities at levels 0 and 1 (`VIBE_MESH_LOD=1`), back, one side, front: `build/trshot/mh7_hair_back.png`,
   `mh7_celeste_hair.png` (before / after). Test hook `VIBE_FACE_CAM_TURN=<deg>,<frames>[,<from frame>]`: the face cam steps round
   the head (with `VIBE_SHOT_SEQ`: every side in one run).
-  Not changed: hair is rigid on the head joint - long hair stands off the back when the head bends forward.
+  Since 2027-01-02 long hair hangs by its weight until it lies on the shoulders or the back (`engine/sway.h kHairHang`): made slanting backward, it used to stay there in the air.
 - **The bartender as a MetaHuman: identity 22, "nadia"** (preset Aera, the low ponytail groom, light brown; the parametric tank top,
   the ankle yoga trousers, the casual sneakers - top and bottom are tinted garments, so the bar staff's uniform colours of
   `people_look` (white over near black) dress her; `mh_project/cast.json`). Her place is **`bartender`** (`mhp::kBartender`, a
@@ -1881,10 +1881,13 @@ The owner: "focus on making the clothing really fit correctly ... And no clippin
 - **Trousers under a loose shirt** (`tools/character/loose_tops.py --write`, every body): the button, the belt, the drawstring lay a few millimetres under the cloth and
   showed as a dark triangle in a white shirt as soon as somebody breathed or had a belly. It finds the tops that hang over what is under them (220 of 493 files),
   takes away what is further up than 4 cm inside the hem, by the way round, and lays the rest 4 mm inside the top. Running it again changes nothing.
+  The other way round (2027-01-02): a top worn IN the trousers lies inside them from the waistband down (it came through in patches: harper, novak, celeste), splinters of a waistband that
+  stand up go (nadia), and so does what was left of an undershirt under a soldier's closed jacket (a dark slit over the belt on all of them).
 - **Skin under the cloth** (`tools/character/covered_skin.py --write`, every body but the player's own): the patches the cook had left on the shoulders and down the
   thighs (329 files). 6 cm from an opening it is gone, 12 cm below the hip (one looks up a wide leg of somebody sitting). With `--shard=i/8` all of them take 4 s.
 - **The tops of the shoulders** belong to the HEAD's file, which every outfit shares. Under a shirt with sleeves that skin lies 3 cm deeper (`shaders/cube_skin.vert`; from
   where on, in the palette's row 93 z: `people/stances.cpp` Ridge measures it per outfit; 0 for a dress with straps). `VIBE_OLD_SHOULDERS=1`: as it was; `VIBE_LOG_SHOULDERS=1`: the list.
+  The back of the neck under a collar the same way, up to where that outfit's collar covers it (row 93 w, `Ridge::nape`).
 - **Hands on the clothes, not in them**: a shirt's hem hangs on joints of its own (`engine/sway.h`) and was left out of the surface the hands are laid on, so hands folded low went
   under it. It counts now. And a posture is worked out again when the body's own shape and the clothes over it are known (`anim/stance_layer.cpp` refit): that is a moment after
   somebody appears, and until then a heavy man's hands stayed in his belly. To see one posture on everybody: `VIBE_TEST_POSTURE=<row>,0,0`.
@@ -1892,7 +1895,9 @@ The owner: "focus on making the clothing really fit correctly ... And no clippin
   were loose lines; the skin takes on the hair's colour where his own skin is darker than its own cheek.
 
 - **Holes** (`tools/character/close_holes.py --write`, 2027-01-02): a triangle or two missing in a garment was a dark spot on somebody's belly. It finds every ring of at most 14 edges
-  and 3.5 cm that belongs to one triangle only and closes it between the vertices that are there: 773 holes in 120 files. Small pieces that are open by themselves (a button's back) stay.
+  and 3.5 cm (at most 6 edges: 6 cm) that belongs to one triangle only and closes it between the vertices that are there: over 1000 holes. Small pieces that are open by themselves (a button's
+  back) stay. And the folds: the thinning had pulled some 2000 corners over their neighbour, so a triangle lay inside out - black on a striped shirt. Such a corner goes back between those
+  round it. One pass leaves what lies next to a corner it moved: run it until it says 0 (recook_bodies.sh does).
 
 After a cook (`tools/character/recook_bodies.sh`, with `PY` set) loose_tops, covered_skin and close_holes run by themselves; then `cloth_room.py` (below).
 
@@ -1904,9 +1909,12 @@ vertices meet, the neighbours in order round it), `vk_engine/people/drape_people
 - **Who**: up to eight people drawn with their finest mesh, higher than 300 px; it fades in up to 380 px. Everybody else's clothes are as they are skinned.
 - **How far cloth can go** is known per vertex (`assets/people_mh/cloth.room`, made by `tools/character/cloth_room.py --bodies=<dir> --write`): inward to the body or the shirt under it,
   outward to what is worn over it. So a tight place stays where it is, a loose one moves, and nothing goes through the skin. What lies on a garment (a button, a pocket) goes along with it.
+  Under the dog tags' chain (off duty) the cloth may hardly come out, or it swallows the chain.
   The whole body under the clothes is not in the cooked files; `tools/character/bare_body.py` makes it from the exports (never into git).
 - **A step**: 1. every particle is skinned (its target) and moved on by its own speed, its weight and the wind; 2. four rounds: edges keep their length (stretch stiff, squeeze soft: that makes folds),
   neighbours resist bending, the room is kept, and the arms press the cloth in by up to 12 mm; 3. speed, normal and the move for the vertex shader.
+- **Seams**: a garment is a few pieces that only lie against each other. Simulated each by itself they came apart (a hoodie's shoulder). An edge within 1 cm of other cloth that is 3 cm or more away
+  along the cloth is sewn: it goes along with the triangle it lies on (`drape.cpp`, `Net::sewn`). A loose hem is not.
 - **What it costs** (RTX 4080, five people close by, 23 000 particles): 0.19 ms; with nobody that near nothing. Each particle knows from step 1 which arms are near it. Eight rounds
   look the same and cost 0.25 ms.
 - `VIBE_NO_DRAPE=1`: without. `VIBE_DRAPE=<spring>,<drag>,<squeeze>,<bend>,<rounds>`: its numbers. `VIBE_LOG_DRAPE=1`: who is in it, and its time. Tests: `tests/test_drape.cpp`.

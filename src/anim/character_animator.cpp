@@ -920,6 +920,13 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
     if (started_ && post_lod_>=0 && post_lod_<3 && (post_lod_!=in.lod || change_source || travel_cut_ || carry) && !in.teleported) {
         post_.transition_still(pose_);
         post_half_ = carry ? tuning.cut_halflife : tuning.lod_halflife;
+        // (who stands takes longer over a hand that has far to go: at most about cut_hand_speed. From talking to waiting it went 0.8 m at 4 m/s)
+        if (carry && have_good_ && speed < 0.2f) {
+            float way = 0.0f;
+            for (const Role h : { Role::LeftHand, Role::RightHand })
+                if (const int b = rt.rig()[h]; b >= 0) way = std::max(way, glm::distance(glm::vec3(model_[size_t(b)][3]), glm::vec3(good_model_[size_t(b)][3])));
+            post_half_ = std::clamp(0.51f * way / tuning.cut_hand_speed, tuning.cut_halflife, 0.5f);      // (a critically damped spring's highest speed is 0.51 x the way / its half-life)
+        }
     }
     travel_cut_ = source_cut_ = false;
     post_.apply(pose_, dt, post_half_, pose_);
@@ -2161,7 +2168,7 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
     // is taken back out at the base of the spine (the hips and legs keep theirs).
     if (tuning.chest_keep < 1.0f && !in.swimming) {
         const IAnimationRuntime& rt = *set_.runtime;
-        rt.local_to_model(*ctx_, pose_, model_, hips);
+        rt.local_to_model(*ctx_, pose_, model_, posture_init_ ? hips : 0);      // (the first picture after a clip: the clip's root is still in model_ - the turn came a picture later, at once, the head 12 cm back)
         const int base = rig[Role::Spine], neck = rig[Role::Neck];
         const SkeletonDef& sk = rt.skeleton();
         const glm::vec3 pn(model_[size_t(neck)][3]), pb(model_[size_t(base)][3]);

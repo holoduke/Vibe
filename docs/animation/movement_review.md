@@ -516,6 +516,11 @@ the mall, the beach, the police station and the hospital. What it found, and the
 - **Forearms on a bar** (`hold_layer.cpp rest_layer`): a hand too far away was taken back in steps of 3 cm, one more or one less with every breath, and the elbow twitched. It goes back by what it is too far:
   26 twitches in 15 s at the service station's bar, now none.
 - **An elbow past its range, empty hands** (`joint_limits.h free_elbow`): the upper arm is rolled instead of the elbow turned over.
+- **The first picture after a clip** still had the clip's root in the model pose, so the turn of the trunk came one picture later, at once: a barman's head jumped 11.6 cm (`character_animator.cpp`, the
+  chest_keep step; test `[cuts]`). A hand that is carried over a cut moves at most 1.3 m/s.
+- **A sip ends at the mouth**: the cup stopped at the collarbone, 12 cm too low for everybody. Cup and cigarette now go to the lips of the head as it is drawn (the mouth lies 1.5 cm under the head joint and
+  12 cm before it, measured on the 54 heads: `npc_world.cpp kCupAtLips`), up in 1.1 s and down in 1.3 s. To film one: `VIBE_NPC_CAM=cup,1.0,70,1.62,1.35`.
+- **Somebody who looks at something** stands in one of the solved postures too, and a barman between two things turns (`partyplay::kTurn`) instead of taking up the pose of a guest who watches.
 
 Tests: `[npc][smooth]` (twelve minutes at 60 pictures a second: nobody is shown turning faster than 6 rad/s or put higher at once), `[seatsteps]`, `[limits]`.
-Still to do: bartenders' heads in a turn, quick hands of who talks in a group, short walks that slide, and eight recordings that twitch themselves (`[clip_twitch]` lists them).
+Still to do: the head of who talks (`talk_a`), a bowler who threw and watches, quick hands of who talks in a group, short walks that slide, and eight recordings that twitch themselves (`[clip_twitch]` lists them).

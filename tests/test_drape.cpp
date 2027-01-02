@@ -1,5 +1,6 @@
 // engine/drape.h: the net the simulated clothes are made of - from a small cloth made here, and from every cooked body there is.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "engine/drape.h"
 
@@ -111,6 +112,32 @@ TEST_CASE("drape: a button goes along with the cloth under it, what has none sta
             sum += n.ring[i * drape::kRing + 3 + k];
         }
         CHECK(std::abs(int(sum) - 65535) <= 2);
+    }
+}
+
+TEST_CASE("drape: the edge of one piece goes along with the other piece it lies on, a loose hem does not", "[drape]") {
+    File f;
+    f.sheet(8, 0.0f, 18, 40, 60, false);                       // the body of a jumper: 64 places, 2 cm apart
+    f.sheet(4, 0.004f, 18, 40, 60, false, 0.035f, 0.01f);      // a small piece on it, 4 mm off: its 12 edge places are sewn, its 4 inner ones free
+    f.sheet(4, 0.025f, 18, 40, 60, false, 0.035f, 0.01f);      // a loose one over that
+    drape::Net n;
+    REQUIRE(drape::build(f.bytes(), 1.0f, f.room, n));
+    CHECK(n.sewn == 12);
+    CHECK(n.along == 12);
+    CHECK(n.free == 64 + 4 + 16);
+    for (size_t i = 0; i < n.particles.size(); ++i) {
+        const auto& p = n.particles[i];
+        if (((p.how >> 8) & 15u) != drape::Along) continue;
+        glm::vec3 at(0.0f);
+        float sum = 0.0f;
+        for (int k = 0; k < 3; ++k) {
+            const auto& h = n.particles[n.ring[i * drape::kRing + size_t(k)]];
+            CHECK(((h.how >> 8) & 15u) == drape::Free);        // (never on something that itself goes along)
+            const float s = float(n.ring[i * drape::kRing + 3 + size_t(k)]) / 65535.0f;
+            at += glm::vec3(h.rest[0], h.rest[1], h.rest[2]) * s; sum += s;
+        }
+        CHECK_THAT(sum, Catch::Matchers::WithinAbs(1.0, 1e-3));
+        CHECK_THAT(glm::distance(at, glm::vec3(p.rest[0], p.rest[1], p.rest[2])), Catch::Matchers::WithinAbs(0.004, 2e-4));
     }
 }
 

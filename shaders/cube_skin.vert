@@ -192,10 +192,14 @@ void main() {
     // THE TOPS OF THE SHOULDERS belong to the head's file. Under a shirt (row 93's z: from where on it covers them, people/stances.cpp)
     // they went with other joints than its yoke and came through it: there they lie 3 cm deeper.
     if (pc.tex_params.y == -8.0 && inUv.x >= 64.0 && inUv.x < 68.0) {
-        const float from = bone_rows[base + 93 * 3].z;
+        // (and the nape, under a collar: w, up to what height there is cloth over it)
+        const float from = bone_rows[base + 93 * 3].z, collar = bone_rows[base + 93 * 3].w;
         const float scale = bone_rows[base + 62 * 3 + 4].w;
-        if (from > 0.0 && inPosition.y < 1.62 * scale) {
-            const vec3 delta = normalize(inNormal) * (-0.030 * scale * smoothstep(from + 0.004, from + 0.030, abs(inPosition.x) / scale));
+        if ((from > 0.0 || collar > 0.0) && inPosition.y < 1.64 * scale) {
+            const vec3 at = inPosition / scale;
+            float deep = from > 0.0 && at.y < 1.62 ? smoothstep(from + 0.004, from + 0.030, abs(at.x)) : 0.0;
+            if (collar > 0.0) deep = max(deep, smoothstep(0.0, 0.020, collar - at.y) * smoothstep(0.02, 0.05, at.z));
+            const vec3 delta = normalize(inNormal) * (-0.030 * scale * deep);
             rest.xyz += delta;
             rest_prev.xyz += delta;
         }

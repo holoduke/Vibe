@@ -53,7 +53,34 @@ struct Ridge {
             const glm::vec3 p = pos[i] / scale; const int k = int((std::abs(p.x) - kFrom) / kStep + 0.5f);
             if (part[i] == 0 && p.y < 1.62f && std::abs(p.x) > kFrom - 0.5f * kStep && k < kN && p.y > at[k][p.x > 0.0f].y) at[k][p.x > 0.0f] = p;
         }
+        // THE NAPE (2027-01-02): the same skin goes on down the back, under the collar - a hand of it came through a shirt. In strips beside the spine: how far back it is.
+        for (auto& s : back) for (float& z : s) z = -9.0f;
+        for (size_t i = 0; i < pos.size(); ++i) {
+            const glm::vec3 p = pos[i] / scale; const int s = strip(p.x), r = int((p.y - kLow) / kStep);
+            if (part[i] == 0 && p.z > 0.0f && s >= 0 && p.y >= kLow && r < kRows) back[s][r] = std::max(back[s][r], p.z);
+        }
         ok = true;
+    }
+    static constexpr int kStrips = 5, kRows = 20; static constexpr float kLow = 1.44f, kStrip = 0.025f;
+    float back[kStrips][kRows]{};
+    static int strip(float x) { const int s = int(std::floor(x / kStrip + 0.5f)) + kStrips / 2; return s >= 0 && s < kStrips ? s : -1; }
+    // Up to where there is cloth over the nape (0: none): the lowest of the strips' collars, a centimetre under its edge.
+    float nape(const std::vector<glm::vec3>& pos, const std::vector<uint8_t>& part, const std::vector<uint32_t>& index, float scale) const {
+        float top[kStrips]{};
+        for (size_t i = 0; i + 2 < index.size(); i += 3) {
+            if (!mhp::is_garment_part(part[index[i]])) continue;
+            const glm::vec3 a = pos[index[i]] / scale, b = pos[index[i + 1]] / scale, c = pos[index[i + 2]] / scale;
+            if (std::max(a.y, std::max(b.y, c.y)) < kLow || std::max(a.z, std::max(b.z, c.z)) < 0.0f) continue;
+            for (int u = 0; u <= 6; ++u) for (int v = 0; u + v <= 6; ++v) {
+                const glm::vec3 p = (float(u) * a + float(v) * b + float(6 - u - v) * c) / 6.0f; const int s = strip(p.x), r = int((p.y - kLow) / kStep);
+                if (s < 0 || p.y < kLow || r >= kRows) continue;
+                float z = -9.0f;
+                for (int d = 0; d < 4 && z < 0.0f; ++d) for (const int q : { r - d, r + d }) if (q >= 0 && q < kRows) z = std::max(z, back[s][q]);
+                if (z > 0.0f && p.z > z - 0.006f && p.z < z + 0.05f) top[s] = std::max(top[s], p.y);
+            }
+        }
+        const float low = *std::min_element(top, top + kStrips);
+        return low > kLow ? low - 0.01f : 0.0f;
     }
     // From where on there is cloth over all of it (0: not on both, or it ends before the arm).
     float covered(const std::vector<glm::vec3>& pos, const std::vector<uint8_t>& part, const std::vector<uint32_t>& index, float scale) const {
@@ -117,7 +144,7 @@ void StancesSys::init() {
                 }
             }
             static const bool kLog = std::getenv("VIBE_LOG_SHOULDERS") != nullptr;      // VIBE_LOG_SHOULDERS=1: from where on every outfit covers the tops of the shoulders
-            w.skirt = across >= 4; w.shoulder = ridge.ok ? ridge.covered(pos, part, index, scale) : 0.0f; if (kLog) log::infof("[shoulders] %s %.2f", j.file.c_str(), w.shoulder); w.ready = true;
+            w.skirt = across >= 4; w.shoulder = ridge.ok ? ridge.covered(pos, part, index, scale) : 0.0f; w.nape = ridge.ok ? ridge.nape(pos, part, index, scale) : 0.0f; if (kLog) log::infof("[shoulders] %s %.2f nape %.3f", j.file.c_str(), w.shoulder, w.nape); w.ready = true;
         }
     });
 }
