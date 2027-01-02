@@ -132,6 +132,25 @@ TEST_CASE("cloth lines: a pleat folded double is ironed out, a hem turned under 
     for (size_t i = 0; i < hem.size(); ++i) REQUIRE(hem[i].position == was[i].position);
 }
 
+TEST_CASE("cloth lines: a tank top's edging shows the top's own cloth, its back stays", "[clothlines]") {
+    std::vector<Vertex> v; std::vector<uint32_t> idx;
+    const auto quad = [&](float x, float u0, float v0, float u1, float v1) {
+        const uint32_t at = uint32_t(v.size());
+        for (int k = 0; k < 4; ++k) v.push_back({ glm::vec3(x + 0.02f * float(k & 1), 1.2f + 0.02f * float(k >> 1), -0.15f), glm::vec3(0, 0, -1), glm::vec2(72.0f + ((k & 1) ? u1 : u0) / 8192.0f, ((k >> 1) ? v1 : v0) / 8192.0f) });
+        for (uint32_t i : { 0u, 1u, 3u, 0u, 3u, 2u }) idx.push_back(at + i);
+    };
+    quad(0.0f, 8049.0f, 1177.0f, 8085.0f, 1230.0f);      // a strip
+    quad(0.1f, 7990.0f, 1500.0f, 8040.0f, 1560.0f);      // the back, that reaches over there
+    for (uint32_t i : { 1u, 4u, 3u }) idx.push_back(i);  // (a triangle from the one to the other, as thinning leaves them)
+    const std::vector<Vertex> was = v;
+    REQUIRE(cloth_lines::edging(v, idx) == 4);
+    for (size_t i = 0; i < 4; ++i) {
+        const float x = (v[i].uv.x - 72.0f) * 8192.0f - 7168.0f, y = v[i].uv.y * 8192.0f - 1024.0f;
+        REQUIRE(x > 140.0f); REQUIRE(x < 420.0f); REQUIRE(y > 440.0f); REQUIRE(y < 925.0f);      // (the front of the top in its picture)
+    }
+    for (size_t i = 4; i < 8; ++i) REQUIRE(v[i].uv == was[i].uv);
+}
+
 TEST_CASE("hair line: marked where the hair ends over the face, not at the crown", "[clothlines]") {
     std::vector<Vertex> v; std::vector<uint32_t> idx;
     // a cap of hair over a round head: from 30 degrees above the eyes up and over
@@ -157,4 +176,26 @@ TEST_CASE("cloth lines: a crooked button strip is straight, and its corners and 
     std::vector<Vertex> skin; idx.clear();
     strip(17, skin, idx);
     CHECK(cloth_lines::straighten(skin, idx) == 0);
+}
+
+TEST_CASE("a point that looks against its triangles is turned back", "[clothlines]") {
+    std::vector<Vertex> v;
+    std::vector<uint32_t> idx;
+    for (int y = 0; y < 4; ++y) for (int x = 0; x < 4; ++x) {
+        Vertex p{};
+        p.position = { 0.02f * float(x), 1.2f + 0.02f * float(y), 0.1f };
+        p.normal   = { 0.0f, 0.0f, 1.0f };
+        p.uv       = { 72.0f + 0.01f * float(x), 0.01f * float(y) };      // (72: a top)
+        v.push_back(p);
+    }
+    for (uint32_t y = 0; y < 3; ++y) for (uint32_t x = 0; x < 3; ++x) {
+        const uint32_t a = y * 4 + x;
+        for (uint32_t i : { a, a + 1, a + 5, a, a + 5, a + 4 }) idx.push_back(i);
+    }
+    v[5].normal = { 0.0f, 0.3f, -1.8f };
+    const float long_as = glm::length(v[5].normal);
+    REQUIRE(cloth_lines::stray_normals(v, idx) == 1);
+    REQUIRE(std::abs(v[5].normal.z - long_as) < 1e-4f);
+    REQUIRE(v[6].normal.z == 1.0f);
+    REQUIRE(cloth_lines::stray_normals(v, idx) == 0);
 }

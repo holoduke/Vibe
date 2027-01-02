@@ -54,6 +54,32 @@ Pieces pieces(const std::vector<Vertex>& v, const std::vector<uint32_t>& indices
 }
 }
 
+int stray_normals(std::vector<Vertex>& v, const std::vector<uint32_t>& indices) {
+    const Pieces all = pieces(v, indices, true);
+    const auto across = [&](uint32_t f) { const glm::vec3 a = v[indices[f]].position; return glm::cross(v[indices[f + 1]].position - a, v[indices[f + 2]].position - a); };
+    std::vector<float> vote(all.count.size(), 0.0f);                 // (each piece's own way round: some lie there inside out as a whole)
+    for (size_t i = 0; i < all.face.size(); ++i) {
+        const uint32_t f = all.face[i];
+        const glm::vec3 n = across(f);
+        for (uint32_t k = 0; k < 3; ++k) vote[all.piece[i]] += glm::dot(n, v[indices[f + k]].normal) > 0.0f ? glm::length(n) : -glm::length(n);
+    }
+    std::vector<glm::vec4> round(v.size(), glm::vec4(0.0f));         // the triangles round a point, by size; .w how much there is of them
+    for (size_t i = 0; i < all.face.size(); ++i) {
+        const uint32_t f = all.face[i];
+        const glm::vec3 n = across(f) * (vote[all.piece[i]] < 0.0f ? -1.0f : 1.0f);
+        for (uint32_t k = 0; k < 3; ++k) round[indices[f + k]] += glm::vec4(n, glm::length(n));
+    }
+    int turned = 0;
+    for (size_t i = 0; i < v.size(); ++i) {
+        const glm::vec3 n(round[i]);
+        const float l = glm::length(n);
+        if (l < 1e-9f || l < 0.7f * round[i].w || glm::dot(n, v[i].normal) >= 0.0f) continue;      // (a fold's own edge has no one direction)
+        v[i].normal = n * (glm::length(v[i].normal) / l);
+        ++turned;
+    }
+    return turned;
+}
+
 int turn_patches(std::vector<Vertex>& v, std::vector<uint32_t>& indices) {
     constexpr float kClose = 0.008f, kCell = 0.02f, kLooks = 0.3f;
     struct Face { uint32_t at; glm::vec3 a, e1, e2, n, mid; float area; };
@@ -422,6 +448,33 @@ int buttons(std::vector<Vertex>& v, std::vector<Vertex>& skin, std::vector<uint3
         ++laid;
     }
     return laid;
+}
+
+int edging(std::vector<Vertex>& v, const std::vector<uint32_t>& indices) {
+    constexpr float kPx = 8192.0f, kTop = 4.0f * 18.0f;      // (both of a garment's picture numbers count in 8192ths; tops are region 18)
+    constexpr float kLeft = 8022.5f, kRight = 8192.0f, kFirst = 1170.0f, kLast = 1845.0f;      // where the strips are
+    constexpr float kToLeft = 7318.0f, kToFirst = 1470.0f, kShare = 0.7f;                      // the front of the top; it is shorter than they are
+    const auto in = [&](const Vertex& q) { const float x = (q.uv.x - kTop) * kPx, y = q.uv.y * kPx; return x > kLeft && x < kRight && y > kFirst && y < kLast; };
+    if (std::none_of(v.begin(), v.end(), in)) return 0;
+    // (without the triangles that lie across two parts of the picture: thinning left some at every seam, and all would be one piece)
+    std::vector<uint32_t> whole;
+    whole.reserve(indices.size());
+    for (size_t f = 0; f + 2 < indices.size(); f += 3) {
+        const glm::vec2 a = v[indices[f]].uv, b = v[indices[f + 1]].uv, c = v[indices[f + 2]].uv;
+        if (std::max({ glm::distance(a, b), glm::distance(b, c), glm::distance(c, a) }) * kPx < 90.0f) whole.insert(whole.end(), { indices[f], indices[f + 1], indices[f + 2] });
+    }
+    const Pieces all = pieces(v, whole, true);
+    std::vector<uint8_t> strip(all.count.size(), 1), done(v.size(), 0);      // (a whole piece or none of it: the back's hem reaches over there too)
+    for (size_t i = 0; i < all.face.size(); ++i) for (size_t k = 0; k < 3; ++k) if (!in(v[whole[all.face[i] + k]])) strip[all.piece[i]] = 0;
+    int n = 0;
+    for (size_t i = 0; i < all.face.size(); ++i) for (size_t k = 0; k < 3; ++k) {
+        const uint32_t c = whole[all.face[i] + k];
+        if (!strip[all.piece[i]] || done[c]) continue;
+        done[c] = 1; ++n;
+        v[c].uv.x += (kToLeft - kLeft) / kPx;
+        v[c].uv.y = (kToFirst + (v[c].uv.y * kPx - kFirst) * kShare) / kPx;
+    }
+    return n;
 }
 
 int iron(std::vector<Vertex>& v, const std::vector<uint32_t>& indices) {

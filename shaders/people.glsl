@@ -1329,6 +1329,32 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
     float wide = part == 8 ? 1.0 + 1.8 * fine_far : 1.0;
     vec4 c = textureGrad(u_albedo[kPeopleMhSlot + 1], uv, pdu1 * wide, pdu2 * wide);
     vec4 nm = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1, pdu2);
+#ifndef PEOPLE_FAR
+    // A TRIANGLE ACROSS TWO PARTS OF THE PICTURE (2027-01-02): where a garment was thinned out over a seam some have their corners in different
+    // parts, and everything in between lay squeezed on a few millimetres: light dashes and wedges, 4454 triangles in 165 garments. Cloth has
+    // 600 - 1200 texels a metre; with six times as many it is one of those, and plain cloth.
+    const vec3 wx = dFdx(vWorldPos), wy = dFdy(vWorldPos);
+    if ((part == 2 || part == 3 || part == 12) && 1.588 * (dot(pdu1, pdu1) + dot(pdu2, pdu2)) > dot(wx, wx) + dot(wy, wy)) {      // (8192 / 6500, squared)
+        const vec4 about = textureLod(u_albedo[kPeopleMhSlot + 1], uv, 6.0);      // (a printed cloth: its own colours hereabouts)
+        c = about.a > 0.5 ? vec4(vec3(0.76), 1.0) : vec4(about.rgb, 0.0); nm = vec4(0.5, 0.5, 0.8, nm.a);
+    }
+    const ivec2 tile = ivec2(uv * vec2(8.0, 12.0));      // (the wardrobe's tiles)
+    // (the tank top's picture: a row of white dots along its edge, undyed, and streaks beyond it that its straps reach into)
+    if (part == 2 && tile == ivec2(7, 1)) {
+        c = vec4(min(c.rgb, vec3(0.80)), 1.0);
+        vec2  lean = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1 * 8.0 + vec2(0.0008, 0.0), pdu2 * 8.0 + vec2(0.0, 0.0008)).rg - 0.5;
+        float beyond = smoothstep(0.03, 0.09, length(lean));
+        c.rgb = mix(c.rgb, vec3(0.70), beyond);
+        nm.rgb = mix(nm.rgb, vec3(0.5, 0.5, 0.8), beyond);
+    }
+    // CHECKS AND STRIPES ARE WOVEN IN (2027-01-02): what is dyed and what is not ends at a thread. The shirt's picture has a texel for every
+    // millimetre and a bit, and from a metre off its checks ran into one another over four pixels. Near by the edge is a pixel wide.
+    if (part == 2 && ((tile.y == 7 && (tile.x == 1 || tile.x == 2 || tile.x == 5 || tile.x == 6)) || (tile.y == 9 && tile.x == 4))) {      // (the tiles with a woven pattern: make_mh_people.py)
+        vec2 wsz = vec2(textureSize(u_albedo[kPeopleMhSlot + 1], 0)), q = uv * wsz - 0.5, m = (abs(pdu1) + abs(pdu2)) * wsz;
+        if (max(m.x, m.y) < 1.0)
+            c.a = textureLod(u_albedo[kPeopleMhSlot + 1], (floor(q) + 0.5 + clamp((fract(q) - 0.5) / max(m, vec2(0.05)) + 0.5, 0.0, 1.0)) / wsz, 0.0).a;
+    }
+#endif
     // (a worker's hard hat: smooth plastic, the shell's own shape, a few dull scuffs)
     if (part == 12 && L3.a < -1.5) {
         g_people_mat = 1;
@@ -1339,9 +1365,11 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         g_people_mat = part == 11 ? 1 : 11;
         // (the INSIDE of a garment, seen under a loose hem or in a sleeve's mouth: the body closes it off, next to no light
         //  gets there - lit as an outside it was a row of white specks along the hem against a bright room)
-        // (2027-01-02: at the neck the light does come in; less dark there)
-        if (part != 11 && !gl_FrontFacing) c.rgb *= mix(0.22, 0.66, smoothstep(1.36, 1.48, g_people_rest.y / (L4.a > 0.0 ? max(L4.a, 0.5) : 1.0)));
-        g_people_rough = clamp(nm.b, 0.3, 0.95);
+        // (2027-01-02: at the neck the light does come in; less dark there. And light goes through thin cloth: the lighting knows an
+        //  inside by its roughness, kPeopleInside, and gives it that - a cuff's mouth was a black hole)
+        const bool lining = part != 11 && !gl_FrontFacing;
+        if (lining) c.rgb *= mix(0.60, 0.80, smoothstep(1.36, 1.48, g_people_rest.y / (L4.a > 0.0 ? max(L4.a, 0.5) : 1.0)));
+        g_people_rough = lining ? kPeopleInside : clamp(nm.b, 0.3, 0.95);
         // (THREADS, 2026-12-25: under a light that only grazes the cloth - somebody before a lit window - each thread of a coarse
         //  linen was lit on one flank and black on the other: smears down pale trousers. A yarn is round and furry and passes light
         //  on. What is finer than ~8 texels of the map counts for less than half; folds and seams are as they were.)

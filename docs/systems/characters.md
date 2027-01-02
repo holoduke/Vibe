@@ -2054,6 +2054,18 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
   `lay_over`: a piece of 8 - 450 cm2, six tenths of it with other cloth's outside within 6 mm under it (48 of the 164 bodies: bands, pockets, straps), loses what is folded back under it, its edge runs in a line (12 mm at most, a pocket's
   corner stays) half a millimetre over the cloth, and it takes the bones of the cloth under it (they differed by 0.04 - 0.13: with the elbow at 90 degrees a tenth of the band sank 1 - 3 mm into the sleeve). One that lies there inside out
   (a woman's rolled sleeves) is turned, as `turn_patches` does on the trunk. The simulation's net is still built from the file: it only adds its movement.
+- **What thinning left in the cloth** (2027-01-02; 165 bodies). (1) 3696 points had a normal against every triangle round them: lit from the wrong side, and
+  `cube_skin.vert` took them for the cloth's inside and let the skin win - a hole in a strap. `cloth_lines::stray_normals` gives them their triangles' direction.
+  (2) 4455 triangles have their corners in two parts of the picture, and everything in between lay squeezed on a few millimetres (light dashes and wedges). Only
+  275 can be made whole with another copy of a corner, so `people.glsl` (near program) knows them by their texels per metre, over 6500, and makes plain cloth
+  of them: dyed, or the colours hereabouts when the cloth is printed. (3) The edging strips of the tank top were white whatever its colour: `cloth_lines::edging`
+  shows them the ribbed front of it, and its row of undyed dots is dyed.
+- **Skin under cloth counts further off** (`cube_skin.vert`, 2027-01-02): 7 mm on the trunk, 18 round the neck, where the head's file stands up to 11 mm out of a
+  collar or a strap. Only the depth moves. In front it stops at 1.49 m (rest pose), beside and behind the neck at 1.55: with 1.58 in front the lower lips went
+  behind the teeth.
+- **Checks and stripes are as sharp as the screen near by** (`people.glsl`): what is dyed and what is not ends within a pixel when the picture is magnified.
+  Light comes through thin cloth, so a garment's inside is no longer near black (`kPeopleInside`, `deferred_lighting.frag`). All of this together: 0.05 - 0.09 ms
+  with 112 people close by (people's drawing pass 1.15 -> 1.20 - 1.24 ms, 2560x1421).
 - **Front teeth are mouth**: the two upper ones lie so far forward that they counted as no mouth at all and took the shade of a surface out of doors - two dark blocks behind nearly closed lips. All teeth count as 0.22 deep at least.
 - **Patches of light on hair** (2027-01-02; indoors by day a smooth grey-brown area on black hair, beside locks without any). By `VIBE_DEBUG_NEAR_OCC=3` it is the sun's highlight: `people.glsl` STRANDS gives each hair its own lean, but
   those numbers average out from about a metre off and a whole lock lay one way. GLINTS adds wisps that are a pixel or two wide and some forty long at any distance, leaning to the tip and to the side; near program only, gone by a level

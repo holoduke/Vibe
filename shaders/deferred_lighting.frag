@@ -2097,6 +2097,7 @@ void dl_main(ivec2 frag, float z_buf) {
         float rays = ao / max(pcap, 0.02), caps = pcap / max(p2_fao, 0.02), one = mix(ao, min(min(rays, caps), p2_fao), cloth ? 0.4 : 0.75);
         // (skin: light that has met the cheek and the nose comes into every hollow of a face, sunlight most of all - which these occlusions do not know)
         one = max(one, cloth ? 0.13 : 0.45 * smoothstep(0.02, 0.20, one));
+        if (cloth && roughness > 0.98) one = clamp(one, 0.24, 0.40);      // (a garment's inside: what comes through the cloth, hardly more where it is open)
         ambient_term *= max(vec3(one), ((one * qa + qb) * one + qc) * one) / max(ao_floored, 0.05);
         if (!cloth) {
             float both = mix(pcap, min(caps, p2_fao), 0.75);
