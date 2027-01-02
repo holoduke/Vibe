@@ -328,11 +328,13 @@ void main() {
     // through the person. Many garments also carry patches lying inside out on the cloth (pockets, plackets, turned-up
     // cuffs), so what faces away counts 3 cm further off: any cloth or skin close behind it wins, and an inside is seen
     // only where nothing else is. Only the depth moves, never the picture.
+    // (2027-01-02: and what is sewn on the cloth - a button strip, a pocket, a button: cloth_lines.h, a normal 5 long, a button's 8 - counts 5 mm nearer, a button 9: it lies
+    //  two millimetres up, and over a round belly the wider triangles of the shirt came through it)
     const float region = floor(inUv.x * 0.25);
     if (region == 18.0 || region == 19.0 || region == 26.0 || region == 28.0) {
         const vec3 ray = normalize(wp.xyz - scene.camera_pos.xyz);
         const float away = smoothstep(0.0, 0.2, dot(normalize(vNormal), ray));
-        const vec4 back = pc.mvp * vec4(p + transpose(mat3(pc.model)) * ray * (0.03 * away), 1.0);
+        const vec4 back = pc.mvp * vec4(p + transpose(mat3(pc.model)) * ray * (0.03 * away - 0.00125 * clamp(length(inNormal) - 1.0, 0.0, 7.0)), 1.0);
         gl_Position.z = back.z / back.w * gl_Position.w;
     }
     vColor = pc.color.rgb;

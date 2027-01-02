@@ -2679,9 +2679,10 @@ void dl_main(ivec2 frag, float z_buf) {
             if (road_mesh) pndl = max(road_graze_ndl(dot(N, ld), dot(road_nm, ld), cam_dist), 0.0);      // (road_sheen.glsl: the ground's own rule)
             // (skin: its diffuse reaches past the terminator - people_skin_wrap - so the band just behind it is lit too)
             // (2026-12-10: ... and up to N.L 0.32 by a per-pixel pick, as for the sun - dl_vis.glsl THE HARD EDGE DOWN THE NOSE)
-            bool skin_band = material_id == 4 && (pndl_raw <= 0.04 ||
+            // (hair, 2027-01-02: always from there. Its own head's coarse copy cut the lamps' light on it into hard-edged patches)
+            bool skin_band = material_id == 9 || material_id == 4 && (pndl_raw <= 0.04 ||
                              vl_ign(gl_FragCoord.xy, scene.rt_flags.w * 13, 37.0 + float(s) * 3.0) < 1.0 - smoothstep(0.04, 0.32, pndl_raw));
-            if (pndl <= 0.0 && !(material_id == 4 && pndl_raw > -0.2)) continue;
+            if (pndl <= 0.0 && !((material_id == 4 || material_id == 9) && pndl_raw > -0.2)) continue;
             if (faint_lamp > 0.0 && s != vl_pk_keep && dot(lc, vec3(0.2126, 0.7152, 0.0722)) * pndl * wmul < faint_lamp) continue;
             vec3 lpos = Lr.pos_reach.xyz;
             vec3 to = lpos - world_pos;
@@ -2755,6 +2756,11 @@ void dl_main(ivec2 frag, float z_buf) {
                 pndl = max(pndl, 1e-3);
                 skin_dw = people_skin_wrap(pndl_raw) / pndl;
                 if (pndl_raw <= 0.0) sl = vec3(0.0);
+            }
+            // (hair: the light scattered in it, as the sun's above - it had a wall's plain diffuse here, and dark hair under a lamp was a flat grey-brown)
+            if (material_id == 9) {
+                pndl = max(pndl, 1e-3);
+                skin_dw = people_hair_multi(hair_T, Vv, ld, diff_albedo, 1.0) / max(diff_albedo, vec3(1e-4)) * (kPeopleHairScatter * people_hair_sun(pndl_raw).y / pndl);
             }
             // (brushed metal: the lamp's highlight drawn out across the brush; and a share of the lamp's light as what the
             //  room round it throws back - a reflection ray's hit is lit by the sun and the sky alone, so steel in a lit
