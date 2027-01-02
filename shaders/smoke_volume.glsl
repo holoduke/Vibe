@@ -29,7 +29,7 @@ layout(std140, set = 1, binding = 5) uniform MarchU {
     vec4 misc;          // x render pixels a pixel of the marched picture, each way (1 or 2), y the march's steps times this (the quality), z the marbling (a crease's grey), w the detail left in smoke whose air has come to rest (0..1)
     vec4 org3;          // xyz the FIELD's corner (the third, widest grid; engine/smoke_volume.h), w its cell (m)
     vec4 ext3;          // xyz its size (m), w the march's shortest step in it (m)
-    vec4 fade3;         // x, y the field's fade to nothing at its sides and top (m)
+    vec4 fade3;         // x, y the field's fade to nothing at its sides and top (m), z how much longer the steps in it get a metre further off
     vec4 seed;          // x the simulation's clock (s), yzw the three grids' periods of the carried detail (engine/smoke_volume.h seed_phase)
     vec4 look3;         // x how far the carried noise eats the smoke into lobes, y the grey of thin smoke beside thick, z the lobes' own shade
     vec4 torg;          // THE PARTICLE LAYER's box (ninth round; vk_engine/smoke_tracers.cpp): xyz its corner, w 1 = live

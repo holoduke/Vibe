@@ -372,7 +372,7 @@ void main() {
     vec3 tb0 = (SV.torg.xyz - ro) * inv, tb1 = (SV.torg.xyz + SV.text.xyz - ro) * inv;
     float tt0 = SV.torg.w > 0.5 ? max(max(min(tb0.x, tb1.x), min(tb0.y, tb1.y)), min(tb0.z, tb1.z)) : 1e9;
     float tt1 = SV.torg.w > 0.5 ? min(min(max(tb0.x, tb1.x), max(tb0.y, tb1.y)), max(tb0.z, tb1.z)) : -1e9;
-    #define STEP_AT(t_) (sq * ((t_) > tt0 && (t_) < tt1 ? max(min(SV.look.w, SV.text.w * 1.1), (t_) * 0.004) : (t_) > ti0 && (t_) < ti1 ? max(SV.look.w, (t_) * 0.005) : (t_) > tm0 && (t_) < tm1 ? max(SV.ext2.w, (t_) * 0.008) : max(SV.ext3.w, (t_) * 0.012)))
+    #define STEP_AT(t_) (sq * ((t_) > tt0 && (t_) < tt1 ? max(min(SV.look.w, SV.text.w * 1.1), (t_) * 0.004) : (t_) > ti0 && (t_) < ti1 ? max(SV.look.w, (t_) * 0.005) : (t_) > tm0 && (t_) < tm1 ? max(SV.ext2.w, (t_) * 0.008) : max(SV.ext3.w, (t_) * SV.fade3.z)))
     float t = t0 + 4.0 * STEP_AT(t0) * jit;
 
     vec3 sun = scene.sun_color.rgb * scene.sun_color.a;

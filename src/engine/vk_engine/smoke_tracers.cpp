@@ -232,13 +232,16 @@ FrameOut update(VkDevice, const FrameIn& in) {
         vkCmdFillBuffer(cmd, g.vor, 0, VK_WHOLE_SIZE, 0u);
         barrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
         g.ready_layouts = true;
+        g.budget_trc = bud.tracers; g.budget_vor = bud.vortons; g.trc_head = g.vor_head = 0;
     }
     const bool emitting = in.allowed && bud.tracers > 0 && !in.em.empty();
     g.since_emit = emitting ? 0.0f : g.since_emit + in.dt;
     // (a change of quality, or nothing left alive: start the rings afresh)
     if (bud.tracers != g.budget_trc || bud.vortons != g.budget_vor) {
         g.budget_trc = bud.tracers; g.budget_vor = bud.vortons; g.trc_head = g.vor_head = 0;
-        if (bud.tracers > 0) { vkCmdFillBuffer(cmd, g.trc, 0, VK_WHOLE_SIZE, 0u); vkCmdFillBuffer(cmd, g.vor, 0, VK_WHOLE_SIZE, 0u);
+        if (bud.tracers > 0) {
+            barrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+            vkCmdFillBuffer(cmd, g.trc, 0, VK_WHOLE_SIZE, 0u); vkCmdFillBuffer(cmd, g.vor, 0, VK_WHOLE_SIZE, 0u);
             barrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT); }
     }
     if (!in.allowed || bud.tracers <= 0 || g.since_emit > k.life + 0.5f || in.dt <= 0.0f) return out;

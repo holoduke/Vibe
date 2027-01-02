@@ -238,10 +238,20 @@ constexpr int kRoomLamps = 20;
 struct RoomLamp { glm::vec3 at{0.0f}; float reach = 12.0f; glm::vec3 dir{0.0f, -1.0f, 0.0f}; float cos_outer = 0.0f; glm::vec3 col{0.0f}; float cos_inner = 1.0f; };
 struct Room { bool on = false; int n = 0; RoomLamp lamp[kRoomLamps]; glm::vec3 ambient{0.0f}; float haze = 0.0f, share = 1.0f; };      // haze: what hangs everywhere in the room (1/m); share: all of it, faded in and out
 
+// A STEADY PLUME (2027-01-02, the rocket's cold vapour; the owner: "should be part of fluid dynamic physics", "only if cheap"). It stands in one
+// place and blows evenly, so it has ONE grid, of the cloud's cells, for itself: a third of the memory and a fifth of the sums of a car's three.
+struct SteadyPlume {
+    bool  alone = false;                      // this is one
+    bool  rest = false;                       // none of it can be seen: the grid stays as it is this frame (once it holds the whole plume)
+    bool  slow = false;                       // far off: half the steps
+    float linger = 1.0f;                      // its dilution, against tyre smoke's
+    float weight = 0.0f;                      // cold: it sinks (per density, as Tune::lift lifts)
+};
 struct Inputs {
     Room      room;
 
     bool      on = false;                     // a car is smoking (or did within the last seconds)
+    SteadyPlume plume;                        // what smokes is one steady plume (said anew every frame: smoke_volume.cpp takes it out)
     bool      volume = false;                 // the smoke itself is in the grid and drawn from it (else: the air only, for the particles)
     glm::vec3 focus{0.0f};                    // the middle of the grid's footprint
     glm::vec3 focus_outer{0.0f};              // ... and of the outer grid's
@@ -281,6 +291,21 @@ inline bool fine_flame(const Source& s, glm::vec3 origin) {
 inline glm::vec3 extent_outer() { return extent() * float(kOuterMul); }
 inline glm::vec3 extent_field() { return extent_outer() * float(kOuterMul); }
 inline glm::vec3 extent_of(int level) { return level <= 0 ? extent() : level == 1 ? extent_outer() : extent_field(); }
+
+// The part of a picture of w x h pixels a box can be in, and `pad` more (x, y, width, height; nothing: width 0). The whole picture where the eye is
+// at it or inside. (`vp` turns y over, as the engine's does: world_render.cpp.)
+inline glm::ivec4 picture_rect(const glm::mat4& vp, glm::vec3 lo, glm::vec3 size, int w, int h, int pad) {
+    glm::vec2 a(1e9f), b(-1e9f);
+    for (int i = 0; i < 8; ++i) {
+        const glm::vec4 c = vp * glm::vec4(lo + size * glm::vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2)), 1.0f);
+        if (c.w < 0.5f) return { 0, 0, w, h };
+        const glm::vec2 q(c.x / c.w * 0.5f + 0.5f, c.y / c.w * 0.5f + 0.5f);
+        a = glm::min(a, q); b = glm::max(b, q);
+    }
+    const auto at = [&](float v, int n, int p) { return std::clamp(int(std::floor(std::clamp(v, -1.0f, 2.0f) * float(n))) + p, 0, n); };
+    const int x0 = at(a.x, w, -pad), x1 = at(b.x, w, pad + 1), y0 = at(a.y, h, -pad), y1 = at(b.y, h, pad + 1);
+    return { x0, y0, x1 - x0, y1 - y0 };
+}
 
 // Cell (0,0,0)'s corner, in whole cells: the grid moves in steps so that the smoke in it stays where it
 // is in the world - steps of FOUR cells (one cell of the outer grid: an outer cell is always exactly

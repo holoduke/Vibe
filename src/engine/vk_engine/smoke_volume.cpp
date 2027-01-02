@@ -46,6 +46,7 @@
 #include "engine/log.h"
 #include "engine/jobs.h"
 #include <algorithm>
+#include <utility>
 #include <atomic>
 #include <new>
 #include <cmath>
@@ -155,6 +156,12 @@ struct Tune {
     KindTune kinds;             // the dust's fall, weight and dilution, the albedos of dust and soot (smoke_volume.h; keys settle, sink, ddust)
     FlameTune flame;            // a fire's flame in the fluid: how fast it burns out, its heat, the soot it leaves, its glow (smoke_volume.h; keys fburn, fheat, fsoot, fglow)
 };
+// Cold vapour, not burnt rubber: thin, without soot in its creases, soft lumps - lit like the cloud behind it (2026-12's numbers for tyre smoke
+// gave it grey cracks and a crown burnt out white).
+Tune vapour(Tune t) {
+    t.sigma = 2.0f; t.marble = 0.0f; t.crease = 0.4f; t.powder = 0.0f; t.ero = 0.4f; t.multi = 0.25f; t.sky = 0.33f;
+    return t;
+}
 Tune& tune() {
     static Tune t = [] {
         Tune v;
@@ -187,6 +194,8 @@ struct SmokeVol {
     // THE GRIDS' MEMORY (about 200 MB with the particle layer) is there only while something smokes: made on a worker
     // when a source starts (the smoke begins a few frames later), given back kGridsKeep seconds after the last of it.
     enum Res { None, Making, Ready, Failed } res = None;
+    bool alone = false;                     // a steady plume's (SteadyPlume): the last grid only, with the cloud grid's cells
+    uint64_t made_from = 0;                 // not made anew before this frame: the sets are still read
     jobs::Group res_job;
     std::atomic<bool> res_good{ false };
     bool res_clear = false;                 // just made: into their layout and emptied in this frame's commands
@@ -206,6 +215,7 @@ struct SmokeVol {
     VkPipeline march = VK_NULL_HANDLE, up = VK_NULL_HANDLE, mv = VK_NULL_HANDLE;
     VkImage half_img[2] = {}; VmaAllocation half_alloc[2] = {}; VkImageView half_view[2] = {};
     VkExtent2D half_ext{ 0, 0 };
+    glm::ivec4 patch{ 0 };                  // the part of it that was marched (x, y, width, height)
     int div = 2;                            // render pixels a pixel of the marched picture, each way
     struct Grave { VkImage img; VmaAllocation alloc; VkImageView view; uint64_t frame; };
     std::vector<Grave> grave;
@@ -222,6 +232,7 @@ struct SmokeVol {
     float idle = 99.0f;                     // seconds since a wheel smoked into it
     float idle_fine = 99.0f;                // ... since one smoked inside the finest grid
     bool live = false;                      // any grid is live
+    float moving = 0.0f;                    // ... and has been stepped for this long (s)
     bool volume = false;                    // ... and holds the smoke itself
     float acc = 0.0f;                       // time not yet simulated
     double wind_int[3] = { 0.0, 0.0, 0.0 };
@@ -235,9 +246,9 @@ struct SmokeVol {
 } g_sv;
 
 // ---- THE GRIDS' MEMORY (SmokeVol::res): on a worker. false: no room - the smoke stays particles, nothing else changes.
-bool grids_make(VkDevice dev, VmaAllocator al) {
+bool grids_make(VkDevice dev, VmaAllocator al, bool alone) {
     SmokeVol& G = g_sv;
-    for (int g = 0; g < kLevels; ++g) for (int l = 0; l < kImages; ++l) {
+    for (int g = alone ? kLevels - 1 : 0; g < kLevels; ++g) for (int l = 0; l < kImages; ++l) {
         VkImageCreateInfo ici{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
         ici.imageType = VK_IMAGE_TYPE_3D; ici.format = fmt_of(l); ici.extent = ext_of(l);
         ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -252,20 +263,22 @@ bool grids_make(VkDevice dev, VmaAllocator al) {
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
         if (vkCreateImageView(dev, &vci, nullptr, &G.view[g][l]) != VK_SUCCESS) return false;
     }
-    return smoketrc::make(dev, al);
+    return alone || smoketrc::make(dev, al);
 }
 
 // The sets that name them: written when the grids are new - no frame in flight uses a set then (they rested for long, or never ran).
 void grids_write_sets(VkDevice dev) {
     SmokeVol& G = g_sv;
     constexpr uint32_t kB = 33;
+    // (a steady plume has the last grid alone: it stands in for the others, which nothing reads then)
+    auto view = [&](int g, int l) { return G.view[g][l] ? G.view[g][l] : G.view[kLevels - 1][l]; };
     auto storage = [](uint32_t i) { return (i >= 8 && i < 18) || i == 25 || i == 26 || i == 30; };
     for (uint32_t s = 0; s < kFrameOverlap; ++s) {
         for (int g = 0; g < kLevels; ++g) {
                 VkDescriptorImageInfo ii[32]{};
                 VkWriteDescriptorSet w[kB]{};
                 for (uint32_t i = 0; i < 18; ++i) {
-                    ii[i] = { i < 8 ? G.sampler : VK_NULL_HANDLE, G.view[g][i < 8 ? i : i - 8], VK_IMAGE_LAYOUT_GENERAL };
+                    ii[i] = { i < 8 ? G.sampler : VK_NULL_HANDLE, view(g, i < 8 ? i : i - 8), VK_IMAGE_LAYOUT_GENERAL };
                     w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = G.set[g][s]; w[i].dstBinding = i; w[i].descriptorCount = 1;
                     w[i].descriptorType = i < 8 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
                     w[i].pImageInfo = &ii[i];
@@ -274,20 +287,20 @@ void grids_write_sets(VkDevice dev) {
                 w[18].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[18].dstSet = G.set[g][s]; w[18].dstBinding = 18; w[18].descriptorCount = 1;
                 w[18].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; w[18].pBufferInfo = &bi;
                 const int fine = g > 0 ? g - 1 : g, coarse = g + 1 < kLevels ? g + 1 : g;
-                ii[18] = { G.sampler, G.view[fine][D0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[19] = { G.sampler, G.view[fine][V0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[20] = { G.sampler, G.view[coarse][D0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[21] = { G.sampler, G.view[coarse][V0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[22] = { G.sampler, G.view[g][E0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[23] = { G.sampler, G.view[g][E1], VK_IMAGE_LAYOUT_GENERAL };
-                ii[24] = { VK_NULL_HANDLE, G.view[g][E0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[25] = { VK_NULL_HANDLE, G.view[g][E1], VK_IMAGE_LAYOUT_GENERAL };
-                ii[26] = { G.sampler, G.view[fine][E0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[27] = { G.sampler, G.view[coarse][E0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[28] = { G.sampler, G.view[g][T0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[29] = { VK_NULL_HANDLE, G.view[g][T0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[30] = { G.sampler, G.view[fine][T0], VK_IMAGE_LAYOUT_GENERAL };
-                ii[31] = { G.sampler, G.view[coarse][T0], VK_IMAGE_LAYOUT_GENERAL };
+                ii[18] = { G.sampler, view(fine, D0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[19] = { G.sampler, view(fine, V0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[20] = { G.sampler, view(coarse, D0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[21] = { G.sampler, view(coarse, V0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[22] = { G.sampler, view(g, E0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[23] = { G.sampler, view(g, E1), VK_IMAGE_LAYOUT_GENERAL };
+                ii[24] = { VK_NULL_HANDLE, view(g, E0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[25] = { VK_NULL_HANDLE, view(g, E1), VK_IMAGE_LAYOUT_GENERAL };
+                ii[26] = { G.sampler, view(fine, E0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[27] = { G.sampler, view(coarse, E0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[28] = { G.sampler, view(g, T0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[29] = { VK_NULL_HANDLE, view(g, T0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[30] = { G.sampler, view(fine, T0), VK_IMAGE_LAYOUT_GENERAL };
+                ii[31] = { G.sampler, view(coarse, T0), VK_IMAGE_LAYOUT_GENERAL };
                 for (uint32_t i = 19; i < kB; ++i) {
                     w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = G.set[g][s]; w[i].dstBinding = i; w[i].descriptorCount = 1;
                     w[i].descriptorType = storage(i) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = &ii[i - 1];
@@ -296,11 +309,11 @@ void grids_write_sets(VkDevice dev) {
         }
         {
             // (6 and 7 - the marched picture - are written each frame it is made: it follows the render size)
-            VkDescriptorImageInfo mi[15] = { { G.sampler, G.view[0][D0], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[0][LIGHT], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[0][LIGHT2], VK_IMAGE_LAYOUT_GENERAL },
-                                             { G.noise_sampler, G.noise_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { G.sampler, G.view[0][V0], VK_IMAGE_LAYOUT_GENERAL },
-                                             { G.sampler, G.view[1][D0], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[1][LIGHT], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[1][LIGHT2], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[1][V0], VK_IMAGE_LAYOUT_GENERAL },
-                                             { G.sampler, G.view[2][D0], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[2][LIGHT], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[2][LIGHT2], VK_IMAGE_LAYOUT_GENERAL },
-                                             { G.sampler, G.view[0][E0], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[1][E0], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[2][E0], VK_IMAGE_LAYOUT_GENERAL } };
+            VkDescriptorImageInfo mi[15] = { { G.sampler, view(0, D0), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(0, LIGHT), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(0, LIGHT2), VK_IMAGE_LAYOUT_GENERAL },
+                                             { G.noise_sampler, G.noise_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { G.sampler, view(0, V0), VK_IMAGE_LAYOUT_GENERAL },
+                                             { G.sampler, view(1, D0), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(1, LIGHT), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(1, LIGHT2), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(1, V0), VK_IMAGE_LAYOUT_GENERAL },
+                                             { G.sampler, view(2, D0), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(2, LIGHT), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(2, LIGHT2), VK_IMAGE_LAYOUT_GENERAL },
+                                             { G.sampler, view(0, E0), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(1, E0), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(2, E0), VK_IMAGE_LAYOUT_GENERAL } };
             VkWriteDescriptorSet mw[16]{};
             for (uint32_t i = 0; i < 15; ++i) {
                 mw[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; mw[i].dstSet = G.mset[s]; mw[i].dstBinding = i < 5 ? i : i + 3; mw[i].descriptorCount = 1;
@@ -311,7 +324,7 @@ void grids_write_sets(VkDevice dev) {
             mw[15].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; mw[15].pBufferInfo = &mb;
             vkUpdateDescriptorSets(dev, 16, mw, 0, nullptr);
             // (20..22: the three grids' dust and soot - 2026-12-04, the kinds of smoke)
-            VkDescriptorImageInfo ki[3] = { { G.sampler, G.view[0][T0], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[1][T0], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, G.view[2][T0], VK_IMAGE_LAYOUT_GENERAL } };
+            VkDescriptorImageInfo ki[3] = { { G.sampler, view(0, T0), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(1, T0), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, view(2, T0), VK_IMAGE_LAYOUT_GENERAL } };
             VkWriteDescriptorSet kw[3]{};
             for (uint32_t i = 0; i < 3; ++i) {
                 kw[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; kw[i].dstSet = G.mset[s]; kw[i].dstBinding = 20 + i; kw[i].descriptorCount = 1;
@@ -320,10 +333,10 @@ void grids_write_sets(VkDevice dev) {
             vkUpdateDescriptorSets(dev, 3, kw, 0, nullptr);
         }
     }
-    smoketrc::write_sets(dev, G.sampler, G.view[0][V0], G.view[0][D0]);
+    if (!G.alone) smoketrc::write_sets(dev, G.sampler, view(0, V0), view(0, D0));
     for (uint32_t s = 0; s < kFrameOverlap; ++s) {
-        const VkImageView tv = smoketrc::density_view(), tl = smoketrc::light_view();
-        VkDescriptorImageInfo ti[2] = { { G.sampler, tv ? tv : G.view[0][P0], VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, tl ? tl : G.view[0][P0], VK_IMAGE_LAYOUT_GENERAL } };
+        const VkImageView tv = G.alone ? VK_NULL_HANDLE : smoketrc::density_view(), tl = G.alone ? VK_NULL_HANDLE : smoketrc::light_view();
+        VkDescriptorImageInfo ti[2] = { { G.sampler, tv ? tv : view(0, P0), VK_IMAGE_LAYOUT_GENERAL }, { G.sampler, tl ? tl : view(0, P0), VK_IMAGE_LAYOUT_GENERAL } };
         VkWriteDescriptorSet tw[2]{};
         for (uint32_t k = 0; k < 2; ++k) {
             tw[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; tw[k].dstSet = G.mset[s]; tw[k].dstBinding = 18 + k; tw[k].descriptorCount = 1;
@@ -660,7 +673,7 @@ void SmokeSys::smoke_volume_bind(VkDescriptorSet set) {
     SmokeVol& G = g_sv;
     // (no grids now: a small picture that is always there - the particles do not read it, smoke_volume_update said 0)
     const bool air = G.res == SmokeVol::Ready;
-    VkDescriptorImageInfo ii[2] = { { G.sampler, air ? G.view[0][V0] : G.noise_view, air ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { G.book_sampler, G.book_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+    VkDescriptorImageInfo ii[2] = { { G.sampler, air ? (G.view[0][V0] ? G.view[0][V0] : G.view[kLevels - 1][V0]) : G.noise_view, air ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { G.book_sampler, G.book_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
     VkWriteDescriptorSet w[2]{};
     for (uint32_t i = 0; i < 2; ++i) {
         w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = set; w[i].dstBinding = 15 + i; w[i].descriptorCount = 1;
@@ -685,8 +698,22 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
         } else ++i;
     smoketrc::reap(eng.device_, eng.frame_number_);
     if (!G.ok || !G.pipeline || smoke_air() == 0) return glm::vec4(0.0f);
+    // (A STEADY PLUME OUT OF SIGHT RESTS, 2027-01-02: the rocket's vapour, 75 m over the heads of everybody on the pad, was half a millisecond a
+    //  frame. Not before its air has been moving for a while: who looks up sees it as it always is, never as it begins)
+    const SteadyPlume plume = std::exchange(inputs().plume, {});
+    if (!G.live) G.moving = 0.0f;
+    if (plume.rest && G.moving > 8.0f) { outer_corner() = field_corner() = glm::vec4(0.0f); return glm::vec4(0.0f); }
+    G.moving += dt;
     const Inputs& in = inputs();
-    const Tune& T = tune();
+    // (one grid or three: made anew for the other kind, once the frames that read the old ones are through)
+    if (in.on && plume.alone != G.alone && G.res != SmokeVol::Making) {
+        if (G.res == SmokeVol::Ready) grids_release(eng.frame_number_);
+        G.res = SmokeVol::None; G.alone = plume.alone; G.made_from = eng.frame_number_ + kFrameOverlap + 1;
+        G.live = false; G.acc = 0.0f; G.rolls.clear();
+        for (int g = 0; g < kLevels; ++g) { G.lives[g] = false; G.owed[g] = 0.0f; }
+    }
+    static const Tune cold = vapour(tune());
+    const Tune& T = plume.alone ? cold : tune();
     const Detail& Q = detail_of(smoke_detail());
     const glm::vec3 wind = in.room.on ? glm::vec3(0.0f) : test_wind(eng.wind_vel_);
     const bool volume = in.volume && smoke_volume_wanted();
@@ -711,7 +738,9 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
     // nothing is left (seventh round: 5 - 13 s by the wind; it was 18 s for the finest and 75 s for the others, idle steps of a
     // cloud long gone). The finest rests with the others: what it holds near a tyre is the densest. Nothing live: no passes.
     if (G.res == SmokeVol::Failed && (G.failed += dt) > kGridsKeep) G.res = SmokeVol::None;
-    const float rest_after = volume ? clear_after(glm::length(wind), T.dil) : 12.0f, rest_fine = rest_after;
+    Dilution dil = T.dil;
+    dil.base *= plume.linger; dil.wind *= plume.linger; dil.turb *= plume.linger;
+    const float rest_after = volume ? clear_after(glm::length(wind), dil) : 12.0f, rest_fine = rest_after;
     if (G.idle > rest_after || !in.on) {
         if (G.live) {
             // (what is left in the pictures is not the next smoke's: read as empty when a grid is next used - the shift is a jump)
@@ -728,20 +757,20 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
         return glm::vec4(0.0f);
     }
     G.rested = 0.0;
-    if (G.res == SmokeVol::None) {
+    if (G.res == SmokeVol::None && eng.frame_number_ >= G.made_from) {
         G.res = SmokeVol::Making;
-        jobs::run_long(G.res_job, [dev = eng.device_, al = eng.allocator_] { g_sv.res_good = grids_make(dev, al); });
+        jobs::run_long(G.res_job, [dev = eng.device_, al = eng.allocator_] { g_sv.res_good = grids_make(dev, al, g_sv.alone); });
     }
     if (G.res == SmokeVol::Making && !G.res_job.busy()) {
         if (G.res_good) { grids_write_sets(eng.device_); G.res = SmokeVol::Ready; G.res_clear = true; }
         else { grids_release(eng.frame_number_); G.res = SmokeVol::Failed; G.failed = 0.0; log::warnf("[smoke] no video memory for the smoke's grids - particles only"); }
     }
-    if (G.res != SmokeVol::Ready) { outer_corner() = field_corner() = glm::vec4(0.0f); return glm::vec4(0.0f); }
+    if (G.res != SmokeVol::Ready || plume.alone != G.alone) { outer_corner() = field_corner() = glm::vec4(0.0f); return glm::vec4(0.0f); }
     if (G.res_clear) {
         G.res_clear = false;
         VkClearColorValue zero{};
         const VkImageSubresourceRange all{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        for (int g = 0; g < kLevels; ++g) for (int l = 0; l < kImages; ++l) {
+        for (int g = G.alone ? kLevels - 1 : 0; g < kLevels; ++g) for (int l = 0; l < kImages; ++l) {
             vkinit::transition_image(cmd, G.image[g][l], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
             vkCmdClearColorImage(cmd, G.image[g][l], VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &all);
         }
@@ -753,13 +782,16 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
         cd.memoryBarrierCount = 1; cd.pMemoryBarriers = &cb;
         vkCmdPipelineBarrier2(cmd, &cd);
     }
-    const bool want[kLevels] = { G.idle_fine <= rest_fine, volume, volume };
+    const bool want[kLevels] = { G.idle_fine <= rest_fine && !G.alone, volume && !G.alone, volume };
     if (!want[0]) G.lives[0] = false;
     if (!volume) { G.lives[1] = G.lives[2] = false; G.owed[1] = G.owed[2] = 0.0f; }
     float dts = kStep;
     int steps = dt > 0.0f ? steps_for(G.acc, dt, dts) : 0;
     if (steps > Q.max_steps) { dts = std::min(dts * float(steps) / float(Q.max_steps), 2.0f * kStep); steps = Q.max_steps; }
-    const glm::ivec3 cnew[kLevels] = { origin_cell(in.focus, in.floor_y), origin_cell_outer(in.focus_outer, in.floor_y), origin_cell_field(in.focus_field, in.floor_y) };
+    // (a steady plume's one grid is the last of the three - the one the march walks through - with the cloud grid's cells and place)
+    const int last = G.alone ? 1 : 2;
+    const glm::ivec3 cnew[kLevels] = { origin_cell(in.focus, in.floor_y), origin_cell_outer(in.focus_outer, in.floor_y),
+                                       G.alone ? origin_cell_outer(in.focus_outer, in.floor_y) : origin_cell_field(in.focus_field, in.floor_y) };
     if (steps > 0) {
         G.live = true; G.volume = volume;
         G.clock = std::fmod(G.clock + dts * float(steps), 1000.0f);
@@ -806,10 +838,10 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
         }
         u.floor_pl = glm::vec4(in.floor_n, in.floor_d);
         u.par2 = glm::vec4(T.rate, T.sigma, float(nl), G.clock);
-        u.par3 = glm::vec4(T.shell, T.drag, T.rough, T.lift);
+        u.par3 = glm::vec4(T.shell, T.drag, T.rough, T.lift - plume.weight);
         u.par4 = glm::vec4(T.swell, T.eddy, T.gust, seed_period(0));
         u.par5 = glm::vec4(T.puff, T.puffhz, T.reach, T.kturb);
-        u.dil = glm::vec4(T.dil.base, T.dil.wind, T.dil.turb, T.dil.spread);
+        u.dil = glm::vec4(dil.base, dil.wind, dil.turb, dil.spread);
         if (in.room.on) u.dil *= glm::vec4(0.30f, 1.0f, 0.5f, 1.0f);      // (nothing blows it away in a cellar: it hangs)
         u.dil2 = glm::vec4(T.dil.half, T.dil.fade, T.dil.faint, T.dil.floor);
         u.swirl = glm::vec4(float(G.rolls.size()), T.rollf, T.slow, T.flame.heat);
@@ -858,11 +890,11 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
         u.fine_fade = glm::vec4(kFadeSide, kFadeTop, 0.0f, 0.0f);
         std::memcpy(G.ubo_ptr[1][slot], &u, sizeof(u));
         vmaFlushAllocation(eng.allocator_, G.ubo_alloc[1][slot], 0, VK_WHOLE_SIZE);
-        ground(in.floor_field, floor_first_field(cnew[2]), false);
+        if (!G.alone) ground(in.floor_field, floor_first_field(cnew[2]), false);
         // (the field's ground is its own lattice everywhere: the car's plane, good for 4 m, is not laid over 1.6 m cells)
         u.car = glm::vec4(in.car.x, -1.0e6f, in.car.z, 0.0f);
         u.car.x += 1.0e6f;
-        u.par = glm::vec4(T.buoy, T.conf3, T.damp, 0.0f);
+        u.par = glm::vec4(T.buoy, G.alone ? T.conf2 : T.conf3, T.damp, 0.0f);
         u.par4.w = seed_period(2);
         u.fine_fade = glm::vec4(kOuterFadeSide, kOuterFadeTop, 0.0f, 0.0f);
         std::memcpy(G.ubo_ptr[2][slot], &u, sizeof(u));
@@ -886,8 +918,8 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
             if (bound != g) { vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, G.layout, 0, 1, &G.set[g][slot], 0, nullptr); bound = g; }
             vkCmdPipelineBarrier2(cmd, &dep);
             mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-            pc.org = glm::vec4(origin_world_of(g, G.cell[g]), step);
-            pc.grid = glm::vec4(cell_of(g), 0.0f, float(mode), float(psrc));
+            pc.org = glm::vec4(origin_world_of(std::min(g, last), G.cell[g]), step);
+            pc.grid = glm::vec4(cell_of(std::min(g, last)), 0.0f, float(mode), float(psrc));
             pc.shift = glm::ivec4(shift, g);
             pc.fine = g > 0 && G.lives[g - 1] ? glm::vec4(origin_world_of(g - 1, G.cell[g - 1]), cell_of(g - 1)) : glm::vec4(0.0f);
             pc.coarse = g + 1 < kLevels && G.lives[g + 1] ? glm::vec4(origin_world_of(g + 1, G.cell[g + 1]), cell_of(g + 1)) : glm::vec4(0.0f);
@@ -919,7 +951,7 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
             for (int g = 0; g < kLevels; ++g) {
                 if (!want[g]) continue;
                 G.owed[g] += dts;
-                if (!level_steps(g, G.step_n)) continue;
+                if (!level_steps(G.alone && !plume.slow ? std::min(g, last) : g, G.step_n)) continue;
                 step_grid(g, std::min(G.owed[g], (g == 0 ? 2.0f : g == 1 ? 4.0f : 8.0f) * kStep));
                 G.owed[g] = 0.0f; stepped[g] = true;
             }
@@ -936,15 +968,15 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
     const glm::vec4 nowhere(0.0f, -1.0e6f, 0.0f, 0.0f);
     const glm::vec3 org = G.lives[0] ? origin_world(G.cell[0]) : glm::vec3(nowhere);
     const glm::vec3 org2 = G.lives[1] ? origin_world_outer(G.cell[1]) : glm::vec3(nowhere);
-    const glm::vec3 org3 = G.lives[2] ? origin_world_field(G.cell[2]) : glm::vec3(nowhere);
+    const glm::vec3 org3 = G.lives[2] ? origin_world_of(last, G.cell[2]) : glm::vec3(nowhere);
     const bool draw = G.volume && volume && G.lives[2] && G.march && G.up;
     outer_corner() = glm::vec4(org2, draw && G.lives[1] ? 1.0f : 0.0f);
-    field_corner() = glm::vec4(org3, draw ? 1.0f : 0.0f);
+    field_corner() = glm::vec4(org3, draw && !G.alone ? 1.0f : 0.0f);
 
     // ---- THE PARTICLE LAYER (ninth round; smoke_tracers.cpp): the wheels of the car the finest grid serves emit tracers and
     //      vortons; they go with the finest grid's air and are splatted into the detail box the march reads
     smoketrc::FrameOut trc_out;
-    {
+    if (!G.alone) {
         smoketrc::FrameIn ti;
         ti.cmd = cmd; ti.slot = slot; ti.dt = dt; ti.frame = eng.frame_number_;
         ti.grid_org = org; ti.grid_ext = extent(); ti.grid_cell = kCell;
@@ -1070,9 +1102,10 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
             m.cab_z[i] = glm::vec4(b.z, b.half.z);
             m.cab_y[i] = glm::vec4(glm::cross(b.z, b.x), b.half.y);
         }
-        m.org3 = glm::vec4(org3, kCellField);
-        m.ext3 = glm::vec4(extent_field(), T.step3);
-        m.fade3 = glm::vec4(kFieldFadeSide, kFieldFadeTop, 0.0f, 0.0f);
+        m.org3 = glm::vec4(org3, cell_of(last));
+        m.ext3 = glm::vec4(extent_of(last), G.alone ? 1.6f * T.step2 : T.step3);
+        m.fade3 = glm::vec4(G.alone ? kOuterFadeSide : kFieldFadeSide, G.alone ? kOuterFadeTop : kFieldFadeTop,
+                            G.alone ? 0.0012f : 0.012f, 0.0f);      // (a plume a few metres across, seen from far: a long step would pass over it)
         if (in.room.on) {      // (a room's fog is a veil, not a tyre's wall of smoke: thinner, no shadow of the sun on the floor)
             m.par.x *= 0.075f * std::max(in.room.share, 1e-3f); m.par.w = 0.0f; m.room_haze = glm::vec4(in.room.haze * in.room.share, float(std::fmod(double(eng.anim_time_) * 0.35, 4096.0)), 0.0f, 0.0f); m.misc.y *= 2.3f; m.look3.x *= 0.4f; m.misc.z *= 0.3f;      // (soft banks, not a tyre's sharp curls: in a lamp's beam those were a hatch of specks)
                   // (thin: longer steps lose nothing)
@@ -1099,7 +1132,9 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
         ri.colorAttachmentCount = 2; ri.pColorAttachments = ca;
         vkCmdBeginRendering(cmd, &ri);
         VkViewport vpt{ 0.0f, 0.0f, float(G.half_ext.width), float(G.half_ext.height), 0.0f, 1.0f };
-        VkRect2D sc{ { 0, 0 }, G.half_ext };
+        // (a steady plume: only where its grid is in the picture - a patch of it, from most places)
+        G.patch = G.alone ? picture_rect(fv.vp, org3, extent_of(last), int(G.half_ext.width), int(G.half_ext.height), 4) : glm::ivec4(0, 0, G.half_ext.width, G.half_ext.height);
+        const VkRect2D sc{ { G.patch.x, G.patch.y }, { uint32_t(G.patch.z), uint32_t(G.patch.w) } };
         vkCmdSetViewport(cmd, 0, 1, &vpt);
         vkCmdSetScissor(cmd, 0, 1, &sc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.march);
@@ -1151,6 +1186,17 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
     return glm::vec4(org, G.lives[0] ? 1.0f : 0.0f);
 }
 
+// Where the marched patch is brought up, in render pixels: a little inside it - what lies round it was never written.
+static VkRect2D brought_up(VkExtent2D e) {
+    const SmokeVol& G = g_sv;
+    if (!G.alone) return { { 0, 0 }, e };
+    const int w = int(e.width), h = int(e.height), in = 2;
+    const int x0 = G.patch.x > 0 ? (G.patch.x + in) * G.div : 0, y0 = G.patch.y > 0 ? (G.patch.y + in) * G.div : 0;
+    const int x1 = G.patch.x + G.patch.z < int(G.half_ext.width) ? (G.patch.x + G.patch.z - in) * G.div : w;
+    const int y1 = G.patch.y + G.patch.w < int(G.half_ext.height) ? (G.patch.y + G.patch.w - in) * G.div : h;
+    return { { std::min(x0, w), std::min(y0, h) }, { uint32_t(std::max(std::min(x1, w) - x0, 0)), uint32_t(std::max(std::min(y1, h) - y0, 0)) } };
+}
+
 // In the FX pass (gpu_particles_draw, after the half-size puffs): the marched volume over the lit picture.
 void SmokeSys::smoke_volume_draw(VkCommandBuffer cmd) {
     SmokeVol& G = g_sv;
@@ -1159,7 +1205,10 @@ void SmokeSys::smoke_volume_draw(VkCommandBuffer cmd) {
     VkDescriptorSet sets[2] = { eng.scene_desc_set_, G.mset[slot] };
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.up);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.mlayout, 0, 2, sets, 0, nullptr);
+    const VkRect2D all{ { 0, 0 }, eng.render_extent_ }, sc = brought_up(eng.render_extent_);
+    if (G.alone) vkCmdSetScissor(cmd, 0, 1, &sc);
     vkCmdDraw(cmd, 3, 1, 0, 0);
+    if (G.alone) vkCmdSetScissor(cmd, 0, 1, &all);
 }
 
 // After the FX pass: the smoke's own motion vectors where it covers the picture (smoke_mv.frag).
@@ -1182,7 +1231,7 @@ void SmokeSys::smoke_volume_motion(VkCommandBuffer cmd) {
     ri.colorAttachmentCount = 1; ri.pColorAttachments = &ca;
     vkCmdBeginRendering(cmd, &ri);
     VkViewport vpt{ 0.0f, 0.0f, float(eng.render_extent_.width), float(eng.render_extent_.height), 0.0f, 1.0f };
-    VkRect2D sc{ { 0, 0 }, eng.render_extent_ };
+    const VkRect2D sc = brought_up(eng.render_extent_);
     vkCmdSetViewport(cmd, 0, 1, &vpt);
     vkCmdSetScissor(cmd, 0, 1, &sc);
     VkDescriptorSet sets[2] = { eng.scene_desc_set_, G.mset[slot] };
