@@ -6,6 +6,7 @@
 #include "veg_slots.glsl"
 #include "forest_transition.glsl"
 #include "forest_material.glsl"
+#include "bark_relief.glsl"   // (kBarkOutlineFar)
 #include "veg_void.glsl"      // (veg_spray_void)
 #include "value_noise.glsl"   // (tnoise)
 // GPU-driven vegetation / rock instances (vegetation.cpp). Draws come from
@@ -348,7 +349,9 @@ void main() {
         vShellBase    = I.pos_scale.xyz;
         vObjectNormal = vec3(s, ysq, I.rot_arch_phase.x);
     }
-    if (depth_only) return;
+    // (the depth pass needs the bark's place on the wood only where it cuts the outline with it: bark_relief.glsl)
+    vec3 to_eye = scene.camera_pos.xyz - wp;
+    if (depth_only && ((scene.rm_perf.flags & 16777216) == 0 || mat0 != 0 || dot(to_eye, to_eye) > kBarkOutlineFar * kBarkOutlineFar)) return;
     if (mat0 == 7) vShellBase = vec3(air, tnoise(I.pos_scale.xz * 0.07 + vec2(3.1, 7.7)));      // what a leaf pixel would work out again and again: the air round its spray, its tree's hue (cube.frag)
     if (matRaw == 8 && inUv.y < 8.0 && pc.model[2].w > 0.5) {
         // forest_bark.h. Interpolate around the wrap without a duplicate
@@ -364,6 +367,8 @@ void main() {
         vObjectPos = Pl * vec3(s, s * ysq, s);
         vUv.x = 3.0 + smoothstep(0.02, 0.22, (inUv.y - 8.0) / 0.45);
     }
+
+    if (depth_only) return;
 
     vPrevClip = pc.prev_mvp * vec4(wp_prev, 1.0);
     int mat = mat0;

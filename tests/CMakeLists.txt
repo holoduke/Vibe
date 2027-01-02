@@ -17,6 +17,7 @@ add_executable(vibe_tests
     test_tex_format.cpp
     test_gi_cache_rule.cpp
     test_site_store.cpp
+    test_bark_relief.cpp
     test_light_vis_rule.cpp
     test_renderer_budget.cpp
     test_render_streaming.cpp

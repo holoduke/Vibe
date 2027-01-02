@@ -509,7 +509,11 @@ TEST_CASE("bark follows the arc of a tapered fork across the seam without changi
         CHECK(vibe::veglod::element_priority(mesh.verts[i].u,v)==vibe::veglod::element_priority(mesh.verts[i].u,8.f));
         const auto packed = unsigned((v-7.5f)*2097152.f);
         CHECK((packed&127u)==(i%4)*32u);
-        CHECK((packed>>7)==cm[i/4]);
+        // (the ring's distance, and how far this point of it lies ahead: a ring may stand slanted on its limb)
+        const glm::vec3 along = i<8 ? glm::vec3(0,1,0) : i<12 ? glm::vec3(.6f,.8f,0) : glm::vec3(1,0,0);
+        const glm::vec3 centre = i<4 ? glm::vec3(0) : i<8 ? glm::vec3(0,2,0) : i<12 ? glm::vec3(3,6,0) : i<16 ? glm::vec3(0,2,0) : glm::vec3(1,2,0);
+        const float want = std::max(float(cm[i/4])+100.f*glm::dot(mesh.verts[i].p-centre,along),0.f);
+        CHECK(std::abs(float(packed>>7)-want)<=.51f);
     }
     CHECK(bark::tube(8.f));
     CHECK_FALSE(bark::tube(7.f));

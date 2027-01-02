@@ -10,6 +10,7 @@
 #include "engine/globe.h"
 #include "engine/terrain.h"
 #include <glm/packing.hpp>
+#include "engine/vk_engine/bark_relief.h"
 #include "engine/vk_engine/systems/live_screens.h"
 #include "engine/vk_engine/systems/charter.h"
 #include "engine/vk_engine/settings_types.h"
@@ -1757,6 +1758,7 @@ void VulkanEngine::update_scene_ubo() {
                                  ([]{ static const bool off = std::getenv("VIBE_NO_STONE_SKY") != nullptr; return off; }() ? 262144 : 0) |      // VIBE_NO_STONE_SKY=1: stones and mesh feet near the ground keep their own open sky light instead of the ground's baked horizon visibility, and the stones' blend with the ground (stoneblend, 2026-12-13: deferred_lighting.frag, scatter.frag) is off - the "before" pictures
                                  (g_vibe_near_mode == 1 ? 524288 : g_vibe_near_mode == 2 ? 1048576 : g_vibe_near_mode == 3 ? 2097152 : g_vibe_near_mode == 4 ? 3145728 : g_vibe_near_mode == 5 ? 2621440 : 0) |      // VIBE_NO_NEAR_OCC=1: no 1.5 m occlusion rays on up-facing surfaces (deferred_lighting.frag near_occ) and no object occlusion on the raymarched ground's bounce light (terrain_rm_main_gi.glsl) - as before 2026-12-14
                                  (std::clamp(int(std::lround(-g_texture_sampler_ci.mipLodBias * 4.0f)), 0, 15) << 8) |      // (the texture sampler's mip bias under an upscaler, in quarters: RM_TEX_BIAS, terrain_rm_heightfield.glsl)
+                                 (bark_relief::on() ? bark_relief::kSceneBit : 0) |      // (bark with furrows near the eye: bark_relief.h)
                                  ((tr_march_prepass_on() && !tr_use_lowres() && rt_.terrain_rm_start_at_hit) ? 8 : 0),
                              float(tr_->march_div),
                              rt_.terrain_rm_converge,
