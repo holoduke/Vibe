@@ -52,6 +52,7 @@ struct SkinData {
             for (int k=0;k<4;++k) { b[k]=float(v.b[k]==kOwnRow ? kOwnRow : std::min<uint8_t>(v.b[k],uint8_t(nb-1))); w[k]=v.w[k]/255.f; }
             skin[i] = {glm::vec3(b[0],b[1],b[2]),glm::vec3(b[3],w[0],w[1]),glm::vec2(w[2],w[3])};
         }
+        cloth_lines::turn_patches(rest, indices);
         cloth_lines::buttons(rest, skin, indices);
         hair_line::mark(rest, indices, scale);       // (how near the edge of the haircut: in the normal's length)
         cloth_lines::straighten(rest, indices);      // (button strips, collars and hems: a line, not a zigzag)

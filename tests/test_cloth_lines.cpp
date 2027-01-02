@@ -53,6 +53,34 @@ TEST_CASE("cloth lines: a button lies flat on the cloth with its face in front",
     for (size_t k = 0; k < 16; ++k) CHECK(v[from + k].position == laid[from + k].position);      // (and stays round)
 }
 
+TEST_CASE("cloth lines: a button strip that lies inside out is turned, the lining of a double cloth is not", "[clothlines]") {
+    std::vector<Vertex> v; std::vector<uint32_t> idx;
+    // (sheets before the chest at z = at; `out`: it looks away from the body, -z)
+    const auto sheet = [&](float x0, float wide, float at, bool out) {
+        const uint32_t from = uint32_t(v.size());
+        for (int y = 0; y <= 10; ++y) for (int x = 0; x <= 4; ++x)
+            v.push_back({ glm::vec3(x0 + wide * 0.25f * float(x), 1.1f + 0.02f * float(y), at), glm::vec3(0, 0, out ? -1 : 1), glm::vec2(72.5f, 0.5f) });
+        for (uint32_t y = 0; y < 10; ++y) for (uint32_t x = 0; x < 4; ++x) {
+            const uint32_t a = from + y * 5 + x;
+            for (uint32_t i : { a, a + 1, a + 6, a, a + 6, a + 5 }) idx.push_back(i);
+            if (out) { std::swap(idx[idx.size() - 1], idx[idx.size() - 2]); std::swap(idx[idx.size() - 4], idx[idx.size() - 5]); }
+        }
+        return from;
+    };
+    sheet(-0.12f, 0.24f, -0.150f, true);                                                            // the shirt
+    const uint32_t strip_ = sheet(-0.012f, 0.024f, -0.1525f, false);                                // the strip, inside out
+    for (uint32_t i = strip_; i < strip_ + 55; ++i) v[i].uv = { 73.0f, 0.5f };
+    const uint32_t foot = uint32_t(v.size());                                                       // (sewn to the shirt: a point of its edge lies on one of the shirt's)
+    v.push_back({ v[1].position, glm::vec3(0, 0, 1), glm::vec2(73.0f, 0.5f) });
+    for (uint32_t i : { strip_, strip_ + 5, foot }) idx.push_back(i);
+    const uint32_t lining = sheet(0.05f, 0.06f, -0.1520f, false), pocket = sheet(0.05f, 0.06f, -0.1540f, true);      // a pocket of two layers
+    CHECK(cloth_lines::turn_patches(v, idx) == 81);
+    CHECK(v[strip_].normal.z == -cloth_lines::kSewn);
+    CHECK(v[lining].normal.z == 1.0f);
+    CHECK(v[pocket].normal.z == -1.0f);
+    CHECK(cloth_lines::turn_patches(v, idx) == 0);      // (once is enough)
+}
+
 TEST_CASE("hair line: marked where the hair ends over the face, not at the crown", "[clothlines]") {
     std::vector<Vertex> v; std::vector<uint32_t> idx;
     // a cap of hair over a round head: from 30 degrees above the eyes up and over
