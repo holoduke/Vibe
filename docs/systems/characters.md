@@ -2048,6 +2048,11 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
   when at least 0.4 of it looks at the body and most of that has the shirt's outside under 8 mm below it and nothing over it (measured: strips 0.66 - 0.69, no sleeve or collar near it). Its normals get 5 long and a button's 8:
   `cube_skin.vert` counts such cloth 5 and 9 mm nearer, or the shirt's wide triangles come through the strip over a round belly. Left: a small crease with a hairline in one blue shirt's strip, folded so as it was made.
 - **Front teeth are mouth**: the two upper ones lie so far forward that they counted as no mouth at all and took the shade of a surface out of doors - two dark blocks behind nearly closed lips. All teeth count as 0.22 deep at least.
+- **Patches of light on hair** (2027-01-02; indoors by day a smooth grey-brown area on black hair, beside locks without any). By `VIBE_DEBUG_NEAR_OCC=3` it is the sun's highlight: `people.glsl` STRANDS gives each hair its own lean, but
+  those numbers average out from about a metre off and a whole lock lay one way. GLINTS adds wisps that are a pixel or two wide and some forty long at any distance, leaning to the tip and to the side; near program only, gone by a level
+  of detail of 3.9. Four noises cost 0.11 ms with 112 people from 3 m, two cost 0.02 (measuring noise 0.03). Faded out from a level of 2 on it did next to nothing: hair seen from 1 m is at 2 - 3 already.
+  A noise mixed over two sizes must give the same numbers at a whole step of the distance (no offset between the two), or a seam runs over the head; the haircut's edge had that mistake too.
+  Lamps light hair with the sun's scattering now (it had a wall's plain diffuse), and hair asks the sun and the lamps whether they reach the person, never its own head's coarse copy.
 - **Cloth lights cloth** (`deferred_lighting.frag`, SKIN LIGHTS SKIN): the cubic for light going round in a hollow for garments too; armpits and folds in the shade keep their colour. The inside of a collar stays near black: every
   ray there meets the body, so the pixel counts as a closed room (`sky_vis` and `open_k` both 0). Lifting it by a share of the open sky was tried and did nothing for that reason.
 - Cost of these three with 112 people from 3 m: 13.55 -> 13.59 ms (noise 0.03).

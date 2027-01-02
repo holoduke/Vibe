@@ -187,10 +187,11 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
         // sun, on the other nothing. Between N.L 0.04 and 0.32 skin now asks either question, picked per pixel and frame by
         // how far it is turned from the sun (all "does the sun reach the person" at 0.04, all "from the skin" at 0.32): the
         // temporal filter and the skin's blur make a soft terminator of it; a nose's shadow on a cheek that faces the sun
-        // stays as sharp as it was. (Hair keeps its one switch.)
+        // stays as sharp as it was. (Hair, 2027-01-02: always from there. Its own head's coarse copy cut the sun on it into hard-edged
+        // patches, grey-brown on black hair; its dark side is people_hair_sun's.)
         {
             // (Cloth the same, 2027-01-02: where the sun grazes a shoulder its own traced copy drew black triangles.)
-            float band_p = material_id == 4 || (pfx && material_id == 11) ? 1.0 - smoothstep(0.04, 0.32, ndl_raw) : ((material_id == 9 || material_id == 10) && ndl_raw <= 0.04 ? 1.0 : 0.0);
+            float band_p = material_id == 4 || (pfx && material_id == 11) ? 1.0 - smoothstep(0.04, 0.32, ndl_raw) : (material_id == 9 || material_id == 10 && ndl_raw <= 0.04 ? 1.0 : 0.0);
             if (band_p > 0.0 && (band_p >= 1.0 || rand(seed_stable + uvec3(7u, 131u, 29u)) < band_p)) origin = wp_safe + N * 0.02 + L * 0.25;
         }
         g_rq_body_faces = pfx;      // (a person's pixel: bodies' copies count by their faces - dl_rays.glsl)

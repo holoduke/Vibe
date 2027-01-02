@@ -1385,7 +1385,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             float line = people_cavity() * (1.0 - beard) * smoothstep(-0.015, -0.050, q.z) * smoothstep(1.735, 1.760, q.y);
             if (line > 0.01) {
                 vec2  hairs = uv * vec2(8192.0 / 1.6, 8192.0 / 14.0) * exp2(-floor(lod));      // (a pixel or two wide, ten long)
-                float own = mix(people_vnoise(hairs), people_vnoise(hairs * 0.5 + 7.0), fract(lod)), most = 0.86 * pow(line, 0.4);
+                float own = mix(people_vnoise(hairs), people_vnoise(hairs * 0.5), fract(lod)), most = 0.86 * pow(line, 0.4);
                 coverage *= smoothstep(most - 0.08, most + 0.08, own);
             }
 #endif
@@ -1422,6 +1422,18 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             // it has more pigment or less: a head of hair is never one brown, and grey hair is white hairs among dark ones. Further off the
             // numbers average out (the mips), and the lock is as even as one sees it there.
             float own = c.g, lean = (own - 0.5) * 0.36 * (1.0 - smoothstep(1.5, 3.5, lod));
+#ifndef PEOPLE_FAR
+            // (GLINTS, 2027-01-02: from a metre off those numbers have averaged out already, every hair of a lock lay the same way and the sun lit the lock
+            //  as one smooth patch, grey-brown on black hair, beside a lock without any. So also by wisps that are always a pixel or two wide and some
+            //  forty long, whatever the distance: each leans its own way, toward the tip and to the side)
+            float glints = (1.0 - smoothstep(3.0, 3.9, lod)) * (1.0 - beard);
+            if (glints > 0.0) {
+                vec2  wisps = uv * vec2(8192.0 / 1.8, 8192.0 / 42.0) * exp2(-floor(lod));
+                float w = mix(people_vnoise(wisps), people_vnoise(wisps * 0.5), fract(lod));      // (the same numbers at a whole step of the distance: no seam there)
+                lean += 0.62 * (w - 0.5) * glints;
+                T = normalize(T + cross(N, T) * (0.40 * (abs(fract(w * 3.0) * 2.0 - 1.0) - 0.5) * glints));
+            }
+#endif
             N = normalize(N + T * lean);
             T = normalize(T - N * dot(T, N));
             g_people_T = T;
