@@ -1117,6 +1117,8 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
         vmaFlushAllocation(eng.allocator_, G.mubo_alloc[slot], 0, VK_WHOLE_SIZE);
 
         for (int i = 0; i < 2; ++i) vkinit::transition_image(cmd, G.half_img[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        // (the scene's set names the depth picture as read-only depth; between the passes it is an ordinary read picture)
+        vkinit::transition_image_aspect(cmd, eng.depth_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
         VkRenderingAttachmentInfo ca[2]{};
         for (int i = 0; i < 2; ++i) {
             ca[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -1143,6 +1145,7 @@ glm::vec4 SmokeSys::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, floa
         vkCmdDraw(cmd, 3, 1, 0, 0);
         vkCmdEndRendering(cmd);
         for (int i = 0; i < 2; ++i) vkinit::transition_image(cmd, G.half_img[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vkinit::transition_image_aspect(cmd, eng.depth_image_, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
         G.drawn = true;
         eng.prof_mark(cmd, "smoke_march");
     }
@@ -1218,6 +1221,7 @@ void SmokeSys::smoke_volume_motion(VkCommandBuffer cmd) {
     if (!G.drawn || !G.mv || off || !eng.motion_vec_image_) return;
     const uint32_t slot = uint32_t(eng.frame_number_ % kFrameOverlap);
     vkinit::transition_image(cmd, eng.motion_vec_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    vkinit::transition_image_aspect(cmd, eng.depth_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
     VkRenderingAttachmentInfo ca{};
     ca.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     ca.imageView = eng.motion_vec_view_;
@@ -1239,6 +1243,7 @@ void SmokeSys::smoke_volume_motion(VkCommandBuffer cmd) {
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, G.mlayout, 0, 2, sets, 0, nullptr);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdEndRendering(cmd);
+    vkinit::transition_image_aspect(cmd, eng.depth_image_, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
     vkinit::transition_image(cmd, eng.motion_vec_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
