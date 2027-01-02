@@ -2115,6 +2115,34 @@ TEST_CASE("veglod: grass changes one detail level at a time across two gradual b
     CHECK(half2 == 64);
 }
 
+TEST_CASE("veglod: the turf's blades go flat where their fold is under a pixel, further out on a finer screen", "[veglod][grassfar]") {
+    using vibe::grass_lod::grass_mesh_level;
+    using vibe::grass_lod::turf_mesh_level;
+    int wrong = 0, jumps = 0, flat_near = 0, flat_sight = 0;
+    for (int i = 0; i < 128; ++i) {
+        const float u = (float(i) + 0.5f) / 128.0f;
+        CHECK(turf_mesh_level(7.4f, u, 1280.0f) == 0);
+        CHECK(turf_mesh_level(14.6f, u, 1280.0f) == 1);
+        CHECK(turf_mesh_level(60.0f, u, 1280.0f) == 2);
+        flat_near += turf_mesh_level(11.0f, u, 1280.0f) == 1;
+        flat_sight += turf_mesh_level(11.0f, u, 2560.0f) == 1;
+        for (const float px : { 400.0f, 1280.0f, 1920.0f, 2560.0f, 9000.0f }) {
+            int last = 0;
+            for (float d = 2.0f; d <= 75.0f; d += 0.25f) {
+                const int level = turf_mesh_level(d, u, px);
+                if (level < last || level > last + 1) ++jumps;
+                // (never finer than the other kinds' rule, and past its first change the same)
+                if (level < grass_mesh_level(d, u) || (d >= 29.0f && level != grass_mesh_level(d, u)) || (px >= 2560.0f && level != grass_mesh_level(d, u))) ++wrong;
+                last = level;
+            }
+        }
+    }
+    CHECK(jumps == 0);
+    CHECK(wrong == 0);
+    CHECK(flat_near == 64);
+    CHECK(flat_sight == 0);
+}
+
 TEST_CASE("veglod: enlarged distant turf keeps a low profile while short and nearby blades keep their height", "[veglod][grassfar]") {
     using vibe::grass_lod::turf_height_factor;
     CHECK(turf_height_factor(1.6f, 10.0f) == 1.0f);

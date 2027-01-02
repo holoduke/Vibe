@@ -2126,7 +2126,9 @@ void main() {
     if (dhard && !road_piece && on_hard(PB, xz, 0.12)) return;                       // (round 3: no pebble, grit or stone on paved or built ground)
     // ---- 7. The record ----
     uint lod = d3 < kLod1 ? 0u : (d3 < kLod2 ? 1u : 2u);
-    if (P_LAWN < 2.5 && d3 > 15.0 && d3 < 60.0)
+    if (P_LAWN == 1.0) {
+        if (d3 > 7.5 && d3 < 60.0) lod = uint(turf_mesh_level(d3, cl_hash01(cell_id, 0x7c000000u + candidate, kind_k), P_PIX.x));
+    } else if (P_LAWN < 2.5 && d3 > 15.0 && d3 < 60.0)
         lod = uint(grass_mesh_level(d3, cl_hash01(cell_id, 0x7c000000u + candidate, kind_k)));
     uint meshId = uint(P_CAP.y + float(max(dkind,0)));
     if (dkind>=18) meshId = uint(PL_SCRAP_FIRST + dkind-18);
