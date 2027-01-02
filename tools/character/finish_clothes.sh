@@ -33,5 +33,5 @@ holes 1 2; holes 2 2
 "$PY" tools/character/loose_tops.py --write | tail -1
 each skin tools/character/covered_skin.py
 grep -h "left;" "$LOG"/skin.* | sed -E 's/[:,;]//g' | awk '/neck/ {a += $2; b += $11; next} {c += $2; d += $11} END {print "[clothes] skin through the cloth of the coarser levels: " c " -> " d " places, the neck " a " -> " b}'
-if [ -n "${BODIES:-}" ]; then "$PY" tools/character/cloth_room.py --bodies="$BODIES" --write | tail -1; else echo "[clothes] BODIES not set: run cloth_room.py --bodies=<dir> --write yourself"; fi
+if [ -n "${BODIES:-}" ]; then "$PY" tools/character/cloth_room.py --bodies="$BODIES" --write | tail -1; "$PY" tools/character/cloth_loose.py; else echo "[clothes] BODIES not set: run cloth_room.py --bodies=<dir> --write yourself, then cloth_loose.py"; fi
 echo "[clothes] done (what was said: $LOG)"

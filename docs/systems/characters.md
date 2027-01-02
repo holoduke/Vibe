@@ -2053,6 +2053,21 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
   of detail of 3.9. Four noises cost 0.11 ms with 112 people from 3 m, two cost 0.02 (measuring noise 0.03). Faded out from a level of 2 on it did next to nothing: hair seen from 1 m is at 2 - 3 already.
   A noise mixed over two sizes must give the same numbers at a whole step of the distance (no offset between the two), or a seam runs over the head; the haircut's edge had that mistake too.
   Lamps light hair with the sun's scattering now (it had a wall's plain diffuse), and hair asks the sun and the lamps whether they reach the person, never its own head's coarse copy.
+- **Eyes in a shaded face** (2027-01-02; A FACE IN THE SHADE in `deferred_lighting.frag`): skin out of the sun took up to 3.7 times the place's light and a warm tint, an eye 1.5 times and the sky's blue as it came: a slate-grey
+  white. Now 2.9 times and the same tint. The occlusion of skin in a hollow is never under 0.45 (sunlight that has met the cheek and the nose comes in there, which no occlusion knows).
+- **Brows and lashes by a hair's real width** (`people.glsl` `fine_far`, by a pixel's size in metres: 0 at 0.3 mm, 1 at 0.9): lashes are read 2.8 times softer and cover half as much; a brow's hairs differ less in shade and cover 0.40
+  instead of 0.54, over the brow painted under them. A brow read softer as well fell apart into crumbs.
 - **Cloth lights cloth** (`deferred_lighting.frag`, SKIN LIGHTS SKIN): the cubic for light going round in a hollow for garments too; armpits and folds in the shade keep their colour. The inside of a collar stays near black: every
   ray there meets the body, so the pixel counts as a closed room (`sky_vis` and `open_k` both 0). Lifting it by a share of the open sky was tried and did nothing for that reason.
 - Cost of these three with 112 people from 3 m: 13.55 -> 13.59 ms (noise 0.03).
+- **Folds where cloth is pushed together** (2027-01-02; `people.glsl people_folds`, near program only): rings round the limb or the trunk, some four centimetres apart, in the crook of the elbow, above the cuff, at the armpit and the
+  waist, behind the knee and over the shoe; at elbow and knee as deep as the joint is bent now (`people_bent`, from the palette). How loose a garment sits is measured, not guessed: `tools/character/cloth_loose.py` takes the
+  middle distance to the body from `cloth.room` into `assets/people_mh/cloth.loose` (leggings 0, a T-shirt 0.5 - 0.7, a shirt 0.9, linen 1), `player_body.cpp` puts it into the look's row 0. What went wrong first: sleeve and trunk in
+  one running number gave a fan of lines from the neck to the armpit (now each its own, the heights blended); a sharp crest looked like folded paper; a number for the left and one for the right drew a line down the middle of the chest.
+- **Two haircuts on one head** (2027-01-02: "paper curls"). Marta and Lena were built again in the editor with another haircut and the export kept the old one's files too: the cook joined both, with one strand picture for the two. Every
+  strand of the cooked files was found again in the exports (to 0.001 mm), and the wrong haircut's taken out; Lena's own got its own picture back, Marta's far shell its own outline. The cook now stops when it finds two and asks for
+  `"groom"` in `game.json`. **To check a cast**: along a long card the strands' place from root to tip (`mh_wardrobe_n.png` a) must rise once; Marta's went round five times.
+- **Hair's colour** (`people_hair_tone`): a third of every colour went to grey, against orange locks; dark blond came out olive. Fair hair keeps its own now. Toward a lock's end hairs leave one by one.
+- **Shorn heads of fair men** were a grey rubber cap: short hairs take most of the skin's colour now. **Make-up**: the broad dark shade painted round many women's eyes is halved (the lash line stays); the socket's own shade comes on top of it.
+- **No lamp shine down in a crease** (`deferred_lighting.frag`, lamps on skin): by the fine occlusion; a floodlight behind the head drew a white line between closed lips.
+- Cost of all of it with 112 people from 3 m: 13.71 ms against 13.62 - 13.67 (people's pass 1.14 against 1.12 - 1.14; noise 0.03).
