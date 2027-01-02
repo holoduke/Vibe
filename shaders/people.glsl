@@ -1289,7 +1289,8 @@ vec3 people_cloth_close(vec3 N, int base, int part, float scale, float loose, in
     if (arm < 1.0) c += (1.0 - arm) * (people_noise3(p * vec3(24.0, 7.7, 24.0) + 3.7) - 0.5);
     if (arm > 0.0) { vec3 hang = vec3(p.x < 0.0 ? -0.605 : 0.605, -0.645, -0.466); c += arm * (people_noise3((p - hang * (dot(p, hang) * 0.68)) * 24.0 + 3.7) - 0.5); }
     h += (sqrt(c * c + 0.004) - 0.2) * -0.0022 * worn;
-    h += (people_noise3(p * 52.0 + 11.0) - 0.5) * 0.0009 * worn;
+    float fine = 1.0 - smoothstep(0.0010, 0.0018, px);      // (two centimetres wide, under a millimetre high: nobody sees them from three metres)
+    if (fine > 0.0) h += (people_noise3(p * 52.0 + 11.0) - 0.5) * 0.0009 * fine;
     float deep;
     if (loose > 0.02 && worn > 0.0) {
         h += people_folds(p / scale, base, part == 3, loose, deep) * worn;
