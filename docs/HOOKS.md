@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1564 hooks.
+1565 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -375,7 +375,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_NAV` | `engine/vk_engine/people/nav_glue.cpp` | VIBE_LOG_NAV=1: every tile's build time and a line of the nav's costs every 10 s | Navigation (2026-12-10; `src/nav`, `vk_engine/people/nav_glue.cpp`) |
 | `VIBE_LOG_NET` | `engine/net/net.cpp`, `engine/vk_engine/net/multiplayer.cpp`, `engine/vk_engine/net/net_audit.cpp` +1 |  | `src/engine/vk_engine/` by topic |
 | `VIBE_LOG_NET_CAR` | `engine/net/net.cpp` |  | Cars: drawn between physics steps, and on the network (2026-11-23, night) |
-| `VIBE_LOG_NF` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/water/water_mirror.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
+| `VIBE_LOG_NF` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/terrain/land_map.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_LOG_NPC` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/npc_hits.cpp`, `engine/town_voice.cpp` | and the moments somebody begins to sit down, get up, get in or out | Gestures around town |
 | `VIBE_LOG_NPC_ANIM` | `engine/vk_engine/npc_anim_log.h` |  | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_LOG_NPC_ARMS` | `engine/vk_engine/npc_world.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |
@@ -699,6 +699,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_LAMP_SHADOWMAP` | `engine/vk_engine/core/descriptors.cpp` | A/B test hook |  |
 | `VIBE_NO_LAMP_STREAK` | `engine/vk_engine/car_lamps.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_LANDMARKS` | `engine/vk_engine/places/landmarks.cpp`, `engine/vk_engine/player/animlab.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_NO_LAND_LIE` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/terrain/land_map.cpp`, `engine/world_props.cpp` | VIBE_NO_LAND_LIE=1: what grows and the ground's colour without the lie of the land, to compare | The lie of the land: hollows and crests (2027-01-02) |
 | `VIBE_NO_LANE` | `engine/highway.cpp`, `levels/city/code/city_roads.cpp` |  | Round of 2026-11-25, late: actions from text, the lane's end, the bridge-end strip, cliffs |
 | `VIBE_NO_LANE_FORMATIONS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_LANE_ROCKS` | `engine/vk_engine/places/lane_edge.cpp` |  | The castle lane: one lane of asphalt along the river, its bridge, rocks and car park (2026-11-25) |

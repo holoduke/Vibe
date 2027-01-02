@@ -18,8 +18,6 @@ template<> struct VulkanEngine::Sys<WaterSysTag> : SysBase {
     // The last frame's finished picture, which the water mirrors (water/water_mirror.cpp; shaders/water_mirror.glsl).
     void water_mirror_bind(VkImageView a, VkImageView b);      // (when the pictures are made: post.cpp; no frame in flight)
     void water_mirror_fill(SceneUBO& data);
-    void mirror_land_poll();                                   // (the land's heights 4 km each way, for the rays that leave the picture)
-    void mirror_land_upload(VkCommandBuffer cmd);              // (with the frame's uploads)
     void destroy_water_mirror();
     void terrain_water_pass_prepare();      // (per frame, before recording)
     void terrain_hit_fit();      // (the hit picture at least as large as the render extent; the GPU idle, before the sets that read it are written)

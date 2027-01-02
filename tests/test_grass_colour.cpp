@@ -96,7 +96,8 @@ TEST_CASE("grass colour: the tint is a bit - yellower, about as bright, still gr
 
 TEST_CASE("snow line: a real one - the airfield, its hills and the low country green in summer, the high ridges white", "[grasscolour]") {
     // The lowest the snow can start anywhere: the noise's high end on a face turned north.
-    REQUIRE(gc::snow_line_start(1.0f, -1.0f) == gc::kSnowLowest);
+    REQUIRE(gc::snow_line_start(1.0f, -1.0f) + gc::snow_line_lie(1.0f) == gc::kSnowLowest);      // (in a hollow)
+    REQUIRE(gc::snow_line_lie(-1.0f) == 22.0f);
     // Nothing on the airfield's terrace (67 - 76 m), the hills beside it (heath to 122 m), the shopping centre's and the race track's hills (to ~110 m) - whatever the noise and the aspect.
     for (float y = 0.0f; y <= gc::kSnowLowest; y += 2.0f)
         for (float nz = 0.0f; nz <= 1.0f; nz += 0.25f)

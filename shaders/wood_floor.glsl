@@ -9,7 +9,10 @@
 vec2 wood_floor_at(vec2 xz) { return xz * 0.27 + 7.13; }
 float wood_floor(float cover, float foot, float n) {
     // (the foot's border wanders as the crowns' does: a tree by itself stood on a round mat)
-    return max(smoothstep(0.20, 0.44, cover + 0.30 * n * smoothstep(0.02, 0.2, cover)), smoothstep(0.10, 0.62, foot + 0.34 * n * smoothstep(0.02, 0.3, foot) * (1.0 - smoothstep(0.6, 0.9, foot))));
+    // (and only where crowns close is it all leaves: under one tree in a meadow the grass comes through - 2027-01-02, each had a
+    //  red-brown disc of its own from the air)
+    return max(smoothstep(0.25, 0.60, cover + 0.30 * n * smoothstep(0.02, 0.2, cover)),
+               smoothstep(0.10, 0.62, foot + 0.34 * n * smoothstep(0.02, 0.3, foot) * (1.0 - smoothstep(0.6, 0.9, foot))) * mix(0.60, 1.0, smoothstep(0.30, 0.75, cover)));
 }
 // Where the needles lie, between the leaves: 1 needles. `pine` = the conifers' share of the crowns there.
 bool wood_needles(float pine, float n) { return pine + 0.45 * n > 0.5; }

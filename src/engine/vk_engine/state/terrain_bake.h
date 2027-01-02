@@ -79,6 +79,7 @@ struct VulkanEngine::TerrainBakeState {
     // again when it has changed and then stood still for a moment.
     uint64_t sig = 0, sig_baked = ~0ull, sig_seen = 0;
     int      sig_still = 0;
+    int      land_wait = 0;          // frames the pictures have waited for the land map (terrain/land_map.cpp)
     bool     ready = false;     // every level is whole: the terrain pass may read them
     bool     filling = false;   // not `ready`, but the far levels are whole: read from `lmin` on, nearer ground per pixel (2026-12-24)
     bool     air   = false;     // this frame from the air (no patch terrain there): made and read all the same - terrain_bake.cpp

@@ -6,6 +6,7 @@
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/systems/ground.h"
+#include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/water.h"
 #include "engine/vk_engine/systems/plants.h"
 #include "engine/shadow_map_format.h"
@@ -503,6 +504,7 @@ void VulkanEngine::destroy_terrain_raymarch_pipeline() {
     for (auto& f : terrain_rm_build_) if (f.valid()) f.wait();
     sys<WaterSys>().destroy_terrain_water_pass();
     sys<WaterSys>().destroy_water_mirror();
+    sys<TerrainDataSys>().destroy_land_map();
     if (terrain_water_build_.valid()) terrain_water_build_.wait();
     finish_terrain_raymarch_pipeline();          // (all ready now: just collects them)
     if (terrain_raymarch_lite_pipeline_)    vkDestroyPipeline(device_, terrain_raymarch_lite_pipeline_, nullptr);

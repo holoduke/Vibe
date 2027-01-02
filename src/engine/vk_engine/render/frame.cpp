@@ -492,7 +492,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
     }
     record_sun_horizon_upload(frame.command_buffer, gpu_query_slot);
     sys<PlantsSys>().record_nf_upload(frame.command_buffer, gpu_query_slot);
-    sys<WaterSys>().mirror_land_upload(frame.command_buffer);
+    sys<TerrainDataSys>().land_map_upload(frame.command_buffer);
     sys<RoadFurnitureSys>().record_hw_upload(frame.command_buffer, gpu_query_slot);
     sys<TerrainDataSys>().record_region_uploads(frame.command_buffer, gpu_query_slot);     // (regions.cpp: a height tile -> its layer)
     sys<GroundSys>().record_ground_shapes_upload(frame.command_buffer, gpu_query_slot);     // (ground_shapes.cpp: the level's shapes by cell, when the camera left the windows' middle)

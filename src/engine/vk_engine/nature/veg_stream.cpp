@@ -25,6 +25,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "engine/land_lie.h"
 #include "engine/climate.h"
 #include "engine/bruna_vent.h"
 #include "engine/bruna_giants.h"
@@ -472,7 +473,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         return on_range ? range::climate(h, double(x0 + lx), double(z0 + lz)) : h;
     };
     const float foot = of_home ? green_land::height(hmin, double(x0) + 64.0, double(z0) + 64.0) : hmin;
-    const bool above_woods = foot > wl+(on_range ? 900.f : 64.f);
+    const bool above_woods = foot > wl+(on_range ? 900.f : 82.f);      // (64, and the 18 a sheltered hollow is worth: land_lie.h lift)
     const bool on_bruna = hmin < wl+volcano::snags::top_altitude &&
         (C.home || globe::ring_now().on) && volcano::snags::intersects(x0,z0,kCell);
     if (hmax < wl+1.f || (above_woods && !on_bruna && foot > wl+(on_range ? 900.f : 140.f))) return out;      // (140: the last bushes of wild_trees.h)
@@ -489,6 +490,29 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         const float dx = h_at(lx + e, lz) - h_at(lx - e, lz), dz = h_at(lx, lz + e) - h_at(lx, lz - e);
         return 2.0f * e / std::sqrt(dx * dx + dz * dz + 4.0f * e * e);
     };
+    // THE LIE OF THE LAND (engine/land_lie.h): a hollow's wood climbs higher, has alders and birches and stands close; a crest is open. Out of the
+    // map round the eye where it lies over the cell (home's chart: the same lattice), else from heights of the cell's own.
+    float lie_c[9 * 9] = {};
+    static const bool no_lie = std::getenv("VIBE_NO_LAND_LIE") != nullptr;
+    if (!no_lie && !on_bruna) {
+        constexpr int L = 9, E = L + 2 * land_lie::kReach;
+        const auto map = C.home ? land_lie::round_eye() : nullptr;
+        if (map && map->serial == serial && map->covers(x0, z0, x0 + kCell, z0 + kCell)) {
+            for (int j = 0; j < L; ++j)
+                for (int i = 0; i < L; ++i) lie_c[j * L + i] = map->at(x0 + land_lie::kStep * float(i), z0 + land_lie::kStep * float(j));
+        } else {
+            std::vector<float> hh(size_t(E) * E), ll;
+            for (int j = 0; j < E; ++j)
+                for (int i = 0; i < E; ++i) {
+                    const float lx = land_lie::kStep * float(i - land_lie::kReach), lz = land_lie::kStep * float(j - land_lie::kReach);
+                    hh[size_t(j) * E + size_t(i)] = world_drawn_ground_height(cx_of(lx, lz), cz_of(lx, lz), wl, 6);
+                }
+            land_lie::make(hh.data(), E, E, wl, ll);
+            for (int j = 0; j < L; ++j)
+                for (int i = 0; i < L; ++i) lie_c[j * L + i] = ll[size_t(j + land_lie::kReach) * E + size_t(i + land_lie::kReach)];
+        }
+    }
+    const auto lie_at = [&](float lx, float lz) { return land_lie::between(lie_c, 9, 9, lx / land_lie::kStep, lz / land_lie::kStep); };
     // (nothing is planted at home - it has its own vegetation - nor on the launch site)
     // (levels/city/world/home.places, layer "trees": the home tile, the launch site, the airfield -
     //  they were named here; engine/world_places.h)
@@ -543,10 +567,11 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             if (hc < wl + 2.0f) continue;
             // A cell can straddle the lowland limit. Use each tree's height
             // so that no square of lowland species shows up along the edge.
-            const bool high=climate(hc,lx,lz)>wl+64.f;
+            const float lie=lie_at(lx,lz), up=land_lie::lift(climate(hc,lx,lz)-wl,lie);
+            const bool high=climate(hc,lx,lz)-up>wl+64.f;
             if (high && (!on_bruna || pick>=max_slope_density*density)) continue;
             const float ny=ny_at(lx,lz);
-            float f=high ? 0.f : world_forest(x,z,hc,ny,wl);
+            float f=high ? 0.f : world_forest(x,z,hc-up,ny,wl)*land_lie::woods(lie);
             volcano::snags::Stand grove;
             if (on_bruna && pick<max_slope_density*density) {
                 const float hx=x0+lx, hz=z0+lz;
@@ -563,7 +588,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 }
             }
             // (the lone trees of the open land ask the places too - 2026-12-30: a pine stood in the hospital's paving; the woods' `f` always did)
-            const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f * PL.woods(x0 + lx, z0 + lz) : 0.0f) * (dry_max < 0.24f ? 1.0f : 1.0f - stand::smoothstep(0.26f, 0.46f, dry_at(lx, lz).dry));
+            const float dens = f * f * 0.96f + ((hc - up < wl + 46.0f && ny > 0.8f) ? 0.004f * PL.woods(x0 + lx, z0 + lz) : 0.0f) * (dry_max < 0.24f ? 1.0f : 1.0f - stand::smoothstep(0.26f, 0.46f, dry_at(lx, lz).dry));
             const bool snag=pick<grove.density*density;
             if (!snag && pick>=dens*density) continue;
             if (on_bruna && (volcano::touches_lava(x0+lx,z0+lz,6.f) || volcano::in_giant(x0+lx,z0+lz,.6f))) continue;      // (the streams on the flanks)
@@ -576,7 +601,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             const float st_dx = h_at(lx + 3.0f, lz) - h_at(lx - 3.0f, lz), st_dz = h_at(lx, lz + 3.0f) - h_at(lx, lz - 3.0f);
             // Use the entire slope for succession from mixed trees to pine.
             const float upland = stand::smoothstep(65.f,.8f*volcano::woodland::treeline,h-wl);
-            const float forest_h = high ? 32.f+23.f*upland : h;
+            const float forest_h = high ? 32.f+23.f*upland : h-up;
             const float sunny = -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f);
             const bool pine = snag ? kind < grove.pine : kind < stand::pine_share(x0 + lx, z0 + lz, forest_h, wl, sunny);
             // Old-growth stands: patches a few hundred metres across where the veterans stand.
@@ -586,7 +611,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             const auto& pool = old_tree ? oldp_pool : (pine ? S.pines : S.broads);
             if (pool.empty()) continue;
             float scale = snag ? (.58f+.72f*size)*grove.size :
-                                old_tree ? 0.95f + 0.35f * size : (0.75f + 0.55f * size)*(1.f-.32f*upland);
+                                old_tree ? 0.95f + 0.35f * size : (0.75f + 0.55f * size)*(1.f-.32f*upland)*(1.f+.13f*lie);
             int ai = pool[size_t(which * float(pool.size())) % pool.size()];
             const auto& dead = S.snags[pine ? 0 : 1];
             if (snag) {
@@ -595,10 +620,10 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 ai = dead.bare;
             } else if (!old_tree) {
                 const auto tree = stand::grow(S.palette, dead, ai, pine, x0 + lx, z0 + lz,
-                    f, h - wl, sunny, which, size, scale);
+                    f, h - up - wl, sunny, which, size, scale);
                 ai = tree.model;
                 scale = tree.scale;
-                const int newer = (high || ai == dead.bare || ai == dead.broken) ? -1 : wild::in_wood(x0 + lx, z0 + lz, pine, h - wl, f);
+                const int newer = (high || ai == dead.bare || ai == dead.broken) ? -1 : wild::in_wood(x0 + lx, z0 + lz, pine, h - up - wl, f);
                 if (newer >= 0 && S.newer.model[newer] >= 0) ai = S.newer.model[newer];
             }
             Ranked r;
@@ -623,13 +648,16 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         const float dx = h_at(t.lx + 3.0f, t.lz) - h_at(t.lx - 3.0f, t.lz), dz = h_at(t.lx, t.lz + 3.0f) - h_at(t.lx, t.lz - 3.0f);
         const float inv = 1.0f / std::sqrt(dx * dx + dz * dz + 36.0f);
         s = wild::Site{ hx, hz, climate(hc, t.lx, t.lz) - wl, 6.0f * inv, 0.0f, -dz * inv };
+        s.lie = lie_at(t.lx, t.lz);
+        const float up = land_lie::lift(s.alt, s.lie);
         if (s.ny < 0.62f || s.alt > 140.0f) return false;
+        s.alt -= up;
         if (on_bruna && volcano::sample(hx, hz).weight > 0.02f) return false;
         s.allowed = PL.woods(hx, hz);
         if (s.allowed <= 0.0f) return false;
         const float x = cx_of(t.lx, t.lz), z = cz_of(t.lx, t.lz);
         if (globe::current().home && wc::stream_room(glm::vec2(x, z), wl) < 1.5f) return false;      // (none in a stream or a river)
-        s.cover = world_forest(x, z, hc, s.ny, wl);
+        s.cover = world_forest(x, z, hc - up, s.ny, wl) * land_lie::woods(s.lie);
         if (dry_max >= 0.24f) {
             const climate::Here c = dry_at(t.lx, t.lz);
             const climate::Cover cv = climate::cover(c, globe::to_planet(C, double(x), double(z)), x, z);
@@ -771,13 +799,14 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 const float lx = (float(i) + u()) * bs, lz = (float(j) + u()) * bs;
                 const float pick = u(), size = u(), rot = u(), phase = u(), which = u();
                 const float hc=h_at(lx,lz);
-                const bool high=climate(hc,lx,lz)>wl+64.f;
+                const float lie=lie_at(lx,lz), up_by=land_lie::lift(climate(hc,lx,lz)-wl,lie);
+                const bool high=climate(hc,lx,lz)-up_by>wl+64.f;
                 const float density_scale=S.bush_density*area;
                 if (hc<wl+1.2f || (high && (!on_bruna || pick>=volcano::woodland::scrub_limit*density_scale))) continue;
                 const float ny=ny_at(lx,lz);
                 if (ny<(high ? .64f : .75f)) continue;
                 const float x=cx_of(lx,lz), z=cz_of(lx,lz);
-                const float f=ny>=.75f ? world_forest(x,z,hc,ny,wl) : 0.f;
+                const float f=ny>=.75f ? world_forest(x,z,hc-up_by,ny,wl)*land_lie::woods(lie) : 0.f;
                 const float dens=high ? .18f*stand::smoothstep(.025f,.43f,f) :
                     std::clamp(f * 0.45f + (1.0f - std::abs(f - 0.4f) * 3.0f) * 0.5f, 0.0f, 1.0f) * 0.42f * (f > 0.02f ? 1.0f : 0.0f);
                 auto scrub_at=[&](float a,float b,float h,float up) {
@@ -788,7 +817,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 if (pick>=std::max(dens,scrub)*density_scale) continue;
                 const bool clump=pick<scrub*density_scale;
                 const auto patch = stand::patch(x0+lx, z0+lz, high ? 0.f : f);
-                const int ai = S.bushes[stand::shrub_index(patch, x0+lx, z0+lz, hc-wl, which, int(S.bushes.size()))];
+                const int ai = S.bushes[stand::shrub_index(patch, x0+lx, z0+lz, hc-up_by-wl, which, int(S.bushes.size()))];
                 const float reach=veglod::encode_reach(ai,veglod::bush_reach(glm::fract(phase*5.37f+which)));
                 auto plant=[&](float a,float b,float scale,float angle,float wind,float up) {
                     if (in_home(x0+a,z0+b)) return false;

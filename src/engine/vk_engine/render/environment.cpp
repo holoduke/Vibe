@@ -828,10 +828,10 @@ void VulkanEngine::update_footprints(float dt) {
             if (g < rt_.water_level + .25f)
                 f.w = beach::wash_footprint(f.w, g, rt_.water_level + water_level_off(f.x, f.y), dt);
         }
-    // The snow that lies on the high ground all year takes prints too. Asked at its lowest (the slow noise at 1, a north face):
+    // The snow that lies on the high ground all year takes prints too. Asked at its lowest (the slow noise at 1, a north face, a hollow):
     // the ground shader presses a print only where snow really lies.
     auto old_snow_at = [&](const glm::vec3& p) {
-        return globe::current().home && grass_colour::snow_summer(p.y, 1.0f, -1.0f) > 0.0f;
+        return globe::current().home && grass_colour::snow_summer(p.y - grass_colour::snow_line_lie(1.0f), 1.0f, -1.0f) > 0.0f;
     };
     auto prints_at = [&](const glm::vec3& p) {
         return snowy || old_snow_at(p) || (!castle_road_.empty() && castle_road_.distance(p.x, p.z) < castle_road_.half_width + 0.9f) || beach_at(p);

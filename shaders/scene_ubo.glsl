@@ -833,6 +833,13 @@ vec3 upland_soil(vec3 soil, float upland, float exposure) {
     return mix(soil, mix(moss, straw, exposure), upland * 0.80);
 }
 
+// THE LIE OF THE LAND (2027-01-02; land_map.glsl land_lie: +1 in a hollow .. -1 on a crest): hollows hold water and soil, their
+// turf is deep and cool; crests dry out to straw and olive. Of the same brightness within a fifth: a tone, no stain.
+vec3 lie_tone(vec3 col, float lie) {
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    return mix(mix(col, col * vec3(0.64, 0.88, 0.72), 0.80 * max(lie, 0.0)), l * vec3(1.44, 1.16, 0.62), 0.38 * max(-lie, 0.0));
+}
+
 // GRASS BY ALTITUDE (2026-12-06, the owner: "a bit more variation in grass colour depending how high we are. Near
 // the snow border grass should be a bit more yellow. But not near rivers."). Grass is lush low down and dries
 // toward the snow: over the 32 m of height below a point 4 m under where the snow starts HERE - the ground's own

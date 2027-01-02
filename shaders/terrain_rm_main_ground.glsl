@@ -937,7 +937,7 @@
             vec3 dB = cross(nor, dT);
             // (under the summer snow the scans' relief gives way too: laid from above or along the wall it streaked the
             //  snow down a slope - snow_line.glsl; getMaterial drops their tint there)
-            float dsn = pos.y > kSnowLowest ? snow_summer(rangeClimateY(pos.y, pos.xz), 0.25, nor.z) * smoothstep(0.3, 0.7, nor.y) * summerKeep : 0.0;
+            float dsn = pos.y > kSnowLowest ? snow_summer(rangeClimateY(pos.y, pos.xz) - snow_line_lie(land_lie(pos.xz)), 0.25, nor.z) * smoothstep(0.3, 0.7, nor.y) * summerKeep : 0.0;
             nor = normalize(mix(nor, normalize(dT * dn.x + dB * dn.y + nor * dn.z), dw * (1.0 - 0.75 * dsn)));
             nor = normalize(nor - rm_cliff_grad);
             float cav = mix(0.62, 1.10, smoothstep(0.15, 0.85, nD.a));  // pits darker, bumps a touch brighter

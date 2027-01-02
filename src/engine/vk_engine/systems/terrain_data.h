@@ -30,6 +30,14 @@ template<> struct VulkanEngine::Sys<TerrainDataSysTag> : SysBase {
     void destroy_fog_wisp_texture();
     void init_noise_table();      // the picture a value noise reads its numbers from (terrain/noise_table.cpp), and its descriptor
     void destroy_noise_table();
+    // The land round about, 8 km each way at 16 m: heights and the lie of the land (terrain/land_map.cpp).
+    void      land_map_poll();
+    void      land_map_upload(VkCommandBuffer cmd);      // (with the frame's uploads)
+    void      destroy_land_map();
+    glm::vec4 land_map() const;                          // the chart place of its first height; z 1 = it is there
+    bool      land_map_here() const;                     // ... round the eye: the baked ground waits for it (nobody waits above kTop)
+    float     land_lie(float x, float z) const;          // +1 in a hollow .. -1 on a crest (engine/land_lie.h); 0 where it is not known
+    static constexpr float kTop = 4000.0f;
     void init_terrain_bake();
     void destroy_terrain_bake();
     void update_terrain_bake(VkCommandBuffer cmd);      // draw what is missing of the pictures (before the world pass)

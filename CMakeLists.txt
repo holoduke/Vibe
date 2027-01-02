@@ -1090,6 +1090,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/terrain/height_maps.cpp
     src/engine/vk_engine/terrain/terrain_textures.cpp
     src/engine/vk_engine/terrain/noise_table.cpp
+    src/engine/vk_engine/terrain/land_map.cpp
     src/engine/vk_engine/places/props.cpp
     src/engine/vk_engine/vehicles/spacejets.cpp
     src/engine/vk_engine/vehicles/pilot.cpp

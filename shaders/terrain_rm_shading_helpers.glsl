@@ -812,17 +812,27 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     vec3  nor_snow = g_mat_nm_ok ? g_mat_nm : nor;
 #endif
     float snow_line = snow_line_start(nz, nor_snow.z);      // (THE SUMMER SNOW LINE: snow_line.glsl)
+#ifndef VIBE_WATER
+    // (the lie of the land: greener in the hollows, drier on the crests, its edge broken by the two noises)
+    float lie = land_lie(pos.xz);
+    lie = clamp(lie + (local - 0.5) * 0.5 * abs(lie), -1.0, 1.0);
+    snow_line += snow_line_lie(lie);
+#endif
     float alt_dry = grass_alt_dry(pos.xz, h, snow_line);
+#ifndef VIBE_WATER
+    grass = mix(scene.rm_ground_dry.rgb, scene.rm_ground_green.rgb, clamp(gmix + 0.30 * lie, 0.0, 1.0));
+#endif
     grass = grass_alt_tint(grass, alt_dry);
     float rock_edge = 0.0;
 #ifndef VIBE_WATER
     float gvale = green_valley(pos.xz), low_h = h - kValleyLow * gvale;
     float upland = smoothstep(42.0, 78.0, low_h);
-    float exposure = upland_exposure(low_h, broad, local);
+    float exposure = clamp(upland_exposure(low_h, broad, local) - (lie > 0.0 ? 0.55 : 0.38) * lie, 0.0, 1.0);
     grass = valley_green(upland_soil(grass, upland, exposure), pos.xz, gvale);
     // (dry country: olive, yellow, straw, bare earth - dry_ground.glsl; no snow lies in it)
     vec4 clim = rm_dry_on() ? rm_world_vr4(pos.xz) : vec4(0.0);
     if (clim.z > 0.0) grass = dry_grass(grass, clim.z, dry_patches(pos.xz));
+    grass = lie_tone(grass, lie);
     // Shoulders shed soil more readily than sheltered slopes. Keep the
     // photographed relief visible through the broken edge of the turf.
     rock_edge = upland * (0.12 * exposure + 0.06 * (local - 0.5));
@@ -906,6 +916,9 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
         float tint_far = max(50.0, scene.grass_color_ground_far.w);
         vec3 base = mix(scene.grass_color_ground.rgb, scene.grass_color_ground_far.rgb, smoothstep(0.0, tint_far, cam_d));
         vec3 top = meadow_tint(mix(base, base * 0.7, nz), pos.xz, pos.y, slope);
+#ifndef VIBE_WATER
+        top = lie_tone(top, lie);
+#endif
         col = mix(col, grass_alt_tint(top, alt_dry), tint);
     }
 #ifndef VIBE_WATER
@@ -1102,7 +1115,7 @@ float mirrorLand(vec2 p) {
     float h = nf_height_lin(p);
     if (h > -1e8) return h;
 #ifdef VIBE_WATER_PASS
-    h = wm_land(p);      // (2026-12-29: 4 km each way at 16 m - water_mirror.glsl; from 500 m on the water showed the sky)
+    h = wm_land(p);      // (2026-12-29: every 16 m, 8 km each way - land_map.glsl; from 500 m on the water showed the sky)
     if (h > -1e8) return h;
 #endif
     if (!rm_far_chart()) { vec3 cone = brunaField(p); if (cone.z > 0.5) return cone.x; }

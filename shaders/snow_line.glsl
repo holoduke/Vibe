@@ -18,7 +18,9 @@
 const float kSnowLine   = 158.0;     // where the snow starts on level ground whose noise is 0 (m): 138 - 158 m
 const float kSnowNoise  = 20.0;      // the slow noise lowers it by up to this
 const float kSnowBand   = 20.0;      // from none to all (m of height)
-const float kSnowLowest = 122.0;     // the lowest the start can be (noise 1, a north face): nothing under it
+const float kSnowLowest = 110.0;     // the lowest the start can be (noise 1, a north face, a hollow): nothing under it
+// (2027-01-02) Old snow lasts in the hollows, the wind sweeps the crests: metres to add, by the lie of the land (land_map.glsl land_lie).
+float snow_line_lie(float lie) { return lie > 0.0 ? -12.0 * lie : -22.0 * lie; }
 float snow_line_start(float nz, float nor_z) { return kSnowLine - kSnowNoise * nz + clamp(nor_z * 30.0, -16.0, 16.0); }
 float snow_summer(float y, float nz, float nor_z) { float s = snow_line_start(nz, nor_z); return smoothstep(s, s + kSnowBand, y); }
 #endif

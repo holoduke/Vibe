@@ -115,6 +115,7 @@ struct Site {
     float dry = 0.0f;       // engine/climate.h: 0 green country .. .7 the desert's edge .. 1
     float wadi = 0.0f;      // the floor of a dry river
     float sand = 0.0f;      // loose sand
+    float lie = 0.0f;       // the lie of the land: +1 in a hollow .. -1 on a crest (land_lie.h; `alt` then is the height it grows as if at)
 };
 struct Plant { int kind = -1; float scale = 1.0f; };
 
@@ -123,8 +124,9 @@ inline float tree_line(float x, float z) {
     return 92.0f + 22.0f * stand::vnoise(x / 170.0f + 5.7f, z / 170.0f + 31.0f) + 8.0f * stand::vnoise(x / 23.0f, z / 23.0f - 17.0f);
 }
 // Copses of the open land: 0 between them, 1 inside one. Whole stretches of ~1 km have few, so there are still views.
-inline float copse(float x, float z) {
-    const float n = 0.66f * stand::vnoise(x / 120.0f - 44.0f, z / 120.0f + 12.6f) + 0.34f * stand::vnoise(x / 34.0f + 71.0f, z / 34.0f - 3.0f);
+// They gather in the hollows and up the gullies, where the soil is, and leave the crests (2027-01-02: before, a noise alone said where).
+inline float copse(float x, float z, float lie = 0.0f) {
+    const float n = 0.16f * lie + 0.66f * stand::vnoise(x / 120.0f - 44.0f, z / 120.0f + 12.6f) + 0.34f * stand::vnoise(x / 34.0f + 71.0f, z / 34.0f - 3.0f);
     const float rich = stand::vnoise(x / 950.0f + 8.8f, z / 950.0f - 6.1f);
     return stand::smoothstep(0.63f - 0.18f * rich, 0.75f - 0.18f * rich, n);
 }
@@ -145,11 +147,12 @@ inline Plant tree_at(const Site& s, const Try& t, float density) {
     if (t.pick >= kMaxTree * density || s.alt < 2.5f || s.ny < 0.68f || s.allowed <= 0.0f) return out;
     const float line = tree_line(s.x, s.z);
     if (s.alt >= line) return out;
-    const float wood = stand::smoothstep(0.03f, 0.35f, s.cover), grove = copse(s.x, s.z);
+    const float wood = stand::smoothstep(0.03f, 0.35f, s.cover), grove = copse(s.x, s.z, s.lie);
+    const float hollow = std::max(s.lie, 0.0f), crest = std::max(-s.lie, 0.0f);
     const float hill = stand::smoothstep(38.0f, 58.0f, s.alt);          // the woods have ended: dwarf trees, thinning upward
-    const float open = 0.040f + 0.55f * grove;
-    const float high = (0.120f + 0.44f * grove) * (1.0f - 0.80f * stand::smoothstep(0.55f, 1.0f, s.alt / line));
-    float d = (1.0f - wood) * (open + (high - open) * hill) + wood * 0.24f;
+    const float open = 0.040f * (1.0f + 0.5f * hollow - 0.6f * crest) + 0.55f * grove;
+    const float high = (0.120f * (1.0f + 1.1f * hollow - 0.75f * crest) + 0.44f * grove) * (1.0f - 0.80f * stand::smoothstep(0.55f, 1.0f, s.alt / line));
+    float d = std::min((1.0f - wood) * (open + (high - open) * hill) + wood * 0.24f, kMaxTree);
     if (s.dry > 0.26f) d = dry_trees(d, s);
     d *= stand::smoothstep(2.5f, 6.0f, s.alt) * stand::smoothstep(0.68f, 0.80f, s.ny) * s.allowed;
     if (t.pick >= d * density) return out;
@@ -161,10 +164,14 @@ inline Plant tree_at(const Site& s, const Try& t, float density) {
     } else if (wood > 0.5f) {
         static constexpr int under[] = { YoungSpruce, YoungFir, HollyTree, Rowan, YoungAspen, YoungSpruce, Hawthorn, YoungPine };
         out.kind = one_of(under, roll);
+    } else if (crest > 0.35f + 0.4f * t.which) {                        // (thin soil, wind: what holds on there)
+        static constexpr int bare[] = { StormPine, JuniperTree, YoungPine, StormPine, Hawthorn, MountainBirch };
+        out.kind = one_of(bare, roll);
     } else if (hill > t.which) {
         static constexpr int up[] = { StormPine, MountainBirch, YoungSpruce, SpireSpruce, MountainBirch, JuniperTree, Rowan, YoungPine };
-        out.kind = one_of(up, roll);
-    } else if (s.alt < 8.0f) {
+        static constexpr int gully[] = { MountainBirch, Rowan, SpireSpruce, YoungSpruce, MountainBirch, Aspen, Alder, YoungFir };
+        out.kind = hollow > 0.3f ? one_of(gully, roll) : one_of(up, roll);
+    } else if (s.alt < 8.0f || hollow > 0.55f + 0.4f * t.which) {
         static constexpr int wet[] = { Alder, YoungAspen, Aspen, Alder, MountainBirch, Hawthorn };
         out.kind = one_of(wet, roll);
     } else if (s.sunny > 0.10f) {
@@ -175,7 +182,7 @@ inline Plant tree_at(const Site& s, const Try& t, float density) {
         out.kind = one_of(fresh, roll);
     }
     // Many small, few large; a copse is highest in its middle; near the last trees everything is stunted.
-    out.scale = (0.55f + 0.75f * t.size * (0.55f + 0.45f * t.size)) * (0.82f + 0.24f * grove) * (1.0f - 0.38f * stand::smoothstep(0.45f, 1.0f, s.alt / line));
+    out.scale = (0.55f + 0.75f * t.size * (0.55f + 0.45f * t.size)) * (0.82f + 0.24f * grove) * (1.0f + 0.16f * s.lie) * (1.0f - 0.38f * stand::smoothstep(0.45f, 1.0f, s.alt / line));
     return out;
 }
 
@@ -184,8 +191,8 @@ inline Plant bush_at(const Site& s, const Try& t, float density) {
     if (t.pick >= kMaxBush * density || s.alt < 1.8f || s.ny < 0.62f || s.allowed <= 0.0f) return out;
     const float line = tree_line(s.x, s.z) + 16.0f;                     // (bushes climb past the last trees)
     if (s.alt >= line) return out;
-    const float wood = stand::smoothstep(0.03f, 0.35f, s.cover), grove = copse(s.x, s.z);
-    const float thicket = stand::vnoise(s.x / 19.0f + 40.0f, s.z / 19.0f - 77.0f);
+    const float wood = stand::smoothstep(0.03f, 0.35f, s.cover), grove = copse(s.x, s.z, s.lie);
+    const float thicket = stand::vnoise(s.x / 19.0f + 40.0f, s.z / 19.0f - 77.0f) + 0.10f * s.lie;
     const float hill = stand::smoothstep(38.0f, 58.0f, s.alt);
     const float open = 0.045f + 0.42f * stand::smoothstep(0.58f, 0.82f, thicket + 0.22f * grove);
     const float high = 0.070f + 0.40f * stand::smoothstep(0.46f, 0.78f, thicket);
@@ -200,7 +207,7 @@ inline Plant bush_at(const Site& s, const Try& t, float density) {
     } else if (wood > 0.5f) {
         static constexpr int shade[] = { HollyBush, BeechShoot, RowanShoot, HollyBush, BeechShoot, HawthornBush };
         out.kind = one_of(shade, roll);
-    } else if (hill > t.which) {
+    } else if (hill > t.which || -s.lie > 0.35f + 0.5f * t.which) {
         static constexpr int up[] = { DwarfPine, JuniperMat, DwarfPine, RowanShoot, JuniperMat, Gorse };
         out.kind = one_of(up, roll);
     } else {

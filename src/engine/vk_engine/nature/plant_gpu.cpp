@@ -10,6 +10,7 @@
 //
 // The plants' shadow map (clutter_shadow.cpp) still uses the CPU cells: it
 // is drawn from the light, which this camera-side selection knows nothing of.
+#include "engine/land_lie.h"
 #include "engine/stream_director.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/ground.h"
@@ -1067,28 +1068,30 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
             const glm::vec2 org = glm::vec2(std::floor(fv.eye_pos.x / st) - float(N / 2 - 1), std::floor(fv.eye_pos.z / st) - float(N / 2 - 1)) * st;
             const float wl = eng.rt_.water_level;
             int fresh = 0;
+            const bool land_known = eng.sys<TerrainDataSys>().land_map_here();      // (a node is worked out once: with the lie of the land - terrain/land_map.cpp)
             for (int j = 0; j < N; ++j)
                 for (int i = 0; i < N; ++i) {
                     const float x = org.x + float(i) * st, z = org.y + float(j) * st;
                     const int ix = int(std::floor(x / st + 0.5f)), iz = int(std::floor(z / st + 0.5f));
                     glm::vec4& C = eng.pg_->flora_cache[size_t(((iz % 64) + 64) % 64) * 64u + size_t(((ix % 64) + 64) % 64)];
-                    if ((C.x != x || C.y != z) && fresh < flora::kGridFreshMax) {
+                    if ((C.x != x || C.y != z) && fresh < flora::kGridFreshMax && land_known) {
                         const float h = world_ground_height(x, z, wl, 8);
                         const float hx = world_ground_height(x + 4.0f, z, wl, 8), hz = world_ground_height(x, z + 4.0f, wl, 8);
                         const float ny = 1.0f / std::sqrt(1.0f + ((hx - h) * (hx - h) + (hz - h) * (hz - h)) / 16.0f);
-                        float shelter=h>wl+1.f ? world_forest(x,z,h,ny,wl) : 0.f;
+                        const float lie = h < wl + volcano::snags::top_altitude && volcano::sample(x, z).weight > 0.02f ? 0.0f : eng.sys<TerrainDataSys>().land_lie(x, z);
+                        float shelter=h>wl+1.f ? world_forest(x,z,h-land_lie::lift(h-wl,lie),ny,wl)*land_lie::woods(lie) : 0.f;
                         if (h>wl+64.f && h<wl+volcano::woodland::treeline && shelter<.43f) {
                             // Herbs and grass also grow under low scrub. The
                             // metre grid cuts out the road and bare lava.
                             const float scrub=volcano::woodland::scrub(x,z,h-wl,ny,volcano::sample(x,z));
                             shelter=std::max(shelter,1.35f*scrub);
                         }
-                        C = glm::vec4(x, z, std::clamp(shelter,0.f,1.f), std::min(world_river_distance(x, z), 1e4f));
+                        C = glm::vec4(x, z, std::clamp(shelter,0.f,1.f) + 2.0f * std::round(127.5f * (lie + 1.0f)), std::min(world_river_distance(x, z), 1e4f));
                         ++fresh;
                     }
                     const bool ok = C.x == x && C.y == z;
                     const int n = j * N + i;
-                    spec[FG + 1 + n / 2][(n & 1) * 2 + 0] = ok ? C.z : 0.0f;
+                    spec[FG + 1 + n / 2][(n & 1) * 2 + 0] = ok ? C.z : 255.0f;      // (2 x 127.5: open ground, neither hollow nor crest)
                     spec[FG + 1 + n / 2][(n & 1) * 2 + 1] = ok ? C.w : 1e4f;
                 }
             spec[FG] = glm::vec4(org, st, float(N));
