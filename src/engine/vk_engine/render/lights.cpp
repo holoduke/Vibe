@@ -86,6 +86,9 @@ LightIn lamp_light(const glm::vec4& a, bool white, int slot) {
     static const bool round_rooms = env_on("VIBE_ROOM_LAMPS_ROUND");
     if (white && !candle && !round_rooms && a.x > resi::kBox[0] && a.x < resi::kBox[2] && a.z > resi::kBox[1] && a.z < resi::kBox[3]) {
         L.dir = glm::vec3(0.0f, -1.0f, 0.0f); L.cos_outer = -0.25f; L.cos_inner = 0.0f;
+        // A HOUSE'S LAMP ENDS AT 17 M (2027-01-02), half the others' reach: a house is 12 m across, and at 34 m every spot of the street met
+        // the lamps of every room around it, through all their walls. The curve is the other's in the room: +2 % at 3 m, the same at 5, -6 % at 7.
+        L.reach = 17.0f; L.falloff = 2.284f;
     }
     return L;
 }
@@ -395,6 +398,9 @@ VkBuffer light_list_buffer(VmaAllocator a) {
         if (vmaCreateBuffer(a, &bci, &aci, &g_buf, &g_alloc, &info) == VK_SUCCESS) {
             g_map = static_cast<VlRegion*>(info.pMappedData);
             std::memset(g_map, 0, size_t(bci.size));
+            VkMemoryPropertyFlags where = 0;
+            vmaGetAllocationMemoryProperties(a, g_alloc, &where);
+            log::infof("[lights] light list: %.2f MB, in the %s memory", double(bci.size) / 1048576.0, (where & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ? "card's own" : "computer's");
         } else {
             g_buf = VK_NULL_HANDLE;
             log::info("[lights] light list buffer: allocation failed");
@@ -689,16 +695,17 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
         static_assert(kVlMaxRefs >= kVlMaxLights);
         if (n) lights::link_tree(tb.nodes.data(), int(tb.nodes.size()), R.ref, root, int(kVlMaxLights));
         if (!tb.nodes.empty()) std::memcpy(R.node, tb.nodes.data(), sizeof(VlNode) * tb.nodes.size());
-        // (the grid's squares: the lights that reach each, where they are few - light_tree.h list_reach. At night a town has hundreds: the tree's walk.)
+        // (the grid's squares: the lights that reach each, up to 64 - light_tree.h list_reach. 2027-01-02: at night too, and 64 in place of 16: in a street of
+        //  houses each spot is reached by 30 or 40, and reading down their list is half the work of the tree's walk. A town's 1100 lights: 0.2 ms here)
         static const bool no_reach = env_on("VIBE_NO_LIGHT_REACH");      // VIBE_NO_LIGHT_REACH=1: every surface walks the lights' tree, as before
         R.head = glm::vec4(0.0f);
-        if (!no_reach && n <= 256u) {
+        if (!no_reach) {
             constexpr int G = int(kVlGrid);
             constexpr float step = 0.5f * kVlCell;
             static std::vector<glm::uvec2> mark(kVlGrid * kVlGrid);
             const float cx = (std::floor(eye.x / step) - float(G / 2)) * step, cz = (std::floor(eye.z / step) - float(G / 2)) * step;
             static std::vector<uint32_t> few(kVlMaxRefs - kVlMaxLights);
-            const bool beyond = lights::list_reach(lit.data(), int(n), mark.data(), G, cx, cz, step, few.data(), 0u, uint32_t(few.size()), 16u);
+            const bool beyond = lights::list_reach(lit.data(), int(n), mark.data(), G, cx, cz, step, few.data(), 0u, uint32_t(few.size()), 64u);
             uint32_t used_refs = 0;
             for (auto& c : mark) if (c.y && c.y != lights::kReachWalk) { used_refs = std::max(used_refs, c.x + c.y); c.x += kVlMaxLights; }
             if (used_refs) std::memcpy(R.ref + kVlMaxLights, few.data(), sizeof(uint32_t) * used_refs);

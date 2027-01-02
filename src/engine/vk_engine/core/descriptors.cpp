@@ -713,6 +713,8 @@ void VulkanEngine::init_descriptors() {
     // flight: texture streaming swaps a slot's image for one with more or fewer levels and fades the
     // sampler's lowest level (tex_stream_gpu.cpp). Both the old and the new image are alive and whole
     // across the swap, so a frame in flight may sample either.
+    // (what the vertex shaders read of the ground's height, the sea grid's compute pass - water_grid_points.comp - reads too)
+    for (auto& b : all_bindings) if (b.stageFlags & VK_SHADER_STAGE_VERTEX_BIT) b.stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
     std::vector<VkDescriptorBindingFlags> all_flags(all_bindings.size(), 0);
     for (size_t i = 0; i < all_bindings.size(); ++i)
         if (all_bindings[i].binding == 3 || all_bindings[i].binding == 4 || all_bindings[i].binding == 12 || all_bindings[i].binding == 17 ||      // (17: the full height map, terrain/height_maps.cpp)
