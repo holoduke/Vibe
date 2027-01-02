@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1565 hooks.
+1564 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -388,9 +388,9 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_NPC_SMOOTH` | `engine/vk_engine/npc_world.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_LOG_NPC_TURN` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_NPC_TURN=1: what the NPC bodies' way ahead costs, and a walker's whole animation update (every 600 frames) | Turning corners: a walker's way as a curve, and WalkAhead (2026-12-11, agent "turns") |
 | `VIBE_LOG_OBJECTS` | `engine/vk_engine/places/objects.cpp` |  | World sound and live engines (2026-11-30) |
-| `VIBE_LOG_ODD_EACH` | `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_EACH=<n>: the first n of them as they happen as well, each with what was going on in him (`why`) |  |
+| `VIBE_LOG_ODD_EACH` | `engine/vk_engine/people/odd_moves.h` |  |  |
 | `VIBE_LOG_ODD_MOVES` | `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_MOVES=<metres>: jerks, sliding feet, jumps of everybody that near, as drawn, by the clip that played (people/odd_moves.h) |  |
-| `VIBE_LOG_ODD_WHO` | (not committed yet) `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_WHO=<body>: with it, this one's hips, head, elbows and hands in every picture (the body numbers are the same every run) |  |
+| `VIBE_LOG_ODD_WHO` | `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_WHO=<body>: with it, this one's hips, head, elbows and hands in every picture (the body numbers are the same every run) |  |
 | `VIBE_LOG_OFF_CPU` | `engine/thread_prio.cpp` | VIBE_LOG_OFF_CPU=<ms>: a watched stretch (tlas, +physics, the frame) that took that long logs how much of it its thread was running - the rest it waited or w... | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
 | `VIBE_LOG_OUTDOOR` | `engine/vk_engine/places/outdoor.cpp` | VIBE_LOG_OUTDOOR=1: every 300 frames the CPU time and the parts drawn |  |
 | `VIBE_LOG_OVERLAP` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/people/vehicle_space_world.cpp` |  | Tow trucks that ghost (item 26) |
@@ -565,7 +565,6 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_BEACH_MUSIC` | `levels/city/code/beach_music.cpp` | the bar's music is silent (the beat, the lights and the dancers go on) | Second pass (2026-12-06, evening): cars, lying down, music, the night, detail |
 | `VIBE_NO_BEACH_SHOW` | `levels/city/code/beach.cpp` | the beach bar's rig is dark: no show lights, beams, flames | Third pass (2026-12-06, night): the bar's evening - music, lights, a crowd |
 | `VIBE_NO_BED_RELIEF` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
-| `VIBE_NO_BED_SCAN` | `engine/vk_engine/water/water_wet.cpp` | the bed from the scanned sets: shaders/water_bed.glsl | White water as lace, the stream's banks, the bed from scanned sets (2026-11-26, late) |
 | `VIBE_NO_BED_TINT` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_NO_BLAST_DIRT` | `engine/vk_engine/terrain/blast_dirt.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_BLAS_COMPACT` | `engine/vk_engine/render/part_blas.cpp` | VIBE_NO_BLAS_COMPACT=1: the mesh parts' ray-tracing structures stay as built, not exchanged for compacted copies (to compare) | Video memory, December 2026 |

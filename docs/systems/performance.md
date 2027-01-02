@@ -1266,3 +1266,28 @@ is asked for by pixels that need it. *Tried, no gain, not kept:*
   1232 -> 368 and 1264 -> 832 bytes): river 6.0 and ground 1.3 ms before and after. That figure says nothing about speed.
 
 Looked at and left: `cull_plants` is 0.8 ms in a wood by now (stones 0.26, distant turf 0.21), cheapest questions first already; the clouds look at nothing behind trees or land.
+
+## 2027-01-01: the river for half
+
+`w_terrain_water` was 6.1 ms with the river over the whole picture (G810,2.5,495), the dearest part of that frame. Leaving the parts out one after another (the
+water sweep) never said more than 0.6 for any of them: the price was the program itself, 2.3 MB long and holding more numbers at once than the card has registers for.
+What made it long and wide, in the order of gain:
+
+| what | instead | `w_terrain_water` |
+|---|---|---|
+| (before) | | 6.1 |
+| noise by formula, written out at some 120 places | a picture of 512 x 512 numbers, one gather a call (`engine/noise_table.h`, `noise_table.glsl`) | 5.4 |
+| the mirrored ground's colour and normal by the land's own formulas | the baked ground (`rm_bake_plain`) | 5.1 |
+| the bed's height by the land's formula, with its shadow march and its material | the stored height put right by the drawn ground's depth (`wt_bed_stored`) | 3.6 |
+| the old code-made river bed, drawn nowhere any more, kept for a switch | gone | (in the above) |
+| the views of the water's terms: twenty numbers alive to the last line | only with `#define VIBE_WATER_VIEWS` | 3.0 |
+
+The last line is worth remembering: a view for debugging costs nothing where it is asked, but what it shows must be KEPT from where it was worked out to where it is
+shown. It was the step from 168 registers to 255 (`tools/dev/shader_regs.cpp`), and with it half as many pixels at work at once. How it was found: the program cut off
+after each of its stages, and the registers of each piece looked at - all 168 but for the last stage.
+
+The other waters: the beach (H1722,22.8,552) 4.3 -> 2.9, the falls (G820,1.7,412) 2.4 -> 1.5. In the lakes the mirrored hills now show their snow gullies and the
+trees on the ridge, which the formula had not.
+
+Real function calls for the noise (not written out) were slower: 7.2. Taking out the shadow march and the material alone made it slower too (5.5), only with the bed's
+height formula gone as well does the driver find a better order: judge a cut with all its parts.

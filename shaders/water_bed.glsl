@@ -2,14 +2,14 @@
 // After the reference game: its bed is its ordinary ground layers continuing under the water,
 // plus a "growth" set (moss / weed: colour, normal, height, roughness) tiled at 8 m and 3.15 m on
 // submerged up-facing ground. Here four CC0 scans (assets/terrain_pbr/LICENSE.md), texture slots
-// 43..46 (vk_engine.h kTexBed; u_nheight: height in r, roughness in g - wb_scan):
+// 43..46 (vk_engine.h kTexBed; u_nheight: height in r, roughness in g - wb_read):
 //   43 river stones (Rocks024S)   - where the water runs fast
 //   44 silt / wet sand (Ground083) - slow and deep water
 //   45 rock with moss (Rock046S)   - where the bed is steep
 //   46 growth (Moss001)            - on up-facing bed below ~0.35 m (shore_wet.glsl sw_growth's mask)
 // Laid with the ground's anti-tiling (rm_at), chart-independent (TILE_CELL), blended by height (the
-// higher material shows where two meet). Switch: scene.water_wet bit 128 off = the code-made
-// pebbles and weed as before (VIBE_NO_BED_SCAN=1).
+// higher material shows where two meet). (The code-made pebbles and weed it replaced, and the switch
+// back to them, left the water's program on 2027-01-01: they cost every water pixel though never drawn.)
 // Needs: u_albedo / u_normal (terrain_raymarch.frag), rm_at (terrain_rm_shading_helpers.glsl),
 // shore_wet.glsl (sw_growth).
 #ifndef VIBE_WATER_BED_GLSL
@@ -37,7 +37,6 @@ float wb_relief(int i, float h01) {
 
 struct WbW { vec4 w; float lod; int n; };      // the four sets' weights before the height blend, and the mip
 
-bool wb_on() { return SW_ON(128); }
 
 // The sets' weights at a point of the bed: speed of the water (m/s), depth under the surface (m),
 // the ground's up component, and growth (0..1, sw_growth's mask: moss over the others).
@@ -54,21 +53,38 @@ WbW wb_weights(vec2 xz, float speed, float below, float ny, float px) {
     return W;
 }
 
-// One set laid out as A: its slope (xy as stored, tangent space), height (z) and roughness (w). (The height and the roughness share a
-// texture, u_nheight: world_textures.cpp load_terrain_pbr_overrides.)
-vec4 wb_scan(int i, RmAt A, float lod) {
-    vec4 n = vec4(0.0);
-    for (int j = 0; j < A.n; ++j) {
-        vec2 v = textureLod(u_normal[kWbSlot + i], A.uv[j], lod).xy - 0.5, cs = A.cs[j];
-        vec2 hr = textureLod(u_nheight[kWbSlot + i], A.uv[j], lod).rg;
-        n += vec4(vec2(cs.x * v.x + cs.y * v.y, cs.x * v.y - cs.y * v.x) + 0.5, hr) * A.w[j];
+// One set at uv, laid out so that its tile does not repeat (road_at.glsl rm_at: the same cells, turns and borders), read as it goes: a cell,
+// its maps, the next cell. (2027-01-01: with the layout worked out first and its three arrays kept for each read the water's program
+// held 80 numbers more here than anywhere else, in every pixel.) n: the slope (xy as stored, tangent space), height (z) and roughness
+// (w); a: the colour. The height and the roughness share a texture, u_nheight (world_textures.cpp load_terrain_pbr_overrides).
+void wb_read(int i, vec2 uv, float lod, bool colour, out vec4 n, out vec3 a) {
+    n = vec4(0.0); a = vec3(0.0);
+    vec2 p = uv * 0.5;
+    if (scanNeedsWarp(p, lod < 7.0))
+        p += (vec2(noise2(uv * 0.61 + 3.7), noise2(uv * 0.61 + 21.3)) - 0.5) * 0.30;
+    vec2 c = floor(p), f = p - c;
+    vec2 wn = lod < 7.0 ? 0.5 * (1.0 - smoothstep(0.0, 0.09, min(f, 1.0 - f))) : vec2(0.0);
+    RM_ONE_COPY for (int j = 0; j < 3; ++j) {
+        float w = j == 0 ? (1.0 - wn.x) * (1.0 - wn.y) + wn.x * wn.y : j == 1 ? wn.x * (1.0 - wn.y) : wn.y * (1.0 - wn.x);
+        if (j > 0 && wn[j - 1] <= 0.004) continue;
+        vec2  cell = c + (j == 1 ? vec2(f.x < 0.5 ? -1.0 : 1.0, 0.0) : j == 2 ? vec2(0.0, f.y < 0.5 ? -1.0 : 1.0) : vec2(0.0));
+        float h = tile_h21(cell - 32.0 * floor(cell / 32.0) + 0.37), k = floor(h * 4.0);
+        vec2  cs = k < 0.5 ? vec2(1.0, 0.0) : (k < 1.5 ? vec2(0.0, 1.0) : (k < 2.5 ? vec2(-1.0, 0.0) : vec2(0.0, -1.0)));
+        vec2  q = vec2(cs.x * uv.x - cs.y * uv.y, cs.y * uv.x + cs.x * uv.y) + vec2(fract(h * 7.13), fract(h * 13.7));
+        vec2  hr = textureLod(u_nheight[kWbSlot + i], q, lod).rg;
+        vec2  v = vec2(0.0);
+        if (colour) {
+            v  = textureLod(u_normal[kWbSlot + i], q, lod).xy - 0.5;
+            a += textureLod(u_albedo[kWbSlot + i], q, lod).rgb * w;
+        }
+        n += vec4(vec2(cs.x * v.x + cs.y * v.y, cs.x * v.y - cs.y * v.x) + 0.5, hr) * w;
     }
-    return n;
 }
 // One set's height (0..1) at xz.
 float wb_h1(int i, vec2 xz, float cell, float lod) {
-    RmAt A = rm_at(xz / TILE_CELL(cell), lod);
-    return rm_at_normal(kWbSlot + i, A, lod).a;
+    vec4 n; vec3 a;
+    wb_read(i, xz / TILE_CELL(cell), lod, false, n, a);
+    return n.z;
 }
 // The bed's height (m) over its base at xz with the weights fixed: the height blend of the sets.
 float wb_height(vec2 xz, WbW W) {
@@ -90,9 +106,7 @@ WbMat wb_material(vec2 xz, WbW W) {
         al[i] = vec3(0.0); nr[i] = vec4(0.5, 0.5, 0.0, 0.8); rg[i] = 0.8;
         if (W.w[i] < 0.02) continue;
         float li = max(W.lod + log2(kWbCell.x / kWbCell[i]), 0.0);
-        RmAt A = rm_at(xz / TILE_CELL(kWbCell[i]), li);
-        nr[i] = wb_scan(i, A, li);
-        al[i] = rm_at_albedo(kWbSlot + i, A, li);
+        wb_read(i, xz / TILE_CELL(kWbCell[i]), li, true, nr[i], al[i]);
         rg[i] = nr[i].w;
         hv[i] = nr[i].z;
     }
@@ -119,11 +133,11 @@ WbMat wb_material(vec2 xz, WbW W) {
 vec4 wb_dominant(vec2 xz, WbW W, out vec2 tn, out float hm) {
     int d = W.w.x >= W.w.y ? (W.w.x >= W.w.z ? 0 : 2) : (W.w.y >= W.w.z ? 1 : 2);
     float li = max(W.lod + log2(kWbCell.x / kWbCell[d]), 0.0);
-    RmAt A = rm_at(xz / TILE_CELL(kWbCell[d]), li);
-    vec4 nr = wb_scan(d, A, li);
+    vec4 nr; vec3 al;
+    wb_read(d, xz / TILE_CELL(kWbCell[d]), li, true, nr, al);
     tn = nr.xy * 2.0 - 1.0;
     hm = wb_relief(d, nr.z);
-    return vec4(rm_at_albedo(kWbSlot + d, A, li), nr.z);
+    return vec4(al, nr.z);
 }
 
 // The growth: the moss scan at the reference's two scales (8 m and 3.15 m), darker and more olive
@@ -131,10 +145,13 @@ vec4 wb_dominant(vec2 xz, WbW W, out vec2 tn, out float hm) {
 void wb_growth(inout WbMat M, vec2 xz, float lod, float growth) {
     if (growth > 0.0) {
         float lg = lod + log2(kWbCell.x / 3.15);
-        RmAt A1 = rm_at(xz / TILE_CELL(3.15), max(lg, 0.0));
-        RmAt A2 = rm_at(xz / TILE_CELL(8.0) + 0.37, max(lg - 1.34, 0.0));
-        vec4 nn = mix(wb_scan(3, A1, max(lg, 0.0)), wb_scan(3, A2, max(lg - 1.34, 0.0)), 0.4);
-        vec4 a = vec4(mix(rm_at_albedo(kWbSlot + 3, A1, max(lg, 0.0)), rm_at_albedo(kWbSlot + 3, A2, max(lg - 1.34, 0.0)), 0.4), nn.w);
+        vec4 nn = vec4(0.0); vec3 al = vec3(0.0);
+        RM_ONE_COPY for (int k = 0; k < 2; ++k) {
+            vec4 n1; vec3 a1;
+            wb_read(3, k == 0 ? xz / TILE_CELL(3.15) : xz / TILE_CELL(8.0) + 0.37, max(lg - 1.34 * float(k), 0.0), true, n1, a1);
+            nn += n1 * (k == 0 ? 0.6 : 0.4); al += a1 * (k == 0 ? 0.6 : 0.4);
+        }
+        vec4 a = vec4(al, nn.w);
         float l = dot(a.rgb, vec3(0.2126, 0.7152, 0.0722));
         vec3 gc = mix(vec3(l), a.rgb, 0.7) * vec3(0.80, 0.85, 0.55);      // (under water: less saturated, toward olive)
         M.alb = mix(M.alb, gc, growth);

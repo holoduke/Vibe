@@ -1192,7 +1192,7 @@
     float rm_sandw = (t < 24.0 && !water_only && nor.y > 0.5 && g_snow < 0.3) ? max(sand_ground(pos.xz), rm_bay) : 0.0;      // (and the bay below Shoreside: beach_place.glsl)
     bool rm_strip = false;
 #if !defined(VIBE_LITE) && !defined(VIBE_WATER) && !defined(VIBE_MARCH_ONLY) && !defined(RM_NO_BANK_STRIP)
-    rm_strip = SW_ON(512) && wb_on() && scene.water_params.x > 0.5 && rm_road.x + rm_road.y < 0.5 && t < 400.0;
+    rm_strip = SW_ON(512) && scene.water_params.x > 0.5 && rm_road.x + rm_road.y < 0.5 && t < 400.0;
 #endif
     bool rm_wet = SW_ON(1);
 #ifdef VIBE_BAKE

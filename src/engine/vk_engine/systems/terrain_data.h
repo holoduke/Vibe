@@ -28,6 +28,8 @@ template<> struct VulkanEngine::Sys<TerrainDataSysTag> : SysBase {
     void destroy_grass_mask_texture();
     void init_fog_wisp_texture();
     void destroy_fog_wisp_texture();
+    void init_noise_table();      // the picture a value noise reads its numbers from (terrain/noise_table.cpp), and its descriptor
+    void destroy_noise_table();
     void init_terrain_bake();
     void destroy_terrain_bake();
     void update_terrain_bake(VkCommandBuffer cmd);      // draw what is missing of the pictures (before the world pass)
