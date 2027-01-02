@@ -158,7 +158,10 @@ void main() {
         // them `comp` times as large - and so were its leaves, half a metre long at 50 m. Such a card now holds 2 x 2, 3 x 3 or 4 x 4 of the same small
         // spray (veg_leaf.glsl veg_card_tile): the leaves keep their size at every distance and the card costs what it did. Every card changes over at
         // a moment of its own (tone), so no tree changes all at once. (A bush or a young tree has small sprays to begin with: never finer than a grown tree's.)
-        float sprays = clamp(floor(comp * min(species.y * 2.0 * I.pos_scale.w / 9.0, 1.0) + 0.25 + 0.5 * fract(tone * 7.13)), 1.0, 4.0);
+        // (but never finer than the picture can show: a spray under some 10 pixels has leaves smaller than one, and a whole crown of those was a pale
+        //  haze. Fewer and larger ones then, by what the PICTURE resolves - so at a lower render scale too the leaves stay leaves. 2027-01-02)
+        float spray_px = 1.0 / max(distance(scene.camera_pos.xyz, I.pos_scale.xyz) * 2.0 * scene.viewport.w, 1e-4);
+        float sprays = clamp(floor(comp * min(species.y * 2.0 * I.pos_scale.w / 9.0, 1.0) * clamp(spray_px / 10.0, 0.45, 1.0) + 0.25 + 0.5 * fract(tone * 7.13)), 1.0, 4.0);
         card_uvk = vec3(vec2(mod(corner, 2.0), floor(corner * 0.5 + 0.01)) * sprays, (matRaw == 7 ? 0.0 : float(matRaw - 8)) + 0.05 + 0.9 * tone);   // z = atlas cell + tone
         card_uvk.z = floor(card_uvk.z * 64.0) / 64.0 + 0.5 / 64.0;
         card_more = 16.0 * (sprays - 1.0) + (twig ? kVegTwig : 0.0);

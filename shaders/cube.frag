@@ -1344,6 +1344,11 @@ void main() {
             float cd = distance(vWorldPos, scene.camera_pos.xyz);
             float n1 = card ? vShellBase.x : veg_void_noise(vObjectPos * 0.62 + 11.0);
             float n2 = card ? vShellBase.y : veg_void_noise(vObjectPos * 2.0 + 3.0);
+            if (card) {      // (a card of many sprays: each lies a little deeper or further out than the next, and leans its own way)
+                vec3 own = veg_spray_own(vObjectNormal);
+                n2 += 0.9 * own.x;
+                N = normalize(N + 0.9 * own);
+            }
             float n3 = !card && cd < 90.0 ? mix(veg_void_noise(vObjectPos * 5.9), 0.5, smoothstep(75.0, 90.0, cd)) : 0.5;
             float gaps = smoothstep(0.30, 0.62, n1 * 0.50 + n2 * 0.35 + n3 * 0.15);
             float under = clamp(N.y * 0.5 + 0.55, 0.0, 1.0);

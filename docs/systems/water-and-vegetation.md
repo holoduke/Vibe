@@ -173,6 +173,16 @@ Twigs just under a pixel wide are drawn a pixel wide, so the outer sprays do not
 
 **Cost** (GPU, 2560 x 1440, the owner's settings, against the version before it, same views): depth and colour of the trees together 1.01 -> 0.84 ms inside a wood, 0.80 -> 0.71 at its edge, 1.04 -> 0.95 over a wood from 45 m up; whole frame 10.29 -> 10.24, 9.80 -> 9.77, 9.50 -> 9.50. Two things pay for it: what is the same all over a spray (air, hue) comes from the vertex shader (`vShellBase`), and since enlarged sprays keep their leaves, every level of detail starts a fifth nearer (`PlantsSys::veg_lod_res_scale`, 0.8; the ray scene and the shadows ask the same function).
 
+## Sharp leaves at half the resolution (2027-01-02)
+
+The owner asked whether trees could have a higher render resolution of their own. They share one picture, depth and light with everything else, so no; and the whole picture at 58 or 67 % instead of 50 % costs 1.6 and 3.6 ms of 11.2 in a wood. It was not the resolution either: at 50 % with the trees' full detail (`veg_lod_res_scale` 0.8 instead of 0.5) a wood looked as it does at 100 %. What made the pale haze, and what was done:
+
+1. *Leaves smaller than a pixel.* Point 4 of "Leaves instead of blobs" (above) cut an enlarged card into up to 4 x 4 sprays, from 40 m on nearly every one. `veg.vert` `sprays` now also asks how many pixels a metre is there: under 10 a card gets fewer and larger sprays (down to 0.45 of the number). It counts pixels of the RENDERED picture, so it holds at every scale.
+2. *One shade and one tilt for a whole card.* `veg_leaf.glsl` `veg_spray_own` gives each spray its own numbers; `cube.frag` lets it lie deeper or further out and lean its own way.
+3. *Green frames between the trees.* The outermost pixels of a card of many sprays all come from one line of the picture. `veg_card_sample` `rim` cuts them, in the depth pass and the colour pass alike; a card seen from its side no longer is a bright stroke.
+
+Measured at 3440 x 1400 (50 %), old and new by turns: the edge of a wood 11.06 -> 11.10 ms, inside one 11.27 -> 11.05; the trees' own passes +0.01 to +0.05. Shimmer of a held view without wind 21 % less, with wind the same. Full tree detail instead would have cost 0.8 ms at the edge of a wood, three quarters of the way (0.6) 0.2.
+
 ## No nets and grids on trees (2026-12-31)
 
 Seen from a boat moving along the river, every tree between 60 and 150 m wore a woven net of dots, and many crowns ended in straight rows of tufts. Four causes:
