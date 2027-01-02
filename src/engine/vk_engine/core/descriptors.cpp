@@ -661,7 +661,7 @@ void VulkanEngine::init_descriptors() {
         x.descriptorCount = 2;
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         all_bindings.push_back(x);
-        x.binding = 90;                  // ... and the land's heights every 16 m, 4 km each way
+        x.binding = 90;                  // ... and the land every 16 m, 8 km each way: heights, hollows and crests (terrain/land_map.cpp)
         x.descriptorCount = 1;
         all_bindings.push_back(x);
     }

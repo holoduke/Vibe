@@ -1,3 +1,4 @@
+#include "engine/land_lie.h"
 #include "engine/startup_cache.h"
 #include "engine/world_props.h"
 #include "engine/road_rock.h"
@@ -491,6 +492,20 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         const float* r1 = r0 + fn;
         return (r0[0] * (1.0f - tx) + r0[1] * tx) * (1.0f - tz) + (r1[0] * (1.0f - tx) + r1[1] * tx) * tz;
     };
+    // THE LIE OF THE LAND (engine/land_lie.h), on the lattice the cells beyond the tile use (nature/veg_stream.cpp): a wood is one wood across the border.
+    std::vector<float> lie_grid;
+    const int ln = 2 * (int(std::ceil(P.veg_half_extent / land_lie::kStep)) + land_lie::kReach + 1) + 1;
+    const float l0 = -float(ln / 2) * land_lie::kStep;
+    if (static const bool off = std::getenv("VIBE_NO_LAND_LIE") != nullptr; !off) {
+        std::vector<float> lh(size_t(ln) * size_t(ln));
+        for (int j = 0; j < ln; ++j)
+            for (int i = 0; i < ln; ++i) {
+                const float x = l0 + land_lie::kStep * float(i), z = l0 + land_lie::kStep * float(j);
+                lh[size_t(j) * size_t(ln) + size_t(i)] = std::max(std::abs(x), std::abs(z)) < P.veg_half_extent ? h_at(x, z) : world_drawn_ground_height(x, z, P.water_level, 6);
+            }
+        land_lie::make(lh.data(), ln, ln, P.water_level, lie_grid);
+    }
+    const auto lie_at = [&](float x, float z) { return lie_grid.empty() ? 0.0f : land_lie::between(lie_grid.data(), ln, ln, (x - l0) / land_lie::kStep, (z - l0) / land_lie::kStep); };
     // Dry ground: the trunk AND a 3.5 m ring above water + margin, so
     // shore slopes don't put trees (or their crowns) in the lake.
     auto dry = [&](float x, float z, float margin) {
@@ -813,7 +828,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         for (auto& t : th) t.join();
     };
     constexpr int kTryBlock = 262144;
-    struct TreeTry { float x, z, h, scale, cover, sunny, size; uint32_t rs; bool pine, old_tree; };
+    struct TreeTry { float x, z, h, scale, cover, sunny, size, up; uint32_t rs; bool pine, old_tree; };
     // Cache only deterministic terrain/density rejections. Accepted or
     // unvisited candidates always pass through current road, rock, place,
     // watercourse and occupancy rules. One writer per candidate byte.
@@ -825,6 +840,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
     placement_key.add(P.water_level); placement_key.add(P.tree_line); placement_key.add(P.grass_band_lo);
     placement_key.add(P.tree_density); placement_key.add(P.bush_density);
     placement_key.add(P.tree_attempts); placement_key.add(P.bush_attempts);
+    placement_key.add(lie_grid.empty() ? 0 : 2);      // (the rule's number: another rule, other rejections)
     if (P.paint) {
         placement_key.add(P.paint->layer[kPaintTrees]);
         placement_key.add(P.paint->layer[kPaintBushes]);
@@ -851,7 +867,8 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         if (!dry(x, z, 2.0f)) return false;
         if (ny_at(x, z) < 0.72f) return false;
         const PaintPreset* pt = P.paint ? P.paint->at(kPaintTrees, x, z) : nullptr;
-        float f = forest(x, z);
+        const float lie = lie_at(x, z);
+        float f = forest(x, z) * land_lie::woods(lie);
         float dens = f * f + 0.004f;                  // rare lone trees in meadows
         if (pt) dens = pt->tree_density;              // painted: the preset decides (0 = none)
         if (u() > dens * P.tree_density) return false;
@@ -861,10 +878,11 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         // (stands, not an even mix: forest_stand.h - the same rule as the streamed woods beyond the tile)
         const float st_dx = h_at(x + 3.0f, z) - h_at(x - 3.0f, z), st_dz = h_at(x, z + 3.0f) - h_at(x, z - 3.0f);
         const float sunny = -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f);
-        bool pine = u() < stand::pine_share(x, z, h, P.water_level, sunny);
+        const float up = land_lie::lift(h - P.water_level, lie);      // (it grows as if that much lower)
+        bool pine = u() < stand::pine_share(x, z, h - up, P.water_level, sunny);
         if (pt) pine = u() < pt->pine_share;
         const float size = u();
-        float scale = 0.75f + 0.55f * size;
+        float scale = (0.75f + 0.55f * size) * (1.0f + 0.13f * lie);
         if (pt) scale *= std::clamp(pt->tree_size, 0.3f, 2.5f);
         // Old-growth stands: patches of the forest (a few hundred metres
         // across) where the veterans stand - bigger, further apart, with a
@@ -872,7 +890,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         const float og = fbm(glm::vec3(x * 0.0048f, 57.0f, z * 0.0048f), 2);
         const bool old_tree = og > 0.515f && !old_trees[pine ? 0 : 1].empty() && u() < 0.72f;
         if (old_tree) scale = 0.95f + 0.35f * u();
-        T = TreeTry{ x, z, h, scale, pt ? 0.f : f, sunny, size, rs, pine, old_tree };
+        T = TreeTry{ x, z, h, scale, pt ? 0.f : f, sunny, size, up, rs, pine, old_tree };
         return true;
     };
     {
@@ -898,10 +916,10 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
                     int ai = pool[size_t(which * float(pool.size())) % pool.size()];
                     if (!old_tree) {
                         const auto tree = stand::grow(palette, snags[pine ? 0 : 1], ai, pine, x, z,
-                            T.cover, h - P.water_level, T.sunny, which, T.size, scale);
+                            T.cover, h - T.up - P.water_level, T.sunny, which, T.size, scale);
                         ai = tree.model;
                         scale = tree.scale;
-                        const int kind = arch[size_t(ai)].dead ? -1 : wild::in_wood(x, z, pine, h - P.water_level, T.cover);
+                        const int kind = arch[size_t(ai)].dead ? -1 : wild::in_wood(x, z, pine, h - T.up - P.water_level, T.cover);
                         if (kind >= 0 && newer.model[kind] >= 0) ai = newer.model[kind];
                     }
                     VegInstance vi{};
@@ -1037,6 +1055,9 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
                         const float dx = h_at(x + 3.0f, z) - h_at(x - 3.0f, z), dz = h_at(x, z + 3.0f) - h_at(x, z - 3.0f);
                         const float inv = 1.0f / std::sqrt(dx * dx + dz * dz + 36.0f);
                         wild::Site s{ x, z, h - P.water_level, 6.0f * inv, forest(x, z), -dz * inv };
+                        s.lie = lie_at(x, z);
+                        s.alt -= land_lie::lift(s.alt, s.lie);
+                        s.cover *= land_lie::woods(s.lie);
                         // (the ring round the castle and the two flower meadows stay open: forest_exact's clearings)
                         s.allowed = stand::smoothstep(95.0f, 150.0f, r) * PL.woods(x, z) *
                                     (1.0f - std::min(1.0f, blob(x, z, 170.0f, 140.0f, 110.0f) * 1.4f)) * (1.0f - std::min(1.0f, blob(x, z, 40.0f, 330.0f, 120.0f) * 1.4f));

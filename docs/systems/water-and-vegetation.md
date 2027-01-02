@@ -111,6 +111,35 @@ On 2026-12-19 the median of the final four `w_terrain_water` GPU reports in 480-
 
 Their leaves are cells 8 - 15 of the leaf atlas (now 4 x 4, `assets/foliage/leaf_atlas3.png`, made by `tools/foliage/make_leaf_atlas3.py`); an odd cell is evergreen (but for 7, the shrubs'). Cost over six views at 3440 x 1369: 0.1 ms on average. `VIBE_NO_WILD_TREES=1` leaves them out. Tests: `[wildtrees]`.
 
+## The lie of the land: hollows and crests (2027-01-02)
+
+What grew where went by height, slope and noise. So a gully and the crest beside it, equally high and equally steep, carried the same wood and the same turf, and from
+the air the hills were one even brown-green. Now every place has one number more: **+1 in a hollow .. -1 on a crest** (`engine/land_lie.h`), how far the ground
+lies under or over the mean of its surroundings, near by (~30 m: a gully, a knoll) and wider (~90 m: a valley's floor, a ridge), from the land's heights every 16 m.
+On an even slope and on a plain it is 0 and nothing changes. What goes by it:
+
+| what | in a hollow | on a crest | where |
+|---|---|---|---|
+| the ground's colour | deeper green, cooler | dry, straw | `getMaterial` (`gmix`, `exposure`), `lie_tone` in `scene_ubo.glsl` |
+| how high up woods reach | as if up to 18 m lower down | as if 16 m higher | `land_lie::lift` = `lie_lift`: cells, home tile, flora grid, the far woods' colour (`rm_forest`) |
+| closed woods | as they were | up to 38 % thinner | `land_lie::woods` = `lie_woods` |
+| single trees, bushes | more of them, larger, alder and birch and spruce | fewer, lower: juniper, hawthorn, bent pine | `wild_trees.h` (`Site::lie`) |
+| flowers, ferns | the wet community on low land, the plants of damp ground | the hill plants sooner, those of dry ground | `flora_community` (`lie`) |
+| wild grass, flowers | up to 28 % / 16 % taller | as much shorter | `tuft_place.comp` |
+| old snow in summer | the line 12 m lower | 22 m higher: the wind sweeps it | `snow_line_lie` (ground, grass, stones) |
+
+The number of trees stayed the same (three places from the air: 55.5 -> 55.2, 70.0 -> 70.5, 44.5 -> 45.5 thousand); they stand elsewhere. Roads, places, the trail and
+everything else that keeps trees away come first, as before.
+
+- **One lattice for everybody.** The card reads a picture of 1024 x 1024 points round the eye (`terrain/land_map.cpp`, 4 MB, binding 90, `land_map.glsl land_lie`); a streamed cell
+  reads its copy in memory, or works the same numbers out from heights of its own (25 x 25) where the map is not there yet or on another chart; the home tile has a lattice of
+  its own at start-up. The numbers are the same bit for bit (test `[landlie]`), so a tree does not depend on who asked first.
+- **Cost**: the whole map 0.19 s on six low-priority threads at the start, after that only the strips that came into reach. A cell takes as long as before (2.0 - 3.3 ms). The ground's colour is in the
+  baked pictures, which wait for the map (at most 240 frames). Frames over the hills, in a wood and in the second city: 11.6, 11.2, 11.1 and 9.9 ms against 11.6, 11.2, 11.5 and 9.7 before.
+- **The litter under trees** (`wood_floor.glsl`): only where crowns close is the ground all leaves. A tree by itself in a meadow has grass coming through: from the air each had a red-brown
+  disc.
+- `VIBE_NO_LAND_LIE=1`: without it (the map's second number is 0). `VIBE_LOG_NF=1` logs the map's making.
+
 ## Leaves instead of blobs (2026-12-30)
 
 The owner: "groups of leaves are solid blobs with hard edges". Five causes, each with its own answer:
@@ -1296,7 +1325,7 @@ or less of something ... make it part of the algorithm."
   heath's own drifts, the stone carpet's thick patches, the open ground's bare features, cars, craters, the snow line and
   winter's cover. On the home chart the castle's square (250 - 290 m) is left to scatter.cpp.
 - **The flora grid** (plant_gpu.cpp, after the hard ground's rows; its start in `spec[0].w`): 28 x 28 nodes 8 m apart round
-  the camera, `world_forest` (the streamed trees' rule) and `world_river_distance`, kept in a toroidal cache, at most 40
+  the camera, `world_forest` (the streamed trees' rule) and `world_river_distance`, the lie of the land, kept in a toroidal cache, at most 40
   new nodes a frame. On the home tile the forest is also the tree cover picture (`u_shade.r`).
 - **From afar**: the far turf (kind 9) takes half the colour of the flower its ground's community picks there (the same rule
   and dice; not in woods) - a poppy field reads red, a lupin stand pink from 300 m. `spec[1].w`, `spec[2].w`: autumn and
@@ -1403,8 +1432,8 @@ scene, where every object has one colour: a layered rock wall was a brown sheet.
 - **The rays for the rest**: outside the picture, and more and more over its outermost strip, the land's heights and the ray-tracing scene
   answer as before. An object that a ray finds and the picture shows takes its colour from there too.
 - **Open sky, seen all the way** (`wm_march` -2): no land to look for, the march over the heights is left out.
-- **The land 4 km each way** (`water_mirror.cpp mirror_land_poll`, binding 90): a height every 16 m, 512 KB, worked out on a low-priority thread when the eye has
-  gone 512 m; read by `mirrorLand` past the near ground. For the hill that stands above the frame when one looks down at the river.
+- **The land round about** (`terrain/land_map.cpp`, binding 90; 2026-12-29: 4 km each way, since 2027-01-02 8 km, and the lie of the land with it - the section of
+  that name): a height every 16 m, worked out on low-priority threads when the eye has gone some way, only the strips that are new; read by `mirrorLand` past the near ground. For the hill that stands above the frame when one looks down at the river.
 - After a camera jump the last picture is of another place: that frame has the rays alone. `VIBE_NO_WATER_MIRROR=1`: always so. `VIBE_LOG_NF=1` logs the
   land's making (0.2 - 0.4 s of one low-priority thread).
 

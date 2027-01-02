@@ -116,14 +116,17 @@ struct FlGround {
     float sunny;      // the slope turned to the sun: normal.z (+z faces south, snow_line.glsl), -1..1
     float forest;     // the forest's density 0..1 (the flora grid; the home tile's tree cover)
     float river;      // distance to the nearest river (m; the flora grid)
+    float lie;        // the lie of the land: +1 in a hollow .. -1 on a crest (the flora grid; engine/land_lie.h)
 };
 
 // The six community weights (+ the rare patch), a partition of one.
 void fl_weights(FlGround g, out float w[kFlComm]) {
     float coast = smoothstep(0.25, 0.65, g.sea) * (1.0 - smoothstep(30.0, 55.0, g.hw));
-    float alt   = g.h - 10.0 * g.sunny + 20.0 * (fl_vn(g.xz * (1.0 / 160.0) + vec2(3.1, 7.9)) - 0.5);
+    float alt   = g.h - 12.0 * g.lie - 10.0 * g.sunny + 20.0 * (fl_vn(g.xz * (1.0 / 160.0) + vec2(3.1, 7.9)) - 0.5);
     float alpine = max(smoothstep(105.0, 130.0, alt), smoothstep(30.0, 40.0, g.slope) * smoothstep(40.0, 70.0, alt));
-    float wet   = max(1.0 - smoothstep(0.4, 2.6, g.hw), 1.0 - smoothstep(6.0, 22.0, g.river)) * (1.0 - smoothstep(18.0, 30.0, g.slope));
+    // (water stands in a hollow of the low land too, far from any river)
+    float seep  = 0.75 * smoothstep(0.50, 0.90, g.lie) * (1.0 - smoothstep(60.0, 90.0, g.h));
+    float wet   = max(max(1.0 - smoothstep(0.4, 2.6, g.hw), 1.0 - smoothstep(6.0, 22.0, g.river)), seep) * (1.0 - smoothstep(18.0, 30.0, g.slope));
     float wood  = smoothstep(0.22, 0.55, g.forest);
     float hill  = max(smoothstep(46.0, 66.0, alt), 0.7 * smoothstep(14.0, 26.0, g.slope) * smoothstep(30.0, 50.0, alt));
     float left = 1.0;
@@ -168,8 +171,8 @@ int fl_pick_in(FlGround g, vec4 season, int comm, float u1, float u2) {
     // Within a community, warmer banks favour poppies and cornflowers.
     // Shaded hollows favour ferns and fungi. River meadows grade into the
     // damp verge, still using exactly one plant candidate at each location.
-    float exposure = smoothstep(-0.42, 0.46, g.sunny);
-    float damp = max(1.0 - smoothstep(1.0, 5.0, g.hw), 1.0 - smoothstep(8.0, 44.0, g.river));
+    float exposure = max(smoothstep(-0.42, 0.46, g.sunny), 0.9 * smoothstep(0.25, 0.80, -g.lie));
+    float damp = max(max(1.0 - smoothstep(1.0, 5.0, g.hw), 1.0 - smoothstep(8.0, 44.0, g.river)), smoothstep(0.20, 0.80, g.lie));
     float shelter = smoothstep(0.25, 0.88, g.forest) * (1.0 - 0.55 * exposure);
     float dry = exposure * (1.0 - damp);
     // the rare patch's type: one of its first four slots, by the patch's cell

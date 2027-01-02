@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1564 hooks.
+1565 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -115,7 +115,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_CROWD_CAM` | `engine/vk_engine/npc_world.cpp` | VIBE_CROWD_CAM | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_DEBRIS_OLD` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_DEBUG_MBRICKS` | `anim/mbricks_planner.cpp` | VIBE_DEBUG_MBRICKS=1: every call of the player's MotionBricks planner on stderr (wish, the target window picked) |  |
-| `VIBE_DEBUG_NEAR_OCC` | `engine/vk_engine/core/descriptors.cpp` | VIBE_DEBUG_NEAR_OCC=<2..4>); a view of VIBE_TEST_VIEWS sets it too (game_loop_test.cpp | The stone carpet, round 2: never over the drawn ground, shadows, the ground round a stone (2026-12-13, agent "stones2") |
+| `VIBE_DEBUG_NEAR_OCC` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/render/deferred_lighting.cpp` | VIBE_DEBUG_NEAR_OCC=<2..4>); a view of VIBE_TEST_VIEWS sets it too (game_loop_test.cpp | 2027-01-02: streets of houses, and no light for helpers |
 | `VIBE_DEBUG_REFL_CAUSTICS` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_DEBUG_SOLVER` | `engine/vk_engine/water/water_solver.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_DEBUG_STREAM_EDGE` | `engine/vk_engine/water/terrain_water_pass.cpp`, `engine/vk_engine/water/water_wet.cpp` | its colours are in the full build only | Terrain round of 2026-11-27: bolts on all ground, the far woods, sandy stones, plant roots, the river re-dug |
@@ -124,7 +124,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_DLSS_FG` | `engine/vk_engine/render/dlss.cpp` |  | Working on it |
 | `VIBE_DLSS_RR_PRESET` | `engine/vk_engine/render/dlss.cpp` |  | Graphics quality rows (2026-11-23) |
 | `VIBE_DL_ONE_DRAW` | `engine/vk_engine/render/deferred_lighting.cpp` |  | Sky and pre-lit pixels skip the lighting shader (2026-12-20, "rplay") |
-| `VIBE_DL_ONE_PROGRAM` | `engine/vk_engine/render/deferred_lighting.cpp` | VIBE_DL_ONE_PROGRAM=1: every surface lit by the whole program, as before (to compare) | One program a kind of surface (2027-01-01) |
+| `VIBE_DL_ONE_PROGRAM` | `engine/vk_engine/render/deferred_lighting.cpp` |  | One program a kind of surface (2027-01-01) |
 | `VIBE_DOF_DEBUG` | `engine/vk_engine/render/post_fx.cpp` | VIBE_DOF_DEBUG=1: the depth of field's circles as colours (dof_comb.comp) | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_DRAPE` | `engine/vk_engine/people/drape_people.cpp` | VIBE_DRAPE=<spring 1/s2>,<drag 1/s>,<squeeze 0..1>,<bend 0..1>,<rounds>: the simulated cloth's numbers (90,7,0.35,0.1,8) | Cloth that is simulated (2027-01-02) |
 | `VIBE_DUMP_BODIES` | `engine/vk_engine/npc_walk_trace.h` |  | "I want to change ..." -> open this |
@@ -192,7 +192,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FULL_SHUTDOWN` | `engine/vk_engine.cpp` | leave now. (VIBE_FULL_SHUTDOWN=1 runs the complete teardown, for leak checks.) |  |
 | `VIBE_GAIT_TRACE` | `anim/gait_harness.cpp` | VIBE_GAIT_TRACE=<scenario/*>: every frame of the harness's run on stdout | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_GI_BLOCK` | `engine/vk_engine/render/light_port.cpp` | bits 6-7: the block's side, 8 << n pixels; VIBE_GI_BLOCK=<0..3> | The bounce-light cache: who traces, and why (2026-12-03, third look) |
-| `VIBE_GI_DEBUG` | `engine/vk_engine/render/light_port.cpp` |  | The bounce-light cache: who traces, and why (2026-12-03, third look) |
+| `VIBE_GI_DEBUG` | `engine/vk_engine/render/deferred_lighting.cpp`, `engine/vk_engine/render/light_port.cpp` |  | The bounce-light cache: who traces, and why (2026-12-03, third look) |
 | `VIBE_GI_FEED` | `engine/vk_engine/render/light_port.cpp` | bits 24..30: the feeding period; VIBE_GI_FEED=<n>. Odd: no common factor with the 32 frames of the ray directions | The bounce-light cache: who traces, and why (2026-12-03, third look) |
 | `VIBE_GI_OPT` | `engine/vk_engine/render/light_port.cpp` |  | The bounce-light cache: who traces, and why (2026-12-03, third look) |
 | `VIBE_GLASS_INDOOR` | `engine/vk_engine/fx.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
@@ -375,7 +375,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_NAV` | `engine/vk_engine/people/nav_glue.cpp` | VIBE_LOG_NAV=1: every tile's build time and a line of the nav's costs every 10 s | Navigation (2026-12-10; `src/nav`, `vk_engine/people/nav_glue.cpp`) |
 | `VIBE_LOG_NET` | `engine/net/net.cpp`, `engine/vk_engine/net/multiplayer.cpp`, `engine/vk_engine/net/net_audit.cpp` +1 |  | `src/engine/vk_engine/` by topic |
 | `VIBE_LOG_NET_CAR` | `engine/net/net.cpp` |  | Cars: drawn between physics steps, and on the network (2026-11-23, night) |
-| `VIBE_LOG_NF` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/water/water_mirror.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
+| `VIBE_LOG_NF` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/terrain/land_map.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_LOG_NPC` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/npc_hits.cpp`, `engine/town_voice.cpp` | and the moments somebody begins to sit down, get up, get in or out | Gestures around town |
 | `VIBE_LOG_NPC_ANIM` | `engine/vk_engine/npc_anim_log.h` |  | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_LOG_NPC_ARMS` | `engine/vk_engine/npc_world.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |
@@ -699,6 +699,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_LAMP_SHADOWMAP` | `engine/vk_engine/core/descriptors.cpp` | A/B test hook |  |
 | `VIBE_NO_LAMP_STREAK` | `engine/vk_engine/car_lamps.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_LANDMARKS` | `engine/vk_engine/places/landmarks.cpp`, `engine/vk_engine/player/animlab.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_NO_LAND_LIE` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/terrain/land_map.cpp`, `engine/world_props.cpp` | VIBE_NO_LAND_LIE=1: what grows and the ground's colour without the lie of the land, to compare | The lie of the land: hollows and crests (2027-01-02) |
 | `VIBE_NO_LANE` | `engine/highway.cpp`, `levels/city/code/city_roads.cpp` |  | Round of 2026-11-25, late: actions from text, the lane's end, the bridge-end strip, cliffs |
 | `VIBE_NO_LANE_FORMATIONS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_LANE_ROCKS` | `engine/vk_engine/places/lane_edge.cpp` |  | The castle lane: one lane of asphalt along the river, its bridge, rocks and car park (2026-11-25) |
@@ -999,7 +1000,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_PATCH_FRESH` | `engine/vk_engine/terrain/terrain_patches.cpp` | every height every frame: to compare | 2026-12-29: the ground patches' heights are kept, and what looked like a saving but was none |
 | `VIBE_PATCH_MESH` | `engine/vk_engine/core/setup.cpp` |  |  |
 | `VIBE_PEBBLE_QUALITY` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_PEBBLE_QUALITY=<0..3>: wins over the setting | Pebbles off the wheels (2026-12-13, agent "pebbles") |
-| `VIBE_PEOPLE_CAPS_DEBUG` | `engine/vk_engine/people/people_caps.cpp` |  | Light on people (2027-01-01) |
+| `VIBE_PEOPLE_CAPS_DEBUG` | `engine/vk_engine/people/people_caps.cpp`, `engine/vk_engine/render/deferred_lighting.cpp` |  | Light on people (2027-01-01) |
 | `VIBE_PEOPLE_CAPS_MAX` | `engine/vk_engine/people/people_caps.cpp` | VIBE_PEOPLE_CAPS_MAX=<n>: at most n people (default and most pk::kPeople) - to weigh the cost | People's light: patches, contact shade, clothes through limbs (2026-12-07, agent "plight") |
 | `VIBE_PEOPLE_FLAT` | `engine/vk_engine/core/descriptors.cpp` | people lit as before 2026-12-01: to compare, to measure | MetaHuman people, stage 3: the cast, their clothes, the hair (2026-12-08, agent "mh3") |
 | `VIBE_PEOPLE_GEAR` | `engine/vk_engine/player_body.cpp` | VIBE_PEOPLE_GEAR=<0 none, 1 helmet, 2 cap>: everybody wears that (test captures of the headgear's fit). |  |
@@ -1078,7 +1079,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_RETINA` | `engine/window.cpp`, `platform/macos/platform.cpp` | window.cpp: the same switch |  |
 | `VIBE_RM_QUAD` | `engine/vk_engine/render/light_port.cpp` |  | Woods and fast travel (2026-12-05, "forest"): measured on the owner's path, then fixed where the time was |
 | `VIBE_RM_QUAD_LONE` | `engine/vk_engine/render/light_port.cpp` |  | Woods, third round (2026-12-06, "forest3"): the frame at render scale 0.5; the small plants go first; pixels that are not the ground's |
-| `VIBE_RM_SKIP` | `engine/vk_engine/core/descriptors.cpp` | VIBE_RM_SKIP=<bits>: leave sections of the terrain shader out, to measure them (terrain_raymarch.frag RMDBG) | The second machine (AMD): revalidation and the checklist (2026-12-04) |
+| `VIBE_RM_SKIP` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/render/deferred_lighting.cpp` | VIBE_RM_SKIP=<bits>: leave sections of the terrain shader out, to measure them (terrain_raymarch.frag RMDBG) | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_ROAD_BAKE` | `engine/highway.cpp` | VIBE_ROAD_BAKE=0: the road network is always searched, the baked file (levels/city/world/home.roadnet) is not read | Highways as data: the bake, and roads by id (2026-12-10, agent "roads"; steps (a) and (b) of the plan above) |
 | `VIBE_ROAD_BAKE_VERIFY` | `engine/highway.cpp` | VIBE_ROAD_BAKE_VERIFY=1: the roads are searched (timed), then read from the baked file as usual (timed) and the two states compared bit for bit in the log; t... | Highways as data: the bake, and roads by id (2026-12-10, agent "roads"; steps (a) and (b) of the plan above) |
 | `VIBE_ROAD_FIELD_NO_REDO` | `engine/vk_engine/places/highway_field.cpp` | VIBE_ROAD_FIELD_NO_REDO=1: a new road field does not have the baked ground drawn again where it brings road (before 2026-12-11: roads drawn as grass after a ... | Roads after the traffic re-check: asphalt after a fast travel, pavements one stands on (2026-12-11, agent "roadfix") |

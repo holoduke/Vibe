@@ -736,7 +736,7 @@ bool stone_column_outside(vec4 side, vec2 xz, float pad) {
     return dot(plane.xy, xz) + plane.z < -pad * (w.x + w.y);
 }
 
-vec2 fl_grid(vec2 xz);
+vec3 fl_grid(vec2 xz);
 
 // The surveyed ground on Mount Bruna. Off the cone, and with
 // VIBE_NO_BRUNA_LITTER, `land` is 0 and no texture is read.
@@ -955,8 +955,8 @@ void carpet_place(uint PB, uint idx) {
         w *= 1.0 - smoothstep(0.15, 0.4, trl.x);
     }
     // (the summer snow: none under it; winter's cover: fewer, the small ones under it)
-    if (h > kSnowLowest - 6.0) w *= 1.0 - smoothstep(snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) - 6.0,
-                                                     snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z), h);
+    if (h > kSnowLowest - 6.0) w *= 1.0 - smoothstep(snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) + snow_line_lie(fl_grid(xz).z) - 6.0,
+                                                     snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) + snow_line_lie(fl_grid(xz).z), h);
     // Bruna is bare rock far above that line, with its own drifts.
     BrunaGround bg = bruna_ground(xz, h, Nn, 0.);
     float cone = brunaLitterShare(bg);
@@ -1162,11 +1162,14 @@ void carpet_place(uint PB, uint idx) {
 // community and a species (or nothing). It gives way to the heath, the stone carpet's thick patches, the open ground's bare
 // features, the cars, the hard ground; it ends in the snow. Records go to the lists of the slot's mesh (species 0..14, 45..48;
 // 15 and 36 for its blade plants, which keep their own colour: blue + 2). scatter.vert reads a negative size as GPU-placed.
-// THE FLORA GRID (plant_gpu.cpp): par[par[0].w] = origin x z, step, n; then two nodes a vec4 (forest, river distance).
-vec2 fl_grid_node(uint G, ivec2 i, int n) {
+// THE FLORA GRID (plant_gpu.cpp): par[par[0].w] = origin x z, step, n; then two nodes a vec4 (forest and, in
+// its whole part, the lie of the land in 255 steps; river distance).
+vec3 fl_grid_node(uint G, ivec2 i, int n) {
     int k = i.y * n + i.x;
     vec4 r = par[G + 1u + uint(k >> 1)];
-    return (k & 1) == 0 ? r.xy : r.zw;
+    vec2 v = (k & 1) == 0 ? r.xy : r.zw;
+    float lie = floor(v.x * 0.5);
+    return vec3(v.x - 2.0 * lie, v.y, lie / 127.5 - 1.0);
 }
 bool fl_grid_inside(vec2 xz) {     // (the flora grid covers xz: its forest is known there)
     uint G = uint(par[0].w + 0.5);
@@ -1175,16 +1178,16 @@ bool fl_grid_inside(vec2 xz) {     // (the flora grid covers xz: its forest is k
     vec2 g = (xz - H.xy) / max(H.z, 1.0);
     return all(greaterThanEqual(g, vec2(0.0))) && all(lessThan(g, vec2(H.w - 1.001)));
 }
-vec2 fl_grid(vec2 xz) {                   // x the forest's density, y the distance to a river (m)
+vec3 fl_grid(vec2 xz) {                   // x the forest's density, y the distance to a river (m), z the lie of the land (+1 a hollow .. -1 a crest)
     uint G = uint(par[0].w + 0.5);
-    if (G == 0u) return vec2(0.0, 1e4);
+    if (G == 0u) return vec3(0.0, 1e4, 0.0);
     vec4 H = par[G];
     int  n = int(H.w + 0.5);
     vec2 g = (xz - H.xy) / max(H.z, 1.0);
-    if (n < 2 || any(lessThan(g, vec2(0.0))) || any(greaterThan(g, vec2(float(n) - 1.001)))) return vec2(0.0, 1e4);
+    if (n < 2 || any(lessThan(g, vec2(0.0))) || any(greaterThan(g, vec2(float(n) - 1.001)))) return vec3(0.0, 1e4, 0.0);
     ivec2 i = ivec2(floor(g));
     vec2 fr = g - vec2(i);
-    vec2 a = fl_grid_node(G, i, n), b = fl_grid_node(G, i + ivec2(1, 0), n), c = fl_grid_node(G, i + ivec2(0, 1), n), d = fl_grid_node(G, i + ivec2(1, 1), n);
+    vec3 a = fl_grid_node(G, i, n), b = fl_grid_node(G, i + ivec2(1, 0), n), c = fl_grid_node(G, i + ivec2(0, 1), n), d = fl_grid_node(G, i + ivec2(1, 1), n);
     return mix(mix(a, b, fr.x), mix(c, d, fr.x), fr.y);
 }
 // Bruna's old soil supports plants above the lowland summer snow line.
@@ -1203,10 +1206,11 @@ FlGround fl_ground(uint PB, vec2 xz, float h, vec3 Nn, bool home) {
     g.hw = h - (pc.misc.z + so.y);
     g.slope = 90.0 - Nn.y * 90.0;
     g.sunny = Nn.z;
-    vec2 fg = fl_grid(xz);
+    vec3 fg = fl_grid(xz);
     g.forest = fg.x;
     if (home) g.forest = max(g.forest, textureLod(u_shade, xz / kSide + 0.5, 0.0).r);
     g.river = fg.y;
+    g.lie = fg.z;
     return g;
 }
 void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float d2, float fade, float tri) {
@@ -1305,7 +1309,8 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     }
     // the snow line (as main's) and winter's snow cover: few stand out of it
     float nz = tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0));
-    float keep = 1.0 - smoothstep(snow_line_start(nz, Nn.z) - 12.0, snow_line_start(nz, Nn.z), h);
+    float snow0 = snow_line_start(nz, Nn.z) + snow_line_lie(G.lie);
+    float keep = 1.0 - smoothstep(snow0 - 12.0, snow0, h);
     float shelter = home ? 0. : brunaUnderstory(xz,h,G.forest);
     keep=max(keep,.83*shelter);
     // The long range has a climate of its own (engine/range.h): its green slopes carry the hills' plants - heather, alpine
@@ -1350,7 +1355,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     if (d3 >= range) return;
     // ---- size: the slot's, the thinning with distance (a share keeps its size, the rest shrinks away; what stands grows) ----
     float sz = mix(kFlSize[slot].x, kFlSize[slot].y, cl_hash01(cell_id, 0x76000000u + cand, kind_k));
-    float size = sz * fade * (keptComm == kFlKept ? mix(0.80, 0.55, lawn) : 1.0);
+    float size = sz * fade * (1.0 + 0.16 * G.lie) * (keptComm == kFlKept ? mix(0.80, 0.55, lawn) : 1.0);
     {
         float f = 1.0 - clamp(max(d2 - P_FADE2.x * range, 0.0) / max((P_FADE2.y - P_FADE2.x) * range, 0.01), 0.0, 1.0);
         size *= inversesqrt(max(P_FADE.z + (1.0 - P_FADE.z) * f * f, 0.05));
@@ -1947,7 +1952,7 @@ void main() {
     float line = 0.0;
     if (h > kSnowLowest - 44.0 || P_LAWN < 2.5) {                       // (the lowest the line can come, less the grass's dry band: grass_alt_dry)
         float nz = tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0));
-        line = snow_line_start(nz, Nn.z);      // (THE SUMMER SNOW LINE: snow_line.glsl)
+        line = snow_line_start(nz, Nn.z) + snow_line_lie(fl_grid(xz).z);      // (THE SUMMER SNOW LINE: snow_line.glsl)
         keep = 1.0 - smoothstep(line - 9.0, line + 0.5, h);
         if (brunaTurf>0.) {
             keep=max(keep,brunaTurf);
@@ -1978,7 +1983,8 @@ void main() {
     size *= 1.0 - 0.35 * floor_k;
     // THE WILD GRASS IS NO CARPET (2026-12-30): long and short patches side by side; dead clumps among them (step 7), clover in the short ones.
     const float wild = P_LAWN > 0.5 && P_LAWN < 1.5 && hkind == 0 && !planted ? (1.0 - mown) * (1.0 - kept) : 0.0;
-    if (wild > 0.0) size *= mix(1.0, grass_long(xz), wild);
+    // (and it stands higher in a hollow than out on a crest)
+    if (wild > 0.0) size *= mix(1.0, grass_long(xz) * (1.0 + 0.28 * fl_grid(xz).z), wild);
     if (beside > 0.0 && P_LAWN > 0.5 && P_LAWN < 1.5 && hkind == 0 && !planted) size *= 1.0 + 0.55 * beside * h_sqrt(f + 17.0) * (1.0 - kept);
     if (hkind > 0) size *= heath_size(heath_k);      // (smaller plants where a drift frays out)
     if (planted && dkind < 0) size *= 0.76 + 0.19 * h_sqrt(f + 5.0);

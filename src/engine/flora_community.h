@@ -72,13 +72,16 @@ constexpr int kSpecies[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 4
 
 struct Ground {
     float x = 0.0f, z = 0.0f, h = 30.0f, hw = 10.0f, sea = 0.0f, slope = 0.0f, sunny = 0.0f, forest = 0.0f, river = 1e4f;
+    float lie = 0.0f;      // the lie of the land: +1 in a hollow .. -1 on a crest (land_lie.h)
 };
 
 inline void weights(const Ground& g, float w[kComm]) {
     const float coast = smoothstep(0.25f, 0.65f, g.sea) * (1.0f - smoothstep(30.0f, 55.0f, g.hw));
-    const float alt = g.h - 10.0f * g.sunny + 20.0f * (vn(g.x * (1.0f / 160.0f) + 3.1f, g.z * (1.0f / 160.0f) + 7.9f) - 0.5f);
+    const float alt = g.h - 12.0f * g.lie - 10.0f * g.sunny + 20.0f * (vn(g.x * (1.0f / 160.0f) + 3.1f, g.z * (1.0f / 160.0f) + 7.9f) - 0.5f);
     const float alpine = std::fmax(smoothstep(105.0f, 130.0f, alt), smoothstep(30.0f, 40.0f, g.slope) * smoothstep(40.0f, 70.0f, alt));
-    const float wet = std::fmax(1.0f - smoothstep(0.4f, 2.6f, g.hw), 1.0f - smoothstep(6.0f, 22.0f, g.river)) * (1.0f - smoothstep(18.0f, 30.0f, g.slope));
+    // (water stands in a hollow of the low land too, far from any river)
+    const float seep = 0.75f * smoothstep(0.50f, 0.90f, g.lie) * (1.0f - smoothstep(60.0f, 90.0f, g.h));
+    const float wet = std::fmax(std::fmax(1.0f - smoothstep(0.4f, 2.6f, g.hw), 1.0f - smoothstep(6.0f, 22.0f, g.river)), seep) * (1.0f - smoothstep(18.0f, 30.0f, g.slope));
     const float wood = smoothstep(0.22f, 0.55f, g.forest);
     const float hill = std::fmax(smoothstep(46.0f, 66.0f, alt), 0.7f * smoothstep(14.0f, 26.0f, g.slope) * smoothstep(30.0f, 50.0f, alt));
     float left = 1.0f;
@@ -118,8 +121,8 @@ inline int pick_in(const Ground& g, const float season[4], int comm, float u1, f
     // Within a community, warmer banks favour poppies and cornflowers.
     // Shaded hollows favour ferns and fungi. River meadows grade into the
     // damp verge, still using exactly one plant candidate at each location.
-    const float exposure = smoothstep(-0.42f, 0.46f, g.sunny);
-    const float damp = std::fmax(1.0f - smoothstep(1.0f, 5.0f, g.hw), 1.0f - smoothstep(8.0f, 44.0f, g.river));
+    const float exposure = std::fmax(smoothstep(-0.42f, 0.46f, g.sunny), 0.9f * smoothstep(0.25f, 0.80f, -g.lie));
+    const float damp = std::fmax(std::fmax(1.0f - smoothstep(1.0f, 5.0f, g.hw), 1.0f - smoothstep(8.0f, 44.0f, g.river)), smoothstep(0.20f, 0.80f, g.lie));
     const float shelter = smoothstep(0.25f, 0.88f, g.forest) * (1.0f - 0.55f * exposure);
     const float dry = exposure * (1.0f - damp);
     const int rtype = int(h21(std::floor(g.x * (1.0f / 150.0f)) + 5.0f, std::floor(g.z * (1.0f / 150.0f)) + 9.0f) * 4.0f);

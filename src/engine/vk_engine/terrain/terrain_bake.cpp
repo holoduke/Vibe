@@ -451,6 +451,8 @@ void TerrainDataSys::update_terrain_bake(VkCommandBuffer cmd) {
         if (S.sig == S.sig_seen) ++S.sig_still; else { S.sig_seen = S.sig; S.sig_still = 0; }
         S.ready = S.filling = false;
         if (S.sig_still < 20) return;
+        if (!land_map_here() && ++S.land_wait < 240) return;      // (its colour goes by the lie of the land: made once, with it - terrain/land_map.cpp)
+        S.land_wait = 0;
         S.sig_baked = S.sig;
         for (auto& lv : S.level) lv = {};
         S.redo_boxes.clear(); S.later.clear();                // (everything is drawn again anyway)

@@ -2,6 +2,7 @@
 #include "bruna_field.glsl"
 #include "bruna_snow.glsl"
 #include "lava_stream_flow.glsl"
+#include "land_map.glsl"       // (hollows keep old snow, crests are swept)
 // Replace the continuous cover on the cone with the ground's local drifts.
 float brunaBare(vec3 p) {
     if (scene.globe_info.x>.5 || p.y<108.) return 0.;
@@ -9,7 +10,10 @@ float brunaBare(vec3 p) {
     return (1.-smoothstep(2550.,3400.,d))*smoothstep(108.,159.,p.y);
 }
 float brunaSnow(vec3 p,float aspect) {
-    return snow_summer(rangeClimateY(p.y,p.xz),.5,aspect)*(1.-brunaBare(p));
+    float y=rangeClimateY(p.y,p.xz);
+    if (y<=kSnowLowest) return 0.;
+    // (as the ground round it: a stone out on a crest is swept clear)
+    return snow_summer(y-snow_line_lie(land_lie(p.xz)),.5,aspect)*(1.-brunaBare(p));
 }
 // Apply after the soil on the rock top. Only exposed, upward-facing
 // volcanic stone needs the pass distance and the drainage field.

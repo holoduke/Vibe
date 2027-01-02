@@ -36,7 +36,9 @@ constexpr float kMix = 0.50f;           // how far the driest grass goes toward 
 // normal's z is `nor_z` (+z = south, toward the midday sun), and how much lies at height y: soft by height over
 // kSnowBand. The airfield (67 - 76 m), the hills beside it (heath to 122 m), the coast and the low country are under
 // it; home's high ridges (to ~185 m) and the far ranges carry summer snow.
-constexpr float kSnowLine = 158.0f, kSnowNoise = 20.0f, kSnowBand = 20.0f, kSnowLowest = 122.0f;
+constexpr float kSnowLine = 158.0f, kSnowNoise = 20.0f, kSnowBand = 20.0f, kSnowLowest = 110.0f;
+// metres to add by the lie of the land (land_lie.h: +1 a hollow, which keeps old snow, .. -1 a crest, swept by the wind)
+inline float snow_line_lie(float lie) { return lie > 0.0f ? -12.0f * lie : -22.0f * lie; }
 inline float snow_line_start(float nz, float nor_z) { return kSnowLine - kSnowNoise * nz + std::clamp(nor_z * 30.0f, -16.0f, 16.0f); }
 inline float snow_summer(float y, float nz, float nor_z) { const float s = snow_line_start(nz, nor_z); return smoothstep(s, s + kSnowBand, y); }
 

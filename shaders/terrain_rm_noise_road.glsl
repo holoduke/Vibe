@@ -329,6 +329,10 @@ float rm_forest(vec2 wp, float h, float ny, float wl) {
     // Both chart and globe forest rules use this band. Reject bare ground
     // before coordinate transforms, site tests and the volcanic terrain field.
     h = rangeClimateY(h, wp);
+    float thin = 1.0;
+#ifdef LAND_MAP_GLSL
+    { float lie = land_lie(wp); h -= lie_lift(h - wl, lie); thin = lie_woods(lie); }      // (the trees' own rule: veg_stream.cpp)
+#endif
     if (wm_forest_band(h - wl, ny) <= 0.0) return 0.0;
     bool far = rm_far_chart();
     if (far && scene.site_ground.z > 0.5 && distance(wp, scene.site_ground.xy) < scene.site_shape.w) return 0.0;   // (a site's own ground: no woods)
@@ -340,9 +344,9 @@ float rm_forest(vec2 wp, float h, float ny, float wl) {
         vec3 land = brunaField(hpf);
         if (land.y < 9. || (land.z > .85 && land.x > 540.)) return 0.;
     }
-    if ((!far || rm_ring()) && dot(hpf, hpf) < wm_blend0 * wm_blend0) return wm_forest_at(hpf, lpf, h, ny, wl);
+    if ((!far || rm_ring()) && dot(hpf, hpf) < wm_blend0 * wm_blend0) return thin * wm_forest_at(hpf, lpf, h, ny, wl);
     vec3 G = rm_planet_G(wp);
-    return wm_forest_globe_at((far && !rm_ring()) ? wm_az(G) : hpf, lpf, G, h, ny, wl, rm_dry_on() ? rm_world_vr4(wp).z : 0.0);
+    return thin * wm_forest_globe_at((far && !rm_ring()) ? wm_az(G) : hpf, lpf, G, h, ny, wl, rm_dry_on() ? rm_world_vr4(wp).z : 0.0);
 }
 
 
