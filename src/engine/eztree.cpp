@@ -26,7 +26,32 @@ struct Rng {
 
 struct Section { glm::vec3 origin; glm::quat q; float radius; bool mid = false; };      // mid: laid between two grown ones (smooth_axis) - the near mesh only
 struct Branch { glm::vec3 origin; glm::quat q; float length, radius; int level, sections, segments; float prio; };
-struct SkBranch { std::vector<Section> sections; int segments; int level; float prio; };
+// A LIMB GROWS OUT OF ITS PARENT (2027-01-02, the owner: "are they connected correct"). Its rings stood square to the limb, so at any slant one side
+// of the swelling at its foot stuck out as a knob before the other reached the bark, and the light broke off at a hard line. Now each point of the first
+// rings slides along the limb until it lies on the parent's bark, and its normal there is the parent's: the foot follows the trunk's round side and the
+// light runs on from one to the other. Shape only, made with the mesh: nothing of it costs anything in a frame.
+struct Weld {
+    glm::vec3 p{0.0f}, stem{0.0f, 1.0f, 0.0f}, dir{0.0f, 1.0f, 0.0f};      // where the two centre lines meet; the parent's and the limb's direction there
+    float r = 0.0f;              // the parent's radius (0: no weld)
+    float e = 0.0f, w = 0.0f;    // along the limb: where its centre line leaves the bark, and how far on the foot reaches
+    // `v`: a point of a ring `x` along the limb, `c` the ring's centre, `n` its normal; `s` what the mesh scales the tree by.
+    void lay(glm::vec3& v, glm::vec3& n, const glm::vec3& c, float s) const {
+        if (r <= 0.0f) return;
+        const float x = glm::dot(c - p * s, dir) / s - e;
+        const float f = glm::clamp(1.0f - x / w, 0.0f, 1.0f);
+        if (f <= 0.0f) return;
+        const auto across = [&](const glm::vec3& k) { return k - stem * glm::dot(k, stem); };
+        if (x > -0.5f * e) {      // (the ring at the centre line stays where it is, inside the wood)
+            const glm::vec3 u = across(v - c), d = across(dir);
+            const float a = std::max(glm::dot(d, d), 1e-4f), b = glm::dot(u, d), R = 0.95f * r * s;      // (a little under: a trunk is a few flat sides)
+            const float out = (-b + std::sqrt(std::max(b * b - a * (glm::dot(u, u) - R * R), 0.0f))) / a;
+            v += dir * ((out - e * s) * f);
+        }
+        const glm::vec3 bark = across(v - p * s);
+        if (glm::dot(bark, bark) > 1e-8f) n = glm::normalize(glm::mix(n, glm::normalize(bark), f * f));
+    }
+};
+struct SkBranch { std::vector<Section> sections; int segments; int level; float prio; Weld weld{}; };
 struct Leaf { glm::vec3 origin; glm::quat q; float size; float prio; };
 
 glm::quat axis_q(glm::vec3 axis, float ang) { return glm::angleAxis(ang, axis); }
@@ -136,6 +161,7 @@ struct Axis {
     float wander = 0.0f;     // random curvature a section
     float tip = 0.2f;        // radius at the tip / radius at the base
     float collar = 0.0f;     // > 0: how far along it leaves the parent's bark - it swells there
+    float stem_r = 0.0f;     // with a collar: the parent's radius there, its direction in `from` (Weld)
     glm::vec3 kick{0.0f};    // trunk: the lean it takes on above its first section
     bool cap = false;        // close the end (a stem that ends where it divides)
     float neck = 0.0f;       // > 0: it carries the stem on where that divides: it leaves with the stem's radius and direction (`from`) and
@@ -321,10 +347,14 @@ struct Gen {
         glm::vec3 dir = glm::normalize(a.dir), pos = a.origin;
         glm::quat q = arc(Y, dir);
         float len = a.length, flare = 1.0f;
+        Weld weld;
         if (a.collar > 0.0f) {
             // The join: two rings more, the widest where the branch comes out of the parent.
-            const float e = a.collar, w = 1.8f * a.radius;
+            // (at a sharp angle the crotch lies far up the limb: the foot is long enough to reach past it)
+            const float slant = glm::clamp(std::abs(glm::dot(dir, glm::normalize(a.from))), 0.0f, 0.95f);
+            const float e = a.collar, w = a.radius * std::max(1.8f, a.stem_r > 0.0f ? 1.9f * slant / std::sqrt(1.0f - slant * slant) : 0.0f);
             if (len > 2.5f * (e + w)) {
+                if (a.stem_r > 0.0f) weld = { pos, glm::normalize(a.from), dir, a.stem_r, e, w };
                 sec.push_back({ pos, q, a.radius * 1.25f });
                 sec.push_back({ pos + dir * e, q, a.radius * 1.50f });
                 sec.push_back({ pos + dir * (e + 0.30f * w), q, a.radius * 1.27f, true });      // (a hollow fillet, close by)
@@ -391,7 +421,7 @@ struct Gen {
             sec.push_back({ pos + dir * (r * 0.58f), q, 0.64f * r, true });
             sec.push_back({ pos + dir * (r * 0.8f), q, 0.003f });
         }
-        branches.push_back({ sec, a.segments, a.level, a.prio });
+        branches.push_back({ sec, a.segments, a.level, a.prio, weld });
         return sec;
     }
 
@@ -515,12 +545,12 @@ struct Gen {
 
         // A limb off the stem: out to the crown's outline, side branches along its outer three quarters,
         // twigs on those and on its own end.
-        auto limb = [&](glm::vec3 p, glm::vec3 d, float rad, float collar, int segs, float sag, float lift, float prio, float neck = 0.0f, glm::vec3 stem = glm::vec3(0, 1, 0)) {
+        auto limb = [&](glm::vec3 p, glm::vec3 d, float rad, float collar, int segs, float sag, float lift, float prio, float neck = 0.0f, glm::vec3 stem = glm::vec3(0, 1, 0), float stem_r = 0.0f) {
             const float len = std::max(0.10f * H, reach(env, p, d) * rr(0.82f, 1.02f));
             Axis a = mk(p, d, len, rad, 1, std::clamp(int(len / (0.055f * H)) + 3, 4, 12), segs, prio);
             a.sag = sag; a.lift = lift; a.wander = birch ? 0.07f : 0.08f + 0.05f * age; a.tip = 0.13f; a.collar = collar;
             a.crook = (birch ? 0.07f : 0.13f + 0.07f * age) * h.crook;
-            a.neck = neck; a.from = stem;
+            a.neck = neck; a.from = stem; a.stem_r = stem_r;
             const int n2 = std::clamp(int(len / (0.07f * H) * dens + 0.5f), 2, low ? 13 : 9);
             float gold = rng.u() * 6.2832f;
             for (int k = 0; k < n2; ++k) {
@@ -543,7 +573,7 @@ struct Gen {
                 Axis sa = mk(p2, sd, l2, std::max(0.004f, r2 * rr(0.42f, 0.72f)), 2, std::clamp(int(l2 / (0.04f * H)) + 2, 3, 7), 3, pr(prio, 0.10f, 0.42f));
                 sa.sag = birch ? 0.2f : 0.15f; sa.lift = birch ? -0.9f : 0.30f; sa.wander = 0.12f; sa.tip = 0.18f;
                 sa.crook = (birch ? 0.10f : 0.20f) * h.crook;
-                if (r2 > 0.035f) sa.collar = std::min(r2 / std::max(std::sin(ang), 0.5f), 2.0f * r2);
+                if (r2 > 0.035f) { sa.collar = std::min(r2 / std::max(std::sin(ang), 0.5f), 2.0f * r2); sa.from = d2; sa.stem_r = r2; }
                 const auto ss = grow_axis(sa);
                 bear_twigs(ss, sa.prio, 0.22f, 1.0f, std::clamp(int(l2 / (0.036f * H) * dens) + 1, 2, 8), tw, 3);
             }
@@ -581,7 +611,7 @@ struct Gen {
                 point_at(trunk, b.f, p, d, r);
                 mark(glm::mix(1.3f, 0.3f, b.t));          // the low, shaded limbs die first
                 limb(p, side_dir(d, b.az, b.ang), r * rr(0.34f, 0.58f), std::min(r / std::sin(b.ang), 2.0f * r), 5,
-                     0.15f + 0.35f * age, 0.35f, pr(0.0f, 0.0f, 0.10f));
+                     0.15f + 0.35f * age, 0.35f, pr(0.0f, 0.0f, 0.10f), 0.0f, d, r);
             }
         } else {
             for (const Bough& b : boughs) {
@@ -589,7 +619,7 @@ struct Gen {
                 mark(glm::mix(1.3f, 0.15f, glm::smoothstep(0.0f, 0.5f, b.t)));
                 limb(p, side_dir(d, b.az, b.ang), std::max(0.006f, r * rr(0.30f, 0.50f)),
                      r > 0.035f ? std::min(r / std::sin(b.ang), 2.0f * r) : 0.0f, 4,
-                     birch ? 0.0f : 0.15f, birch ? -0.45f : 0.30f, pr(0.0f, 0.0f, 0.50f));      // (many thin limbs: they thin out with distance)
+                     birch ? 0.0f : 0.15f, birch ? -0.45f : 0.30f, pr(0.0f, 0.0f, 0.50f), 0.0f, d, r);      // (many thin limbs: they thin out with distance)
             }
             mark(0.0f);
             bear_twigs(trunk, 0.0f, 0.86f, 1.0f, 4, tw, 3);
@@ -706,11 +736,11 @@ struct Gen {
         glm::vec3 p, d; float r;
         // A limb: crooked, its end turned up; side branches all round but underneath, each with
         // short shoots, and a tuft of needles at every shoot's end.
-        auto limb = [&](glm::vec3 lp, glm::vec3 ld, float len, float rad, float collar, float sag, float prio, float neck = 0.0f, glm::vec3 stem = glm::vec3(0, 1, 0)) {
+        auto limb = [&](glm::vec3 lp, glm::vec3 ld, float len, float rad, float collar, float sag, float prio, float neck = 0.0f, glm::vec3 stem = glm::vec3(0, 1, 0), float stem_r = 0.0f) {
             Axis a = mk(lp, ld, len, rad, 1, std::clamp(int(len / (0.045f * H)) + 3, 4, 9), 5, prio);
             a.sag = sag; a.lift = rr(0.5f, 0.8f); a.wander = 0.10f; a.tip = 0.14f; a.collar = collar;
             a.crook = (0.12f + 0.08f * age) * h.crook;
-            a.neck = neck; a.from = stem;
+            a.neck = neck; a.from = stem; a.stem_r = stem_r;
             const size_t limb_index = branches.size(), first = leaves.size();
             const int n2 = std::clamp(int(len / (0.050f * H) * dens + 0.5f), 2, 6);
             const int nsh = age > 0.5f ? 3 : 2;
@@ -776,7 +806,7 @@ struct Gen {
                 const glm::vec3 ld = glm::normalize(out * std::sin(ang) + Y * std::cos(ang));
                 mark(glm::mix(1.6f, 0.15f, glm::smoothstep(0.0f, 0.5f, t)));
                 limb(p, ld, len, std::max(0.008f, r * rr(0.32f, 0.44f)), std::min(r / std::sin(ang), 2.0f * r),
-                     0.30f * (1.0f - t) * (0.4f + age), pr(0.0f, 0.0f, 0.75f));
+                     0.30f * (1.0f - t) * (0.4f + age), pr(0.0f, 0.0f, 0.75f), 0.0f, d, r);
             }
         }
         mark(0.0f);
@@ -1114,7 +1144,8 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
         if (habit) {
             // (metres: 4.5 mm close by, then what a pixel or so of each mesh's distance comes to)
             const float tol = near_mesh ? 0.0045f : max_detail > 0.3f ? 0.0018f * target_height : distant ? 0.006f * target_height : 0.0032f * target_height;
-            thin_rings(ring, tol / sc, trunk && new_roots ? rp.trunk.size() : 1);
+            // (the foot of a limb keeps the ring on its parent's bark, close by also the hollow above it: Weld)
+            thin_rings(ring, tol / sc, trunk && new_roots ? rp.trunk.size() : b.weld.r > 0.0f && max_detail > 0.3f ? (near_mesh ? 3 : 2) : 1);
         } else if (!major && max_detail <= 0.6f) {      // (the shrubs' algorithm: every other ring)
             std::vector<Section> half;
             for (size_t i = 0; i < ring.size(); i += 2) half.push_back(ring[i]);
@@ -1162,8 +1193,9 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
                     turn = -lobed * (1.10f * std::sin(2.0f * a + a2) + 1.35f * std::sin(3.0f * a + a3) + (segs >= 14 ? 1.5f * std::sin(5.0f * a - a2) : 0.0f));
                 }
                 const glm::vec3 round = glm::normalize(s.q * glm::vec3(-std::sin(a), 0.0f, std::cos(a)));
-                const glm::vec3 n = glm::normalize(radial - ax * slope - round * turn);
+                glm::vec3 n = glm::normalize(radial - ax * slope - round * turn);
                 glm::vec3 p = c + radial * rv;
+                b.weld.lay(p, n, c, sc);
                 if (o.habit.broken && i + 1 == ring.size()) {
                     // Splinters along the grain at each exposed break.
                     const float split = .55f + .44f * std::cos(a * 3.f) + .28f * std::sin(a * 5.f);

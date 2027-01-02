@@ -30,9 +30,10 @@ size_t map_tubes(const game::LevelMesh& mesh, Write write) {
     size_t written = 0;
     uint32_t previous = ~0u;
     float length = 0.f;
-    auto centre = [&](size_t i) {
-        const auto& v = verts[i];
-        return v.p - (v.u - std::floor(v.u))*v.n;
+    auto centre = [&](size_t i, uint32_t n) {
+        glm::vec3 c(0.f);
+        for (uint32_t j=0; j<n; ++j) c += verts[i+j].p;
+        return c/float(n);
     };
     for (size_t t = mesh.rt_index_start; t+5 < end;) {
         const uint32_t first = idx[t], n = idx[t+1]-first;
@@ -45,8 +46,13 @@ size_t map_tubes(const game::LevelMesh& mesh, Write write) {
                     idx[p+3]==b && idx[p+4]==a+n && idx[p+5]==b+n;
         }
         if (!valid) { t += 3; continue; }
+        // (a ring at a limb's foot is laid on its parent's round side - eztree.cpp Weld -: every point has its own place along the limb)
+        const glm::vec3 from = centre(first,n), step = centre(first+n,n)-from;
+        const float stretch = glm::length(step);
+        const glm::vec3 along = stretch>1e-6f ? step/stretch : glm::vec3(0.f);
         auto ring = [&](uint32_t start) {
-            for (uint32_t j=0; j<n; ++j) write(start+j, tag(j,n,length));
+            const glm::vec3 c = start==first ? from : from+step;
+            for (uint32_t j=0; j<n; ++j) write(start+j, tag(j,n,length+glm::dot(verts[start+j].p-c,along)));
             written += n;
         };
         if (previous != first) {
@@ -54,7 +60,7 @@ size_t map_tubes(const game::LevelMesh& mesh, Write write) {
             ring(first);
         }
         previous = first+n;
-        length += glm::distance(centre(first),centre(previous));
+        length += stretch;
         ring(previous);
         t += 6*n;
     }

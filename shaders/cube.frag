@@ -391,6 +391,11 @@ vec2 rook_finish(float id) {
     return vec2(.48,0);
 }
 
+#include "bark_relief.glsl"     // near the eye a trunk's bark has its furrows
+// Set by whoever draws wood near the eye; how high the bark is at this pixel: 0 the bottom of a furrow, 1 a plate.
+bool  g_bark_near = false;
+float g_bark_h = 1.0;
+
 // The generated tube carries a circle and longitudinal distance in the
 // rest pose. Differentiate the circle, not atan across its wrap. The tangent
 // follows the moving wood and the normal map stays in the same frame.
@@ -399,6 +404,11 @@ vec3 veg_bark_surface(vec3 ring, vec3 dx, vec3 dy, vec3 px, vec3 py, inout vec3 
     vec2 uv = vec2(atan(ring.y,ring.x)*0.15915494, ring.z);
     vec2 gx = vec2(dot(around,dx.xy), dx.z);
     vec2 gy = vec2(dot(around,dy.xy), dy.z);
+    if (g_bark_near) {
+        vec3 eye = scene.camera_pos.xyz - vWorldPos;
+        float dist = length(eye);
+        bark_look_in(uv,gx,gy,px,py,n,eye/dist,dist,1.0,1.0,g_bark_h);
+    }
     vec3 wood = textureGrad(u_albedo[16],uv,gx,gy).rgb;
     vec3 bump = nm_unpack(textureGrad(u_normal[16],uv,gx,gy).rgb);
     vec3 t = (px*gy.y - py*gx.y) * sign(gx.x*gy.y - gx.y*gy.x);
@@ -426,6 +436,15 @@ vec3 veg_root_bark(vec3 ring, vec3 dx, vec3 dy, vec3 p, vec3 px, vec3 py, float 
     vec2 uv = vec2(th * n_in + p.y * 0.55, d * 0.55), uv2 = vec2(th * 2.0 * n_in + p.y * 0.55, d * 0.55);
     vec2 gx = vec2(dot(lx.xz, a) * n_in * 0.15915494 / d + lx.y * 0.55, dot(lx.xz, o) * 0.55);
     vec2 gy = vec2(dot(ly.xz, a) * n_in * 0.15915494 / d + ly.y * 0.55, dot(ly.xz, o) * 0.55);
+    if (g_bark_near) {
+        vec3  eye = scene.camera_pos.xyz - vWorldPos;
+        float dist = length(eye), h;
+        vec2  in_uv = uv;
+        bark_look_in(in_uv, gx, gy, px, py, n, eye / dist, dist, 0.012, 0.0, h);
+        uv2 += (in_uv - uv) * vec2(2.0, 1.0);
+        uv = in_uv;
+        g_bark_h = mix(g_bark_h, h, along);
+    }
     vec3 wood = textureGrad(u_albedo[16], uv, gx, gy).rgb;
     vec3 bump = nm_unpack(textureGrad(u_normal[16], uv, gx, gy).rgb);
     if (to_out > 0.0) {
@@ -1069,6 +1088,7 @@ void main() {
     if (is_terrain) {
 #include "cube_main_terrain.glsl"   // main(): mesh-terrain surface (splat layers, road, terrain parallax + self-shadow)
     } else if (wood_uv) {
+        g_bark_near = (scene.rm_perf.flags & 16777216) != 0 && cam_dist < kBarkReliefFar;
         if (vUv.x > 2.5) albedo = vColor * veg_root_bark(vObjectNormal, plant_dx, plant_dy, vObjectPos, world_dx, world_dy, clamp(vUv.x - 3.0, 0.0, 1.0), N);
         else albedo = vColor * veg_bark_surface(vObjectNormal, plant_dx, plant_dy, world_dx, world_dy, N);
 #ifndef VIBE_VEG_ONLY
@@ -1122,6 +1142,8 @@ void main() {
     if (tree_bark) {
         float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
         float ridges = smoothstep(0.055, 0.32, lum);
+        // (close by the scan's own height says what is furrow and what is plate: the photograph's light and dark hardly know it)
+        if (g_bark_near) ridges = mix(ridges, 0.35 * ridges + 0.65 * smoothstep(0.05, 0.80, g_bark_h), 1.0 - smoothstep(0.65 * kBarkReliefFar, kBarkReliefFar, cam_dist));
         float detail = 1.0 - smoothstep(18.0, 80.0, cam_dist);
         float base = mix(0.42, 0.66, smoothstep(0.08, 0.40, lum));
         // Expose the warm grain on raised bark and keep the fissures matte. Rain modifies this finish below.
