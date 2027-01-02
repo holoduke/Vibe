@@ -1321,3 +1321,18 @@ The views of the light's terms (VIBE_DEBUG_NEAR_OCC and the like) are in the who
 a level, is enough to keep them. Leaves cost half as much without. (2) The same trial gave 1.89 ms and then 1.14: a run measured while the card's driver still built its
 program. Trials are run twice, in another order. (3) A cost of "code that is there" and a cost of "pixels that go there" are told apart by a condition the compiler cannot
 see through and that is never true (`scene.viewport.x < 0.0`): here it was the pixels.
+
+## 2027-01-02: the hills' shadow without the formula
+
+From the air over the hills the reading of the ground took 1.6 ms. Measured one part left out a run (`VIBE_RM_SKIP`; not with `VIBE_PROF_SWEEP`: every switch has the baked ground drawn again and
+spoils the next number): the land's own sun shadow was 0.84 of it at 14:00 and 1.25 of 2.0 with a low sun. Of that, 0.63 and 0.8 were the steps that worked the landscape out by its formula, four a ray at most,
+beyond the baked kilometre. They now read a picture of heights (terrain.md "The land's shadow reads no formula any more").
+
+| reading the ground (ms), 3440 x 1400 | before | after | the whole frame |
+|---|---|---|---|
+| over the hills, 120 m up, 14:00 | 1.59 | 1.06 | 11.64 -> 11.10 |
+| the same at 18:00 | 1.96 | 1.21 | 12.04 -> 11.27 |
+| over the mountain pass, 17:00 | 1.83 | 1.33 | 11.47 -> 10.87 |
+| a meadow among hills, at eye height, 18:00 | 1.32 | 1.24 | 11.72 -> 11.51 |
+
+The pictures before and after show the same shadows, near and far. The program that reads the ground is a sixth smaller. A flight at 300 m/s: the frame times as before (median 6.4 ms, 1 in 100 over 14).

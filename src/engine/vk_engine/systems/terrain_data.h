@@ -32,6 +32,8 @@ template<> struct VulkanEngine::Sys<TerrainDataSysTag> : SysBase {
     void destroy_noise_table();
     // The land round about, 8 km each way at 16 m: heights and the lie of the land (terrain/land_map.cpp).
     void      land_map_poll();
+    void      land_map_shift(glm::dvec2 s);              // the coordinates moved by whole tiles (charts.cpp)
+    glm::vec4 land_maps_more() const;                   // the corners of the 4 m and the 64 m pictures
     void      land_map_upload(VkCommandBuffer cmd);      // (with the frame's uploads)
     void      destroy_land_map();
     glm::vec4 land_map() const;                          // the chart place of its first height; z 1 = it is there

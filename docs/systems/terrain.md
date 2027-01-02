@@ -1261,6 +1261,13 @@ and the formula only where the ray comes within 12 m of it.
   out pixels by kind: endless or no number in the hit record, home or beyond, near or far.
 - *Tried and left out*: the walk in a pass of its own, in one shader or split into stored heights and formula. Both measure the same as in the ground's shader, to 0.05 ms.
 
+**The land's shadow reads no formula any more (2027-01-02).** Beyond the heights baked round the eye (home's map, 512 m elsewhere) the last steps of each ray, those near the
+ground, still worked the whole landscape out. The land is now there as three pictures of 1024 x 1024 heights round the eye (`terrain/land_map.cpp`, `shaders/land_map.glsl`, binding 90, 12 MB): every
+4 m to 2 km, every 16 m to 8 km, every 64 m to 32 km. `land_cast` takes the one that fits the distance from the eye - 4 m is two pixels at 1.3 km, 16 m two at 6 - and
+runs from one into the next, by the distance and not by where a picture ends, so nothing jumps when one moves along. The ray starts as far above the picture as its receiver stands, as it does on the
+baked heights. Made on low-priority threads: 0.2 s each at a new place (one after the other; until the first is there the far land has no shadow of its own), a strip of
+50 - 80 ms every few hundred metres after that. When the coordinates shift by whole tiles they move along (`land_map_shift`). The numbers: performance.md "The hills' shadow without the formula".
+
 ## The ground close up: material layers (2026-12-09, agent "ground2")
 The owner: "work on terrain ground close-up. We need much better quality. How is the reference game doing this ... the
 rocky terrain, grass terrain. So not the foliage but the terrain itself."

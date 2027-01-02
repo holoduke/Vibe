@@ -96,8 +96,9 @@ static_assert(sizeof(PushConstants) == 256, "push constant layout");
 //     +32 (green_land[2], 2026-12-30).
 //     +656 (heath_place[41], 2026-12-30).
 //     +129 x 16 (relief_grid, 2026-12-30).
+//     +16 (land_maps, 2027-01-02).
 //     +257 x 16 (stream_cells, 2026-12-30), +16 (eye_water). (A graphics card gives 64 KB at most: some 4 KB are left.)
-static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + 1024 + (64 + 173 + 18 + 5 + 145 + 4 + 110 + 129 + 1 + 11 + 15 + 1 + 1 + 8) * 16 + (512 + 64 + 64) * 16 + 20 * 16 + 4 * 16 + 4 * 16 + 2 * 16 + 41 * 16 + 129 * 16 + 257 * 16 + 16 + 17 * 16, "scene ubo layout");
+static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + 1024 + (1 + 64 + 173 + 18 + 5 + 145 + 4 + 110 + 129 + 1 + 11 + 15 + 1 + 1 + 8) * 16 + (512 + 64 + 64) * 16 + 20 * 16 + 4 * 16 + 4 * 16 + 2 * 16 + 41 * 16 + 129 * 16 + 257 * 16 + 16 + 17 * 16, "scene ubo layout");
 const uint32_t kSceneUboBytes = uint32_t(sizeof(SceneUBO));
 static_assert(offsetof(SceneUBO, layout_end) + sizeof(glm::vec4) == sizeof(SceneUBO), "layout_end is the scene block's last member: add new members before it");      // (+ where people stand: people_info, people_blob)
 // was:      // (+ the level's ground shapes, 2026-12-01)

@@ -661,8 +661,8 @@ void VulkanEngine::init_descriptors() {
         x.descriptorCount = 2;
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         all_bindings.push_back(x);
-        x.binding = 90;                  // ... and the land every 16 m, 8 km each way: heights, hollows and crests (terrain/land_map.cpp)
-        x.descriptorCount = 1;
+        x.binding = 90;                  // ... and the land every 16 m, 8 km each way: heights, hollows and crests (terrain/land_map.cpp); every 4 m and every 64 m
+        x.descriptorCount = 3;
         all_bindings.push_back(x);
     }
     // Binding 68 (kit_atlas.cpp; shaders/gse_kit.glsl): the launch site's equipment atlas, a 2D array of

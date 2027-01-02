@@ -1,5 +1,6 @@
 // THE PLANET'S CHARTS: the engine's flat coordinates and the round planet (engine/globe.h). Split out of places/rocket.cpp, where it began.
 
+#include "engine/vk_engine/systems/terrain_data.h"
 #include "engine/vk_engine/systems/charts.h"
 #include "engine/vk_engine/systems/charter.h"
 
@@ -46,6 +47,7 @@ void ChartsSys::globe_shift_history(glm::dvec2 s) {
     eng.sys<RoadFurnitureSys>().hw_shift(s);
     eng.sys<RoadFurnitureSys>().hw_objects_shift(s);
     eng.gpu_decals_shift(s);
+    eng.sys<TerrainDataSys>().land_map_shift(s);
 }
 
 void ChartsSys::globe_enter(const GlobeChartRef& ref) {

@@ -56,7 +56,8 @@ void WaterSys::water_mirror_fill(SceneUBO& data) {
     const bool on = m.bound && !off && !cut && m.frames >= 2 && !eng.tr_use_lowres();
     if (m.frames < 2) ++m.frames;
     const glm::vec4 land = eng.sys<TerrainDataSys>().land_map();
-    data.water_mirror = glm::vec4(on ? 1.0f : 0.0f, float(1 - eng.history_write_slot_) + (land.z > 0.5f && !off ? 2.0f : 0.0f), land.x, land.y);
+    data.land_maps = eng.sys<TerrainDataSys>().land_maps_more();
+    data.water_mirror = glm::vec4(on ? 1.0f : 0.0f, float(1 - eng.history_write_slot_) + (land.z > 0.5f ? 2.0f : 0.0f), land.x, land.y);
 }
 
 void WaterSys::destroy_water_mirror() {

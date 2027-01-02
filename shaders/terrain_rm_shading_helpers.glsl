@@ -183,7 +183,6 @@ vec3 calcNormal(vec3 pos, float t) {
 // Land receivers follow the height bake to avoid self-intersection. A
 // water receiver already sits above it. Subtracting the depth of the
 // water from the ray here would start it on the bed and shadow the glint.
-const float kLandMapClear = 12.0;      // m: what 16 m between two heights and its six octaves may hide
 float nf_shadow_h(vec2 xz, bool high) { return high ? nf_height_lin(xz) : nf_height(xz); }
 #ifndef VIBE_WATER
 // A STEEP WALL ACROSS THE GRID (2026-12-31): the heights lie a metre apart, so the edge of a road's cutting that runs across them is a row of
@@ -278,7 +277,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // step worked the whole landscape out - 5.7 of the ground's 17 ms on the range at 2305 x 917. Read exactly, between the decoded
     // texels, and from the receiver's own height over it, the same bake serves a slope as well.
 #ifndef VIBE_WATER
-    bool high = (pos.y > 180.0 || dune_sh > 0.0) && !RMDBG(16384);
+    bool high = pos.y > 180.0 || dune_sh > 0.0;
 #else
     const bool high = false;
 #endif
@@ -291,12 +290,24 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // or so of every lit pixel, 40 octaves, as much as the normal - to shadow by a landscape
     // the bake already holds (it has one octave more than the march; the stones and the small
     // relief were never in this march). The ray starts as far above the bake as the receiver
-    // stands. RMDBG 16384: the formula again (comparison).
+    // stands.
     bool  hm_recv = false;
     float hm_d0 = 0.0;
 #ifndef VIBE_WATER
-    if (!nf_recv && !RMDBG(16384) && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) {
+    if (!nf_recv && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) {
         hm_recv = true; hm_d0 = waterReceiver ? 0.0 : pos.y - meshHeight(pos.xz);
+    }
+    // BEYOND THE BAKED KILOMETRE (2026-12-30, 2027-01-02): out there every step asked the landscape's formula - at first all of them, then those near
+    // the ground: 0.6 of the 1.6 ms of reading the ground on a view over the hills, 0.8 with a low sun, and a sixth of the program. The land's
+    // pictures (land_map.glsl land_cast: every 4, 16, 64 m, by the distance from the eye) answer all of it, in the same way: the ray starts as far
+    // above the picture as the receiver stands.
+    float lm_d0 = 0.0;
+    if (!nf_recv && !hm_recv) {
+        float n0 = land_cast(pos);
+        if (n0 < -1e8) return 1.0;      // (no pictures yet: the first tenths of a second at a new place)
+        lm_d0 = pos.y - n0;
+        min_step = max(min_step, 0.004 * recv_dist);
+        t = max(t, min_step);
     }
 #endif
     for (int i = 0; i < 96; ++i) {
@@ -336,21 +347,16 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
             }
         }
 #ifndef VIBE_WATER
-        // BEYOND THE BAKED KILOMETRE (2026-12-30): the hills out there had the whole formula for every step - 2.5 of the 2.8 ms of reading the
-        // ground on a view over far hills. The land's heights every 16 m (land_map.glsl) say where the ray is well clear of them: there no step
-        // can darken it. The shadow's edge is the formula's as before.
-        // (2027-01-01: for a receiver close by too. A ray from home's map walks the baked heights to the map's edge and went on by the formula from
-        //  there, be it a hundred metres over the land)
-        if (!RMDBG(16384)) {
-            float lh = p.y - wm_land(p.xz) - kLandMapClear;
-            if (lh < 1e8 && lh > max(t / k, max(min(wide, 0.3 * t), dune_sh * min(t, dune_to)))) {
-                if (RM_SH_CLEAR(lh)) break;
-                t += clamp(lh, min_step, 400.0);
-                if (t > 800.0) break;
-                continue;
-            }
+        {
+            float lh = land_cast(p);
+            if (lh < -1e8) break;
+            float hn = p.y - lm_d0 - lh;
+            RM_SH_EDGE(hn, t)
+            if (RM_SH_CLEAR(hn)) break;
+            t += clamp(hn, min_step, 400.0);
+            if (t > 800.0 || res < 0.001) break;
         }
-#endif
+#else /* VIBE_WATER */
         if (++fbm_steps > kSteps) break;
         // Coarse FBM (same user octaves, no sculpt-delta tap).
         // Local-Lipschitz overstep doesn't help here — the shadow
@@ -370,14 +376,10 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         // Bigger min-step and lower hard-cap at distance — same logic
         // as the primary march. Combined with the receiver-distance
         // step budget above, distant shadow contributions converge in
-#ifndef VIBE_WATER
-        // 4 jumps instead of crawling 24+ tiny steps. min_step hoisted
-        // above the loop (loop-invariant).
-#else /* VIBE_WATER */
         // 4 jumps instead of crawling 24+ tiny steps.
-#endif /* VIBE_WATER */
         t += clamp(h, min_step, 100.0);
         if (t > 800.0 || res < 0.001) break;
+#endif /* VIBE_WATER */
     }
 #undef RM_SH_EDGE
 #undef RM_SH_SLACK

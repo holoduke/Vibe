@@ -412,6 +412,7 @@ struct SceneUBO {
     glm::vec4  stream_green{ 1e9f, 1e9f, -1e9f, -1e9f }; // the box (x0, z0, x1, z1) round all pools and their banks (scene_ubo.glsl green_valley)
     glm::vec4  stream_pools[8]; // per course: between which of its points it is pools and ledges (Run::pools)
     glm::vec4  stream_shape[8]; // per course: how its shape follows its width (engine/water_course.h Run::shape; shaders/water_course.glsl)
+    glm::vec4  land_maps;       // where the 4 m (xy) and the 64 m (zw) pictures of the land begin; 1e9 = not there (terrain/land_map.cpp, shaders/land_map.glsl)
     glm::vec4  layout_end;      // ALWAYS LAST (new members go before it): x = sizeof(SceneUBO); the start-up check of exe against shaders folder (engine/spirv_layout.h, layout_probe.comp)
 };
 
