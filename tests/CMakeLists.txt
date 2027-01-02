@@ -319,6 +319,7 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/mesh_lod.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/skin_lod.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/cloth_lines.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/hair_line.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/chunk_store.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/far_model.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/water_course.cpp

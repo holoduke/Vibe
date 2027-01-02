@@ -11,4 +11,10 @@
 namespace vibe::cloth_lines {
 // `v`: a cooked person's points, metres (uv.x = 4 x region + u; only the garments' regions are touched). How many places moved.
 int straighten(std::vector<Vertex>& v, const std::vector<uint32_t>& indices);
+
+// BUTTONS LIE ON THE CLOTH (2027-01-02). A made shirt's button is an 8-sided dish of 22 triangles whose face was lost on the way - thinned away as part of the
+// cloth - and its underside kept: what one saw was a white rim with cloth in it, and two out of five hung askew. Each is laid again: flat on the cloth under it,
+// eleven millimetres across and two high, with the face in front, moving with that cloth. How many.
+// `skin`: the same points' bones and weights.
+int buttons(std::vector<Vertex>& v, std::vector<Vertex>& skin, std::vector<uint32_t>& indices);
 }

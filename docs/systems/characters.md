@@ -2038,3 +2038,11 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
   round head now. And the edge light on dark short hair is the hair's colour, not the blue sky's (`deferred_lighting.frag`, `shorn`). A day's growth on a jaw has hairs in it, not an even grey.
 - **Blue teeth, slate brows**: teeth and brow cards (materials 17, 18) get the same warm shade as skin and hair ("A FACE IN THE SHADE"). By night a face before the floodlit turquoise court is grey: that is the court's light on
   skin, left so (1.7 times the bounce made 7 %).
+- **Where a haircut begins** (`src/engine/hair_line.{h,cpp}`, 2027-01-02): over the forehead and the temples the cards began all at once, the edge of a wig. As a haircut is read, the head is looked at from its middle, what the
+  hair covers is filled in on a grid of 2.6 mm, the bare face is what can be reached from between the eyes, and each point within 15 mm of it gets how near it is - as the length of its normal (1 + 4 x), as the mouth's depth does.
+  `people.glsl` leaves out hair by hair by it, and the short roots painted on the skin show between. Cards lie about six deep there: half of each taken away is not seen, it takes five of six. Only in the near program.
+- **Buttons** (`cloth_lines::buttons`): of the 346 eight-sided buttons of the finest level 73 had kept their underside and lost their face, 139 hung askew; what one saw was a white rim with cloth in it. Each is made anew as the
+  garment is read: on the cloth under it, 11 mm across, 2 mm high, with that cloth's weights. `straighten` leaves pieces of up to 30 triangles alone (it made them pointed).
+- **Cloth lights cloth** (`deferred_lighting.frag`, SKIN LIGHTS SKIN): the cubic for light going round in a hollow for garments too; armpits and folds in the shade keep their colour. The inside of a collar stays near black: every
+  ray there meets the body, so the pixel counts as a closed room (`sky_vis` and `open_k` both 0). Lifting it by a share of the open sky was tried and did nothing for that reason.
+- Cost of these three with 112 people from 3 m: 13.55 -> 13.59 ms (noise 0.03).

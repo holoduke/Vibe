@@ -1266,7 +1266,8 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         g_people_mat = part == 11 ? 1 : 11;
         // (the INSIDE of a garment, seen under a loose hem or in a sleeve's mouth: the body closes it off, next to no light
         //  gets there - lit as an outside it was a row of white specks along the hem against a bright room)
-        if (part != 11 && !gl_FrontFacing) c.rgb *= 0.22;
+        // (2027-01-02: at the neck the light does come in; less dark there)
+        if (part != 11 && !gl_FrontFacing) c.rgb *= mix(0.22, 0.66, smoothstep(1.36, 1.48, g_people_rest.y / (L4.a > 0.0 ? max(L4.a, 0.5) : 1.0)));
         g_people_rough = clamp(nm.b, 0.3, 0.95);
         // (THREADS, 2026-12-25: under a light that only grazes the cloth - somebody before a lit window - each thread of a coarse
         //  linen was lit on one flank and black on the other: smears down pale trousers. A yarn is round and furry and passes light
@@ -1379,6 +1380,14 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             //  cards began there all at once with their full cover: the edge of a wig, in sawteeth)
             float front = (1.0 - beard) * smoothstep(-0.015, -0.050, q.z) * smoothstep(1.735, 1.760, q.y) * (1.0 - smoothstep(1.5, 4.0, lod));
             coverage *= mix(1.0, smoothstep(-0.05, 0.34, nm.a + 0.22 * (c.g - 0.5)), 0.9 * front);
+            // (how near that line, engine/hair_line.h: hair by hair fewer, by each one's own number. Cards lie six deep there, so half of each is no
+            //  thinner to look at: one hair in thirty at the very edge, one in six half a centimetre in)
+            float line = people_cavity() * (1.0 - beard) * smoothstep(-0.015, -0.050, q.z) * smoothstep(1.735, 1.760, q.y);
+            if (line > 0.01) {
+                vec2  hairs = uv * vec2(8192.0 / 1.6, 8192.0 / 14.0) * exp2(-floor(lod));      // (a pixel or two wide, ten long)
+                float own = mix(people_vnoise(hairs), people_vnoise(hairs * 0.5 + 7.0), fract(lod)), most = 0.86 * pow(line, 0.4);
+                coverage *= smoothstep(most - 0.08, most + 0.08, own);
+            }
 #endif
         }
         // (2026-12-24, the owner: "make the models super nice": close by the strands' soft edges are kept - with a narrow band of

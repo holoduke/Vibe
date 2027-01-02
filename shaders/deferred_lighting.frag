@@ -2090,13 +2090,17 @@ void dl_main(ivec2 frag, float z_buf) {
     // sunken black sockets of a skull. What closes off an eye socket is bright skin: the light goes round in it and comes out redder
     // (the cubic fit for interreflection in a hollow of one colour, by that colour). The same for the capsules' share of the bounce.
     vec3 skin_open = vec3(1.0);
-    if (pfx && material_id == 4) {
+    if (pfx && (material_id == 4 || material_id == 11)) {      // (cloth as well: an armpit's fold was a black wedge in a yellow shirt - dark yellow it is)
+        const bool cloth = material_id == 11;
         vec3  qa = 2.0404 * diff_albedo - 0.3324, qb = -4.7951 * diff_albedo + 0.6417, qc = 2.7552 * diff_albedo + 0.6903;
         // (and the three look at the same hollow - the short rays, the capsules, the depth picture: mostly the darkest of them, not their product)
-        float rays = ao / max(pcap, 0.02), caps = pcap / max(p2_fao, 0.02), one = mix(ao, min(min(rays, caps), p2_fao), 0.75);
+        float rays = ao / max(pcap, 0.02), caps = pcap / max(p2_fao, 0.02), one = mix(ao, min(min(rays, caps), p2_fao), cloth ? 0.4 : 0.75);
+        if (cloth) one = max(one, 0.13);
         ambient_term *= max(vec3(one), ((one * qa + qb) * one + qc) * one) / max(ao_floored, 0.05);
-        float both = mix(pcap, min(caps, p2_fao), 0.75);
-        skin_open = max(vec3(both), ((both * qa + qb) * both + qc) * both) / max(pcap, 0.02);
+        if (!cloth) {
+            float both = mix(pcap, min(caps, p2_fao), 0.75);
+            skin_open = max(vec3(both), ((both * qa + qb) * both + qc) * both) / max(pcap, 0.02);
+        }
     }
     // PEOPLE-9: THE LIGHT FROM BELOW (2026-12-09, "peoplelit"). Under a roof all light comes from above, so a face turned
     // to the ground - the chin's underside, a cheek bulging over a smile, cloth tucked in under the bust - had the floor's

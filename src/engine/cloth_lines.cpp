@@ -21,7 +21,127 @@ struct Hash { size_t operator()(const Key& k) const { return size_t(uint32_t(k.x
 struct Side { uint64_t edge; uint32_t face; };
 }
 
+// The garments' triangles by the places their points meet at, piece by piece.
+namespace {
+struct Pieces {
+    std::vector<uint32_t> face;      // (the index list's place of each garment triangle)
+    std::vector<uint32_t> piece;     // its piece
+    std::vector<uint32_t> count;     // a piece's triangles
+};
+Pieces pieces(const std::vector<Vertex>& v, const std::vector<uint32_t>& indices) {
+    std::vector<uint32_t> of(v.size(), ~0u), up;
+    std::unordered_map<Key, uint32_t, Hash> at;
+    Pieces out;
+    const auto root = [&](uint32_t i) { while (up[i] != i) i = up[i] = up[up[i]]; return i; };
+    for (size_t f = 0; f + 2 < indices.size(); f += 3) {
+        if (!garment(v[indices[f]].uv.x)) continue;
+        out.face.push_back(uint32_t(f));
+        for (size_t k = 0; k < 3; ++k) {
+            const uint32_t i = indices[f + k];
+            if (of[i] != ~0u) continue;
+            const glm::vec3 q = v[i].position * 2e4f;
+            const auto [it, fresh] = at.try_emplace(Key{ int32_t(std::lround(q.x)), int32_t(std::lround(q.y)), int32_t(std::lround(q.z)), int32_t(std::floor(v[i].uv.x * 0.25f)) }, uint32_t(up.size()));
+            if (fresh) up.push_back(it->second);
+            of[i] = it->second;
+        }
+        for (size_t k = 1; k < 3; ++k) up[root(of[indices[f + k]])] = root(of[indices[f]]);
+    }
+    out.count.assign(up.size(), 0);
+    for (uint32_t f : out.face) { out.piece.push_back(root(of[indices[f]])); ++out.count[out.piece.back()]; }
+    return out;
+}
+}
+
+int buttons(std::vector<Vertex>& v, std::vector<Vertex>& skin, std::vector<uint32_t>& indices) {
+    constexpr uint32_t kFaces = 22;                    // (8 sides of two triangles and a face of six)
+    constexpr float kTexel = 1.0f / 8192.0f;           // (the wardrobe's picture)
+    constexpr float kMetre = 0.0013f;                  // a texel's size on a laid button
+    const Pieces all = pieces(v, indices);
+    std::unordered_map<uint32_t, std::vector<uint32_t>> found;
+    for (size_t i = 0; i < all.face.size(); ++i) if (all.count[all.piece[i]] == kFaces) found[all.piece[i]].push_back(all.face[i]);
+    int laid = 0;
+    for (auto& [id, faces] : found) {
+        std::vector<uint32_t> points;
+        for (uint32_t f : faces) for (size_t k = 0; k < 3; ++k) points.push_back(indices[f + k]);
+        std::sort(points.begin(), points.end());
+        points.erase(std::unique(points.begin(), points.end()), points.end());
+        glm::vec2 lo(1e9f), hi(-1e9f); glm::vec3 a(1e9f), b(-1e9f);
+        for (uint32_t i : points) { lo = glm::min(lo, v[i].uv); hi = glm::max(hi, v[i].uv); a = glm::min(a, v[i].position); b = glm::max(b, v[i].position); }
+        const glm::vec2 wide = (hi - lo) / kTexel, mid = (lo + hi) * 0.5f;
+        if (std::min(wide.x, wide.y) < 7.0f || std::max(wide.x, wide.y) > 10.0f || glm::length(b - a) > 0.030f) continue;
+        // how the picture lies on it: metres a texel, by least squares over its points
+        glm::vec3 c(0.0f), pu(0.0f), pv(0.0f); float uu = 0.0f, vv = 0.0f;
+        for (uint32_t i : points) c += v[i].position / float(points.size());
+        for (uint32_t i : points) { const glm::vec2 t = (v[i].uv - mid) / kTexel; const glm::vec3 d = v[i].position - c; pu += d * t.x; pv += d * t.y; uu += t.x * t.x; vv += t.y * t.y; }
+        pu /= uu; pv /= vv;
+        glm::vec3 axis = glm::cross(pu, pv);
+        if (glm::length(axis) < 1e-9f) continue;
+        axis = glm::normalize(axis);
+        // the cloth it is sewn to: the nearest that looks outward, straight through the button
+        const glm::vec3 from_body(c.x, 0.0f, c.z + 0.02f);
+        float best = 0.012f; uint32_t on = ~0u; glm::vec3 foot(0.0f), n(0.0f);
+        for (size_t i = 0; i < all.face.size(); ++i) {
+            const uint32_t f = all.face[i];
+            if (all.count[all.piece[i]] <= 80) continue;
+            const Vertex &p = v[indices[f]], &q = v[indices[f + 1]], &r = v[indices[f + 2]];
+            const glm::vec3 dp = p.position - c;
+            if (glm::dot(dp, dp) > 0.01f) continue;
+            const glm::vec3 e1 = q.position - p.position, e2 = r.position - p.position, h = glm::cross(axis, e2);
+            const float det = glm::dot(e1, h);
+            if (std::abs(det) < 1e-12f) continue;
+            const glm::vec3 s = -dp, w = glm::cross(s, e1);
+            const float x = glm::dot(s, h) / det, y = glm::dot(axis, w) / det, t = glm::dot(e2, w) / det;
+            if (x < -0.001f || y < -0.001f || x + y > 1.001f || std::abs(t) >= best) continue;
+            const glm::vec3 m = p.normal * (1.0f - x - y) + q.normal * x + r.normal * y;
+            if (glm::length(m) < 1e-4f || (std::abs(c.x) < 0.2f && glm::dot(m, from_body) <= 0.0f)) continue;
+            best = std::abs(t); on = f; foot = c + axis * t; n = glm::normalize(m);
+        }
+        if (on == ~0u) continue;
+        glm::vec3 right = pu - n * glm::dot(pu, n);
+        if (glm::length(right) < 1e-7f) continue;
+        right = glm::normalize(right);
+        glm::vec3 down = glm::cross(n, right);
+        if (glm::dot(down, pv) < 0.0f) down = -down;
+        // the way round the cloth's triangles go
+        const glm::vec3 turn = glm::cross(v[indices[on + 1]].position - v[indices[on]].position, v[indices[on + 2]].position - v[indices[on]].position);
+        const float way = glm::dot(turn, n) < 0.0f ? -1.0f : 1.0f;
+        const Vertex weights = skin[indices[on]];
+        // made anew: eight sides from a foot to a face, and the face (what thinning left of the old one is a few crooked triangles)
+        if (points.size() < 16 || faces.size() != kFaces) continue;
+        const auto round = [&](uint32_t k) { const float w = (float(k) + 0.5f) * 0.78539816f; return glm::vec2(std::cos(w), std::sin(w)); };
+        for (uint32_t k = 0; k < 16; ++k) {
+            const bool face = k >= 8;
+            const glm::vec2 t = round(k & 7u) * (face ? 3.5f : 4.3f);      // (texels)
+            const glm::vec3 out = right * t.x + down * t.y, side = glm::normalize(out);
+            Vertex& p = v[points[k]];
+            p.position = foot + out * kMetre + n * (face ? 0.0019f : -0.0004f);
+            p.normal = glm::normalize(face ? n + side * 0.16f : side * 0.9f + n * 0.45f);
+            p.uv = mid + t * kTexel;
+            skin[points[k]] = weights;
+        }
+        size_t nth = 0;
+        const auto put = [&](uint32_t i, uint32_t j, uint32_t k, const glm::vec3& looks) {
+            const glm::vec3 g = glm::cross(v[points[j]].position - v[points[i]].position, v[points[k]].position - v[points[i]].position);
+            if (glm::dot(g, looks) * way < 0.0f) std::swap(j, k);
+            const size_t f = faces[nth++];
+            indices[f] = points[i]; indices[f + 1] = points[j]; indices[f + 2] = points[k];
+        };
+        for (uint32_t k = 0; k < 8; ++k) {
+            const uint32_t l = (k + 1) & 7u;
+            const glm::vec2 t = round(k) + round(l);
+            const glm::vec3 looks = right * t.x + down * t.y;
+            put(k, l, l + 8, looks);
+            put(k, l + 8, k + 8, looks);
+        }
+        for (uint32_t k = 1; k < 7; ++k) put(8, 8 + k, 9 + k, n);
+        ++laid;
+    }
+    return laid;
+}
+
 int straighten(std::vector<Vertex>& v, const std::vector<uint32_t>& indices) {
+    const Pieces all = pieces(v, indices);      // (not the small things sewn on it: a button is round)
+    size_t nth = 0;
     // ---- the places where points meet, and the triangles between them
     std::vector<uint32_t> of(v.size(), ~0u);
     std::vector<glm::vec3> p;
@@ -29,6 +149,7 @@ int straighten(std::vector<Vertex>& v, const std::vector<uint32_t>& indices) {
     std::vector<uint32_t> tri;
     for (size_t f = 0; f + 2 < indices.size(); f += 3) {
         if (!garment(v[indices[f]].uv.x)) continue;
+        if (all.count[all.piece[nth++]] <= 30) continue;
         uint32_t c[3];
         for (int k = 0; k < 3; ++k) {
             const uint32_t i = indices[f + size_t(k)];
