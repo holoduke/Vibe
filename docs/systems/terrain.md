@@ -1601,6 +1601,9 @@ like paving, hummocks low). What changed:
   across a worn patch (0.31 -> 0.61) - so worn earth's clods and ruts are NOT marched (displacement and normal only).
   The displacement's near fade itself was NOT changed: it is shared with the cobbles' and stones' marches
   (`gnd_near_share`), whose shares must stay in step with it.
+  **Dried mud's plates are marched from their formula only where the baked height is not** (2027-01-02, `mud`): that height holds them with
+  every other layer. Marched twice - two crack patterns at each of 22 steps - they were 1.2 of the 3.5 ms `terrain_hit` took looking down on
+  a stony ridge, and 0.14 looking ahead there; the picture is the same.
 - **Worn earth**: darker loam; the silt scan's height, clods (2.4 + 1.2 cm, 15 cm and 6 cm), in about half the patches two
   ruts 1.5 m apart along a slow direction (`grc_rut`, shared: 3 cm deep, darker, damp, and the grass gives way in
   them, so the tracks read); the sod's edge 3 cm proud; the debris lays pebbles and
