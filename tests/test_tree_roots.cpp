@@ -94,6 +94,61 @@ TEST_CASE("forest root bucket keeps every full crown triangle and uses only medi
     }
 }
 
+TEST_CASE("a far tree's foot is as fine as its nearest distance can show, and nothing else of it changes", "[roots][veglod]") {
+    struct V { glm::vec3 position, normal; glm::vec2 uv; };
+    struct R { uint32_t first_vertex, vertex_count, first_index, index_count, card_start, rt_start; };
+    struct D { uint32_t indexCount; };
+    // (the coarser a bucket, the further off it is first seen: the more the foot may move)
+    float last = 0.0f;
+    for (int b = 0; b < veglod::kDrawBuckets; ++b) {
+        const float e = veglod::foot_error(b, 12.0f, 50000.0f, 0.15f);
+        CHECK(e > last);
+        last = e;
+    }
+    CHECK(last < 0.10f);
+    for (int kind = 1; kind <= 4; ++kind) {
+        CAPTURE(kind);
+        auto o = tree(kind, 581u, 0.6f, 1.0f);
+        o.forest_lod = true;
+        game::LevelMesh m;
+        build_ez_tree(m, o, 0.09f, height_of(kind));
+        std::vector<V> v;
+        for (const auto& q : m.verts) v.push_back({ q.p, q.n, { q.u, q.v } });
+        std::vector<uint32_t> idx(7, 9999u);                       // (the list lies somewhere in the bank, others round it)
+        idx.insert(idx.end(), m.idx.begin(), m.idx.end());
+        idx.insert(idx.end(), 5, 8888u);
+        R r{ 0, uint32_t(v.size()), 7, uint32_t(m.idx.size()), std::min(m.card_index_start, uint32_t(m.idx.size())), m.rt_index_start };
+        D d{ r.index_count };
+        auto split = [&](const std::vector<uint32_t>& l, size_t from, size_t n, std::vector<uint32_t>& foot, std::vector<uint32_t>& rest) {
+            for (size_t t = from; t < from + n; t += 3) { auto& to = roots::is_root(v[l[t]].uv.y) ? foot : rest; to.insert(to.end(), l.begin() + long(t), l.begin() + long(t) + 3); }
+        };
+        std::vector<uint32_t> foot0, rest0, foot1, rest1;
+        split(idx, r.first_index, r.index_count, foot0, rest0);
+        const R was = r;
+        CHECK(veglod::far_foot<V>(v, idx, r, d, 0.0f) == 0);       // no room to move: nothing happens
+        const uint32_t gone = veglod::far_foot<V>(v, idx, r, d, 0.05f);
+        REQUIRE(gone * 3 == was.index_count - r.index_count);
+        CHECK(d.indexCount == r.index_count);
+        CHECK(was.card_start - r.card_start == gone * 3);
+        split(idx, r.first_index, r.index_count, foot1, rest1);
+        CHECK(rest1 == rest0);                                      // trunk, limbs and leaves as they were, in their order
+        CHECK(foot1.size() * 5 < foot0.size() * 3);
+        CHECK(foot1.size() >= 36);                                  // (the flare stands)
+        CHECK(idx[6] == 9999u);
+        CHECK(idx[7 + was.index_count] == 8888u);
+        R last_r{ 0, was.vertex_count, 0, was.index_count, was.card_start, was.rt_start };
+        D last_d{ was.index_count };
+        std::vector<uint32_t> last_idx = m.idx, foot2, rest2;
+        CHECK(veglod::far_foot<V>(v, last_idx, last_r, last_d, 0.05f, true) * 3 == foot0.size());      // the last list: no roots, the rest whole
+        split(last_idx, 0, last_r.index_count, foot2, rest2);
+        CHECK(foot2.empty());
+        CHECK(rest2 == rest0);
+        // The foot is as high and as wide as it was, to the width of that error.
+        auto box = [&](const std::vector<uint32_t>& l) { glm::vec3 a(1e9f), b(-1e9f); for (auto i : l) { a = glm::min(a, v[i].position); b = glm::max(b, v[i].position); } return std::pair(a, b); };
+        CHECK(box(foot1).second.y > box(foot0).second.y - 0.06f);
+    }
+}
+
 TEST_CASE("broken forest trees keep roots and shortened bare limbs in every mesh", "[forest][roots]") {
     for (int kind : {1,3}) {
         auto o = tree(kind, 581u, .88f, 1.f);

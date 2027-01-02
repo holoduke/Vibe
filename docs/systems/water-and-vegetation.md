@@ -173,6 +173,20 @@ Twigs just under a pixel wide are drawn a pixel wide, so the outer sprays do not
 
 **Cost** (GPU, 2560 x 1440, the owner's settings, against the version before it, same views): depth and colour of the trees together 1.01 -> 0.84 ms inside a wood, 0.80 -> 0.71 at its edge, 1.04 -> 0.95 over a wood from 45 m up; whole frame 10.29 -> 10.24, 9.80 -> 9.77, 9.50 -> 9.50. Two things pay for it: what is the same all over a spray (air, hue) comes from the vertex shader (`vShellBase`), and since enlarged sprays keep their leaves, every level of detail starts a fifth nearer (`PlantsSys::veg_lod_res_scale`, 0.8; the ray scene and the shadows ask the same function).
 
+## What a far tree spends its triangles on (2027-01-02)
+
+At a wood's edge the trees took 1.0 of 11.3 ms at 50 %. Measured by leaving things out of `veg.vert`: the leaves 0.1, the wood half, the rest is
+the submission itself - 4 million triangles, twice a frame. Counted per draw bucket: a tree 400 - 530 m off sent 850 - 1050 triangles, 80 - 90 % of them
+wood, and **more than half of it was its ROOTS** (240 - 600), which every level had kept nearly whole. So:
+
+- *The foot follows the level* (`engine/veg_root_lod.h` `far_foot`, called where the lists are made, `vegetation.cpp`). The lists that are only drawn
+  (the odd buckets and the last, `bucket_filtered`) get a simplified foot over the same vertices: it may move `kFootPx` of a pixel at the list's NEAREST distance
+  (`bucket_px`: the inverse of the cull's detail curve and triangle budget). The last bucket has no roots at all: the trunk stands on the ground by itself.
+  The built meshes (even buckets), which the rays use, are as they were. `VIBE_VEG_WHOLE_FEET=1`: as before, to compare.
+- *Limbs that went at a stroke.* `veg_stem_lod.glsl` lets a list skip limbs that `veg.vert` has closed anyway; since the thicker limbs (2026-12-31) the shader closes
+  them at 0.24 px (0.06 in winter), the lists still at 0.45. Now one line, `stem_closed_px`, with the winter in it (it rides on the fraction of `params.w`:
+  the push range is full). The tests hold it against the shader's own numbers.
+
 ## Sharp leaves at half the resolution (2027-01-02)
 
 The owner asked whether trees could have a higher render resolution of their own. They share one picture, depth and light with everything else, so no; and the whole picture at 58 or 67 % instead of 50 % costs 1.6 and 3.6 ms of 11.2 in a wood. It was not the resolution either: at 50 % with the trees' full detail (`veg_lod_res_scale` 0.8 instead of 0.5) a wood looked as it does at 100 %. What made the pale haze, and what was done:
@@ -312,7 +326,7 @@ Two things nobody saw are no longer worked out: the ground's close relief under 
 ground where its die says that nothing grows in any community (`fl_bare`, a third of the candidates).
 
 The two coarsest shrub index lists skip stem triangles with all three radii at or below
-25 and 50 mm respectively. [The cull shader](../../shaders/veg_stem_lod.glsl) falls back
+13 and 27 mm respectively. [The cull shader](../../shaders/veg_stem_lod.glsl) falls back
 to a fuller list unless every omitted stem is already closed by the vertex shader.
 The test uses the plant base, scale and internal render height. Leaf geometry and ray
 tracing keep their existing rules. The colour pass reads local wind and trail fields once
