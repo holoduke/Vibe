@@ -916,10 +916,13 @@ void CharacterAnimator::update_now(const CharacterAnimationInput& in) {
     // shown to carry over from.)
     // A matched walk has foot plants and a stride warp that the loop
     // doesn't. Carry their final correction across the change of source.
-    if (started_ && post_lod_>=0 && post_lod_<3 && (post_lod_!=in.lod || change_source || travel_cut_) && !in.teleported)
+    const bool carry = source_cut_ && tuning.carry_cuts && in.held == HeldItem::None && !in.first_person && in.dying <= 0.0f;
+    if (started_ && post_lod_>=0 && post_lod_<3 && (post_lod_!=in.lod || change_source || travel_cut_ || carry) && !in.teleported) {
         post_.transition_still(pose_);
-    travel_cut_ = false;
-    post_.apply(pose_, dt, tuning.lod_halflife, pose_);
+        post_half_ = carry ? tuning.cut_halflife : tuning.lod_halflife;
+    }
+    travel_cut_ = source_cut_ = false;
+    post_.apply(pose_, dt, post_half_, pose_);
     if (post_.active()) rt.local_to_model(*ctx_, pose_, model_);
     post_lod_ = in.lod;
     if (tuning.debug_head) dbg_.head_stage[4] = head_pitch_on_chest();      // (the pose handed on)
@@ -1398,6 +1401,7 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     was_calm_ = calm;
     const float stay_half = rises_ ? 0.18f : 0.3f;
     if (cut) {
+        source_cut_ = true;
         action_mirror_ = in.action_mirror;
         if (started_ && !in.teleported && !leaves && !enters) {
             const float next_t = std::min(t + 1.f/30.f,last);
@@ -1460,11 +1464,29 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     rt.local_to_model(*ctx_, pose_, model_);
     glm::vec3 delta(0.0f);
     const bool warp = in.action_warp && hips >= 0;
+    float steps = 0.0f; glm::vec3 step_by[2]{}, carried(0.0f);
     if (warp) {
         float w = smooth01(u);
         if (in.action_warp_from_start) w = 1.0f - w;
         if (in.action_warp_full) w = 1.0f;
         delta = (in.action_hips - action_ref_hips_) * w;
+        // WALKED, NOT CARRIED (action_steps): the way over the ground in the half of the clip he is on his feet in, one foot after the other, the
+        // one on the side he goes to first. The height goes with the sitting down itself, as ever.
+        if (in.action_steps && !in.action_warp_full) {
+            const glm::vec3 all = in.action_hips - action_ref_hips_;
+            const glm::vec2 over(all.x, all.z);
+            steps = glm::smoothstep(0.12f, 0.28f, glm::length(over));
+            const bool up = in.action_warp_from_start;
+            auto part = [&](float a, float b) { return smooth01(std::clamp((u - a) / (b - a), 0.0f, 1.0f)); };
+            const float on = up ? 1.0f - part(0.46f, 0.98f) : part(0.02f, 0.52f);
+            delta.x = all.x * glm::mix(w, on, steps); delta.z = all.z * glm::mix(w, on, steps);
+            const int lead = (up ? -all.x : all.x) > 0.0f ? 1 : 0;      // (the body's right is +x)
+            for (int s = 0; s < 2; ++s) {
+                const float a = (up ? 0.48f : 0.03f) + (s == lead ? 0.0f : 0.25f), b = a + 0.25f, k = part(a, b);
+                step_by[s] = glm::vec3(all.x, 0.0f, all.z) * (up ? 1.0f - k : k);
+                step_by[s].y = 0.07f * std::min(glm::length(over) / 0.4f, 1.0f) * std::sin(3.14159265f * std::clamp((u - a) / (b - a), 0.0f, 1.0f));
+            }
+        }
         // ON A SEAT FOR GOOD (action_warp_full, 2026-12-02): the hips are held on it where they are now, not
         // where the clip has them at its end - a seated clip that wanders (its travel and its hips drift by
         // decimetres over a loop) slid the body about the seat and back at every wrap, and getting up began
@@ -1488,7 +1510,8 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
         if (late != glm::vec3(0.0f)) inert_.add_offset(size_t(hips), glm::inverse(src_[0].r) * -late);
         {
             const float x = warp_carry_t_ * 1.6783f / std::max(calm || rises_ ? stay_half : tuning.inertial_halflife, 1e-3f);
-            delta += warp_carry_ * ((1.0f + x) * std::exp(-x));
+            carried = warp_carry_ * ((1.0f + x) * std::exp(-x));
+            delta += carried;
         }
         warp_last_ = delta; warp_had_ = true;
         delta -= late;      // (this frame's pose was made before it was taken out)
@@ -1521,6 +1544,7 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
             const glm::vec3 pa(model_[size_t(a)][3]), pb(model_[size_t(b)][3]);
             const glm::vec3 knee_pole = (pb - pa) + glm::vec3(0.0f, 0.0f, -0.06f);
             glm::vec3 held = foot[s] + delta * go + place;
+            if (steps > 0.0f) held = glm::mix(held, foot[s] + step_by[s] + carried * glm::smoothstep(0.18f, 0.55f, glm::length(glm::vec2(carried.x, carried.z))), steps);
             if (in.action_feet_up && in.action_warp_full) held.y = foot[s].y + delta.y;      // (a stool: the feet up with the hips, on its ring - action_feet_up)
             fit_limb(a, b, c, glm::mix(foot[s] + delta, held, pin), &knee_pole);
             rt.local_to_model(*ctx_, pose_, model_);
@@ -1841,7 +1865,7 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     const bool from_warp = last_mode_ == 2 && warp_had_;
     if (frame_jump_) switched = true;
     if (interrupted) {
-        switched = true;
+        switched = source_cut_ = true;
         // A slow conversation blend must not hold back the first stride.
         const bool moving=motion_.loop || (in.pedestrian_motion && (speed>.25f || glm::length(wish)>.25f));
         calm_blend_ = last_mode_==2 && in.life_on_clip && !moving ? 1.5f : 0.f;

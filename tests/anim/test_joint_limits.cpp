@@ -184,3 +184,28 @@ TEST_CASE("limits: an isolated one-frame jump is eased over a few frames; a hit 
     CHECK(qdeg(c.at(40, neck).r, before.at(40, neck).r) < 1e-3f);
     for (int f = 0; f < 60; ++f) { INFO("frame " << f); CHECK(qdeg(c.at(f, sp).r, before.at(f, sp).r) < 1e-3f); }     // (the hit untouched)
 }
+
+TEST_CASE("limits: an arm that is bent but turned about itself is rolled back, its elbow stays - all the way round", "[anim][limits]") {
+    limits::Joints J; J.arm[1] = 0; J.fore[1] = 1; J.hand[1] = 2;
+    limits::Table T = limits::runtime_table(); T.free_elbow = true;
+    const std::vector<int> par = { -1, 0, 1 };
+    limits::Scratch s;
+    float worst = 0.0f, worst_arm = 0.0f;
+    std::vector<glm::vec3> was;
+    for (int i = 0; i <= 720; ++i) {                                        // the upper arm turned about itself through the whole round, half a degree at a time
+        const glm::vec3 up(0.0f, -1.0f, 0.0f);
+        const glm::quat twist = glm::angleAxis(glm::radians(float(i) * 0.5f - 180.0f), up);
+        std::vector<glm::quat> R = { twist, glm::angleAxis(glm::radians(75.0f), glm::vec3(1.0f, 0.0f, 0.0f)), glm::quat(1.0f, 0.0f, 0.0f, 0.0f) };
+        const glm::vec3 fore = R[1] * glm::vec3(0.0f, -0.26f, 0.0f);
+        std::vector<glm::vec3> P = { glm::vec3(0.0f), up * 0.30f, up * 0.30f + fore };
+        const std::vector<glm::vec3> in = P;
+        limits::clamp_pose(R, P, par, J, T, s);
+        worst = std::max({ worst, glm::distance(P[1], in[1]), glm::distance(P[2], in[2]) });
+        const glm::vec3 d = glm::inverse(R[0]) * glm::normalize(P[2] - P[1]);
+        worst_arm = std::max(worst_arm, std::abs(std::asin(std::clamp(d.x, -1.0f, 1.0f))) * 57.29578f);
+        CHECK(d.z < 0.05f);                                                 // (bent forward in the upper arm's own frame, whichever way it came in)
+    }
+    INFO("the elbow and the wrist moved by at most " << worst * 100.0f << " cm; the forearm at most " << worst_arm << " degrees out of the hinge's plane");
+    CHECK(worst < 0.004f);
+    CHECK(worst_arm < 29.0f);
+}

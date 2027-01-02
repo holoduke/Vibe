@@ -309,7 +309,12 @@ void CharacterAnimator::rest_layer(const CharacterAnimationInput& in) {
         //  wrist is taken back to where a forearm lies on it, the hands nearer each other)
         glm::vec3 t(std::clamp(w.x * sx, 0.10f, 0.26f) * sx, in.rest_top + in.rest_wrist_up,
                     -std::clamp(fwd, in.rest_edge + 0.06f, in.rest_edge + in.rest_reach));
-        for (int i = 0; i < 6 && glm::length(t - sh) > 0.80f * (l1 + l2) && -t.z > in.rest_edge - 0.02f; ++i) t.z += 0.03f;
+        // (by as much as it is too far. It went back in steps of 3 cm until 2027-01-02: with every breath the arm was one step nearer or further,
+        //  and who sat at a bar twitched at the elbow two or three times a second)
+        if (const glm::vec3 d = t - sh; glm::length(d) > 0.80f * (l1 + l2)) {
+            const float most = 0.80f * (l1 + l2), fits = std::sqrt(std::max(0.0f, most * most - d.x * d.x - d.y * d.y));
+            t.z = std::min({ sh.z - fits, t.z + 0.18f, std::max(t.z, -(in.rest_edge - 0.05f)) });
+        }
         const glm::vec3 target = glm::mix(w, t, k);
         const glm::quat r_hd = glm::quat_cast(glm::mat3(model_[size_t(hd)]));
         // (the elbow: the clip's own where the hand is the clip's, the counter's way out and down as it goes on

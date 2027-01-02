@@ -121,11 +121,12 @@ struct Barman { float along = 0.0f, turn = 0.0f, t = 0.0f, speed = 0.0f; Bar doi
 inline Barman barman_at(double clock) {
     struct Leg { float s, x0, x1, a0, a1; Bar doing; bool glass; };
     constexpr float q = 1.5707963f, L = kBarHalf;
+    // (a quarter turn in 0.8 s, a half one in 1.3 - 0.45 and 0.7 until 2027-01-02: he spun round at 300 degrees a second)
     static constexpr Leg leg[] = {
-        { 7.5f, -L, -L, 0, 0, Bar::Shake, false },  { 0.45f, -L, -L, 0, q, Bar::Turn, false },          { 1.75f, -L, L, q, q, Bar::Walk, false },  { 0.45f, L, L, q, 0, Bar::Turn, false },
-        { 7.0f, L, L, 0, 0, Bar::Draw, true },      { 0.7f, L, L, 0, 2 * q, Bar::Turn, true },          { 4.5f, L, L, 2 * q, 2 * q, Bar::Shelf, false },
-        { 0.45f, L, L, 2 * q, 3 * q, Bar::Turn, true }, { 0.95f, L, 0, 3 * q, 3 * q, Bar::Walk, true }, { 0.45f, 0, 0, 3 * q, 4 * q, Bar::Turn, true }, { 3.2f, 0, 0, 4 * q, 4 * q, Bar::Serve, true },
-        { 0.45f, 0, 0, 4 * q, 3 * q, Bar::Turn, false }, { 0.95f, 0, -L, 3 * q, 3 * q, Bar::Walk, false }, { 0.45f, -L, -L, 3 * q, 4 * q, Bar::Turn, false } };
+        { 7.5f, -L, -L, 0, 0, Bar::Shake, false },  { 0.8f, -L, -L, 0, q, Bar::Turn, false },          { 1.75f, -L, L, q, q, Bar::Walk, false },  { 0.8f, L, L, q, 0, Bar::Turn, false },
+        { 7.0f, L, L, 0, 0, Bar::Draw, true },      { 1.3f, L, L, 0, 2 * q, Bar::Turn, true },          { 4.5f, L, L, 2 * q, 2 * q, Bar::Shelf, false },
+        { 0.8f, L, L, 2 * q, 3 * q, Bar::Turn, true }, { 0.95f, L, 0, 3 * q, 3 * q, Bar::Walk, true }, { 0.8f, 0, 0, 3 * q, 4 * q, Bar::Turn, true }, { 3.2f, 0, 0, 4 * q, 4 * q, Bar::Serve, true },
+        { 0.8f, 0, 0, 4 * q, 3 * q, Bar::Turn, false }, { 0.95f, 0, -L, 3 * q, 3 * q, Bar::Walk, false }, { 0.8f, -L, -L, 3 * q, 4 * q, Bar::Turn, false } };
     float all = 0.0f; for (const Leg& l : leg) all += l.s;
     float t = float(clock - std::floor(clock / double(all)) * double(all));
     for (const Leg& l : leg) {

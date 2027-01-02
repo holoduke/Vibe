@@ -78,7 +78,7 @@ float hyper_flex(float h, float lim, float w) {
 //   backward   past the limit: turned over to bent forward (hyper_flex), the whole limb then turned about the root joint so the
 //              end is where it was
 float fix_hinge(std::span<const glm::quat> R, std::span<const glm::vec3> P, Scratch& s, int u, int l, int e, glm::vec3 flex_dir,
-                float lim_hyper, float lim_side, float lim_flex, float max_roll, float width) {
+                float lim_hyper, float lim_side, float lim_flex, float max_roll, float width, bool free = false) {
     if (u < 0 || l < 0 || e < 0) return 0.0f;
     const glm::quat Ru = R[size_t(u)];
     const glm::vec3 a0 = norm_or(glm::inverse(Ru) * (P[size_t(l)] - P[size_t(u)]), glm::vec3(0, -1, 0));
@@ -93,7 +93,7 @@ float fix_hinge(std::span<const glm::quat> R, std::span<const glm::vec3> P, Scra
     const float side1 = soft_abs(side, lim_side, std::min(width, 0.8f * lim_side));
     float roll = 0.0f;
     glm::quat Ru1 = Ru;
-    if (side1 != side) {
+    if (side1 != side || (free && y < 0.0f)) {
         const float rho = std::sqrt(y * y + z * z);
         if (rho > 1e-4f) {
             // the roll that brings the side bend to side1, for a limb bent FORWARD (its bend to the front half); one bent the wrong
@@ -102,7 +102,9 @@ float fix_hinge(std::span<const glm::quat> R, std::span<const glm::vec3> P, Scra
             const float phi = std::atan2(z, y);
             const float a = std::asin(std::clamp(std::sin(side1 * kRad) / rho, -1.0f, 1.0f));
             const float fade = 1.0f - smooth01(70.0f, 110.0f, std::fabs(phi) * kDeg);
-            roll = std::clamp((phi - a) * fade, -max_roll * kRad, max_roll * kRad);
+            // (free: all of it, for an arm that is bent at all - a straight one a few degrees past straight is no arm turned round)
+            const float all = free ? smooth01(0.14f, 0.34f, rho) : 0.0f;
+            roll = glm::mix(std::clamp((phi - a) * fade, -max_roll * kRad, max_roll * kRad), phi - a, all);
             Ru1 = glm::normalize(Ru * glm::angleAxis(roll, a0));
             d = glm::inverse(Ru1) * (Dw / L2);
             x = glm::dot(d, a0); y = glm::dot(d, n); z = glm::dot(d, sd);
@@ -246,7 +248,7 @@ bool clamp_pose(std::span<glm::quat> R, std::span<glm::vec3> P, std::span<const 
     for (int k = 0; k < 2; ++k) {
         const float dk = fix_hinge(R, P, s, j.up[k], j.leg[k], j.foot[k], glm::vec3(0, 0, 1), t.knee_hyper, t.knee_side, 179.0f, t.hip_roll, w);
         if (dk > 0.0f) { limbs = true; if (st) st->note(dk, "knee"); }
-        const float de = fix_hinge(R, P, s, j.arm[k], j.fore[k], j.hand[k], glm::vec3(0, 0, -1), t.elbow_hyper, t.elbow_side, t.elbow_flex, t.shoulder_roll, w);
+        const float de = fix_hinge(R, P, s, j.arm[k], j.fore[k], j.hand[k], glm::vec3(0, 0, -1), t.elbow_hyper, t.elbow_side, t.elbow_flex, t.shoulder_roll, w, t.free_elbow);
         if (de > 0.0f) { limbs = true; if (st) st->note(de, "elbow"); }
         // the wrist (on the forearm as the elbow left it; the hand's turn in the world as it is)
         const int f = j.fore[k], h = j.hand[k];

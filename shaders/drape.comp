@@ -86,7 +86,20 @@ void main() {
         }
         S(BEFORE, i) = vec4(was, 0.0);
         S(TO, i) = vec4(to, uintBitsToFloat(net[i].room));
-        S(NRM, i) = vec4(nn, 0.0);
+        // (the arms that can come to lie on it this frame: the few that are near - each round asked all of them, of every thread)
+        uint arms = 0u;
+        for (uint c = 0u; c < slot[pc.which].how.y; ++c) {
+            const vec4 a = slot[pc.which].arm[2u * c], b = slot[pc.which].arm[2u * c + 1u];
+            const uint bits = floatBitsToUint(b.w);
+            if ((bits >> 16u) == part) continue;
+            const int ba = pal + int(bits & 255u) * 3, bb = pal + int((bits >> 8u) & 255u) * 3;
+            const vec4 qa = vec4(a.xyz, 1.0), qb = vec4(b.xyz, 1.0);
+            const vec3 pa = vec3(dot(bone_rows[ba], qa), dot(bone_rows[ba + 1], qa), dot(bone_rows[ba + 2], qa)), ab = vec3(dot(bone_rows[bb], qb), dot(bone_rows[bb + 1], qb), dot(bone_rows[bb + 2], qb)) - pa;
+            const vec3 d = to - pa - ab * clamp(dot(to - pa, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
+            const float near = a.w + 0.035;
+            if (dot(d, d) < near * near) arms |= 1u << c;
+        }
+        S(NRM, i) = vec4(nn, uintBitsToFloat(arms));
         S(REST, i) = vec4(rest, 0.0);
         S(X, i) = vec4(p, 0.0);
         if (i == 0u)          // (the arms of this pose, for everybody)
@@ -101,7 +114,8 @@ void main() {
         return;
     }
 
-    const vec3 to = S(TO, i).xyz, n = S(NRM, i).xyz;
+    const vec4 n_arms = S(NRM, i);
+    const vec3 to = S(TO, i).xyz, n = n_arms.xyz;
     if (STAGE == 1) {
         const uint from = pc.from, into = pc.to;
         if (kind == 2u) { S(into, i) = vec4(to, 0.0); return; }
@@ -129,9 +143,9 @@ void main() {
         // its room, and the arms that lie on it
         const vec2 room = unpackHalf2x16(floatBitsToUint(S(TO, i).w));
         float deep = room.x;
-        for (uint c = 0u; c < slot[pc.which].how.y; ++c) {
+        for (uint arms = floatBitsToUint(n_arms.w); arms != 0u; arms &= arms - 1u) {
+            const uint c = uint(findLSB(arms));
             const vec4 a = s[7u * N + pc.which * 20u + 2u * c], b = s[7u * N + pc.which * 20u + 2u * c + 1u];
-            if (uint(b.w + 0.5) == part) continue;
             const vec3 ab = b.xyz - a.xyz, at = a.xyz + ab * clamp(dot(to - a.xyz, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
             const vec3 d = p - at;
             const float in_ = a.w - length(d);

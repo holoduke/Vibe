@@ -39,8 +39,9 @@ done
 [ "$(cd "$OUT" && pwd)" = "$(cd assets/people_mh && pwd)" ] && "$(dirname "$BLENDER")/5.3/python/bin/python.exe" tools/character/hide_covered.py --write list
 # (and for every outfit: nothing of the trousers up under a loose shirt, no skin where nobody can see it. PY: a python with numpy and scipy, Blender's own has no scipy)
 if [ "$(cd "$OUT" && pwd)" = "$(cd assets/people_mh && pwd)" ]; then
-  if [ -n "${PY:-}" ]; then "$PY" tools/character/loose_tops.py --write | tail -1; "$PY" tools/character/covered_skin.py --write | tail -1
-  else echo "[bodies] PY not set: run tools/character/loose_tops.py and covered_skin.py --write yourself"; fi
+  if [ -n "${PY:-}" ]; then "$PY" tools/character/loose_tops.py --write | tail -1; "$PY" tools/character/covered_skin.py --write | tail -1; "$PY" tools/character/close_holes.py --write | tail -1
+  else echo "[bodies] PY not set: run tools/character/loose_tops.py, covered_skin.py and close_holes.py --write yourself"; fi
+  echo "[bodies] now the simulated cloth's room: tools/character/bare_body.py --out=<dir>, then cloth_room.py --bodies=<dir> --write"
 fi
 echo "[bodies] done; failed: ${failed[*]:-none}"
 [ ${#failed[@]} -eq 0 ]

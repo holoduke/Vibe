@@ -32,7 +32,7 @@ struct SlotRow {      // (drape.comp Slot, std430)
 };
 static_assert(sizeof(SlotRow) == 29 * 16);
 
-struct Tune { float spring = 90.0f, drag = 7.0f, squeeze = 0.35f, bend = 0.10f; int rounds = 8; };
+struct Tune { float spring = 90.0f, drag = 7.0f, squeeze = 0.35f, bend = 0.10f; int rounds = 4; };
 const Tune& tune() {
     static const Tune t = [] {
         Tune v;

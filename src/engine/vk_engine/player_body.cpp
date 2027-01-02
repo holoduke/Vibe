@@ -1773,7 +1773,9 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
             for (int* x : { &j.hips, &j.spine[0], &j.spine[1], &j.spine[2], &j.neck, &j.head }) if (*x >= int(nb)) *x = -1;
             return j;
         }();
-        static const anim::limits::Table T = anim::limits::runtime_table();
+        static const anim::limits::Table kArmed = anim::limits::runtime_table();
+        static const anim::limits::Table kFree = [] { anim::limits::Table t = kArmed; t.free_elbow = true; return t; }();      // (no gun to line the forearms up with: joint_limits.h free_elbow)
+        const anim::limits::Table& T = t_build_fit && t_build_fit->inl[0] <= 0.0f && t_build_fit->inl[1] <= 0.0f ? kFree : kArmed;
         thread_local std::vector<glm::quat> q;
         thread_local std::vector<int> par;
         thread_local anim::limits::Scratch scratch;

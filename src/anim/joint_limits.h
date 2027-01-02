@@ -43,6 +43,10 @@ struct Table {                      // degrees (a human's range; each one inside
     float spine_twist = 42.0f, spine_side = 32.0f, spine_bend = 75.0f;                // chest against the hips
     float spine_back = 30.0f;                                                          // the chest bent backward
     float width = 8.0f;             // the soft zone below each limit
+    // (run time, 2027-01-02) An elbow a layer put somewhere - a forearm on a bar, a hand on a rail - bends where it should; what is off is the
+    // upper arm's turn about itself. So the upper arm is rolled all the way round to it, whichever way the elbow seems to bend: taken for an
+    // elbow bent backward it was turned over, and with the arm near the border between the two the elbow jumped 3 cm, two or three times a second.
+    bool  free_elbow = false;
 };
 // At run time: each limit 2 degrees past the cook's with a 2-degree soft zone - a cooked pose is never touched again, only
 // what a layer adds beyond it. And the trunk may twist more: the aim keeps the chest on the target while the hips turn with

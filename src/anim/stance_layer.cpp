@@ -195,7 +195,7 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
         if (L.clip != in.action_clip || went < -0.08f || went > std::max(0.25f, 3.0f * dt)) moved = true;
         L.clip = in.action_clip; L.clip_t = in.action_time;
     } else { if (L.clip != kNoClip) moved = true; L.clip = kNoClip; }
-    if (moved && started_ && !in.teleported) { inert_.transition_still(src_); calm_blend_ = 1.5f; }
+    if (moved && started_ && !in.teleported) { inert_.transition_still(src_); calm_blend_ = 1.5f; source_cut_ = true; }
     inert_.apply(src_, dt, calm_blend_ > 0.0f ? std::max(tuning.inertial_halflife, 0.3f) : tuning.inertial_halflife, pose_);
     calm_blend_ = std::max(0.0f, calm_blend_ - dt);
     action_clip_ = kNoClip; last_mode_ = 2; was_calm_ = true; rises_ = false; action_hopped_ = false; fade_left_ = 0.0f; warp_had_ = false; warp_carry_ = glm::vec3(0.0f);
