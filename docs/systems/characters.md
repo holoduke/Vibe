@@ -2111,6 +2111,7 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
   - Beside every seam the filler came in through the filtering as well: on knitwear a slope of the picture is never over 0.16.
   - Collars, cuffs and hems had no ribs: `people.glsl people_ribs`, by the strips' places on each picture, some 3 mm a rib; a tank top is ribbed all over (its picture held the ribs a texel wide, which gave streaks).
   - The crumples of worn cloth were as long as wide; now they run along what the cloth hangs on, three times as long as wide.
+  - Cost with 112 people from 3 m: the people's drawing pass 1.27 -> 1.31 ms, all of the picture 13.73 -> 13.81 (noise 0.03). The two-centimetre creases stop at a pixel of 1.8 mm, which gave 0.02 of it back.
 - **Two haircuts on one head** (2027-01-02: "paper curls"). Marta and Lena were built again in the editor with another haircut and the export kept the old one's files too: the cook joined both, with one strand picture for the two. Every
   strand of the cooked files was found again in the exports (to 0.001 mm), and the wrong haircut's taken out; Lena's own got its own picture back, Marta's far shell its own outline. The cook now stops when it finds two and asks for
   `"groom"` in `game.json`. **To check a cast**: along a long card the strands' place from root to tip (`mh_wardrobe_n.png` a) must rise once; Marta's went round five times.
