@@ -1386,5 +1386,18 @@ Against the game of the day before, which had at most 40 of the 112 out:
 | all passes | 14.45 | 13.53 | 12.78 | 12.36 |
 | the processor: `npc-pose` | 1.17 | 2.84 | 1.21 | 2.92 |
 
+The processor's part, the same day ("a ms is a ms"), the same 112 people from 8 m:
+
+| ms on the main thread | before | now |
+|---|---|---|
+| `npc-pose` | 2.84 | 1.90 |
+| of it `np-finish` | 1.36 | 0.53 |
+| the frame built (`cpu-build`) | 4.81 | 3.84 |
+
+- The poses are finished several at a time on the job threads, each in buffers of its own (`state/pose_job.h`, `BodySys::pose_finish_all`);
+  loose cloth, long hair and the place in the palette stay in order on the main thread (`pose_take`). `VIBE_NPC_ONE_BY_ONE=1`: as before.
+- `people_look` (who somebody is: face, colours, outfit, size) is remembered instead of worked out again at every question.
+- The picture's pace is set by the card here, so the frame itself stays 12.2 ms; the gain is for a slower processor and for more people.
+
 **Worth remembering.** The size of a program is a cost by itself. The large one (870 KB) and the near one (84 KB) do the same work for these pixels and give the same picture; the difference is the registers set aside for ways nobody
 goes, and a depth written by the shader. A branch on the distance inside one program would have won nothing of it. Drawing the nearest people first was tried and is no faster (0.94).

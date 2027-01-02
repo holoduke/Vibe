@@ -12,6 +12,8 @@ template<> struct VulkanEngine::Sys<LimbsSysTag> : SysBase {
     void init_limb_guard();
     void destroy_limb_guard();
     void limb_guard_apply(std::vector<glm::vec3>& joints, int build, const anim::limb::World* world);
+    void limb_guard_forget();
+    void limb_guard_expect(const void* key);      // (a pose about to be guarded on a job thread: its memory of the last correction is there)
     float limb_guard_weight(glm::vec3 centre) const;      // somebody whose middle is there: near and seen 1, fading out from 25 to 30 m, else 0
     void sway_init();
     void sway_shutdown();

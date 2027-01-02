@@ -20,6 +20,10 @@ template<> struct VulkanEngine::Sys<BodySysTag> : SysBase {
     // (world: what is around the body for the limb guard - people/limb_guard.cpp; nullptr: the body alone, at full weight)
     void pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep = nullptr, int build = 0,
                      const anim::limb::World* world = nullptr);
+    struct PoseBuffers;      // (where a pose is written: the engine's own buffers, or on a job thread the person's - state/pose_job.h)
+    static PoseBuffers pose_buffers(VulkanEngine& e);
+    void pose_finish_all(std::span<const struct PoseFinish> who);      // several at a time on the job threads, each into buffers of its own; then, one by one:
+    int  pose_take(struct PoseJobWork& w, std::vector<glm::vec4>* keep, int build);      // -> the palette; first row, or -1 when full
     float anim_ground_height(float x, float z, float feet_y, float box_top = 1e30f) const;      // what a foot at (x, z) stands on (box_top: a box higher than that is nothing to stand on - a seat, a table)
     void apply_anim_tuning(anim::AnimTuning& t) const;      // VIBE_ANIM_TUNE
     void anim_debug_overlay();      // VIBE_ANIM_DEBUG=1 / the menu: chosen clip, costs, contacts, IK targets

@@ -55,6 +55,7 @@
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/npc_dying.h"
+#include "engine/vk_engine/state/pose_job.h"
 #include "anim/fall_reaction.h"
 #include "anim/vehicle_impact.h"
 #include "anim/character_animator.h"
@@ -2161,7 +2162,7 @@ void NpcsSys::npc_pose(float dt) {
     }
 
     // ---- the animators' inputs
-    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; bool cloth; int stride = -1, athlete = -1; };
+    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; bool cloth; int stride = -1, athlete = -1; bool platform = false; PoseJobWork* work = nullptr; };
     std::vector<Posed> posed;
     std::vector<anim::impact::Parts> strides;
     posed.reserve(near_.size());
@@ -4751,6 +4752,26 @@ void NpcsSys::npc_pose(float dt) {
         if (nj) { CPU_SCOPE("+np-anim"); eng.sys<BodySys>().pose_update_all(jobs, nj); }
     }
     CPU_SCOPE("+np-finish");      // (the poses made into palettes: the fit, the limb guard, sway, faces - to the end of the function)
+    // (most of it several at a time: state/pose_job.h. Not who stands on a platform - his shoes are measured first - or plays a sport, and nobody
+    //  while a log follows one pose through)
+    static std::vector<PoseJobWork> own;
+    static std::vector<PoseFinish> who;
+    static const bool kOneByOne = std::getenv("VIBE_NPC_ONE_BY_ONE") || std::getenv("VIBE_LOG_LYING") || std::getenv("VIBE_LOG_DANCE") || std::getenv("VIBE_LOG_GRIP");      // VIBE_NPC_ONE_BY_ONE=1: people's poses finished one after the other on the main thread (as before 2027-01-02, to compare)
+    who.clear();
+    if (own.size() < posed.size()) own.resize(posed.size());
+    for (size_t i = 0; i < posed.size(); ++i) {
+        Posed& r = posed[i];
+        MpAvatar& a = *r.a;
+        const npc::View* lv = r.view >= 0 && size_t(r.view) < eng.npc_views_.size() ? &eng.npc_views_[size_t(r.view)] : nullptr;
+        r.platform = eng.npc_ && lv && a.lod<=1 && !r.in.seated && !r.in.action_warp &&
+            (lv->pose==npc::Pose::Stand || lv->pose==npc::Pose::Walk || lv->pose==npc::Pose::Run) &&
+            lv->act==npc::Act::None && r.in.injury.low<=.1f &&
+            eng.npc_->bus_floor({lv->pos.x,lv->pos.z},npc::kNoSolid)>npc::kNoSolid*.5f;
+        if (kOneByOne || r.skip || r.platform || r.athlete >= 0 || a.lod >= 3 || r.in.lod >= 3) continue;
+        r.work = &own[i];
+        who.push_back({ a.animator.get(), &r.in, &r.lw, a.build, r.work });
+    }
+    { CPU_SCOPE("+np-fit"); eng.sys<BodySys>().pose_finish_all(who); }
     for (Posed& r : posed) {
         MpAvatar& a = *r.a;
         if (a.lod!=2 || a.fresh_pose) { a.limb_valid=false; a.limb_speed=0.f; }
@@ -4795,10 +4816,7 @@ void NpcsSys::npc_pose(float dt) {
                 }
                 // A captured step bypasses locomotion IK. On the platform
                 // keep the heel and toe above their own tread during blends.
-                const bool platform = eng.npc_ && lv && a.lod<=1 && !r.in.seated && !r.in.action_warp &&
-                    (lv->pose==npc::Pose::Stand || lv->pose==npc::Pose::Walk || lv->pose==npc::Pose::Run) &&
-                    lv->act==npc::Act::None && r.in.injury.low<=.1f &&
-                    eng.npc_->bus_floor({lv->pos.x,lv->pos.z},npc::kNoSolid)>npc::kNoSolid*.5f;
+                const bool platform = r.platform;
                 static const int joints[]{eng.sys<BodySys>().body_bone("LeftFoot"),eng.sys<BodySys>().body_bone("LeftToeBase"),eng.sys<BodySys>().body_bone("RightFoot"),eng.sys<BodySys>().body_bone("RightToeBase")};
                 glm::mat4 shoe_model;
                 if (platform) {
@@ -4865,7 +4883,8 @@ void NpcsSys::npc_pose(float dt) {
                     t_lying_log = &kOwn;
                 }
 
-                if (!fitted) eng.sys<BodySys>().pose_finish(*a.animator, r.in, a.lod >= 3 ? nullptr : &a.palette, &a.pose_rows, a.build, &r.lw);
+                if (r.work) a.palette = eng.sys<BodySys>().pose_take(*r.work, &a.pose_rows, a.build);
+                else if (!fitted) eng.sys<BodySys>().pose_finish(*a.animator, r.in, a.lod >= 3 ? nullptr : &a.palette, &a.pose_rows, a.build, &r.lw);
                 // Measure the fitted shoes, not just the simulated root.
                 if (static const bool feet_log = std::getenv("VIBE_LOG_NPC_FLOAT") != nullptr;
                     feet_log && platform && a.palette>=0 && eng.frame_number_%30==0) {
