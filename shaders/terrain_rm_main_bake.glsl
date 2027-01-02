@@ -45,6 +45,9 @@
     // per pixel, a quarter of what the ground cost along a road's cutting. It takes its own side's slope (land_slope, terrain_rm_height_tex.glsl)
     // where that is next to level; a point on the face itself has neither side so. How far off the wall is, is then searched for along both
     // axes, eight heights more (the rise half a metre away says nothing: beside a sheer wall it is all or none): g_wall_foot, g_wall_near.
+    // (2027-01-02: a wall is a rise of 6 in 10, whatever the texel. It was 30 cm over two texels: on the far levels, 4 to 30 m, any swell
+    //  of the land was a wall, and all ground from a few hundred metres on lay up to 42 % too dark. The strip is half a metre wide: a coarser
+    //  texel has the share of it that lies in it, and from 1 m a texel on none.)
     {
         vec4  hs = vec4(0.0);                                // (left, right, back, front)
         vec2  wd = vec2(1e3), up = vec2(0.0);                // (along x and z: how far to where it rises; to which side, 0 none)
@@ -58,8 +61,8 @@
                 if (dot(own, own) >= 0.09) break;
                 bake_sl = own * (2.0 * bake_le);
                 vec2 a = hs.xz - bake_h, b = hs.yw - bake_h;
-                up = mix(vec2(0.0), mix(vec2(-1.0), vec2(1.0), greaterThan(b, a)), greaterThan(max(a, b), vec2(0.30)));
-                if (up == vec2(0.0)) break;
+                up = mix(vec2(0.0), mix(vec2(-1.0), vec2(1.0), greaterThan(b, a)), greaterThan(max(a, b), vec2(0.60 * bake_le)));
+                if (up == vec2(0.0) || bake_le > 1.5) { up = vec2(0.0); break; }
             }
             if (i >= 5) {
                 if (up[ax] == 0.0) continue;
@@ -69,14 +72,15 @@
             float lh = rm_patch_height(bake_xz + (i == 0 || ax == 0 ? vec2(s, 0.0) : vec2(0.0, s)), t, false);
             if (i == 0) bake_h = lh;
             else if (i < 5) hs[(i - 1) ^ 1] = lh;            // (the odd steps are the far sides)
-            else { if (lh > bake_h + 0.25) hi = 0.5 * (lo + hi); else lo = 0.5 * (lo + hi); if (st == 3) wd[ax] = hi; }
+            else { if (lh > bake_h + 0.5 * bake_le) hi = 0.5 * (lo + hi); else lo = 0.5 * (lo + hi); if (st == 3) wd[ax] = hi; }
         }
         if (up != vec2(0.0)) {
             // (what lies there reaches out a hand here, two feet there)
             float d = inversesqrt(dot(1.0 / wd, 1.0 / wd)) / bake_le;
             float n = 0.45 * tile_noise2(bake_xz, 0.8, vec2(37.0)) + 0.35 * tile_noise2(bake_xz, 2.7, vec2(5.0)) + 0.20 * tile_noise2(bake_xz, 9.0, vec2(71.0));
-            g_wall_foot = smoothstep(-0.12, 0.12, 0.88 - d - 1.5 * clamp(n - 0.42, 0.0, 0.45));
-            g_wall_near = max(1.0 - d, 0.0);
+            float in_it = 0.5 / bake_le;
+            g_wall_foot = in_it * smoothstep(-0.12, 0.12, 0.88 - d - 1.5 * clamp(n - 0.42, 0.0, 0.45));
+            g_wall_near = in_it * max(1.0 - d, 0.0);
         }
     }
     vec3  ro = vec3(bake_xz.x, bake_h + t, bake_xz.y);
