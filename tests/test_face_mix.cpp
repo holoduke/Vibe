@@ -4,10 +4,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <string>
 
 using namespace vibe;
 
@@ -155,4 +157,56 @@ TEST_CASE("another's haircut: the scalp it grew on comes to lie on the new head'
         ++pairs;
     }
     CHECK(pairs == 8);
+}
+
+// assets/people_mh/heads.map (tools/character/head_maps.py; read by people/face_mix.cpp, used by cube_skin.vert and people.glsl).
+TEST_CASE("hair on a head's skin: a map for every haircut, beard and skin of the cast, where hair grows and nowhere else", "[facemix]") {
+    const std::vector<uint8_t> f = file("assets/people_mh/heads.map");
+    struct { char magic[4]; uint32_t n, wide, high; float box[8]; } at{};
+    REQUIRE(f.size() > sizeof at);
+    std::memcpy(&at, f.data(), sizeof at);
+    const size_t each = size_t(at.wide) * at.high;
+    REQUIRE(std::memcmp(at.magic, "HDM1", 4) == 0);
+    REQUIRE(at.wide == 96); REQUIRE(at.high == 64);
+    REQUIRE(f.size() == sizeof at + at.n * (28 + each));
+    std::set<std::string> have[4];
+    for (uint32_t k = 0; k < at.n; ++k) {
+        char name[25]{};
+        uint32_t kind;
+        std::memcpy(name, f.data() + sizeof at + k * 28, 24);
+        std::memcpy(&kind, f.data() + sizeof at + k * 28 + 24, 4);
+        REQUIRE(kind < 4);
+        have[kind].insert(name);
+        const uint8_t* m = f.data() + sizeof at + at.n * 28 + k * each;
+        const float* box = at.box + (kind == 0 || kind == 3 ? 0 : 4);
+        const auto value = [&](float u, float v) { return float(m[size_t((v - box[1]) / (box[3] - box[1]) * 64.0f) * 96 + size_t((u - box[0]) / (box[2] - box[0]) * 96.0f)]) / 255.0f; };
+        INFO(name << " kind " << kind);
+        if (kind == 1 || kind == 2) CHECK(value(0.25f, 0.28f) < 0.1f);                      // (between the brows and the hairline: bare)
+        if (kind == 2) CHECK(value(0.25f, 0.10f) > 0.5f);                                    // (the crown is painted on every one of them)
+        if (kind == 0) CHECK(value(0.25f, 0.575f) < 0.35f);                                  // (nothing on the lips)
+        if (kind == 0 || kind == 3) CHECK(value(0.25f, 0.42f) < 0.1f);                       // (nor on the nose)
+    }
+    for (const facemix::Head& h : cast().heads) {
+        INFO(h.name);
+        if (h.hair & facemix::kHair) CHECK(have[1].count(h.name) == 1);
+        if (h.hair & facemix::kBeard) CHECK(have[0].count(h.name) == 1);
+    }
+    CHECK(have[0].count("-stubble") == 1);
+    CHECK(have[3].size() == 8);
+
+    // The plain chin that goes where a painted stubble is taken off: its tile's number stands in the shader.
+    std::ifstream list("assets/people_mh/cast.txt");
+    std::string line;
+    int tile = -1;
+    while (std::getline(list, line)) { char who[64]{}; int id, of; if (std::sscanf(line.c_str(), "mh %d %63s %d", &id, who, &of) == 3 && std::string(who) == "finn") tile = of; }
+    const std::vector<uint8_t> shader = file("shaders/people.glsl");
+    CHECK(std::string(shader.begin(), shader.end()).find("kPlainChin = " + std::to_string(tile) + ";") != std::string::npos);
+}
+
+TEST_CASE("a haircut nobody wears is on nobody's head, its owner's neither", "[facemix]") {
+    const facemix::Cast& c = cast();
+    const int not_worn = c.find("magnus");
+    REQUIRE(not_worn >= 0);
+    for (int own = 0; own < int(c.heads.size()); ++own)
+        for (uint32_t person = 1; person < 400; ++person) REQUIRE(facemix::recipe(c, own, person * 2654435761u, false).hair != not_worn);
 }

@@ -13,6 +13,28 @@ const FieldBox kFaceBox = FieldBox(ivec3(16, 44, 28), vec3(0.0, 1.580, -0.175), 
 const FieldBox kHairBox = FieldBox(ivec3(10, 30, 20), vec3(0.0, 1.440, -0.190), vec3(0.180, 2.020, 0.190), 0.060 / 511.0);
 const FieldBox kBodyBox = FieldBox(ivec3(16, 42, 16), vec3(0.0, 0.050, -0.320), vec3(0.600, 1.690, 0.280), 0.090 / 511.0);      // (engine/body_type.h; row 93's y: 1 + its first texel)
 
+// WHERE HAIR GROWS (tools/character/head_maps.py): after everybody's fields, pictures of a byte a cell over a box of the head's picture.
+// Four kinds of 64: 0 an identity's beard, 1 his haircut (both the share of the skin they cover), 2 a skin tile's painted scalp, 3 its painted chin.
+const int kFaceSlots = 192;      // (systems/face_mix.h kSlots)
+const ivec2 kHairCells = ivec2(96, 64);
+const vec4 kHairChin = vec4(0.04, 0.34, 0.46, 0.90), kHairScalp = vec4(0.00, 0.00, 0.50, 0.40);      // (u0 v0 u1 v1)
+float hair_grown(int kind, int of, vec2 uv) {
+    const vec4 box = kind == 0 || kind == 3 ? kHairChin : kHairScalp;
+    const vec2 t = (uv - box.xy) / (box.zw - box.xy) * vec2(kHairCells) - 0.5;
+    if (uv.x < box.x || uv.y < box.y || uv.x > box.z || uv.y > box.w) return 0.0;
+    const ivec2 i = ivec2(floor(t));
+    const int first = kFaceSlots * (kFaceBox.n.x * kFaceBox.n.y * kFaceBox.n.z + kHairBox.n.x * kHairBox.n.y * kHairBox.n.z + kBodyBox.n.x * kBodyBox.n.y * kBodyBox.n.z) +
+                      (kind * 64 + of) * (kHairCells.x * kHairCells.y / 4);
+    float v[4];
+    for (int k = 0; k < 4; ++k) {
+        const ivec2 at = clamp(i + ivec2(k & 1, k >> 1), ivec2(0), kHairCells - 1);
+        const int c = at.y * kHairCells.x + at.x;
+        v[k] = float(bitfieldExtract(face_mix[first + (c >> 2)], (c & 3) * 8, 8));
+    }
+    const vec2 f = t - vec2(i);
+    return mix(mix(v[0], v[1], f.x), mix(v[2], v[3], f.x), f.y) / 255.0;
+}
+
 // The move at a place of the head (metres of the cast's files); n: the normal there, turned along, as long as it was.
 vec3 field_shift(const FieldBox B, int first, vec3 p, inout vec3 n) {
     const float side = p.x < 0.0 ? -1.0 : 1.0;

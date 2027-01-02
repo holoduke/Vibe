@@ -60,7 +60,7 @@ const FaceMixSys* face_mix_live() { return g_live.load(std::memory_order_acquire
 void FaceMixSys::make() {
     if (!buf_) {
         VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
-        bci.size = kBrick * 4 * kSlots;
+        bci.size = kBrick * 4 * kSlots + size_t(4) * kHairMaps * kHairWide * kHairHigh;
         bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         const uint32_t families[2] = { eng.graphics_queue_family_, eng.compute_queue_family_ };      // (the ray-traced copies are skinned on the compute queue: shaders/skin_rt.comp)
         if (eng.compute_queue_distinct_) { bci.sharingMode = VK_SHARING_MODE_CONCURRENT; bci.queueFamilyIndexCount = 2; bci.pQueueFamilyIndices = families; }
@@ -82,10 +82,50 @@ void FaceMixSys::create() {
     vkUpdateDescriptorSets(eng.device_, 1, &w, 0, nullptr);
 }
 
-void FaceMixSys::init(const std::vector<std::string>& cast) {
+// Where the cast's beards and haircuts grow and where their skins have hair painted (tools/character/head_maps.py), after the fields.
+void FaceMixSys::read_hair(const std::vector<std::string>& cast, const std::vector<int>& tiles) {
+    struct Head { char magic[4]; uint32_t n, wide, high; float box[8]; } at{};
+    struct Map { char name[24]; uint32_t kind; } m{};
+    static_assert(sizeof(Map) == 28);
+    const size_t each = size_t(kHairWide) * kHairHigh;
+    std::vector<uint8_t> file;
+    if (!map_ || !segpack::read_file_or_packed("assets/people_mh/heads.map", file) || file.size() < sizeof at) return;
+    std::memcpy(&at, file.data(), sizeof at);
+    if (std::memcmp(at.magic, "HDM1", 4) != 0 || at.n > 4u * kHairMaps || at.wide != uint32_t(kHairWide) || at.high != uint32_t(kHairHigh) || file.size() != sizeof at + at.n * (sizeof m + each)) {
+        log::warn("[faces] assets/people_mh/heads.map: not a file of this game - no shade under beards and haircuts");
+        return;
+    }
+    uint8_t* to = reinterpret_cast<uint8_t*>(map_ + kBrick * kSlots);
+    std::memset(to, 0, size_t(4) * kHairMaps * each);
+    for (uint32_t k = 0; k < at.n; ++k) {
+        std::memcpy(&m, file.data() + sizeof at + k * sizeof m, sizeof m);
+        if (m.kind > 3) continue;
+        const auto put = [&](int slot) {
+            std::memcpy(to + (size_t(m.kind) * kHairMaps + size_t(slot)) * each, file.data() + sizeof at + at.n * sizeof m + k * each, each);
+            hair_map_[m.kind][size_t(slot)] = true;
+        };
+        if (std::strncmp(m.name, "-stubble", sizeof m.name) == 0) put(kStubble);
+        for (size_t i = 0; i < cast.size(); ++i) {
+            const int slot = m.kind >= 2 ? (i < tiles.size() ? tiles[i] : -1) : int(i);
+            if (slot < 0 || slot >= kStubble || cast[i].empty() || cast[i].size() >= sizeof m.name || std::strncmp(cast[i].c_str(), m.name, sizeof m.name) != 0) continue;
+            put(slot);
+            for (const char* n : { "hero", "kelvin", "dominic", "orlando", "ruben", "victor", "theo" }) if (m.kind == 1 && cast[i] == n) crops_.push_back(slot);
+        }
+    }
+    vmaFlushAllocation(eng.allocator_, alloc_, kBrick * kSlots * 4, size_t(4) * kHairMaps * each);
+}
+
+float FaceMixSys::grown(int tile, int beard, int cut, uint32_t person) const {
+    const auto has = [&](int kind, int of) { return of >= 0 && of < kHairMaps && hair_map_[size_t(kind)][size_t(of)]; };
+    if (!has(0, beard)) beard = has(3, tile) ? kStubble : -1;
+    if (cut == kCut) cut = crops_.empty() ? -1 : crops_[((person ^ 0x3C6EF372u) * 0x9E3779B1u >> 16) % crops_.size()];
+    return float((has(0, beard) ? 1 + beard : 0) + 64 * (has(1, cut) ? 1 + cut : 0)) / 8192.0f;
+}
+
+void FaceMixSys::init(const std::vector<std::string>& cast, const std::vector<int>& tiles) {
     static const bool kOff = std::getenv("VIBE_OLD_FACE_MIX") != nullptr;      // VIBE_OLD_FACE_MIX=1: everybody with the cast's own fifty heads, as before 2027-01-01 (to compare)
     if (kOff || read_ || reading_.busy()) return;
-    jobs::run_long(reading_, [this, cast] {
+    jobs::run_long(reading_, [this, cast, tiles] {
         std::vector<uint8_t> file;
         facemix::Cast c;
         if (!segpack::read_file_or_packed("assets/people_mh/faces.mix", file) || !facemix::read(file, c)) {
@@ -96,6 +136,7 @@ void FaceMixSys::init(const std::vector<std::string>& cast) {
         for (const std::string& n : cast) head_of_.push_back(n.empty() ? -1 : c.find(n));
         identity_of_.assign(c.heads.size(), -1);
         for (size_t i = 0; i < head_of_.size(); ++i) if (head_of_[i] >= 0) identity_of_[size_t(head_of_[i])] = int(i);
+        read_hair(cast, tiles);
         cast_ = std::move(c);
         log::infof("[faces] %zu heads to mix faces from", cast_.heads.size());
         read_ = true;

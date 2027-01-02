@@ -1891,8 +1891,14 @@ The owner: "focus on making the clothing really fit correctly ... And no clippin
 - **Hands on the clothes, not in them**: a shirt's hem hangs on joints of its own (`engine/sway.h`) and was left out of the surface the hands are laid on, so hands folded low went
   under it. It counts now. And a posture is worked out again when the body's own shape and the clothes over it are known (`anim/stance_layer.cpp` refit): that is a moment after
   somebody appears, and until then a heavy man's hands stayed in his belly. To see one posture on everybody: `VIBE_TEST_POSTURE=<row>,0,0`.
-- **A beard on another's skin** (`shaders/people.glsl people_mh_surface`): the cast's own skins have the beard painted under its cards. On a borrowed smooth skin the cards
-  were loose lines; the skin takes on the hair's colour where his own skin is darker than its own cheek.
+- **Hair on the skin** (2027-01-02, `tools/character/head_maps.py` -> `assets/people_mh/heads.map`): hair is cards with strands on them, and what is painted on the skin under them was one cook's
+  guess at one person's hairline. Under another's haircut (and under many a one's own) the paint came out from the cards as a strip of strokes over the forehead; between a beard's cards the bare cheek
+  showed; eight chins had a stubble painted on, square below and coarse. All heads share one picture layout, so a place on one is known on all: the tool works out small pictures (96 x 64 bytes) of where
+  each haircut and each beard covers the skin, and where each skin has hair painted. `cube_skin.vert` reads them per vertex (they lie behind the faces' fields, binding 91; whose they are stands in the fraction of look
+  row 0's w, `FaceMixSys::grown`), and `people.glsl people_mh_surface` takes the paint off - forehead from lower down the same picture, a plain chin of the cast in the colour of his cheek - and
+  lays the hair's colour on the skin where the hair he wears grows, close by with single roots. A full beard has a day's growth round it. Who is cropped gets the hairline of one of seven men; who has a painted chin
+  and no beard a day's growth of the cast's own shape. Fair and grey hairs are never lighter than the skin they stand on (a grey stubble was shaving foam). Run the tool again after a cook that touches heads, hair or skins.
+  A haircut that suits nobody is left out with `NOBODYS` in `face_fields.py` (Magnus's: a fringe, a bun and side locks over a full beard).
 
 - **Holes** (`tools/character/close_holes.py --write`, 2027-01-02): a triangle or two missing in a garment was a dark spot on somebody's belly. It finds every ring of at most 14 edges
   and 3.5 cm (at most 6 edges: 6 cm) that belongs to one triangle only and closes it between the vertices that are there: over 1000 holes. Small pieces that are open by themselves (a button's

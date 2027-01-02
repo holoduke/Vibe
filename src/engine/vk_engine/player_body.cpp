@@ -2714,7 +2714,7 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
                 if (facemix::Recipe r; mix->recipe(k, person, L.hat, r)) {
                     L.face = person;
                     if (const int s = mix->identity(r.skin); s >= 0 && s != k) {
-                        L.row[0].w = float(g_mh_tile[s]) + (r.beard ? float(g_mh_tile[k] + 1) / 128.0f : 0.0f);      // (his beard's shade on that skin: people.glsl people_mh_surface)
+                        L.row[0].w = float(g_mh_tile[s]);
                         L.row[1] = glm::vec4(g_mh_cast[s].hair * v.range(0.9f, 1.1f), 1.0f);
                     }
                     if (r.hair < 0) L.hair_of = (r.own >= 0 && mix->scalp(k, 0) > 0u) ? PersonLook::kCropped : PersonLook::kOwnHair;
@@ -2727,6 +2727,12 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
                                            sport ? bodytype::Trade::Sport : d == npc::Dress::Soldier ? bodytype::Trade::Soldier : job == mhp::kPolice ? bodytype::Trade::Police
                                            : job == mhp::kWorker ? bodytype::Trade::Worker : d == npc::Dress::Beach ? bodytype::Trade::Beach : bodytype::Trade::Civilian);
                 }
+            }
+            // HAIR ON HIS SKIN (2027-01-02, tools/character/head_maps.py): the shade under his beard and his haircut, and the paint of other hair off
+            // (cube_skin.vert, people.glsl people_mh_surface). Under a hat: as the skin is painted.
+            if (const FaceMixSys* mix = face_mix_live()) {
+                const bool hat = L.hat || (oi > 0 && fits.more[size_t(oi) - 1].hat);
+                L.row[0].w += mix->grown(int(L.row[0].w), L.shaved ? -1 : k, hat ? -1 : L.hair_of >= 0 ? L.hair_of : L.hair_of == PersonLook::kOwnHair && mix->scalp(k, 0) - 1u < ~1u ? k : FaceMixSys::kCut, person);      // (no cards of his own: cropped as well)
             }
             L.row[2] = glm::vec4(kTops[v.pick(10)] * v.range(0.85f, 1.15f), 0.0f);      // (a third colour: a jacket, an over-shirt)
             // (the reflective bands - people.glsl people_mh_surface, as the MakeHuman uniforms: -1 a paramedic, -2 a worker)
@@ -3256,7 +3262,7 @@ void BodySys::init_people() {
                pending,double(deferred_bytes)/(1u<<20));
     eng.sys<DrapeSys>().init();                     // (the nearest people's clothes, simulated: people/drape_people.cpp)
     eng.sys<FacesSys>().init_face_morph();          // (the full-detail heads' face shapes: people/face_morph.cpp)
-    eng.sys<FaceMixSys>().init({ std::begin(g_mh_names), std::end(g_mh_names) });      // (everybody a face of his own: people/face_mix.cpp)
+    eng.sys<FaceMixSys>().init({ std::begin(g_mh_names), std::end(g_mh_names) }, { std::begin(g_mh_tile), std::end(g_mh_tile) });      // (everybody a face of his own: people/face_mix.cpp)
     eng.sys<StancesSys>().init();                   // (how people stand: people/stances.cpp)
     eng.sys<LimbsSys>().init_limb_guard();          // (each build's shapes for "no limb inside a body": people/limb_guard.cpp)
 }

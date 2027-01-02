@@ -40,6 +40,9 @@ def head(path):
     return v, np.frombuffer(b, np.uint32, ni, o + nv * 40).reshape(-1, 3), (eye.min(0) + eye.max(0)) / 2
 
 
+NOBODYS = {"magnus"}               # (a haircut nobody wears in the game, not its owner either: a fringe, a bun and long side locks over a full beard)
+
+
 def hair(who):
     """Per level how many indices are the head's own hair (mh_beard.py put the beard's cards last), and what hair it is."""
     n, kind = [0, 0, 0], 0
@@ -59,7 +62,7 @@ def hair(who):
                 n[l] = int(np.argmax(beard)) * 3
                 kind |= 4
                 assert beard[n[l] // 3:].all(), p
-        kind |= (1 if n[0] else 0) | (2 if (raw[:, 32:36][raw[:, 36:40] > 0] > 127).any() or (np.floor(raw[:, 24:28].copy().view(np.float32) / 4) == 25).any() else 0)
+        kind |= (1 if n[0] and who not in NOBODYS else 0) | (2 if (raw[:, 32:36][raw[:, 36:40] > 0] > 127).any() or (np.floor(raw[:, 24:28].copy().view(np.float32) / 4) == 25).any() else 0)
     return n, kind
 
 

@@ -333,6 +333,17 @@ void main() {
     }
     vObjectPos = p;
     vObjectNormal = n * (1.0 + 4.0 * cavity);
+    // HAIR ON A HEAD'S SKIN (people.glsl people_mh_surface, which has no use for the place): how much hair is painted here that
+    // is not his, how much of the scalp his haircut covers, and his beard of the cheek. Whose they are stands in the
+    // fraction of look row 0's w: (1 + the beard's identity) + 64 (1 + the haircut's), in 1/8192.
+    if (pc.tex_params.y == -8.0 && region == 16.0) {
+        const float tile = bone_rows[base + 62 * 3].w;
+        const int id = int(tile + 0.5), worn = int((tile - float(id)) * 8192.0 + 0.5), beard = worn & 63, cut = worn >> 6;
+        const vec2 at = vec2(inUv.x - 64.0, inUv.y);
+        vObjectPos = vec3(0.0);
+        if (cut > 0) vObjectPos.xy = vec2(hair_grown(2, id, at), hair_grown(1, cut - 1, at));
+        if (beard > 0) { vObjectPos.z = hair_grown(0, beard - 1, at); vObjectPos.x = max(vObjectPos.x, hair_grown(3, id, at)); }
+    }
     vVegInfo = vec4(0.0);
     vPrevClip = pc.prev_mvp * vec4(p_prev, 1.0);
 }

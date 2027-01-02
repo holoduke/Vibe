@@ -1073,6 +1073,29 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         vec2 auv = (vec2(float(id % cols), float(id / cols)) + uv) * s;
         vec4 c = textureGrad(u_albedo[kPeopleMhSlot], auv, pdu1 * s, pdu2 * s);
         vec4 nm = textureGrad(u_normal[kPeopleMhSlot], auv, pdu1 * s, pdu2 * s);
+        // (2027-01-02: HAIR THAT IS PAINTED ON - tools/character/head_maps.py, cube_skin.vert. Every cast skin has hair painted on its scalp up to a
+        //  hairline of its own; under another haircut it stood out from the cards as a strip of strokes. Forehead there instead: the bare part of
+        //  the same picture, turned over at its edges so that it goes on without a seam. Eight chins have a stubble painted on,
+        //  square below and coarse: there a plain chin of the cast - all heads share one layout - in the colour of his own cheek.)
+        const int kPlainChin = 37;      // (head_maps.py PLAIN's tile, looked after there)
+        vec3 hair_on = part == 0 && L0.a - float(id) > 1e-4 ? clamp(vObjectPos, 0.0, 1.0) : vec3(0.0);
+        if (hair_on.x > 0.0) {
+            vec2 at = vec2(float(id % cols), float(id / cols));
+            vec4 bare, bare_nm;
+            if (uv.y > 0.335) {
+                vec2 plain = vec2(float(kPlainChin % cols), float(kPlainChin / cols));
+                bare    = textureGrad(u_albedo[kPeopleMhSlot], (plain + uv) * s, pdu1 * s, pdu2 * s);
+                bare_nm = textureGrad(u_normal[kPeopleMhSlot], (plain + uv) * s, pdu1 * s, pdu2 * s);
+                bare.rgb *= clamp(textureLod(u_albedo[kPeopleMhSlot], (at + vec2(0.164, 0.39)) * s, 5.0).rgb / max(textureLod(u_albedo[kPeopleMhSlot], (plain + vec2(0.164, 0.39)) * s, 5.0).rgb, vec3(1e-3)), 0.0, 2.0);
+            } else {
+                vec2 to = (uv - vec2(0.18, 0.222)) / vec2(0.14, 0.058);
+                to = vec2(0.18, 0.222) + (1.0 - abs(1.0 - mod(to, 2.0))) * vec2(0.14, 0.058);
+                bare    = textureGrad(u_albedo[kPeopleMhSlot], (at + to) * s, pdu1 * s, pdu2 * s);
+                bare_nm = vec4(0.5, 0.5, textureGrad(u_normal[kPeopleMhSlot], (at + to) * s, pdu1 * s, pdu2 * s).ba);
+            }
+            float off = smoothstep(0.04, 0.35, hair_on.x);
+            c.rgb = mix(c.rgb, bare.rgb, off); nm = mix(nm, bare_nm, off);
+        }
         g_people_mat = 4;
         g_people_rough = clamp(nm.b, 0.3, 0.85);
         // (2026-12-08 "skinlit": the map's SPECULAR - a, the MetaHuman material's Specular, 0.5 the usual; the cook puts no
@@ -1095,20 +1118,20 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         float sl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
         float lt = clamp((sl - 0.02) / 0.10, 0.0, 1.0);
         vec3 skin = c.rgb * (1.0 + 1.2 * pow(1.0 - lt, 1.5));
-        // (2027-01-01: HIS BEARD ON ANOTHER'S SKIN - engine/face_mix.h. Under the cards the cast's own skin has the beard painted; on a
-        //  smooth skin they were loose lines over a cheek. How much darker his own skin is there than its cheek: that much of the hair's
-        //  colour goes on. Row 0's w: the tile, and in its fraction 1/128 of (1 + his own tile).)
-        float owned = L0.a - float(id);
-        if (part == 0 && owned > 0.004) {
-            float chin = smoothstep(0.40, 0.46, uv.y) * (1.0 - smoothstep(0.165, 0.190, abs(uv.x - 0.25))) * smoothstep(0.75, 1.15, length((uv - vec2(0.25, 0.572)) / vec2(0.062, 0.034)));
-            if (chin > 0.0) {
-                int  own = int(owned * 128.0 + 0.5) - 1;
-                vec2 at = vec2(float(own % cols), float(own / cols));
-                vec3 lw = vec3(0.2126, 0.7152, 0.0722);
-                float was = dot(textureGrad(u_albedo[kPeopleMhSlot], (at + uv) * s, pdu1 * s, pdu2 * s).rgb, lw);
-                float cheek = dot(textureLod(u_albedo[kPeopleMhSlot], (at + vec2(0.18, 0.42)) * s, 5.0).rgb, lw);
-                skin = mix(skin, people_hair_tone(L1.rgb) * 0.9, chin * clamp(1.35 * (0.92 - was / max(cheek, 1e-3)), 0.0, 0.78));
-            }
+        // (the hair that grows here, its roots and short strands on the skin: under a beard's cards, and where a haircut begins)
+        if (part == 0 && max(hair_on.y, hair_on.z) > 0.0) {
+            float grown = max(hair_on.y, hair_on.z);
+            float px = max(length(pdu1), length(pdu2)) * 2048.0;      // (texels a pixel; the head's picture has 3 a millimetre)
+            vec2  way = hair_on.z > hair_on.y ? vec2(0.75, 0.42) : vec2(0.80, 0.16);
+            vec2  tx = uv * vec2(2048.0, 1024.0);
+            float roots = 0.5 + 0.65 * (people_vnoise(tx * way) - 0.5) * (1.0 - smoothstep(0.8, 2.5, px)) + 0.60 * (people_vnoise(tx * way * 0.38 + 17.0) - 0.5) * (1.0 - smoothstep(2.0, 6.0, px));
+            float cover = smoothstep(0.0, 1.0, grown * 1.25 + (roots - 0.5) * 1.1 * (1.0 - grown * 0.6) * smoothstep(0.0, 0.15, grown));
+            // (fair and grey: short hairs over skin are never lighter than it - a grey stubble was shaving foam - and show less)
+            const vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+            vec3  tone = people_hair_tone(L1.rgb) * 0.9;
+            float light = dot(tone, lw), most = 0.72 * dot(skin, lw);
+            skin = mix(skin, tone * min(1.0, most / max(light, 1e-4)), 0.80 * cover * mix(1.0, 0.62, smoothstep(1.0, 2.2, light / max(most, 1e-4))));
+            g_people_rough = mix(g_people_rough, 0.68, 0.7 * cover);
         }
         if (L4.a > 0.0 && any(notEqual(L0.xyz, vec3(0)))) {
             float freckles = part == 0 ? mod(people_rows[base + kPeopleLookRow + 5].a, 2.0) : 0.0;      // (the rest of it is the shoes')
