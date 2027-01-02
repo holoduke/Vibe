@@ -141,6 +141,13 @@ void VulkanEngine::init_pipeline() {
             static_assert(kTexSoldier == 19, "cube.frag, VIBE_SKIN_ONLY: the people's atlas is written there as a number");
             scfg.frag = frag_gbuf_skin_module_ = vkpipe::load_shader_module(device_, sd + "/cube_gbuf_skin.frag.spv");
             vkpipe::build_graphics_pipeline_startup(device_, scfg, &pipeline_skin_gbuf_);
+            const char* const files[3] = { "/people.frag.spv", "/people_far.frag.spv", "/cube_skin_far.vert.spv" };
+            for (int i = 0; i < 3; ++i) people_modules_[i] = vkpipe::load_shader_module(device_, sd + files[i]);
+            auto pcfg = scfg;
+            pcfg.frag = people_modules_[0];
+            if (pcfg.frag) vkpipe::build_graphics_pipeline_startup(device_, pcfg, &pipeline_people_[0]);
+            pcfg.vert = people_modules_[2]; pcfg.frag = people_modules_[1];
+            if (pcfg.vert && pcfg.frag) vkpipe::build_graphics_pipeline_startup(device_, pcfg, &pipeline_people_[1]);
         }
     }
 
@@ -1604,12 +1611,14 @@ void VulkanEngine::destroy_pipeline() {
     if (pipeline_skin_)      vkDestroyPipeline(device_, pipeline_skin_, nullptr);
     if (pipeline_skin_gbuf_) vkDestroyPipeline(device_, pipeline_skin_gbuf_, nullptr);
     if (skin_vert_module_)   vkDestroyShaderModule(device_, skin_vert_module_, nullptr);
+    for (VkPipeline& p : pipeline_people_) { if (p) vkDestroyPipeline(device_, p, nullptr); p = VK_NULL_HANDLE; }
     pipeline_skin_ = pipeline_skin_gbuf_ = VK_NULL_HANDLE;
     skin_vert_module_ = VK_NULL_HANDLE;
     if (pipeline_gbuf_)    vkDestroyPipeline(device_, pipeline_gbuf_, nullptr);
     if (frag_gbuf_module_) vkDestroyShaderModule(device_, frag_gbuf_module_, nullptr);
     if (frag_gbuf_terrain_module_) vkDestroyShaderModule(device_, frag_gbuf_terrain_module_, nullptr);
     if (frag_gbuf_skin_module_) vkDestroyShaderModule(device_, frag_gbuf_skin_module_, nullptr);
+    for (VkShaderModule& m : people_modules_) { if (m) vkDestroyShaderModule(device_, m, nullptr); m = VK_NULL_HANDLE; }
     frag_gbuf_skin_module_ = VK_NULL_HANDLE;
     frag_gbuf_terrain_module_ = VK_NULL_HANDLE;
     pipeline_gbuf_ = VK_NULL_HANDLE;

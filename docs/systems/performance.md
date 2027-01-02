@@ -1365,3 +1365,39 @@ The last but one is what is built; with the patches' own points settled the same
 **Worth remembering.** A heavy call inside a loop is run again for every group of pixels that reaches it at another step: three looks in the loop cost 0.5 ms more than one behind it, and not because of the
 two extra looks. Walk with something cheap, leave the loop, then ask. And a correction needs the land's own fall there, not the ray's slant: with the slant alone the snow's edge on the far range curled.
 
+
+## 2027-01-02: a crowd
+
+112 of the cast standing in rows from 3 m on, 1920 x 1080, the runway at noon; `w_viewmodel` is what drawing everybody's body costs (`VIBE_TEST_LINEUP`, `VIBE_PROF_ALWAYS=1`):
+
+| ms | rows from 3 m | from 8 m | from 15 m |
+|---|---|---|---|
+| the large program for everybody | 2.01 | 1.46 | 0.95 |
+| as built: near and far, heads whole | 1.01 | 0.63 | 0.32 |
+| the far build for everybody (what there is to win) | 0.69 | 0.43 | 0.29 |
+| without the levels of detail of the meshes | 1.30 | | |
+
+Against the game of the day before, which had at most 40 of the 112 out:
+
+| ms | from 3 m, before (40 drawn) | now (112 drawn) | from 8 m, before (40) | now (112) |
+|---|---|---|---|---|
+| everybody's body | 1.30 | 1.02 | 1.06 | 0.62 |
+| `deferred_lighting_main` | 3.20 | 2.49 | 1.57 | 1.56 |
+| all passes | 14.45 | 13.53 | 12.78 | 12.36 |
+| the processor: `npc-pose` | 1.17 | 2.84 | 1.21 | 2.92 |
+
+The processor's part, the same day ("a ms is a ms"), the same 112 people from 8 m:
+
+| ms on the main thread | before | now |
+|---|---|---|
+| `npc-pose` | 2.84 | 1.90 |
+| of it `np-finish` | 1.36 | 0.53 |
+| the frame built (`cpu-build`) | 4.81 | 3.84 |
+
+- The poses are finished several at a time on the job threads, each in buffers of its own (`state/pose_job.h`, `BodySys::pose_finish_all`);
+  loose cloth, long hair and the place in the palette stay in order on the main thread (`pose_take`). `VIBE_NPC_ONE_BY_ONE=1`: as before.
+- `people_look` (who somebody is: face, colours, outfit, size) is remembered instead of worked out again at every question.
+- The picture's pace is set by the card here, so the frame itself stays 12.2 ms; the gain is for a slower processor and for more people.
+
+**Worth remembering.** The size of a program is a cost by itself. The large one (870 KB) and the near one (84 KB) do the same work for these pixels and give the same picture; the difference is the registers set aside for ways nobody
+goes, and a depth written by the shader. A branch on the distance inside one program would have won nothing of it. Drawing the nearest people first was tried and is no faster (0.94).

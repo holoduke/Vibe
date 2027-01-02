@@ -52,7 +52,7 @@ constexpr auto deferred_bindings(uint32_t texture_count, VkShaderStageFlags stag
     range(25, 26, buffer);   // materials and lamp list
     range(27, 29, sampler);  // albedos, previous frame and ocean gradients
     b[27].descriptorCount = texture_count;
-    range(30, 31, buffer);   // (30 is free) and previous light picks
+    range(30, 31, buffer);   // who shades what near people, and previous light picks
     range(32, 40, image);    // terrain hits and visibility passes
     range(41, 41, buffer);   // visibility tile list
     range(42, 44, image);    // visibility and lamp picks

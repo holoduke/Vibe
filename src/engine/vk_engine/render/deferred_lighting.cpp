@@ -2,6 +2,7 @@
 // target and shades directly into the scene target consumed by FX and TAA.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/systems/faces.h"
 #include "engine/vk_engine/systems/ground.h"
 #include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/state/environment.h"
@@ -58,14 +59,14 @@ static_assert(sizeof(DeferredLightingPC) == 256,
 // pass-through draw: the cleared mask lets the lighting pipeline run on every pixel, as before.
 //
 // ONE PROGRAM A KIND OF SURFACE (2027-01-01; docs/systems/rendering.md, same place). The first draw also marks what a lit pixel is:
-// a leaf or blade, ordinary material, or anything else (not written: the cleared 1). The lighting is then drawn once for each kind, EQUAL
-// against its mark (the draw's depth is the viewport's, minDepth = maxDepth = the mark), leaves and ordinary material with a program
-// that knows its material (deferred_lighting.frag kDlKind: a third to a half less time there). Those two are built in the background;
+// a leaf or blade, ordinary material, people's cloth, skin and hair, or anything else (not written: the cleared 1). The lighting is then drawn once for each kind, EQUAL
+// against its mark (the draw's depth is the viewport's, minDepth = maxDepth = the mark), each of those kinds with a program
+// that knows its material (deferred_lighting.frag kDlKind: a third to a half less time there). Those are built in the background;
 // until they are ready the whole program draws their pixels. VIBE_DL_ONE_PROGRAM=1: always.
 namespace {
 constexpr VkFormat kDlMaskFormat = VK_FORMAT_D16_UNORM;
-constexpr float kDlMaskOther = 1.0f, kDlMaskPlain = 0.4f, kDlMaskLeaf = 0.6f;      // (KEEP IN STEP with deferred_lighting.frag; multiples of 1 / 65535, so a D16 holds them as they are)
-constexpr struct { float mark; int constant; } kDlKinds[] = { { kDlMaskLeaf, 2 }, { kDlMaskPlain, 1 } };
+constexpr float kDlMaskOther = 1.0f, kDlMaskPlain = 0.4f, kDlMaskLeaf = 0.6f, kDlMaskCloth = 0.8f, kDlMaskSkin = 11.0f / 15.0f, kDlMaskHair = 13.0f / 15.0f;      // (KEEP IN STEP with deferred_lighting.frag; multiples of 1 / 65535, so a D16 holds them as they are)
+constexpr struct { float mark; int constant; const char* name; } kDlKinds[] = { { kDlMaskLeaf, 2, "deferred_lighting_leaf" }, { kDlMaskPlain, 1, "deferred_lighting_plain" }, { kDlMaskCloth, 11, "deferred_lighting_cloth" }, { kDlMaskSkin, 4, "deferred_lighting_skin" }, { kDlMaskHair, 9, "deferred_lighting_hair" } };      // (constant: the material - people_gbuf.glsl)
 struct DlSplit {
     VkShaderModule frag = VK_NULL_HANDLE;
     VkPipeline pipeline = VK_NULL_HANDLE;      // the pass-through draw
@@ -254,6 +255,7 @@ void VulkanEngine::init_deferred_lighting() {
 }
 
 void VulkanEngine::destroy_deferred_lighting() {
+    sys<FacesSys>().people_near_destroy();
     destroy_radiance_cache();
     light_port_destroy(allocator_);
     light_vis_destroy(device_, allocator_);
@@ -381,10 +383,9 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         VkDescriptorImageInfo gif1_ii{ VK_NULL_HANDLE,
                                        deferred_gi_fast_view_[1],
                                        VK_IMAGE_LAYOUT_GENERAL };
-        // (binding 30 is free)
-        constexpr uint32_t base_writes = 32, visibility_writes = 14, filter_writes = 9;
+        constexpr uint32_t base_writes = 32, visibility_writes = 14, filter_writes = 10;
         constexpr uint32_t write_count = base_writes + visibility_writes + filter_writes;
-        static_assert(write_count + 1 == descriptors::deferred_bindings(1).size());
+        static_assert(write_count == descriptors::deferred_bindings(1).size());
         VkWriteDescriptorSet w[write_count]{};
         w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w[0].dstSet = deferred_lighting_desc_set_; w[0].dstBinding = 0;
@@ -555,6 +556,8 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         dw[7] = w[25]; dw[7].dstBinding = 8; dw[7].pBufferInfo = &tile_bi;
         VkDescriptorBufferInfo ray_bi{refl_tr_rays(), 0, VK_WHOLE_SIZE};
         dw[8] = w[25]; dw[8].dstBinding = 54; dw[8].pBufferInfo = &ray_bi;
+        VkDescriptorBufferInfo near_bi{sys<FacesSys>().people_near_buffer() ? sys<FacesSys>().people_near_buffer() : rc_buf_[0], 0, VK_WHOLE_SIZE};      // (30: who shades what, by the tile - people/people_caps.cpp)
+        dw[9] = w[25]; dw[9].dstBinding = 30; dw[9].pBufferInfo = &near_bi;
         // Hash every bound image (including the season-dependent albedo
         // array) and buffer once. All buffer ranges here are fixed.
         uint64_t sig = 1469598103934665603ull;
@@ -782,7 +785,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                     vkCmdSetViewport(cmd, 0, 1, &vp);
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s.kind[k] ? s.kind[k] : deferred_lighting_pipeline_);
                     vkCmdDraw(cmd, 3, 1, 0, 0);
-                    if (prof_detail_) prof_mark(cmd, k ? "deferred_lighting_plain" : "deferred_lighting_leaf");
+                    if (prof_detail_) prof_mark(cmd, kDlKinds[k].name);
                 }
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, deferred_lighting_pipeline_);
             }

@@ -27,34 +27,48 @@ float pc_occlusion(vec3 p, vec3 n, vec3 a, vec3 b, float r) {
     return clamp(res, 0.0, 1.0);
 }
 
+// WHO COUNTS WHERE (2027-01-02; the rule and why: src/engine/people_caps.h tiles_of). The picture in tiles, each with the capsules whose reach
+// covers any of it, of up to kPcNear people. Filled in people/people_caps.cpp NearRegion: KEEP IN STEP.
+const int kPcNear = 24, kPcTilesX = 32, kPcTilesY = 18;
+struct PcRegion {
+    ivec4 grid;      // z: a tile's side in pixels, w: people
+    vec4  caps[kPcNear * kPcCaps * 3];      // a capsule: a and its radius; b; its middle and the square of its reach
+    uint  who[kPcTilesX * kPcTilesY];
+    uint  part[kPcTilesX * kPcTilesY * kPcNear];
+};
+layout(set = 0, binding = 30, std430) readonly buffer PeopleNear { PcRegion pc_near[]; };
+
 // What is left of the light of the place (sky, bounce, ambient) at (p, n) with the people near: 1 = nothing in
 // the way. k: strength. A capsule further than 5 radii off (under 4 %) or behind the surface is not counted.
 float people_caps_ambient(vec3 p, vec3 n, float k, bool floor_pixel, out float sole) {
     sole = 0.0;
-    int np = int(scene.people_info.z + 0.5);
+    int   at = int(scene.people_info.z + 0.5) >> 6;
+    ivec2 t = min(ivec2(gl_FragCoord.xy) / max(pc_near[at].grid.z, 1), ivec2(kPcTilesX - 1, kPcTilesY - 1));
+    int   tile = t.y * kPcTilesX + t.x;
     float v = 1.0;
-    for (int q = 0; q < np; ++q) {
-        vec4 bs = scene.people_cbound[q];
-        if (distance(p, bs.xyz) > abs(bs.w) + 0.55) continue;      // (w < 0: one of the ray-traced bodies - people_caps_light)
-        for (int i = 0; i < kPcCaps; ++i) {
-            vec4 A = scene.people_caps[(q * kPcCaps + i) * 2];
-            vec4 B = scene.people_caps[(q * kPcCaps + i) * 2 + 1];
+    for (uint who = pc_near[at].who[tile]; who != 0u; who &= who - 1u) {
+        int q = findLSB(who);
+        for (uint part = pc_near[at].part[tile * kPcNear + q]; part != 0u; part &= part - 1u) {
+            int  i = findLSB(part), c = (q * kPcCaps + i) * 3;
+            vec4 M = pc_near[at].caps[c + 2];
+            vec3 far = p - M.xyz;
+            bool near = dot(far, far) <= M.w, foot = floor_pixel && i >= 16;
+            if (!near && !foot) continue;
+            vec4 A = pc_near[at].caps[c], B = pc_near[at].caps[c + 1];
             // Last two capsules run from ankle to toe. Project onto the
             // receiver plane so the contact follows the stride on slopes.
-            if (floor_pixel && i >= 16) {
+            if (foot) {
                 vec3 axis = B.xyz - A.xyz;
                 vec3 flat_axis = axis - n * dot(axis,n);
-                float t = clamp(dot(p - A.xyz, flat_axis) / max(dot(flat_axis,flat_axis),1e-6),0.0,1.0);
-                vec3 delta = A.xyz + axis*t - p;
+                float s = clamp(dot(p - A.xyz, flat_axis) / max(dot(flat_axis,flat_axis),1e-6),0.0,1.0);
+                vec3 delta = A.xyz + axis*s - p;
                 float gap = dot(delta,n);
                 float lateral = length(delta - n * gap);
                 sole = max(sole, people_sole_weight(gap, lateral, A.w));
+                if (!near) continue;
             }
-            // (quick rejects: wholly behind the surface's plane - it gives nothing -, or further than 5 radii - under
-            //  4 % -; the capsules cost ~0.03 ms at the dance from 3.5 m, 2026-12-07)
+            // (wholly behind the surface's plane: it gives nothing)
             if (max(dot(n, A.xyz - p), dot(n, B.xyz - p)) < -A.w) continue;
-            vec3 m = (A.xyz + B.xyz) * 0.5;
-            if (distance(p, m) - 0.5 * distance(A.xyz, B.xyz) > A.w * 5.0) continue;
             v *= 1.0 - k * pc_occlusion(p, n, A.xyz, B.xyz, A.w);
         }
     }
@@ -91,7 +105,7 @@ float pc_cone_occ(vec3 p, vec3 ld, float reach, vec3 a, vec3 b, float r, float c
 }
 // What is left of a lamp's light at p (toward the lamp ld, dist metres off; cone: its half-angle, radians), 0..1.
 float people_caps_light(vec3 p, vec3 ld, float dist, float cone) {
-    int   np = int(scene.people_info.z + 0.5);
+    int   np = int(scene.people_info.z + 0.5) & 63;
     float reach = min(dist - 0.05, kPcLampReach);
     if (reach <= 0.05) return 1.0;
     vec2 sc = vec2(sin(cone), cos(cone));
@@ -116,7 +130,7 @@ float people_caps_light(vec3 p, vec3 ld, float dist, float cone) {
 float people_snow(vec3 p, float lying, out float legs) {
     float fell = 0.0;
     legs = 0.0;
-    for (int q = 0; q < int(scene.people_info.z); ++q) {
+    for (int q = 0; q < (int(scene.people_info.z + 0.5) & 63); ++q) {
         vec4 bs = scene.people_cbound[q];
         vec3 d = p - bs.xyz;
         if (dot(d, d) > (abs(bs.w) + 0.15) * (abs(bs.w) + 0.15)) continue;

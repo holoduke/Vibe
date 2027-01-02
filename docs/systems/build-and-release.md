@@ -211,6 +211,7 @@ A function in a shader is pasted in at every place that calls it; there are no c
 | water pass | 3.19 | 2.29 | 34, 30 | 28, 27 |
 | objects (`cube_gbuf`, and its twin for whole lists) | 2.81, 2.56 | 1.49, 1.49 | 26 and 24, 25 and 23 | 11 and 12, twice |
 | people and sharks (`cube_gbuf_skin`; was the objects' shader) | - | 0.72 | 26, 25 | 2, 2 |
+| whole, living people (`people`, `people_far`; 2027-01-02, were people and sharks) | 0.87 | 0.08, 0.07 | | not measured |
 | trees and rocks (`veg_gbuf`), leaves (`veg_mesh_gbuf`) | 1.20, 0.98 | 0.52, 0.48 | 6 and 4 | under 2 |
 | the lighting | 0.93 | 0.70 | 9, 8 | 7, 7 |
 | **all of them ready** | | | **145, 131** | **79, 78** |

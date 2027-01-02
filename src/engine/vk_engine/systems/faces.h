@@ -11,6 +11,8 @@ template<> struct VulkanEngine::Sys<FacesSysTag> : SysBase {
     using SysBase::SysBase;
 
     void people_caps_fill(struct SceneUBO& d);      // people's capsules for the light (people/people_caps.cpp; engine/people_caps.h)
+    VkBuffer people_near_buffer();      // (the same people's, by the tile of the picture: the lighting's binding 30, a region a frame slot; made on first use)
+    void     people_near_destroy();
     void face_morph_stream(std::vector<std::pair<float, int>>& want);      // (whose face shapes are in memory: the nearest people's)
     void face_morph_create_output();      // (descriptors.cpp) the state, the output buffer, binding 77
     void face_morph_destroy_output();

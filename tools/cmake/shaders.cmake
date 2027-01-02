@@ -183,6 +183,8 @@ vibe_shader(veg_mesh_depth.frag veg_depth.frag STAGE frag DEFS -DVIBE_VEG_MESH=1
 # them in registers (docs/systems/build-and-release.md "Shader size"). The skinned bodies' own: cube_gbuf_skin.
 vibe_shader(cube_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_OBJECT_ONLY=1 NOTE "G-buffer-only variant")
 vibe_shader(cube_gbuf_skin.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_SKIN_ONLY=1 NOTE "people and sharks")
+vibe_shader(cube_skin_far.vert cube_skin.vert STAGE vert DEFS -DVIBE_SKIN_FAR=1 NOTE "people small on the screen, with people_far.frag")
+vibe_shader(people_far.frag people.frag STAGE frag DEFS -DPEOPLE_FAR=1 NOTE "people small on the screen")
 # ... with is_terrain a compile-time constant: the brush / prop / castle-mesh paths are compiled out of the
 # mesh-terrain pipeline (lower register pressure on the biggest raster pass).
 vibe_shader(cube_gbuf_terrain.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_TERRAIN_ONLY=1 NOTE "terrain-only G-buffer variant")

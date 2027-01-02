@@ -8,6 +8,8 @@
 // character (player_body.cpp: body_push_pose). pc.grass_params.y = this character's first row;
 // .z = 1 + its first row of the frame before (0 = none): where the vertex was, for the motion vector.
 // Same outputs as cube.vert: the fragment shaders do not know the difference.
+// VIBE_SKIN_FAR (cube_skin_far.vert, with people_far.frag): somebody small on the screen. What moves a face by less than a pixel there - the
+// face shapes, the features of his own, the simulated cloth - is not in it, nor what its fragment shader does not read.
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
@@ -57,11 +59,18 @@ layout(location = 2) out vec3 vWorldPos;
 layout(location = 3) flat out vec4 vEmissive;
 layout(location = 4) out vec2 vUv;
 layout(location = 5) flat out vec4 vTexParams;
+#ifdef VIBE_SKIN_FAR
+layout(location = 6) out vec2 vGrown;      // (his beard, his haircut: how much of the skin they cover here)
+vec3 vObjectPos, vObjectNormal;
+#else
 layout(location = 6) out vec3 vObjectPos;
 layout(location = 7) out vec3 vObjectNormal;
+#endif
 layout(location = 8) out vec4 vPrevClip;
 layout(location = 9) out vec3 vShellBase;
+#ifndef VIBE_SKIN_FAR
 layout(location = 10) flat out vec4 vVegInfo;
+#endif
 
 // A soft volume in canonical head metres. Transport the normal with the
 // first-order inverse transpose of the displacement gradient, including
@@ -125,6 +134,10 @@ void main() {
     //  as vObjectNormal's length - its other readers normalise it)
     const float cavity = clamp((length(inNormal) - 1.0) * 0.25, 0.0, 1.0);
     vec4 rest_prev = rest;          // (last frame's rest pose: a shaped face moved in it - the motion vectors)
+#ifdef VIBE_SKIN_FAR
+    const int fm = -1;
+    const bool draped = false;
+#else
     int fm = int(pc.grass_params.w + 0.5) - 1;
     // A SHAPED METAHUMAN'S FACIAL HAIR (2026-12-08, stage 5; state/face_morph.h "FACIAL HAIR"): pc.grass_params.w =
     // 2^22 + region + 16 x table. The table (at the buffer's start, as u32) holds the hair file's first facial-hair vertex,
@@ -157,24 +170,30 @@ void main() {
         rest_n += face_morph[b + 1].xyz;
         rest_prev.xyz += face_morph[b + 2].xyz;
     }
+#endif
     // Add the same identity delta alongside both frames' expressions before
     // skinning. Use the immutable position to avoid sliding on a smile.
     // MH skin, hair, eyes and teeth only. Other skinned models have no look rows.
     if (pc.tex_params.y == -8.0 && ((inUv.x >= 64.0 && inUv.x < 68.0) || (inUv.x >= 80.0 && inUv.x < 104.0))) {
         const int look = base + 62 * 3;    // kPeopleLookRow
-        const vec3 shape = bone_rows[look].xyz;
         const float scale = bone_rows[look + 4].w;
+#ifndef VIBE_SKIN_FAR
+        const vec3 shape = bone_rows[look].xyz;
         if (inPosition.y > 1.59 * scale && inPosition.y < 1.82 * scale && any(notEqual(shape, vec3(0)))) {
             vec3 delta = portrait_shift(inPosition / scale, shape, rest_n) * scale;
             rest.xyz += delta;
             rest_prev.xyz += delta;
         }
+#endif
         // A FACE FROM MANY (2027-01-01, engine/face_mix.h): the nose, the jaw and mouth, the cheeks and brow of other heads.
         const int mixed = int(bone_rows[base + 93 * 3].x + 0.5) - 1;
         if (mixed >= 0) {
             vec3 at = inPosition / scale, delta = vec3(0.0);
             if (pc.color.a > 1.5) { delta = field_shift(kHairBox, mixed + kFaceBox.n.x * kFaceBox.n.y * kFaceBox.n.z, at, rest_n); at += delta; }      // (somebody else's haircut, onto this head)
-            delta = (delta + face_mix_shift(mixed, at, rest_n)) * scale;
+#ifndef VIBE_SKIN_FAR
+            delta += face_mix_shift(mixed, at, rest_n);
+#endif
+            delta *= scale;
             rest.xyz += delta;
             rest_prev.xyz += delta;
         }
@@ -331,8 +350,12 @@ void main() {
                 gear = true;
         if (gear) vTexParams.w = -0.49;
     }
+#ifdef VIBE_SKIN_FAR
+    vGrown = vec2(0.0);
+#else
     vObjectPos = p;
     vObjectNormal = n * (1.0 + 4.0 * cavity);
+#endif
     // HAIR ON A HEAD'S SKIN (people.glsl people_mh_surface, which has no use for the place): how much hair is painted here that
     // is not his, how much of the scalp his haircut covers, and his beard of the cheek. Whose they are stands in the
     // fraction of look row 0's w: (1 + the beard's identity) + 64 (1 + the haircut's), in 1/8192.
@@ -340,10 +363,16 @@ void main() {
         const float tile = bone_rows[base + 62 * 3].w;
         const int id = int(tile + 0.5), worn = int((tile - float(id)) * 8192.0 + 0.5), beard = worn & 63, cut = worn >> 6;
         const vec2 at = vec2(inUv.x - 64.0, inUv.y);
+#ifdef VIBE_SKIN_FAR
+        vGrown = vec2(cut > 0 ? hair_grown(1, cut - 1, at) : 0.0, beard > 0 ? hair_grown(0, beard - 1, at) : 0.0);
+#else
         vObjectPos = vec3(0.0);
         if (cut > 0) vObjectPos.xy = vec2(hair_grown(2, id, at), hair_grown(1, cut - 1, at));
         if (beard > 0) { vObjectPos.z = hair_grown(0, beard - 1, at); vObjectPos.x = max(vObjectPos.x, hair_grown(3, id, at)); }
+#endif
     }
+#ifndef VIBE_SKIN_FAR
     vVegInfo = vec4(0.0);
+#endif
     vPrevClip = pc.prev_mvp * vec4(p_prev, 1.0);
 }

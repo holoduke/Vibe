@@ -587,8 +587,8 @@ void World::Impl::town_tick() {
                             pop.on_leave(a.resident,pop.minute);
             const bool returning=a.indoors && !rest;
             if (returning) zone_start(a);
-            if ((returning && brain.seen(a.pos,140.f)) ||
-                (!a.indoors && rest && !brain.seen(a.pos,140.f))) {
+            if ((returning && brain.seen(a.pos,200.f)) ||
+                (!a.indoors && rest && !brain.seen(a.pos,200.f))) {
                 drop_plan(a); release(a);
                 a.tasks.clear(); a.route.clear(); a.speed=a.walk_v=0.f;
                 a.hidden=a.indoors=true;

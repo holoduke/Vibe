@@ -532,6 +532,8 @@ private:
     // terrain_pipeline_ while deferred_owns_lighting() is true.
     VkShaderModule frag_gbuf_module_ = VK_NULL_HANDLE;
     VkShaderModule frag_gbuf_terrain_module_ = VK_NULL_HANDLE;   // cube_gbuf_terrain (VIBE_TERRAIN_ONLY)
+    VkPipeline pipeline_people_[2] = {};                 // (people.frag: whole, living people of the cast - 0 near, 1 small on the screen)
+    VkShaderModule people_modules_[3] = {};
     VkShaderModule frag_gbuf_skin_module_ = VK_NULL_HANDLE;      // cube_gbuf_skin (VIBE_SKIN_ONLY: people, sharks)
     VkPipeline pipeline_gbuf_ = VK_NULL_HANDLE;
     VkPipeline terrain_gbuf_pipeline_ = VK_NULL_HANDLE;
@@ -1366,6 +1368,8 @@ private:
     struct SkinMesh {
         Mesh rest{}, skin{};
         uint32_t index_count = 0, vertex_count = 0, detail_slot = 0;
+        // Coarser index lists after the mesh's own in the same buffer (engine/skin_lod.h): `first` counted from the buffer's start
+        struct { int levels = 0; uint32_t split = 0, copies = 0, first[6] = {}, count[6] = {}, before[6] = {}; float error[6] = {}; } lod;
     };
     static constexpr int kBodyLods = 3;
     SkinMesh      body_lod_[kBodyLods], head_lod_[kBodyLods];

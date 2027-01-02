@@ -2766,6 +2766,7 @@ bool CharacterAnimator::flinch_layer(const CharacterAnimationInput& in) {
         const float dt = std::clamp(in.dt, 0.0f, 0.1f);
         const bool changed=in.hit_seq!=hit_seq_;
         hit_seq_=in.hit_seq;
+        struck_ = changed && in.hit_power > 0.0f ? 0.8f : std::max(struck_ - dt, 0.0f);
         if (changed && in.hit_power>0.f) {
             const float kHalf = 0.09f;
             glm::vec2 d(in.hit_dir.x, in.hit_dir.z);
@@ -3632,7 +3633,30 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
                 target[side].y = std::max(target[side].y, y);
             }
         }
-        fit_limb(up, lo, ft, target[side], &knee, false, soft);
+        // THE KNEE HAS A SPEED OF ITS OWN (AnimTuning::knee_accel; 2027-01-02). Near its full length a leg turns a centimetre at the foot into
+        // five at the knee: a foot put down a little behind the body, the leg running out of length, and the knee snapped back 3 - 7 cm in one
+        // picture. It follows as fast as a knee can, the foot up to a centimetre out of place meanwhile, and the rest is caught up within a twentieth of a second.
+        // (not while he is struck - there a knee does give way at once, over a foot that stays -, nor scrambling up a steep slope, nor aiming: his feet come first)
+        float ease = soft;
+        Lock& kn = lock_[side];
+        if (full && on_ground && !in.first_person && !in.aiming && tuning.knee_accel > 0.0f && leg > 1e-3f && dt > 1e-4f && struck_ <= 0.0f && !reaction_.active() && std::abs(slope[side]) < 0.45f) {
+            const float l1 = glm::length(pk - pa), l2 = glm::length(pf - pk), L = l1 + l2, two = 2.0f * l1 * l2;
+            const glm::vec3 d = target[side] - pa; const float len = glm::length(d); float r = len;
+            if (soft > 0.0f) { const float s = soft * L, ds = L - s; if (r > ds) r = ds + s * (1.0f - std::exp(-(r - ds) / s)); }      // (as fit_limb has it)
+            r = std::clamp(r, std::abs(l1 - l2) + 0.01f, L * 0.998f);
+            const auto bent = [&](float way) { return std::acos(std::clamp((way * way - l1 * l1 - l2 * l2) / two, -1.0f, 1.0f)); };
+            const float want = bent(r);
+            if (kn.knee_on) {
+                spring_to(kn.knee_off, kn.knee_off_v, 0.0f, 0.05f, dt);
+                float now = want + kn.knee_off; const float dv = (now - kn.knee) / dt - kn.knee_v, most = tuning.knee_accel * (1.0f + 3.0f * smooth01((speed - 1.5f) / 2.5f)) * dt;
+                if (std::abs(dv) > most) { const float back = std::copysign(most, dv) - dv; now += back * dt; kn.knee_off += back * dt; kn.knee_off_v += back; }
+                const float give = kn.on ? 0.006f : 0.010f;      // (a foot that stands: less, or it is seen to slide)
+                const float out = std::clamp(std::sqrt(std::max(l1 * l1 + l2 * l2 + two * std::cos(std::clamp(now, 0.0f, 3.0f)), 1e-6f)), r - give, std::min(r + give, 0.998f * L));
+                if (std::abs(out - r) > 1e-5f && len > 1e-3f) { target[side] = pa + d * (out / len); ease = 0.0f; now = bent(out); kn.knee_off = now - want; } else now = want + kn.knee_off;
+                kn.knee_v = (now - kn.knee) / dt; kn.knee = now;
+            } else { kn.knee = want; kn.knee_v = kn.knee_off = kn.knee_off_v = 0.0f; kn.knee_on = true; }
+        } else kn.knee_on = false;
+        fit_limb(up, lo, ft, target[side], &knee, false, ease);
         if (std::abs(slope[side]) + std::abs(roll[side]) > 1e-3f) {      // the sole follows the slope
             rotate_in_model(ft, rot_x(slope[side] * w) * glm::angleAxis(roll[side] * w, glm::vec3(0.0f, 0.0f, 1.0f)));
             rt.local_to_model(*ctx_, pose_, model_, ft);

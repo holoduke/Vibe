@@ -12,7 +12,7 @@
 namespace vibe {
 
 struct VulkanEngine::ChrOcclState {
-    static constexpr uint32_t kCap = 96;                         // bodies tested a frame (40 NPC bodies + the players)
+    static constexpr uint32_t kCap = 176;                        // bodies tested a frame (128 NPC bodies, the players, who is going down)
     static constexpr uint32_t kCmdFirst = 16 + kCap;             // first uint of the draw commands in `io`
     static constexpr VkDeviceSize kIoSize = VkDeviceSize(kCmdFirst + kCap * 4 * 5) * 4;
     struct PerFrame {                                            // one per frame in flight

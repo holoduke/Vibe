@@ -16,6 +16,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/systems/body.h"
 #include "engine/vk_engine/systems/face_mix.h"
+#include "engine/vk_engine/systems/gun_rt.h"
 #include "engine/vk_engine/systems/party.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
@@ -28,6 +29,9 @@
 #include "engine/vk_pipelines.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -94,6 +98,73 @@ std::vector<RtBodyKind>& rt_body_kinds() {
     return kinds;
 }
 
+// THE WAY EACH POINT IS PULLED IN (skin_rt.comp pulls the copy 1.2 cm into the drawn body). Along its own normal, a seam
+// came apart: a place with two normals became two places up to 3 cm from each other, and the sun shone through a
+// trouser's hem, a shoe's edge, the side of a shirt - the shadow at people's feet was in rags (2027-01-02). Now all the
+// points of one place go one way, the mean of their normals; where those point away from each other they stay, and nothing
+// goes more than a third of the way to a side that faces the other way (a shoe's collar and its lining changed places and
+// stood round the ankle as a loose ring). A sole is not lifted off the ground. The normals themselves are left alone: mirrors shade with them.
+// Packed into the bone numbers of the card's copy, above their 8 bits: 15 bits for each of x, y, z (-1 .. 1), so a float
+// holds it exactly.
+static void pack_pull(const std::vector<Vertex>& rest, const std::vector<RtBodyKind>& kinds, std::vector<Vertex>& skin, std::atomic<size_t>& turn) {
+    std::vector<int32_t> slot, members;
+    std::vector<glm::vec3> sum;
+    std::vector<uint32_t> place, first;
+    std::vector<int32_t> cell, chain;
+    std::vector<glm::vec3> dir;
+    constexpr float kReach = 0.036f;      // (three times the pull: the other side further off than this does not matter)
+    for (size_t i; (i = turn.fetch_add(1)) < kinds.size();) {
+        const RtBodyKind& k = kinds[i];
+        if (!k.vcount || size_t(k.vfirst) + k.vcount > rest.size()) continue;
+        uint32_t cap = 64; while (cap < k.vcount * 2u) cap *= 2u;
+        slot.assign(cap, -1); sum.clear(); first.clear(); place.resize(k.vcount);
+        for (uint32_t i = 0; i < k.vcount; ++i) {
+            const Vertex& v = rest[k.vfirst + i];
+            const glm::ivec3 q(glm::round(v.position * 10000.0f));
+            uint32_t h = (uint32_t(q.x) * 73856093u ^ uint32_t(q.y) * 19349663u ^ uint32_t(q.z) * 83492791u) & (cap - 1u);
+            while (slot[h] >= 0 && glm::ivec3(glm::round(rest[k.vfirst + first[size_t(slot[h])]].position * 10000.0f)) != q) h = (h + 1u) & (cap - 1u);
+            if (slot[h] < 0) { slot[h] = int32_t(sum.size()); sum.push_back(glm::vec3(0.0f)); first.push_back(i); }
+            place[i] = uint32_t(slot[h]);
+            const float l = glm::length(v.normal);
+            if (l > 1e-5f) sum[place[i]] += v.normal / l;
+        }
+        members.assign(sum.size(), 0);
+        for (uint32_t i = 0; i < k.vcount; ++i) ++members[place[i]];
+        const auto at = [&](size_t p) -> const glm::vec3& { return rest[k.vfirst + first[p]].position; };
+        const auto bucket = [&](glm::ivec3 q) { return (uint32_t(q.x) * 73856093u ^ uint32_t(q.y) * 19349663u ^ uint32_t(q.z) * 83492791u) & (cap - 1u); };
+        cell.assign(cap, -1); chain.resize(sum.size()); dir.resize(sum.size());
+        for (size_t p = 0; p < sum.size(); ++p) {
+            const glm::vec3 d = sum[p] / float(members[p]);
+            const float l = glm::length(d);
+            sum[p] = l > 0.1f ? d / l : glm::vec3(0.0f);
+            dir[p] = sum[p] * glm::smoothstep(0.1f, 0.5f, l);
+            int32_t& head = cell[bucket(glm::ivec3(glm::floor(at(p) / kReach)))];
+            chain[p] = head; head = int32_t(p);
+        }
+        for (size_t p = 0; p < sum.size(); ++p) {
+            if (sum[p] == glm::vec3(0.0f)) continue;
+            const glm::ivec3 c(glm::floor(at(p) / kReach));
+            float room = kReach;
+            for (int n = 0; n < 27; ++n)
+                for (int32_t o = cell[bucket(c + glm::ivec3(n % 3 - 1, n / 3 % 3 - 1, n / 9 - 1))]; o >= 0; o = chain[size_t(o)]) {
+                    if (glm::dot(sum[p], sum[size_t(o)]) > -0.3f) continue;
+                    const glm::vec3 to = at(p) - at(size_t(o));
+                    const float deep = glm::dot(to, sum[p]);
+                    if (deep > -0.002f && deep < room && glm::dot(to, to) - deep * deep < 0.02f * 0.02f) room = std::max(deep, 0.0f);
+                }
+            dir[p] *= room / kReach;
+        }
+        for (uint32_t i = 0; i < k.vcount; ++i) {
+            const Vertex& v = rest[k.vfirst + i];
+            glm::vec3 d = dir[place[i]];
+            if (v.position.y < 0.05f) d.y = std::max(d.y, 0.0f);
+            const auto part = [&](float bone, float x) { return float((int(bone + 0.5f) & 255) | (int(glm::clamp(x * 0.5f + 0.5f, 0.0f, 1.0f) * 32766.0f + 0.5f) << 8)); };
+            glm::vec3& b = skin[k.vfirst + i].position;
+            b = { part(b.x, d.x), part(b.y, d.y), part(b.z, d.z) };
+        }
+    }
+}
+
 uint32_t rt_body_kind_index(int build, const PersonLook* npc, int player_outfit) {
     const auto& kinds = rt_body_kinds();
     const auto valid = [&](size_t i) {
@@ -143,7 +214,21 @@ void VulkanEngine::init_body_rt() {
     body_rt_rest_buf_ = make(sizeof(Vertex) * nv, ssbo | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, true, body_rt_rest_alloc_, &map);
     std::memcpy(map, body_rt_rest_.data(), sizeof(Vertex) * nv);
     body_rt_skin_buf_ = make(sizeof(Vertex) * nv, ssbo, true, body_rt_skin_alloc_, &map);
-    std::memcpy(map, body_rt_skin_.data(), sizeof(Vertex) * nv);
+    {
+        static_assert(kSkinBones <= 256, "pack_pull keeps a bone in 8 bits");
+        std::vector<Vertex> packed = body_rt_skin_;
+        const std::vector<RtBodyKind> all{ RtBodyKind{ 0u, nv, 0u, ni } };
+        const auto began = std::chrono::steady_clock::now();
+        {
+            std::atomic<size_t> turn{ 0 };      // (each kind is a range of its own: whoever is free takes the next)
+            const auto work = [&] { pack_pull(body_rt_rest_, rt_body_kinds().empty() ? all : rt_body_kinds(), packed, turn); };
+            std::vector<std::jthread> others;
+            for (unsigned i = 1; i < std::clamp(std::thread::hardware_concurrency() / 2u, 1u, 6u); ++i) others.emplace_back(work);
+            work();
+        }
+        log::infof("[body] ray-traced copies: the way each point is pulled in, %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
+        std::memcpy(map, packed.data(), sizeof(Vertex) * nv);
+    }
     body_rt_index_buf_ = make(sizeof(uint32_t) * ni, as_in, true, body_rt_index_alloc_, &map);
     std::memcpy(map, body_rt_idx_.data(), sizeof(uint32_t) * ni);
     vmaFlushAllocation(allocator_, body_rt_rest_alloc_, 0, VK_WHOLE_SIZE);
@@ -284,8 +369,9 @@ void VulkanEngine::destroy_body_rt() {
 // body_rt_list_ to the TLAS. The poses of this frame must exist (pose_characters_for_frame).
 void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     body_rt_list_.clear();
+    sys<GunRtSys>().begin();
     if (!body_rt_pipeline_ || !game_.player_body) return;
-    struct Cand { float d2; glm::mat4 model, prev; int palette; uint32_t person; uint8_t dress, build, outfit; bool own = false; const void* who = nullptr; };
+    struct Cand { float d2; glm::mat4 model, prev; int palette; uint32_t person; uint8_t dress, build, outfit; bool own = false; const void* who = nullptr; const MpAvatar* armed = nullptr; bool npc = false; };
     Cand cand[1 + net::kMaxPlayers + 8 + 72];
     int nc = 0;
     const glm::vec3 eye = current_frame_view_.eye_pos;
@@ -306,7 +392,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     if (body_drawn_) { const int before = nc; add(body_model_, body_model_, body_palette_, 0u, 0u, uint8_t(player_build_), false, uint8_t(sys<BodySys>().player_outfit_now())); if (nc > before) { cand[before].own = true; cand[before].who = &body_model_; } }      // (at the wheel the player is not where the camera is: no body, no shadow of one)
     if (net_)
         for (const MpAvatar& a : mp_->avatars)
-            if (a.id && a.drawn) add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, a.outfit, &a);
+            if (a.id && a.drawn) { const int before = nc; add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, a.outfit, &a); if (nc > before) cand[before].armed = &a; }
     for (const Corpse& c : corpses_)
         if (c.rag && c.av.drawn) {
             add(c.av.model, c.av.model, c.av.palette, c.av.person, c.av.dress, c.av.build, true, c.av.outfit, &c);
@@ -316,7 +402,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     // kRtBodies of everybody are in the ray-traced scene (they cast the sun's sharp shadow and
     // show in reflections); further off, the small-object shadow map has them (clutter_shadow.cpp).
     for (const MpAvatar& a : npc_bodies_)
-        if (a.id && a.drawn) add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, 0, &a);
+        if (a.id && a.drawn) { const int before = nc; add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, 0, &a); if (nc > before) { cand[before].armed = &a; cand[before].npc = true; } }
     // Test hook: VIBE_BODY_RT_TEST=<n> adds n copies of the nearest soldier, a metre apart (the cost of n more).
     static const int kTest = std::getenv("VIBE_BODY_RT_TEST") ? std::atoi(std::getenv("VIBE_BODY_RT_TEST")) : 0;
     for (int i = 0; i < kTest && nc > 0 && nc < int(std::size(cand)); ++i) {
@@ -334,6 +420,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         make_places(device_, allocator_, families, compute_queue_distinct_, body_rt_, std::min(ready + 4u, uint32_t(kRtBodies)));
     }
     const uint32_t n = uint32_t(std::min(nc, crowd ? int(ready) : kRtBodiesOut));
+    for (uint32_t k = 0; k < n; ++k) if (cand[k].own || cand[k].armed) sys<GunRtSys>().hold(cand[k].armed, cand[k].own, cand[k].npc);
     const uint32_t slot = frame_number_ % kFrameOverlap;
     static const float kInset = std::getenv("VIBE_BODY_RT_INSET") ? float(std::atof(std::getenv("VIBE_BODY_RT_INSET"))) : 0.012f;
 

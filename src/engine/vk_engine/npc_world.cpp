@@ -55,6 +55,7 @@
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/npc_dying.h"
+#include "engine/vk_engine/state/pose_job.h"
 #include "anim/fall_reaction.h"
 #include "anim/vehicle_impact.h"
 #include "anim/character_animator.h"
@@ -133,6 +134,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "npc/road_table.h"
 #include "engine/npc_feet.h"
 #include "npc/hit_physics.h"
+#include "npc/still_hold.h"                          // (a step that is none)
 #include "engine/vk_engine/ground_close.h"
 #include "engine/vk_engine/npc_anim_log.h"
 #include "engine/vk_engine/npc_walk_trace.h"
@@ -344,8 +346,10 @@ namespace vibe {
 
 namespace {
 constexpr int   kNpcBodies = 128;          // room for the nearest NPC bodies posed and drawn: everybody in the party centre's cellar (112; 2026-12-23, the owner: "draw distance of people in the club is not long enough") ...
-constexpr size_t kNpcBodiesOut = 40;       // ... and how many of them anywhere but in the party centre (its dance floor alone holds 34: the bar behind it looked empty)
-constexpr float kNpcBodyReach = 150.0f;    // metres from the eye
+constexpr size_t kNpcBodiesOut = 128;      // ... and how many of them anywhere but in the party centre (2027-01-02, the owner: "we need many people and still high fps": it was 40 - a busy square lost everybody past the nearest 40)
+constexpr float kNpcBodyReach = 260.0f;    // metres from the eye (150 until 2027-01-02; who is under kNpcLeastPx tall is not drawn whatever the distance)
+constexpr float kNpcLeastPx = 5.0f;        // pixels: how small on the screen somebody is still shown. It was 14 - a hundred metres off at full HD -: people far down a street came and went before one's eyes
+constexpr float kNpcSpeckPx = 14.0f;       // ... and under this he is posed one frame in four
 constexpr float kNpcCarBodyReach = 90.0f; // ... for those who sit in a car
 }
 
@@ -2080,11 +2084,16 @@ void NpcsSys::npc_pose(float dt) {
     const glm::vec3 player_eye = eng.player_eye_drawn_;
     const float tan_half = eng.current_frame_view_.proj[1][1] != 0.0f ? 1.0f / std::abs(eng.current_frame_view_.proj[1][1]) : 0.7f;
 
+    // ---- a step that is none: who stands keeps standing until he really goes (npc/still_hold.h)
+    static std::vector<npc::StillHold> still;
+    still.resize(eng.npc_views_.size());
+    for (size_t i = 0; i < eng.npc_views_.size(); ++i) still[i].update(eng.npc_views_[i], dt);
+
     // ---- who is shown: the nearest people on foot, and those in the cars that are shown - the
     //      driver and whoever sits beside him. A car that drives has a driver: where the engine
     //      has nobody at its wheel (the traffic the other way carries no people of its own),
     //      one is shown all the same.
-    struct Who { float d; int view; int car; int seat; uint32_t id; };
+    struct Who { float d; int view; int car; int seat; uint32_t id; float first = 0.0f; };      // (first: in which order, when there are more than can be shown)
     cpuprof::Lap lap;
     static std::vector<Who> near_;                  // (kept between frames: no allocation per frame)
     static std::vector<uint8_t> has_driver;
@@ -2113,7 +2122,14 @@ void NpcsSys::npc_pose(float dt) {
     if (static const bool none = std::getenv("VIBE_NPC_NO_RIDERS") != nullptr; none)
         near_.erase(std::remove_if(near_.begin(), near_.end(), [](const Who& w) { return w.car >= 0; }), near_.end());
     std::sort(near_.begin(), near_.end(), [](const Who& a, const Who& b) { return a.d < b.d; });
-    if (const size_t most = eng.sys<PartySys>().party_crowd() ? size_t(kNpcBodies) : kNpcBodiesOut; near_.size() > most) near_.resize(most);
+    static const size_t kTestMost = std::getenv("VIBE_NPC_BODIES") ? size_t(std::clamp(std::atoi(std::getenv("VIBE_NPC_BODIES")), 1, kNpcBodies)) : size_t(0);      // VIBE_NPC_BODIES=<n>: at most so many people shown (40: as before 2027-01-02)
+    if (const size_t most = kTestMost ? kTestMost : eng.sys<PartySys>().party_crowd() ? size_t(kNpcBodies) : kNpcBodiesOut; near_.size() > most) {
+        // (who is behind the camera gives way to who is in the picture: he counts as half as far again and ten metres more. Still there close by: his shadow is, and the camera turns)
+        for (Who& w : near_) { const glm::vec4 c = eng.current_frame_view_.vp * glm::vec4(eng.npc_views_[size_t(w.view)].pos + glm::vec3(0.0f, 0.9f, 0.0f), 1.0f); w.first = c.w > 0.0f && std::abs(c.x) < 1.15f * c.w + 1.0f ? w.d : 1.5f * w.d + 10.0f; }
+        std::nth_element(near_.begin(), near_.begin() + ptrdiff_t(most), near_.end(), [](const Who& a, const Who& b) { return a.first < b.first; });
+        near_.resize(most);
+        std::sort(near_.begin(), near_.end(), [](const Who& a, const Who& b) { return a.d < b.d; });
+    }
     // ---- a body each: the one it had last frame, or a free one (which starts afresh)
     static std::vector<int> body_of;
     body_of.assign(near_.size(), -1);
@@ -2146,7 +2162,7 @@ void NpcsSys::npc_pose(float dt) {
     }
 
     // ---- the animators' inputs
-    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; bool cloth; int stride = -1, athlete = -1; };
+    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; bool cloth; int stride = -1, athlete = -1; bool platform = false; PoseJobWork* work = nullptr; };
     std::vector<Posed> posed;
     std::vector<anim::impact::Parts> strides;
     posed.reserve(near_.size());
@@ -3744,7 +3760,8 @@ void NpcsSys::npc_pose(float dt) {
         if ((!a.die || a.hit_kind==1) && !in.seated && !in.action_warp) in.traffic=v.traffic;
         li.combat = reacting || wounded || in.traffic.weight>0;
         li.previous = a.lod;
-        a.lod = std::max(anim::select_lod(li), near_[k].d < (li.previous == 0 ? 13.0f : 11.0f) ? 0 : 1);      // (full detail only close by: there are many of them; two lines, not one - 2026-12-02)
+        static const anim::LodParams kShown = [] { anim::LodParams p; p.low_px = kNpcLeastPx; return p; }();
+        a.lod = std::max(anim::select_lod(li, kShown), near_[k].d < (li.previous == 0 ? 13.0f : 11.0f) ? 0 : 1);      // (full detail only close by: there are many of them; two lines, not one - 2026-12-02)
         // (behind a wall or a hill for the last two occlusion results - chr_occl.cpp: posed twice a
         //  second only; still posed, so its shadows stay, and its draw is this frame's GPU test)
         if (wounded || in.traffic.weight>0) a.lod = std::min(a.lod,2);
@@ -4593,10 +4610,11 @@ void NpcsSys::npc_pose(float dt) {
         in.share_sample=a.lod==2 && ambient_pose && projected<32.f && !a.fresh_pose;
         const float turn_rate=dt>0.f ? std::remainder(v.yaw-a.previous_heading,6.2831853f)/dt : 0.f;
         a.previous_heading=v.yaw;
-        const bool skip=!sport && a.lod==2 && !reacting && !a.fresh_pose && !a.die && a.skipped==0 &&
-            !a.pose_rows.empty() && (!li.in_view || eng.chr_occl_hidden(a.id) ?
+        const bool speck=projected<kNpcSpeckPx && a.lod==2;
+        const bool skip=!sport && a.lod==2 && !reacting && !a.fresh_pose && !a.die && a.skipped<(speck ? 3 : 1) &&
+            !a.pose_rows.empty() && (speck ? ((eng.frame_number_+a.id)&3u)!=0u : !li.in_view || eng.chr_occl_hidden(a.id) ?
                 ((eng.frame_number_+a.id)&1u) : anim::defer_pose(projected,v.speed,turn_rate,dt,a.id,eng.frame_number_,a.limb_speed));
-        if (skip) { a.skipped = 1; a.skip_dt = dt; }
+        if (skip) { ++a.skipped; a.skip_dt += dt; }
         else { in.dt = dt + a.skip_dt; a.skipped = 0; a.skip_dt = 0.0f; if (a.lod >= 3) a.pose_rows.clear(); }
         // THE FRAME MOVED (2026-12-02; anim CharacterAnimationInput::frame_shift). The model is placed by what the
         // person does: where the feet are while sitting down or getting up, the seat (lowered by its height for a
@@ -4734,6 +4752,26 @@ void NpcsSys::npc_pose(float dt) {
         if (nj) { CPU_SCOPE("+np-anim"); eng.sys<BodySys>().pose_update_all(jobs, nj); }
     }
     CPU_SCOPE("+np-finish");      // (the poses made into palettes: the fit, the limb guard, sway, faces - to the end of the function)
+    // (most of it several at a time: state/pose_job.h. Not who stands on a platform - his shoes are measured first - or plays a sport, and nobody
+    //  while a log follows one pose through)
+    static std::vector<PoseJobWork> own;
+    static std::vector<PoseFinish> who;
+    static const bool kOneByOne = std::getenv("VIBE_NPC_ONE_BY_ONE") || std::getenv("VIBE_LOG_LYING") || std::getenv("VIBE_LOG_DANCE") || std::getenv("VIBE_LOG_GRIP");      // VIBE_NPC_ONE_BY_ONE=1: people's poses finished one after the other on the main thread (as before 2027-01-02, to compare)
+    who.clear();
+    if (own.size() < posed.size()) own.resize(posed.size());
+    for (size_t i = 0; i < posed.size(); ++i) {
+        Posed& r = posed[i];
+        MpAvatar& a = *r.a;
+        const npc::View* lv = r.view >= 0 && size_t(r.view) < eng.npc_views_.size() ? &eng.npc_views_[size_t(r.view)] : nullptr;
+        r.platform = eng.npc_ && lv && a.lod<=1 && !r.in.seated && !r.in.action_warp &&
+            (lv->pose==npc::Pose::Stand || lv->pose==npc::Pose::Walk || lv->pose==npc::Pose::Run) &&
+            lv->act==npc::Act::None && r.in.injury.low<=.1f &&
+            eng.npc_->bus_floor({lv->pos.x,lv->pos.z},npc::kNoSolid)>npc::kNoSolid*.5f;
+        if (kOneByOne || r.skip || r.platform || r.athlete >= 0 || a.lod >= 3 || r.in.lod >= 3) continue;
+        r.work = &own[i];
+        who.push_back({ a.animator.get(), &r.in, &r.lw, a.build, r.work });
+    }
+    { CPU_SCOPE("+np-fit"); eng.sys<BodySys>().pose_finish_all(who); }
     for (Posed& r : posed) {
         MpAvatar& a = *r.a;
         if (a.lod!=2 || a.fresh_pose) { a.limb_valid=false; a.limb_speed=0.f; }
@@ -4778,10 +4816,7 @@ void NpcsSys::npc_pose(float dt) {
                 }
                 // A captured step bypasses locomotion IK. On the platform
                 // keep the heel and toe above their own tread during blends.
-                const bool platform = eng.npc_ && lv && a.lod<=1 && !r.in.seated && !r.in.action_warp &&
-                    (lv->pose==npc::Pose::Stand || lv->pose==npc::Pose::Walk || lv->pose==npc::Pose::Run) &&
-                    lv->act==npc::Act::None && r.in.injury.low<=.1f &&
-                    eng.npc_->bus_floor({lv->pos.x,lv->pos.z},npc::kNoSolid)>npc::kNoSolid*.5f;
+                const bool platform = r.platform;
                 static const int joints[]{eng.sys<BodySys>().body_bone("LeftFoot"),eng.sys<BodySys>().body_bone("LeftToeBase"),eng.sys<BodySys>().body_bone("RightFoot"),eng.sys<BodySys>().body_bone("RightToeBase")};
                 glm::mat4 shoe_model;
                 if (platform) {
@@ -4848,7 +4883,8 @@ void NpcsSys::npc_pose(float dt) {
                     t_lying_log = &kOwn;
                 }
 
-                if (!fitted) eng.sys<BodySys>().pose_finish(*a.animator, r.in, a.lod >= 3 ? nullptr : &a.palette, &a.pose_rows, a.build, &r.lw);
+                if (r.work) a.palette = eng.sys<BodySys>().pose_take(*r.work, &a.pose_rows, a.build);
+                else if (!fitted) eng.sys<BodySys>().pose_finish(*a.animator, r.in, a.lod >= 3 ? nullptr : &a.palette, &a.pose_rows, a.build, &r.lw);
                 // Measure the fitted shoes, not just the simulated root.
                 if (static const bool feet_log = std::getenv("VIBE_LOG_NPC_FLOAT") != nullptr;
                     feet_log && platform && a.palette>=0 && eng.frame_number_%30==0) {

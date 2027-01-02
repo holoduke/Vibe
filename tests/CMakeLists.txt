@@ -55,6 +55,7 @@ add_executable(vibe_tests
     test_stand_life.cpp
     test_work_life.cpp
     test_walk_ways.cpp
+    test_still_hold.cpp
     test_seat_life.cpp
     test_hand_life.cpp
     test_box_grid.cpp
@@ -194,6 +195,8 @@ add_executable(vibe_tests
     test_speedboat.cpp
     test_gore.cpp
     test_mesh_lod.cpp
+    test_skin_lod.cpp
+    test_cloth_lines.cpp
     test_terrain_baseline.cpp
     test_packed_mesh.cpp
     test_vehicle_stream.cpp
@@ -314,6 +317,9 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/rock_plants.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/road_joins.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/mesh_lod.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/skin_lod.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/cloth_lines.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/hair_line.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/chunk_store.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/far_model.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/water_course.cpp

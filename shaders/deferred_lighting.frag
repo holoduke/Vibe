@@ -45,13 +45,14 @@ layout(early_fragment_tests) in;
 // ONE PROGRAM A KIND OF SURFACE (2027-01-01; deferred_lighting.cpp DlKind). Nearly every lit pixel is ordinary material (1) or a leaf or blade (2), and
 // carried the code of skin, hair, cloth, car paint, signs, brushed metal and road through all of its lighting. The pass is drawn once for each: with
 // the constant 1 or 2 the compiler knows the material and drops the rest; 0: any surface. Same source, same picture.
+// (2027-01-02, the owner: "we need many people and still high fps": and people's clothes - 11 -, skin - 4 - and hair - 9 - each have theirs.)
 layout(constant_id = 0) const int kDlKind = 0;
 // (THE VIEWS of the light's terms - VIBE_DEBUG_NEAR_OCC, VIBE_GI_DEBUG, VIBE_PEOPLE_CAPS_DEBUG, VIBE_RM_SKIP 1073741824 -: what they show has to be kept
 //  to the last line by every pixel of every frame. Only the program for any surface has them; while one is on it draws everything: deferred_lighting.cpp one_program)
 const bool kDlViews = kDlKind == 0;
 #else
 // (the mask: what the lighting's draws are tested against, KEEP IN STEP with deferred_lighting.cpp kDlMask*. Not written: any other surface.)
-const float kDlMaskMarked = 0.2, kDlMaskPlain = 0.4, kDlMaskLeaf = 0.6;
+const float kDlMaskMarked = 0.2, kDlMaskPlain = 0.4, kDlMaskLeaf = 0.6, kDlMaskCloth = 0.8, kDlMaskSkin = 11.0 / 15.0, kDlMaskHair = 13.0 / 15.0;
 #endif
 
 layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
@@ -613,7 +614,8 @@ void dl_main(ivec2 frag, float z_buf) {
     if (lv_lit_pixel(material_id, albedo, z)) {
         vec4 m1 = texelFetch(u_gbuffer1, frag, 0);
         bool leaf = material_id == 2 && m1.a > 0.83;
-        if (material_id != 1 && !leaf) discard;
+        bool worn = material_id == 11 || material_id == 4 || material_id == 9;
+        if (material_id != 1 && !leaf && !worn) discard;
         // A PIXEL THAT MUST CHOOSE ITS LAMPS ITSELF (2027-01-02; lv_sel_take finds no neighbour alike: a brick's edge, a twig) goes to the whole
         // program. One in a hundred, but strewn over every wall: in the two kinds' draws each of them kept its group of 32 waiting while it
         // walked the lamps - a quarter of the lighting in a street of houses. In a draw of their own they wait for each other.
@@ -622,7 +624,7 @@ void dl_main(ivec2 frag, float z_buf) {
             int i4[4]; float w4[4]; int n4, p4; vec3 s4;
             if (!lv_sel_take(frag, wp, octa_decode(m1.xy), leaf, i4, w4, n4, s4, p4)) discard;
         }
-        gl_FragDepth = leaf ? kDlMaskLeaf : kDlMaskPlain;
+        gl_FragDepth = leaf ? kDlMaskLeaf : material_id == 11 ? kDlMaskCloth : material_id == 4 ? kDlMaskSkin : material_id == 9 ? kDlMaskHair : kDlMaskPlain;
         outColor = vec4(0.0);      // (drawn over by its own program)
         return;
     }
@@ -1302,6 +1304,25 @@ void dl_main(ivec2 frag, float z_buf) {
         if (person && scene.people_info.w > 0.5) taken_gi = 1;
         if (obj_moves) taken_gi = 1;
         bool ic_hit = false, ic_trace = true, ic_coarse = false;
+        // MANY PEOPLE (2027-01-02, the owner: "we need many people and still high fps"): in a crowd these single rays were a fifth of
+        // what lighting everybody costs. A person's pixel whose light has settled (kRestM samples kept, the same surface there last
+        // frame) goes without a new ray in half of the frames, in blocks by chance - by a pattern, a body moving a pixel a frame would
+        // stay on the resting squares -, and shows what it knows.
+        bool gi_rest = false;
+        if (person && p2 && !ic_on) {
+            const float kRestM = 6.0;
+            vec2 rest_uv = obj_moves ? obj_puv : gi_clip.w > 1e-3 ? (gi_clip.xy / gi_clip.w) * 0.5 + 0.5 : vec2(-9.0);
+            if (all(greaterThan(rest_uv, vec2(0.0))) && all(lessThan(rest_uv, vec2(1.0))) &&
+                hash12(vec2(uvec2(gl_FragCoord.xy) >> 4u) + fseed + vec2(19.0, 83.0)) < 0.5) {
+                ivec2 rp = ivec2(rest_uv * scene.viewport.xy);
+                float ra = (scene.rt_flags.w & 1) == 0 ? imageLoad(u_gi_hist1, rp).a : imageLoad(u_gi_hist0, rp).a;
+                if (ra >= kRestM * 32.0 && ra <= 1600.0 && dot(octa_decode(texelFetch(u_gbuffer1, rp, 0).rg), N) > 0.85) {
+                    vec4 rw = pc.inv_vp * vec4(rest_uv * 2.0 - 1.0, texelFetch(u_depth, rp, 0).r, 1.0);
+                    gi_rest = abs(distance(rw.xyz / rw.w, scene.camera_pos.xyz) - cam_dist) < 0.02 * cam_dist + 0.05;
+                }
+            }
+            ic_trace = !gi_rest;
+        }
         int  ic_why = 1;
         int  gopt = scene.lp_flags.x;
         ivec4 ic_cell;
@@ -1335,7 +1356,7 @@ void dl_main(ivec2 frag, float z_buf) {
                 if (ic_trace && (gopt & kGiFeed1) != 0) taken_gi = 1;
             }
         }
-        g_gi_dbg = !ic_on ? vec3(1.0, 0.45, 0.0)
+        g_gi_dbg = gi_rest ? vec3(0.0, 0.6, 0.3) : !ic_on ? vec3(1.0, 0.45, 0.0)
                  : ic_hit ? (ic_coarse ? (ic_trace ? vec3(0.5, 0.0, 1.0) : vec3(0.0, 1.0, 1.0))
                                        : (ic_trace ? vec3(0.0, 0.25, 1.0) : vec3(0.0, 1.0, 0.0)))
                  : ic_why == 2 ? vec3(1.0, 1.0, 0.0) : ic_why == 3 ? vec3(1.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
@@ -1618,7 +1639,7 @@ void dl_main(ivec2 frag, float z_buf) {
                                  dot(shift_px, shift_px) > 0.75 * 0.75 &&
                                  imageSize(u_lv_k0) == vmax + 1 && imageSize(u_lv_k1) == vmax + 1;
                     bool centre_ok = !keyed;
-                    for (int ti = 0; ti < 13; ++ti) {
+                    for (int ti = 0; ti < (gi_rest ? 5 : 13); ++ti) {
                         ivec2 off = ivec2(round(kTapF[ti] * blur_stride));
                         ivec2 tp = clamp(ppx + off, ivec2(0), vmax);
                         vec4 hv = ti == 0 ? center_hist :
@@ -1697,6 +1718,7 @@ void dl_main(ivec2 frag, float z_buf) {
                 prevRgb *= scene.lp_params.z;
                 if (fast_prev >= 0.0) fast_prev *= scene.lp_params.z;
             }
+            if (gi_rest) { gi_indirect = prevRgb; sv_raw = prevSv; }      // (no ray this frame: what it knows)
             // Per-channel disocclusion: history that can't plausibly
             // belong to this surface (e.g. sky-blue irradiance on a
             // beige wall — equal LUMINANCE would fool a scalar test)
@@ -1705,7 +1727,11 @@ void dl_main(ivec2 frag, float z_buf) {
             // outlier ray bundle must not flash the pixel. Cap the fresh
             // estimate at 3x history + eps BEFORE the ratio test, so noise
             // spikes neither display nor trigger a history reset.
-            if (prevM >= 8.0 && mv < 0.5) {
+            // (MANY PEOPLE, 2027-01-02: a person has ONE ray a frame, not eight: in a yard with one floodlight most of them meet the dark and the
+            //  few that do not ARE the light. Cut at three times what was known, tested against it and against their own three-frame mean, they were
+            //  lost: a face was a fifth darker than the plain mean of its rays. So a person keeps the plain mean - of fewer frames where he moves -)
+            bool one_ray = person && p2;
+            if (!one_ray && prevM >= 8.0 && mv < 0.5) {
                 gi_indirect = min(gi_indirect, prevRgb * 3.0 + vec3(0.05));
             }
             // Offset scales with the pixel's luminance: a flat +0.05 let
@@ -1737,7 +1763,8 @@ void dl_main(ivec2 frag, float z_buf) {
             float thr_hi = mix(8.0, 3.0, mv);
             float thr_lo = mix(2.8, 2.0, mv);
             float m_lo   = mix(8.0, 3.0, mv);
-            if (ratio > thr_hi) {
+            if (one_ray) {
+            } else if (ratio > thr_hi) {
                 prevRgb = gi_indirect; prevSv = sv_raw; prevM = 0.0;
             } else if (ratio > thr_lo) {
                 prevM = min(prevM, m_lo);
@@ -1753,11 +1780,11 @@ void dl_main(ivec2 frag, float z_buf) {
             // it: ghost trails collapse in a few frames instead of
             // dragging for seconds.
             float lum_fresh = dot(gi_indirect, vec3(0.299, 0.587, 0.114));
-            float fast_new = (fast_prev < 0.0)
+            float fast_new = gi_rest && fast_prev >= 0.0 ? fast_prev : (fast_prev < 0.0)
                                  ? lum_fresh
                                  : mix(lum_fresh, fast_prev, 0.667);
             float lum_slow = dot(prevRgb, vec3(0.299, 0.587, 0.114));
-            if (prevM > 6.0 && fast_prev >= 0.0) {
+            if (prevM > 6.0 && fast_prev >= 0.0 && !one_ray) {
                 float eps_d = 0.05 + 0.25 * lum_slow;
                 float fl = fast_new + eps_d;
                 float sl = lum_slow + eps_d;
@@ -1790,8 +1817,8 @@ void dl_main(ivec2 frag, float z_buf) {
             // Static cap 28 (was 48): measured residual at 48 was 1 LSB,
             // so there is headroom to halve the lighting-change lag
             // (ghost trails) and stay invisible (~2 LSB).
-            float Mnew = min(prevM + 1.0, mix(28.0, 12.0, mv));
-            float w_h = (Mnew - 1.0) / Mnew;
+            float Mnew = min(prevM + (gi_rest ? 0.0 : 1.0), mix(28.0, 12.0, mv));
+            float w_h = max(Mnew - 1.0, 0.0) / max(Mnew, 1.0);
             gi_indirect = mix(gi_indirect, prevRgb, w_h);
             // Accumulate sky_vis with the SAME weight as the irradiance.
             // This was THE static "broken light" flicker: burst-diffs
@@ -2059,6 +2086,22 @@ void dl_main(ivec2 frag, float z_buf) {
 #else
     vec3 ambient_term = diff_albedo * (1.0 - F_env) * ambient_combined * ao_floored * near_occ;
 #endif
+    // SKIN LIGHTS SKIN (2027-01-02, "photorealistic"): three occlusions multiplied and then squared as a corner of a room is, and every face had the
+    // sunken black sockets of a skull. What closes off an eye socket is bright skin: the light goes round in it and comes out redder
+    // (the cubic fit for interreflection in a hollow of one colour, by that colour). The same for the capsules' share of the bounce.
+    vec3 skin_open = vec3(1.0);
+    if (pfx && (material_id == 4 || material_id == 11)) {      // (cloth as well: an armpit's fold was a black wedge in a yellow shirt - dark yellow it is)
+        const bool cloth = material_id == 11;
+        vec3  qa = 2.0404 * diff_albedo - 0.3324, qb = -4.7951 * diff_albedo + 0.6417, qc = 2.7552 * diff_albedo + 0.6903;
+        // (and the three look at the same hollow - the short rays, the capsules, the depth picture: mostly the darkest of them, not their product)
+        float rays = ao / max(pcap, 0.02), caps = pcap / max(p2_fao, 0.02), one = mix(ao, min(min(rays, caps), p2_fao), cloth ? 0.4 : 0.75);
+        if (cloth) one = max(one, 0.13);
+        ambient_term *= max(vec3(one), ((one * qa + qb) * one + qc) * one) / max(ao_floored, 0.05);
+        if (!cloth) {
+            float both = mix(pcap, min(caps, p2_fao), 0.75);
+            skin_open = max(vec3(both), ((both * qa + qb) * both + qc) * both) / max(pcap, 0.02);
+        }
+    }
     // PEOPLE-9: THE LIGHT FROM BELOW (2026-12-09, "peoplelit"). Under a roof all light comes from above, so a face turned
     // to the ground - the chin's underside, a cheek bulging over a smile, cloth tucked in under the bust - had the floor's
     // 40 %, times the form's 0.62, times its own and the fine occlusion squared: a black line under the jaw. What lights
@@ -2916,18 +2959,20 @@ void dl_main(ivec2 frag, float z_buf) {
     //  painted court's green - to a warm white: blood under the skin takes the blue out, and an eye used to the shade sees it so.)
     // (2027-01-01 late, the owner: "dark face, light arms". The colours of face and arms are the same; a face with the sun beside it had one cheek at a
     //  sixth of the light on the forearm below it, and the half under the hair at a third. Now about a quarter and a half.)
-    if (material_id == 4 || material_id == 9 || material_id == 10 || material_id == 11) {
+    const bool teeth = material_id == 17 || material_id == kPeoplePlain;      // (and brows; 2027-01-02: left out here they had the shade's blue sky as it came - blue teeth, slate brows)
+    if (material_id == 4 || material_id == 9 || material_id == 10 || material_id == 11 || teeth) {
         float day = smoothstep(0.10, 0.45, scene.sun_color.a * sun_gate) * smoothstep(0.02, 0.25, sky_factor);
         float out_of_sun = 1.0 - (1.0 - shadow) * smoothstep(-0.1, 0.35, ndl_raw);
         float dark = 1.0 - smoothstep(0.04, 0.22, dot(diff_albedo, vec3(0.2126, 0.7152, 0.0722)));
-        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 2.70 + 0.80 * dark : material_id == 9 ? 0.75 + 0.95 * dark : 0.50);      // (hair too, 2026-12-25: a lock's own shade made brown sideburns a black patch beside lit brown hair)
+        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 2.70 + 0.80 * dark : material_id == 9 ? 0.75 + 0.95 * dark : teeth ? 0.35 : 0.50);      // (hair too, 2026-12-25: a lock's own shade made brown sideburns a black patch beside lit brown hair)
         vec3 warm = mix(vec3(1.0), vec3(1.07, 1.0, 0.91), clamp(k - 1.0, 0.0, 1.0));      // (off sunlit ground: warmer than the sky)
         ambient_term *= k * warm;
-        if (material_id == 4 || material_id == 9) {      // (hair: grey hair in the shade was sky blue)
+        if (material_id == 4 || material_id == 9 || teeth) {      // (hair: grey hair in the shade was sky blue)
             vec3  e = ambient_combined + gi_indirect;
             float el = dot(e, vec3(0.2126, 0.7152, 0.0722));
-            vec3  un = mix(vec3(1.0), vec3(1.06, 1.0, 0.90) * el / max(e, vec3(0.3 * el + 1e-6)), 0.66 * max(day * out_of_sun, 0.5));
+            vec3  un = mix(vec3(1.0), vec3(1.06, 1.0, 0.90) * el / max(e, vec3(0.3 * el + 1e-6)), teeth ? 0.85 : 0.66 * max(day * out_of_sun, 0.5));
             ambient_term *= un; gi_indirect *= un; sky_fill *= un;
+            if (teeth) spec_ambient *= un;
         }
         // (not the bounced light: on somebody who moves it has little history and is grainy - lifted 2.3 times, dark arms and necks in
         //  the shade were covered in spots, and at a quarter of the lift still faintly)
@@ -2946,7 +2991,7 @@ void dl_main(ivec2 frag, float z_buf) {
         sun_term += diff_albedo * sl_sun(graze * sun_gate * mix(1.0, 1.0 - shadow, smoothstep(0.04, 0.25, ndl_raw))) * ao_floored * smoothstep(0.0, 1.5, down) * smoothstep(0.0, 0.5, sky_vis);
     }
     vec3 lit = sun_term + point_term +
-               (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
+               (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * (pcap * skin_open)) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;
     rf_k *= people_shade * near_occ;
     // ASPHALT ON A MESH: the ground's last two steps (terrain_rm_main_gi.glsl "Final-colour AO multiplier" and
@@ -2996,13 +3041,18 @@ void dl_main(ivec2 frag, float z_buf) {
             // PEOPLE-8: A LIGHT IN THE EYE. Out of the sun the cornea had nothing to mirror (the ambient
             // light has no bright spot): a dead eye. The brightest thing a wet eye shows is the sky or the
             // lamps above and in front of the face - one soft spot there, as bright as the light around.
-            vec3  key = normalize(vec3(0.0, 0.85, 0.0) + Vv * 0.55);
-            float c = pow(max(dot(reflect(-Vv, N), key), 0.0), 220.0);
+            // (2027-01-02: at 57 degrees up it stood on the ball behind the upper lid, a third of a pixel wide: nobody ever had a light in his eye.
+            //  At 27 degrees, a little to the sun's side, it is on the cornea at the pupil's upper edge, a disc of about a millimetre, soft at its
+            //  edge and, further off, as wide as a pixel needs and that much weaker)
+            vec3  side = L - Vv * dot(L, Vv); side.y = 0.0;
+            vec3  key = normalize(vec3(0.0, 0.36, 0.0) + Vv * 0.72 + side * (0.26 / max(length(side), 0.2)));
+            float wide = 0.105 + 0.030 * cam_dist, off_key = acos(clamp(dot(reflect(-Vv, N), key), -1.0, 1.0));
+            float c = 1.9 * (1.0 - smoothstep(0.55 * wide, wide, off_key)) * (0.105 * 0.105) / (wide * wide) * 1.6;
             // (2026-12-10, PEOPLE-12: ... as bright as the brighter of the flat light and the bounce - under a roof the bounce off
             //  the sunlit ground outside is what a wet eye shows - and round it a faint, broad sheen of the same in the sky's tint)
             float eye_l = max(amb_l, dot(gi_indirect, kYp));
             float c2 = pow(max(dot(reflect(-Vv, N), key), 0.0), 10.0);
-            lit += (vec3(c) * (3.0 * eye_l + 0.02) + sky_tint * (c2 * 0.15 * eye_l)) * eye_ao;
+            lit += vec3(c) * (3.0 * eye_l + 0.02) * mix(0.5, 1.0, eye_ao) + sky_tint * (c2 * 0.15 * eye_l * eye_ao);
         } else if (material_id != kPeoplePlain) {      // (brow cards and teeth: no edge light, as before they were a person's pixels)
             // PEOPLE-6: THE EDGE. Skin, cloth and hair are lit along their outline by what is behind and
             // above them (the fine hairs and fibres there scatter it forward): the light of the place, and
@@ -3010,7 +3060,9 @@ void dl_main(ivec2 frag, float z_buf) {
             float rim = pow(1.0 - NoV, 3.0) * smoothstep(-0.35, 0.45, N.y + 0.25);
             float back = clamp(dot(-Vv, L), 0.0, 1.0);
             vec3  sun_e = sl_sun(sun_gate * (1.0 - shadow)) * sun_tint;
-            vec3  tint = mix(vec3(1.0), diff_albedo * 1.6, material_id == 4 ? 0.35 : 0.6);
+            // (a shorn head is skin under short dark hairs: they have no white edge - with it the head wore a purple cap under a blue sky)
+            float shorn = material_id == 4 ? 1.0 - smoothstep(0.035, 0.065, dot(diff_albedo, kYp)) : 0.0;
+            vec3  tint = mix(vec3(1.0), diff_albedo * 1.6, material_id == 4 ? mix(0.35, 0.92, shorn) : 0.6);
             // (2026-12-08, the MetaHumans' hair - "grey hair": light through hair comes out in the hair's own colour, deepened
             //  by every strand it crossed - not 40 % white. A bob's crown and sides are all edge seen face-on; with white in the
             //  tint a brown head of hair read light grey in daylight; with its colour's square root still a light dun.)

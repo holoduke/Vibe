@@ -172,6 +172,7 @@ void main() {
     if (dot(rd, N) <= 0.01) rd = normalize(rd + N * (0.02 - dot(rd, N)));      // (a sample under the surface: along it)
 
     g_rq_from_solid = (kind & kRfGround) == 0u;
+    g_rq_off_people = (kind & kRfPerson) == 0u;
     vec3 refl;
     bool who = false;
     float th;

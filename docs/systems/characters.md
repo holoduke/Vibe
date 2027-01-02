@@ -1966,3 +1966,83 @@ The owner: "work on shaders of hair, so it's realistic looking". The hair is car
   more, as the sun did not (`people_hair_sun`): a floodlight made a brown-haired man blond.
 - **Shorn heads**: skin shows between the short hairs (`people.glsl`, the hair that grows on the skin), and the last strokes of a hairline that is only painted on the skin are gone from the forehead.
 - **Cost**: 16 people filling a 2560 x 1440 picture, four runs each way: 25.31 ms before, 25.36 after (the light of all of it, `deferred_lighting_main`, + 0.13; people's draw and shadow rays - 0.08).
+
+## Shadows that start at the shoe; guns in the shadow (2027-01-02)
+
+Close up, people stood beside their shadow: in rags round the ankles, and 15 cm of sunlit ground between a shoe and its
+shade. Three causes, each found by taking the others away:
+
+- **The ground's rays looked through bodies.** A ray that met a body's copy within 15 cm of its start went on through it, a
+  rule of 2026-11-29 against blotches on people's own skin. It also held for the ground, a floor, a chair. `dl_rays.glsl
+  g_rq_off_people` (set by `dl_surface` and `refl_trace.comp`): from anything but a person a body always counts.
+- **Seams came apart.** `skin_rt.comp` pulls the copy 1.2 cm into the drawn body along its normals; where a place has two
+  normals it became two places, up to 3 cm from each other. `body_rt.cpp pack_pull` gives every place one way to go (the
+  mean), packed above the bone numbers of the card's copy; the normals stay as they are, mirrors shade with them.
+- **Thin things turned inside out.** A shoe's collar and its lining went through each other and stood round the ankle as a
+  loose ring. Nothing goes further than a third of the way to a side that faces the other way; a sole is not lifted.
+  Worked out at the start, 32 ms on six threads.
+
+`render/gun_rt.cpp` (`GunRtSys`) puts **the guns people hold** in the ray-traced scene, one fixed structure for each kind (14.6 MB in
+all), placed as `draw_viewmodel` places them: whoever aimed threw the shadow of empty hands. The gun now also shades the hand
+and the sleeve under it. Not there: the tablet, the torch, a magazine on its way, what people carry (bags, boxes, phones), and the
+player's own gun while he looks through its sight (it is drawn a little aside then). `VIBE_NO_GUN_RT=1` compares.
+
+Cost, 16 people filling 2560x1440, two runs each: 25.28 and 25.05 ms before, 25.17 and 25.31 after.
+
+## Many people: levels of detail, programs of their own, seen from further off (2027-01-02)
+
+The owner: "We need many people and still high fps", "proper lod for people".
+
+- **How many, how far**: 128 bodies are out at once (`kNpcBodiesOut`, `npc_world.cpp`; 40 before), who is in view chosen first and then the nearest, up to 260 m (`kNpcBodyReach`; 150 before) and down to 5 pixels tall
+  (`kNpcLeastPx`; 14 before: a hundred metres at full HD). Under 14 pixels somebody is posed one frame in four (`kNpcSpeckPx`). Nobody goes home or comes back within 200 m before one's eyes (`npc_town.cpp`).
+- **The mesh by its error on the screen** (`engine/skin_lod.h`, `[skinlod]`): under the three cooked files each mesh has up to six shorter index lists over the same points, each about half the last, with the largest distance it is off
+  in metres. `draw_player_body` takes the shortest list that is under 0.6 pixel (`kPx`) off where he stands, so a change of level is never seen. Steps never merge across a seam of the pictures or of two joints' weights, and a mesh
+  keeps nine tenths of its surface. A head may be off by a seventh of that only (`kHeadPart`): a lip or a lid three millimetres back is under a pixel too, and the teeth and the whites of the eyes shine through it at night. Short hair is hundreds of loose cards that no simplifier can merge: of those a level keeps one card in 2, 4 or 8, each larger by the root of it, as extra points at the end of the file.
+  The lists are made by the workers after the start and kept in `cache/skl_*.bin`. `VIBE_NO_SKIN_LOD=1`, `VIBE_SKIN_LOD_PX=<px>`; `[.skinlodcast]` prints the cast's levels.
+- **Programs of their own** (`shaders/people.frag`): a person was drawn by a build of `cube.frag` that had the kits' materials, wounds, soot, race gear and the sharks in it, and wrote its depth itself. A card sets registers aside for the
+  longest way through a program whichever way a pixel goes. Now a whole, living person of the cast has a program a tenth of that size, and who is under 90 pixels a metre (9 m at full HD) a simpler one still, with
+  `cube_skin.vert`'s `VIBE_SKIN_FAR` - but for the eight nearest, whose faces have their shapes (face_morph.cpp). One source for all of them: `people.glsl`, where `PEOPLE_LIVING` leaves out what only the large program draws and `PEOPLE_FAR` what is finer than a pixel. Who is wounded, burnt or in race gear goes
+  to the large one. `VIBE_ONE_PEOPLE_PROGRAM=1`, `VIBE_FAR_PEOPLE_PX=<px a metre>`. With the cloth held still the near program's picture is the old one's.
+- **Lit by programs of their own**: rendering.md, "One program a kind of surface".
+- **The shade between people by screen tiles** (`engine/people_caps.h tiles_of`, binding 30 of the lighting's set): every pixel asked all twelve nearest people's capsules; now a 32 x 18 grid says which people can reach a tile, and 24 people
+  are in it. `[peoplecaps]`.
+- **Their bounce light rests**: a person's pixel whose light has settled traces its ray every other frame, in blocks of 16 x 16 pixels (`gi_rest`). A person has one ray a frame, the rest of the world eight: the
+  guards against a single bright ray are made for eight, and with one they threw the light itself away (at night by a floodlight a face was a fifth darker). A person keeps the plain mean of his rays (`one_ray`).
+
+**To look at after a change here**: film the way up to a crowd, with and without (`VIBE_SHOT_CAM=dolly,..` at `VIBE_TEST_LINEUP=..`), not stills alone: half the heads were drawn 1.4 times as large or without their skin
+between five and fourteen metres (a head with many loose hairs in its brows was thinned as a haircut is), and four stills had been looked at and passed. `[skinlod]` now goes through every head.
+
+A new effect on people goes in `people.glsl`. Ask first whether everybody has it: if not, it goes behind `PEOPLE_LIVING` and its wearer to the large program (`player_body.cpp`, "WHOSE PROGRAM").
+
+## Close up: brows, lashes, eyes, sockets, foreheads, yarn (2027-01-02)
+
+"Making them photorealistic" (the owner). Looked at on four faces at arm's length; each flaw had a cause of its own.
+
+- **Brows of dark crumbs (20 of 48 heads)**: `make_mh_people.py` cooked the brow cards with the light map's uv layer, so a card showed 8 texels somewhere in the strand sheet instead of its tuft of 126. It takes `UVmap_0` now.
+  The heads as they stand were repaired in place by `tools/character/brow_uv.py <folder> [--write]`: it finds each corner's right uv by its place in the light map's layer. That layout differs from person to person: the
+  folder holds both layers of everybody's raw cards (`<who>-<type>_<lod>.npz`), and a head that matches none within 0.0006 is left alone.
+- **No lashes**: they were there (125 cards a head), but the lashes' tile is so small that a hair covers a third of a texel: under the cards' threshold. Brows, lashes and a beard's edge take the whole range of
+  thresholds now, lashes at 1.8 times their coverage: a hair thinner than a pixel is a part of it.
+- **No light in the eye**: the spot stood 57 degrees up, behind the upper lid. 27 degrees now, a little to the sun's side, a millimetre wide. The iris' lower half glows (the cornea gathers the light there), and dark brown is lifted to brown.
+- **Black sockets** (`deferred_lighting.frag`, "SKIN LIGHTS SKIN"): the occlusion rays, the capsules and the depth picture all see the same hollow; multiplied and squared they left a tenth. For skin mostly the darkest of the
+  three counts, not squared, and what the skin round a hollow throws back is added in its own colour.
+- **A woven pattern on high foreheads**: where painted hair is replaced by forehead, a strip of 3 cm was turned over and over up the head, blotches, veins and all. The forehead's broad colour goes on upward now, and only the pores repeat.
+- **Rubber clothes** (`people.glsl people_cloth_close`, the near program only): a garment's picture has a texel of one or two millimetres. Yarn of a millimetre and crumples of two and five centimetres, in the rest pose's metres so
+  that they sit still on the cloth; each goes out before a pixel is half its size. Shoes have none.
+- **A peak on the shoulder** (`drape.comp` stage 1, "ON THE SHOULDER"; seen with an arm folded across the chest in a jumper's wide mesh): what lies on the collarbone joint stands out from its neighbours no more
+  than a shallow crease, and no sharper over them than at rest. It was the simulated cloth: `VIBE_NO_DRAPE=1` had a round shoulder.
+- **Zigzag button strips, collars and hems** (`engine/cloth_lines.h`, as the mesh is read; `[clothlines]`): the raw garments' points lie 2 - 3 mm beside the line. Lines along which cloth turns sharply or ends are evened out along
+  themselves, 4 mm at most; corners stay. No file changed.
+- **Where a haircut begins** over the forehead and the temples the cards' roots come out hair by hair (`people.glsl`, near program).
+- **Purple caps on shorn heads** (`people.glsl`, "the hair that grows here"): the grain of short hair went out by the slope of the picture on the screen, one number a triangle - rings over the skull; it goes by the distance and the
+  round head now. And the edge light on dark short hair is the hair's colour, not the blue sky's (`deferred_lighting.frag`, `shorn`). A day's growth on a jaw has hairs in it, not an even grey.
+- **Blue teeth, slate brows**: teeth and brow cards (materials 17, 18) get the same warm shade as skin and hair ("A FACE IN THE SHADE"). By night a face before the floodlit turquoise court is grey: that is the court's light on
+  skin, left so (1.7 times the bounce made 7 %).
+- **Where a haircut begins** (`src/engine/hair_line.{h,cpp}`, 2027-01-02): over the forehead and the temples the cards began all at once, the edge of a wig. As a haircut is read, the head is looked at from its middle, what the
+  hair covers is filled in on a grid of 2.6 mm, the bare face is what can be reached from between the eyes, and each point within 15 mm of it gets how near it is - as the length of its normal (1 + 4 x), as the mouth's depth does.
+  `people.glsl` leaves out hair by hair by it, and the short roots painted on the skin show between. Cards lie about six deep there: half of each taken away is not seen, it takes five of six. Only in the near program.
+- **Buttons** (`cloth_lines::buttons`): of the 346 eight-sided buttons of the finest level 73 had kept their underside and lost their face, 139 hung askew; what one saw was a white rim with cloth in it. Each is made anew as the
+  garment is read: on the cloth under it, 11 mm across, 2 mm high, with that cloth's weights. `straighten` leaves pieces of up to 30 triangles alone (it made them pointed).
+- **Cloth lights cloth** (`deferred_lighting.frag`, SKIN LIGHTS SKIN): the cubic for light going round in a hollow for garments too; armpits and folds in the shade keep their colour. The inside of a collar stays near black: every
+  ray there meets the body, so the pixel counts as a closed room (`sky_vis` and `open_k` both 0). Lifting it by a share of the open sky was tried and did nothing for that reason.
+- Cost of these three with 112 people from 3 m: 13.55 -> 13.59 ms (noise 0.03).
