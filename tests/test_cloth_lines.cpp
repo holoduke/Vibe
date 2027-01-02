@@ -81,6 +81,57 @@ TEST_CASE("cloth lines: a button strip that lies inside out is turned, the linin
     CHECK(cloth_lines::turn_patches(v, idx) == 0);      // (once is enough)
 }
 
+TEST_CASE("cloth lines: a band that lies on a sleeve is drawn on it, the sleeve and a shirt beside it are not", "[clothlines]") {
+    std::vector<Vertex> v; std::vector<uint32_t> idx;
+    // two flat pieces that look along +z: a large one, and 4 x 20 cm of another picture 3 mm up from it, one edge of it sunk 2 mm
+    const auto sheet = [&](float x0, float y0, float dx, float dy, uint32_t nx, uint32_t ny, float z, float u) {
+        const uint32_t at = uint32_t(v.size());
+        for (uint32_t y = 0; y <= ny; ++y) for (uint32_t x = 0; x <= nx; ++x) v.push_back({ glm::vec3(x0 + dx * float(x), y0 + dy * float(y), y == ny && z > 0.0f ? -0.002f : z), glm::vec3(0, 0, 1), glm::vec2(u + 0.001f * float(x), 0.1f + 0.001f * float(y)) });
+        for (uint32_t y = 0; y < ny; ++y) for (uint32_t x = 0; x < nx; ++x) { const uint32_t a = at + y * (nx + 1) + x; for (uint32_t i : { a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1 }) idx.push_back(i); }
+        return at;
+    };
+    sheet(0.0f, 0.0f, 0.02f, 0.02f, 15, 15, 0.0f, 72.1f);
+    const uint32_t band = sheet(0.031f, 0.033f, 0.02f, 0.01f, 10, 4, 0.003f, 72.5f), beside = sheet(0.40f, 0.0f, 0.02f, 0.02f, 5, 5, 0.0f, 72.8f);
+    std::vector<Vertex> skin(v.size(), Vertex{ glm::vec3(7, 0, 0), glm::vec3(0, 1, 0), glm::vec2(0) });      // (all on bone 7, the band on 8 and 9)
+    for (uint32_t i = band; i < beside; ++i) skin[i] = Vertex{ glm::vec3(8, 9, 0), glm::vec3(0, 0.5f, 0.5f), glm::vec2(0) };
+    const std::vector<Vertex> was = v;
+    REQUIRE(cloth_lines::lay_over(v, skin, idx) == int(beside - band));
+    for (uint32_t i = 0; i < v.size(); ++i) REQUIRE(std::abs(glm::length(v[i].normal) - (i >= band && i < beside ? cloth_lines::kSewn : 1.0f)) < 1e-4f);
+    for (uint32_t i = 0; i < v.size(); ++i) {
+        if (i < band || i >= beside) { REQUIRE(v[i].position == was[i].position); continue; }
+        const uint32_t x = (i - band) % 11, y = (i - band) / 11;      // (its edge lies on the cloth, the rest as high as it was; all of it goes with the cloth's bone)
+        REQUIRE(std::abs(v[i].position.z - (x == 0 || x == 10 || y == 0 || y == 4 ? 0.0005f : 0.003f)) < 1e-5f);
+        REQUIRE(skin[i].position.x == 7.0f); REQUIRE(std::abs(skin[i].normal.y - 1.0f) < 1e-5f);
+    }
+}
+
+TEST_CASE("cloth lines: a pleat folded double is ironed out, a hem turned under stays", "[clothlines]") {
+    // cloth that looks along -z (the cast's way round): 24 rows a centimetre apart; the rows 11 - 13 folded double over themselves but at both sides, or the last ones turned under
+    const auto cloth = [](bool pleat, std::vector<Vertex>& v, std::vector<uint32_t>& idx) {
+        for (int y = 0; y <= 24; ++y) for (int x = 0; x <= 20; ++x) {
+            glm::vec3 p(0.01f * float(x) - 0.3f, 1.1f + 0.01f * float(y), -0.15f);
+            if (pleat && x > 4 && x < 16 && y >= 11 && y <= 13) { const float up[3] = { 1.2255f, 1.2145f, 1.2195f }, out[3] = { -0.154f, -0.152f, -0.150f }; p.y = up[y - 11]; p.z = out[y - 11]; }
+            if (!pleat && y > 21) { p.y = 1.31f - 0.01f * float(y - 21); p.z = -0.147f; }
+            v.push_back({ p, glm::vec3(0, 0, -1), glm::vec2(72.2f + 0.01f * float(x), 0.1f + 0.01f * float(y)) });
+        }
+        for (uint32_t y = 0; y < 24; ++y) for (uint32_t x = 0; x < 20; ++x) { const uint32_t a = y * 21 + x; for (uint32_t i : { a, a + 22, a + 1, a, a + 21, a + 22 }) idx.push_back(i); }
+    };
+    const auto under = [](const std::vector<Vertex>& v, const std::vector<uint32_t>& idx) {
+        int n = 0;
+        for (size_t f = 0; f < idx.size(); f += 3) n += glm::cross(v[idx[f + 1]].position - v[idx[f]].position, v[idx[f + 2]].position - v[idx[f]].position).z > 0.0f;
+        return n;
+    };
+    std::vector<Vertex> v, hem; std::vector<uint32_t> idx, hem_idx;
+    cloth(true, v, idx); cloth(false, hem, hem_idx);
+    REQUIRE(under(v, idx) > 15); REQUIRE(under(hem, hem_idx) > 15);
+    const std::vector<Vertex> was = hem;
+    REQUIRE(cloth_lines::iron(v, idx) > 30);
+    REQUIRE(under(v, idx) == 0);
+    for (uint32_t i : { 0u, 20u, 24u * 21u, 24u * 21u + 20u }) REQUIRE(std::abs(v[i].position.z + 0.15f) < 1e-6f);
+    cloth_lines::iron(hem, hem_idx);
+    for (size_t i = 0; i < hem.size(); ++i) REQUIRE(hem[i].position == was[i].position);
+}
+
 TEST_CASE("hair line: marked where the hair ends over the face, not at the crown", "[clothlines]") {
     std::vector<Vertex> v; std::vector<uint32_t> idx;
     // a cap of hair over a round head: from 30 degrees above the eyes up and over

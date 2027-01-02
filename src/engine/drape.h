@@ -38,6 +38,9 @@ struct Net {
 // The part of cloth.room that is `name`'s ("lena_body_shirt"): two bytes a vertex; empty: none, or for another number of vertices.
 std::span<const uint8_t> room_of(std::span<const uint8_t> file, std::string_view name, uint32_t vertices);
 
+// How much of each corner of a triangle the place of it nearest to `p` is.
+glm::vec3 nearest_of(glm::vec3 p, glm::vec3 a, glm::vec3 b, glm::vec3 c);
+
 // `qchar`: the cooked body's file; `scale`: how large it is drawn. False: no cloth on it, or more than fits.
 bool build(std::span<const uint8_t> qchar, float scale, std::span<const uint8_t> room, Net& out);
 

@@ -19,6 +19,18 @@ int straighten(std::vector<Vertex>& v, const std::vector<uint32_t>& indices);
 constexpr float kSewn = 5.0f, kButton = 8.0f;      // (a button: before the strip it is on)
 int turn_patches(std::vector<Vertex>& v, std::vector<uint32_t>& indices);
 
+// CLOTH THAT LIES ON CLOTH IS DRAWN ON IT (2027-01-02). A rolled-up sleeve's band, a cargo pocket's upper edge lie exactly on the cloth under them, to half a
+// millimetre, and the two came through each other in turns: the band of a rolled sleeve looked torn. A piece of up to 450 cm2, most of it with other cloth
+// of the same way round close under it: its normals are kSewn long too. Its edge was folded back under it, half of that missing and the fold crooked - black slits
+// and notches all along it: what lies folded under goes, the edge runs in a line down on that cloth, and the whole piece goes with the bones of the cloth under it (with the elbow bent the two slid through each other). Where
+// it is sewn to another piece point for point it stays. One that lies there inside out is turned. `skin`: the same points' bones and weights. How many points.
+int lay_over(std::vector<Vertex>& v, std::vector<Vertex>& skin, std::vector<uint32_t>& indices);
+
+// PLEATS ARE IRONED OUT (2027-01-02). Made cloth bunches up over an elbow or a cuff and folds double over itself; thinned out such a pleat is a dozen triangles,
+// half a centimetre to one and a half wide, that look at the body - a tear with sharp edges. Where cloth goes on all round such a place (no hem, no collar,
+// no lining, no garment of two walls) the points there are evened out until nothing is folded under. How many points moved.
+int iron(std::vector<Vertex>& v, const std::vector<uint32_t>& indices);
+
 // BUTTONS LIE ON THE CLOTH (2027-01-02). A made shirt's button is an 8-sided dish of 22 triangles whose face was lost on the way - thinned away as part of the
 // cloth - and its underside kept: what one saw was a white rim with cloth in it, and two out of five hung askew. Each is laid again: flat on the cloth under it,
 // eleven millimetres across and two high, with the face in front, moving with that cloth. How many.
