@@ -392,7 +392,7 @@ def night_lights():
             box('p_lamp_w', (x - 0.25, y - 0.25, TOP + 0.75), (x + 0.25, y + 0.25, TOP + 0.77), show=200)
             # (round 4: an all-round `light` 0.5 m off the wall lit a patch; the wall is floodlit by a NIGHT SPOT with its own
             #  reach - `lightin .. spot .. night reach 45`, place_package.h RoomLamp - aimed in and up at the drum)
-            LIGHTS_IN.append((x, y, TOP + 0.9, 9.0, 'spot', -math.cos(a), 1.1, math.sin(a), 18, 40, 'night', 'reach', 45))
+            LIGHTS_IN.append((x, y, TOP + 0.9, 4.0, 'spot', -math.cos(a), 1.1, math.sin(a), 18, 40, 'night', 'reach', 45))
     # (round 4) the cooling towers' feet: four floods each, aimed up the shell's lower third
     for (cx, cy) in ((-62.0, 215.0), (62.0, 215.0)):
         for k in range(4):
@@ -401,11 +401,11 @@ def night_lights():
             x, y = cx + rr * math.cos(a), cy + rr * math.sin(a)
             box('p_paint_k', (x - 0.3, y - 0.3, TOP + 1.6), (x + 0.3, y + 0.3, TOP + 2.05), show=200)
             box('p_lamp_w', (x - 0.25, y - 0.25, TOP + 2.05), (x + 0.25, y + 0.25, TOP + 2.07), show=200)
-            LIGHTS_IN.append((x, y, TOP + 2.2, 4.0, 'spot', -math.cos(a), 1.4, math.sin(a), 15, 35, 'night', 'reach', 70))
+            LIGHTS_IN.append((x, y, TOP + 2.2, 7.0, 'spot', -math.cos(a), 1.4, math.sin(a), 15, 35, 'night', 'reach', 70))
     # (round 4) the forecourt's name board lit from two lamps on short posts in front of it
     for xx in (76.0, 84.0):      # (the board: x 72 .. 88 at y -286, facing south - make_station.py gate_complex)
         box('p_paint_k', (xx - 0.15, -289.6, TOP), (xx + 0.15, -289.3, TOP + 0.7), show=200)
-        LIGHTS_IN.append((xx, -289.4, TOP + 0.75, 3.0, 'spot', 0, 0.55, -1.0, 25, 55, 'night', 'reach', 12))
+        LIGHTS_IN.append((xx, -289.4, TOP + 0.75, 0.9, 'spot', 0, 0.55, -1.0, 25, 55, 'night', 'reach', 12))
 
 
 def props_all():
