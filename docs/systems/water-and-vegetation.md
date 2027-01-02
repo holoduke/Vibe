@@ -373,6 +373,10 @@ pick for changing meshes over 15–29 m and 36–60 m. Grass, wildflowers and he
 rule in [grass_lod.glsl](../../shaders/grass_lod.glsl). With the usual 75 m near range,
 the far turf fades in from 58.5 m using the same smooth curve as the near turf fades out.
 
+The turf makes its first change earlier, by what a blade measures on the screen (`turf_mesh_level`): at 1440 lines
+over 7.5–14.5 m, where the fold of a blade is under a pixel, and up to the 15–29 m above on a finer screen or down a
+sight (2027-01-02: 3.4 to 1.6 million triangles on a lawn, 0.93 to 0.71 ms, no difference in the picture).
+
 - `scatter_plant_meshes.inl` keeps the rooted blades and wind pivots. Turf uses 32 folded
   blades, 32 curved ribbons and 16 tapered triangles, respectively. Long tufts have their
   own curved ribbons at both lower levels.

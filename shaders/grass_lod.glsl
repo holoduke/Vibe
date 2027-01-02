@@ -6,6 +6,7 @@
 namespace vibe::grass_lod {
 using glm::smoothstep;
 using glm::max;
+using glm::clamp;
 using glm::abs;
 using glm::dot;
 using glm::vec2;
@@ -52,6 +53,16 @@ GRASS_FN int grass_mesh_level(float distance_m, float pick) {
     if (distance_m < 29.0f)
         return pick < smoothstep(15.0f, 29.0f, distance_m) ? 1 : 0;
     return pick < smoothstep(36.0f, 60.0f, distance_m) ? 2 : 1;
+}
+
+// The short grass changes to its flat blades by what a blade measures on the screen: its fold is a third of a centimetre
+// deep, and at 1440 lines it is under a pixel from 7.5 m on. `px_per_m`: pixels a metre covers at 1 m, of the output - a
+// finer screen or a sight keeps the folded blades further out, up to the distance the other kinds have.
+GRASS_FN int turf_mesh_level(float distance_m, float pick, float px_per_m) {
+    float k = clamp(px_per_m / 2560.0f, 0.5f, 1.0f);
+    if (distance_m < 29.0f * k)
+        return pick < smoothstep(15.0f * k, 29.0f * k, distance_m) ? 1 : 0;
+    return grass_mesh_level(max(distance_m, 29.0f), pick);
 }
 
 GRASS_FN float grass_handoff(float start_m, float end_m, float distance_m) {
