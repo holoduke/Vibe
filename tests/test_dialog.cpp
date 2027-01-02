@@ -72,6 +72,27 @@ TEST_CASE("dialog: what does not hold together is refused, with the line", "[dia
     CHECK(err.find("no end") != std::string::npos);
 }
 
+TEST_CASE("dialog: silent nodes lead on however many there are, and a silent circle is refused", "[dialog]") {
+    std::vector<dialog::Dialog> ds; std::string err;
+    // More silent nodes than any fixed step limit: the spoken node at the end is still reached.
+    std::string text = "dialog chain\nwho someone\n";
+    for (int i = 0; i < 12; ++i)
+        text += "node s" + std::to_string(i) + "\n  next " + (i < 11 ? "s" + std::to_string(i + 1) : "z") + "\n";
+    text += "node z\n  say Hi.\n  end\n";
+    REQUIRE(dialog::parse(text, ds, err));
+    long long cash = 0;
+    dialog::Runner r;
+    r.start(ds[0], cash);
+    CHECK(r.phase == dialog::Phase::Line);
+    CHECK(r.at().id == "z");
+    // A circle of silent nodes never reaches a line, and its cash would be given again on every
+    // lap, so the file is refused even though an end is reachable through a choice.
+    ds.clear();
+    CHECK_FALSE(dialog::parse("dialog x\nwho y\nnode a\n  cash 10\n  next b\n"
+                              "node b\n  next a\n  choice Bye -> z\nnode z\n  say Bye.\n  end\n", ds, err));
+    CHECK(err.find("silent nodes lead in a circle") != std::string::npos);
+}
+
 TEST_CASE("dialog: the runner goes line -> choices -> answer -> the chosen node, and pays", "[dialog]") {
     std::vector<dialog::Dialog> ds; std::string err;
     REQUIRE(dialog::parse(kSmall, ds, err));
