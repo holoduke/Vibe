@@ -32,6 +32,9 @@ struct MatcherParams {
     // (MotionQuery::min_left). 0 (off): 0.35 ended the aimed back-walk's mirror loop (flips 1.0 -> 0 a s) but a quarter turn at
     // a run slid 1.8 -> 11 cm/s and the fallback set's ramp 18 -> 24 (vibe_animgait motion --mp.min_entry_left=<s>)
     float min_entry_left = 0.0f;
+    // (2027-01-02) ... AND FOR SOMEBODY WALKING (not strafing), always: a stroll at 0.5 m/s was caught in the last 0.16 s of a sidestep's
+    // take - at its end the pose most like the last one is that same tail's, so it was played again, seven times a second, the head thrown back 2.5 cm each time.
+    float walk_entry_left = 0.6f;
     // THE WALK BAND (2026-12-12, "gait3"): requests between walk_hold_lo and walk_hold_hi m/s are asked for at about walk_hold_lo
     // (the clean walks top out near 1.4 m/s; the stick's 1.8 m/s walk otherwise found a slowed run), the warps play it at
     // the real speed; above, the request catches up with the real speed by hi + 0.6. lo = hi: off.

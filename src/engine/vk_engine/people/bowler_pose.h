@@ -79,7 +79,7 @@ inline Held taken(const Take& whose, float t, glm::vec3 rest, const Grip& G) {
     h.fingers[1] = glm::normalize(glm::mix(glm::vec3(0.0f, -0.55f, -0.85f), up.fingers[1], w)); h.fingers[0] = glm::normalize(glm::mix(glm::vec3(0.0f, -0.55f, -0.85f), up.fingers[0], w));
     for (int i = 0; i < 2; ++i) { h.fingers[i] = glm::normalize(h.fingers[i] - h.palm[i] * glm::dot(h.fingers[i], h.palm[i])); h.grip[i] = against(h.ball, G, h.fingers[i], h.palm[i]); }
     h.grip[1] = glm::mix(h.grip[1], up.grip[1], w);
-    h.hands = t > 0.5f ? 3 : 0;
+    h.hands = t > 0.3f ? 3 : 0;
     return h;
 }
 // the player's, as his own eyes see it: from where the hand-drawn arm has the hand (partyplay::own_bowler); t from the moment it leaves the hand

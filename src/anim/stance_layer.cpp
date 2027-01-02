@@ -138,7 +138,7 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
     const Body own{ &sk, &rig, in.body_rest, in.stance.flesh, in.stance.hull, in.stance.skull };
     const bool fresh = !started_ || in.teleported;
     if (fresh) { L.on = false; L.had = false; }
-    bool moved = false;
+    bool moved = false, onward = false;
     const bool same = L.on && L.row == in.stance.row && L.left == in.stance.left && L.who == in.stance.who && L.rest == in.body_rest.data();
     // (the same posture on another body: his own belly and the clothes over it are worked out a moment after he appears. The hands were inside them.)
     const bool refit = same && (L.flesh != in.stance.flesh || L.hull != in.stance.hull);
@@ -146,7 +146,7 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
         Posed to; solve(own, *in.stance.row, in.stance.left, own_of(in.stance.who), nullptr, to);
         if (!to.ok) return false;
         Change& c = L.c; std::vector<Transform> shown;
-        const bool from_shown = !fresh && !refit && inert_.shown_from(Transform{}, shown);
+        const bool from_shown = !fresh && !refit && inert_.shown_from(Transform{}, shown); onward = from_shown;
         if (from_shown) {
             // from where his feet are DRAWN: the ankles at his own height over the ground as the pose has them over its own (engine/build_fit.h foot_target)
             Posed f; f.local = std::move(shown); glm::quat r0; glm::vec3 h; feet_of(own, f.local, f.ankle, f.yaw, f.pitch, f.hips, c.from_r);
@@ -196,6 +196,7 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
         L.clip = in.action_clip; L.clip_t = in.action_time;
     } else { if (L.clip != kNoClip) moved = true; L.clip = kNoClip; }
     if (moved && started_ && !in.teleported) { inert_.transition_still(src_); calm_blend_ = 1.5f; source_cut_ = true; }
+    else if (onward) inert_.transition_still(src_);      // (the way to this posture begins at what is shown: what was left of the change before it is in that already. Added again, a head jumped 7 cm; 2027-01-02)
     inert_.apply(src_, dt, calm_blend_ > 0.0f ? std::max(tuning.inertial_halflife, 0.3f) : tuning.inertial_halflife, pose_);
     calm_blend_ = std::max(0.0f, calm_blend_ - dt);
     action_clip_ = kNoClip; last_mode_ = 2; was_calm_ = true; rises_ = false; action_hopped_ = false; fade_left_ = 0.0f; warp_had_ = false; warp_carry_ = glm::vec3(0.0f);

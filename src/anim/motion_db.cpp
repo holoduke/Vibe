@@ -248,6 +248,12 @@ bool MotionDatabase::load(const uint8_t* data, size_t size, uint64_t rig_id, std
             for (uint32_t k = 0; k < S; ++k) { lo[k] = std::min(lo[k], r[k]); hi[k] = std::max(hi[k], r[k]); }
         }
     }
+    // The takes that do not go forward (kTagAside).
+    for (MotionRange& rg : ranges_) {
+        float way = 0.0f, ahead = 0.0f;
+        for (uint32_t f = rg.first; f < rg.first + rg.count; ++f) { const float x = info_[f].root_vel_x, z = info_[f].root_vel_z; way += std::sqrt(x * x + z * z); ahead -= z; }
+        if (way > 0.2f * float(rg.count) && ahead < 0.5f * way) rg.tags |= kTagAside;
+    }
     // What pace each direction of the capture sustains (see cruise_speed).
     // (2026-12-13) the strafe set (kTagStrafe) apart: its own row, and not in the standing one (unaimed paces unchanged)
     tags_ = 0;

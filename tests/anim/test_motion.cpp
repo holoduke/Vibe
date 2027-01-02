@@ -59,7 +59,7 @@ TEST_CASE("anim motion: features are what the clips do", "[anim][motion]") {
         const MotionRange& r = m.db.ranges()[i];
         CHECK(r.first == at);
         CHECK(r.clip == int(i));
-        CHECK(r.tags == m.clips[i].info.tags);
+        CHECK((r.tags & ~uint32_t(kTagAside)) == m.clips[i].info.tags);      // (kTagAside: found at loading, from the way it goes)
         CHECK(r.tail == 31u);
         at += r.count;
     }
