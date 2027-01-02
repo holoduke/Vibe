@@ -748,6 +748,9 @@ add_library(vibe_anim_offline STATIC
 )
 target_link_libraries(vibe_anim_offline PUBLIC vibe_anim PRIVATE ozz_animation_offline ozz_animation ozz_base miniz)
 
+# The clothes of the coarser levels of a person made of the finest (tools/character/finish_clothes.sh runs it).
+add_executable(vibe_thin_clothes EXCLUDE_FROM_ALL tools/character/thin_clothes.cpp)
+target_link_libraries(vibe_thin_clothes PRIVATE meshoptimizer)
 add_executable(vibe_animcook tools/anim/cook_main.cpp)
 target_link_libraries(vibe_animcook PRIVATE vibe_anim_offline)
 

@@ -361,12 +361,14 @@ void CharacterAnimator::ease_free_arms(const CharacterAnimationInput& in, float 
     // (the pose as the layers have left it by now: model_ is from before them)
     const auto now = [&](int j) { int c[32], n = 0; for (int k = j; k >= 0 && n < 32; k = up[size_t(k)]) c[n++] = k; Transform t{}; t.t = glm::vec3(0.0f); t.r = glm::quat(1.0f, 0.0f, 0.0f, 0.0f); while (n--) { const Transform& p = pose_[size_t(c[n])]; t.t += t.r * p.t; t.r = t.r * p.r; } return t; };
     // THE CHIN LEVEL: who walks looks where he goes. Four of the ways of walking lifted it by 10 to 28 degrees (tests/anim/test_free_arms.cpp) - a street of people looking at the
-    // sky. Only as high as what he looks at; down as far as he likes.
-    if (const int hd = rig[Role::Head], nk = rig[Role::Neck]; moving > 1e-3f && hd >= 0 && nk >= 0) {
+    // sky. Only as high as what he looks at; down as far as he likes. With nothing to look at a little down, at the ground ten metres on (2027-01-02: a quarter of what was
+    // too much was let through, and who strolled was hardly held at all: chins 7 to 11 degrees up in the mall).
+    const float going = ease * smooth01((motion_.pace - 0.12f) / 0.40f);
+    if (const int hd = rig[Role::Head], nk = rig[Role::Neck]; going > 1e-3f && hd >= 0 && nk >= 0) {
         const Transform head = now(hd); const glm::vec3 face = head.r * glm::vec3(0.0f, 0.0f, -1.0f); const float chin = std::asin(std::clamp(face.y, -1.0f, 1.0f)) / freearm::kDeg;
-        const glm::vec3 to = in.look_at - head.t; const float high = in.has_look_at ? std::atan2(to.y, std::max(glm::length(glm::vec2(to.x, to.z)), 0.3f)) / freearm::kDeg : 0.0f;
-        motion_.high += (std::clamp(high, 2.0f, 40.0f) - motion_.high) * (1.0f - std::exp(-dt / 0.30f));
-        const float by = (freearm::kept(chin, -90.0f, motion_.high, 0.25f, 4.0f) - chin) * freearm::kDeg * moving;
+        const glm::vec3 to = in.look_at - head.t; const float high = in.has_look_at ? std::atan2(to.y, std::max(glm::length(glm::vec2(to.x, to.z)), 0.3f)) / freearm::kDeg : -4.0f;
+        motion_.high += (std::clamp(high, -4.0f, 40.0f) - motion_.high) * (1.0f - std::exp(-dt / 0.30f));
+        const float by = (freearm::kept(chin, -90.0f, motion_.high, 0.08f, 3.5f) - chin) * freearm::kDeg * going;
         if (by < -1e-4f) {
             const glm::vec3 ax = freearm::unit(glm::cross(glm::vec3(face.x, 0.0f, face.z), glm::vec3(0.0f, 1.0f, 0.0f)));      // (about it, + lifts the face)
             const Transform neck = now(nk); const glm::quat pn = neck.r * glm::inverse(pose_[size_t(nk)].r);
