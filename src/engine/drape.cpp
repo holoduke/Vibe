@@ -41,7 +41,7 @@ std::span<const uint8_t> room_of(std::span<const uint8_t> file, std::string_view
 }
 
 // The place of triangle a b c nearest to p, as shares of its corners.
-static glm::vec3 nearest_of(glm::vec3 p, glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+glm::vec3 nearest_of(glm::vec3 p, glm::vec3 a, glm::vec3 b, glm::vec3 c) {
     const glm::vec3 ab = b - a, ac = c - a, ap = p - a;
     const float d1 = glm::dot(ab, ap), d2 = glm::dot(ac, ap);
     if (d1 <= 0.0f && d2 <= 0.0f) return { 1, 0, 0 };
