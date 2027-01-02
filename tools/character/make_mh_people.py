@@ -3198,7 +3198,7 @@ for game_lod, (bl, fl, ol, hl, brl) in enumerate([near_lods, (2, 2, 2, 3, 4), (3
         roles = FACE_ROLES[fl]
         head_parts = [Part(FACE[fl], lambda si, r=roles: face_role(r, si))]
         if brl is not None and brl in BROWS and BROW_KEY:
-            head_parts.append(Part(BROWS[brl], lambda si: ("brow", BROW_KEY), rigid=CI["Head"], uv_name="LightMapUV"))
+            head_parts.append(Part(BROWS[brl], lambda si: ("brow", BROW_KEY), rigid=CI["Head"], uv_name="UVmap_0"))      # (never "LightMapUV": brow_uv.py)
         counts[f"head{sfx}"] = write_qchar(f"mh_{WHO}_head{sfx}.qchar", head_parts)
     counts[f"body{sfx}"] = write_qchar(f"{BODY_NAME}{sfx}.qchar", parts, kit_level=game_lod if (UNIFORM or DOGTAGS or HARDHAT or CAP or EPAULETTES) else None, out_dir=STAGE,
                                        head_file=os.path.join(OUT, f"mh_{WHO}_head{sfx}.qchar") if CLIP_FIX else None, legs=True)

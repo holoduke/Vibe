@@ -48,6 +48,7 @@ float g_people_spec = 0.5;                 // skin (4): its specular x cavity (p
 
 #include "people_gbuf.glsl"
 #include "people_shoes.glsl"
+#include "corner_hash.glsl"
 
 float people_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -1061,13 +1062,7 @@ vec3 people_mh_eye(sampler2D ward, vec2 uv, vec2 per, vec3 N, vec3 gu, vec3 gv, 
     if (r < 1.0) rt = r < pup ? r / pup * kMhPupilR : kMhPupilR + (r - pup) / (1.0 - pup) * (1.0 - kMhPupilR);
     vec3  c = textureGrad(ward, cell + q * (rt / max(r, 1e-5)) * R, du1, du2).rgb;
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), iris = 1.0 - smoothstep(0.94, 1.10, r);
-    // (the iris: a warm one's colour halved and a little deeper, grey and blue as they are; the ring round it dark)
-    float warm = clamp((c.r - c.b) / max(c.r, 1e-4), 0.0, 1.0);
-    vec3  ic = mix(c, mix(vec3(1.30, 0.94, 0.62) * l, c, 0.35) * 0.80, warm) * (1.0 - 0.45 * smoothstep(0.72, 1.0, r));
-    vec3  wc = mix(vec3(1.05, 0.99, 0.95) * l, c, 0.45) * 0.86;      // (the white)
-    g_people_mat = 10;
-    g_people_rough = kPeopleCorneaRough;
-    // what the lids leave: by where it is on the ball, in metres of the rest pose - up and aside of the iris' middle
+    // (where it is on the ball, in metres of the rest pose: up and aside of the iris' middle)
     vec3  ru = dFdx(g_people_rest), rv = dFdy(g_people_rest);
     float det = du1.x * du2.y - du1.y * du2.x;
     vec2  at = vec2(0.0);
@@ -1076,10 +1071,55 @@ vec3 people_mh_eye(sampler2D ward, vec2 uv, vec2 per, vec3 N, vec3 gu, vec3 gv, 
         vec2 s = d * R;
         at = vec2(pu.x * s.x + pv.x * s.y, pu.y * s.x + pv.y * s.y);
     }
+    // (the iris: a warm one's colour halved and a little deeper, grey and blue as they are; the ring round it dark)
+    float warm = clamp((c.r - c.b) / max(c.r, 1e-4), 0.0, 1.0);
+    vec3  ic = mix(c, mix(vec3(1.30, 0.94, 0.62) * l, c, 0.35) * 0.80, warm) * (1.0 - 0.45 * smoothstep(0.72, 1.0, r));
+    // (2027-01-02: every iris was near black. The cornea is a lens: light from above is gathered on the iris' lower half, which glows - that,
+    //  not its colour, is what makes an eye look alive. The pupil stays black.)
+    float glow = smoothstep(-0.0030, 0.0062, -at.y) * smoothstep(pup, pup + 0.22, r);
+    ic = (ic + vec3(0.012, 0.009, 0.006) * smoothstep(pup, pup + 0.10, r)) * (1.25 + 0.95 * glow);
+    // (and a dark brown one is brown, not a second pupil)
+    ic *= 1.0 + 1.3 * (1.0 - smoothstep(0.010, 0.055, dot(ic, vec3(0.2126, 0.7152, 0.0722)))) * smoothstep(pup, pup + 0.10, r);
+    vec3  wc = mix(vec3(1.05, 0.99, 0.95) * l, c, 0.45) * 0.86;      // (the white)
+    g_people_mat = 10;
+    g_people_rough = kPeopleCorneaRough;
+    // what the lids leave
     float upper = smoothstep(0.0000, 0.0052, at.y), lower = smoothstep(0.0030, 0.0062, -at.y), corner = smoothstep(0.0055, 0.0130, abs(at.x));
     g_people_aux = (1.0 - 0.62 * upper) * (1.0 - 0.25 * lower) * (1.0 - 0.45 * corner);
     return mix(wc * (1.0 - 0.30 * upper), ic * (1.0 - 0.35 * upper), iris);
 }
+#ifndef PEOPLE_FAR
+// CLOTH CLOSE BY (2027-01-02, the owner: "photorealistic"). A garment's picture has a texel of one or two millimetres: nearer than three metres
+// a jumper was smooth rubber. What it lacks, at its true size, in the rest pose's metres so that it sits still on the cloth: yarn
+// that is a little thicker and lighter here than there (a millimetre, longer along the thread), and the small crumples worn
+// cloth has between its folds (two and five centimetres, under a millimetre high). Each goes out before a pixel is half its size.
+float people_noise3(vec3 x) {
+    vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    vec4 lo, hi; ch_h3(i, lo, hi);
+    return ch_mix3(lo, hi, f);
+}
+vec3 people_cloth_close(vec3 N, inout vec3 rgb) {
+    vec3  dx = dFdx(g_people_rest), dy = dFdy(g_people_rest);
+    float px = max(length(dx), length(dy));
+    if (px > 0.006 || px <= 0.0) return N;
+    vec3  p = g_people_rest;
+    float worn = 1.0 - smoothstep(0.0025, 0.006, px), h = 0.0;
+    vec3  w = p * 21.0 + 3.7;
+    h += (abs(people_noise3(w) - 0.5) - 0.2) * -0.0022 * worn;
+    h += (people_noise3(p * 52.0 + 11.0) - 0.5) * 0.0009 * worn;
+    float grain = 0.0;
+    float a1 = 1.0 - smoothstep(0.0004, 0.0013, px), a2 = 1.0 - smoothstep(0.0011, 0.0032, px);
+    if (a1 > 0.0) grain += (people_noise3(p * vec3(980.0, 330.0, 980.0)) - 0.5) * 0.20 * a1;
+    if (a2 > 0.0) grain += (people_noise3(p * vec3(390.0, 120.0, 390.0) + 5.0) - 0.5) * 0.085 * a2;
+    rgb *= 1.0 + grain;
+    h += grain * 0.00022;
+    vec3  wx = dFdx(vWorldPos), wy = dFdy(vWorldPos), r1 = cross(wy, N), r2 = cross(N, wx);
+    float det = dot(wx, r1);
+    if (abs(det) < 1e-14) return N;
+    vec3  g = sign(det) * (clamp(dFdx(h), -0.6 * px, 0.6 * px) * r1 + clamp(dFdy(h), -0.6 * px, 0.6 * px) * r2);
+    return normalize(abs(det) * N - g);
+}
+#endif
 vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, vec3 pgv, vec3 pTu, vec3 pTv, vec2 pdu1, vec2 pdu2, vec3 p) {
     int  part = region - 16;
     vec4 L0 = people_rows[base + kPeopleLookRow + 0], L1 = people_rows[base + kPeopleLookRow + 1], L2 = people_rows[base + kPeopleLookRow + 2],
@@ -1114,10 +1154,24 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
                 bare_nm = textureGrad(u_normal[kPeopleMhSlot], (plain + uv) * s, pdu1 * s, pdu2 * s);
                 bare.rgb *= clamp(textureLod(u_albedo[kPeopleMhSlot], (at + vec2(0.164, 0.39)) * s, 5.0).rgb / max(textureLod(u_albedo[kPeopleMhSlot], (plain + vec2(0.164, 0.39)) * s, 5.0).rgb, vec3(1e-3)), 0.0, 2.0);
             } else {
-                vec2 to = (uv - vec2(0.19, 0.247)) / vec2(0.12, 0.033);      // (from 0.222 on some tiles still have strokes of the painted hairline in it)
-                to = vec2(0.19, 0.247) + (1.0 - abs(1.0 - mod(to, 2.0))) * vec2(0.12, 0.033);
-                bare    = textureGrad(u_albedo[kPeopleMhSlot], (at + to) * s, pdu1 * s, pdu2 * s);
-                bare_nm = vec4(0.5, 0.5, textureGrad(u_normal[kPeopleMhSlot], (at + to) * s, pdu1 * s, pdu2 * s).ba);
+                // (2027-01-02, "photorealistic": the strip of bare forehead - v 0.247 .. 0.280; from 0.222 on some tiles still have strokes of the
+                //  painted hairline in them - was turned over and over up the head: the same red blotch and the same vein five times, a woven
+                //  pattern on every high forehead. Now the forehead's own colour goes on upward, evened out the further up, and of the
+                //  strip only what is finer than 3 mm is repeated - the pores -, from two places that change about)
+                float ux = clamp(uv.x, 0.175, 0.325);
+                vec3  broad = 0.5 * (textureLod(u_albedo[kPeopleMhSlot], (at + vec2(ux, 0.257)) * s, 4.5).rgb + textureLod(u_albedo[kPeopleMhSlot], (at + vec2(ux, 0.274)) * s, 4.5).rgb);
+                vec3  even  = 0.5 * (textureLod(u_albedo[kPeopleMhSlot], (at + vec2(0.215, 0.266)) * s, 5.0).rgb + textureLod(u_albedo[kPeopleMhSlot], (at + vec2(0.285, 0.266)) * s, 5.0).rgb);
+                broad = mix(even, broad, smoothstep(0.17, 0.255, uv.y));
+                vec2  t1 = vec2(0.264, 0.248) + (1.0 - abs(1.0 - mod((uv - vec2(0.264, 0.248)) / vec2(0.044, 0.031), 2.0))) * vec2(0.044, 0.031);
+                bare_nm = vec4(0.5, 0.5, textureGrad(u_normal[kPeopleMhSlot], (at + t1) * s, pdu1 * s, pdu2 * s).ba);
+#ifdef PEOPLE_FAR
+                bare = vec4(broad, 1.0);
+#else
+                vec2  t2 = vec2(0.196, 0.249) + (1.0 - abs(1.0 - mod((uv + vec2(0.0137, 0.0191)) / vec2(0.037, 0.029), 2.0))) * vec2(0.037, 0.029);
+                vec3  p1 = textureGrad(u_albedo[kPeopleMhSlot], (at + t1) * s, pdu1 * s, pdu2 * s).rgb / max(textureLod(u_albedo[kPeopleMhSlot], (at + t1) * s, 3.0).rgb, vec3(1e-3));
+                vec3  p2 = textureGrad(u_albedo[kPeopleMhSlot], (at + t2) * s, pdu1 * s, pdu2 * s).rgb / max(textureLod(u_albedo[kPeopleMhSlot], (at + t2) * s, 3.0).rgb, vec3(1e-3));
+                bare = vec4(broad * clamp(mix(p1, p2, smoothstep(0.35, 0.65, people_vnoise(uv * vec2(2048.0, 1024.0) / 31.0))), 0.75, 1.30), 1.0);
+#endif
             }
             float off = smoothstep(0.0, 0.12, hair_on.x);      // (whole already where the painted hairline thins out: its last strokes stood on the forehead like a comb)
             c.rgb = mix(c.rgb, bare.rgb, off); nm = mix(nm, bare_nm, off);
@@ -1221,6 +1275,9 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         if (part != 11) nm.rg = mix(vec2(0.5), nm.rg, 0.6);
 #endif
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
+#ifndef PEOPLE_FAR
+        if (part != 11) N = people_cloth_close(N, c.rgb);
+#endif
         if (!gl_FrontFacing) N = -N;
         if (L3.a>1.5 && part==11)
             return training_shoe(L3.a>2.5,L2.rgb,clamp(.65+dot(c.rgb,vec3(.30,.74,.16)),.65,1.18));
@@ -1299,6 +1356,10 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // Preserve the density of scalp cards as their alpha is averaged in
         // smaller mips. Brows and lashes keep their separate coverage.
         float coverage = c.a * (1.0 + 0.25 * lod);
+        // (2027-01-02: THE LASHES' picture was made smaller than a lash is thick - its hairs cover a fifth to a third of a texel, and nearly
+        //  all of them fell under the threshold below: nobody had lashes, only a crumb here and there. A hair thinner than a pixel is a
+        //  part of it, so lashes and brows take the whole range of thresholds)
+        if (part == 8) coverage *= 1.8;
         float beard = 0.0;                          // (hair on the chin and the lip)
         if (part == 4) {
             coverage *= 1.0 + 0.20 * smoothstep(0.0,3.0,lod);
@@ -1307,12 +1368,13 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             vec3 q = g_people_rest / (L4.a > 0.0 ? max(L4.a, 0.5) : 1.0);
             beard = step(abs(q.x), 0.075) * step(q.z, -0.045) * step(q.y, 1.725);
             coverage *= mix(1.0, mix(0.72, 1.0, smoothstep(0.8, 3.0, lod)), beard);
-            k = mix(k,0.5,smoothstep(1.0,4.0,lod)*0.58);
+            if (beard < 0.5) k = mix(k,0.5,smoothstep(1.0,4.0,lod)*0.58);
         }
         // (2026-12-24, the owner: "make the models super nice": close by the strands' soft edges are kept - with a narrow band of
         //  thresholds a lock was a slab cut out with scissors, a brow a black bar. Far off the band is the old one: calm.)
         float soft = 0.15 * (1.0 - smoothstep(0.5, 2.5, lod));
-        if (clamp(coverage,0.0,1.0) * (part == 5 ? 0.62 : 1.0) < mix(0.25 - soft, 0.75 + soft, k)) discard;
+        if (part != 4 || beard > 0.5) soft = 0.23;      // (a beard's edge on the cheek: thin hairs, not black crumbs)
+        if (clamp(coverage,0.0,1.0) * (part == 5 ? 0.54 : 1.0) < mix(0.25 - soft, 0.75 + soft, k)) discard;
         if (part == 4) {
             g_people_mat = 9;
             g_people_rough = kPeopleHairRough;

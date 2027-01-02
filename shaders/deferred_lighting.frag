@@ -2086,6 +2086,18 @@ void dl_main(ivec2 frag, float z_buf) {
 #else
     vec3 ambient_term = diff_albedo * (1.0 - F_env) * ambient_combined * ao_floored * near_occ;
 #endif
+    // SKIN LIGHTS SKIN (2027-01-02, "photorealistic"): three occlusions multiplied and then squared as a corner of a room is, and every face had the
+    // sunken black sockets of a skull. What closes off an eye socket is bright skin: the light goes round in it and comes out redder
+    // (the cubic fit for interreflection in a hollow of one colour, by that colour). The same for the capsules' share of the bounce.
+    vec3 skin_open = vec3(1.0);
+    if (pfx && material_id == 4) {
+        vec3  qa = 2.0404 * diff_albedo - 0.3324, qb = -4.7951 * diff_albedo + 0.6417, qc = 2.7552 * diff_albedo + 0.6903;
+        // (and the three look at the same hollow - the short rays, the capsules, the depth picture: mostly the darkest of them, not their product)
+        float rays = ao / max(pcap, 0.02), caps = pcap / max(p2_fao, 0.02), one = mix(ao, min(min(rays, caps), p2_fao), 0.75);
+        ambient_term *= max(vec3(one), ((one * qa + qb) * one + qc) * one) / max(ao_floored, 0.05);
+        float both = mix(pcap, min(caps, p2_fao), 0.75);
+        skin_open = max(vec3(both), ((both * qa + qb) * both + qc) * both) / max(pcap, 0.02);
+    }
     // PEOPLE-9: THE LIGHT FROM BELOW (2026-12-09, "peoplelit"). Under a roof all light comes from above, so a face turned
     // to the ground - the chin's underside, a cheek bulging over a smile, cloth tucked in under the bust - had the floor's
     // 40 %, times the form's 0.62, times its own and the fine occlusion squared: a black line under the jaw. What lights
@@ -2973,7 +2985,7 @@ void dl_main(ivec2 frag, float z_buf) {
         sun_term += diff_albedo * sl_sun(graze * sun_gate * mix(1.0, 1.0 - shadow, smoothstep(0.04, 0.25, ndl_raw))) * ao_floored * smoothstep(0.0, 1.5, down) * smoothstep(0.0, 0.5, sky_vis);
     }
     vec3 lit = sun_term + point_term +
-               (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
+               (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * (pcap * skin_open)) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;
     rf_k *= people_shade * near_occ;
     // ASPHALT ON A MESH: the ground's last two steps (terrain_rm_main_gi.glsl "Final-colour AO multiplier" and
@@ -3023,13 +3035,18 @@ void dl_main(ivec2 frag, float z_buf) {
             // PEOPLE-8: A LIGHT IN THE EYE. Out of the sun the cornea had nothing to mirror (the ambient
             // light has no bright spot): a dead eye. The brightest thing a wet eye shows is the sky or the
             // lamps above and in front of the face - one soft spot there, as bright as the light around.
-            vec3  key = normalize(vec3(0.0, 0.85, 0.0) + Vv * 0.55);
-            float c = pow(max(dot(reflect(-Vv, N), key), 0.0), 220.0);
+            // (2027-01-02: at 57 degrees up it stood on the ball behind the upper lid, a third of a pixel wide: nobody ever had a light in his eye.
+            //  At 27 degrees, a little to the sun's side, it is on the cornea at the pupil's upper edge, a disc of about a millimetre, soft at its
+            //  edge and, further off, as wide as a pixel needs and that much weaker)
+            vec3  side = L - Vv * dot(L, Vv); side.y = 0.0;
+            vec3  key = normalize(vec3(0.0, 0.36, 0.0) + Vv * 0.72 + side * (0.26 / max(length(side), 0.2)));
+            float wide = 0.105 + 0.030 * cam_dist, off_key = acos(clamp(dot(reflect(-Vv, N), key), -1.0, 1.0));
+            float c = 1.9 * (1.0 - smoothstep(0.55 * wide, wide, off_key)) * (0.105 * 0.105) / (wide * wide) * 1.6;
             // (2026-12-10, PEOPLE-12: ... as bright as the brighter of the flat light and the bounce - under a roof the bounce off
             //  the sunlit ground outside is what a wet eye shows - and round it a faint, broad sheen of the same in the sky's tint)
             float eye_l = max(amb_l, dot(gi_indirect, kYp));
             float c2 = pow(max(dot(reflect(-Vv, N), key), 0.0), 10.0);
-            lit += (vec3(c) * (3.0 * eye_l + 0.02) + sky_tint * (c2 * 0.15 * eye_l)) * eye_ao;
+            lit += vec3(c) * (3.0 * eye_l + 0.02) * mix(0.5, 1.0, eye_ao) + sky_tint * (c2 * 0.15 * eye_l * eye_ao);
         } else if (material_id != kPeoplePlain) {      // (brow cards and teeth: no edge light, as before they were a person's pixels)
             // PEOPLE-6: THE EDGE. Skin, cloth and hair are lit along their outline by what is behind and
             // above them (the fine hairs and fibres there scatter it forward): the light of the place, and

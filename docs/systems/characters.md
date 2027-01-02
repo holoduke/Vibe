@@ -2013,3 +2013,19 @@ The owner: "We need many people and still high fps", "proper lod for people".
 between five and fourteen metres (a head with many loose hairs in its brows was thinned as a haircut is), and four stills had been looked at and passed. `[skinlod]` now goes through every head.
 
 A new effect on people goes in `people.glsl`. Ask first whether everybody has it: if not, it goes behind `PEOPLE_LIVING` and its wearer to the large program (`player_body.cpp`, "WHOSE PROGRAM").
+
+## Close up: brows, lashes, eyes, sockets, foreheads, yarn (2027-01-02)
+
+"Making them photorealistic" (the owner). Looked at on four faces at arm's length; each flaw had a cause of its own.
+
+- **Brows of dark crumbs (20 of 48 heads)**: `make_mh_people.py` cooked the brow cards with the light map's uv layer, so a card showed 8 texels somewhere in the strand sheet instead of its tuft of 126. It takes `UVmap_0` now.
+  The heads as they stand were repaired in place by `tools/character/brow_uv.py <folder> [--write]`: it finds each corner's right uv by its place in the light map's layer. That layout differs from person to person: the
+  folder holds both layers of everybody's raw cards (`<who>-<type>_<lod>.npz`), and a head that matches none within 0.0006 is left alone.
+- **No lashes**: they were there (125 cards a head), but the lashes' tile is so small that a hair covers a third of a texel: under the cards' threshold. Brows, lashes and a beard's edge take the whole range of
+  thresholds now, lashes at 1.8 times their coverage: a hair thinner than a pixel is a part of it.
+- **No light in the eye**: the spot stood 57 degrees up, behind the upper lid. 27 degrees now, a little to the sun's side, a millimetre wide. The iris' lower half glows (the cornea gathers the light there), and dark brown is lifted to brown.
+- **Black sockets** (`deferred_lighting.frag`, "SKIN LIGHTS SKIN"): the occlusion rays, the capsules and the depth picture all see the same hollow; multiplied and squared they left a tenth. For skin mostly the darkest of the
+  three counts, not squared, and what the skin round a hollow throws back is added in its own colour.
+- **A woven pattern on high foreheads**: where painted hair is replaced by forehead, a strip of 3 cm was turned over and over up the head, blotches, veins and all. The forehead's broad colour goes on upward now, and only the pores repeat.
+- **Rubber clothes** (`people.glsl people_cloth_close`, the near program only): a garment's picture has a texel of one or two millimetres. Yarn of a millimetre and crumples of two and five centimetres, in the rest pose's metres so
+  that they sit still on the cloth; each goes out before a pixel is half its size. Shoes have none.
