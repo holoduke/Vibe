@@ -72,3 +72,19 @@ TEST_CASE("The lie of the land: what grows in a hollow grows as if lower, and th
     CHECK(s.find("1.0 - 0.38 * smoothstep(0.30, 0.80, -lie)") != std::string::npos);
     CHECK(s.find("kLandMapN = 1024.0, kLandMapStep = 16.0") != std::string::npos);
 }
+
+TEST_CASE("The land's pictures: the shader reads the metres that were written, and whole tiles move them", "[landlie]") {
+    const auto text = [](const char* p) { std::ifstream f(std::string(VIBE_SOURCE_DIR) + p); std::stringstream ss; ss << f.rdbuf(); return ss.str(); };
+    const std::string c = text("/src/engine/vk_engine/terrain/land_map.cpp"), g = text("/shaders/land_map.glsl");
+    CHECK(c.find("kLow = -128.0f, kSpan = 65535.0f / 16.0f") != std::string::npos);
+    CHECK(g.find("kLandLow = -128.0, kLandSpan = 65535.0 / 16.0") != std::string::npos);
+    CHECK(c.find("{ { land_lie::kStep, 6, 512.0f, 256.0f, 8000.0f }, { 4.0f, 8, 192.0f, 64.0f, 2600.0f }, { 64.0f, 5, 2048.0f, 1024.0f, 1e9f } }") != std::string::npos);
+    CHECK(g.find("scene.land_maps.xy, 4.0)") != std::string::npos);
+    CHECK(g.find("scene.land_maps.zw, 64.0)") != std::string::npos);
+    for (int step : { 4, 16, 64 }) CHECK(6400 % step == 0);      // (globe::kTile)
+    // What the ray asks of a picture lies inside it, however late it is made again (go) and wherever its middle was rounded to (snap).
+    const auto reach = [](float step, float go, float snap) { return 0.5f * 1024.0f * step * 0.996f - go - 0.7072f * snap; };
+    CHECK(reach(4.0f, 192.0f, 64.0f) > 1700.0f);
+    CHECK(reach(16.0f, 512.0f, 256.0f) > 7000.0f);
+    CHECK(reach(64.0f, 2048.0f, 1024.0f) > 28000.0f);
+}

@@ -315,6 +315,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   stream_green;      // the box (x0, z0, x1, z1) round all pools and their banks (green_valley)
     vec4   stream_pools[8];   // water_course.glsl: per course the points (from its first) between which it is pools and ledges: from, to, -, - (0, 0: nowhere)
     vec4   stream_shape[8];   // water_course.glsl: per course its quiet half width at the spring and the mouth (0: one shape all along), a narrow passage below z of it, a gravel flat above w
+    vec4   land_maps;      // land_map.glsl: where the 4 m (xy) and the 64 m (zw) pictures of the land begin; 1e9 = not there
     vec4   layout_end;
 } scene;
 // LAND THAT STAYS GREEN: the height the climate sees at xz, ground height y - round a hill that a place has heaped up for its

@@ -131,7 +131,7 @@ On an even slope and on a plain it is 0 and nothing changes. What goes by it:
 The number of trees stayed the same (three places from the air: 55.5 -> 55.2, 70.0 -> 70.5, 44.5 -> 45.5 thousand); they stand elsewhere. Roads, places, the trail and
 everything else that keeps trees away come first, as before.
 
-- **One lattice for everybody.** The card reads a picture of 1024 x 1024 points round the eye (`terrain/land_map.cpp`, 4 MB, binding 90, `land_map.glsl land_lie`); a streamed cell
+- **One lattice for everybody.** The card reads a picture of 1024 x 1024 points round the eye (`terrain/land_map.cpp`, binding 90, `land_map.glsl land_lie`; two more with heights alone: terrain.md "The land's shadow reads no formula any more"); a streamed cell
   reads its copy in memory, or works the same numbers out from heights of its own (25 x 25) where the map is not there yet or on another chart; the home tile has a lattice of
   its own at start-up. The numbers are the same bit for bit (test `[landlie]`), so a tree does not depend on who asked first.
 - **Cost**: the whole map 0.19 s on six low-priority threads at the start, after that only the strips that came into reach. A cell takes as long as before (2.0 - 3.3 ms). The ground's colour is in the
