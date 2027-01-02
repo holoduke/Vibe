@@ -146,6 +146,8 @@ TEST_CASE("every posture stands on every body: the feet, the weight, the hands",
             case st::Arm::Behind: CHECK(glm::length(W - oW) < 0.17f); CHECK(W.z > at(Role::Hips).z + 0.03f); break;
             case st::Arm::Low: case st::Arm::Belly: case st::Arm::LowHold: { const glm::vec3 oK = P[size_t(w.sk.find(std::string(k ? "Left" : "Right") + "HandMiddle1"))]; const float on_it = std::min({ to_bone(K, oW, oK), to_bone(oK, W, K), to_bone(K, glm::mix(oE, oW, 0.7f), oW), to_bone(oK, glm::mix(E, W, 0.7f), W) });      // (hand on hand, or round the wrist)
                 CHECK(on_it < 0.075f); most("hand on hand", 100.0f * on_it); CHECK(glm::length(W - oW) < 0.24f); } CHECK(W.z < at(Role::Hips).z - 0.05f); CHECK(out > -0.005f); break;
+            case st::Arm::Vest: case st::Arm::Strap: { CHECK(out > -0.03f); CHECK(out < 0.10f); CHECK(W.y < A.y); CHECK(sx * (W.x - at(Role::Hips).x) > 0.06f);
+                const glm::vec3 u = glm::normalize(E - A); const float aside = D * std::asin(std::clamp(sx * u.x, -1.0f, 1.0f)); CHECK(u.y < -0.62f); CHECK(aside < 48.0f); most("vest aside", aside); } break;      // (film: about 30)
             case st::Arm::Flat: case st::Arm::Under: CHECK(out > -0.02f); CHECK(out < 0.10f); break;
             default: break;
             }
@@ -230,6 +232,13 @@ TEST_CASE("who waits takes another posture about twice a minute, from his own fe
         sl::Ask a; a.who = who; a.clock = s; a.tidy = true; const sl::Pick p = sl::pick(t, n, a); REQUIRE(p.row >= 0); const st::Stance& r = t.rows[size_t(p.row)]; CHECK((r.who & st::kTidy));
         for (const st::Arm x : { r.arm_on, r.arm_off }) CHECK((x != st::Arm::Pocket && x != st::Arm::PocketThumb && x != st::Arm::Hook && x != st::Arm::Hip && x != st::Arm::BackPocket && x != st::Arm::Chin));
     }
+    // a soldier in his vest: nothing across the pouches, and the hands on the vest now and then; nobody else has one to hold
+    int on_vest = 0; for (uint32_t who = 1; who < 200; ++who) for (double s = 0.0; s < 300.0; s += 15.0) {
+        sl::Ask a; a.who = who; a.clock = s; a.tidy = a.kit = true; const sl::Pick p = sl::pick(t, n, a); REQUIRE(p.row >= 0); const st::Stance& r = t.rows[size_t(p.row)];
+        for (const st::Arm x : { r.arm_on, r.arm_off }) CHECK((x == st::Arm::Hang || x == st::Arm::Behind || x == st::Arm::Low || x == st::Arm::LowHold || x == st::Arm::Belly || x == st::Arm::Vest || x == st::Arm::Strap));
+        on_vest += r.arm_off == st::Arm::Vest || r.arm_off == st::Arm::Strap; a.kit = false; const sl::Pick q = sl::pick(t, n, a); CHECK(!(t.rows[size_t(q.row)].who & st::kKit));
+    }
+    CHECK(on_vest > 200);
     // a cup in the right hand: that arm is free
     for (uint32_t who = 1; who < 100; ++who) { sl::Ask a; a.who = who; a.busy = 2; const sl::Pick p = sl::pick(t, n, a); if (p.row >= 0) CHECK(sl::arm_of(t.rows[size_t(p.row)], p.left, 1) == st::Arm::Hang); }
 }

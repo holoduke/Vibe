@@ -19,12 +19,21 @@ int straighten(std::vector<Vertex>& v, const std::vector<uint32_t>& indices);
 constexpr float kSewn = 5.0f, kButton = 8.0f;      // (a button: before the strip it is on)
 int turn_patches(std::vector<Vertex>& v, std::vector<uint32_t>& indices);
 
+// A POINT THAT LOOKS THE WRONG WAY (2027-01-02): thinning left points whose normal goes against every triangle round them (3696 in 165
+// bodies). Lit from the wrong side, and worse: cube_skin.vert takes them for the cloth's inside and lets the skin win there - a hole in
+// the strap of a tank top. Such a point gets its triangles' own direction; the normal's length stays. Returns how many.
+int stray_normals(std::vector<Vertex>& v, const std::vector<uint32_t>& indices);
+
 // CLOTH THAT LIES ON CLOTH IS DRAWN ON IT (2027-01-02). A rolled-up sleeve's band, a cargo pocket's upper edge lie exactly on the cloth under them, to half a
 // millimetre, and the two came through each other in turns: the band of a rolled sleeve looked torn. A piece of up to 450 cm2, most of it with other cloth
 // of the same way round close under it: its normals are kSewn long too. Its edge was folded back under it, half of that missing and the fold crooked - black slits
 // and notches all along it: what lies folded under goes, the edge runs in a line down on that cloth, and the whole piece goes with the bones of the cloth under it (with the elbow bent the two slid through each other). Where
 // it is sewn to another piece point for point it stays. One that lies there inside out is turned. `skin`: the same points' bones and weights. How many points.
 int lay_over(std::vector<Vertex>& v, std::vector<Vertex>& skin, std::vector<uint32_t>& indices);
+
+// A TANK TOP'S EDGING IS OF ITS OWN CLOTH (2027-01-02). The three strips sewn round its neck and arms had a picture of their own, white whatever the top's colour and
+// with specks in its relief: ten people's. They show the ribbed cloth of its front instead (a place of mh_wardrobe_c.png). How many points.
+int edging(std::vector<Vertex>& v, const std::vector<uint32_t>& indices);
 
 // PLEATS ARE IRONED OUT (2027-01-02). Made cloth bunches up over an elbow or a cuff and folds double over itself; thinned out such a pleat is a dozen triangles,
 // half a centimetre to one and a half wide, that look at the body - a tear with sharp edges. Where cloth goes on all round such a place (no hem, no collar,

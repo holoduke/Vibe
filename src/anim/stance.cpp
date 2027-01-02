@@ -221,7 +221,7 @@ void leg(Solver& S, int s, vec3 ankle, float yaw, float pitch) {
 }  // namespace
 
 const char* name_of(Arm a) {
-    static constexpr const char* k[kArms] = { "hang", "clip", "pocket", "pocket_thumb", "hook", "hip", "hip_back", "back_pocket", "behind", "low", "low_hold", "belly", "under", "over", "hold_elbow", "hold_arm", "chin", "prop", "flat" };
+    static constexpr const char* k[kArms] = { "hang", "clip", "pocket", "pocket_thumb", "hook", "hip", "hip_back", "back_pocket", "behind", "low", "low_hold", "belly", "under", "over", "hold_elbow", "hold_arm", "chin", "prop", "flat", "vest", "strap" };
     return int(a) < kArms ? k[int(a)] : "?";
 }
 Anchor anchor_of(Arm a) {
@@ -376,6 +376,13 @@ void solve(const Body& b, const Stance& s, bool left, const Own& own, const std:
             const float y = pos(J.spine[1]).y - 0.015f * size;
             const auto m = S.skin(at_height(y), hips_r * vec3((k ? 1.0f : -1.0f) * 0.10f, 0.0f, -1.0f));
             S.lay(k, m.p + m.n * (kSkin + 0.002f), hips_way(k, -0.95f, -0.10f, 0.0f), -m.n, hips_way(k, 0.80f, -0.50f, -0.50f), true, 44.0f, 28.0f);
+            break; }
+        case Arm::Vest: case Arm::Strap: {      // (2027-01-02, from film of soldiers on guard, docs/animation/standing.md: the upper arm hangs 30 degrees out, no more)
+            const bool high = a == Arm::Strap; const float y = pos(J.arm[k]).y - (high ? 0.065f : 0.135f) * size;
+            const auto m = S.skin(at_height(y), high ? chest_way(k, 0.62f, 0.0f, 0.78f) : chest_way(k, 0.80f, 0.0f, 0.60f));
+            S.room = 0.35f;
+            S.lay(k, m.p + m.n * (high ? kSkin : kSkin - 0.012f), high ? chest_way(k, -0.34f, 0.94f, 0.0f) : chest_way(k, -0.80f, 0.55f, 0.25f), -m.n, chest_way(k, 0.50f, -0.86f, -0.10f), true, 54.0f, 30.0f);
+            S.room = 1.0f;
             break; }
         case Arm::Under: {
             const float y = glm::mix(pos(J.spine[1]).y, pos(J.spine[2]).y, 0.38f);
@@ -613,7 +620,7 @@ void feet_of(const Body& b, const std::vector<Transform>& local, vec3 ankle[2], 
 // On top of the hand at rest, whose joints stand 16 / 8 / 5 degrees bent already. A hand that hangs is the measured one (Lee and others:
 // index 28 25 13, middle 33 30 13, ring 25 35 12, little 17 32 16 degrees at the three joints).
 HandPose fingers(Arm a, uint32_t who, int side, float time) {
-    enum { Hanging, InPocket, OnFront, OnHip, Holds, Lies, RoundArm, Tucked, AtChin, Shapes };
+    enum { Hanging, InPocket, OnFront, OnHip, Holds, Lies, RoundArm, Tucked, AtChin, Grips, Shapes };
     // (fanned: at rest these fingers stand 15 degrees to the thumb's side .. 18 to the other; nobody's do who is at ease - minus closes them)
     static constexpr HandPose k[Shapes] = {
         { { { 0.21f, 0.26f, 0.11f }, { 0.26f, 0.40f, 0.12f }, { 0.20f, 0.50f, 0.12f }, { 0.06f, 0.44f, 0.20f } }, { -0.18f, 0.00f, -0.15f, -0.22f }, { 0.16f, 0.16f, 0.14f }, { 0.0f, 0.0f, 0.0f, 0.90f } },
@@ -624,13 +631,15 @@ HandPose fingers(Arm a, uint32_t who, int side, float time) {
         { { { 0.16f, 0.26f, 0.12f }, { 0.20f, 0.32f, 0.14f }, { 0.24f, 0.38f, 0.16f }, { 0.24f, 0.36f, 0.16f } }, { -0.20f, 0.00f, -0.16f, -0.24f }, { 0.10f, 0.12f, 0.14f }, { 0.0f, 0.0f, 0.0f, 0.40f } },
         { { { 0.84f, 0.72f, 0.36f }, { 0.90f, 0.78f, 0.38f }, { 0.92f, 0.82f, 0.40f }, { 0.90f, 0.80f, 0.40f } }, { -0.19f, 0.00f, -0.15f, -0.22f }, { 0.04f, 0.14f, 0.18f }, { 0.0f, 0.0f, 0.0f, 0.25f } },
         { { { 0.10f, 0.18f, 0.10f }, { 0.12f, 0.20f, 0.10f }, { 0.14f, 0.24f, 0.12f }, { 0.16f, 0.26f, 0.14f } }, { -0.21f, 0.00f, -0.17f, -0.26f }, { 0.05f, 0.10f, 0.10f }, { 0.0f, 0.0f, 0.0f, 0.40f } },
-        { { { 0.62f, 0.72f, 0.36f }, { 0.86f, 1.00f, 0.50f }, { 0.96f, 1.08f, 0.54f }, { 1.00f, 1.04f, 0.52f } }, { -0.14f, 0.00f, -0.08f, -0.10f }, { -0.05f, 0.02f, 0.04f }, { 0.0f, 0.0f, 0.0f, 0.0f } } };
+        { { { 0.62f, 0.72f, 0.36f }, { 0.86f, 1.00f, 0.50f }, { 0.96f, 1.08f, 0.54f }, { 1.00f, 1.04f, 0.52f } }, { -0.14f, 0.00f, -0.08f, -0.10f }, { -0.05f, 0.02f, 0.04f }, { 0.0f, 0.0f, 0.0f, 0.0f } },
+        { { { 0.92f, 1.10f, 0.52f }, { 1.00f, 1.18f, 0.56f }, { 1.06f, 1.20f, 0.58f }, { 1.08f, 1.14f, 0.56f } }, { -0.16f, 0.00f, -0.10f, -0.14f }, { 0.10f, 0.12f, 0.10f }, { 0.0f, 0.0f, 0.0f, 0.0f } } };
     int f = Hanging;
     switch (a) {
     case Arm::Pocket: case Arm::BackPocket: f = InPocket; break;
     case Arm::PocketThumb: case Arm::Hook: f = OnFront; break;
     case Arm::Hip: case Arm::HipBack: f = OnHip; break;
     case Arm::LowHold: f = Holds; break;
+    case Arm::Vest: case Arm::Strap: f = Grips; break;      // (a loose fist, the thumb behind the webbing)
     case Arm::Behind: case Arm::Low: case Arm::Belly: case Arm::Flat: f = Lies; break;
     case Arm::Over: case Arm::HoldElbow: case Arm::HoldArm: case Arm::Prop: f = RoundArm; break;
     case Arm::Under: f = Tucked; break;
@@ -674,7 +683,7 @@ bool set(Stance& s, std::string_view key, std::string_view v) {
     if (key == "on") return arm_named(v, s.arm_on);
     if (key == "off") return arm_named(v, s.arm_off);
     if (key == "who") {
-        static constexpr std::pair<const char*, uint32_t> kWho[] = { { "tidy", kTidy }, { "casual", kCasual }, { "man", kMan }, { "woman", kWoman }, { "pockets", kPockets }, { "listen", kListen }, { "old", kOld }, { "cold", kCold }, { "phone", kPhone } };
+        static constexpr std::pair<const char*, uint32_t> kWho[] = { { "tidy", kTidy }, { "casual", kCasual }, { "man", kMan }, { "woman", kWoman }, { "pockets", kPockets }, { "listen", kListen }, { "old", kOld }, { "cold", kCold }, { "kit", kKit }, { "phone", kPhone } };
         while (!v.empty()) {
             const size_t c = v.find(','); const std::string_view w = v.substr(0, c); bool have = false;
             for (const auto& [nm, bit] : kWho) if (w == nm) { s.who |= bit; have = true; }

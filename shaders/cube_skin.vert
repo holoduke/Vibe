@@ -337,6 +337,16 @@ void main() {
         const vec4 back = pc.mvp * vec4(p + transpose(mat3(pc.model)) * ray * (0.03 * away - 0.00125 * clamp(length(inNormal) - 1.0, 0.0, 7.0)), 1.0);
         gl_Position.z = back.z / back.w * gl_Position.w;
     }
+    // (2027-01-02: and SKIN UNDER CLOTH counts 7 mm further off, 18 round the neck - its lowest part is the head's file and stands up to 11 mm out of a collar or a strap
+    //  somewhere, which was a skin-coloured hole. The neck and the trunk, in the pose the file is in: not the face, not the forearms and hands, which hold things)
+    else if (rest.y < 1.59 && (region == 16.0 || region == 17.0)) {
+        const float side = max(smoothstep(0.045, 0.065, abs(rest.x)), smoothstep(-0.02, 0.02, rest.z));      // (higher up beside the neck and behind it; in front are the chin and the mouth)
+        const float top = mix(1.49, 1.55, side), under = (1.0 - smoothstep(top, top + 0.04, rest.y)) * (1.0 - smoothstep(0.38, 0.44, abs(rest.x)));
+        if (under > 0.0) {
+            const vec4 back = pc.mvp * vec4(p + transpose(mat3(pc.model)) * normalize(wp.xyz - scene.camera_pos.xyz) * (under * mix(0.007, 0.018, smoothstep(1.28, 1.36, rest.y) * (1.0 - smoothstep(0.13, 0.17, abs(rest.x))))), 1.0);
+            gl_Position.z = back.z / back.w * gl_Position.w;
+        }
+    }
     vColor = pc.color.rgb;
     vEmissive = pc.emissive;
     vUv = inUv;

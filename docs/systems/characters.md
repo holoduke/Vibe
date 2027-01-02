@@ -2054,6 +2054,39 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
   `lay_over`: a piece of 8 - 450 cm2, six tenths of it with other cloth's outside within 6 mm under it (48 of the 164 bodies: bands, pockets, straps), loses what is folded back under it, its edge runs in a line (12 mm at most, a pocket's
   corner stays) half a millimetre over the cloth, and it takes the bones of the cloth under it (they differed by 0.04 - 0.13: with the elbow at 90 degrees a tenth of the band sank 1 - 3 mm into the sleeve). One that lies there inside out
   (a woman's rolled sleeves) is turned, as `turn_patches` does on the trunk. The simulation's net is still built from the file: it only adds its movement.
+- **What thinning left in the cloth** (2027-01-02; 165 bodies). (1) 3696 points had a normal against every triangle round them: lit from the wrong side, and
+  `cube_skin.vert` took them for the cloth's inside and let the skin win - a hole in a strap. `cloth_lines::stray_normals` gives them their triangles' direction.
+  (2) 4455 triangles have their corners in two parts of the picture, and everything in between lay squeezed on a few millimetres (light dashes and wedges). Only
+  275 can be made whole with another copy of a corner, so `people.glsl` (near program) knows them by their texels per metre, over 6500, and makes plain cloth
+  of them: dyed, or the colours hereabouts when the cloth is printed. (3) The edging strips of the tank top were white whatever its colour: `cloth_lines::edging`
+  shows them the ribbed front of it, and its row of undyed dots is dyed.
+- **Skin under cloth counts further off** (`cube_skin.vert`, 2027-01-02): 7 mm on the trunk, 18 round the neck, where the head's file stands up to 11 mm out of a
+  collar or a strap. Only the depth moves. In front it stops at 1.49 m (rest pose), beside and behind the neck at 1.55: with 1.58 in front the lower lips went
+  behind the teeth.
+- **Checks and stripes are as sharp as the screen near by** (`people.glsl`): what is dyed and what is not ends within a pixel when the picture is magnified.
+  Light comes through thin cloth, so a garment's inside is no longer near black (`kPeopleInside`, `deferred_lighting.frag`). All of this together: 0.05 - 0.09 ms
+  with 112 people close by (people's drawing pass 1.15 -> 1.20 - 1.24 ms, 2560x1421).
+- **Soldiers** (2027-01-02). Vest, pouches and helmet cover are olive drab (`people.glsl`, one tile of the wardrobe: its picture has cream webbing on black
+  mesh, 30 to 1). The shirt's collar under the jacket is olive too, not a passer-by's colour (`player_body.cpp`). `tools/character/helmet_hair.py`: no hair
+  through the helmet, what hangs out below its rim stays; run it after those three's hair is cooked, then `head_maps.py`.
+  **They looked odd because of the shape of their kit** (the owner): a vest 51 x 43 cm at the waist over a jacket of 42 x 34, like a bell, and a helmet that sat on top of
+  the head. `src/engine/kit_fit.{h,cpp}` refits both as the body is read, before anything of `cloth_lines.h` (the files stay as cooked): the vest lies about 1 cm off the
+  jacket, each pouch moves in one piece with the cloth behind it, the helmet is wider, sits lower at the sides and the back and stays over the brows in front; what thinning left of the
+  shirt's collar stood up beside the neck in splinters and is left out. They also stood with folded arms through their pouches: a soldier takes only postures
+  that go with a vest (`Ask::kit` in `npc/stand_pick.h`), nine of them his own and taken from film ([standing.md](../animation/standing.md#soldiers-on-guard-from-film-2027-01-02)). The camouflage has
+  a texel for every 2 mm; `people.glsl` sharpens what differs from round about, or the blots run into one another close by.
+  Judge people like these from 4 m or more: from 2 m a wide lens makes the head big and the legs short.
+- **Issued boots** (2027-01-02): black all over for soldiers as for other uniforms, sole too (`player_body.cpp`, `mhp::shoe_colour`).
+- **Bare arms, legs and chests** (2027-01-02; `people.glsl limb_skin`, near program only, not in mirrors): one even pink until now. The outer side of the arm is browner than the inner, elbows, knuckles and knees are redder, there
+  are soft blotches, freckles in clusters on some and here and there a mole; men have hair on forearms and shins, and some on chest and belly, each his own share (`mhp::limb_hair`, 0 a woman, 1 - 4 a man).
+  Freckles and hairs are left out where a pixel is over 3.2 mm. With 112 people close by the people's drawing pass went from 1.24 to 1.29 ms (before freckles had that limit; not measured since).
+- **Swimming trunks** (same day; `people.glsl swim_trunks`): the men at the beach wore denim shorts, all alike. Eight colours, plain, striped or printed, with a waistband and a cord (`mhp::swim`, 1 - 16). Nothing was cooked again.
+  A woman's top in a brown or a pink looked like no top at all from a few metres: such a colour becomes a blue of the same depth (`mhp::not_like_skin`).
+  The look block's row 5 a now holds five things: 2 x (shoes + 12 x (polish + 7 x (hair on the limbs + 5 x trunks))) + freckles; `people_shoes.glsl` takes it apart.
+- **A line along the lashes** (`people.glsl`, near program, 2027-01-02): the edge of the upper lid is dark where the lashes grow, the lower one faintly; men and women alike.
+  Without it an eye stood in the face without an edge. Brows of dark hair are 1.3 times as strong as the picture has them (were 1.9).
+- **A fringe does not grow on the forehead** (`head_maps.py hairlines`, 2027-01-02): the shade of hair on the skin ended 2 cm above the brows under every fringe,
+  in a brown band with a step. Hair that grows lies within 3 mm of the skin and a fringe hangs 4 - 10 mm off it: that gives each haircut its own hairline.
 - **Front teeth are mouth**: the two upper ones lie so far forward that they counted as no mouth at all and took the shade of a surface out of doors - two dark blocks behind nearly closed lips. All teeth count as 0.22 deep at least.
 - **Patches of light on hair** (2027-01-02; indoors by day a smooth grey-brown area on black hair, beside locks without any). By `VIBE_DEBUG_NEAR_OCC=3` it is the sun's highlight: `people.glsl` STRANDS gives each hair its own lean, but
   those numbers average out from about a metre off and a whole lock lay one way. GLINTS adds wisps that are a pixel or two wide and some forty long at any distance, leaning to the tip and to the side; near program only, gone by a level

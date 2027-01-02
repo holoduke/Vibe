@@ -6,7 +6,7 @@
 //   material 9  hair     .b = the strand's direction: its angle round the normal, in a frame made
 //                             from the STORED normal (so writer and reader build the same frame)
 //   material 10 the eye  .b = the eye's occlusion (lids, corners); the cornea's roughness is fixed
-//   material 11 cloth    .b = roughness (the sheen is lit in the deferred pass)
+//   material 11 cloth    .b = roughness (the sheen is lit in the deferred pass), 0.3 - 0.95; kPeopleInside: a garment's inside
 //   material 17 the mouth's inside .b = its occlusion (the lips' opening lets little in: sun, sky and its
 //                             reflection held back - people.glsl people_in_mouth); its roughness is fixed
 //   material 18 a head's plain parts: brow and lash cards, teeth .b = roughness. Lit as the plain material 1 - no light
@@ -19,6 +19,7 @@
 const float kPeopleCorneaRough = 0.035;     // a wet cornea (the eye: material 10)
 const float kPeopleHairRough   = 0.42;      // hair cards and painted hair (material 9)
 const float kPeopleMouthRough  = 0.85;      // the mouth's inside (material 17)
+const float kPeopleInside     = 1.0;       // cloth seen from its inside (material 11)
 const int   kPeoplePlain      = 18;        // brow and lash cards, teeth (a person's pixel lit as the plain material)
 
 vec3 people_octa_decode(vec2 e) {           // (deferred_lighting.frag octa_decode, the same steps)

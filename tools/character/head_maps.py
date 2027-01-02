@@ -69,6 +69,17 @@ def grown(box, reach, h, tri, near, skin, suv, each, atlas):
     return np.where(have > 1e-9, 1.0 - np.exp(-1.6 * got / np.maximum(have, 1e-9)), 0.0)
 
 
+def hairlines(roots):
+    """from the brows up, the row where each haircut's hair starts to lie ON the skin, every column of the map: a fringe hangs off it, 4 - 10 mm"""
+    line = {}
+    for n, m in roots.items():
+        m = gaussian_filter(m, (1.0, 1.8))
+        hit = m[::-1] > 0.30
+        line[n] = np.where(hit.any(0), NY - 1 - hit.argmax(0), 0).astype(float)
+    usual = np.median(list(line.values()), 0); usual = 0.5 * (usual + usual[::-1])
+    return {n: gaussian_filter(np.clip(l, usual - 9, usual + 5), 1.6) for n, l in line.items()}, usual      # (a curl that touches the brow, a parting: not further than that from the usual line)
+
+
 def painted(tile):
     """how much hair is painted at each place of the scalp: how far the colour has gone from the forehead's to the crown's"""
     lin = np.power(tile.astype(np.float32) / 255.0, 2.2)
@@ -122,6 +133,7 @@ def main():
             done.add(f[3]); i = of[f[2]] = int(f[3])
             out.append((f[2], 2, painted(np.asarray(tiles.crop((i % 4 * 2048, i // 4 * 1024, i % 4 * 2048 + 1024, i // 4 * 1024 + 1024)))[..., :3])))
     zone = np.clip(gaussian_filter(maximum_filter(np.max([m for _, _, m in out], 0), 3), 1.0) * 1.3, 0, 1)      # (where hair of the head can grow at all: a fringe's shade is not painted on the brow)
+    roots = {}
     for p in sorted(glob.glob(os.path.join(DIR, "mh_*_hair_lod0.qchar"))):
         name = os.path.basename(p)[3:-len("_hair_lod0.qchar")]
         if not os.path.exists(os.path.join(DIR, f"mh_{name}_head_lod0.qchar")):
@@ -141,7 +153,13 @@ def main():
                     far = grown(SCALP, 0.05, h, tri, near, skin, suv, each, atlas)
                     behind = np.maximum.accumulate((m > 0.5)[::-1], 0)[::-1]
                     m = np.maximum(m, gaussian_filter(far * behind, 0.7))
+                    roots[name] = grown(SCALP, 0.003, h, tri, near, skin, suv, each, atlas)
                 out.append((name, kind, m * zone if kind else m))
+    # (2027-01-02: and no further down than the haircut's own hairline: under a fringe the whole forehead was brown down to a step above the brows)
+    lines, usual = hairlines(roots)
+    row, col = np.mgrid[0:NY, 0:NX]; face = np.clip((0.115 - np.abs(SCALP[0] + (col + 0.5) / NX * (SCALP[2] - SCALP[0]) - 0.25)) / 0.02, 0, 1)
+    out = [(n, k, m * (1 - face * np.clip((row - lines[n][None]) / 2.5 + 0.2, 0, 1)) if k == 1 else m) for n, k, m in out]
+    print("hairline, rows from the crown:", usual[20:76:8].round(0).tolist())
     who, zone = chin_paint(tiles, of)
     glsl = open(os.path.join(DIR, "..", "..", "shaders", "people.glsl"), encoding="utf-8").read()
     assert f"kPlainChin = {of[PLAIN]};" in glsl, f"shaders/people.glsl: kPlainChin must be {of[PLAIN]}, {PLAIN}'s tile"

@@ -166,6 +166,9 @@ int shoe_colour(uint32_t person, uint32_t ctx, bool uniform);
 constexpr int kNailPolishes = 5;
 constexpr int kIssuedShoes = 6;      // (in the polish's place: shoes that come with a uniform, black all over)
 int nail_polish(uint32_t person, uint32_t ctx, bool female, bool uniform);
+glm::vec3 not_like_skin(glm::vec3 dye);      // swimwear in a brown or a pink that reads as bare skin from a few metres: the same depth in blue; any other colour as it is
+int limb_hair(uint32_t person, bool female);      // on forearms, shins and chest: 0 a woman, 1 a man without .. 4 a lot
+int swim(uint32_t person, uint32_t ctx, bool female);      // a man at the beach: his swimming trunks' colour and print, 1 .. 16; 0 none
 
 // The numeric values are also used by people.glsl. Accent is a second dye
 // for the top only. The garment's trim mask and the third garment stay intact.
