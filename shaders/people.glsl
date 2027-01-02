@@ -1006,6 +1006,17 @@ vec3 people_hair_tone(vec3 c) {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     return mix(vec3(1.06, 0.99, 0.92) * l, c, 0.66) * mix(1.0, 0.62, smoothstep(0.16, 0.36, l));      // (white and grey hair glowed)
 }
+// One hair's own share of the head's colour `c` (STRANDS, below): its number 0..1, its place from root to tip 0..1.
+vec3 people_hair_pigment(vec3 c, float own, float place) {
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float hue = (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / max(max(c.r, max(c.g, c.b)), 1e-3);
+    float grey = smoothstep(0.08, 0.20, l) * (1.0 - smoothstep(0.16, 0.38, hue));
+    float p = own * 2.0 - 1.0;
+    vec3  hair = c * exp(0.34 * p) * mix(vec3(1.0), vec3(1.07, 1.0, 0.90), clamp(p, 0.0, 1.0));      // (less pigment: lighter and warmer)
+    hair *= 1.0 + 0.30 * smoothstep(0.45, 1.0, place) * smoothstep(0.015, 0.06, l);                  // (the tips have seen more sun)
+    vec3  white = c * mix(0.30, 1.18, smoothstep(0.06, 0.42, own));                                  // (grey: most hairs white, some still dark)
+    return mix(hair, white, grey);
+}
 // THE CAST'S EYE (2027-01-01, the owner: "facial expressions must be realistic"). It was the picture laid flat on the ball, as bright at
 // the lids as in the middle: a stare. Now, as the eye of region 7 above: the iris a disc behind the wet cornea (the view ray bent and
 // followed down to it), the pupil by the light there is; the white a grey one, less red, darker under the upper lid and to both corners;
@@ -1088,12 +1099,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
                 bare_nm = textureGrad(u_normal[kPeopleMhSlot], (plain + uv) * s, pdu1 * s, pdu2 * s);
                 bare.rgb *= clamp(textureLod(u_albedo[kPeopleMhSlot], (at + vec2(0.164, 0.39)) * s, 5.0).rgb / max(textureLod(u_albedo[kPeopleMhSlot], (plain + vec2(0.164, 0.39)) * s, 5.0).rgb, vec3(1e-3)), 0.0, 2.0);
             } else {
-                vec2 to = (uv - vec2(0.18, 0.222)) / vec2(0.14, 0.058);
-                to = vec2(0.18, 0.222) + (1.0 - abs(1.0 - mod(to, 2.0))) * vec2(0.14, 0.058);
+                vec2 to = (uv - vec2(0.19, 0.247)) / vec2(0.12, 0.033);      // (from 0.222 on some tiles still have strokes of the painted hairline in it)
+                to = vec2(0.19, 0.247) + (1.0 - abs(1.0 - mod(to, 2.0))) * vec2(0.12, 0.033);
                 bare    = textureGrad(u_albedo[kPeopleMhSlot], (at + to) * s, pdu1 * s, pdu2 * s);
                 bare_nm = vec4(0.5, 0.5, textureGrad(u_normal[kPeopleMhSlot], (at + to) * s, pdu1 * s, pdu2 * s).ba);
             }
-            float off = smoothstep(0.04, 0.35, hair_on.x);
+            float off = smoothstep(0.0, 0.12, hair_on.x);      // (whole already where the painted hairline thins out: its last strokes stood on the forehead like a comb)
             c.rgb = mix(c.rgb, bare.rgb, off); nm = mix(nm, bare_nm, off);
         }
         g_people_mat = 4;
@@ -1122,16 +1133,18 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         if (part == 0 && max(hair_on.y, hair_on.z) > 0.0) {
             float grown = max(hair_on.y, hair_on.z);
             float px = max(length(pdu1), length(pdu2)) * 2048.0;      // (texels a pixel; the head's picture has 3 a millimetre)
-            vec2  way = hair_on.z > hair_on.y ? vec2(0.75, 0.42) : vec2(0.80, 0.16);
+            vec2  way = hair_on.z > hair_on.y ? vec2(0.75, 0.42) : vec2(0.62, 0.36);      // (on the scalp 0.16 drew strokes of a centimetre)
             vec2  tx = uv * vec2(2048.0, 1024.0);
             float roots = 0.5 + 0.65 * (people_vnoise(tx * way) - 0.5) * (1.0 - smoothstep(0.8, 2.5, px)) + 0.60 * (people_vnoise(tx * way * 0.38 + 17.0) - 0.5) * (1.0 - smoothstep(2.0, 6.0, px));
             float cover = smoothstep(0.0, 1.0, grown * 1.25 + (roots - 0.5) * 1.1 * (1.0 - grown * 0.6) * smoothstep(0.0, 0.15, grown));
+            cover *= 1.0 - 0.55 * people_vnoise(tx * 0.9 + 5.0) * (1.0 - smoothstep(1.5, 4.5, px)) * step(hair_on.z, hair_on.y);      // (skin between shorn hairs)
             // (fair and grey: short hairs over skin are never lighter than it - a grey stubble was shaving foam - and show less)
             const vec3 lw = vec3(0.2126, 0.7152, 0.0722);
             vec3  tone = people_hair_tone(L1.rgb) * 0.9;
             float light = dot(tone, lw), most = 0.72 * dot(skin, lw);
             skin = mix(skin, tone * min(1.0, most / max(light, 1e-4)), 0.80 * cover * mix(1.0, 0.62, smoothstep(1.0, 2.2, light / max(most, 1e-4))));
-            g_people_rough = mix(g_people_rough, 0.68, 0.7 * cover);
+            g_people_rough = mix(g_people_rough, 0.74, 0.8 * cover);
+            g_people_spec *= 1.0 - 0.55 * cover;      // (short hairs break the skin's shine: with it a shorn head was a purple cap under the sky)
         }
         if (L4.a > 0.0 && any(notEqual(L0.xyz, vec3(0)))) {
             float freckles = part == 0 ? mod(people_rows[base + kPeopleLookRow + 5].a, 2.0) : 0.0;      // (the rest of it is the shoes')
@@ -1257,12 +1270,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         float coverage = c.a * (1.0 + 0.25 * lod);
         float beard = 0.0;                          // (hair on the chin and the lip)
         if (part == 4) {
-            coverage *= 1.0 + 0.38 * smoothstep(0.0,3.0,lod);
+            coverage *= 1.0 + 0.20 * smoothstep(0.0,3.0,lod);
             // (a moustache or a beard on the chin: the skin shows between the hairs - it was a black patch)
             // (who has no size of his own there - a uniform, the player - is on the canonical scale)
             vec3 q = g_people_rest / (L4.a > 0.0 ? max(L4.a, 0.5) : 1.0);
             beard = step(abs(q.x), 0.075) * step(q.z, -0.045) * step(q.y, 1.725);
-            coverage *= mix(1.0, mix(0.58, 1.0, smoothstep(0.8, 3.0, lod)), beard);
+            coverage *= mix(1.0, mix(0.72, 1.0, smoothstep(0.8, 3.0, lod)), beard);
             k = mix(k,0.5,smoothstep(1.0,4.0,lod)*0.58);
         }
         // (2026-12-24, the owner: "make the models super nice": close by the strands' soft edges are kept - with a narrow band of
@@ -1290,10 +1303,18 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
                 fall = normalize(fall);
                 T = normalize(T * (dot(T, fall) < 0.0 ? -1.0 : 1.0) + 0.8 * fall * smoothstep(0.02, 0.25, 1.0 - N.y * N.y));
             }
+            // STRANDS (2027-01-02, the owner: "work on shaders of hair, so it's realistic looking"). A lock was one colour with one band of
+            // light straight across it: painted wood. Now every hair of the picture has a number of its own (hair_tiles.py: g). By it the
+            // scales of its skin lean a little further or less toward the tip, so the band of light breaks up hair by hair, and by it
+            // it has more pigment or less: a head of hair is never one brown, and grey hair is white hairs among dark ones. Further off the
+            // numbers average out (the mips), and the lock is as even as one sees it there.
+            float own = c.g, lean = (own - 0.5) * 0.36 * (1.0 - smoothstep(1.5, 3.5, lod));
+            N = normalize(N + T * lean);
+            T = normalize(T - N * dot(T, N));
             g_people_T = T;
             // (a beard is hairs of several shades, lighter ones among them, and darker between the tufts: in one tone it was a felt patch)
-            float tuft = beard > 0.0 ? mix(1.0, 0.62 + 0.80 * people_vnoise(uv * 8192.0 / vec2(9.0, 70.0)), 0.85) * mix(0.80, 1.12, people_vnoise(g_people_rest.xy * 260.0)) : 1.0;
-            return c.r * 2.0 * people_hair_tone(L1.rgb) * inside * tuft;
+            float tuft = beard > 0.0 ? mix(0.80, 1.12, people_vnoise(g_people_rest.xy * 260.0)) : 1.0;
+            return c.r * 2.0 * people_hair_pigment(people_hair_tone(L1.rgb), own, nm.a) * inside * tuft;
         }
         g_people_mat = kPeoplePlain;      // (brow and lash cards: a person's pixel, lit plain - people_gbuf.glsl)
         g_people_rough = 0.65;
@@ -1302,7 +1323,8 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  the hair AS SEEN and still the hair's hue: dark hair's colour x 1.9, going to x 0.85 for fair hair (red 0.3 up) -
         //  brown 0.076 -> 0.14 (was 0.046), black 0.012 -> 0.023, blond 0.35 -> 0.30. And three quarters of the cards'
         //  coverage: single hairs over the shade painted under them, not a dotted bar. The lashes stay deep.)
-        if (part == 5) return people_hair_tone(L1.rgb) * mix(1.9, 0.85, smoothstep(0.03, 0.30, L1.r)) + vec3(0.004);
+        // (2027-01-02: each hair of a brow its own shade and pigment too, as on the head - people_hair_pigment)
+        if (part == 5) return people_hair_pigment(people_hair_tone(L1.rgb), c.g, 0.3) * mix(1.0, c.r * 2.0, 0.7) * mix(1.9, 0.85, smoothstep(0.03, 0.30, L1.r)) + vec3(0.004);
         return L1.rgb * 0.30 + vec3(0.006);
     }
     if (part == 6) {                           // the eyes: the MetaHuman's own iris and white, wet

@@ -50,8 +50,12 @@ def room(path, bodies):
     t = t[np.isin(region[t[:, 0]], L.CLOTH)]; file = os.path.join(bodies, who + ".npz")
     if not len(t) or not os.path.exists(file):
         return name, out, "no cloth" if not len(t) else "NO BARE BODY"
-    bare = np.load(file); S, si = samples(bare["P"], bare["T"], 0.004); st = cKDTree(S)
-    fn = np.cross(bare["P"][bare["T"][:, 1]] - bare["P"][bare["T"][:, 0]], bare["P"][bare["T"][:, 2]] - bare["P"][bare["T"][:, 0]]); fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
+    bare = np.load(file); P, T = bare["P"], bare["T"]
+    # (the throat and the top of the chest under the collar are the head's: without them the wind blew a collar into his neck)
+    _, h, ht, _ = L.read(os.path.join(L.DIR, f"mh_{who}_head_lod0.qchar")); hp = h["p"].astype(np.float64); ht = ht[(np.floor(h["uv"][ht][:, :, 0] / 4) == 16).all(1) & (hp[ht][:, :, 1] < 1.66).all(1)]
+    T = np.concatenate([T, ht + len(P)]); P = np.concatenate([P, hp])
+    S, si = samples(P, T, 0.004); st = cKDTree(S)
+    fn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
     used = np.unique(t); c = L.pieces(p, t)
     area = 0.5 * np.linalg.norm(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]), axis=1); size = np.bincount(c, area)
     piece = np.zeros(len(v), int); piece[t.ravel()] = np.repeat(c, 3)
@@ -75,6 +79,7 @@ def room(path, bodies):
     q, dq = p[used], o[used]
     inw = np.minimum(march(st, q, -dq, IN_MOST, 0.0010), np.where((gone * dq).sum(1) > -0.002, 9.0, 0.0)); inw = 0.85 * np.maximum(inw - 0.001, 0)
     near = np.minimum(gap * 1.0, IN_MOST); inw = np.minimum(inw, near)      # (never more than it is to the nearest skin)
+    inw = np.where(si[at] >= len(bare["T"]), 0.6 * np.maximum(inw - 0.004, 0), inw)      # (a mixed face has a throat of another width, and it turns under the collar)
     if mt is not None:
         inw = np.minimum(inw, 0.45 * march(mt, q, -dq, IN_MOST)); free = march(mt, q, dq, 0.066)
     else: free = np.full(len(q), 1.0)

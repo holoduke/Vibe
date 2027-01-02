@@ -2676,7 +2676,7 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
         }
         // VIBE_MH_ID=<identity>: every MetaHuman person is that one of the cast (the cast sheet's pictures)
         static const int kOnly = std::getenv("VIBE_MH_ID") ? std::atoi(std::getenv("VIBE_MH_ID")) : -1;
-        if (k >= 0 && kOnly >= 0 && kOnly < kMhIds && g_mh_live[kOnly]) { k = kOnly; L.female = g_mh_cast[k].female; if (wear >= 0 && g_mh_wear.rows[size_t(wear)].id != k) wear = -1; }
+        if (k >= 0 && kOnly >= 0 && kOnly < kMhIds && g_mh_live[kOnly]) { if (k != kOnly) job_outfit = -1; k = kOnly; L.female = g_mh_cast[k].female; if (wear >= 0 && g_mh_wear.rows[size_t(wear)].id != k) wear = -1; }
         if (k >= 0 && g_mh_eye[k] > 0.0f) {
             Rnd v(person * 0x9E3779B1u ^ 0x68E31DA4u);
             L.mh = k;
