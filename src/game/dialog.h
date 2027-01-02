@@ -42,6 +42,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -208,6 +209,28 @@ inline bool check(const Dialog& d, std::string& err) {
         if (n.next.empty() && n.choices.empty() && !n.end) { err = "node " + n.id + " leads nowhere (no next, no choice, no end)"; return false; }
         if (n.say.empty() && n.next.empty()) { err = "node " + n.id + " says nothing and has no next"; return false; }
     }
+    // Silent nodes are followed inside one Runner::enter, with no line or choice in between, so a
+    // circle of them would never reach a spoken node and would repeat any cash / pay on the way.
+    // (A spoken node breaks the circle: the player sees its line before anything leads on.)
+    std::vector<int> silent_state(d.nodes.size(), 0);   // 0 unseen, 1 on this path, 2 done
+    std::function<bool(int)> silent_cycle = [&](int i) -> bool {
+        silent_state[size_t(i)] = 1;
+        const Node& n = d.nodes[size_t(i)];
+        const std::string leads[2] = { n.next, n.pay > 0 ? n.pay_else : std::string() };
+        for (const std::string& id : leads) {
+            const int j = d.find(id);
+            if (j < 0 || !d.nodes[size_t(j)].say.empty()) continue;
+            if (silent_state[size_t(j)] == 1) {
+                err = "node " + d.nodes[size_t(j)].id + ": silent nodes lead in a circle";
+                return true;
+            }
+            if (silent_state[size_t(j)] == 0 && silent_cycle(j)) return true;
+        }
+        silent_state[size_t(i)] = 2;
+        return false;
+    };
+    for (size_t i = 0; i < d.nodes.size(); ++i)
+        if (d.nodes[i].say.empty() && silent_state[i] == 0 && silent_cycle(int(i))) return false;
     // (an end reachable from the start)
     std::vector<int> seen(d.nodes.size(), 0), todo{ d.find(d.start) };
     bool end = false;
