@@ -501,23 +501,33 @@ void RocketCity::tick_rocket(float dt) {
         const float range = glm::distance(eye, ring);
         const float rate = rocket_vent::flow_rate(R.stage, R.countdown);
         if (range < 1400.0f) {
-            // Reserve the pressure solve for nearby views. Distant shots and
-            // busy vehicle grids use the same outlets with wind-driven puffs. (2026-12-23: 150 m, it was 340: the grids stepped all day,
-            // 0.65 ms a frame, for anybody round the service station - seen or not.)
-            const float blend = glm::smoothstep(100.0f, 150.0f, range);
-            const bool volume = range < 150.0f && R.thr_vis<=.05f && rocket_vent::feed(smokevol::inputs(), base,
-                eng.launch_pad_.y, eng.wind_vel_, now, rate * (1.0f - blend), flying);
-            const float sprite = (volume ? blend : 1.0f) * (1.0f - glm::smoothstep(1050.0f, 1400.0f, range));
+            // IN THE FLUID WHEREVER ITS SHAPE CAN BE SEEN (2027-01-02, the owner: "should be part of fluid dynamic physics" - "only if cheap"). Until then from
+            // within 150 m, in three grids that stepped whether anybody saw it or not (0.65 ms), and wind-driven puffs beyond, a handful of white
+            // dots. Now one grid of its own that rests while it is out of the picture or behind a hill, and steps half as often from 250 m. The
+            // puffs are left for beyond 700 m, where it is a smudge of thirty pixels, and for when a car's smoke has the grids.
+            static int look = 0; static bool hill = false;
+            if (++look % 8 == 1) {      // (over the land between, a little above the plume: it is there before it can be seen)
+                hill = false;
+                for (int i = 1; i < 24 && range > 150.0f && !hill; ++i) {
+                    const glm::vec3 p = glm::mix(eye, ring + glm::vec3(0, 12, 0), float(i) / 24.0f);
+                    hill = eng.sample_terrain_height(p.x, p.z) > p.y;
+                }
+            }
+            const float away = glm::smoothstep(580.0f, 700.0f, range);
+            const bool volume = range < 700.0f && R.thr_vis<=.05f && rocket_vent::feed(smokevol::inputs(), base, eng.launch_pad_.y, eng.wind_vel_, now, rate * (1.0f - away), flying,
+                !hill && rocket_vent::in_view(eng.current_frame_view_.vp, base, eng.wind_vel_), range > 250.0f);
+            const float sprite = (volume ? away : 1.0f) * (1.0f - glm::smoothstep(1050.0f, 1400.0f, range));
             if (sprite > 0.0f && rate > 0.0f) {
                 static float carry[2]{};
                 for (int i = 0; i < 2; ++i) {
                     const auto src = rocket_vent::port(base, i, now, rate);
-                    const uint32_t count = gpup::take_rate(carry[i], 32.0f * src.smoke, dt);
+                    const uint32_t count = gpup::take_rate(carry[i], 18.0f * src.smoke, dt);
                     if (!count) continue;
                     gpup::Burst b;
-                    b.count = count; b.pos = src.patch; b.pos_jit = glm::vec3(0.10f);
-                    b.vel = src.throw_vel; b.vel_jit = 0.32f; b.cone = 0.11f;
-                    b.size = 0.46f; b.life = 3.6f; b.opacity = 0.17f * sprite;
+                    b.count = count; b.pos = src.patch; b.pos_jit = glm::vec3(0.14f);
+                    // (many thin puffs that run into each other: thirty a second, each a good deal denser, were dots)
+                    b.vel = src.throw_vel; b.vel_jit = 0.45f; b.cone = 0.13f; b.speed_jit = 0.35f;
+                    b.size = 0.62f; b.size_jit = 0.5f; b.life = 3.4f; b.life_jit = 0.5f; b.opacity = 0.055f * sprite;
                     b.color = {0.91f, 0.95f, 0.98f}; b.floor_y = eng.launch_pad_.y;
                     gpup::emit(b);
                 }
