@@ -29,7 +29,9 @@ float ph_fresnel(float c) { float x = 1.0 - clamp(c, 0.0, 1.0); float x2 = x * x
 // other's cuticle from the sun and from the eye). By the numbers: where the place's light is 15 % of the
 // sun's, the body of sunlit hair is 2 - 3 x the same hair in shade, plus its highlights; on the hero (plight_*.png) the hue
 // in sun and shade is the same brown (red : green 1.6 and 1.55), where it was straw beside near black.
-const float kHairRWidth = 0.6, kHairRShare = 0.35;
+// (2027-01-02: every hair leans the highlight its own way now - people.glsl STRANDS - so the band is broken up by itself and need not be
+//  held down so far: 0.55 of a lone fibre's share, and mostly white again, as light off a hair's skin is.)
+const float kHairRWidth = 0.5, kHairRShare = 0.60;
 const float kPeopleHairScatter = 0.6;      // (the scattering's share of the sun, deferred_lighting.frag)
 // Returns the strand's BRDF x cos (physical units, as the reference: no separate N.L) - x pi by the caller.
 vec3 people_hair_spec(vec3 T, vec3 V, vec3 L, vec3 base, float rough) {
@@ -46,7 +48,7 @@ vec3 people_hair_spec(vec3 T, vec3 V, vec3 L, vec3 base, float rough) {
     vec3 S = vec3(ph_gauss(r2 * 1.4142136 * kHairRWidth * max(cosHalf, 0.05), sum + 2.0 * s) * 0.25 * kHairRShare * cosHalf *
                   ph_fresnel(sqrt(clamp(0.5 + 0.5 * dot(L, V), 0.0, 1.0))));
     // (2026-12-23: half in the hair's own hue - on brown and fair heads the white band lay as grey patches on the cards)
-    S *= mix(vec3(0.65), 0.7 * base / max(max(base.r, max(base.g, base.b)), 1e-3), 0.35);
+    S *= mix(vec3(0.80), 0.85 * base / max(max(base.r, max(base.g, base.b)), 1e-3), 0.30);
     // TT
     float a = 1.0 / (1.19 / cosD + 0.36 * cosD);
     float h = cosHalf * (1.0 + a * (0.6 - 0.8 * cosPhi));
@@ -89,12 +91,16 @@ vec2 people_hair_sun(float ndl_shell) {
 // averaged over the fibre's width (the cosine at offset h is cos thetaD sqrt(1 - h^2), on average pi/4 of it) - some
 // 5 % seen across the strands, more looking along them. As a glossy shell (the plain split-sum on the shell's normal) the
 // whole crown took the shell's grazing Fresnel (up to 1 at its outline): a pale, wet sheen all over.
-float people_hair_env(vec3 T, vec3 N, vec3 V, out vec3 Rc) {
+float people_hair_env(vec3 T, vec3 N, vec3 V, out vec3 Rc, out vec3 Ru) {
     float sv = clamp(dot(T, V), -1.0, 1.0);
     float cD = sqrt(max(1.0 - sv * sv, 0.0));
     vec3  Np = N - T * dot(N, T);
     Np = dot(Np, Np) > 1e-8 ? normalize(Np) : N;
     Rc = normalize(-sv * T + cD * Np);
+    // (Ru: the same cone's direction nearest the zenith. What a hair mirrors is the whole cone, not one way of it: black hair out of the sun
+    //  shows the sky over it, a cool band along every lock, and was a black hole.)
+    vec3  Up = vec3(0.0, 1.0, 0.0) - T * T.y;
+    Ru = dot(Up, Up) > 1e-4 ? normalize(-sv * T + cD * normalize(Up)) : Rc;
     return 0.55 * ph_fresnel(cD * 0.7853982);      // (0.55: the strands beside it shade each one's mirror of the sky - whole, fair hair greyed)
 }
 // Light scattered many times through the hair (the reference: a dual-scattering table and a

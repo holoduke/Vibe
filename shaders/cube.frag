@@ -1410,7 +1410,11 @@ void main() {
     // (Not for walls with relief: their corners are really worn round where
     // they are open, and this would also bend the light at the hidden edges
     // where two blocks join flush - a line up the wall in low sun.)
-    if (!is_terrain && !obj_space && !is_mesh_draw && !g_br_relief) {
+    // (NOT FOR PEOPLE, 2027-01-02: to this rule a person was a block of 1 m round the feet, and all of them above the knee "near its upper
+    // edge" - every face, hand and shirt was lit as if leant back some 20 degrees, until it faced up more than sideways: there the
+    // normal sprang back, a zigzag line over each shoulder. VIBE_OLD_PEOPLE_LIGHT=1: as it was.)
+    bool person_skin = vTexParams.y < -7.5 && vTexParams.y > -8.5 && scene.people_info.y < 0.125;
+    if (!is_terrain && !obj_space && !is_mesh_draw && !g_br_relief && !person_skin) {
         vec3 face_size_w = vec3(length(pc.model[0].xyz),
                                 length(pc.model[1].xyz),
                                 length(pc.model[2].xyz));

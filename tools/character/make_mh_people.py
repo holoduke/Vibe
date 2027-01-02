@@ -1437,7 +1437,9 @@ def make_hair_tile(path, size, lock_w, lock_h, gain, root_fade=0.0):
 
 
 HAIR_KEY = BROW_KEY = None
-hp = first(f"{B}/Grooms/Textures/*CardsAtlas_Attribute.png")
+# (2027-01-02: of the style's own name. The first of the folder is the goatee's or the brows' where there is one: Hair_S_Clean, Hair_S_BrushCut,
+#  Hair_S_UpdoBraids, Hair_S_UpdoBuns and Hair_S_SideSweptFringe lay on those. And after a cook the strands are made by hair_tiles.py.)
+hp = first(f"{B}/Grooms/Textures/{HAIR_NAME}_CardsAtlas_Attribute.png", f"{COMMON}/Optional/Grooms/GroomAssets/*/{HAIR_NAME}/*CardsAtlas_Attribute.png")
 if hp and HAIR_NAME:
     HAIR_KEY = "hair_" + HAIR_NAME
     if HAIR_KEY not in REG["cells"] or not os.path.exists(tile_path(HAIR_KEY, False)):

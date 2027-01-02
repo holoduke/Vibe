@@ -1071,7 +1071,24 @@ void dl_main(ivec2 frag, float z_buf) {
     // (cloth by its surface, not by its weave, 2026-12-25: with a normal that a coarse linen's threads tilt, the flat cloth round
     //  the pixel rose over its own plane and the leg's own capsule went in and out of view from thread to thread - black smears
     //  along the threads of pale trousers)
-    vec3 Nao = material_id == 11 ? normalize(Ng + 0.25 * N) : N;
+    // (2027-01-02: but not by its flat triangles either - every shoulder in the shade was folded paper. The round shape without the weave is
+    //  the mean of the normals a centimetre about; the flat one only says what rises over the cloth and what is the same triangle.)
+    vec3 Nao = N, Nflat = N;
+    if (material_id == 11) {
+        Nflat = Ng;
+        Nao = normalize(Ng + 0.25 * N);
+        float apart = min(people_radius_px(z) * 0.11, 24.0);
+        if (pfx && p2 && apart > 1.5) {
+            vec3 sum = N;
+            ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(u_gbuffer1, 0) - 1;
+            for (int i = 0; i < 4; ++i) {
+                float a = float(i) * 1.5707963 + 0.7, r = apart * ((i & 1) == 0 ? 0.55 : 0.95);
+                vec3 n = octa_decode(texelFetch(u_gbuffer1, clamp(at + ivec2(vec2(cos(a), sin(a)) * r), ivec2(0), last), 0).xy);
+                sum += n * smoothstep(0.5, 0.8, dot(n, Ng));
+            }
+            Nao = normalize(mix(Nao, normalize(sum), smoothstep(1.5, 3.0, apart)));
+        }
+    }
     if (scene.people_info.w > 0.5 && scene.people_info.z > 0.5 && cam_dist < 32.0) {
         pcap = people_caps_ambient(world_pos + Nao * 0.004, Nao, person ? 0.9 : 0.75,
                                   p2 && !person && !foliage && N.y > 0.35, sole_contact);
@@ -1086,7 +1103,7 @@ void dl_main(ivec2 frag, float z_buf) {
     if (pfx && p2 && cam_dist < 20.0) {
         person_px = people_radius_px(z);
         float fade = 1.0 - smoothstep(16.0,20.0,cam_dist);
-        p2_fao = people_fine_ao(world_pos, Nao, uv, (material_id == 9 ? 0.6 : 1.0) * fade, person_px);
+        p2_fao = people_fine_ao(world_pos, Nao, Nflat, uv, (material_id == 9 ? 0.6 : 1.0) * fade, person_px);
         ao *= p2_fao;
         pcap *= p2_fao;
     }
@@ -1298,6 +1315,7 @@ void dl_main(ivec2 frag, float z_buf) {
             g_ic_lvl_add = (gopt & kGiLeafCoarse) != 0 && leafy ? 1 : 0;
             g_ic_early = (gopt & kGiEarly) != 0;
             g_ic_coarse = (gopt & kGiCoarse) != 0;
+            g_ic_blend = person;
             ic_hit = ic_lookup(world_pos, N, ic_j, ic_ra, ic_irr, ic_sv, ic_why, ic_coarse, ic_cell);
             if (ic_hit) {
                 uvec2 fpx = uvec2(gl_FragCoord.xy);
@@ -2152,9 +2170,10 @@ void dl_main(ivec2 frag, float z_buf) {
     // people_hair_env - HAIRLIT 2026-12-09: as a glossy shell it took the shell's grazing Fresnel all round the crown: a
     // pale wet sheen with the sun anywhere, or none).
     if (material_id == 9) {
-        vec3  Rc;
-        float A = people_hair_env(hair_T, N, Vv, Rc);
+        vec3  Rc, Ru;
+        float A = people_hair_env(hair_T, N, Vv, Rc, Ru);
         vec3  env = mix(ambient_ground * ground_atten, sky_radiance(Rc) * (open_k * sky_factor), smoothstep(-0.15, 0.35, Rc.y));
+        env += sky_radiance(Ru) * (open_k * sky_factor) * (0.8 * smoothstep(-0.1, 0.5, dot(Ru, N)) * smoothstep(-0.15, 0.35, Ru.y));
         spec_ambient = env * A * spec_occlusion(NoV, ao_floored * sky_factor, roughness);
     }
     // sky_fill drops out as a separate term — it's been folded into
@@ -2681,7 +2700,8 @@ void dl_main(ivec2 frag, float z_buf) {
                       v_smith_ggx_correlated(NoV, pndl, a_r) * Fl * ms_comp * kPI;
             // (people: cloth's sheen and the hair's strand lobes under lamps too - people_light.glsl)
             if (material_id == 11) sl = people_cloth_spec(N, Vv, lsp, diff_albedo, roughness) * kPI;
-            if (material_id == 9)  sl = people_hair_spec(hair_T, Vv, lsp, diff_albedo, roughness) * kPI / max(pndl, 0.05);
+            // (2027-01-02: and behind the head none of it, as of the sun's - people_hair_sun: a floodlight behind a brown-haired man made him blond)
+            if (material_id == 9)  sl = people_hair_spec(hair_T, Vv, lsp, diff_albedo, roughness) * (kPI * people_hair_sun(pndl).x / max(pndl, 0.05));
             // (skin: its two lobes, widened by the lamp's size as above; the diffuse wrapped past the terminator - the
             //  factor below is N.L, so the wrap goes in as wrap / N.L)
             vec3 skin_dw = vec3(1.0);
@@ -2802,7 +2822,7 @@ void dl_main(ivec2 frag, float z_buf) {
                 sf *= (a_r / a_l) * (a_r / a_l);
             }
             if (material_id == 11) sf = people_cloth_spec(N, Vv, fl_dir, diff_albedo, roughness) * kPI;
-            if (material_id == 9)  sf = people_hair_spec(hair_T, Vv, fl_dir, diff_albedo, roughness) * kPI / max(fl_ndl, 0.05);
+            if (material_id == 9)  sf = people_hair_spec(hair_T, Vv, fl_dir, diff_albedo, roughness) * (kPI * people_hair_sun(fl_ndl).x / max(fl_ndl, 0.05));
             if (material_id == 4) { float Fsk; sf = vec3(people_skin_spec(N, Vv, fl_dir, NoV, roughness, F0.x, Fsk) * kPI); Ff = vec3(Fsk); }      // (skin: its two lobes)
             float plant_vis;
             FLASH_PLANT_VIS(u_clutter_shadow, world_pos + N * 0.03, plant_vis)

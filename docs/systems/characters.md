@@ -1924,7 +1924,7 @@ vertices meet, the neighbours in order round it), `vk_engine/people/drape_people
 
 - **Who**: up to eight people drawn with their finest mesh, higher than 300 px; it fades in up to 380 px. Everybody else's clothes are as they are skinned.
 - **How far cloth can go** is known per vertex (`assets/people_mh/cloth.room`, made by `tools/character/cloth_room.py --bodies=<dir> --write`): inward to the body or the shirt under it,
-  outward to what is worn over it. So a tight place stays where it is, a loose one moves, and nothing goes through the skin. What lies on a garment (a button, a pocket) goes along with it.
+  outward to what is worn over it. The throat and what lies under a collar are the head's file, and count too (the wind blew collars into the neck). So a tight place stays where it is, a loose one moves, and nothing goes through the skin. What lies on a garment (a button, a pocket) goes along with it.
   Under the dog tags' chain (off duty) the cloth may hardly come out, or it swallows the chain.
   The whole body under the clothes is not in the cooked files; `tools/character/bare_body.py` makes it from the exports (never into git).
 - **A step**: 1. every particle is skinned (its target) and moved on by its own speed, its weight and the wind; 2. four rounds: edges keep their length (stretch stiff, squeeze soft: that makes folds),
@@ -1934,3 +1934,35 @@ vertices meet, the neighbours in order round it), `vk_engine/people/drape_people
 - **What it costs** (RTX 4080, five people close by, 23 000 particles): 0.19 ms; with nobody that near nothing. Each particle knows from step 1 which arms are near it. Eight rounds
   look the same and cost 0.25 ms.
 - `VIBE_NO_DRAPE=1`: without. `VIBE_DRAPE=<spring>,<drag>,<squeeze>,<bend>,<rounds>`: its numbers. `VIBE_LOG_DRAPE=1`: who is in it, and its time. Tests: `tests/test_drape.cpp`.
+
+## People's normals stand upright; no facets in the light on cloth (2027-01-02)
+
+A jagged line ran over a shirt's shoulder, and faces came out flat. `cube.frag`'s softening of the corners of the world's walls and floors (it bends a normal near a brush's edge) ran on people too: everybody's
+normals over some 0.4 m were tilted about 20 degrees up - faces, hands, hair, cloth - and sprang back where they pointed up the most, which was the line. Not for people any more. With it:
+
+- cloth's fine shade (`people_ao.glsl`) asks with the mean normal of a centimetre round, and with the surface's own: no triangles in the shade;
+- the sun's ray for cloth seen at a slant starts 25 cm towards the sun (`dl_vis.glsl`): the ray-traced copy of a body is coarse, and its triangles drew themselves on the shirt;
+- the bounced light's cells blend on people where a neighbour has no value yet (`irradiance_cache.glsl g_ic_blend`) instead of one cell's light in full.
+
+- the normals of the cloth themselves are worked out again (`tools/character/smooth_cloth.py`, in `finish_clothes.sh` after the seams are closed): a garment came with them split at every seam of a panel or of its
+  picture, 10 - 30 degrees apart on cloth that is smooth. The two coarser levels take theirs from the finest.
+
+How such a thing is found: show a term's contours (`fract(x * 16.0)`), not its grey level. `VIBE_OLD_PEOPLE_LIGHT=1` has the tilted normals back.
+
+## Strands (2027-01-02)
+
+The owner: "work on shaders of hair, so it's realistic looking". The hair is cards with a picture of strands. What was wrong was the picture first, then the light:
+
+- **The strands** (`tools/character/hair_tiles.py <raw exports> --write`, into the wardrobe's hair, beard and brow cells; nothing else in the atlas changes). The groom's picture has a dozen to a hundred strands a card.
+  Spread until no background showed through, each was a worm a millimetre wide, all of one shade: bent wire. Now the groom's strands say where hair is and which way it runs, and fine hairs are
+  grown along that way over the whole lock: whole in the middle, hair by hair at the sides and tips. In the picture: red the shade (a strand on top lighter, between them darker, roots
+  darkest), green a number of its own per strand, blue how far on top it lies, alpha the coverage; in the normals' picture red and green the direction, alpha the place from root to tip.
+- **Five haircuts had another picture's strands** (`Hair_S_Clean`, `Hair_S_BrushCut`, `Hair_S_UpdoBraids`, `Hair_S_UpdoBuns`, `Hair_S_SideSweptFringe`): the cook took the first card picture in a person's folder, which is the goatee's or the
+  brows' where there is one. The tiles are made by name now, and so does `make_mh_people.py`. After a cook of heads or hair, run `hair_tiles.py`.
+- **Each strand for itself** (`people.glsl`, STRANDS): by its number the scales of its skin lean a little more or less toward the tip, so the band of light breaks up hair by hair; and it has more
+  pigment or less (`people_hair_pigment`): browner and fairer hairs in one head, tips a little lighter, and grey hair is white hairs among dark ones. Far off the numbers average out.
+- **The light** (`people_light.glsl`): the white light off a strand's skin was held down to 0.35 of its share because it lay as one band; 0.60 now, and narrower. In the shade a hair mirrors the whole ring of
+  directions round it, so the sky over it counts as well as what is straight out (`people_hair_env`, `Ru`): black hair in the shade was a black hole. A lamp behind a head lights no strands in front any
+  more, as the sun did not (`people_hair_sun`): a floodlight made a brown-haired man blond.
+- **Shorn heads**: skin shows between the short hairs (`people.glsl`, the hair that grows on the skin), and the last strokes of a hairline that is only painted on the skin are gone from the forehead.
+- **Cost**: 16 people filling a 2560 x 1440 picture, four runs each way: 25.31 ms before, 25.36 after (the light of all of it, `deferred_lighting_main`, + 0.13; people's draw and shadow rays - 0.08).

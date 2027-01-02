@@ -2,7 +2,7 @@
 # finish_clothes.sh      (2027-01-02; docs/systems/characters.md "Clothes that stay outside")
 #
 # What every cooked body in assets/people_mh goes through before the game draws it, in this order (about three minutes; running it again changes
-# next to nothing): the seams of the finest level closed (close_holes.py), the clothes of the two coarser levels made of it (thin_clothes),
+# next to nothing): the seams of the finest level closed (close_holes.py) and its normals worked out again (smooth_cloth.py), the clothes of the two coarser levels made of it (thin_clothes),
 # nothing of the trousers up under a loose shirt (loose_tops.py), no skin through the cloth (covered_skin.py), and how far the
 # simulated cloth may move (cloth_room.py).
 #   PY      a python with numpy and scipy
@@ -26,6 +26,7 @@ holes() {  # holes <level> <most rounds>
   done
 }
 holes 0 5
+each smooth tools/character/smooth_cloth.py --only=_lod0      # (the coarser levels take their normals from it)
 ls assets/people_mh/mh_*_body*_lod0.qchar | THIN="$THIN" LOG="$LOG" xargs -P $N -n 12 sh -c '"$THIN" --write "$@" > "$LOG/thin.$$"' thin || { grep -hv clothes "$LOG"/thin.*; exit 1; }
 awk '/clothes/ {l = ($1 ~ /lod1/) ? 1 : 2; n[l]++; a[l] += $3; b[l] += $5} END {for (l = 1; l < 3; l++) printf "[clothes] level %d: %d files, %.0f -> %.0f triangles of cloth each\n", l, n[l], a[l] / n[l], b[l] / n[l]}' "$LOG"/thin.*
 holes 1 2; holes 2 2

@@ -27,7 +27,7 @@ float pao_ign(vec2 px, float salt) { return fract(52.9829189 * fract(dot(px + sa
 
 // The visibility of the place's light at P (normal N, screen uv), 0..1; 1 where the disc is under 2 pixels.
 // strength: how much of the estimate is taken (1 = all).
-float people_fine_ao(vec3 P, vec3 N, vec2 uv, float strength, float rpx) {
+float people_fine_ao(vec3 P, vec3 N, vec3 Nflat, vec2 uv, float strength, float rpx) {
     int taps = people_ao_count(rpx);
     if (taps == 0) return 1.0;
     strength *= smoothstep(2.0, 4.0, rpx);
@@ -55,7 +55,8 @@ float people_fine_ao(vec3 P, vec3 N, vec2 uv, float strength, float rpx) {
         float l = sqrt(l2);
         // (cosine-weighted: what rises over the surface's plane near the pixel; the plane itself and a slight
         //  curve - a cheek - give nothing: bias 0.12)
-        float c = dot(v, N) / l;
+        // (Nflat: the plane of the triangle itself. What lies in it is the same bit of cloth, whatever the round normal says.)
+        float c = min(dot(v, N), dot(v, Nflat)) / l;
         occ += max(c - 0.12, 0.0) * (1.0 - smoothstep(kPaoRadius * 0.7, kPaoRadius * 1.3, l));
     }
     occ *= 3.6 / float(taps);

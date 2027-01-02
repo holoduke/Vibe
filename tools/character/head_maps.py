@@ -82,7 +82,7 @@ def painted(tile):
     yy, xx = np.mgrid[0:NY, 0:NX]; u = SCALP[0] + (xx + 0.5) / NX * (SCALP[2] - SCALP[0]); v = SCALP[1] + (yy + 0.5) / NY * (SCALP[3] - SCALP[1])
     end = np.interp(np.abs(u - 0.25), [0.0, 0.13, 0.165, 0.25], [0.245, 0.255, 0.33, 0.36])      # (below: brows, eyes, ears)
     m = np.clip((m - 0.18) / 0.35, 0, 1) * (v < end)
-    return gaussian_filter(maximum_filter(m, 3), 0.8)
+    return gaussian_filter(maximum_filter(m, (5, 7)), 0.8) * (v < end + 0.02)      # (and the loose strokes round it)
 
 
 PLAIN = "finn"                   # a chin with nothing painted on it: its picture, in the colour of his own cheek, goes where a stubble is taken off (people.glsl kPlainChin: his tile)

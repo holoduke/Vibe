@@ -35,6 +35,7 @@ const float kIcMinSamples = 32.0;
 int  g_ic_lvl_add = 0;
 bool g_ic_early = false;
 bool g_ic_coarse = false;
+bool g_ic_blend = false;       // a person's pixel: a neighbour without a value is no reason to take the own cell's whole (ic_read_pair)
 bool g_ic_calm = false;        // (out of the last successful read: the cell is calm - it may be fed at the long period)
 
 uint rc_pcg(uint v) {
@@ -127,7 +128,10 @@ int ic_read_pair(vec3 grid, int ax, int lvl, vec3 offset, out vec3 irradiance, o
     int why = ic_read_why(ic_key(neighbour, ax, lvl), irradiance, sky);
     if (why == 0) return 0;
     ivec3 centre = ivec3(floor(grid));
-    if (neighbour == centre) return why;
+    // (2027-01-02: at the border of a cell the pixels share themselves out over the two sides, and so the light goes over smoothly. But where
+    //  the other side had no value yet - the air somebody has just stepped into - all of them took this side's, up to the border and no
+    //  further: a line across a shirt, in the zigzag of its triangles, that stood still in the air while the person walked through it.)
+    if (neighbour == centre || g_ic_blend) return why;
     return ic_read_why(ic_key(centre, ax, lvl), irradiance, sky);
 }
 // jit: three numbers in 0..1; r_axis: one.
