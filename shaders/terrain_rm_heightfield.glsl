@@ -1294,7 +1294,7 @@ const float kPatchNear = 0.05;
 #include "tunnel_mouth.glsl"
 vec2 roadWeights(vec2 q, out vec2 road_uv, out vec2 r_dir);      // (terrain_rm_shading_helpers.glsl)
 #if !defined(VIBE_LITE)
-bool  gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site);      // (terrain_rm_ground_relief.glsl: the open ground's relief in the stones' march below)
+bool  gr_march_begin(vec3 p, vec3 q0, float ny, float t, bool mud, out vec4 site);      // (terrain_rm_ground_relief.glsl: the open ground's relief in the stones' march below)
 float gr_march_step(vec2 q, vec4 site);
 vec4  g_mr_site = vec4(0.0);      // rm_patch_hit: the wood's floor at the hit (wf_site)
 vec4  wf_site(vec2 xz, float ny);      // (terrain_rm_shading_helpers.glsl)
@@ -1406,7 +1406,6 @@ float rm_near_march(vec3 ro, vec3 rd, float t, vec3 p, vec2 gr) {
             //  2026-12-30: the stones were marched on kept lawns as well, 17 cm high and painted with grass - a striped bar)
             { float lw_; g_rm_tidy = rm_tidy(p, t, lw_); }
             g_mr_site = t < 12.0 ? wf_site(p.xz, inversesqrt(1.0 + dot(gr, gr))) : vec4(0.0);
-            bool gmarch = gr_march_begin(p, ro + rd * (t - back), inversesqrt(1.0 + dot(gr, gr)), t, gsite);
             vec4 rsite = vec4(0.0);
             bool rmarch = rk_march_begin(p, t, rsite);
 #else
@@ -1419,6 +1418,11 @@ float rm_near_march(vec3 ro, vec3 rd, float t, vec3 p, vec2 gr) {
             bool bmarch = rsite.w < 0.98 && g_rm_tidy < 0.98 && bk_march_begin(p, t, bsite, land);
 #else
             const bool bmarch = false;
+#endif
+#if !defined(VIBE_LITE)
+            // (the dried mud's plates are in the baked height with all the rest, 2027-01-02: marched from their formula as well, two crack
+            //  patterns at each of 22 steps, they were 1.9 of the hit pass's 3.7 ms looking down on a stony ridge - under rubble, unseen)
+            bool gmarch = gr_march_begin(p, ro + rd * (t - back), inversesqrt(1.0 + dot(gr, gr)), t, !bmarch, gsite);
 #endif
             vec3 foot = vec3(land.x, -1.0, land.y) / (1.0 + dot(land, land));      // (from a point 1 m over the land, straight up, back to it)
             // (steep by the mesh itself too, not only by the picture's half metre round it: over 45 degrees none)

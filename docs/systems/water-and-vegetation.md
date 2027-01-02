@@ -173,6 +173,16 @@ Twigs just under a pixel wide are drawn a pixel wide, so the outer sprays do not
 
 **Cost** (GPU, 2560 x 1440, the owner's settings, against the version before it, same views): depth and colour of the trees together 1.01 -> 0.84 ms inside a wood, 0.80 -> 0.71 at its edge, 1.04 -> 0.95 over a wood from 45 m up; whole frame 10.29 -> 10.24, 9.80 -> 9.77, 9.50 -> 9.50. Two things pay for it: what is the same all over a spray (air, hue) comes from the vertex shader (`vShellBase`), and since enlarged sprays keep their leaves, every level of detail starts a fifth nearer (`PlantsSys::veg_lod_res_scale`, 0.8; the ray scene and the shadows ask the same function).
 
+## Sharp leaves at half the resolution (2027-01-02)
+
+The owner asked whether trees could have a higher render resolution of their own. They share one picture, depth and light with everything else, so no; and the whole picture at 58 or 67 % instead of 50 % costs 1.6 and 3.6 ms of 11.2 in a wood. It was not the resolution either: at 50 % with the trees' full detail (`veg_lod_res_scale` 0.8 instead of 0.5) a wood looked as it does at 100 %. What made the pale haze, and what was done:
+
+1. *Leaves smaller than a pixel.* Point 4 of "Leaves instead of blobs" (above) cut an enlarged card into up to 4 x 4 sprays, from 40 m on nearly every one. `veg.vert` `sprays` now also asks how many pixels a metre is there: under 10 a card gets fewer and larger sprays (down to 0.45 of the number). It counts pixels of the RENDERED picture, so it holds at every scale.
+2. *One shade and one tilt for a whole card.* `veg_leaf.glsl` `veg_spray_own` gives each spray its own numbers; `cube.frag` lets it lie deeper or further out and lean its own way.
+3. *Green frames between the trees.* The outermost pixels of a card of many sprays all come from one line of the picture. `veg_card_sample` `rim` cuts them, in the depth pass and the colour pass alike; a card seen from its side no longer is a bright stroke.
+
+Measured at 3440 x 1400 (50 %), old and new by turns: the edge of a wood 11.06 -> 11.10 ms, inside one 11.27 -> 11.05; the trees' own passes +0.01 to +0.05. Shimmer of a held view without wind 21 % less, with wind the same. On top of that every tree has a fifth more detail at half the resolution (`veg_lod_res_scale` 0.6 instead of 0.5; the owner: worth it): +0.2 ms at the edge of a wood and inside it, nothing measurable over open land. Full detail (0.8) would cost 0.8 ms.
+
 ## No nets and grids on trees (2026-12-31)
 
 Seen from a boat moving along the river, every tree between 60 and 150 m wore a woven net of dots, and many crowns ended in straight rows of tufts. Four causes:
@@ -287,7 +297,19 @@ the same; the pass went from 1.04 to 0.89 ms in the wood by the river and from 0
 3440 x 1440 output at half scale; `VIBE_PLACE_ONE=1` uses the large program for all). The gain is the smaller program: the
 quick rejection of a candidate costs nothing that can be measured. Tried and left out: a work group that first gathers
 what its quick rejection leaves and then goes through that list side by side. The far grass took as long as before, and the
-stones and the near grass 0.3 ms longer, since they lie in heaps and the groups waited for the fullest.
+stones and the near grass 0.3 ms longer, since they lie in heaps and the groups waited for the fullest. (Tried once more on
+2027-01-02, with groups of 128, 512 and 1024: never faster.)
+
+**The land in tiles** (2027-01-02). Counted on a ridge: 172 000 clumps of far grass came through the quick rejection, 152 000 stood where
+grass grows, 7 800 were drawn. The others lay behind the hill, under the trees or under the picture's edge and found that out one by one, at the end.
+Now a small program, `tuft_place_tiles.comp` (the same source, `VIBE_PLACE_TILES`), goes first through the 64 x 64 tiles of 8 m round the eye.
+Each tile is a box round its ground, the rock tops in it and what grows on them (3.5 m); if the box lies outside the view or the occlusion test hides it, its bit
+is set (`plant_lists.glsl` `PL_TILE0`, at the end of the command buffer). Grass, heath, flowers and stones look at that bit (`tile_unseen`)
+before they ask for their ground. The debris does not: it may lie on a slab above the land. `VIBE_NO_PLANT_TILES=1`: without, to compare.
+Anything new that stands higher than 3.5 m over the ground or its rock must raise that number or not ask.
+
+Two things nobody saw are no longer worked out: the ground's close relief under clumps past 27 m (`scatter.vert` has faded it out by 26), and a flower's
+ground where its die says that nothing grows in any community (`fl_bare`, a third of the candidates).
 
 The two coarsest shrub index lists skip stem triangles with all three radii at or below
 25 and 50 mm respectively. [The cull shader](../../shaders/veg_stem_lod.glsl) falls back

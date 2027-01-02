@@ -622,7 +622,7 @@ Cost: 0.08 ms in `w_terrain_read` with a mountain in view. Shimmer over seven fr
 Left: the shade in hollows (`terrainCavityAO`) has the grid's teeth on the verge.
 
 *A green ribbon between verge and rock* (the same day, the owner: "weird green border between rocks"). The lowest hand's width of the rock was still lawn, drawn out upward: the rule above began 5 cm off the formula. Where the mesh is steep it now holds from the first centimetre (`rm_patch_hit`, `lip`), within 45 m.
-- *What lies at the foot*: `terrain_rm_main_bake.glsl` looks for a wall within half a metre of level ground (13 heights instead of 5, only beside a wall; the ground's picture is made once). `g_wall_foot` lays rubble there, a hand wide here and two feet there; `g_wall_near` darkens grass and earth toward the rock.
+- *What lies at the foot*: `terrain_rm_main_bake.glsl` looks for a wall within half a metre of level ground (13 heights instead of 5, only beside a wall; the ground's picture is made once). A wall is a rise of 6 in 10; the strip is half a metre wide whatever the texel, so a coarser texel has only its share of it and the far levels none (2027-01-02: with a fixed 30 cm every swell of far land was a wall - it lay up to 42 % too dark, with a straight edge where the baked ground ends, 14 km out). `g_wall_foot` lays rubble there, a hand wide here and two feet there; `g_wall_near` darkens grass and earth toward the rock.
 - *And cost*: that strip counted as a slope, because the slope was taken from both sides and one lay up on the rock. So it was worked out per pixel, 1.2 ms. It takes its own side's slope (`land_slope`) and is read from the picture.
 - *Bare rock* (`rm_cliff` = 1) no longer works out what lies under it: the old rock scan, the palette's colour (8 % of it showed), the road's surface. Ground pass beside the wall 5.3 -> 3.5 ms and 6.4 -> 3.5. A program of its own for such pixels would take 0.4 ms more off; not worth 3 MB of it.
 
@@ -1601,6 +1601,9 @@ like paving, hummocks low). What changed:
   across a worn patch (0.31 -> 0.61) - so worn earth's clods and ruts are NOT marched (displacement and normal only).
   The displacement's near fade itself was NOT changed: it is shared with the cobbles' and stones' marches
   (`gnd_near_share`), whose shares must stay in step with it.
+  **Dried mud's plates are marched from their formula only where the baked height is not** (2027-01-02, `mud`): that height holds them with
+  every other layer. Marched twice - two crack patterns at each of 22 steps - they were 1.2 of the 3.5 ms `terrain_hit` took looking down on
+  a stony ridge, and 0.14 looking ahead there; the picture is the same.
 - **Worn earth**: darker loam; the silt scan's height, clods (2.4 + 1.2 cm, 15 cm and 6 cm), in about half the patches two
   ruts 1.5 m apart along a slow direction (`grc_rut`, shared: 3 cm deep, darker, damp, and the grass gives way in
   them, so the tracks read); the sod's edge 3 cm proud; the debris lays pebbles and

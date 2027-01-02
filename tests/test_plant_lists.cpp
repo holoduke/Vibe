@@ -45,7 +45,9 @@ TEST_CASE("plant lists: a list that missed records grows to hold them and more, 
 TEST_CASE("plant lists: the command buffer's layout", "[plants][plant_lists]") {
     STATIC_CHECK(PL_CAP0 == PL_DRAWS * 5);                  // (the rooms right after the indirect commands)
     STATIC_CHECK(PL_MISS0 == PL_CAP0 + PL_DRAWS);
-    STATIC_CHECK(PL_WORDS == PL_MISS0 + PL_DRAWS);
+    STATIC_CHECK(PL_TILE0 == PL_MISS0 + PL_DRAWS);
+    STATIC_CHECK(PL_TILES % 32 == 0);
+    STATIC_CHECK(PL_WORDS == PL_TILE0 + PL_TILES * (PL_TILES / 32));      // (a bit a tile)
 }
 
 TEST_CASE("Road debris gathers at the shoulder and respects surface type", "[plants][plant_lists]") {

@@ -3,6 +3,7 @@
 // shader's tables in step with the C++ ones.
 #include "engine/flora_community.h"
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <fstream>
@@ -213,6 +214,10 @@ TEST_CASE("flora: the shader's tables are the C++ ones", "[flora]") {
     for (int i = 0; i < fl::kSlots; ++i) { REQUIRE(int(mesh[size_t(i)]) == fl::kMesh[i]); REQUIRE(int(flag[size_t(i)]) == fl::kFlag[i]); }
     for (int i = 0; i < fl::kComm * 8; ++i) { REQUIRE(int(cs[size_t(i)]) == fl::kCommSlot[i]); REQUIRE(std::abs(cw[size_t(i)] - fl::kCommW[i]) < 1e-5f); }
     for (int i = 0; i < fl::kComm; ++i) REQUIRE(std::abs(dn[size_t(i)] - fl::kDensity[i]) < 1e-5f);
+    // (fl_bare asks by the densest of them, before the community is known: a denser one would lose plants there)
+    const size_t bare = src.find("return u1 >= ");
+    REQUIRE(bare != std::string::npos);
+    REQUIRE(std::stof(src.substr(bare + 13)) >= *std::max_element(std::begin(fl::kDensity), std::end(fl::kDensity)));
     // every mesh the slots use has a list with room (plant_gpu.cpp: kSpecies, + 15 and 36 the tufts' and the heather's own)
     for (int i = 0; i < fl::kSlots; ++i) {
         bool ok = fl::kMesh[i] == 15 || fl::kMesh[i] == 36;

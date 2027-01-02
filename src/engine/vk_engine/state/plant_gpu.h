@@ -50,8 +50,8 @@ struct VulkanEngine::PlantGpuState {
     VkSampler      tuft_sampler = VK_NULL_HANDLE;
     VkPipeline     tuft_pipeline = VK_NULL_HANDLE;
     VkShaderModule tuft_module = VK_NULL_HANDLE;
-    VkPipeline     tuft_only[2] = {};       // the same program with one kind's way through left in: the short grass, the stone carpet (tuft_place.comp VIBE_PLACE_ONLY)
-    VkShaderModule tuft_only_module[2] = {};
+    VkPipeline     tuft_only[3] = {};       // the same program with one kind's way through left in: the short grass, the stone carpet; and the land's tiles (tuft_place.comp VIBE_PLACE_ONLY, VIBE_PLACE_TILES)
+    VkShaderModule tuft_only_module[3] = {};
     uint32_t       tuft_room = 0, turf_room = 0, meadow_room = 0;
     uint32_t       plume_room = 0, heather_room = 0;      // the heath's two species (35 plume grass, 36 heather: engine/heath.h; 0 with VIBE_NO_HEATH)
     VkImageView    near_view = VK_NULL_HANDLE;      // the ground beyond the home tile, last bound at 8

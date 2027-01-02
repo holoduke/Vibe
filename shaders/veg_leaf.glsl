@@ -120,16 +120,30 @@ bool veg_card(vec2 uv, float kind, out float shade) {
 // (a card of n x n sprays - veg.vert: its uv runs to n. The derivatives come in as the uv's and go out as the spray's.)
 // They must not stand in rows: every far crown had a grid of dots at its rim (2026-12-31). The rows wave and slide against each other
 // - by nothing at the card's edge, so no spray is cut - and each spray is turned by quarters. card.z = atlas cell + tone + 16 x (n - 1).
+// The spray under a point of such a card: its place in the rows, and in .zw the point on it (-0.5 .. 0.5).
+vec4 veg_card_spray(vec2 uv, float n, float k) {
+    vec2 room = 0.3 * uv * (n - uv) / n;
+    uv.y += room.y * sin(1.5 * uv.x + k);
+    float row = floor(uv.y);
+    uv.x += room.x * sin(2.4 * row + 1.7 * k);
+    vec2 t = vec2(floor(uv.x), row);
+    return vec4(t, uv - t - 0.5);
+}
+// ... and its own three numbers (-0.5 .. 0.5; nothing for a card of one spray, which has the card's). One shade and one tilt for sixteen sprays made
+// a crown at 50 m a pale haze; each with its own, it is a mass of leaves again at no more triangles (2027-01-02, "sharper leaves").
+vec3 veg_spray_own(vec3 card) {
+    float n = floor(card.z * 0.0625) + 1.0;
+    if (n < 1.5 || card.z >= kVegTwig) return vec3(0.0);
+    float k = floor(fract(card.z) * 64.0);
+    return fract(sin(dot(vec3(veg_card_spray(card.xy, n, k).xy, k), vec3(41.41, 17.93, 3.77))) * vec3(43758.5453, 22578.146, 19642.349)) - 0.5;
+}
 vec3 veg_card_tile(vec3 card, inout vec2 dx, inout vec2 dy) {
     float n = floor(card.z * 0.0625) + 1.0;
     card.z = mod(card.z, 16.0);
     if (n < 1.5) return card;
     float k = floor(fract(card.z) * 64.0);                      // (this card's number: veg.vert sets it to the middle of a step)
-    vec2 room = 0.3 * card.xy * (n - card.xy) / n;
-    card.y += room.y * sin(1.5 * card.x + k);
-    float row = floor(card.y);
-    card.x += room.x * sin(2.4 * row + 1.7 * k);
-    vec2 t = vec2(floor(card.x), row), p = card.xy - t - 0.5;
+    vec4 sp = veg_card_spray(card.xy, n, k);
+    vec2 t = sp.xy, p = sp.zw;
     float h = 8.0 * fract(sin(dot(vec3(t, k), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     if (mod(h, 2.0) >= 1.0) { p.x = -p.x; dx.x = -dx.x; dy.x = -dy.x; }
     if (mod(h, 4.0) >= 2.0) { p = vec2(-p.y, p.x); dx = vec2(-dx.y, dx.x); dy = vec2(-dy.y, dy.x); }
@@ -189,6 +203,13 @@ vec4 veg_twig(vec3 card, vec2 dx, vec2 dy) {
 }
 vec4 veg_card_sample(sampler2D atlas, vec3 card, vec2 dx, vec2 dy) {
     if (card.z >= kVegTwig) return veg_twig(card, dx, dy);
+    // A card of many sprays ends where its last ones are cut off. Its outermost pixels all came from the same line of the picture, solid where the card
+    // itself was full of holes: a bright frame hung in the trees, and a card seen from its side was a bright stroke (2027-01-02).
+    float rim = 1.0, many = floor(card.z * 0.0625) + 1.0;
+    if (many > 1.5) {
+        vec2 in_px = min(card.xy, many - card.xy) / max(abs(dx) + abs(dy), vec2(1e-6));
+        rim = clamp(0.8 * min(in_px.x, in_px.y), 0.0, 1.0);
+    }
     card = veg_card_tile(card, dx, dy);
     vec2 span = abs(dx) + abs(dy);
     float width = max(span.x, span.y);
@@ -204,7 +225,9 @@ vec4 veg_card_sample(sampler2D atlas, vec3 card, vec2 dx, vec2 dy) {
     float cell = floor(card.z);
     vec2 tile = vec2(2.0 * mod(floor(cell * 0.25), 2.0) + mod(cell, 2.0), mod(floor(cell * 0.5), 2.0) + 2.0 * floor(cell * 0.125));
     vec2 grad = vec2(0.25, -0.25) * scale;
-    return textureGrad(atlas, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25), dx * grad, dy * grad);
+    vec4 c = textureGrad(atlas, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25), dx * grad, dy * grad);
+    c.a *= rim;
+    return c;
 }
 
 // ---- Baked tree impostors (src/engine/vk_engine/veg_impostor.cpp) ----

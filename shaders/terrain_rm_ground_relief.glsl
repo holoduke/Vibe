@@ -209,7 +209,7 @@ float gr_heap_near(vec2 a, vec2 b, int k, vec2 c, float R) {      // -> its reac
     o -= ab * clamp(dot(o, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
     return k != 0 && dot(o, o) < 2.56 * r * r ? r : 0.0;
 }
-bool gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site) {      // (site = ny, worn, fpx, mk: no struct before this file)
+bool gr_march_begin(vec3 p, vec3 q0, float ny, float t, bool mud, out vec4 site) {      // (site = ny, the mud's share, fpx, mk: no struct before this file; mud: its plates too - the baked height is not marched here)
     GrSite S;
     site = vec4(ny, 0.0, 0.0, 0.0);
     S.ny = ny; S.dry = 0.0; S.worn = 0.0; S.fpx = t * 2.0 * scene.viewport.w;
@@ -223,7 +223,7 @@ bool gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site) {      //
     // (only where a mole hill or a burrow is in reach: worn earth lies everywhere in a patch, and marched it cost +0.3 ms in
     //  terrain_hit at 640 x 360 across a patch - its clods and ruts keep the displacement and the normal)
     // Use the spare site channel for near clay. March the same plate edges as the colour pass.
-    float clay = t < 5.0 ? grc_dry(p.xz, ny) * (1.0 - smoothstep(3.0, 5.0, t)) : 0.0;
+    float clay = mud && t < 5.0 ? grc_dry(p.xz, ny) * (1.0 - smoothstep(3.0, 5.0, t)) : 0.0;
     int k0 = grc_heap(p.xz, 1.0, c, R, H), k1 = grc_heap(q0.xz, 1.0, c1, R1, H1);
     float r0 = gr_heap_near(p.xz, q0.xz, k0, c, R), r1 = gr_heap_near(p.xz, q0.xz, k1, c1, R1);
     if (clay <= 0.01 && r0 + r1 <= 0.0) return false;

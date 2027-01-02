@@ -29,6 +29,7 @@
 #include "engine/vk_engine/state/car_traffic.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/globe.h"
+#include "engine/lamp_strength.h"
 #include "engine/light_tree.h"
 #include "engine/bruna_vent.h"
 #include "engine/log.h"
@@ -64,7 +65,7 @@ bool env_on(const char* n) { const char* e = std::getenv(n); return e && *e && e
 
 // A lamp of the old kind (position, intensity; < 0 a candle) as a light: a lantern's warm glass
 // (a room's ceiling panel: neutral white) out to 34 m with (1 - d / r)^5, a candle's 3.2 m with ^2.
-LightIn lamp_light(const glm::vec4& a, bool white, int slot) {
+LightIn lamp_light(const glm::vec4& a, bool white, int slot, float night = 1.0f) {
     LightIn L;
     const bool candle = a.w < 0.0f;
     const float li = std::abs(a.w);
@@ -90,6 +91,12 @@ LightIn lamp_light(const glm::vec4& a, bool white, int slot) {
         // the lamps of every room around it, through all their walls. The curve is the other's in the room: +2 % at 3 m, the same at 5, -6 % at 7.
         L.reach = 17.0f; L.falloff = 2.284f;
     }
+    // A STREET LAMP SHINES DOWN (2027-01-02): its head is a lid with the light under it. All round, what stands beside it at its own height got many times
+    // the road's light: the beam of Neo City's train was a plain white band at night. Full to 60 degrees from straight down, a fourteenth of it
+    // at the lamp's own height, none from 6 degrees above that. Lanterns and low lamps are glasses that glow and shine all round.
+    // VIBE_STREET_LAMPS_ROUND=1: all round, as before.
+    static const bool round_street = env_on("VIBE_STREET_LAMPS_ROUND");
+    if (!white && !candle && !round_street && li > 0.9f * lamp_strength::kStreet * night) { L.dir = glm::vec3(0.0f, -1.0f, 0.0f); L.cos_outer = -0.10f; L.cos_inner = 0.50f; }
     return L;
 }
 
@@ -593,11 +600,12 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
     static std::vector<LightIn> all;
     all.clear();
     const int used = int(d.lamp_info.y + 0.5f);
+    const float night = env_ && env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(4.0f, 16.0f, rt_.sun_pitch_deg);
     for (int k = 0; k < used && k < int(std::size(d.lamp_lights)); ++k)
-        if (d.lamp_lights[k].w != 0.0f) all.push_back(lamp_light(d.lamp_lights[k], ((g_white_slots >> k) & 1u) != 0u, k));
+        if (d.lamp_lights[k].w != 0.0f) all.push_back(lamp_light(d.lamp_lights[k], ((g_white_slots >> k) & 1u) != 0u, k, night));
     g_extra_white.resize(g_extra.size(), 0);
     for (size_t i = 0; i < g_extra.size(); ++i)
-        if (g_extra[i].w != 0.0f) all.push_back(lamp_light(g_extra[i], g_extra_white[i] != 0, -1));
+        if (g_extra[i].w != 0.0f) all.push_back(lamp_light(g_extra[i], g_extra_white[i] != 0, -1, night));
     // (the glow lights: gun flashes, laser bolts, the aircraft's flames - fx_light_col.a 1, with a
     //  shadow ray; tracers without. As the old loops: (1 - d / r)^2, wrapped N.L, no highlight.)
     const int fxn = int(d.ripple_info.w + 0.5f);
