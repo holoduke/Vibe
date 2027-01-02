@@ -3,6 +3,7 @@
 
 #include "engine/cloth_lines.h"
 #include "engine/hair_line.h"
+#include "engine/kit_fit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -198,4 +199,38 @@ TEST_CASE("a point that looks against its triangles is turned back", "[clothline
     REQUIRE(std::abs(v[5].normal.z - long_as) < 1e-4f);
     REQUIRE(v[6].normal.z == 1.0f);
     REQUIRE(cloth_lines::stray_normals(v, idx) == 0);
+}
+
+TEST_CASE("a soldier's vest is brought in to the jacket, his helmet down over the neck", "[clothlines]") {
+    std::vector<Vertex> v;
+    std::vector<uint32_t> idx;
+    const auto tube = [&](float radius, float low, float high, glm::vec2 uv) {
+        const uint32_t at = uint32_t(v.size());
+        for (int y = 0; y <= 12; ++y) for (int a = 0; a < 48; ++a) {
+            const float t = 6.2831853f * float(a) / 48.0f;
+            Vertex p{};
+            p.normal   = { std::sin(t), 0.0f, -std::cos(t) };
+            p.position = p.normal * radius + glm::vec3(0.0f, low + (high - low) * float(y) / 12.0f, 0.0f);
+            p.uv       = uv;
+            v.push_back(p);
+        }
+        for (uint32_t y = 0; y < 12; ++y) for (uint32_t a = 0; a < 48; ++a) {
+            const uint32_t i = at + y * 48 + a, j = at + y * 48 + (a + 1) % 48;
+            for (uint32_t k : { i, j, j + 48, i, j + 48, i + 48 }) idx.push_back(k);
+        }
+        return at;
+    };
+    tube(0.17f, 0.98f, 1.58f, { 104.55f, 0.80f });
+    REQUIRE(kit_fit::fit(v, idx, 1.0f) == 0);                                // a jacket alone: nobody's vest
+    const uint32_t vest = tube(0.25f, 1.06f, 1.40f, { 104.44f, 0.80f }), helmet = tube(0.11f, 1.79f, 1.90f, { 104.38f, 0.87f });
+    REQUIRE(kit_fit::fit(v, idx, 1.0f) == int(v.size() - vest));
+    for (uint32_t i = vest; i < helmet; ++i) {
+        const float r = std::hypot(v[i].position.x, v[i].position.z);
+        REQUIRE(r > 0.177f);
+        REQUIRE(r < 0.200f);
+    }
+    float front = 9.0f, back = 9.0f;
+    for (uint32_t i = helmet; i < v.size(); ++i) (v[i].position.z < 0.0f ? front : back) = std::min(v[i].position.z < 0.0f ? front : back, v[i].position.y + (std::abs(v[i].position.x) > 0.02f ? 1.0f : 0.0f));
+    REQUIRE(front > 1.785f);
+    REQUIRE(back < 1.76f);
 }

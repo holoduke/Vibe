@@ -6,11 +6,11 @@
 People who stood about played one of a few recorded idles, all with their feet 30 cm apart, their weight in the middle,
 and hands that lay next to what they should lie on: every body of the cast has other shoulders, another belly, other
 arms than the one the clip was made on. Now a posture is **a list of what touches what**, solved on the body that is
-drawn: 65 postures, each also the other way round.
+drawn: 68 postures (three of them for a soldier in his vest), each also the other way round.
 
 | What | Where |
 |---|---|
-| The postures: 13 ways to put the legs, 65 rows of legs + arms + head | `assets/character/stances.txt` (its head explains the columns) |
+| The postures: 13 ways to put the legs, 68 rows of legs + arms + head | `assets/character/stances.txt` (its head explains the columns) |
 | One posture on one body: pelvis over the foot that carries, legs, spine, head, each hand on its place | `src/anim/stance.{h,cpp}` `solve()` |
 | From one to the next: the weight leaves a foot, that foot steps, the weight comes; the arms on their own clocks | `src/anim/stance_layer.{h,cpp}` `Change` |
 | The same in the animator: instead of a clip, before the breath, the look and the face | `stance_layer.cpp` `CharacterAnimator::stand` |

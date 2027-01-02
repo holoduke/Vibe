@@ -48,6 +48,7 @@ enum class Arm : uint8_t {
     Chin,           // at the chin
     Prop,           // across the front, under the elbow of the arm at the chin
     Flat,           // flat on the belly
+    Vest,           // on the chest, the fingers over the front edge of a soldier's vest
     Count
 };
 constexpr int kArms = int(Arm::Count);
@@ -69,6 +70,7 @@ enum Who : uint32_t {
     kOld     = 1u << 6,
     kCold    = 1u << 7,      // cold, or ill at ease
     kPhone   = 1u << 8,      // the arm over the free leg holds a phone before him
+    kKit     = 1u << 9,      // needs a soldier's vest
 
 };
 

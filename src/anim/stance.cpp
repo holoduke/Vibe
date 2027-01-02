@@ -221,7 +221,7 @@ void leg(Solver& S, int s, vec3 ankle, float yaw, float pitch) {
 }  // namespace
 
 const char* name_of(Arm a) {
-    static constexpr const char* k[kArms] = { "hang", "clip", "pocket", "pocket_thumb", "hook", "hip", "hip_back", "back_pocket", "behind", "low", "low_hold", "belly", "under", "over", "hold_elbow", "hold_arm", "chin", "prop", "flat" };
+    static constexpr const char* k[kArms] = { "hang", "clip", "pocket", "pocket_thumb", "hook", "hip", "hip_back", "back_pocket", "behind", "low", "low_hold", "belly", "under", "over", "hold_elbow", "hold_arm", "chin", "prop", "flat", "vest" };
     return int(a) < kArms ? k[int(a)] : "?";
 }
 Anchor anchor_of(Arm a) {
@@ -376,6 +376,11 @@ void solve(const Body& b, const Stance& s, bool left, const Own& own, const std:
             const float y = pos(J.spine[1]).y - 0.015f * size;
             const auto m = S.skin(at_height(y), hips_r * vec3((k ? 1.0f : -1.0f) * 0.10f, 0.0f, -1.0f));
             S.lay(k, m.p + m.n * (kSkin + 0.002f), hips_way(k, -0.95f, -0.10f, 0.0f), -m.n, hips_way(k, 0.80f, -0.50f, -0.50f), true, 44.0f, 28.0f);
+            break; }
+        case Arm::Vest: {      // (2027-01-02: what soldiers do with idle hands - over the pouches there is no folding them, nor on a hip)
+            const float y = pos(J.arm[k]).y - 0.115f * size;      // (high: lower down the elbows stand out like wings)
+            const auto m = S.skin(at_height(y), chest_way(k, 0.60f, 0.0f, 0.80f));
+            S.lay(k, m.p + m.n * (kSkin + 0.006f), chest_way(k, -0.45f, 0.89f, 0.0f), -m.n, chest_way(k, 0.30f, -0.95f, 0.05f), true, 50.0f, 28.0f);
             break; }
         case Arm::Under: {
             const float y = glm::mix(pos(J.spine[1]).y, pos(J.spine[2]).y, 0.38f);
@@ -630,7 +635,7 @@ HandPose fingers(Arm a, uint32_t who, int side, float time) {
     case Arm::Pocket: case Arm::BackPocket: f = InPocket; break;
     case Arm::PocketThumb: case Arm::Hook: f = OnFront; break;
     case Arm::Hip: case Arm::HipBack: f = OnHip; break;
-    case Arm::LowHold: f = Holds; break;
+    case Arm::LowHold: case Arm::Vest: f = Holds; break;
     case Arm::Behind: case Arm::Low: case Arm::Belly: case Arm::Flat: f = Lies; break;
     case Arm::Over: case Arm::HoldElbow: case Arm::HoldArm: case Arm::Prop: f = RoundArm; break;
     case Arm::Under: f = Tucked; break;
@@ -674,7 +679,7 @@ bool set(Stance& s, std::string_view key, std::string_view v) {
     if (key == "on") return arm_named(v, s.arm_on);
     if (key == "off") return arm_named(v, s.arm_off);
     if (key == "who") {
-        static constexpr std::pair<const char*, uint32_t> kWho[] = { { "tidy", kTidy }, { "casual", kCasual }, { "man", kMan }, { "woman", kWoman }, { "pockets", kPockets }, { "listen", kListen }, { "old", kOld }, { "cold", kCold }, { "phone", kPhone } };
+        static constexpr std::pair<const char*, uint32_t> kWho[] = { { "tidy", kTidy }, { "casual", kCasual }, { "man", kMan }, { "woman", kWoman }, { "pockets", kPockets }, { "listen", kListen }, { "old", kOld }, { "cold", kCold }, { "kit", kKit }, { "phone", kPhone } };
         while (!v.empty()) {
             const size_t c = v.find(','); const std::string_view w = v.substr(0, c); bool have = false;
             for (const auto& [nm, bit] : kWho) if (w == nm) { s.who |= bit; have = true; }

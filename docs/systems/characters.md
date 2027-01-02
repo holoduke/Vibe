@@ -2069,6 +2069,15 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
 - **Soldiers** (2027-01-02). Vest, pouches and helmet cover are olive drab (`people.glsl`, one tile of the wardrobe: its picture has cream webbing on black
   mesh, 30 to 1). The shirt's collar under the jacket is olive too, not a passer-by's colour (`player_body.cpp`). `tools/character/helmet_hair.py`: no hair
   through the helmet, what hangs out below its rim stays; run it after those three's hair is cooked, then `head_maps.py`.
+  **They looked odd because of the shape of their kit** (the owner): a vest 51 x 43 cm at the waist over a jacket of 42 x 34, like a bell, and a helmet that sat on top of
+  the head. `src/engine/kit_fit.{h,cpp}` refits both as the body is read, before anything of `cloth_lines.h` (the files stay as cooked): the vest lies about 1 cm off the
+  jacket, each pouch moves in one piece with the cloth behind it, the helmet is wider, sits lower at the sides and the back and stays over the brows in front; what thinning left of the
+  shirt's collar stood up beside the neck in splinters and is left out. They also stood with folded arms through their pouches: a soldier takes only postures
+  that leave the belly free, and three with a hand on the front edge of the vest (`vest` in `stances.txt`, `Ask::kit` in `npc/stand_pick.h`). The camouflage has
+  a texel for every 2 mm; `people.glsl` sharpens what differs from round about, or the blots run into one another close by.
+  Judge people like these from 4 m or more: from 2 m a wide lens makes the head big and the legs short.
+- **A line along the lashes** (`people.glsl`, near program, 2027-01-02): the edge of the upper lid is dark where the lashes grow, the lower one faintly; men and women alike.
+  Without it an eye stood in the face without an edge. Brows of dark hair are 1.3 times as strong as the picture has them (were 1.9).
 - **A fringe does not grow on the forehead** (`head_maps.py hairlines`, 2027-01-02): the shade of hair on the skin ended 2 cm above the brows under every fringe,
   in a brown band with a step. Hair that grows lies within 3 mm of the skin and a fringe hangs 4 - 10 mm off it: that gives each haircut its own hairline.
 - **Front teeth are mouth**: the two upper ones lie so far forward that they counted as no mouth at all and took the shade of a surface out of doors - two dark blocks behind nearly closed lips. All teeth count as 0.22 deep at least.

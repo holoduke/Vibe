@@ -178,7 +178,7 @@ StancesSys::Stands StancesSys::stands(const npc::View& v, const PersonLook& look
     static const char* kTest = std::getenv("VIBE_TEST_POSTURE");      // VIBE_TEST_POSTURE=<row>[,<frames>[,<by>]]: whoever stands about takes the postures of stances.txt from that row on (0 frames: keeps it)
     if (!kTest && had.ok && had.key == key && had.cast == v.cast) return had.s;
     sl::Ask a; a.who = uint32_t(v.id); a.clock = clock; a.listens = listens || talks; a.woman = look.female;
-    a.tidy = tidy;
+    a.tidy = tidy; a.kit = npc::dress_of(v.look) == npc::Dress::Soldier;
     const glm::vec3 hair(look.row[1]); const float grey = (hair.r + hair.g + hair.b) / 3.0f; a.old = look.mh >= 0 && grey > 0.16f && hair.r - hair.b < 0.35f * grey;
     a.pockets = pockets(look);
     if (const uint8_t item = v.item & 15) a.busy = item == uint8_t(npc::Item::Clipboard) || item == uint8_t(npc::Item::Tablet) ? 3 : 2;

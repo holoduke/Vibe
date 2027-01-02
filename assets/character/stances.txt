@@ -5,9 +5,9 @@
 #
 # "on" is the side of the leg that carries, "off" the other one; every row is also played the other way round.
 #   arms:  hang clip pocket pocket_thumb hook hip hip_back back_pocket behind low low_hold belly under over
-#          hold_elbow hold_arm chin prop flat
+#          hold_elbow hold_arm chin prop flat vest
 #   who:   tidy (also in uniform) casual man woman old cold listen (also while listening) pockets (needs trouser pockets)
-#          phone (the free side's hand holds a phone before him)
+#          phone (the free side's hand holds a phone before him) kit (needs a soldier's vest)
 #   often  how often against the others (1)
 #   carry  0 both legs carry .. 1 one leg        apart, ahead  centimetres between the heels; the free foot forward (- back)
 #   toe, toe2  degrees the carrying, the free foot is turned out            heel  the free heel raised 0 .. 1     bend  the carrying knee
@@ -107,3 +107,8 @@ stance phone_pocket      legs=rest_far  on=pocket off=hang who=casual,man,phone,
 stance phone_even        legs=even_one  on=hang off=hang who=casual,phone slouch=9 pitch=-24
 stance phone_elbow       legs=rest_near on=under      off=hang who=casual,woman,phone slouch=5 pitch=-24
 stance phone_crossed     legs=crossed   on=hang off=hang who=casual,phone slouch=6 often=0.6 pitch=-24
+
+# a soldier in his vest (2027-01-02): the hands on its front edge
+stance vest                 legs=ease      on=vest off=vest who=tidy,kit,listen often=1.2 round=-3
+stance vest_rest            legs=rest      on=vest off=vest who=tidy,kit,listen often=1.4
+stance vest_one             legs=rest_near on=hang off=vest who=tidy,kit,listen often=3.2

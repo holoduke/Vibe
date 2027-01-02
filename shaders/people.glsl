@@ -1240,6 +1240,16 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
                 vec2 at = vec2(float(id % cols), float(id / cols));
                 vec3 cheek = textureLod(u_albedo[kPeopleMhSlot], (at + vec2(0.164, 0.39)) * s, 5.0).rgb, shade = textureLod(u_albedo[kPeopleMhSlot], auv, 4.0).rgb;
                 c.rgb *= pow(clamp(cheek * 0.92 / max(shade, vec3(1e-3)), 1.0, 6.0), vec3(0.55 * lid));
+#ifndef PEOPLE_FAR
+                // (THE LASH LINE, 2027-01-02: the roots of a hundred and fifty lashes make the upper lid's edge a dark line, two millimetres of it; the
+                //  cards alone were crumbs, and an eye without that edge is a doll's. The lids' edges lie at the same place of every head's picture.
+                //  Thicker outward; the lower one faint. Thinner than a pixel it is that much paler.)
+                float ex = (abs(uv.x - 0.249) - 0.0595) / 0.0215, pix = 0.7 * (abs(pdu1.y) + abs(pdu2.y));
+                float wu = 0.0036 + 0.0010 * clamp(ex, -1.0, 1.0), wl = 0.0026;
+                float up = (1.0 - smoothstep(0.45, 1.0, abs(uv.y - 0.3738 - 0.0022 * ex * ex * ex * ex) / (wu + pix))) * (1.0 - smoothstep(0.80, 1.08, abs(ex))) * wu / (wu + pix);
+                float lo = (1.0 - smoothstep(0.35, 1.0, abs(uv.y - 0.3893 + 0.0025 * ex * ex * ex * ex) / (wl + pix))) * (1.0 - smoothstep(0.70, 1.05, abs(ex))) * (0.55 + 0.45 * clamp(ex, -1.0, 1.0)) * wl / (wl + pix);
+                c.rgb = mix(c.rgb, min(L1.rgb * 0.30 + vec3(0.006), vec3(0.050, 0.034, 0.026)), 0.85 * up + 0.38 * lo);
+#endif
             }
         }
         g_people_mat = 4;
@@ -1346,6 +1356,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         float beyond = smoothstep(0.03, 0.09, length(lean));
         c.rgb = mix(c.rgb, vec3(0.70), beyond);
         nm.rgb = mix(nm.rgb, vec3(0.5, 0.5, 0.8), beyond);
+    }
+    // A PRINTED CAMOUFLAGE HAS EDGES (2027-01-02): the jacket's and the trousers' pictures have a texel for every two millimetres, and close by
+    // the blots ran into one another like water colours. What differs from round about differs more.
+    if (part == 10 && tile.y == 6 && (tile.x == 4 || tile.x == 5)) {
+        const vec3 about = textureGrad(u_albedo[kPeopleMhSlot + 1], uv, pdu1 + vec2(0.0006, 0.0), pdu2 + vec2(0.0, 0.0006)).rgb;
+        c.rgb = clamp(c.rgb + 1.15 * (c.rgb - about), about * 0.45, about * 1.8);
     }
     // CHECKS AND STRIPES ARE WOVEN IN (2027-01-02): what is dyed and what is not ends at a thread. The shirt's picture has a texel for every
     // millimetre and a bit, and from a metre off its checks ran into one another over four pixels. Near by the edge is a pixel wide.
@@ -1558,7 +1574,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  brown 0.076 -> 0.14 (was 0.046), black 0.012 -> 0.023, blond 0.35 -> 0.30. And three quarters of the cards'
         //  coverage: single hairs over the shade painted under them, not a dotted bar. The lashes stay deep.)
         // (2027-01-02: each hair of a brow its own shade and pigment too, as on the head - people_hair_pigment)
-        if (part == 5) return people_hair_pigment(people_hair_tone(L1.rgb), mix(c.g, 0.5, 0.6 * fine_far), 0.3) * mix(1.0, c.r * 2.0, mix(0.7, 0.25, fine_far)) * mix(1.9, 0.85, smoothstep(0.03, 0.30, L1.r)) + vec3(0.004);
+        if (part == 5) return people_hair_pigment(people_hair_tone(L1.rgb), mix(c.g, 0.5, 0.6 * fine_far), 0.3) * mix(1.0, c.r * 2.0, mix(0.7, 0.25, fine_far)) * mix(1.3, 0.85, smoothstep(0.03, 0.30, L1.r)) + vec3(0.004);      // (1.3, was 1.9: the hair itself is drawn darker since, and a dark head had a fair one's brows)
         return L1.rgb * 0.30 + vec3(0.006);
     }
     if (part == 6) {                           // the eyes: the MetaHuman's own iris and white, wet
