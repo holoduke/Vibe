@@ -174,7 +174,7 @@ TEST_CASE("Enhanced wood handles shrubs without adding tree roots or garden draw
     }
     for (float distance : {1.f,75.f,150.f}) {
         for (unsigned level : {1u,3u,5u,7u,8u})
-            CHECK(plant_stem_level(level,2.f,distance,1.f,1080.f)==shrub_stem_level(level,distance,1.f,1080.f));
+            CHECK(plant_stem_level(level,2.f,distance,1.f,1080.f,0.f)==shrub_stem_level(level,distance,1.f,1080.f,0.f));
     }
     for (bool river : {false,true}) {
         auto options=river?ez_preset_river_shrub():ez_preset_bush();
@@ -1354,20 +1354,20 @@ TEST_CASE("veglod: detail falls smoothly with size and never under its floor", "
 
 TEST_CASE("veglod: a shrub only omits stems after their width has faded to zero", "[veglod]") {
     using veglod::shrub_stem_level;
-    CHECK(shrub_stem_level(8, 1.f, 1.f, 1080.f) == 6);
-    CHECK(shrub_stem_level(8, 75.f, 1.f, 1080.f) == 7);
-    CHECK(shrub_stem_level(8, 150.f, 1.f, 1080.f) == 8);
-    CHECK(shrub_stem_level(8, 150.f, 1.f, 0.f) == 6);
+    CHECK(shrub_stem_level(8, 1.f, 1.f, 1080.f, 0.f) == 6);
+    CHECK(shrub_stem_level(8, 75.f, 1.f, 1080.f, 0.f) == 7);
+    CHECK(shrub_stem_level(8, 150.f, 1.f, 1080.f, 0.f) == 8);
+    CHECK(shrub_stem_level(8, 150.f, 1.f, 0.f, 0.f) == 6);
     for (unsigned h : {359u, 540u, 799u, 1080u, 2160u, 4320u}) {
-        for (float scale : {.1f, 1.f, 2.7f, 10.f}) {
+        for (float winter : {0.f, .5f, 1.f}) for (float scale : {.1f, 1.f, 2.7f, 10.f}) {
             for (unsigned target = 0; target < 9; ++target) {
                 unsigned prev = std::min(target, 6u);
                 for (float d = .1f; d < 3800.f; d *= 1.075f) {
-                    unsigned lod = shrub_stem_level(target, d, scale, float(2 * ((h + 1) / 2)));
+                    unsigned lod = shrub_stem_level(target, d, scale, float(2 * ((h + 1) / 2)), winter);
                     REQUIRE(lod >= prev);
                     REQUIRE(lod <= target);
                     const float radius = veglod::shrub_stem_radius(lod);
-                    REQUIRE(2.f * radius * scale / (2.f * d / float(h)) < 0.45f);
+                    REQUIRE(2.f * radius * scale / (2.f * d / float(h)) < 0.24f - 0.18f * winter);      // (veg.vert's own line)
                     prev = lod;
                 }
             }
@@ -1382,18 +1382,18 @@ TEST_CASE("veglod: tree branch culling preserves every visible tube and the pare
         for (unsigned target = 0; target < veglod::kDrawBuckets; ++target) {
             const float r = tree_stem_radius(target, pine);
             const auto parent = target < 3 ? target : unsigned(2 * veglod::bucket_mesh(target));
-            CHECK(tree_stem_level(target, pine, 200.f, 1.f, 0.f) == parent);
+            CHECK(tree_stem_level(target, pine, 200.f, 1.f, 0.f, 0.f) == parent);
             CHECK((r > 0.f) == (parent != target));
             for (unsigned h : {359u, 540u, 1080u, 2161u, 4320u}) {
-                for (float scale : {.15f, 1.f, 3.5f}) {
+                for (float winter : {0.f, .5f, 1.f}) for (float scale : {.15f, 1.f, 3.5f}) {
                     unsigned prev = parent;
                     const float bound = float(2 * ((h + 1) / 2));
-                    for (float d = .25f; d < 8500.f; d *= 1.19f) {
-                        unsigned lod = tree_stem_level(target, pine, d, scale, bound);
+                    for (float d = .25f; d < (winter > 0.f ? 36000.f : 8500.f); d *= 1.19f) {      // (a bare limb stays in the list far longer)
+                        unsigned lod = tree_stem_level(target, pine, d, scale, bound, winter);
                         REQUIRE((lod >= prev && lod <= target));
                         REQUIRE(veglod::bucket_mesh(lod) == veglod::bucket_mesh(target));
                         const float diameter = 2.f * tree_stem_radius(lod, pine) * scale / (2.f * d / float(h));
-                        REQUIRE(diameter < (pine ? .12f : .45f));
+                        REQUIRE(diameter < (pine ? .12f : .24f - .18f * winter));
                         prev = lod;
                     }
                     CHECK(prev == target);
@@ -1512,7 +1512,7 @@ TEST_CASE("veglod: shrub fades reuse the far mesh allocation after replanting", 
             REQUIRE(capacity==6*n);
             for (unsigned lod : {2u,4u,6u}) {
                 REQUIRE(wood_transition(lod,2.f,0.f));
-                const auto fine=plant_stem_level(lod-1,2.f,1.f,1.f,1080.f);
+                const auto fine=plant_stem_level(lod-1,2.f,1.f,1.f,1080.f,0.f);
                 REQUIRE(draws[wood+fine].indexCount==6);
                 for (unsigned close=0;close<=n;++close) {
                     std::vector<bool> used(capacity);

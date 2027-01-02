@@ -50,7 +50,7 @@ layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Group
 layout(push_constant) uniform PC {
     vec4 planes[6];
     vec4 cam;        // .xyz eye, .w pixels-per-radian
-    vec4 params;     // .x count, .y max dist, .z LOD bias, .w occlusion mode (hiz_test.glsl: 0 off, 1 old test, else HIZ_* bits)
+    vec4 params;     // .x count, .y max dist, .z LOD bias, .w occlusion mode (hiz_test.glsl: 0 off, 1 old test, else HIZ_* bits) + 0.49 x how much it is winter
     mat4 prev_vp;    // previous frame view-proj (Hi-Z reprojection)
     vec4 hiz;        // .xy hiz level-0 size, .z mip count, .w the bounding radius (px) below which a tree is its baked card (0: 7)
     float tri_budget; // triangles per pixel of the crown's disc (0: none)
@@ -108,6 +108,7 @@ void emit_at(uint b, uint lod, uint id, uint f) {
 void emit(uint a, uint lod, uint id, uint f) {
     emit_at(a * kLods + lod, lod, id, f);
 }
+float pc_winter() { return min(fract(pc.params.w) / 0.49, 1.0); }
 // Submit only the outgoing wood. The incoming draw owns all the leaves.
 // The fine and coarse draws split the same mesh coverage even while a
 // billboard is fading in. Use the same stem safety test as the finer LOD.
@@ -117,7 +118,7 @@ void emit_wood(uint a,uint lod,uint id,uint word,float detail,float rootPixels,
     uint mesh=(word>>10u)&511u;
     uint cut=wood_cut(share,mesh==0u?511u:mesh);
     if (cut!=0u) {
-        uint fine=plant_stem_level(lod-1u,species,foot,scale,2.*pc.hiz.y);
+        uint fine=plant_stem_level(lod-1u,species,foot,scale,2.*pc.hiz.y,pc_winter());
         uint draw=uint(cmd.length())/5u-wood_levels*archCount()+a*wood_levels+fine;
         if (cmd[draw*5u]!=0u) {
             emit_at(draw,fine,id|0x80000000u,(word&~(511u<<10u))|(cut<<10u));
@@ -330,7 +331,7 @@ void main() {
         // independent of the detail bias and crown's bounding sphere.
         if (lod >= 3u && ((lod & 1u) != 0u || lod == 8u)) {
             float foot = distance(I.pos_scale.xyz, pc.cam.xyz);
-            lod = plant_stem_level(lod, ai.w, foot, s, 2.0 * pc.hiz.y);
+            lod = plant_stem_level(lod, ai.w, foot, s, 2.0 * pc.hiz.y, pc_winter());
         }
         // (VIBE_VEG_FORCE_LOD: one level for all - 0 .. 3 the built meshes, 4 the card, for the trees that have one)
         uint forced = (pc.flags >> 9) & 7u;

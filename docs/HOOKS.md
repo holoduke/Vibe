@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1575 hooks.
+1576 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -115,7 +115,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_CROWD_CAM` | `engine/vk_engine/npc_world.cpp` | VIBE_CROWD_CAM | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_DEBRIS_OLD` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_DEBUG_MBRICKS` | `anim/mbricks_planner.cpp` | VIBE_DEBUG_MBRICKS=1: every call of the player's MotionBricks planner on stderr (wish, the target window picked) |  |
-| `VIBE_DEBUG_NEAR_OCC` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/render/deferred_lighting.cpp` | VIBE_DEBUG_NEAR_OCC=<2..4>); a view of VIBE_TEST_VIEWS sets it too (game_loop_test.cpp | 2027-01-02: streets of houses, and no light for helpers |
+| `VIBE_DEBUG_NEAR_OCC` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/render/deferred_lighting.cpp` | VIBE_DEBUG_NEAR_OCC=<2..4>); a view of VIBE_TEST_VIEWS sets it too (game_loop_test.cpp | Close up: brows, lashes, eyes, sockets, foreheads, yarn (2027-01-02) |
 | `VIBE_DEBUG_REFL_CAUSTICS` | `engine/vk_engine/water/water_sim.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_DEBUG_SOLVER` | `engine/vk_engine/water/water_solver.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_DEBUG_STREAM_EDGE` | `engine/vk_engine/water/terrain_water_pass.cpp`, `engine/vk_engine/water/water_wet.cpp` | its colours are in the full build only | Terrain round of 2026-11-27: bolts on all ground, the far woods, sandy stones, plant roots, the river re-dug |
@@ -1565,6 +1565,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_VEG_RT_NO_MEDIUM` | `engine/vk_engine/render/rt.cpp` |  |  |
 | `VIBE_VEG_RT_OLD_PICK` | `engine/vk_engine/render/rt.cpp` | VIBE_VEG_RT_OLD_PICK=1: every pick of the traced trees is a new list and a full build, as before 2026-12-10 (to compare) | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
 | `VIBE_VEG_TRI_PX` | `engine/vk_engine/nature/vegetation.cpp` |  | 2026-12-24: where the frame goes now, and what was changed |
+| `VIBE_VEG_WHOLE_FEET` | `engine/vk_engine/nature/vegetation.cpp` | VIBE_VEG_WHOLE_FEET=1: far trees keep all their roots - a before picture | What a far tree spends its triangles on (2027-01-02) |
 | `VIBE_VK_13` | `engine/vk_engine/core/setup.cpp` |  | Vulkan 1.4 (2026-12-03) |
 | `VIBE_VK_VALIDATION` | `engine/vk_engine/core/setup.cpp`, `engine/vk_engine/internal.h` | VIBE_VK_VALIDATION=sync keeps the CPU checks without instrumenting shaders. | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_VRAM_LIMIT` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | One director for all streamers, and models in tiers of detail (2026-12-25) |

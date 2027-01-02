@@ -305,7 +305,24 @@ void PlantsSys::init_vegetation_data(const Heightmap& hm) {
             progressive.after+=stats.after;
         }
     }
-    if (progressive.ranges) {
+    // (the roots of the lists that are only drawn: as fine as their nearest distance can show - engine/veg_root_lod.h)
+    static const bool whole_feet = std::getenv("VIBE_VEG_WHOLE_FEET") != nullptr;      // VIBE_VEG_WHOLE_FEET=1: far trees keep all their roots - a before picture
+    std::vector<uint32_t> foot_tris(eng.veg_arch_.size(), 0);
+    if (!whole_feet) jobs::parallel_for(int(eng.veg_arch_.size()), 1, [&](int first, int end) {
+        for (int a = first; a < end; ++a) {
+            const auto& model = eng.veg_arch_[a];
+            if (model.species > 1 || model.garden >= 0) continue;
+            const size_t at = size_t(a) * kVegDrawLods;
+            const float full = float(eng.veg_cmd_template_[at].indexCount) / 3.0f;
+            for (int b = 3; b < veglod::kDrawBuckets; ++b)
+                if (veglod::bucket_filtered(b))
+                    foot_tris[size_t(a)] += veglod::far_foot<Vertex>(verts, idx, eng.veg_lod_ranges_[at + size_t(b)], eng.veg_cmd_template_[at + size_t(b)],
+                                                                     veglod::foot_error(b, model.radius, full, veg_tri_budget()), b == veglod::kDrawBuckets - 1);
+        }
+    });
+    const size_t feet = std::accumulate(foot_tris.begin(), foot_tris.end(), size_t(0));
+    if (feet) log::infof("[veg] far trees' feet: %zu root triangles fewer", feet);
+    if (progressive.ranges || feet) {
         forest_lod::pack(idx,eng.veg_lod_ranges_,eng.veg_cmd_template_);
         log::infof("[forest] progressive wood: %zu schedules, %zu ranges, %zu -> %zu branch triangles",
                    progressive.schedules,progressive.ranges,progressive.before,progressive.after);
@@ -779,7 +796,7 @@ void PlantsSys::cull_vegetation(VkCommandBuffer cmd) {
     pc.cam = glm::vec4(fv.eye_pos, ppr);
     const uint32_t regular = eng.veg_cluster_count_ ? eng.veg_cluster_first_ : eng.veg_count_;     // (clustered rocks: cull_clusters)
     pc.params = glm::vec4(float(regular), std::min(eng.object_far_, eng.rt_.tree_draw_distance), std::max(0.25f, eng.rt_.veg_lod_bias) * veg_lod_res_scale(),
-                          eng.occl_mode_);
+                          std::floor(eng.occl_mode_) + 0.49f * glm::clamp(eng.season_w_[3], 0.0f, 1.0f));      // (the push range is full: the winter rides on the mode's fraction - veg_cull.comp pc_winter)
     pc.tree_pixels = veglod::tree_pixels(float(eng.swapchain_extent_.height), fv.proj[1][1], pc.params.z, veglod::hook_no_fade());
     pc.flags |= 128u;  // ArchInfo includes the fitted plant bounds.
     if (veg_flat_cards_ready()) pc.flags |= 64u;
@@ -878,7 +895,7 @@ void PlantsSys::cull_vegetation(VkCommandBuffer cmd) {
                             if (veglod::hook_seven_buckets()) db = std::min(db, veglod::kLastBuilt);
                             if (db >= 3 && veglod::bucket_filtered(db)) {
                                 const float foot = glm::distance(glm::vec3(v.pos_scale), fv.eye_pos);
-                                db = int(veglod::plant_stem_level(db, float(eng.veg_arch_[a].species), foot, v.pos_scale.w, 2.f * pc.hiz.y));
+                                db = int(veglod::plant_stem_level(db, float(eng.veg_arch_[a].species), foot, v.pos_scale.w, 2.f * pc.hiz.y, glm::clamp(eng.season_w_[3], 0.0f, 1.0f)));
                             }
                             double submitted = (b.mesh ? double(eng.veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0 : 0.0)
                                              + (b.card ? 2.0 : 0.0);
@@ -886,7 +903,7 @@ void PlantsSys::cull_vegetation(VkCommandBuffer cmd) {
                                 const float rootPx=ppr*v.pos_scale.w*veglod::inst_dither(v.rot_arch_phase.z)/std::max(d-r,.001f);
                                 if (veglod::wood_share(db,detail,rootPx)) {
                                     const float foot=glm::distance(glm::vec3(v.pos_scale),fv.eye_pos);
-                                    const auto fine=veglod::plant_stem_level(db-1,float(eng.veg_arch_[a].species),foot,v.pos_scale.w,2.f*pc.hiz.y);
+                                    const auto fine=veglod::plant_stem_level(db-1,float(eng.veg_arch_[a].species),foot,v.pos_scale.w,2.f*pc.hiz.y,glm::clamp(eng.season_w_[3],0.f,1.f));
                                     const size_t first=eng.veg_cmd_template_.size()-eng.veg_arch_.size()*veglod::wood_levels;
                                     submitted+=double(eng.veg_cmd_template_[first+a*veglod::wood_levels+fine].indexCount)/3.;
                                 }
