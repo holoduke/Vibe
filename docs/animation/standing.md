@@ -6,11 +6,11 @@
 People who stood about played one of a few recorded idles, all with their feet 30 cm apart, their weight in the middle,
 and hands that lay next to what they should lie on: every body of the cast has other shoulders, another belly, other
 arms than the one the clip was made on. Now a posture is **a list of what touches what**, solved on the body that is
-drawn: 68 postures (three of them for a soldier in his vest), each also the other way round.
+drawn: 74 postures (nine of them for a soldier in his vest), each also the other way round.
 
 | What | Where |
 |---|---|
-| The postures: 13 ways to put the legs, 68 rows of legs + arms + head | `assets/character/stances.txt` (its head explains the columns) |
+| The postures: 13 ways to put the legs, 74 rows of legs + arms + head | `assets/character/stances.txt` (its head explains the columns) |
 | One posture on one body: pelvis over the foot that carries, legs, spine, head, each hand on its place | `src/anim/stance.{h,cpp}` `solve()` |
 | From one to the next: the weight leaves a foot, that foot steps, the weight comes; the arms on their own clocks | `src/anim/stance_layer.{h,cpp}` `Change` |
 | The same in the animator: instead of a clip, before the breath, the look and the face | `stance_layer.cpp` `CharacterAnimator::stand` |
@@ -79,6 +79,25 @@ point, wave), on the person's own body:
 To look at: `VIBE_NPC_GESTURE=-1` (everybody another gesture in turn), a ninth number of `VIBE_TEST_LINEUP` (`6`: they stand together and talk). To
 find hands in the air in the clips: `VIBE_TEST_AIR=1 vibe_anim_tests "[.airhands]"`. Tests `[reach]`. Cost: 28 people who all gesture at once 0.26 ms a
 frame more than 28 who stand.
+
+## Soldiers on guard, from film (2027-01-02)
+
+"Find more reference video for soldier postures." Looked at, about half an hour of film in the public domain (nothing of it is in the repository):
+[traffic control points, Virginia](https://www.dvidshub.net/video/950081) and [Washington](https://www.dvidshub.net/video/950003),
+[standing vigilant](https://www.dvidshub.net/video/950034), two days of a task force in Washington ([1](https://www.dvidshub.net/video/973901),
+[2](https://www.dvidshub.net/video/973904)), [a security set-up](https://www.dvidshub.net/video/949942), and with rifles an entry control point
+[of military police](https://www.dvidshub.net/video/999975) and [of an engineer battalion](https://www.dvidshub.net/video/931987). What they do:
+
+- **Both hands on the vest**, what was seen most: on the shoulder straps, or at the side of the chest behind the edge of the front panel. The hand is a loose
+  fist, its back to the front, half hidden. **The elbows hang**: beside the ribs at the height of the pouches, a hand's width from the body, never out like wings.
+- One hand there and the other hanging; the two hands together before the belt, with the forearms resting on the pouches; in a jacket's pockets; one hand on the belt.
+- In the stills looked at closely nobody stood with the hands behind the back, and nobody in a vest folded the arms.
+- Feet about as far apart as the shoulders, turned out a little, the weight on both or on one leg. In twos and threes they half face one another and look past each other.
+- With a rifle: on its sling before the body, muzzle down to the left, the right hand on the grip and the left one free or on the guard. A guard in the game holds his the same way.
+
+These are estimates by eye from single pictures, not measurements. In `stances.txt` they are `strap_*`, `vest_*` and `kit_belly_*`: `Arm::Strap` and `Arm::Vest` in `stance.cpp`
+put the palm on the measured outline of the vest itself, 6.5 and 13.5 cm under the shoulder joint, and the tests hold the upper arm within 48 degrees of hanging on every body. Hands behind the back come
+a third as often for a soldier as for others (`stand_pick.h`). Not built: hands in the jacket's pockets, a hand on the belt.
 
 ## At a phone
 

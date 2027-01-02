@@ -1,4 +1,5 @@
 // MetaHuman people (engine/mh_people.h): the cook's rig file, and the extra joints' rows worked out from the canonical pose.
+#include <algorithm>
 #include <bit>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -326,6 +327,23 @@ TEST_CASE("mh people: shoes suit the place, and stay the person's", "[mhpeople]"
     CHECK(std::popcount(seen(mhp::kCtxStreet, false)) >= 8);
     CHECK(std::popcount(seen(mhp::kCtxBeach, false)) >= 7);
     CHECK((seen(mhp::kCtxOffice, false) & (1u << 10 | 1u << 11)) == 0);      // (no beach colours at a desk)
+}
+
+TEST_CASE("mh people: hair on a man's arms, trunks for a man at the beach", "[mhpeople]") {
+    int hair[5] = {}; uint32_t trunks = 0;
+    for (uint32_t p = 1; p <= 2000; ++p) {
+        const int h = mhp::limb_hair(p, false), s = mhp::swim(p, mhp::kCtxBeach, false);
+        CHECK(h >= 1); CHECK(h <= 4); ++hair[std::clamp(h, 0, 4)];
+        CHECK(s >= 1); CHECK(s <= 16); trunks |= 1u << s;
+        CHECK(mhp::limb_hair(p, true) == 0); CHECK(mhp::swim(p, mhp::kCtxBeach, true) == 0); CHECK(mhp::swim(p, mhp::kCtxStreet, false) == 0);
+    }
+    for (int h = 1; h <= 4; ++h) CHECK(hair[h] > 100);
+    CHECK(std::popcount(trunks) == 16);
+    for (const glm::vec3 c : { glm::vec3(0.12f, 0.06f, 0.04f), glm::vec3(0.70f, 0.24f, 0.16f) }) CHECK(mhp::not_like_skin(c).b > mhp::not_like_skin(c).r);
+    for (const glm::vec3 c : { glm::vec3(0.45f, 0.04f, 0.05f), glm::vec3(0.68f, 0.67f, 0.63f), glm::vec3(0.02f, 0.02f, 0.02f), glm::vec3(0.58f, 0.36f, 0.10f) }) CHECK(mhp::not_like_skin(c) == c);
+    // (shaders/people_shoes.glsl takes these apart again: a float holds the largest of them and its freckles)
+    const float most = 2.0f * float(mhp::kShoeColours + 12 * (6 + 7 * (4 + 5 * 16))) + 0.5f;
+    CHECK(most < 65536.0f); CHECK(most - std::floor(most) == 0.5f);
 }
 
 TEST_CASE("mh people: nail polish - some women, more of them for an evening out, nobody in uniform", "[mhpeople]") {

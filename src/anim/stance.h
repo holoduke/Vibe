@@ -48,7 +48,8 @@ enum class Arm : uint8_t {
     Chin,           // at the chin
     Prop,           // across the front, under the elbow of the arm at the chin
     Flat,           // flat on the belly
-    Vest,           // on the chest, the fingers over the front edge of a soldier's vest
+    Vest,           // tucked in at the side of the chest, the fingers behind the edge of a soldier's vest
+    Strap,          // high on the vest's shoulder strap, the elbow down beside the ribs
     Count
 };
 constexpr int kArms = int(Arm::Count);

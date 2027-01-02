@@ -36,12 +36,13 @@ inline float liking(const anim::stance::Stance& s, const Ask& a, bool left, uint
     if (!(s.who & (a.tidy ? kTidy : kCasual))) return 0.0f;
     if (a.phone != ((s.who & kPhone) != 0) || (!a.pockets && (s.who & kPockets)) || (a.listens && !(s.who & anim::stance::kListen))) return 0.0f;
     if ((s.who & kKit) && !a.kit) return 0.0f;
-    if (a.kit) for (const Arm arm : { s.arm_on, s.arm_off })            // (no room there for folded arms, nor for a hand on the hip or the belly)
-        if (arm != Arm::Hang && arm != Arm::Behind && arm != Arm::Low && arm != Arm::LowHold && arm != Arm::Vest) return 0.0f;
+    if (a.kit) for (const Arm arm : { s.arm_on, s.arm_off })            // (no room there for folded arms, nor for a hand on the hip)
+        if (arm != Arm::Hang && arm != Arm::Behind && arm != Arm::Low && arm != Arm::LowHold && arm != Arm::Belly && arm != Arm::Vest && arm != Arm::Strap) return 0.0f;
     if (!a.old && (s.who & kOld) && !(s.who & (kMan | anim::stance::kListen))) return 0.0f;
     if (a.phone && !left) return 0.0f;                                   // (in the right hand: the left leg carries)
     for (int k = 0; k < 2; ++k) if ((a.busy >> k & 1) && arm_of(s, left, k) != Arm::Hang) return 0.0f;
     float w = s.often;
+    if (a.kit && s.arm_on == Arm::Behind) w *= 0.35f;                    // (on parade; on guard hardly ever)
     if (a.woman && (s.who & kMan) && !(s.who & kWoman)) w *= 0.2f;
     if (!a.woman && (s.who & kWoman) && !(s.who & kMan)) w *= 0.12f;
     if (s.who & kOld) w *= a.old ? 3.0f : 0.5f;

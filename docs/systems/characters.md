@@ -2073,9 +2073,16 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
   the head. `src/engine/kit_fit.{h,cpp}` refits both as the body is read, before anything of `cloth_lines.h` (the files stay as cooked): the vest lies about 1 cm off the
   jacket, each pouch moves in one piece with the cloth behind it, the helmet is wider, sits lower at the sides and the back and stays over the brows in front; what thinning left of the
   shirt's collar stood up beside the neck in splinters and is left out. They also stood with folded arms through their pouches: a soldier takes only postures
-  that leave the belly free, and three with a hand on the front edge of the vest (`vest` in `stances.txt`, `Ask::kit` in `npc/stand_pick.h`). The camouflage has
+  that go with a vest (`Ask::kit` in `npc/stand_pick.h`), nine of them his own and taken from film ([standing.md](../animation/standing.md#soldiers-on-guard-from-film-2027-01-02)). The camouflage has
   a texel for every 2 mm; `people.glsl` sharpens what differs from round about, or the blots run into one another close by.
   Judge people like these from 4 m or more: from 2 m a wide lens makes the head big and the legs short.
+- **Issued boots** (2027-01-02): black all over for soldiers as for other uniforms, sole too (`player_body.cpp`, `mhp::shoe_colour`).
+- **Bare arms, legs and chests** (2027-01-02; `people.glsl limb_skin`, near program only, not in mirrors): one even pink until now. The outer side of the arm is browner than the inner, elbows, knuckles and knees are redder, there
+  are soft blotches, freckles in clusters on some and here and there a mole; men have hair on forearms and shins, and some on chest and belly, each his own share (`mhp::limb_hair`, 0 a woman, 1 - 4 a man).
+  Freckles and hairs are left out where a pixel is over 3.2 mm. With 112 people close by the people's drawing pass went from 1.24 to 1.29 ms (before freckles had that limit; not measured since).
+- **Swimming trunks** (same day; `people.glsl swim_trunks`): the men at the beach wore denim shorts, all alike. Eight colours, plain, striped or printed, with a waistband and a cord (`mhp::swim`, 1 - 16). Nothing was cooked again.
+  A woman's top in a brown or a pink looked like no top at all from a few metres: such a colour becomes a blue of the same depth (`mhp::not_like_skin`).
+  The look block's row 5 a now holds five things: 2 x (shoes + 12 x (polish + 7 x (hair on the limbs + 5 x trunks))) + freckles; `people_shoes.glsl` takes it apart.
 - **A line along the lashes** (`people.glsl`, near program, 2027-01-02): the edge of the upper lid is dark where the lashes grow, the lower one faintly; men and women alike.
   Without it an eye stood in the face without an edge. Brows of dark hair are 1.3 times as strong as the picture has them (were 1.9).
 - **A fringe does not grow on the forehead** (`head_maps.py hairlines`, 2027-01-02): the shade of hair on the skin ended 2 cm above the brows under every fringe,

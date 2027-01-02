@@ -961,6 +961,122 @@ vec3 living_skin(vec3 skin, vec3 p, float face, float pixel) {
     g_people_rough = clamp(g_people_rough + 0.05 - 0.05 * oil + 0.07 * keep * (people_vnoise(a * 420.0) - 0.5), 0.36, 0.88);      // (2026-12-24: 0.28 and 0.09 of oil read as sweat on every forehead and nose)
     return skin;
 }
+#ifndef PEOPLE_FAR
+// BARE ARMS AND LEGS (2027-01-02, "photorealistic"). The body's picture is one tone from the shoulder to the fingers: beside a face with freckles, red
+// cheeks and pores an arm was a doll's. What people have: the outer side of the arm tanned and the inner one pale, elbows, knuckles and
+// knees redder and darker, blotches a few centimetres wide, moles, and men hair on the forearm and the shin. All of it lies along the limb:
+// `along` metres down from the elbow (or the knee), `round_` metres round it from its outer side.
+// Small marks, one in some of the cells of a grid: r metres across its middle. 0..1.
+float limb_spots(vec2 at, float cell, float share, float r, float soft, float seed, float pixel) {
+    vec2  g = at / cell + seed * vec2(3.7, 1.9), i = floor(g);
+    float h = people_hash(i + 3.0);
+    if (h >= share) return 0.0;      // (also when both are 0: h / share below)
+    h /= share;
+    float u = people_hash(i + 11.0), v = people_hash(i + 23.0), size = r * (0.35 + 0.9 * h * h * h), w = max(size, 0.6 * pixel);
+    vec2  c = vec2(0.16) + 0.68 * vec2(u, v), d = (fract(g) - c) * cell * vec2(0.75 + 0.5 * v, 0.75 + 0.5 * u);      // (none quite round)
+    return (1.0 - smoothstep(soft * w, 1.20 * w, length(d))) * (0.5 + 0.5 * u) * size * size / (w * w);
+}
+// Short hairs lying down the limb: a seventh of a millimetre thick, a centimetre long, one to a cell; thinner than a pixel they are that much paler.
+float limb_hairs(vec2 at, float seed, float pixel) {
+    const vec2 cell = vec2(0.0125, 0.0015);
+    float row = floor(at.y / cell.y), sh = people_hash(vec2(row, seed));
+    vec2  g = vec2(at.x / cell.x + sh * 7.0, at.y / cell.y);
+    float h = people_hash(vec2(floor(g.x), row + seed * 5.0));
+    vec2  f = fract(g);
+    float mid = 0.5 + 0.35 * (h - 0.5) + 0.22 * sin(f.x * 2.6 + h * 6.28), d = abs(f.y - mid) * cell.y;
+    const float thick = 0.00007;
+    float w = max(thick, 0.55 * pixel);
+    return h < 0.15 ? 0.0 : (1.0 - smoothstep(0.35 * w, 1.25 * w, d)) * thick / w * smoothstep(0.0, 0.10, f.x) * (1.0 - smoothstep(0.55, 1.0, f.x));
+}
+vec3 limb_skin(vec3 skin, vec3 p, vec3 tone, float hairy, float seed, float pixel) {
+    float keep = 1.0 - smoothstep(0.003, 0.009, pixel);
+    if (keep <= 0.0) return skin;
+    vec3  q = vec3(abs(p.x), p.yz);
+    seed += p.x < 0.0 ? 0.5 : 0.0;
+    float along, round_, tan_ = 0.0, red = 0.0, dense = 0.0, slant = 0.45;
+    if (q.x > 0.165 && q.y > 0.90) {
+        // (the arm as the bodies rest: shoulder - elbow - wrist, and the way the back of the hand looks)
+        const vec3 E = vec3(0.364, 1.276, 0.017), U = vec3(0.659, -0.752, -0.004), F = vec3(0.504, -0.482, -0.716), B = vec3(0.735, 0.675, 0.060);
+        vec3  o = q - E; bool fore = dot(o, U + F) > 0.0;
+        vec3  axis = fore ? F : U; along = dot(o, axis);
+        vec3  r = o - along * axis, out_ = normalize(B - axis * dot(B, axis));
+        float back = dot(r, out_) / max(length(r), 0.004);
+        round_ = atan(dot(r, cross(axis, out_)), dot(r, out_)) * 0.040;
+        tan_ = smoothstep(-0.24, 0.02, along) * smoothstep(-0.75, 0.55, back);
+        red  = 0.9 * skin_blob(q, vec3(0.372, 1.243, 0.056), 0.030);
+        if (along > 0.30) {
+            red += 0.55 * (skin_blob(q, vec3(0.549, 1.103, -0.283), 0.013) + skin_blob(q, vec3(0.571, 1.095, -0.268), 0.013) + skin_blob(q, vec3(0.578, 1.085, -0.248), 0.012) + skin_blob(q, vec3(0.576, 1.072, -0.229), 0.011));
+            red += 0.22 * smoothstep(0.42, 0.47, along);      // (the fingers' ends)
+        }
+        dense = smoothstep(-0.03, 0.06, along) * (1.0 - 0.75 * smoothstep(0.25, 0.30, along)) * (1.0 - smoothstep(0.36, 0.39, along)) * smoothstep(-0.50, 0.25, back);
+    } else if (q.y < 0.80) {
+        vec2  c = vec2(0.141 + 0.10 * (0.537 - q.y), -0.060);
+        along = 0.537 - q.y; round_ = atan(q.x - c.x, c.y - q.z) * 0.050; slant = 0.15;
+        red   = 0.7 * skin_blob(q, vec3(0.141, 0.545, -0.125), 0.045);
+        tan_  = 0.5 * smoothstep(-0.20, 0.05, along);
+        dense = smoothstep(-0.25, 0.10, along) * (1.0 - smoothstep(0.36, 0.42, along)) * (1.0 - skin_blob(q, vec3(0.141, 0.545, -0.125), 0.05));
+    } else {
+        along = -p.y; round_ = atan(p.x, -p.z) * 0.14;
+        if (hairy >= 0.0 && p.z < -0.02) {      // (a man's chest: bare at the beach, it was a shop window doll's)
+            vec2  n = (q.xy - vec2(0.103, 1.338)) * vec2(0.85, 1.0); float d = length(n) + 0.0022 * (people_vnoise(q.xy * 420.0 + seed) - 0.5);
+            skin *= mix(vec3(1.0), vec3(0.70, 0.50, 0.47), 0.85 * (1.0 - smoothstep(0.0085, 0.0135, d))) * mix(vec3(1.0), vec3(0.80, 0.72, 0.70), 1.0 - smoothstep(0.0020, 0.0038, d));
+            float heart = (1.0 - smoothstep(0.02, 0.105, q.x)) * smoothstep(1.255, 1.33, q.y) * (1.0 - smoothstep(1.39, 1.455, q.y));
+            float line = (1.0 - smoothstep(0.006, 0.026, q.x)) * (1.0 - smoothstep(1.12, 1.26, q.y)) + 0.25 * (1.0 - smoothstep(0.01, 0.05, q.x)) * (1.0 - smoothstep(1.26, 1.32, q.y)) * smoothstep(1.10, 1.26, q.y);
+            dense = max(heart, line) * max(hairy * 1.5 - 0.5, 0.0); slant = p.x < 0.0 ? 0.5 : -0.5;
+        }
+    }
+    float lum = dot(skin, vec3(0.2126, 0.7152, 0.0722)), pale = mix(0.45, 1.0, smoothstep(0.05, 0.30, lum));
+    vec2  at = vec2(along, round_);
+    // (blotches of four and of one and a half centimetres, longer than wide)
+    float mott = people_vnoise(at * vec2(17.0, 27.0) + seed * 9.1) + 0.6 * people_vnoise(at * vec2(48.0, 75.0) - seed * 5.3) - 0.8;
+    skin *= 1.0 + keep * pale * vec3(0.050, -0.085, -0.075) * mott;
+    skin *= 1.0 + pale * (vec3(-0.100, -0.160, -0.190) * tan_ + vec3(-0.02, -0.20, -0.17) * red);
+    // (freckles lie in clusters, where the sun comes, and most people have few)
+    if (pixel < 0.0032) {
+    float few = people_hash(vec2(floor(seed), 5.0)), lots = mix(0.10, 0.75, few * few * few) * (0.15 + 0.85 * tan_) * smoothstep(0.30, 0.75, people_vnoise(at * vec2(21.0, 30.0) + seed));
+    float speck = 0.50 * limb_spots(at, 0.046, 0.19, 0.0014, 0.55, seed, pixel) + 0.17 * limb_spots(at + 0.013, 0.0062, lots, 0.0013, 0.0, seed, pixel);
+    skin *= 1.0 - (1.0 - smoothstep(0.0018, 0.0032, pixel)) * speck * vec3(0.62, 0.80, 0.88);
+    }
+    if (hairy > 0.0 && dense > 0.0) {
+        // (they lie down the limb and to the little finger's side)
+        vec2  a1 = vec2(at.x + slant * at.y, at.y - slant * at.x), a2 = vec2(at.x + 0.6 * slant * at.y, at.y - 0.6 * slant * at.x) + 0.0037;
+        float close_ = 1.0 - smoothstep(0.0009, 0.0022, pixel);
+        float some = mix(0.13, close_ > 0.0 ? limb_hairs(a1, seed + 1.0, pixel) + limb_hairs(a2, seed + 2.0, pixel) : 0.0, close_);
+        some *= dense * hairy * (0.5 + 1.0 * people_vnoise(at * vec2(30.0, 42.0) + 4.0));
+        skin = mix(skin, min(tone, skin * 0.75), keep * clamp(some, 0.0, 0.9));
+    }
+    return skin;
+}
+#endif
+// SWIMMING TRUNKS (2027-01-02). The cast's only bare-chested man wears washed denim, and so did every man at the water. His shorts' cut, in a plain or a printed
+// cloth with a band, a cord and a stripe down the side. kind: 1 .. 16, colour and print (engine/mh_people.h swim).
+vec3 swim_trunks(vec3 p, int kind, float pixel) {
+    const vec3 kBase[8] = vec3[8](vec3(0.018, 0.030, 0.075), vec3(0.016, 0.130, 0.145), vec3(0.500, 0.105, 0.070), vec3(0.018, 0.018, 0.020),
+                                  vec3(0.075, 0.092, 0.042), vec3(0.420, 0.345, 0.230), vec3(0.300, 0.016, 0.022), vec3(0.085, 0.230, 0.410));
+    const vec3 kTrim[8] = vec3[8](vec3(0.60, 0.58, 0.54), vec3(0.55, 0.47, 0.32), vec3(0.030, 0.045, 0.10), vec3(0.50, 0.12, 0.07),
+                                  vec3(0.45, 0.40, 0.28), vec3(0.030, 0.10, 0.11), vec3(0.58, 0.55, 0.50), vec3(0.62, 0.61, 0.58));
+    int   k = (kind - 1) % 16;
+    vec3  base = kBase[k % 8], trim = kTrim[k % 8], col = base;
+    float aa = max(pixel, 0.0006);
+    if (k >= 8) {      // (a print: big soft leaves, all one way)
+        vec2  a = vec2(p.x + 0.8 * p.z, p.y) * mat2(0.8, 0.6, -0.6, 0.8);
+        float v = people_vnoise(a * vec2(19.0, 44.0) + float(k) * 3.1) + 0.45 * people_vnoise(a * vec2(70.0, 95.0));
+        float e = max(0.03, aa * 30.0);
+        col = mix(base, mix(base, trim, 0.62), smoothstep(0.80 - e, 0.80 + e, v));
+    } else if (k % 3 != 2) {
+        float s = abs(p.z + 0.030), x = smoothstep(0.10, 0.13, abs(p.x));
+        col = mix(base, trim, x * (1.0 - smoothstep(0.011 - aa, 0.011 + aa, s)));
+    }
+    float band = smoothstep(1.030 - aa, 1.030 + aa, p.y);
+    col = mix(col, base * (0.75 + 0.25 * cos(atan(p.x, p.z) * 300.0) * (1.0 - smoothstep(0.0008, 0.002, pixel))), band);
+    if (p.z < 0.0 && p.y > 0.945 && p.y < 1.048) {
+        float down = 1.036 - p.y, x = abs(p.x - (p.x < 0.0 ? 0.0 : 0.004)), way = 0.004 + 0.16 * down - 0.8 * down * down * (p.x < 0.0 ? 1.0 : 0.6);
+        float cord = (1.0 - smoothstep(0.0022, 0.0022 + 2.0 * aa, abs(x - way))) * step(0.0, down) * step(down, p.x < 0.0 ? 0.078 : 0.090);
+        cord = max(cord, 1.0 - smoothstep(0.0055, 0.0055 + 2.0 * aa, length(vec2(p.x, down))));
+        col = mix(col, vec3(0.60, 0.58, 0.53), cord);
+    }
+    return col * (0.94 + 0.12 * people_vnoise(p.xy * 260.0 + p.z * 190.0));
+}
 // Pigment sits in the head UVs so it follows the smile. Use the canonical
 // cheek and nose area as a soft mask. Keep the specular and pores intact.
 vec3 portrait_skin(vec3 skin, float warmth, float freckles, vec2 uv, float pixel, float scale) {
@@ -1313,6 +1429,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             g_people_rough = mix(g_people_rough, 0.30, nail);
             return skin;
         }
+#ifndef PEOPLE_FAR
+        if (part == 1) {
+            float pix = length(fwidth(g_people_rest)) * 0.7, pack = people_rows[base + kPeopleLookRow + 5].a;
+            skin = limb_skin(skin, L4.a > 0.0 ? g_people_rest / L4.a : g_people_rest, people_hair_tone(L1.rgb) * 0.8, people_limb_hair(pack), L0.a, pix);
+        }
+#endif
         return living_skin(skin, L4.a > 0.0 ? g_people_rest / L4.a : g_people_rest, part == 0 && L4.a > 0.0 ? 1.0 : 0.0, length(fwidth(g_people_rest)));
     }
     vec2 cloth = uv * 8.0, cloth_fw = (abs(pdu1) + abs(pdu2)) * 8.0;
@@ -1402,6 +1524,14 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         if (part != 11) N = people_cloth_close(N, base, part, L4.a > 0.0 ? max(L4.a, 0.5) : 1.0, part == 3 ? L0.g : L0.r, c.rgb);
 #endif
         if (!gl_FrontFacing) N = -N;
+        if (part == 3 && ivec2(uv * vec2(8.0, 12.0)) == ivec2(3, 1)) {
+            int swim = people_swim(people_rows[base + kPeopleLookRow + 5].a);
+            if (swim > 0) {
+                g_people_rough = lining ? kPeopleInside : 0.72;
+                vec3 p = L4.a > 0.0 ? g_people_rest / L4.a : g_people_rest;
+                return swim_trunks(p, swim, length(fwidth(p)) * 0.7) * (lining ? 0.7 : 1.0);
+            }
+        }
         if (L3.a>1.5 && part==11)
             return training_shoe(L3.a>2.5,L2.rgb,clamp(.65+dot(c.rgb,vec3(.30,.74,.16)),.65,1.18));
         // The General's jacket and jeans have baked colours (part 10).

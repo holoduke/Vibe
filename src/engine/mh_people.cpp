@@ -320,6 +320,22 @@ int nail_polish(uint32_t person, uint32_t ctx, bool female, bool uniform) {
     return 1 + int((h >> 8) % uint32_t(kNailPolishes));
 }
 
+glm::vec3 not_like_skin(glm::vec3 c) {
+    const bool skin = c.r > 1.25f * c.g && c.r < 3.6f * c.g && c.g > 0.9f * c.b && c.g < 2.4f * c.b;
+    return skin ? glm::vec3(0.6f * c.b, 1.2f * c.g, c.r) : c;
+}
+int limb_hair(uint32_t person, bool female) {
+    if (female) return 0;
+    uint32_t h = person ^ 0x510e527fu; h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+    static constexpr uint8_t kMen[8] = { 1, 2, 2, 3, 3, 3, 4, 4 };
+    return kMen[h % 8u];
+}
+int swim(uint32_t person, uint32_t ctx, bool female) {
+    if (female || !(ctx & kCtxBeach)) return 0;
+    uint32_t h = person ^ 0x9b05688cu; h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+    return 1 + int(h % 16u);
+}
+
 Portrait portrait(uint32_t person, glm::vec3 hair) {
     // Avalanche the whole person key, including the high bits that distinguish
     // neighbours sharing a look byte. Separate streams from the wardrobe draw.
