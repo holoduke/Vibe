@@ -15,4 +15,8 @@
 namespace vibe::kit_fit {
 // `v`: a cooked body's points x `scale`, metres, uv.x = 4 x region + u. How many points moved.
 int fit(std::vector<Vertex>& v, std::vector<uint32_t>& indices, float scale);
+// A KNITTED TOP'S OWN PICTURE (2027-01-02). The cropped tops come in two cuts with other patterns, and the cook kept one picture a style, whichever cut it
+// met first: four women's collars, cuffs and seams lay on the filler between another cut's pieces - dark smears at the neck. The cut shows in
+// the pieces' places; each is put on a picture that has them there. Which cut was moved: 0 none, 1 the narrow one, 2 the straight one.
+int own_picture(std::vector<Vertex>& v);
 }

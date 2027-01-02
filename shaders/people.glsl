@@ -1226,6 +1226,19 @@ float people_bent(int base, int bone, vec3 upper, vec3 lower) {      // (how far
     vec3 l = vec3(dot(people_rows[a + 3].xyz, lower), dot(people_rows[a + 4].xyz, lower), dot(people_rows[a + 5].xyz, lower));
     return 1.0 - smoothstep(-0.1, 0.95, dot(u, l) * inversesqrt(max(dot(u, u) * dot(l, l), 1e-12)));
 }
+// RIBBED KNIT (2027-01-02): a collar, a cuff and a hem of a knitted top are strips of their own on the garment's picture, and lay there as smooth as the
+// rest. Ribs across the strip some three millimetres apart; a tank top is ribbed all over (its picture held them a texel wide: streaks).
+//   at: the place on the garment's tile 0..1; how many ribs a tile's width has there, 0 none
+float people_ribs(ivec2 tile, vec2 at) {
+    if (tile == ivec2(7, 1)) return 380.0;
+    if (tile == ivec2(4, 4)) {
+        bool rib = (at.y < 0.062 && at.x > 0.45) || (at.y < 0.14 && at.x < 0.432) || (at.x > 0.615 && at.y > 0.07 && at.y < 0.21)
+            || (at.x < 0.186 && at.y > 0.15 && at.y < 0.29) || (at.x > 0.744 && at.y > 0.265 && at.y < 0.403);
+        return rib ? 340.0 : 0.0;
+    }
+    bool rib = (at.y > 0.435 && at.y < 0.478 && at.x < 0.84) || (at.y > 0.90 && at.x < 0.87) || (at.x > 0.73 && at.y > 0.17 && at.y < 0.435);
+    return rib ? 600.0 : 0.0;
+}
 float people_rings(vec3 at, vec3 axis, float along, float side) {
     float n = (people_noise3(at * 11.0 + axis * (along * 17.0) + vec3(5.3 * side, 1.7, 0.0)) - 0.5) * 6.0;
     return exp(-n * n);      // (a round crest: with a sharp one it was folded paper)
@@ -1269,8 +1282,12 @@ vec3 people_cloth_close(vec3 N, int base, int part, float scale, float loose, in
     if (px > 0.006 || px <= 0.0) return N;
     vec3  p = g_people_rest;
     float worn = 1.0 - smoothstep(0.0025, 0.006, px), h = 0.0;
-    vec3  w = p * 21.0 + 3.7;
-    float c = people_noise3(w) - 0.5;
+    // (worn cloth creases along what it hangs on, a crease three times as long as wide: as round as they were it looked painted in water colours)
+    // (trunk and arm each have their own, blended at the armhole: one direction turned into the other there gave a patch of hatching)
+    vec3  at = vec3(abs(p.x), p.yz) / scale;
+    float arm = part == 3 ? 0.0 : smoothstep(-0.11, -0.07, at.x - (0.162 + (1.50 - at.y) * 0.88)) * step(0.95, at.y), c = 0.0;
+    if (arm < 1.0) c += (1.0 - arm) * (people_noise3(p * vec3(24.0, 7.7, 24.0) + 3.7) - 0.5);
+    if (arm > 0.0) { vec3 hang = vec3(p.x < 0.0 ? -0.605 : 0.605, -0.645, -0.466); c += arm * (people_noise3((p - hang * (dot(p, hang) * 0.68)) * 24.0 + 3.7) - 0.5); }
     h += (sqrt(c * c + 0.004) - 0.2) * -0.0022 * worn;
     h += (people_noise3(p * 52.0 + 11.0) - 0.5) * 0.0009 * worn;
     float deep;
@@ -1518,6 +1535,19 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         }
 #else
         if (part != 11) nm.rg = mix(vec2(0.5), nm.rg, 0.6);
+#endif
+#ifndef PEOPLE_FAR
+        if (part == 2 && (tile == ivec2(7, 1) || tile == ivec2(4, 4) || tile == ivec2(5, 2) || tile == ivec2(6, 3) || tile == ivec2(0, 6) || tile == ivec2(4, 8))) {
+            vec2  lean = nm.rg - 0.5;
+            nm.rg = 0.5 + lean * min(1.0, 0.16 / max(length(lean), 1e-4));      // (beside each piece of the pattern the picture is filled up with steep slopes: none of that at a seam)
+            float ribs = people_ribs(tile, fract(uv * vec2(8.0, 12.0)));
+            if (ribs > 0.0) {
+                float t = uv.x * 8.0 * ribs, seen = 1.0 - smoothstep(0.22, 0.50, (abs(pdu1.x) + abs(pdu2.x)) * 8.0 * ribs), a = 6.2831853 * fract(t);
+                float deep = tile == ivec2(7, 1) ? 0.45 : 0.85;      // (fine and shallow all over a top, deep in an edge)
+                nm.rg = vec2(0.5 + 0.24 * deep * seen * cos(a), 0.5);
+                c.rgb *= 1.0 - 0.20 * deep * mix(0.5, 0.5 - 0.5 * sin(a), seen);
+            }
+        }
 #endif
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
 #ifndef PEOPLE_FAR

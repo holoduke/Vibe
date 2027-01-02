@@ -2104,6 +2104,13 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
   waist, behind the knee and over the shoe; at elbow and knee as deep as the joint is bent now (`people_bent`, from the palette). How loose a garment sits is measured, not guessed: `tools/character/cloth_loose.py` takes the
   middle distance to the body from `cloth.room` into `assets/people_mh/cloth.loose` (leggings 0, a T-shirt 0.5 - 0.7, a shirt 0.9, linen 1), `player_body.cpp` puts it into the look's row 0. What went wrong first: sleeve and trunk in
   one running number gave a fan of lines from the neck to the armpit (now each its own, the heights blended); a sharp crest looked like folded paper; a number for the left and one for the right drew a line down the middle of the chest.
+- **Knitwear** (2027-01-02; sweaters, cropped tops and tank tops looked like clay painted in water colours). Four causes:
+  - **Four women read the picture of another cut** (Sanne, Lena, Sofia, Zuri): `make_mh_people.py` leaves the body type out of a garment picture's name, which is right for every garment but the cropped tops, whose two cuts have
+    other patterns. Collars, cuffs and seams lay on the steep filler beside the pieces. `kit_fit::own_picture` tells the cut by where its first piece begins and moves the points to a picture that has the pieces there, as a body is
+    read; the files stay. All bodies were checked for this (each garment's area on filler, by picture): no others, but for the armholes of the tank tops, whose picture gives no slopes any more.
+  - Beside every seam the filler came in through the filtering as well: on knitwear a slope of the picture is never over 0.16.
+  - Collars, cuffs and hems had no ribs: `people.glsl people_ribs`, by the strips' places on each picture, some 3 mm a rib; a tank top is ribbed all over (its picture held the ribs a texel wide, which gave streaks).
+  - The crumples of worn cloth were as long as wide; now they run along what the cloth hangs on, three times as long as wide.
 - **Two haircuts on one head** (2027-01-02: "paper curls"). Marta and Lena were built again in the editor with another haircut and the export kept the old one's files too: the cook joined both, with one strand picture for the two. Every
   strand of the cooked files was found again in the exports (to 0.001 mm), and the wrong haircut's taken out; Lena's own got its own picture back, Marta's far shell its own outline. The cook now stops when it finds two and asks for
   `"groom"` in `game.json`. **To check a cast**: along a long card the strands' place from root to tip (`mh_wardrobe_n.png` a) must rise once; Marta's went round five times.

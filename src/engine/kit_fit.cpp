@@ -61,6 +61,31 @@ float at(const Map& m, float height, float turn) {
 }
 }
 
+int own_picture(std::vector<Vertex>& v) {
+    struct Tile { int x, y; };
+    static constexpr Tile kLong{ 5, 2 }, kThree{ 6, 3 }, kPushed{ 0, 6 }, kCuffs{ 4, 8 };
+    constexpr float kTop = 4.0f * 18.0f;      // (region 18: a top; u and v both in eighths of the wardrobe's width)
+    for (const Tile t : { kLong, kThree, kPushed }) {
+        const auto in = [&](const Vertex& p) { const float x = (p.uv.x - kTop) * 8.0f - float(t.x), y = p.uv.y * 8.0f - float(t.y); return x >= 0.0f && x < 1.0f && y >= 0.0f && y < 1.0f; };
+        float left = 1.0f; int n = 0;
+        for (const Vertex& p : v) if (in(p)) { left = std::min(left, (p.uv.x - kTop) * 8.0f - float(t.x)); ++n; }
+        if (n < 200) continue;
+        const bool narrow = left > 0.075f;      // (its first piece begins at 0.087, the straight cut's at 0.041 - 0.055)
+        if (narrow == (t.x == kLong.x)) return 0;
+        const Tile to = narrow ? (t.x == kThree.x ? kLong : kCuffs) : kPushed;
+        for (Vertex& p : v) {
+            if (!in(p)) continue;
+            float x = (p.uv.x - kTop) * 8.0f - float(t.x), y = p.uv.y * 8.0f - float(t.y); Tile on = to;
+            if (!narrow && y < 0.43f && x < 0.72f) {      // (long sleeves of the straight cut have no picture at all: laid into the narrow cut's)
+                x = x < 0.40f ? 0.110f + (x - 0.089f) * 0.70f : 0.513f + (x - 0.453f) * 0.66f; y = 0.042f + (y - 0.022f) * 0.79f; on = kLong;
+            }
+            p.uv = { kTop + (float(on.x) + x) / 8.0f, (float(on.y) + y) / 8.0f };
+        }
+        return narrow ? 1 : 2;
+    }
+    return 0;
+}
+
 int fit(std::vector<Vertex>& v, std::vector<uint32_t>& indices, float scale) {
     std::vector<uint32_t> vest, pouch, helmet;
     for (uint32_t i = 0; i < v.size(); ++i) {

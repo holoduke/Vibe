@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 using namespace vibe;
 
@@ -199,6 +200,27 @@ TEST_CASE("a point that looks against its triangles is turned back", "[clothline
     REQUIRE(std::abs(v[5].normal.z - long_as) < 1e-4f);
     REQUIRE(v[6].normal.z == 1.0f);
     REQUIRE(cloth_lines::stray_normals(v, idx) == 0);
+}
+
+TEST_CASE("a knitted top reads the picture of its own cut", "[clothlines]") {
+    const auto top = [](int tx, int ty, float left) {
+        std::vector<Vertex> v;
+        for (int i = 0; i < 300; ++i) v.push_back({ glm::vec3(0.0f), glm::vec3(0, 0, 1), glm::vec2(72.0f + (float(tx) + left + 0.0005f * float(i)) / 8.0f, (float(ty) + 0.5f + 0.001f * float(i)) / 8.0f) });
+        v.push_back({ glm::vec3(0.0f), glm::vec3(0, 0, 1), glm::vec2(72.0f + (float(tx) + 0.60f) / 8.0f, (float(ty) + 0.40f) / 8.0f) });      // (a sleeve's end)
+        v.push_back({ glm::vec3(0.0f), glm::vec3(0, 0, 1), glm::vec2(76.5f, 0.5f) });                                                    // (trousers)
+        return v;
+    };
+    const auto on = [](const Vertex& p) { return glm::ivec2(int((p.uv.x - 72.0f) * 8.0f), int(p.uv.y * 8.0f)); };
+    for (const auto& [tx, ty, left] : { std::tuple(5, 2, 0.087f), std::tuple(4, 8, 0.087f), std::tuple(6, 3, 0.055f), std::tuple(0, 6, 0.041f) }) {      // (as they should be)
+        auto v = top(tx, ty, left); const auto was = v; CHECK(kit_fit::own_picture(v) == 0);
+        for (size_t i = 0; i < v.size(); ++i) CHECK(v[i].uv == was[i].uv);
+    }
+    auto a = top(6, 3, 0.087f); CHECK(kit_fit::own_picture(a) == 1); CHECK(on(a[0]) == glm::ivec2(5, 2)); CHECK(on(a[300]) == glm::ivec2(5, 2));
+    auto b = top(0, 6, 0.087f); CHECK(kit_fit::own_picture(b) == 1); CHECK(on(b[0]) == glm::ivec2(4, 8));
+    auto c = top(5, 2, 0.041f); CHECK(kit_fit::own_picture(c) == 2); CHECK(on(c[0]) == glm::ivec2(0, 6)); CHECK(on(c[300]) == glm::ivec2(5, 2));
+    CHECK(c[300].uv.y * 8.0f - 2.0f < 0.345f);      // (inside the other sleeve)
+    CHECK(c[301].uv == glm::vec2(76.5f, 0.5f));
+    CHECK(std::abs((a[0].uv.x - 72.0f) * 8.0f - 5.087f) < 1e-3f);
 }
 
 TEST_CASE("a soldier's vest is brought in to the jacket, his helmet down over the neck", "[clothlines]") {

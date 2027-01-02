@@ -53,6 +53,7 @@ struct SkinData {
             for (int k=0;k<4;++k) { b[k]=float(v.b[k]==kOwnRow ? kOwnRow : std::min<uint8_t>(v.b[k],uint8_t(nb-1))); w[k]=v.w[k]/255.f; }
             skin[i] = {glm::vec3(b[0],b[1],b[2]),glm::vec3(b[3],w[0],w[1]),glm::vec2(w[2],w[3])};
         }
+        kit_fit::own_picture(rest);                  // (a knitted top of another cut)
         kit_fit::fit(rest, indices, scale);          // (a soldier's vest and helmet)
         cloth_lines::turn_patches(rest, indices);
         cloth_lines::stray_normals(rest, indices);
