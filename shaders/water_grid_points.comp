@@ -44,6 +44,7 @@ layout(set = 0, binding = 54) uniform sampler2D u_ws_r;
 #include "terrain_rm_noise_road.glsl"
 #include "terrain_rm_pebbles.glsl"
 #include "terrain_rm_heightfield.glsl"
+#include "noise_table.glsl"
 #include "terrain_rm_water.glsl"
 #include "water_surf.glsl"
 #define WW_GRAD u_ww_grad

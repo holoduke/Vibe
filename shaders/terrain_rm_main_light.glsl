@@ -744,62 +744,21 @@
     // The lake bed seen directly (camera under water): the same stones as
     // the bed seen through the surface from above (water branch, bed_h).
     float bed_sub = 0.0;
-    float bed_sub_hn = 0.5;
     if (scene.water_params.x > 0.5 && pos.y < rm_wl_here - 0.02) {
         bed_sub = smoothstep(0.02, 0.12, rm_wl_here - pos.y);
         float bfp = max(t, 0.05) * 2.0 * scene.viewport.w;      // ~metres per pixel
-        float bwA = smoothstep(2.0, 5.0, 0.22 / bfp) * bed_sub;
-        float bwB = smoothstep(2.0, 5.0, 0.075 / bfp);
-        bool  wb_done = false;
         // (the bed from the scanned sets, water_bed.glsl - as the bed seen through the surface; the
         //  current is not known here: a middling 0.6 m/s, the sets' patches decide)
-        if (wb_on() && bed_sub > 0.01) {
-            wb_done = true;
+        if (bed_sub > 0.01) {
             float below = rm_wl_here - pos.y;
             WbW W = wb_weights(pos.xz, 0.6, below, nor.y, bfp);
             WbMat M = wb_material(pos.xz, W);
             wb_growth(M, pos.xz, W.lod, sw_growth(pos.xz, M.hn, nor.y, below));
             mate = mix(mate, M.alb, bed_sub);
             nor = normalize(nor + vec3(M.tn.x, 0.0, -M.tn.y) * bed_sub);
-            bed_sub_hn = M.hn;
             // (its height into the displacement's height byte)
             if (GND_SSDM && t < kSsdmReach) g_gnd_ssdm_h = mix(g_gnd_ssdm_h, max(M.h, 0.006 * kGndSsdmMax), bed_sub);      // (metres, wb_relief: as the bank strip and the bed's march)
             if (SW_ON(1)) mate = mix(mate, sw_wet_albedo(mate, 1.0), bed_sub);
-            float rk;
-            mate = mix(mate, sw_bed_tint(mate, below, clamp(scene.water_color.rgb * 2.5, vec3(0.01), vec3(0.9)), rk), bed_sub);
-        }
-        if (!wb_done && bwA > 0.01) {
-            vec2  bp = pos.xz;
-            float be = max(0.004, 1.5 * bfp), bid, bk, tmp1, tmp2;
-            float bhR = bed_h(bp + vec2(be, 0.0), bwA, bwB, tmp1, tmp2);
-            float bhU = bed_h(bp + vec2(0.0, be), bwA, bwB, tmp1, tmp2);
-            float bhC = bed_h(bp, bwA, bwB, bid, bk);
-            nor = normalize(nor + vec3(bhC - bhR, 0.0, bhC - bhU) / be * 0.9);
-            float crev = smoothstep(0.0, 0.045, bhC) * smoothstep(0.0, 0.45, bk);
-            bed_sub_hn = clamp(bhC / 0.10, 0.0, 1.0);
-            float gl = max(dot(mate, vec3(0.3, 0.5, 0.2)), 0.03);
-            vec3 sc = gl * mix(vec3(1.35, 1.15, 1.05), vec3(1.05, 1.0, 0.95), fract(bid * 5.3)) *
-                      mix(0.55, 1.45, fract(bid * 23.1));
-            sc = mix(sc, gl * vec3(1.75, 1.20, 1.05), step(0.70, fract(bid * 3.1)));     // pink-brown
-            sc = mix(sc, gl * vec3(0.55, 0.55, 0.60), step(0.86, fract(bid * 9.7)));     // dark
-            sc = mix(sc, gl * vec3(2.20, 2.10, 1.95), step(0.92, fract(bid * 17.9)));    // pale
-            sc *= mix(0.85, 1.15, noise2(bp * 90.0 + bid * 40.0));
-            mate = mix(mate, mix(mate * 0.45, sc, smoothstep(0.0, 0.2, bk)), bwA) * mix(1.0, mix(0.10, 1.0, crev), bwA);
-        }
-        bed_sub_hn = (bwA > 0.01) ? bed_sub_hn : 0.5;
-        // (forced wet, growth on the up-facing bed - its height raises the displacement's height
-        //  byte -, the tint by depth: shore_wet.glsl, as for the bed seen through the surface)
-        if (!wb_done && SW_ON(1)) mate = mix(mate, sw_wet_albedo(mate, 1.0), bed_sub);
-        if (!wb_done) {
-            float below = rm_wl_here - pos.y;
-            float gM = sw_growth(pos.xz, bed_sub_hn, nor.y, below);
-            if (gM > 0.0) {
-                float gh;
-                vec3  gc = sw_growth_col(pos.xz, gh);
-                mate = mix(mate, gc, gM);
-                // (height h -> saturate(M 0.25 mossH + (2 - M) h), the reference's; never quite 0 within reach)
-                if (GND_SSDM && t < kSsdmReach) g_gnd_ssdm_h = max(clamp(gM * 0.25 * gh + (2.0 - gM) * (g_gnd_ssdm_h / kGndSsdmMax), 0.0, 1.0) * kGndSsdmMax, 0.006 * kGndSsdmMax);
-            }
             float rk;
             mate = mix(mate, sw_bed_tint(mate, below, clamp(scene.water_color.rgb * 2.5, vec3(0.01), vec3(0.9)), rk), bed_sub);
         }

@@ -36,6 +36,7 @@
 #include "engine/vk_engine/descriptor_layout.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/state/post_fx.h"
+#include "engine/noise_table.h"
 #include "engine/vk_engine/story/story_atlas.h"
 #include "engine/vk_engine/systems/face_mix.h"
 #include "engine/highway.h"
@@ -618,6 +619,15 @@ void VulkanEngine::init_descriptors() {
         x.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
         all_bindings.push_back(x);
     }
+    // Binding 92 (terrain/noise_table.cpp; shaders/noise_table.glsl): the numbers a value noise stands on.
+    {
+        VkDescriptorSetLayoutBinding x{};
+        x.binding = noise_table::kBinding;
+        x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        x.descriptorCount = 1;
+        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+        all_bindings.push_back(x);
+    }
     // Binding 79 (story/story_atlas.h; shaders/skin_finish.glsl): the story's atlas - the intro lizard's skin and its stone's
     // scan, a 2D array of its own. A placeholder at start-up, the pictures when a story scene first loads its props:
     // rewritten while frames run, so UPDATE_AFTER_BIND (below).
@@ -774,6 +784,7 @@ void VulkanEngine::init_descriptors() {
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
         sys<FacesSys>().face_morph_create_output();       // (binding 77: face_morph.cpp)
         sys<FaceMixSys>().create();                       // (binding 91: face_mix.cpp)
+        sys<TerrainDataSys>().init_noise_table();         // (binding 92)
     }
     if (VkBuffer lb = light_list_buffer(allocator_)) {      // (binding 65: the light list - lights.cpp)
         VkDescriptorBufferInfo bi{ lb, 0, VK_WHOLE_SIZE };

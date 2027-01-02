@@ -722,6 +722,7 @@ vec3 sample_sky(vec3 dir) {
 #include "snow_surface.glsl"         // lying snow: relief, edge, colour, glints
 #include "terrain_rm_shading_helpers.glsl"   // Normal, terrain / grass shadows, road weights, ground material, reflection marches
 #include "bruna_lake.glsl"
+#include "noise_table.glsl"          // value noise from a table: the water's patterns
 #include "bruna_lake_water.glsl"
 #include "volcanic_ground.glsl"
 #include "terrain_rm_ground_relief.glsl"   // the open ground close up: hummocks, worn earth, dry mud, mole hills, burrows, outcrops

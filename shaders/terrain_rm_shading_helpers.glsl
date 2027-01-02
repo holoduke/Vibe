@@ -360,7 +360,12 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
         // h-clamp behaviour.
         // (the detail of the ground that casts: as fine as the ground it falls on is drawn -
         // a far hillside is drawn with few octaves, and its shadow was marched with all of them)
+#ifdef VIBE_WATER_PASS
+        // (on the water, past the heights baked round the eye: the hills' shadow from the land map, its banks left out)
+        float h = p.y - wm_land(p.xz) + 4.0;
+#else
         float h = p.y - terrainM_shadow(p.xz, max(t, recv_dist));
+#endif
         RM_SH_EDGE(h, t)
         // Bigger min-step and lower hard-cap at distance — same logic
         // as the primary march. Combined with the receiver-distance

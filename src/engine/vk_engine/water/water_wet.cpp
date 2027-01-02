@@ -37,7 +37,6 @@ void water_wet_fill(SceneUBO& d) {
         (wet_env_on("VIBE_NO_BED_TINT")       ? 0 : 16) |
         (wet_env_on("VIBE_NO_BED_RELIEF")     ? 0 : 32) |
         (wet_env_on("VIBE_NO_WET_SNOW_RULE")  ? 0 : 64) |
-        (wet_env_on("VIBE_NO_BED_SCAN")       ? 0 : 128) |     // (the bed from the scanned sets: shaders/water_bed.glsl)
         (wet_env_on("VIBE_NO_STREAM_SEAM_FIX") ? 0 : 256) |    // (water_course.glsl wc_stream_at: the segment by reach, not by distance)
         (wet_env_on("VIBE_NO_BANK_STRIP")     ? 0 : 512) |     // (water_bed.glsl: the bank's shingle / gravel / mud strip)
         (wet_env_on("VIBE_NO_CALM_MARGIN")    ? 0 : 1024) |    // (terrain_rm_main_water.glsl: flow and ripples calm toward the bank)

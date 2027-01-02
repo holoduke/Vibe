@@ -3,7 +3,7 @@
 vec3 brunaLakeNormal(vec2 p,float depth,float strength,float pixel,float clock) {
     vec2 d=p-brunaLakeCentre;
     vec2 drift=scene.water_swell.yz;
-    float wind=smoothstep(.22,.76,noise2(d*.029-drift*.018));
+    float wind=smoothstep(.22,.76,noise2_t(d*.029-drift*.018));
     float shelter=mix(.36,1.,smoothstep(.06,3.,depth));
     // Transport the pattern with the integrated drift. Rotating it with
     // every gust would whip the crests sideways along the outer shore.
@@ -11,13 +11,13 @@ vec3 brunaLakeNormal(vec2 p,float depth,float strength,float pixel,float clock) 
     mat2 frame=mat2(w,vec2(-w.y,w.x));
     vec2 q=transpose(frame)*(d-drift*.13);
     mat2 turn=mat2(.8,.6,-.6,.8);
-    vec2 slope=noised(q*vec2(.46,.19)-clock*vec2(.31,.04)).yz*vec2(.15,.07);
+    vec2 slope=noised_t(q*vec2(.46,.19)-clock*vec2(.31,.04)).yz*vec2(.15,.07);
     if (pixel<.8) {
-        vec2 crossWave=noised(turn*q*1.14-clock*vec2(.51,-.14)).yz;
+        vec2 crossWave=noised_t(turn*q*1.14-clock*vec2(.51,-.14)).yz;
         slope+=(transpose(turn)*crossWave)*.135*(1.-smoothstep(.16,.80,pixel));
     }
     if (pixel<.22) {
-        vec2 fine=noised(transpose(turn)*q*vec2(4.3,2.1)-clock*vec2(1.05,.17)).yz;
+        vec2 fine=noised_t(transpose(turn)*q*vec2(4.3,2.1)-clock*vec2(1.05,.17)).yz;
         slope+=turn*fine*.105*(1.-smoothstep(.034,.22,pixel));
     }
     slope=frame*slope*(strength*shelter*(.55+wind)*(1.-smoothstep(.7,3.8,pixel)));

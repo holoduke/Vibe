@@ -260,6 +260,34 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
     hw_pave = m.r; sand_cov = m.g; hw_gloss = m.b;
     return true;
 }
+#ifdef VIBE_WATER_PASS
+// THE GROUND IN THE WATER AND UNDER IT (2027-01-01): its colour and its normal as the baked picture has them, by the length of the
+// light's way, t (camera, water, ground: never shorter than the ground's own distance, so the level's window holds the point). Before,
+// every mirrored point worked the whole material out of its formulas - a tenth of the water's time - and the mirror's colours
+// were not quite the bank's. A steep face reads too (stretched: in moving water nobody sees it). False: no picture there.
+bool rm_bake_plain(vec3 pos, float t, out vec3 nor, out vec3 mate) {
+    nor = vec3(0.0, 1.0, 0.0); mate = vec3(0.0);
+    if (g_bake_t0 <= 0.0) return false;
+    vec2  off = abs(pos.xz - scene.camera_pos.xz);
+    float lf = max(log2(max(t / g_bake_t0, 1.0)), g_bake_lmin), top = g_bake_top;
+    if (g_bake_fill && lf < g_bake_lmin) return false;
+    if (lf > top) lf = top;
+    if (max(off.x, off.y) > 0.45 * float(kBakeSize) * kBakeTexel0 * exp2(floor(lf))) return false;
+    float l0 = floor(lf), f = lf - l0;
+    vec2  p = pos.xz / (float(kBakeSize) * kBakeTexel0 * exp2(l0));
+    vec3  a = textureLod(u_bake_a, vec3(p, bake_layer(l0)), 0.0).rgb;
+    vec2  n = textureLod(u_bake_n, vec3(p, bake_layer(l0)), 0.0).rg;
+    if (l0 < top - 0.5) {
+        vec3 u1 = vec3(p * 0.5, bake_layer(l0 + 1.0));
+        a = mix(a, textureLod(u_bake_a, u1, 0.0).rgb, f);
+        n = mix(n, textureLod(u_bake_n, u1, 0.0).rg, f);
+    }
+    n = n * 2.0 - 1.0;
+    nor = normalize(vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.04)), n.y));
+    mate = a * a;
+    return true;
+}
+#endif
 bool rm_bake_fetch(vec3 pos, float t, out vec3 nor, out vec3 mate, out float hw_pave, out float hw_gloss, out float sand_cov) {
     return rm_bake_fetch_a(pos, t, 0.995, nor, mate, hw_pave, hw_gloss, sand_cov);
 }

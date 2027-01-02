@@ -1577,6 +1577,7 @@ void VulkanEngine::shutdown() {
     guarded("destroy_terrain_aux_texture", [&]{ sys<TerrainDataSys>().destroy_terrain_aux_texture(); });
     guarded("destroy_sun_horizon", [&]{ destroy_sun_horizon(); });
     guarded("destroy_cloud_shadow_map", [&]{ destroy_cloud_shadow_map(); });
+    guarded("destroy_noise_table",        [&]{ sys<TerrainDataSys>().destroy_noise_table(); });
     guarded("destroy_fog_wisp_texture",   [&]{ sys<TerrainDataSys>().destroy_fog_wisp_texture(); });
     guarded("destroy_textures", [&]{ tex_stream_shutdown(); sys<WorldTexturesSys>().destroy_textures(); });
     guarded("destroy_grass_raymarch_pipeline", [&]{ destroy_grass_raymarch_pipeline(); });

@@ -110,6 +110,23 @@ vec3 wt_stored_n(vec2 p) {
     }
     return min(min(h.x, h.y), min(h.z, h.w)) > -1e8 ? normalize(vec3(h.x - h.y, 3.0, h.z - h.w)) : vec3(0.0);
 }
+#ifdef VIBE_WATER_PASS
+// THE BED UNDER A PIXEL (2027-01-01). The stored heights hold the land's shape (a metre a texel, 16 m from 500 m off), but are a few
+// centimetres out between their points. What the eye sees through the water is the ground as it is DRAWN, and its depth along this very
+// ray is at hand (the patches' picture): there the stored heights are put right, and the same correction holds close to it. So
+// at the water's edge, where a centimetre counts, the two points fall together and the bed is the drawn ground itself; out
+// where it is deep the ray meets the bed metres on, and the stored height will do.
+float wt_bed_stored(vec2 p, vec3 rd) {
+    float h  = mirrorLand(p), zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
+    if (zg <= 0.0) return h > -1e8 ? h : scene.water_params.y - 20.0;
+    vec3  g  = scene.camera_pos.xyz + rd * ((kPatchNear / zg) / max(dot(vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]), rd), 1e-4));
+    float hg = mirrorLand(g.xz), r = wt_on_home(p) || nf_height(p) > -1e8 ? 1.0 : 14.0;
+    if (min(h, hg) < -1e8) return h > -1e8 ? h : g.y;
+    return h + (g.y - hg) * (1.0 - smoothstep(r, 5.0 * r, distance(g.xz, p)));
+}
+// The ground's colour where no picture of it is at hand (the first frames after a jump).
+vec3 wt_plain_ground(float ny) { return mix(scene.rm_rock.rgb, scene.rm_ground_green.rgb, smoothstep(0.60, 0.85, ny)); }
+#endif
 // Underwater depth at world XZ (P_Malin's GetFlowDistance, adapted).
 // Returns 0 outside the water plane; positive metres below the surface.
 float pm_flow_depth(vec2 wp, float water_y, float ray_t) {
@@ -238,7 +255,7 @@ vec3 lakeWaterNormal(vec2 worldXZ, float uv_scale, float strength,
     vec2 t_off_2 = vec2(t * 0.13, -t * 0.09);
     vec2 p_o1 = p + t_off_1;
     vec2 p_o2 = p * 2.7 + t_off_2;
-    vec2 g = noised(p_o1).yz + 0.5 * noised(p_o2).yz;
+    vec2 g = noised_t(p_o1).yz + 0.5 * noised_t(p_o2).yz;
     return normalize(vec3(-g.x * strength * bump_w, 1.0, -g.y * strength * bump_w));
 }
 
@@ -547,8 +564,7 @@ vec4 wt_river_murk(float s) {
 // One octave of value noise with its slope (pm_noise_dxy), as a surface normal's tilt: the
 // river's near layers (the reference game: 1.4 and 1.05 /m, each drifting at its own speed).
 vec2 wt_near_slope(vec2 p) {
-    vec3 n = pm_noise_dxy(p);
-    return n.xy;
+    return noised_t(p).yz;
 }
 
 // THE CONFLUENCE (2026-11-27, the owner's "where the stream joins the river the look switches hard"):
@@ -658,8 +674,8 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy, float ko) 
                 float sa = th * a - (1.4 * Us + 0.2) * t;                  // (along the stone's side, drifting round it)
                 // (the two flanks' patterns blended over a fifth of the radius across the middle line - a hard
                 //  switch on the sign of lat was a seam at the stone's nose and in its lee)
-                float cnR = noise2(vec2(sa * 3.2 + 17.0 + float(i) * 5.3, ring * 7.0)) * 0.65 + noise2(vec2(sa * 8.5 + 5.0, ring * 15.0 + float(i))) * 0.35;
-                float cnL = noise2(vec2(sa * 3.2 - 17.0 + float(i) * 5.3, ring * 7.0)) * 0.65 + noise2(vec2(sa * 8.5 - 5.0, ring * 15.0 + float(i))) * 0.35;
+                float cnR = noise2_t(vec2(sa * 3.2 + 17.0 + float(i) * 5.3, ring * 7.0)) * 0.65 + noise2_t(vec2(sa * 8.5 + 5.0, ring * 15.0 + float(i))) * 0.35;
+                float cnL = noise2_t(vec2(sa * 3.2 - 17.0 + float(i) * 5.3, ring * 7.0)) * 0.65 + noise2_t(vec2(sa * 8.5 - 5.0, ring * 15.0 + float(i))) * 0.35;
                 float cn = mix(cnL, cnR, smoothstep(-0.1 * a, 0.1 * a, lat));
                 float wrap = mix(0.3, 1.0, smoothstep(0.25, 1.3, th)) * (1.0 - 0.45 * smoothstep(2.4, 3.1, th));
                 float cvis = smoothstep(0.1, 0.6, speed) * mix(0.55, 1.0, smoothstep(0.8, 2.2, U));
@@ -702,12 +718,12 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy, float ko) 
             float off = a * (1.0 - 0.35 * smoothstep(0.0, Ll, down)), lw = 0.10 + 0.02 * down + 0.05 * a;
             if (down < 2.0 * Ll && abs(abs(lat) - off) < 0.5 * (0.3 + 0.05 * down) + 3.2 * lw) {      // (within their wander and their width)
                 float sd = down - 0.9 * Us * t;
-                float wv = (noise2(vec2(sd * 0.25, float(i) * 3.1)) - 0.5) * (0.3 + 0.05 * down);
+                float wv = (noise2_t(vec2(sd * 0.25, float(i) * 3.1)) - 0.5) * (0.3 + 0.05 * down);
                 float e1 = lat - off - wv, e2 = lat + off - wv;
                 // (2026-11-29: each line its own break-up - it was picked by sign(lat), and far down, where the two
                 //  lines close over the middle, the switch drew a straight seam down the pool along the flow)
-                float brk1 = smoothstep(0.35, 0.65, noise2(vec2(sd * 0.4 + 13.0, float(i) * 7.7)));
-                float brk2 = smoothstep(0.35, 0.65, noise2(vec2(sd * 0.4 - 13.0, float(i) * 7.7)));
+                float brk1 = smoothstep(0.35, 0.65, noise2_t(vec2(sd * 0.4 + 13.0, float(i) * 7.7)));
+                float brk2 = smoothstep(0.35, 0.65, noise2_t(vec2(sd * 0.4 - 13.0, float(i) * 7.7)));
                 float lv = min(exp(-e1 * e1 / (lw * lw)) * brk1 + exp(-e2 * e2 / (lw * lw)) * brk2, 1.0);
                 o.foam = max(o.foam, lv * exp(-down / Ll) * smoothstep(0.5 * a, 1.5 * a, down) * 0.5 * vis);
             }
@@ -755,9 +771,9 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy, float ko) 
 // pixel is wider than goes to its mean (no sparkle far off; 0 = no fade). 0..1, mean ~0.5.
 #include "falling_water.glsl"
 float wt_flow_streaks(float across, float along, float px) {
-    float s1 = noise2(vec2(across * 4.5, along) + 7.0);
-    float s2 = noise2(vec2(across * 13.0, along * 2.5) + 2.0);
-    float s3 = noise2(vec2(across * 31.0, along * 5.77) + 5.0);
+    float s1 = noise2_t(vec2(across * 4.5, along) + 7.0);
+    float s2 = noise2_t(vec2(across * 13.0, along * 2.5) + 2.0);
+    float s3 = noise2_t(vec2(across * 31.0, along * 5.77) + 5.0);
     float k2 = 1.0 - smoothstep(0.05, 0.14, px), k3 = 1.0 - smoothstep(0.02, 0.06, px);
     return s1 * 0.5 + mix(0.5, s2, k2) * 0.32 + mix(0.5, s3, k3) * 0.18;
 }
@@ -787,8 +803,8 @@ float foam_bubbles(vec2 p, float w) {      // how far from the wall between the 
     return f2 - f1;
 }
 float wt_foam_lace_at(vec2 q, float thick) {
-    vec3  n = noised(q * 1.7 + 3.1);
-    q += 0.20 * n.yz + 0.028 * noised(q * 8.0 + 23.0).yz;
+    vec3  n = noised_t(q * 1.7 + 3.1);
+    q += 0.20 * n.yz + 0.028 * noised_t(q * 8.0 + 23.0).yz;
     float k = 0.45 + 1.1 * n.x;
     float c1 = foam_bubbles(q * 4.1, 0.42);
     float w1 = (1.0 - smoothstep(0.0, (0.13 + (0.55 + 0.45 * thick) * thick) * k, c1)) * smoothstep(0.08 - 0.5 * thick, 0.40 - 0.5 * thick, n.x);
@@ -830,17 +846,17 @@ float wt_cells_aniso(vec2 p, vec2 dir, float s) {
 //  the flow, as before.
 float wt_foam_tex_at(vec2 q, vec2 dir, float s) {
     vec2 f = vec2(dot(q, dir), q.x * dir.y - q.y * dir.x);          // (along, across)
-    vec2 wp = vec2(noise2(f * vec2(0.45, 0.9) + 3.1), noise2(f * vec2(0.45, 0.9) + 11.7)) - 0.5;
+    vec2 wp = vec2(noise2_t(f * vec2(0.45, 0.9) + 3.1), noise2_t(f * vec2(0.45, 0.9) + 11.7)) - 0.5;
     vec2 g = f + wp * vec2(1.2, 0.7);                               // (the warp: streaks wander, veins bend)
-    float st = noise2(vec2(g.x * 0.9 / s, g.y * 5.6)) * 0.65
-             + noise2(mat2(0.96, 0.28, -0.28, 0.96) * vec2(g.x * 2.4 / s, g.y * 13.0) + 5.3) * 0.35;
+    float st = noise2_t(vec2(g.x * 0.9 / s, g.y * 5.6)) * 0.65
+             + noise2_t(mat2(0.96, 0.28, -0.28, 0.96) * vec2(g.x * 2.4 / s, g.y * 13.0) + 5.3) * 0.35;
     vec2 g1 = mat2(0.80, 0.60, -0.60, 0.80) * vec2(g.x / s, g.y) * 4.6 + 19.0;      // (2026-11-28: finer - ~22 and ~7 cm veins)
-    float v1 = 1.0 - abs(2.0 * noise2(g1 + (wp * 2.4)) - 1.0);
+    float v1 = 1.0 - abs(2.0 * noise2_t(g1 + (wp * 2.4)) - 1.0);
     vec2 g2 = mat2(0.36, -0.93, 0.93, 0.36) * vec2(g.x / (0.6 + 0.4 * s), g.y) * 14.0 + 41.0;
-    float v2 = 1.0 - abs(2.0 * noise2(g2 + wp * 4.0) - 1.0);
+    float v2 = 1.0 - abs(2.0 * noise2_t(g2 + wp * 4.0) - 1.0);
     float veins = 0.6 * v1 * v1 * v1 + 0.4 * v2 * v2 * v2;
-    float clump = noise2(mat2(0.6, 0.8, -0.8, 0.6) * q * 0.30 + 17.0);
-    float fizz = noise2(mat2(0.28, 0.96, -0.96, 0.28) * q * 24.0 + 7.0);
+    float clump = noise2_t(mat2(0.6, 0.8, -0.8, 0.6) * q * 0.30 + 17.0);
+    float fizz = noise2_t(mat2(0.28, 0.96, -0.96, 0.28) * q * 24.0 + 7.0);
     float T = 0.42 * st + 0.55 * veins + 0.12 * fizz + 0.55 * (clump - 0.5) + 0.04;
     return clamp(0.5 + (T - 0.5) * 1.5, 0.0, 1.0);
 }
@@ -881,7 +897,7 @@ float wt_foam_lace(vec2 p, vec2 flow, float amt, float t, float px) {
     // (thin foam comes in patches that break up; thick foam keeps holes - 2026-11-27, the owner's "hard line
     //  between quiet water and foam": a big area was one uniform sheet with a hard rim; now open water shows
     //  through it in rafts and holes, and it thins out toward its edge with the amount)
-    float bn = mix(noise2(q1 * 0.55 + 3.0), noise2(q0 * 0.55 + 3.0), w0);
+    float bn = mix(noise2_t(q1 * 0.55 + 3.0), noise2_t(q0 * 0.55 + 3.0), w0);
     float brk = mix(smoothstep(0.30, 0.70, bn), smoothstep(0.14, 0.44, bn), thick);
     return clamp(min(amt * 1.4, 1.0) * mix(lace, 1.0, 0.12 * thick * thick) * brk, 0.0, 1.0);
 }
@@ -894,11 +910,11 @@ float wt_foam_lace(vec2 p, vec2 flow, float amt, float t, float px) {
 // goes to its flat mean where a pixel passes 9 cm - about 35 m off at the test window's size - and every
 // whitecap beyond that was a smooth milky smear.)
 float wt_sea_lace_at(vec2 q) {
-    vec2 wp = vec2(noise2(q * 0.7 + 3.1), noise2(q * 0.7 + 11.7)) - 0.5;
+    vec2 wp = vec2(noise2_t(q * 0.7 + 3.1), noise2_t(q * 0.7 + 11.7)) - 0.5;
     vec2 g = q + wp * 0.9;
-    float v1 = 1.0 - abs(2.0 * noise2(g * 1.9 + 19.0) - 1.0);
-    float v2 = 1.0 - abs(2.0 * noise2(mat2(0.36, -0.93, 0.93, 0.36) * g * 4.3 + 41.0) - 1.0);
-    float cl = noise2(q * 0.45 + 17.0);
+    float v1 = 1.0 - abs(2.0 * noise2_t(g * 1.9 + 19.0) - 1.0);
+    float v2 = 1.0 - abs(2.0 * noise2_t(mat2(0.36, -0.93, 0.93, 0.36) * g * 4.3 + 41.0) - 1.0);
+    float cl = noise2_t(q * 0.45 + 17.0);
     return clamp(0.55 * v1 * v1 + 0.30 * v2 * v2 + 0.6 * (cl - 0.5) + 0.08, 0.0, 1.0);
 }
 float wt_sea_lace(vec2 p, float px) {
@@ -926,7 +942,7 @@ float wt_sea_lace(vec2 p, float px) {
 // its mean, no lines), there is no 44 m set, the lines are shorter (noise stretched 18 : 1, not 40 : 1)
 // and more broken along their length. VIBE_OLD_SEA_STRIPES=1 (water_wet.cpp bit 1048576 cleared): as before.
 float wt_windrows(vec2 q, float pxa) {
-    q.y += 7.0 * (noise2(q * vec2(0.004, 0.02)) - 0.5) + 1.3 * (noise2(q * vec2(0.03, 0.11) + 4.0) - 0.5);
+    q.y += 7.0 * (noise2_t(q * vec2(0.004, 0.02)) - 0.5) + 1.3 * (noise2_t(q * vec2(0.03, 0.11) + 4.0) - 0.5);
     bool old = !SW_ON(1048576);
     const float kS[4] = float[4](2.2, 6.0, 16.0, 44.0);
     const float kW[4] = float[4](0.10, 0.18, 0.30, 0.50);
@@ -938,7 +954,7 @@ float wt_windrows(vec2 q, float pxa) {
         // (new: thinner than ~1.5 px the set fades out - kept a pixel wide it drew pale lines to the horizon)
         float keep = old ? 1.0 : smoothstep(0.7, 1.6, kW[i] / max(pxa, 1e-4));
         if (keep <= 0.0) continue;
-        vec3  nd = noised(vec2(q.x * (old ? 0.11 : 0.25) / S, q.y / S) + fi * 17.3);
+        vec3  nd = noised_t(vec2(q.x * (old ? 0.11 : 0.25) / S, q.y / S) + fi * 17.3);
         // (metres from the level line n = 0.5, with a soft rim of half a pixel at least: a band with an edge -
         //  a peaked profile's long tails lay over the sea as a veil of mist)
         //  The distance is the noise's own: |n - 0.5| over its slope across the wind - where the noise lies
@@ -948,7 +964,7 @@ float wt_windrows(vec2 q, float pxa) {
         //  with a 15 % rim came out as a ruled chalk line on the sea; old foam has no edge, it thins out)
         float d = abs(nd.x - 0.5) * S / max(gy, 0.2), e = max(0.5 * w, 0.5 * pxa);
         float line = (1.0 - smoothstep(0.5 * w - e, 0.5 * w + e, d)) * smoothstep(0.15, 0.45, gy);
-        float along = noise2(vec2(q.x * (old ? 0.5 : 0.9) / S, q.y * 0.35 / S) + fi * 5.1 + 9.0);
+        float along = noise2_t(vec2(q.x * (old ? 0.5 : 0.9) / S, q.y * 0.35 / S) + fi * 5.1 + 9.0);
         r = max(r, line * (kW[i] / w) * keep * (old ? smoothstep(0.30, 0.52, along) : smoothstep(0.42, 0.62, along)));
     }
     return r;

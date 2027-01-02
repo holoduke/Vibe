@@ -8,6 +8,9 @@
     // of this file out at run time - a switch read from the profiling mask, never an early return (the compiler
     // keeps the rest as it is). Bit 8 says "a water part is off", bits 4 / 16 / 65536 / 256 give its number 1..15
     // (bits of the GROUND pass's lighting switches: the water pass reads none of them). Only in the water pass.
+// The VIEWS of the water's terms (VIBE_RM_SKIP 8388608, 16777216, 33554432, 134217728 and their sums; VIBE_DEBUG_SOLVER) are only there while
+// the next line is in force: for everybody else they kept twenty numbers alive to the last line of every water pixel (2027-01-01).
+// #define VIBE_WATER_VIEWS
 #if defined(VIBE_WATER_PASS)
 #define WSKIP(n) (RMDBG(8) && ((RMDBG(4) ? 1 : 0) + (RMDBG(16) ? 2 : 0) + (RMDBG(65536) ? 4 : 0) + (RMDBG(256) ? 8 : 0)) == (n))
 #else
@@ -22,7 +25,7 @@
             float fres = 0.03 + 0.97 * pow(1.0 - clamp(-rd.y, 0.0, 1.0), 5.0);
             vec3 sky_l = scene.sky_color.rgb * 0.55 + scene.sun_color.rgb * 0.10;
             vec3 deep_l = scene.water_color.rgb * (scene.sun_color.rgb * scene.sun_color.a * max(scene.sun_direction.y, 0.0) * 0.6 + scene.sky_color.rgb * 0.5);
-            lite_out(wp, mix(deep_l, sky_l, fres) * mix(0.96, 1.04, noise2(wp.xz * 0.7 + scene.water_params.w * 0.4)));
+            lite_out(wp, mix(deep_l, sky_l, fres) * mix(0.96, 1.04, noise2_t(wp.xz * 0.7 + scene.water_params.w * 0.4)));
             return;
         }
 #endif
@@ -64,8 +67,25 @@
         float wt_sl = 0.0;      // the stream's slope for its shading: a step's own, else smoothed across the points
         float wt_face = 0.0;    // proximity to the local crest across the stream
         float wt_chute = 0.0;   // a river's white chute here, 0..1
+        // (2027-01-01: asked here once for all, while little else is held: this point, and the two beside it that give the surface's relief its
+        //  slope - water_relief.glsl. And on a river by a stream's mouth the stream's own place: the confluence, below)
+        float wt_rel0 = 0.0;
+        vec2  wt_relg = vec2(0.0);
+        {
+            bool rel = wt_in_stream && SW_ON(4096) && t_water < 520.0 && !WSKIP(2);
+            float re = max(0.12, max(t_water, 0.05) * 2.0 * scene.viewport.w);
+            int nq = wt_in_stream ? (rel ? 3 : 1) : scene.stream_info.x > 1.5 && wc_near_mouth(wpos.xz, 90.0) >= 0 ? 1 : 0;
+            RM_ONE_COPY for (int i = 0; i < nq; ++i) {
+                vec2 p = wpos.xz + (i == 1 ? vec2(re, 0.0) : i == 2 ? vec2(0.0, re) : vec2(0.0));
+                WcAt A = wc_stream_at(p);
+                if (i == 0) wt_st = A;
+                if (!rel) break;
+                float r = wr_relief(p, A, false);
+                if (i == 0) wt_rel0 = r; else wt_relg[i - 1] = (r - wt_rel0) / re;
+            }
+        }
         if (wt_in_stream) {
-            water_y = wt_stream_y; wt_st = wc_stream_at(wpos.xz);
+            water_y = wt_stream_y;
             wt_sl = wt_st.sslope;
             // (a step's own steep slope only near its edge, at the segment's lower end - over the last 3 m,
             //  from the smoothed one: it was the step's slope over the WHOLE segment, the level pool above
@@ -99,7 +119,16 @@
         float wt_bed_y = meshHeight(wpos.xz);
 #else
         bool resolve_surf = su_on() && wt_surfk > 0.01 && wt_shore && !WSKIP(3);
+#ifdef VIBE_WATER_PASS
+        float wt_bed_y = wt_bed_stored(wpos.xz, rd);      // (2027-01-01: no longer the landscape's formula, 1.7 ms of a river's 6 - terrain_rm_water.glsl)
+        // (but in the surf: the hit pass stood its thin sheets on the formula's smooth sand, and a centimetre is half of one)
+        if (su_on() && !wt_in_stream && wt_surfk > 0.01 && t_water < 400.0) {
+            float d = water_y - wt_bed_y, k = 1.0 - smoothstep(2.5, 4.0, d);
+            if (k > 0.0) wt_bed_y = mix(wt_bed_y, terrain_bed_lod(wpos.xz, t_water, true), k);
+        }
+#else
         float wt_bed_y = water_only ? meshHeight(wpos.xz) : terrain_bed_lod(wpos.xz, t_water, su_on() && !wt_in_stream && wt_surfk > 0.01);
+#endif
 #endif
         float wt_depth = max(0.0, water_y - wt_bed_y);
         wt_W = mix(wt_W, max(wt_W, scene.water_sun.z), wt_seak);     // (the open sea: its own wind, a sea breeze at least - environment.cpp sea_wind)
@@ -212,7 +241,7 @@
             sh_waves(wpos.xz, i, max(t_water, 1.0) * 0.0025 / max(abs(rd.y), 0.12), wt_ship_g);
             wt_ship = sh_foam(wpos.xz, i);
             // (it lies in rafts and torn streaks that stay where she left them)
-            float raft = noise2(wpos.xz * 0.13 + 3.0) * 0.45 + noise2(wpos.xz * 0.47 + 9.0) * 0.35 + noise2(wpos.xz * 1.6) * 0.20;
+            float raft = noise2_t(wpos.xz * 0.13 + 3.0) * 0.45 + noise2_t(wpos.xz * 0.47 + 9.0) * 0.35 + noise2_t(wpos.xz * 1.6) * 0.20;
             wt_ship.x *= mix(smoothstep(0.22, 0.66, raft) * 1.25, 1.0, smoothstep(0.6, 1.0, wt_ship.x));
         }
         float rm_sea_crest = 0.0;      // the sea's wave height here, about its mean (m)
@@ -242,10 +271,10 @@
                 float sea_amp = 1.0;
                 if (t_water > 60.0) {
                     float far_k = smoothstep(60.0, 400.0, t_water);
-                    sea_p += (vec2(noise2(wpos.xz * 0.011), noise2(wpos.xz * 0.011 + 7.3)) - 0.5) * (30.0 * far_k);
+                    sea_p += (vec2(noise2_t(wpos.xz * 0.011), noise2_t(wpos.xz * 0.011 + 7.3)) - 0.5) * (30.0 * far_k);
                     vec2 wq = vec2(0.86 * wpos.x + 0.5 * wpos.z, -0.5 * wpos.x + 0.86 * wpos.z);       // along / across the wind
-                    float gust  = noise2(wpos.xz * 0.0031 + 3.0) * 0.6 + noise2(wpos.xz * 0.0011 + 11.0) * 0.4;
-                    float slick = noise2(wq * vec2(0.0016, 0.0095) + 21.0) * 0.65 + noise2(wq * vec2(0.0050, 0.031) + 5.0) * 0.35;
+                    float gust  = noise2_t(wpos.xz * 0.0031 + 3.0) * 0.6 + noise2_t(wpos.xz * 0.0011 + 11.0) * 0.4;
+                    float slick = noise2_t(wq * vec2(0.0016, 0.0095) + 21.0) * 0.65 + noise2_t(wq * vec2(0.0050, 0.031) + 5.0) * 0.35;
                     float slick_k = mix(0.30, 1.0, smoothstep(0.34, 0.52, slick));
                     // (2026-12-04, "long stripes across the sea": the slicks were bands 6 : 1 along a FIXED
                     //  direction (30 degrees, not the wind's) with a hard rim - a third of the waves' strength
@@ -255,7 +284,7 @@
                     if (SW_ON(1048576)) {
                         vec2 wa = kWaterAxis;       // (2026-12-08: the fixed axis, not the veering wind - scene_ubo.glsl kWaterAxis)
                         vec2 wqn = vec2(dot(wpos.xz, wa), dot(wpos.xz, vec2(-wa.y, wa.x)));
-                        float sl = noise2(wqn * vec2(0.0018, 0.0055) + 21.0) * 0.7 + noise2(wqn * vec2(0.006, 0.017) + 5.0) * 0.3;
+                        float sl = noise2_t(wqn * vec2(0.0018, 0.0055) + 21.0) * 0.7 + noise2_t(wqn * vec2(0.006, 0.017) + 5.0) * 0.3;
                         slick_k = mix(0.60, 1.0, smoothstep(0.22, 0.62, sl));
                     }
                     sea_amp = mix(1.0, mix(0.50, 1.35, smoothstep(0.25, 0.75, gust)) * slick_k, far_k);
@@ -318,7 +347,7 @@
                 // Seven trains at unrelated angles and lengths do not line up into a weave the way five
                 // did. Each keeps its direction (a train bent by a noise turns into whorls and rings -
                 // tried); only its height swells and sinks over a few hundred metres, as sets of waves do.
-                float wa = noise2(wpos.xz * 0.0041), wb = noise2(wpos.xz * 0.0113 + 9.0);
+                float wa = noise2_t(wpos.xz * 0.0041), wb = noise2_t(wpos.xz * 0.0113 + 9.0);
                 vec2 g = vec2(0.0);
                 for (int i = 0; i < (wt_fft ? 0 : 7); ++i) {
                     float k = 6.2831853 / kLen[i];
@@ -412,9 +441,8 @@
                             speed_o = fm.y * clamp(pow(max(wt_depth, 0.0) / max(fm.x, 0.2), 0.667), 0.2, 1.8);
                         } else { wo = 0.0; wt_sk = 1.0; }
                     } else {
-                        WcAt so = wc_stream_at(wpos.xz);
-                        float sn = so.sslope / sqrt(1.0 + so.sslope * so.sslope);
-                        dir_o = so.dir; frame_o = vec2(so.fx, so.lat);
+                        float sn = wt_st.sslope / sqrt(1.0 + wt_st.sslope * wt_st.sslope);      // (the stream's place, asked at the top)
+                        dir_o = wt_st.dir; frame_o = vec2(wt_st.fx, wt_st.lat);
                         speed_o = min(0.75 + 3.0 * sn, 4.5);
                     }
                 } else wo = 0.0;
@@ -499,7 +527,7 @@
                     if (wrope > 0.0) {
                         float dfall = max(scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z - wpos.y, 0.0);
                         float c = wave_t - sqrt(2.0 * (dfall + 0.15) / 9.81);
-                        float n = noise2(vec2(wt_st.lat * 0.9, c * 1.2) + 17.0);
+                        float n = noise2_t(vec2(wt_st.lat * 0.9, c * 1.2) + 17.0);
                         wt_rope = wrope;
                         wt_rope_w = mix(0.45, 0.94, smoothstep(0.05, 0.8, dfall));
                         wt_rope_sh = mix(0.58, 0.92, n);
@@ -577,12 +605,12 @@
                         vec2 fh0 = pm_hash2(floor(fc) + 3.0) * 17.0, fh1 = pm_hash2(floor(fc + 0.5) + 11.0) * 17.0;
                         // Stop evaluating each slope at zero weight. Keep the
                         // unresolved energy below for specular anti-aliasing.
-                        vec2 c0 = k1 > 0.0 ? noised((wpos.xz - fl * (fp0 * 1.2 * 1.07) + fh0) * 3.1).yz * fw0 + noised((wpos.xz - fl * (fp1 * 1.2 * 1.07) + fh1) * 3.1).yz * fw1 : vec2(0.0);
-                        vec2 c1 = k2 > 0.0 ? noised((wpos.xz - fl * (fp0 * 1.2 * 0.93) + fh1) * 5.6 + 31.0).yz * fw0 + noised((wpos.xz - fl * (fp1 * 1.2 * 0.93) + fh0) * 5.6 + 31.0).yz * fw1 : vec2(0.0);
+                        vec2 c0 = k1 > 0.0 ? noised_t((wpos.xz - fl * (fp0 * 1.2 * 1.07) + fh0) * 3.1).yz * fw0 + noised_t((wpos.xz - fl * (fp1 * 1.2 * 1.07) + fh1) * 3.1).yz * fw1 : vec2(0.0);
+                        vec2 c1 = k2 > 0.0 ? noised_t((wpos.xz - fl * (fp0 * 1.2 * 0.93) + fh1) * 5.6 + 31.0).yz * fw0 + noised_t((wpos.xz - fl * (fp1 * 1.2 * 0.93) + fh0) * 5.6 + 31.0).yz * fw1 : vec2(0.0);
                         // (and a finer octave, 6 - 9 cm, close by only: the crisp small facets that keep running water from
                         //  reading as wax)
                         float k3 = 1.0 - smoothstep(0.02, 0.045, px);
-                        vec2 c2 = k3 > 0.0 ? noised((wpos.xz - fl * (fp0 * 1.2 * 1.13) + fh1) * 11.0 + 57.0).yz * fw0 + noised((wpos.xz - fl * (fp1 * 1.2 * 1.13) + fh0) * 11.0 + 57.0).yz * fw1 : vec2(0.0);
+                        vec2 c2 = k3 > 0.0 ? noised_t((wpos.xz - fl * (fp0 * 1.2 * 1.13) + fh1) * 11.0 + 57.0).yz * fw0 + noised_t((wpos.xz - fl * (fp1 * 1.2 * 1.13) + fh0) * 11.0 + 57.0).yz * fw1 : vec2(0.0);
                         vec2 g = (c0 * k1 + c1 * (0.6 * k2) + c2 * (0.35 * k3)) * fa;
                         nr = normalize(vec3(nr.x - g.x, nr.y, nr.z - g.y));
                         wt_fine_var = fa * fa * 0.6 * ((1.0 - k1) + 0.36 * (1.0 - k2) + 0.12 * (1.0 - k3));
@@ -621,8 +649,8 @@
                     if (wt_in_stream && wt_st.big) {
                         vec2 fax = rv.xy, fay = vec2(-rv.y, rv.x);
                         vec2 p0 = riv_frame + vec2(dot(o0, fax), dot(o0, fay)), p1 = riv_frame + vec2(dot(o1, fax), dot(o1, fay));
-                        float sl0 = noise2(vec2(p0.x * 0.035, p0.y * 0.13) + 71.0) * 0.65 + noise2(vec2(p0.x * 0.11, p0.y * 0.37) + 13.0) * 0.35;
-                        float sl1 = noise2(vec2(p1.x * 0.035, p1.y * 0.13) + 71.0) * 0.65 + noise2(vec2(p1.x * 0.11, p1.y * 0.37) + 13.0) * 0.35;
+                        float sl0 = noise2_t(vec2(p0.x * 0.035, p0.y * 0.13) + 71.0) * 0.65 + noise2_t(vec2(p0.x * 0.11, p0.y * 0.37) + 13.0) * 0.35;
+                        float sl1 = noise2_t(vec2(p1.x * 0.035, p1.y * 0.13) + 71.0) * 0.65 + noise2_t(vec2(p1.x * 0.11, p1.y * 0.37) + 13.0) * 0.35;
                         float ruffle = smoothstep(0.36, 0.60, sl0 * w0 + sl1 * w1);
                         float shoal = (1.0 - smoothstep(0.35, 1.5, wt_depth)) * smoothstep(0.04, 0.16, wt_depth);
                         float k = max(mix(0.35, 1.30, ruffle), 1.5 * shoal);
@@ -661,8 +689,8 @@
                     //  whose kilometre lever turned every small turn of the direction into metres - the
                     //  streaks fell apart into thin lines; wt_river)
                     vec2 q0 = riv_frame + vec2(dot(o0, ax), dot(o0, ay)), q1 = riv_frame + vec2(dot(o1, ax), dot(o1, ay));
-                    float s0 = noise2(vec2(q0.x * 0.08, q0.y * 0.45)) * 0.7 + noise2(vec2(q0.x * 0.21, q0.y * 1.1) + 5.0) * 0.3;
-                    float s1 = noise2(vec2(q1.x * 0.08, q1.y * 0.45)) * 0.7 + noise2(vec2(q1.x * 0.21, q1.y * 1.1) + 5.0) * 0.3;
+                    float s0 = noise2_t(vec2(q0.x * 0.08, q0.y * 0.45)) * 0.7 + noise2_t(vec2(q0.x * 0.21, q0.y * 1.1) + 5.0) * 0.3;
+                    float s1 = noise2_t(vec2(q1.x * 0.08, q1.y * 0.45)) * 0.7 + noise2_t(vec2(q1.x * 0.21, q1.y * 1.1) + 5.0) * 0.3;
                     float T = s0 * w0 + s1 * w1;
                     // (2026-11-28, the owner: "more visible that the water streams - not only on top, also inside"):
                     // a second, slower layer of streaks under the surface - silt and bubbles carried at a little
@@ -673,14 +701,14 @@
                         vec2 par = rd.xz / max(-rd.y, 0.25) * min(0.5 * wt_depth, 0.35) * 0.75;
                         vec2 pf = vec2(dot(par, ax), dot(par, ay));
                         vec2 u0 = riv_frame + pf + 0.6 * vec2(dot(o0, ax), dot(o0, ay)), u1 = riv_frame + pf + 0.6 * vec2(dot(o1, ax), dot(o1, ay));
-                        float n0 = noise2(vec2(u0.x * 0.30, u0.y * 0.95) + 17.0) * 0.65 + noise2(vec2(u0.x * 0.9, u0.y * 2.2) + 31.0) * 0.35;
-                        float n1 = noise2(vec2(u1.x * 0.30, u1.y * 0.95) + 17.0) * 0.65 + noise2(vec2(u1.x * 0.9, u1.y * 2.2) + 31.0) * 0.35;
+                        float n0 = noise2_t(vec2(u0.x * 0.30, u0.y * 0.95) + 17.0) * 0.65 + noise2_t(vec2(u0.x * 0.9, u0.y * 2.2) + 31.0) * 0.35;
+                        float n1 = noise2_t(vec2(u1.x * 0.30, u1.y * 0.95) + 17.0) * 0.65 + noise2_t(vec2(u1.x * 0.9, u1.y * 2.2) + 31.0) * 0.35;
                         wt_sub = n0 * w0 + n1 * w1;
                     }
                     if (wo > 0.01) {        // (the confluence: the streaks in the other body's frame, blended)
                         vec2 g0 = frame_o + vec2(dot(o0, ax), dot(o0, ay)), g1 = frame_o + vec2(dot(o1, ax), dot(o1, ay));
-                        float t0 = noise2(vec2(g0.x * 0.08, g0.y * 0.45)) * 0.7 + noise2(vec2(g0.x * 0.21, g0.y * 1.1) + 5.0) * 0.3;
-                        float t1 = noise2(vec2(g1.x * 0.08, g1.y * 0.45)) * 0.7 + noise2(vec2(g1.x * 0.21, g1.y * 1.1) + 5.0) * 0.3;
+                        float t0 = noise2_t(vec2(g0.x * 0.08, g0.y * 0.45)) * 0.7 + noise2_t(vec2(g0.x * 0.21, g0.y * 1.1) + 5.0) * 0.3;
+                        float t1 = noise2_t(vec2(g1.x * 0.08, g1.y * 0.45)) * 0.7 + noise2_t(vec2(g1.x * 0.21, g1.y * 1.1) + 5.0) * 0.3;
                         T = mix(T, t0 * w0 + t1 * w1, wo);
                     }
                     // The reference game's B: fast water (and narrow - the same flow through less
@@ -705,7 +733,7 @@
                     //  ruled lines tens of metres long - a 2 m wide streak seen at a grazing angle is a
                     //  pixel tall; VIBE_RM_SKIP=25165824 shows them in blue)
                     float foam_s = smoothstep(0.66, 0.95, T) * smoothstep(0.6, 1.3, speed) * 0.32;
-                    if (foam_s > 0.0) foam_s *= smoothstep(0.35, 0.75, noise2(wpos.xz * 0.11 + o0 * 0.11) * w0 + noise2(wpos.xz * 0.11 + o1 * 0.11) * w1);
+                    if (foam_s > 0.0) foam_s *= smoothstep(0.35, 0.75, noise2_t(wpos.xz * 0.11 + o0 * 0.11) * w0 + noise2_t(wpos.xz * 0.11 + o1 * 0.11) * w1);
                     foam_s *= 1.0 - wt_calm * (1.0 - smoothstep(1.0, 2.0, speed));      // (no streaks in a slow calm margin)
                     foam_s *= 1.0 - 0.7 * wt_glass;      // (a pool's glassy water carries only a little of the riffle's foam)
                     float foam_B = clamp(T * T * T * 0.5 * wt_riv_B * 8.0, 0.0, 1.0);
@@ -747,13 +775,13 @@
                         float lpx = max(t_water, 0.05) * 2.0 * scene.viewport.w;      // ~metres per pixel
                         float lfin = 1.0 - smoothstep(0.035, 0.10, lpx), lgrv = 1.0 - smoothstep(0.06, 0.18, lpx);
                         if (fsp * lgrv > 0.01) {
-                            vec3  r0 = noised(vec2(q0.x * 0.38, q0.y * 3.4) + 41.0), r1 = noised(vec2(q1.x * 0.38, q1.y * 3.4) + 41.0);
+                            vec3  r0 = noised_t(vec2(q0.x * 0.38, q0.y * 3.4) + 41.0), r1 = noised_t(vec2(q1.x * 0.38, q1.y * 3.4) + 41.0);
                             float l0 = 1.0 - abs(2.0 * r0.x - 1.0), l1 = 1.0 - abs(2.0 * r1.x - 1.0);
                             float p0 = pow(l0, 7.0), p1 = pow(l1, 7.0);
                             // (a second, finer set at another slant across: the threads cross and merge)
-                            vec3  e0 = noised(vec2(q0.x * 0.7 + q0.y * 0.9, q0.y * 7.5) + 63.0), e1 = noised(vec2(q1.x * 0.7 + q1.y * 0.9, q1.y * 7.5) + 63.0);
+                            vec3  e0 = noised_t(vec2(q0.x * 0.7 + q0.y * 0.9, q0.y * 7.5) + 63.0), e1 = noised_t(vec2(q1.x * 0.7 + q1.y * 0.9, q1.y * 7.5) + 63.0);
                             float m0 = pow(1.0 - abs(2.0 * e0.x - 1.0), 9.0), m1 = pow(1.0 - abs(2.0 * e1.x - 1.0), 9.0);
-                            float brk = smoothstep(0.35, 0.75, noise2(vec2(q0.x * 0.10, q0.y * 0.55) + 53.0) * w0 + noise2(vec2(q1.x * 0.10, q1.y * 0.55) + 53.0) * w1);
+                            float brk = smoothstep(0.35, 0.75, noise2_t(vec2(q0.x * 0.10, q0.y * 0.55) + 53.0) * w0 + noise2_t(vec2(q1.x * 0.10, q1.y * 0.55) + 53.0) * w1);
                             float lines = (max(p0, 0.6 * m0) * w0 + max(p1, 0.6 * m1) * w1) * mix(0.35, 1.0, brk);
                             wt_riv_foam = max(wt_riv_foam, lines * fsp * lfin * 0.5 * (1.0 - 0.4 * wt_glass));
                             // the grooves: height 2.5 cm x the line; its slope across the flow (d/dq.y),
@@ -799,7 +827,7 @@
                             float pl = exp(-max(dp - 0.4 * R, 0.0) / (0.45 * R)) * smoothstep(-R * 1.6, -R * 0.4, along);
                             if (pl < 0.01) continue;
                             float boil = exp(-dot(e, e) / (R * R));
-                            float pat = smoothstep(0.25, 0.7, T * 0.6 + noise2(vec2(q0.x * 0.9, q0.y * 2.4) + 71.0) * 0.5 * w0 + noise2(vec2(q1.x * 0.9, q1.y * 2.4) + 71.0) * 0.5 * w1);
+                            float pat = smoothstep(0.25, 0.7, T * 0.6 + noise2_t(vec2(q0.x * 0.9, q0.y * 2.4) + 71.0) * 0.5 * w0 + noise2_t(vec2(q1.x * 0.9, q1.y * 2.4) + 71.0) * 0.5 * w1);
                             float dk = smoothstep(1.0, 3.0, dr);
                             wt_riv_foam = max(wt_riv_foam, pl * mix(0.45 + 0.5 * pat, 1.0, boil) * mix(0.7, 1.0, dk));
                             wt_aer = max(wt_aer, boil * 0.85 * dk + pl * 0.25);
@@ -819,8 +847,8 @@
                                    || scene.stream_pts[clamp(wf_k + 1, wt_st.rng.x + 1, wt_st.rng.y)].w < 0.0;
                         float strands = 0.0, tongue = 0.0;
                         if (wf_any) {
-                        float f0 = noise2(vec2(q0.x * 0.55, q0.y * 3.0) + 11.0) * 0.65 + noise2(vec2(q0.x * 1.3, q0.y * 6.5) + 3.0) * 0.35;
-                        float f1 = noise2(vec2(q1.x * 0.55, q1.y * 3.0) + 11.0) * 0.65 + noise2(vec2(q1.x * 1.3, q1.y * 6.5) + 3.0) * 0.35;
+                        float f0 = noise2_t(vec2(q0.x * 0.55, q0.y * 3.0) + 11.0) * 0.65 + noise2_t(vec2(q0.x * 1.3, q0.y * 6.5) + 3.0) * 0.35;
+                        float f1 = noise2_t(vec2(q1.x * 0.55, q1.y * 3.0) + 11.0) * 0.65 + noise2_t(vec2(q1.x * 1.3, q1.y * 6.5) + 3.0) * 0.35;
                         strands = smoothstep(0.30, 0.72, f0 * w0 + f1 * w1);
                         // The water pours over a step in tongues between the stones of its lip (wc_n1 across
                         // the width, wavering): white where a tongue falls and churns, clear dark water
@@ -856,7 +884,7 @@
                             float ga = wc_seg_surf(rk, ru, wpos.xz + 0.6 * fu, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.6 * fu, rl0);
                             float gs = wc_seg_surf(rk, ru, wpos.xz + 0.6 * fs, rl0) - wc_seg_surf(rk, ru, wpos.xz - 0.6 * fs, rl0);
                             float slant = abs(gs) / max(abs(ga), 1e-3);
-                            float side_k = smoothstep(0.7, 1.5, min(slant, 4.0) + 0.4 * (noise2(vec2(wt_st.lat, wt_st.fx) * 1.3) - 0.5));
+                            float side_k = smoothstep(0.7, 1.5, min(slant, 4.0) + 0.4 * (noise2_t(vec2(wt_st.lat, wt_st.fx) * 1.3) - 0.5));
                             // (2026-12-25; the owner: "ugly vertical stripes, with a hard border at the edges" - four sizes of ropes were still
                             //  ropes. Clumps and rags of water now, the curtain's own: falling_water.glsl)
                             const float px = max(t_water, 0.05) * 2.0 * scene.viewport.w;
@@ -1024,16 +1052,8 @@
                         // waves, pillows in the gaps) tilts it as it stands - its slope from two taps a
                         // little apart (not the solver's part: its slope is in the normal below, ws_at).
                         if (SW_ON(4096)) {
-                            float re = max(0.12, max(t_water, 0.05) * 2.0 * scene.viewport.w);
-                            float r0 = 0.0;
-                            vec2  rg = vec2(0.0);
-                            RM_ONE_COPY for (int i = 0; i < 3; ++i) {      // (one copy of the stream and its relief in the code)
-                                vec2 p = wpos.xz + (i == 1 ? vec2(re, 0.0) : i == 2 ? vec2(0.0, re) : vec2(0.0));
-                                WcAt A = wt_st;
-                                if (i > 0) A = wc_stream_at(p);
-                                float r = wr_relief(p, A, false);
-                                if (i == 0) r0 = r; else rg[i - 1] = (r - r0) / re;
-                            }
+                            float r0 = wt_rel0;      // (worked out at the top of this file, with the stream's own place)
+                            vec2  rg = wt_relg;
                             rg *= 1.0 / max(1.0, length(rg) / 0.8);
                             wt_dbg_rel = vec3(r0 * 2.0 + 0.5, rg * 0.5 + 0.5);
                             wnor = normalize(vec3(wnor.x - rg.x, wnor.y, wnor.z - rg.y));
@@ -1051,8 +1071,8 @@
                             float pour_soft = smoothstep(0.02, 0.35, -dot(rg, rv.xy));
                             wt_glass = smoothstep(0.03, 0.14, r0) * mix(0.45, 1.0, pour_soft) * smoothstep(0.3, 1.0, speed);
                             vec2 rq = vec2(dot(wpos.xz, rv.xy), wpos.x * rv.y - wpos.z * rv.x);
-                            wt_glass_st = noise2(vec2(rq.x * 1.1 - wave_t * speed * 1.1, rq.y * 7.0)) * 0.6
-                                        + noise2(vec2(rq.x * 2.6 - wave_t * speed * 1.6, rq.y * 19.0) + 7.0) * 0.4;
+                            wt_glass_st = noise2_t(vec2(rq.x * 1.1 - wave_t * speed * 1.1, rq.y * 7.0)) * 0.6
+                                        + noise2_t(vec2(rq.x * 2.6 - wave_t * speed * 1.6, rq.y * 19.0) + 7.0) * 0.4;
                         }
                     }
                     // WHAT A RIVER'S FALLS LEAVE ON IT (2026-12-24): the froth goes on down the current for some hundred metres -
@@ -1073,12 +1093,12 @@
                         if (wt_st.drop > 0.05 && wt_face > 0.98) left = max(left, min(wt_st.drop / 2.5, 1.0) * (1.0 - smoothstep(0.25, 0.9, wt_st.slope)));
                         left *= 1.0 - 0.6 * wt_calm;
                         if (left > 0.02) {
-                            float v0 = noise2(vec2(q0.x * 0.045, q0.y * 0.55 + 1.3 * noise2(vec2(q0.x * 0.06, 3.0))) + 5.0) * 0.7 + noise2(vec2(q0.x * 0.16, q0.y * 1.7) + 9.0) * 0.3;
-                            float v1 = noise2(vec2(q1.x * 0.045, q1.y * 0.55 + 1.3 * noise2(vec2(q1.x * 0.06, 3.0))) + 5.0) * 0.7 + noise2(vec2(q1.x * 0.16, q1.y * 1.7) + 9.0) * 0.3;
+                            float v0 = noise2_t(vec2(q0.x * 0.045, q0.y * 0.55 + 1.3 * noise2_t(vec2(q0.x * 0.06, 3.0))) + 5.0) * 0.7 + noise2_t(vec2(q0.x * 0.16, q0.y * 1.7) + 9.0) * 0.3;
+                            float v1 = noise2_t(vec2(q1.x * 0.045, q1.y * 0.55 + 1.3 * noise2_t(vec2(q1.x * 0.06, 3.0))) + 5.0) * 0.7 + noise2_t(vec2(q1.x * 0.16, q1.y * 1.7) + 9.0) * 0.3;
                             float v = v0 * w0 + v1 * w1;
                             // (bubbles and holes in it, a hand's width: a raft is not paint)
-                            float h0 = noise2(q0 * vec2(1.3, 2.9) + 23.0) * 0.6 + noise2(q0 * vec2(3.7, 6.1) + 41.0) * 0.4;
-                            float h1 = noise2(q1 * vec2(1.3, 2.9) + 23.0) * 0.6 + noise2(q1 * vec2(3.7, 6.1) + 41.0) * 0.4;
+                            float h0 = noise2_t(q0 * vec2(1.3, 2.9) + 23.0) * 0.6 + noise2_t(q0 * vec2(3.7, 6.1) + 41.0) * 0.4;
+                            float h1 = noise2_t(q1 * vec2(1.3, 2.9) + 23.0) * 0.6 + noise2_t(q1 * vec2(3.7, 6.1) + 41.0) * 0.4;
                             float lim = mix(0.72, 0.47, left);
                             float raft = smoothstep(lim - 0.05, lim + 0.24, v + 0.30 * (h0 * w0 + h1 * w1 - 0.5));
                             wt_riv_foam = max(wt_riv_foam, riv_k * raft * mix(0.30, 0.75, left) * (1.0 - wt_sw_dev));
@@ -1122,15 +1142,15 @@
                         // surface speed; fewer toward the calm margins.
                         if (xr > 6.0 && xr < 200.0) {
                             float lk = 0.6 * smoothstep(6.0, 18.0, xr) * exp(-(xr - 18.0) / 45.0) * (1.0 - 0.8 * wt_calm) * (1.0 - wt_sw_dev);
-                            float l0 = noise2(vec2(q0.x * 0.03, q0.y * 0.85 + 0.6 * noise2(vec2(q0.x * 0.05, 3.0)))) ;
-                            float l1 = noise2(vec2(q1.x * 0.03, q1.y * 0.85 + 0.6 * noise2(vec2(q1.x * 0.05, 3.0)))) ;
-                            float b0 = noise2(vec2(q0.x * 0.12, q0.y * 0.3) + 21.0), b1 = noise2(vec2(q1.x * 0.12, q1.y * 0.3) + 21.0);
+                            float l0 = noise2_t(vec2(q0.x * 0.03, q0.y * 0.85 + 0.6 * noise2_t(vec2(q0.x * 0.05, 3.0)))) ;
+                            float l1 = noise2_t(vec2(q1.x * 0.03, q1.y * 0.85 + 0.6 * noise2_t(vec2(q1.x * 0.05, 3.0)))) ;
+                            float b0 = noise2_t(vec2(q0.x * 0.12, q0.y * 0.3) + 21.0), b1 = noise2_t(vec2(q1.x * 0.12, q1.y * 0.3) + 21.0);
                             float ln = smoothstep(0.72, 0.82, l0) * smoothstep(0.45, 0.7, b0) * w0 + smoothstep(0.72, 0.82, l1) * smoothstep(0.45, 0.7, b1) * w1;
                             wt_riv_foam = max(wt_riv_foam, riv_k * ln * lk * 0.75);
                         }
                         if (face + tail > 0.0) {
                             float side = 1.0 - 0.7 * wt_calm;
-                            float lat = noise2(vec2(riv_frame.y * 0.35, xr * 0.12) + 9.0);
+                            float lat = noise2_t(vec2(riv_frame.y * 0.35, xr * 0.12) + 9.0);
                             // (short-crested: a crest is a few metres long, in patches across the flow, strongest over the
                             //  deepest, fastest line - not one straight ridge from bank to bank)
                             float amp = tail * smoothstep(0.35, 0.75, lat) * side * smoothstep(0.6, 1.4, speed);
@@ -1150,8 +1170,8 @@
                         //  smooth, then breaks - and the hydraulic jump at the foot, 2 - 15 m below; in
                         //  patches across the width over the fast line, not bank to bank)
                         if (xr > -3.0 && xr < 18.0) {
-                            float lat = noise2(vec2(riv_frame.y * 0.35, xr * 0.12) + 9.0);      // (the face's patches, as above)
-                            float lat2 = noise2(vec2(riv_frame.y * 0.28, 4.0) + 13.0);
+                            float lat = noise2_t(vec2(riv_frame.y * 0.35, xr * 0.12) + 9.0);      // (the face's patches, as above)
+                            float lat2 = noise2_t(vec2(riv_frame.y * 0.28, 4.0) + 13.0);
                             float fc = smoothstep(1.0, 3.0, xr) * (1.0 - smoothstep(4.0, 6.5, xr));      // (second round: the lower face into the toe - the brink and the tongue above stay glassy)
                             float fj = smoothstep(1.5, 4.5, xr) * (1.0 - smoothstep(9.0, 18.0, xr));
                             float sd = 1.0 - 0.85 * wt_calm;
@@ -1179,8 +1199,8 @@
                         vec2 u0 = riv_frame - vec2(cs * tp0, 0.0) + pm_hash2(floor(tc) + 19.0) * 13.0;
                         vec2 u1 = riv_frame - vec2(cs * tp1, 0.0) + pm_hash2(floor(tc + 0.5) + 29.0) * 13.0;
                         // (lumps a little longer along the flow than across: 0.6 m and 0.25 m)
-                        vec3 a0 = noised(vec2(u0.x * 1.6, u0.y * 2.3)), a1 = noised(vec2(u1.x * 1.6, u1.y * 2.3));
-                        vec3 b0 = noised(vec2(u0.x * 3.9, u0.y * 4.8) + 41.0), b1 = noised(vec2(u1.x * 3.9, u1.y * 4.8) + 41.0);
+                        vec3 a0 = noised_t(vec2(u0.x * 1.6, u0.y * 2.3)), a1 = noised_t(vec2(u1.x * 1.6, u1.y * 2.3));
+                        vec3 b0 = noised_t(vec2(u0.x * 3.9, u0.y * 4.8) + 41.0), b1 = noised_t(vec2(u1.x * 3.9, u1.y * 4.8) + 41.0);
                         float k1 = 1.0 - smoothstep(0.12, 0.30, cpx), k2 = 1.0 - smoothstep(0.05, 0.13, cpx);
                         vec2 cg = (a0.yz * tw0 + a1.yz * tw1) * vec2(1.6, 2.3) * k1 + (b0.yz * tw0 + b1.yz * tw1) * vec2(3.9, 4.8) * (0.35 * k2);
                         float camp = 0.10 * churn;
@@ -1210,8 +1230,8 @@
                             boil_c = churn_foot * live * (1.0 - smoothstep(0.2, 0.7, bl));      // (the welling middle: clear of foam)
                         }
                         // The white: aerated, broken by a carried breakup noise (holes and clumps, two sizes).
-                        float bk0 = noise2(vec2(u0.x * 0.75, u0.y * 1.1) + 7.0) * 0.6 + noise2(vec2(u0.x * 2.1, u0.y * 2.9) + 3.0) * 0.4;
-                        float bk1 = noise2(vec2(u1.x * 0.75, u1.y * 1.1) + 7.0) * 0.6 + noise2(vec2(u1.x * 2.1, u1.y * 2.9) + 3.0) * 0.4;
+                        float bk0 = noise2_t(vec2(u0.x * 0.75, u0.y * 1.1) + 7.0) * 0.6 + noise2_t(vec2(u0.x * 2.1, u0.y * 2.9) + 3.0) * 0.4;
+                        float bk1 = noise2_t(vec2(u1.x * 0.75, u1.y * 1.1) + 7.0) * 0.6 + noise2_t(vec2(u1.x * 2.1, u1.y * 2.9) + 3.0) * 0.4;
                         float bk = bk0 * tw0 + bk1 * tw1;
                         float lump = 0.5 + 0.5 * (a0.x * tw0 + a1.x * tw1);       // (the lumps' tops catch more air)
                         float aer = churn * smoothstep(0.30, 0.62, bk * 0.75 + lump * 0.35 + 0.25 * churn - 0.2);
@@ -1312,8 +1332,8 @@
             float s = wt_surf_sdf ? wt_shore_d / 25.0 : wt_depth * 0.5;
             float sea_side = clamp(10.0 * (1.0 - s / (0.2 + 0.8 * clamp(wt_W / 30.0, 0.0, 1.0))), 0.0, 1.0) * wt_seak;
             if (sea_side > 0.0) {
-                float m = -noise2(wpos.xz * 0.0225 + scene.water_swell.yz * 0.03);
-                float jit = (noise2(wpos.xz * 0.021 + 3.7) - 0.5) * 0.25;
+                float m = -noise2_t(wpos.xz * 0.0225 + scene.water_swell.yz * 0.03);
+                float jit = (noise2_t(wpos.xz * 0.021 + 3.7) - 0.5) * 0.25;
                 float ridge = 0.0, dridge = 0.0, trail = 0.0;
                 for (int j = 0; j < 4; ++j) {
                     float c = (float(j) + 0.5) * 0.25;
@@ -1403,7 +1423,7 @@
         float ice_k = smoothstep(0.35, 0.75, scene.season.w) * (highLake ? 1.0 : 1.0 - smoothstep(1350.0, 1750.0, rm_home_dist(wpos.xz)));     // the lake freezes in winter (not from a snow shower in another season)
         if (wt_in_stream) ice_k = 0.0;      // (the stream runs on: fast water over steps and sheets does not freeze over - game_loop.cpp lets one wade in it then)
         if (ice_k > 0.001) {
-            vec3 n_ice = normalize(vec3((noise2(wpos.xz * 1.7) - 0.5) * 0.05, 1.0, (noise2(wpos.xz * 1.7 + 31.0) - 0.5) * 0.05));
+            vec3 n_ice = normalize(vec3((noise2_t(wpos.xz * 1.7) - 0.5) * 0.05, 1.0, (noise2_t(wpos.xz * 1.7 + 31.0) - 0.5) * 0.05));
             wnor = normalize(mix(wnor, n_ice, ice_k));
         }
         vec3 sunDirW = scene.sun_direction.xyz;
@@ -1443,7 +1463,7 @@
                 vec2  bq = wpos.xz + rfl.xz * us;
                 // (the ripples spread the mirrored bed over metres a pixel: its fine pattern fades there, else it stands in rings)
                 float bfw = length(fwidth(bq)), bk = 1.0 - smoothstep(0.10, 0.45, bfw);
-                float bn = noise2(bq * 0.35) * 0.6 + mix(0.5, noise2(bq * 1.9), bk) * 0.4;
+                float bn = noise2_t(bq * 0.35) * 0.6 + mix(0.5, noise2_t(bq * 1.9), bk) * 0.4;
                 bn = mix(0.46, bn, 1.0 - smoothstep(0.5, 2.2, bfw));
                 float bc = mix(0.18, uw_lines((bq + uw_sun_dir(sunDirW).xz * ud) * 0.42, scene.water_params.w * 0.9 + 23.0, 4, 8.0), bk);
                 vec3  bed = mix(vec3(0.19, 0.19, 0.12), vec3(0.36, 0.32, 0.24), smoothstep(0.25, 0.70, bn));
@@ -1664,40 +1684,38 @@
                 refl_terrain_t = t_r + 0.5;
                 vec3 r_pos = r_ro + refl * t_r;
                 // (the slope of what the march met: the heights it marched over)
-                vec3 r_nor;
+                // (2027-01-01: its colour too from the picture the ground itself is drawn from - terrain_rm_bake.glsl rm_bake_mirror; the
+                //  formulas only where there is none)
+                vec3 r_nor, r_mat;
+#ifdef VIBE_WATER_PASS
+                if (!rm_bake_plain(r_pos, t_water + t_r, r_nor, r_mat)) { r_nor = mirrorNormal(r_pos.xz, t_r); r_mat = wt_plain_ground(r_nor.y); }
+#else
                 if (highLake) {
                     float e = max(4.0, 0.01 * t_r);
                     vec3 h3 = vec3(0.0);
                     RM_ONE_COPY for (int i = 0; i < 3; ++i) h3[i] = brunaField(r_pos.xz + (i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0))).x;
                     r_nor = normalize(vec3(h3.x - h3.y, e, h3.x - h3.z));
                 } else r_nor = water_only ? meshNormal(r_pos.xz) : mirrorNormal(r_pos.xz, t_r);
+#endif
                 // Lambert + sky ambient. No shadow march in the
                 // reflection — too expensive for a free-running
                 // surface effect, and the missing self-shadow is
                 // visually fine on a wavy reflection.
                 float r_dif = max(dot(r_nor, sunDirW), 0.0);
                 float r_amb = 0.5 + 0.5 * r_nor.y;
-                vec3 r_mat;
-#ifdef VIBE_WATER_PASS
-                int refl_slot = history_calm && t_water >= 40.0 && refl.y > 0.08 ? water_slot(false) : -1;
-                float reuse_radius = min(0.02, 0.20 * t_water * scene.viewport.w);
-                if (!water_previous(refl_slot, false, r_pos, r_nor, reuse_radius, r_mat))
-#endif
-                {
-                    r_mat = getMaterial(r_pos, r_nor, highLake ? 0. : 1.);
-                    if (highLake) {
-                        float wooded=smoothstep(.72,.93,r_nor.y)*(1.-smoothstep(370.,670.,r_pos.y));
-                        vec3 basalt=mix(vec3(.132,.093,.069),vec3(.051,.069,.032),wooded);
-                        r_mat=mix(r_mat,basalt,.67*(1.-scene.season.w));
-                    }
-#ifdef VIBE_WATER_PASS
-                    water_publish(refl_slot, false, r_pos, r_nor, r_mat);
-#endif
+#ifndef VIBE_WATER_PASS
+                r_mat = getMaterial(r_pos, r_nor, highLake ? 0. : 1.);
+                if (highLake) {
+                    float wooded=smoothstep(.72,.93,r_nor.y)*(1.-smoothstep(370.,670.,r_pos.y));
+                    vec3 basalt=mix(vec3(.132,.093,.069),vec3(.051,.069,.032),wooded);
+                    r_mat=mix(r_mat,basalt,.67*(1.-scene.season.w));
                 }
+#endif
                 vec3  r_lin = r_dif * scene.sun_color.rgb *
                                 scene.sun_color.a +
                               sky_irradiance(r_nor);
                 vec3  r_col = r_mat * r_lin;
+#ifndef VIBE_WATER_PASS      /* (the baked picture has its grass) */
                 // Grass tint boost in reflections — getMaterial already
                 // includes a grass-eligibility tint, but reflections
                 // see slopes from a low angle where the underlying rock
@@ -1735,14 +1753,15 @@
                     // — averages ~15 % darker than raw ground_base.
                     // Without it the reflection reads visibly brighter
                     // than the surrounding land at matching distance.
-                    float r_nz = noise2(r_pos.xz * 0.04) *
-                                  noise2(r_pos.xz * 0.005);
+                    float r_nz = noise2_t(r_pos.xz * 0.04) *
+                                  noise2_t(r_pos.xz * 0.005);
                     vec3 r_grass_top = mix(r_ground_base,
                                             r_ground_base * 0.7,
                                             r_nz);
                     vec3 g_col = r_grass_top * r_lin;
                     r_col = mix(r_col, g_col, r_grass * 0.7);
                 }
+#endif
                 // The woods standing on that ground (the rule the trees are placed by: the home
                 // tile's baked cover, else rm_forest) - in the mirror as a canopy, as the far
                 // landscape draws them. Without it a wooded hillside on the far shore mirrored
@@ -1754,7 +1773,7 @@
                     float woods = (all(greaterThan(cuv, vec2(0.0))) && all(lessThan(cuv, vec2(1.0))))
                                 ? smoothstep(0.06, 0.40, textureLod(u_albedo[22], cuv, 2.0).r)
                                 : rm_forest(r_pos.xz, r_pos.y, r_nor.y, scene.water_params.y);
-                    vec3  canopy = mix(vec3(0.028, 0.052, 0.024), vec3(0.058, 0.082, 0.034), noise2(r_pos.xz * 0.11));
+                    vec3  canopy = mix(vec3(0.028, 0.052, 0.024), vec3(0.058, 0.082, 0.034), noise2_t(r_pos.xz * 0.11));
                     r_col = mix(r_col, canopy * (max(dot(vec3(0.0, 1.0, 0.0), sunDirW), 0.0) * scene.sun_color.rgb * scene.sun_color.a * 0.8 + scene.sky_color.rgb * 0.6), woods);
                 }
                 // Same atmospheric extinction as the primary
@@ -1867,7 +1886,7 @@
                         if (lg < -1e8 || ln3.y == 0.0) { lg = hit_pos.y; ln3 = vec3(0.0, 1.0, 0.0); }      // (over 500 m off: taken for land)
                         if (abs(hit_pos.y - lg) < 2.5) {
                             float lsl = length(ln3.xz) / ln3.y;
-                            float ln = noise2(hit_pos.xz * 0.23);
+                            float ln = noise2_t(hit_pos.xz * 0.23);
                             albedo = mix(mix(vec3(0.042, 0.058, 0.022), vec3(0.085, 0.082, 0.040), ln), vec3(0.10, 0.095, 0.085) * (0.6 + 0.7 * ln), smoothstep(0.7, 1.2, lsl));
                         } else albedo *= materials[r_mi].tex.x >= 0.0 ? 0.24 : 0.55;      // (a crag, a boulder: its colour is in its picture, white here - real rock gives back an eighth)
                     } else if ((highLake || wt_in_stream) && materials[r_mi].tex.x >= 0.0 && max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b)) < 0.10) {
@@ -1951,15 +1970,15 @@
         float depth_clean = max(0.0, water_y - terrain_y);
         float depth_m   = depth_clean;
 #ifndef VIBE_WATER
-        float dn = noise2(wpos.xz * 0.18) +
-                    0.5 * noise2(wpos.xz * 0.42);
+        float dn = noise2_t(wpos.xz * 0.18) +
+                    0.5 * noise2_t(wpos.xz * 0.42);
 #else /* VIBE_WATER */
         // Lower-frequency shore noise: the old metre-scale octaves made
         // the water/land boundary visibly crawl when the camera moved
         // along the shore. A slow meander reads as a natural coastline
         // without the swim.
-        float dn = noise2(wpos.xz * 0.10) +
-                    0.35 * noise2(wpos.xz * 0.26);
+        float dn = noise2_t(wpos.xz * 0.10) +
+                    0.35 * noise2_t(wpos.xz * 0.26);
 #endif /* VIBE_WATER */
         depth_m += (dn - 0.6) * shore_blend * shore_noise;
         depth_m  = max(0.0, depth_m);
@@ -2396,7 +2415,7 @@
                     vec3  L0 = scene.sun_color.rgb * scene.sun_color.a * 2.5 * step(0.0, sunDirW.y);
                     vec3  dvis = vec3(0.0);
                     vec3  loc = vec3(0.0);
-                    for (int i = 0; i < 4; ++i) {
+                    RM_ONE_COPY for (int i = 0; i < 4; ++i) {
                         float s = (float(i) + 0.5) * ds;
                         vec3  li;
                         float vi = wfx_light(wpos + wdir * s, li);
@@ -2490,11 +2509,16 @@
                 //  rm_bake_fetch_a), so the shallows show the bank's own material running under the
                 //  water.)
                 if (WSKIP(14)) { u_baked = true; u_nor_set = true; u_mat = vec3(0.2); }      // (profiling: the bed's material and normal not worked out)
-                else if (g_bake_t0 > 0.0) {
-                    vec3 bn; float bp0, bp1, bp2;
+                else {
+                    vec3 bn;
+#ifdef VIBE_WATER_PASS
+                    u_baked = rm_bake_plain(u_pos, t_water + wt_d, bn, u_mat);
+#else
+                    float bp0, bp1, bp2;
                     float gsv = g_gnd_ssdm_h;
-                    u_baked = rm_bake_fetch_a(u_pos, t_water + wt_d, 0.45, bn, u_mat, bp0, bp1, bp2);
+                    u_baked = g_bake_t0 > 0.0 && rm_bake_fetch_a(u_pos, t_water + wt_d, 0.45, bn, u_mat, bp0, bp1, bp2);
                     g_gnd_ssdm_h = gsv;
+#endif
                     // (2026-12-05: where the baked texture gives the bed, 70 % of its normal is the bake's; the other 30 %
                     //  from the stored heights, below)
                     if (u_baked) {
@@ -2510,9 +2534,13 @@
 #ifndef VIBE_WATER
                 // Keep the baked and geometric normals even under a fully opaque bed.
                 // Only the base colour (including its grass tint) disappears at bk == 1.
-                float bed_mix = wb_on() ? smoothstep(0.01, 0.15, depth_clean) : 0.0;
+                float bed_mix = smoothstep(0.01, 0.15, depth_clean);
                 if (bed_mix < 1.0) {
+#ifdef VIBE_WATER_PASS
+                    if (!u_baked) u_mat = wt_plain_ground(u_nor.y);
+#else
                     if (!u_baked) u_mat = getMaterial(u_pos, u_nor, 1.);
+#endif
                     float gr = clamp((u_mat.g - max(u_mat.r, u_mat.b)) * 10.0, 0.0, 1.0) * smoothstep(0.03, 0.25, depth_clean);
                     float lu = dot(u_mat, vec3(0.2126, 0.7152, 0.0722));
                     u_mat = mix(u_mat, lu * vec3(1.25, 1.0, 0.70), gr);
@@ -2529,15 +2557,12 @@
 #endif
                 float bed_spec = 0.0;
                 float bed_hn = 0.5;          // (the bed's own height 0..1 here, for the growth's hollows)
-                bool  wb_done = false;
 #ifndef VIBE_WATER
-                // THE BED FROM SCANNED SETS (water_bed.glsl, slots 43..46; VIBE_NO_BED_SCAN=1: the
-                // code-made pebbles and weed below): river stones where the water runs fast, silt in
+                // THE BED FROM SCANNED SETS (water_bed.glsl, slots 43..46): river stones where the water runs fast, silt in
                 // slow and deep water, rock where the bed is steep, the growth scan on the up-facing
                 // bed; the stones' relief marched along the refracted ray from their heights; the
                 // last centimetres at the edge keep the bank's own material (no line at the water).
-                if (wb_on()) {
-                    wb_done = true;
+                {
                     float bfp = max(t_water, 0.05) * 2.0 * scene.viewport.w;      // ~metres per pixel
                     float below0 = water_y - u_pos.y;
                     float spd = length(wt_riv_flow);
@@ -2575,8 +2600,8 @@
                     u_mat = sw_bed_tint(u_mat, below0, wt_alb, rk);
                     bed_spec *= 1.0 - 0.6 * rk;
                 }
-#endif
-                if (!wb_done) {
+#else
+                {
                     float bfp = max(t_water, 0.05) * 2.0 * scene.viewport.w;      // ~metres per pixel
                     float bwA = smoothstep(2.0, 5.0, 0.22 / bfp);
                     float bwB = smoothstep(2.0, 5.0, 0.075 / bfp);
@@ -2585,32 +2610,6 @@
                         // further along the line of sight than straight below.
                         vec2  bp = u_pos.xz + u_look;
                         float be = max(0.004, 1.5 * bfp), bid, bk, tmp1, tmp2;
-#ifndef VIBE_WATER
-                        // THE BED'S RELIEF under clear shallows (the reference gets it from displacing
-                        // the bed in its G-buffer; here the bed is shaded in the water pixel): a short
-                        // march of the stones' height along the refracted ray - from where the ray is
-                        // as high as the tallest stone down to the bed's base - so the stones stand up
-                        // and the near ones hide what lies behind them. 5 steps + one linear refine.
-                        if (SW_ON(32) && bwA > 0.2 && depth_clean > 0.02) {
-                            vec3  rdw = wt_refr_ok ? normalize(wt_refr) : rd;
-                            const float kHmax = 0.12;
-                            vec2  off = rdw.xz / max(-rdw.y, 0.2) * (kHmax * bwA);
-                            off *= 1.0 / max(1.0, length(off) / 0.45);
-                            vec2  q0 = bp - off;
-                            float sp = 0.0, fp = kHmax * bwA;               // (the ray's height over the base at the last step)
-                            for (int i = 1; i <= 5; ++i) {
-                                float s = float(i) / 5.0;
-                                float hb = bed_h(q0 + off * s, bwA, bwB, tmp1, tmp2);
-                                float f = kHmax * bwA * (1.0 - s) - hb;
-                                if (f <= 0.0) {
-                                    float sh = mix(sp, s, fp / max(fp - f, 1e-5));
-                                    bp = q0 + off * sh;
-                                    break;
-                                }
-                                sp = s; fp = f;
-                            }
-                        }
-#endif
                         float hR = bed_h(bp + vec2(be, 0.0), bwA, bwB, tmp1, tmp2);
                         float hU = bed_h(bp + vec2(0.0, be), bwA, bwB, tmp1, tmp2);
                         float hC = bed_h(bp, bwA, bwB, bid, bk);
@@ -2624,33 +2623,12 @@
                         sc = mix(sc, gl * vec3(1.75, 1.20, 1.05), step(0.70, fract(bid * 3.1)));     // pink-brown
                         sc = mix(sc, gl * vec3(0.55, 0.55, 0.60), step(0.86, fract(bid * 9.7)));     // dark
                         sc = mix(sc, gl * vec3(2.20, 2.10, 1.95), step(0.92, fract(bid * 17.9)));    // pale
-                        sc *= mix(0.85, 1.15, noise2(bp * 90.0 + bid * 40.0));
+                        sc *= mix(0.85, 1.15, noise2_t(bp * 90.0 + bid * 40.0));
                         u_mat = mix(u_mat, mix(u_mat * 0.45, sc, smoothstep(0.0, 0.2, bk)), bwA) * mix(1.0, mix(0.10, 1.0, crev), bwA);
                         // Wet stones: a tight highlight from the sun.
                         vec3 bh = normalize(sunDirW - rd);
                         bed_spec = pow(max(dot(u_nor, bh), 0.0), 90.0) * 0.6 * crev * bwA * water_lit;
                     }
-                }
-#ifndef VIBE_WATER
-                // GROWTH UNDER WATER (the reference's submerged "moss", shore_wet.glsl sw_growth):
-                // weed clumps on the up-facing bed below ~0.35 m, in the stones' hollows first;
-                // then THE BED'S TINT by depth - toward the water's own albedo, its brightness
-                // given back (the extinction does the darkening). The bed is not in the G-buffer,
-                // so the growth's height reaches the displacement only where the ground is seen
-                // directly under water (terrain_rm_main_light.glsl bed_sub).
-                if (!wb_done) {
-                    float below = water_y - u_pos.y;
-                    float gM = sw_growth(u_pos.xz, bed_hn, u_nor.y, below);
-                    if (gM > 0.0) {
-                        float gh;
-                        vec3  gc = sw_growth_col(u_pos.xz, gh);
-                        u_mat = mix(u_mat, gc, gM);
-                        bed_spec *= 1.0 - gM;
-                        u_nor = normalize(mix(u_nor, vec3(0.0, 1.0, 0.0), 0.3 * gM));
-                    }
-                    float rk;
-                    u_mat = sw_bed_tint(u_mat, below, wt_alb, rk);
-                    bed_spec *= 1.0 - 0.6 * rk;        // (the roughness toward a fixed 0.3: a softer highlight)
                 }
 #endif
                 float u_dif = max(dot(u_nor, sunDirW), 0.0) * water_lit;
@@ -2844,10 +2822,10 @@
             // along the shore and breaking up into patches, plus a narrow
             // solid line right at the edge.
             {
-                float lap_n  = noise2(wpos.xz * 0.35 + vec2(wave_t * 0.05, 0.0));
+                float lap_n  = noise2_t(wpos.xz * 0.35 + vec2(wave_t * 0.05, 0.0));
                 float lap_ph = depth_clean * (9.0 / foam_w) + wave_t * 1.1 + lap_n * 5.0;
                 float lap    = pow(0.5 + 0.5 * sin(lap_ph), 3.0);
-                float patchy = smoothstep(0.25, 0.7, noise2(wpos.xz * 1.7 - vec2(0.0, wave_t * 0.12)));
+                float patchy = smoothstep(0.25, 0.7, noise2_t(wpos.xz * 1.7 - vec2(0.0, wave_t * 0.12)));
                 float edge   = exp(-depth_clean * (22.0 / foam_w));
                 // (the lapping lines are a lake's and the sea's: on the river, whose banks shelve
                 //  gently for metres, they followed the depth contours far out from the bank as
@@ -2908,7 +2886,7 @@
                             T = mix(T, clamp(0.5 + (wt_sea_lace(p, pxf) - 0.40) * 1.9, 0.0, 1.0), fk);
                         }
                         float sl  = smoothstep(0.66 - 0.42 * thick, 0.86 - 0.30 * thick, T);
-                        float bn  = noise2(wpos.xz * 0.32 + vec2(wave_t * 0.03, -wave_t * 0.02) + 13.0) * 0.7 + noise2(wpos.xz * 0.9 + 5.0) * 0.3;
+                        float bn  = noise2_t(wpos.xz * 0.32 + vec2(wave_t * 0.03, -wave_t * 0.02) + 13.0) * 0.7 + noise2_t(wpos.xz * 0.9 + 5.0) * 0.3;
                         sl *= mix(smoothstep(0.28, 0.66, bn), smoothstep(0.10, 0.42, bn), thick);
                         lace = mix(lace, sl, wt_seak);
                     }
@@ -3133,7 +3111,7 @@
 #ifndef VIBE_WATER
             wc_need = wc_need || (ww_fft_on() && wt_seak > 0.01);
 #endif
-            float fn = wc_need ? noise2(fp) * 0.6 + noise2(fp * 2.13) * 0.4 : 0.0;
+            float fn = wc_need ? noise2_t(fp) * 0.6 + noise2_t(fp * 2.13) * 0.4 : 0.0;
             float foam = smoothstep(0.45, 0.85, fn * steepness * 1.6 * wcap);
             float foam_lit = water_lit;
 #ifndef VIBE_WATER
@@ -3146,7 +3124,7 @@
             // it does not vanish.
             if (ww_fft_on() && wt_seak > 0.01) {
                 vec2  dr = scene.water_swell.yz;
-                float tex = 0.35 * noise2(wpos.xz * 0.06 - dr * 0.025 * 0.06) + 0.35 * noise2(wpos.xz * 0.102 - dr * 0.05 * 0.102 + 5.0) + 0.3 * fn;
+                float tex = 0.35 * noise2_t(wpos.xz * 0.06 - dr * 0.025 * 0.06) + 0.35 * noise2_t(wpos.xz * 0.102 - dr * 0.05 * 0.102 + 5.0) + 0.3 * fn;
                 float f = clamp(wt_fold, 0.0, 1.0);
                 float f4 = f * f; f4 *= f4;
                 float fold_foam = clamp(f4 * tex * 2.0 - 0.01, 0.0, 1.0);
@@ -3178,7 +3156,7 @@
                     // (a froth of small bubbles at the rim - a few pixels - so a cap's edge is frayed, not cut out)
                     // Keep bubbles attached to the drifting surface. Scaling world coordinates
                     // by camera distance made the foam race across a crest as the player moved.
-                    float fizz = (noise2(froth_p * 20.0 + 3.7) - 0.5)
+                    float fizz = (noise2_t(froth_p * 20.0 + 3.7) - 0.5)
                                * (1.0 - smoothstep(0.012, 0.04, pxl));
                     // A dense cap sits in a thinner fringe of entrained air.
                     // Use the same crest and lace for both so they move together.
@@ -3210,8 +3188,8 @@
                 } else {
                     vec2  wa = kWaterAxis, wc = vec2(-wa.y, wa.x);      // (2026-12-08: fixed axis - scene_ubo.glsl kWaterAxis)
                     vec2  q = vec2(dot(wpos.xz, wa), dot(wpos.xz, wc)) - vec2(dot(dr, wa) * 0.3, 0.0);
-                    q.y += 9.0 * (noise2(q * vec2(0.004, 0.02)) - 0.5);      // (lanes wander: seen down the wind, straight ones were ruled vertical lines on the screen)
-                    float st = 0.6 * noise2(vec2(q.x * 0.02, q.y * 0.9)) + 0.4 * noise2(vec2(q.x * 0.05, q.y * 2.2) + 7.0);
+                    q.y += 9.0 * (noise2_t(q * vec2(0.004, 0.02)) - 0.5);      // (lanes wander: seen down the wind, straight ones were ruled vertical lines on the screen)
+                    float st = 0.6 * noise2_t(vec2(q.x * 0.02, q.y * 0.9)) + 0.4 * noise2_t(vec2(q.x * 0.05, q.y * 2.2) + 7.0);
                     // (narrow lanes broken into lace: wide and smooth they read as milky sheets, not foam)
                     float lanes = smoothstep(0.62, 0.74, st) * smoothstep(11.0, 20.0, wt_W) * smoothstep(0.35, 0.65, fn) * (0.6 + 0.4 * smoothstep(0.3, 0.7, tex));
                     fold_foam = max(fold_foam, lanes * 0.7);
@@ -3249,8 +3227,8 @@
             // (carried in two phases of 1.5 s: moved on by the whole clock x a current that is another at every pixel, the froth was
             //  drawn out within a minute into a comb of fine lines over every stone just under the surface, 2026-12-31)
             float cc = wave_t / 1.5, c0 = fract(cc), c1 = fract(cc + 0.5);
-            float cn = mix(noise2(wpos.xz * 6.0 - wt_riv_flow * (3.0 * c1) + 7.3 * floor(cc + 0.5)), noise2(wpos.xz * 6.0 - wt_riv_flow * (3.0 * c0) + 5.1 * floor(cc)), 1.0 - abs(1.0 - 2.0 * c0)) * 0.6
-                     + noise2(wpos.xz * 15.0 + 7.0) * 0.4;
+            float cn = mix(noise2_t(wpos.xz * 6.0 - wt_riv_flow * (3.0 * c1) + 7.3 * floor(cc + 0.5)), noise2_t(wpos.xz * 6.0 - wt_riv_flow * (3.0 * c0) + 5.1 * floor(cc)), 1.0 - abs(1.0 - 2.0 * c0)) * 0.6
+                     + noise2_t(wpos.xz * 15.0 + 7.0) * 0.4;
             wt_obs_foam = max(wt_obs_foam, cr * smoothstep(0.35, 0.65, cn) * mix(0.45, 0.9, smoothstep(0.5, 2.5, wt_riv_speed)));
         }
         if ((wt_riv_k > 0.001 && (wt_rB > 0.001 || wt_obs_foam > 0.01)) || wt_sw_white > 0.001 || wt_fall_k > 0.001 || wt_rope > 0.001) {
@@ -3292,7 +3270,7 @@
             froth *= mix(1.0, mix(0.78, 1.06, wt_sw_T), clamp(wt_sw_white * 2.0, 0.0, 1.0));      // (bubble walls lighter, the gaps a little grey: a thick sheet keeps its texture)
             if (wt_veil > 0.001) {      // (behind a thin veil: the ledge, black with wet, a little of the sky on it)
                 vec3 ledge = vec3(0.050, 0.047, 0.042) * (scene.sun_color.rgb * scene.sun_color.a * (0.25 + 0.75 * water_lit) * 0.45 * max(fNL, 0.15) + scene.sky_color.rgb * 0.8)
-                           * (0.6 + 0.8 * noise2(vec2(wt_st.lat * 1.9, wpos.y * 2.3) + 5.0));
+                           * (0.6 + 0.8 * noise2_t(vec2(wt_st.lat * 1.9, wpos.y * 2.3) + 5.0));
                 col_w = mix(col_w, ledge, 0.85 * wt_veil);
             }
             col_w = mix(col_w, froth, white * mix(mix(0.75, 0.95, fthick), 1.0, clamp(max(wt_fall_k, wt_rope), 0.0, 1.0)));
@@ -3301,7 +3279,7 @@
         // Churned, aerated patch where something just hit the water.
         if (rip_w.z > 0.001) {
             vec2 fq = wpos.xz * 7.0;
-            float fnz = noise2(fq) * 0.6 + noise2(fq * 2.3 + 3.1) * 0.4;
+            float fnz = noise2_t(fq) * 0.6 + noise2_t(fq * 2.3 + 3.1) * 0.4;
             float rf_amt = rip_w.z * smoothstep(0.25, 0.75, fnz + rip_w.z * 0.5);
             dbg_rip = rf_amt;
 #ifdef VIBE_WATER
@@ -3383,6 +3361,7 @@
         // seen from below (compose adds the water fog); foam and bubbles on it: a grey-white cloth the daylight comes through
         if (cam_under) col_w = mix(under_col, (scene.sun_color.rgb * scene.sun_color.a * clamp(sunDirW.y, 0.0, 1.0) * 0.30 + scene.sky_color.rgb * 0.45) * vec3(0.80, 0.97, 0.95),
                                    clamp(foam_cover, 0.0, 1.0) * 0.75);
+#ifdef VIBE_WATER_VIEWS      /* (the views of the water's terms: see the top of this file) */
         if (RMDBG(8388608)) col_w = vec3(wt_obs_foam, wt_dbg_white, wt_riv_B);      // (DEBUG water terms)
         // (VIBE_DEBUG_SOLVER=1: the shallow-water solver - r the surface over the authored top x 10 (red up,
         //  blue down), g its foam, and the speed's stripes every 0.5 m/s faintly)
@@ -3401,6 +3380,7 @@
         if (RMDBG(134217728) && RMDBG(33554432)) col_w = vec3(dbg_band0, foam_cover, dbg_wcap);
         if (RMDBG(134217728) && RMDBG(67108864)) col_w = vec3(wt_dbg_white, wt_sw_white, dbg_rip);
         if (RMDBG(134217728) && RMDBG(8388608)) col_w = wt_dbg_rel;
+#endif
         bool wt_cut = false;     // (the cut-out over an object in the water ran here: its pixels are not marked as water below)
 #if defined(VIBE_WATER_PASS)
         // The stochastic cut-out over an object in the water (wt_ob_t above): the water's opacity a -

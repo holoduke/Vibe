@@ -11,6 +11,7 @@ add_executable(vibe_tests
     test_frustum.cpp
     test_range_alloc.cpp
     test_tex_stream.cpp
+    test_noise_table.cpp
     test_log.cpp
     test_tex_format.cpp
     test_gi_cache_rule.cpp
