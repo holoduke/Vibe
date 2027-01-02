@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1566 hooks.
+1567 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -768,6 +768,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_PLANT_GPU` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/nature/veg_zones.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_PLANT_LOD` | `engine/scatter.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_PLANT_OCCL` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Cluster LOD (Nanite-style) - rocks |
+| `VIBE_NO_PLANT_TILES` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_NO_PLANT_TILES=1: grass and stones asked one by one whether a hill hides them, as before 2027-01-02 (to compare) | Foliage rendering |
 | `VIBE_NO_PLAN_TURN` | `npc/npc_traffic.cpp` | the drill for traffic and police only; commuters still plan | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_NO_PLOT_SHEEN` | `engine/vk_engine/water/water_wet.cpp` | VIBE_NO_PLOT_SHEEN=1: a plot's asphalt as matt as before 2026-12-13 (road_mesh.glsl road_mesh_plot_gloss; the last bit a float holds whole with the others) | Round 2 (2026-12-13, agent "station"): a fence round the whole plot; a plot's asphalt mirrors more; `slab` |
 | `VIBE_NO_POLICE_VOICE` | `engine/vk_engine/people/police_voice.cpp` | VIBE_NO_POLICE_VOICE=1: officers say nothing | Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice") |
@@ -969,7 +970,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_NPC_LEAN` | `engine/vk_engine/vehicles/traffic_cars.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_OUTLINE` | `engine/cage_car.cpp`, `engine/physics_world.cpp` | VIBE_OLD_OUTLINE=1: the car touches the world with its cage's corners only (no belt line, no crowned roof) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |
 | `VIBE_OLD_PASSENGERS` | `levels/city/code/story.cpp` | "passenger": riding - hands on the lap; VIBE_OLD_PASSENGERS=1 as before 2026-12-14 | Story and cutscenes (2026-12-10, agent "intro") |
-| `VIBE_OLD_PEOPLE_LIGHT` | `engine/vk_engine/people/people_caps.cpp` | VIBE_OLD_PEOPLE_LIGHT=1: people lit as after round one of 2026-12-07 (to compare round two) | People's light, round two: hair, fine shade, materials, lamp shade, tee (2026-12-07, agent "plight2") |
+| `VIBE_OLD_PEOPLE_LIGHT` | `engine/vk_engine/people/people_caps.cpp` | VIBE_OLD_PEOPLE_LIGHT=1: people lit as after round one of 2026-12-07 (to compare round two) | People's normals stand upright; no facets in the light on cloth (2027-01-02) |
 | `VIBE_OLD_REVERSE` | `engine/vk_engine/jeep.cpp` | clutch home by the time it stands. VIBE_OLD_REVERSE=1: as before. |  |
 | `VIBE_OLD_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp`, `engine/world_props.cpp` | stack becomes a boulder, not the upright pillars. VIBE_OLD_ROCKS=1: as before. | World sound and live engines (2026-11-30) |
 | `VIBE_OLD_ROLLING` | `engine/cage_car.cpp` | VIBE_OLD_ROLLING=1: no rolling resistance on the road (as before 2026-12-05) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |

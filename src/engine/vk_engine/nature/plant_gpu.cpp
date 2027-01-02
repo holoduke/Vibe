@@ -159,6 +159,7 @@ void plant_lists_make(VmaAllocator al, PG& pg) {
     if (auto* w = static_cast<uint32_t*>(pg.tmpl_map)) {
         std::memcpy(w, pg.cmds.data(), sizeof(VkDrawIndexedIndirectCommand) * kDrawCount);
         for (int d = 0; d < kDrawCount; ++d) { w[PL_CAP0 + d] = pg.list_room[size_t(d)]; w[PL_MISS0 + d] = 0u; }
+        std::fill(w + PL_TILE0, w + PL_WORDS, 0u);
     }
     vmaFlushAllocation(al, pg.tmpl_alloc, 0, VK_WHOLE_SIZE);
 }
@@ -344,10 +345,11 @@ void PlantsSys::init_plant_gpu() {
         write_tuft_ground_bindings();
         eng.pg_->tuft_gen = 0;
         upload_tuft_ground(true);
-        // (the two small ones beside the large one: a first start waits no longer for three than it did for one. Without them the large one does their kinds)
+        // (the small ones beside the large one: a first start waits no longer for all than it did for one. Without them the large one does their kinds)
         jobs::Group beside;
-        for (int i = 0; i < 2; ++i) {
-            eng.pg_->tuft_only_module[i] = vkpipe::load_shader_module(eng.device_, sd + (i ? "/tuft_place_stones.comp.spv" : "/tuft_place_turf.comp.spv"));
+        static const char* const kOnly[3] = { "/tuft_place_turf.comp.spv", "/tuft_place_stones.comp.spv", "/tuft_place_tiles.comp.spv" };
+        for (int i = 0; i < 3; ++i) {
+            eng.pg_->tuft_only_module[i] = vkpipe::load_shader_module(eng.device_, sd + kOnly[i]);
             if (!eng.pg_->tuft_only_module[i]) continue;
             jobs::run_long(beside, [&, i] {
                 VkComputePipelineCreateInfo tci = cci;
@@ -1405,6 +1407,18 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
     static const bool log_grass = std::getenv("VIBE_LOG_GRASS") != nullptr;
     // ---- The automatic grass: placed now, into the same lists (tuft_place.comp) ----
     if (place) {
+        struct { glm::vec4 planes[6]; glm::vec4 cam; glm::mat4 prev_vp; glm::vec4 misc; } tp{};
+        for (int i = 0; i < 6; ++i) tp.planes[i] = fv.frustum.planes[i];
+        tp.cam = glm::vec4(fv.eye_pos, occl ? eng.occl_mode_ : 0.0f);
+        tp.prev_vp = eng.veg_cull_prev_vp_;
+        // (first which tiles of the land can be seen at all: beside the plants' cull, done by the barrier below)
+        static const bool no_tiles = std::getenv("VIBE_NO_PLANT_TILES") != nullptr;      // VIBE_NO_PLANT_TILES=1: grass and stones asked one by one whether a hill hides them, as before 2027-01-02 (to compare)
+        if (eng.pg_->tuft_only[2] && !no_tiles) {
+            tp.misc = glm::vec4(float(ScatterSet::kPlantSpecies), 0.0f, eng.rt_.water_level, 1.0f);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.pg_->tuft_only[2]);
+            vkCmdPushConstants(cmd, eng.pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tp), &tp);
+            vkCmdDispatch(cmd, (PL_TILES * PL_TILES + 127) / 128, 1, 1);
+        }
         VkMemoryBarrier2 cb{};
         cb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
         cb.srcStageMask = cb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -1414,10 +1428,6 @@ void PlantsSys::cull_plants(VkCommandBuffer cmd) {
         cdep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
         cdep.memoryBarrierCount = 1; cdep.pMemoryBarriers = &cb;
         vkCmdPipelineBarrier2(cmd, &cdep);
-        struct { glm::vec4 planes[6]; glm::vec4 cam; glm::mat4 prev_vp; glm::vec4 misc; } tp{};
-        for (int i = 0; i < 6; ++i) tp.planes[i] = fv.frustum.planes[i];
-        tp.cam = glm::vec4(fv.eye_pos, occl ? eng.occl_mode_ : 0.0f);
-        tp.prev_vp = eng.veg_cull_prev_vp_;
         VkPipeline bound = VK_NULL_HANDLE;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, eng.pg_->layout, 0, 1, &eng.pg_->set, 0, nullptr);
         if (log_grass) eng.prof_mark(cmd, "c_plants_cull");

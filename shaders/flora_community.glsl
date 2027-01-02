@@ -153,9 +153,12 @@ float fl_season(int flag, vec4 season) {
 
 // The pick: u0 the community die, u1 the density die, u2 the species die (0..1 hashes of the candidate).
 // Returns the slot (-1: nothing grows here) and the community in `comm`.
+float fl_patchy(vec2 xz) { return 0.3 + 1.4 * smoothstep(0.3, 0.8, fl_vn(xz * (1.0 / 38.0) + vec2(7.7, 1.3))); }
+// Nothing grows for a die this high, in whatever community: what fl_pick_in says, asked before the ground is known.
+bool fl_bare(vec2 xz, float u1) { return u1 >= 0.72 * fl_patchy(xz); }      // (0.72: the densest of kFlDensity)
 int fl_pick_in(FlGround g, vec4 season, int comm, float u1, float u2) {
     // more or less of everything (a slow patch noise), and clearings
-    float patchy = 0.3 + 1.4 * smoothstep(0.3, 0.8, fl_vn(g.xz * (1.0 / 38.0) + vec2(7.7, 1.3)));
+    float patchy = fl_patchy(g.xz);
     // Open ground uses the low end of the clearing noise for broad purple drifts.
     // Reuse the species die and remap the remainder to preserve the other species' ratios.
     bool openGround = comm == 1 || comm == 4;

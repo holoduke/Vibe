@@ -287,7 +287,19 @@ the same; the pass went from 1.04 to 0.89 ms in the wood by the river and from 0
 3440 x 1440 output at half scale; `VIBE_PLACE_ONE=1` uses the large program for all). The gain is the smaller program: the
 quick rejection of a candidate costs nothing that can be measured. Tried and left out: a work group that first gathers
 what its quick rejection leaves and then goes through that list side by side. The far grass took as long as before, and the
-stones and the near grass 0.3 ms longer, since they lie in heaps and the groups waited for the fullest.
+stones and the near grass 0.3 ms longer, since they lie in heaps and the groups waited for the fullest. (Tried once more on
+2027-01-02, with groups of 128, 512 and 1024: never faster.)
+
+**The land in tiles** (2027-01-02). Counted on a ridge: 172 000 clumps of far grass came through the quick rejection, 152 000 stood where
+grass grows, 7 800 were drawn. The others lay behind the hill, under the trees or under the picture's edge and found that out one by one, at the end.
+Now a small program, `tuft_place_tiles.comp` (the same source, `VIBE_PLACE_TILES`), goes first through the 64 x 64 tiles of 8 m round the eye.
+Each tile is a box round its ground, the rock tops in it and what grows on them (3.5 m); if the box lies outside the view or the occlusion test hides it, its bit
+is set (`plant_lists.glsl` `PL_TILE0`, at the end of the command buffer). Grass, heath, flowers and stones look at that bit (`tile_unseen`)
+before they ask for their ground. The debris does not: it may lie on a slab above the land. `VIBE_NO_PLANT_TILES=1`: without, to compare.
+Anything new that stands higher than 3.5 m over the ground or its rock must raise that number or not ask.
+
+Two things nobody saw are no longer worked out: the ground's close relief under clumps past 27 m (`scatter.vert` has faded it out by 26), and a flower's
+ground where its die says that nothing grows in any community (`fl_bare`, a third of the candidates).
 
 The two coarsest shrub index lists skip stem triangles with all three radii at or below
 25 and 50 mm respectively. [The cull shader](../../shaders/veg_stem_lod.glsl) falls back

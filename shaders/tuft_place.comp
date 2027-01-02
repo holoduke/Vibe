@@ -167,6 +167,17 @@ float nf_height(vec2 wp) {
 vec4 nf_trees(vec2 wp) { return near_trees(u_near, wp - g_nf_org); }
 bool on_tile(vec2 xz) { return max(abs(xz.x), abs(xz.y)) < kSide * 0.5 - 2.0; }
 
+// THE LAND IN TILES (2027-01-02). On a ridge 172 000 clumps of far grass were asked for their ground, its slope, the snow, the heath and the
+// flowers, to draw 7 800: the others lay behind the hill or under the picture's edge, and each found that out for itself, at the end. Now
+// a small program goes through the tiles round the eye first (main, at the end of this file: VIBE_PLACE_TILES) and sets a bit for
+// those on which nothing can be seen; grass, flowers and stones look there before anything else. True: nothing at xz can be.
+bool tile_unseen(vec2 xz) {
+    ivec2 t = ivec2(floor(xz / float(PL_TILE_M))) - ivec2(floor(pc.cam.xz / float(PL_TILE_M))) + PL_TILES / 2;
+    if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, ivec2(PL_TILES)))) return false;
+    uint i = uint(t.y * PL_TILES + t.x);
+    return (cmd[PL_TILE0 + int(i >> 5u)] & (1u << (i & 31u))) != 0u;
+}
+
 float ground_h(vec2 xz) {
     if (max(abs(xz.x), abs(xz.y)) > kSide * 0.5 && g_nf_ok) return nf_height(xz);
     float W = float(textureSize(u_height, 0).x);
@@ -847,7 +858,7 @@ void carpet_place(uint PB, uint idx) {
     // Include the largest river-bank enlargement, the tilted sphere offset
     // and radius below, plus rounding at large world coordinates.
     float pad = (0.15 + 0.75) * 2.2 * sz + 0.01 + 1e-6 * max(abs(xz.x), abs(xz.y));
-    if (stone_column_outside(pc.planes[0], xz, pad) || stone_column_outside(pc.planes[1], xz, pad)) return;
+    if (stone_column_outside(pc.planes[0], xz, pad) || stone_column_outside(pc.planes[1], xz, pad) || tile_unseen(xz)) return;
     nf_setup();
     const bool home = on_tile(xz);
     if (!home && !nf_inside(xz)) return;
@@ -1239,6 +1250,8 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         vec4 pl = pc.planes[p];
         if (abs(pl.y) < 0.2 && dot(pl.xz, xz) + pl.y * pc.cam.y + pl.w < -3.0 - abs(pl.y) * 60.0) return;
     }
+    // (a third of them grow nowhere, however good the ground: found out below, until 2027-01-02. On the volcano the lee of a boulder lowers the die)
+    if (fl_bare(xz, cl_hash01(cell_id, 0x74000000u + cand, kind_k) * (xz.x < -360. && xz.x > -7100. && xz.y > 340. && xz.y < 6960. ? 0.3 : 1.0))) return;
     // ---- the ground: where grass may grow (as the turf) ----
     const bool home = on_tile(xz);
     nf_setup();
@@ -1400,7 +1413,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     if (pl_full(b, rslot)) return;
     float c0 = cl_hash01(cell_id, 0x77000000u + cand, kind_k), c1 = cl_hash01(cell_id, 0x78000000u + cand, kind_k);
     vec3  col = fl_colour(slot, c0, c1, clamp(season.z / max(dot(season, vec4(1.0)), 1e-3), 0.0, 1.0));
-    float rel_h = pc.misc.y > 0.5 ? ground_relief(xz, h) : 0.0;
+    float rel_h = pc.misc.y > 0.5 && d3 < 27.0 ? ground_relief(xz, h) : 0.0;
     float lift  = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
     float yaw = 6.283185 * cl_hash01(cell_id, 0x79000000u + cand, kind_k);
     Inst I;
@@ -1409,6 +1422,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     packed[cmd[b + 4u] + rslot] = I;
 }
 
+#ifndef VIBE_PLACE_TILES
 void main() {
     const uint PB = uint(pc.misc.x);
     if (P_LAWN == 9.0) { carpet_place(PB, gl_GlobalInvocationID.x); return; }
@@ -1484,7 +1498,7 @@ void main() {
     // (a far ring - plant_gpu.cpp "THE FAR TURF": nothing inside where it starts to dissolve in, the near kind stands
     //  there. The test is on d3, as the near kind's dissolve is, once the ground's height is known - step 3)
     if (P_LAWN > 10.5) { reef_place(PB, f + 31.0 * floor(997.0 * cl_hash01(cell_id, 7u, kind_k)), seed, xz, range, fade); return; }      // (THE REEF above)
-    if (P_LAWN > 9.5) { flora_place(PB, cell_id, candidate, kind_k, xz, d2, fade, tri); return; }      // (THE WILD FLORA above)
+    if (P_LAWN > 9.5) { if (!tile_unseen(xz)) flora_place(PB, cell_id, candidate, kind_k, xz, d2, fade, tri); return; }      // (THE WILD FLORA above)
     if (P_LAWN > 3.5) { sea_place(PB, f, seed, xz, range, fade); return; }       // (the sea's kinds: THE SEA above; their motion reaches beyond the column test below)
     // A BOMB'S CRATER (2026-12-03, "bomb craters should [not] have grass remaining. show only dirt"; plant_gpu.cpp sends
     // the craters near the eye: P_PIX.zw). Nothing grows or lies in the bowl, on its rim or on the earth thrown round it:
@@ -1536,6 +1550,7 @@ void main() {
             return;
         }
     }
+    if (P_LAWN < 2.5 && tile_unseen(xz)) return;      // (the debris asks for itself: it may lie on a slab above the land)
     // ---- 3. The ground ----
     float fieldw = 1.0;
     // THE HEATH (heath_region.glsl): reject candidates outside authored and wild stands before sampling terrain.
@@ -2154,9 +2169,9 @@ void main() {
         vec4 season = vec4(0.0, 1.0, 0.0, 0.0) * (1.0 - par[1].w - par[2].w) + vec4(0.0, 0.0, par[1].w, par[2].w);
         int  comm;
         uint cand = candidate;
-        int  s = fl_pick(G, season, cl_hash01(cell_id, 0x73000000u + cand, kind_k), cl_hash01(cell_id, 0x74000000u + cand, kind_k),
-                         cl_hash01(cell_id, 0x75000000u + cand, kind_k), comm);
-        if (s >= 0 && (s == kFlPurpleGrass || (kFlFlag[s] & 1) != 0) && comm != 3 && G.forest < 0.15) {
+        float u1 = cl_hash01(cell_id, 0x74000000u + cand, kind_k);
+        int  s = G.forest >= 0.15 || fl_bare(xz, u1) ? -1 : fl_pick(G, season, cl_hash01(cell_id, 0x73000000u + cand, kind_k), u1, cl_hash01(cell_id, 0x75000000u + cand, kind_k), comm);
+        if (s >= 0 && (s == kFlPurpleGrass || (kFlFlag[s] & 1) != 0) && comm != 3) {
             col = mix(col, fl_colour(s, c0, c1, par[1].w) * 0.85, s == kFlPurpleGrass ? 0.85 : 0.5);
             col.b += 2.0;
         }
@@ -2172,7 +2187,9 @@ void main() {
     }
     // (no lift where the ground is cleared: the terrain draws no close relief under paving, so
     //  a can or the road's grit stood a hand above it - ground_relief knows nothing of that)
-    float rel_h = (pc.misc.y > 0.5 && !flat_under) ? ground_relief(xz, h) : 0.0;
+    // (nor past 27 m: scatter.vert has faded it out by 26. Worked out all the same it was a quarter of the far turf's cost, 2027-01-02)
+    const bool raised = dkind >= 0 || d3 < 27.0;
+    float rel_h = pc.misc.y > 0.5 && !flat_under && raised ? ground_relief(xz, h) : 0.0;
     // (2026-12-12, round 2: and onto the open ground's hummocks, worn earth and mud - grc_ground_h, the coarse part of
     //  what terrain_rm_ground_relief.glsl raises the ground by - with that relief's own exclusions: steep ground, the
     //  shore's band, the heath. Its finer hummocks fade sooner than the terrain's at any screen size: fpx 6 mm a metre.)
@@ -2182,7 +2199,7 @@ void main() {
     //  close relief next to a highway (where the drawn ground has half of it or none), on the 1 m samples' line over a
     //  bank's toe. Hard pieces now stand as the carpet's stones do: carpet_ground, carpet_relief_keep, a centimetre of
     //  margin, no hummocks. Twigs, leaves, needles, cones and litter lie as before: soft, they bend into the ground.)
-    if (pc.misc.y > 2.5 && !planted && !flat_under && hkind == 0 && !dhard) {
+    if (raised && pc.misc.y > 2.5 && !planted && !flat_under && hkind == 0 && !dhard) {
         float gw = smoothstep(0.5, 0.65, Nn.y) * smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h) * (1.0 - smoothstep(0.05, 0.4, heath_open(xz)));
         if (dkind >= 0 && gw > 0.01) gw *= 1.0 - wood_floor(canopy, root, crowd_noise(wood_floor_at(xz)));      // (a wood's floor has no hummocks: terrain_rm_main_ground.glsl gr_wc)
         if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * d3);
@@ -2260,3 +2277,43 @@ void main() {
     if (dkind>=0) I.rot_tint.zw = strand_pack(col.gb, Nn);
     packed[cmd[b + 4u] + slot] = I;
 }
+#else
+// A tile of the land (tile_unseen): the box its ground and all that grows on it stand in, against the view's sides, what last frame's
+// picture had in front of it and this frame's land.
+void main() {
+    const uint  i  = gl_GlobalInvocationID.x;
+    const float T  = float(PL_TILE_M);
+    const vec2  lo = (floor(pc.cam.xz / T) + vec2(i % uint(PL_TILES), i / uint(PL_TILES)) - float(PL_TILES / 2)) * T;
+    if (i >= uint(PL_TILES * PL_TILES)) return;
+    nf_setup();
+    if (!on_tile(lo + 0.5 * T) && !(nf_inside(lo) && nf_inside(lo + T))) return;
+    float hmin = 1e9, hmax = -1e9;
+    for (int k = 0; k < 25; ++k) {
+        float h = ground_h(lo + vec2(k % 5, k / 5) * (0.25 * T));
+        hmin = min(hmin, h); hmax = max(hmax, h);
+    }
+    // (grass stands on the tops of the rocks too: a picture of them, a quarter of a metre a texel)
+    vec2 th = texelFetch(u_tops, ivec2(1, 0), 0).rg;
+    if (th.g == 77.0) {
+        ivec2 tn = textureSize(u_tops, 0), t0 = ivec2(floor((lo - texelFetch(u_tops, ivec2(0), 0).rg) / th.r));
+        int   n  = int(T / th.r), dt = max(n / 10, 1);
+        if (all(greaterThan(t0 + n, ivec2(0, 1))) && all(lessThan(t0, tn)))
+            for (int y = 0; y < n; y += dt) for (int x = 0; x < n; x += dt) {
+                ivec2 t = t0 + ivec2(x, y);
+                if (t.x < 0 || t.y < 1 || t.x >= tn.x || t.y >= tn.y) continue;
+                vec2 tv = texelFetch(u_tops, t, 0).rg;
+                if (tv.g > 0.25) hmax = max(hmax, tv.r);
+            }
+    }
+    // (3.5 m: the tallest there is, plume grass grown to close the far heath, and what the land rises between two looks. A metre
+    //  to the sides: what stands at the tile's edge leans over it)
+    const vec3 a = vec3(lo.x - 1.0, hmin - 1.0, lo.y - 1.0), b = vec3(lo.x + T + 1.0, hmax + 3.5, lo.y + T + 1.0);
+    bool unseen = false;
+    for (int p = 0; p < 6; ++p) {
+        vec4 pl = pc.planes[p];
+        unseen = unseen || dot(pl.xyz, mix(a, b, greaterThan(pl.xyz, vec3(0.0)))) + pl.w < 0.0;      // (the corner furthest in)
+    }
+    if (!unseen) unseen = hiz_box_hidden(u_hiz, int(pc.cam.w + 0.5), a, b, pc.prev_vp, pc.planes, pc.cam.xyz);
+    if (unseen) atomicOr(cmd[PL_TILE0 + int(i >> 5u)], 1u << (i & 31u));
+}
+#endif
