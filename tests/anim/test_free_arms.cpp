@@ -117,7 +117,7 @@ TEST_CASE("real asset: the arms of people who walk and run hang and swing as a p
         if (say) std::printf("%-22s   chin %4.0f %4.0f %4.0f   trunk forward %4.0f %4.0f %4.0f\n", "", double(r.chin.lo), double(r.chin.mean()), double(r.chin.hi), double(r.back.lo), double(r.back.mean()), double(r.back.hi));
         // THE LIMITS (what they were before free_arm.h: a walker's elbow up to 58 degrees round to the side, palms turned 39 to the front, an upper arm 44 up in front, chins 28
         // over the level, runners' fingers rolled in 170). An arm that does something else - behind the back, at a phone - is not held to them.
-        const bool runs = c.speed > 1.9f; CAPTURE(c.name); CHECK(r.chin.hi < 15.0f + (runs ? 8.0f : 0.0f));
+        const bool runs = c.speed > 1.9f; CAPTURE(c.name); CHECK(r.chin.hi < 4.0f);
         for (int h = 0; h < 2; ++h) {
             if (c.name == "behind" || (h == 1 && (c.name == "phone" || c.name == "text"))) continue;
             CAPTURE(h); CHECK(r.fore[h].n > 400);

@@ -540,5 +540,8 @@ somebody who walks at 0.5 - 1.7 m/s straight on, round a bend, stopping and sett
   the limb guard's correction sets off softly, and starts from nothing on somebody it had left alone (a hand out of folded arms jumped 42 cm).
 - **A new posture** out of one that is still changing counted that change twice: the head of who talks jumped 7 cm.
 
+- **The chin** (`life_layers.cpp ease_free_arms`): who walks with nothing to look at looks a little down, at the ground ahead. A quarter of what was too much used to be let through and a stroller was hardly held:
+  the face 7 - 11 degrees over the level in most ways of walking, now at most 2 (`[freearms]`, `VIBE_TEST_ARMS=1` prints the table).
+
 Further than 13 m from the eye the feet are not held (`anim_lod`): the 2 - 4 cm the log shows there are a pixel or two.
 Still to do: beach sand (not level: knees up to 4.6 cm), the knee at the toes' leaving, getting up from a stool, and eight recordings that twitch themselves (`[clip_twitch]` lists them).
