@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2027-01-02. [People close up](systems/characters.md#close-up-brows-lashes-eyes-sockets-foreheads-yarn-2027-01-02): brows, lashes, eyes, skin that lights skin, yarn (`shaders/people.glsl`), straight cloth edges (`src/engine/cloth_lines.h`)
 - 2027-01-02. [Many people](systems/characters.md#many-people-levels-of-detail-programs-of-their-own-seen-from-further-off-2027-01-02): meshes by their error on the screen (`src/engine/skin_lod.h`), programs of their own near and far (`shaders/people.frag`, `player_body.cpp` "WHOSE PROGRAM"), the shade between them by screen tiles (`src/engine/people_caps.h`), who is told to walk and stands (`src/npc/still_hold.h`).
 - 2027-01-01. [Faces](systems/characters.md#faces-moods-lips-lids-left-and-right-2027-01-01) (`src/engine/face_person.h`), light on people, everybody a face of his own in uniform too: `docs/systems/characters.md`, its last three sections. What idle hands do: [hands](animation/hands.md).
 - 2027-01-01. [How people stand](animation/standing.md): 65 postures solved on the body that is drawn (`assets/character/stances.txt`, `anim/stance.h`, `anim/stance_layer.h`, `npc/stand_pick.h`), the measures they come from, and how a hand has a phone (`anim/phone_grip.h`, `vk_engine/people/phone_prop.h`).

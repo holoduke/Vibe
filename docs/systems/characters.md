@@ -2029,3 +2029,8 @@ A new effect on people goes in `people.glsl`. Ask first whether everybody has it
 - **A woven pattern on high foreheads**: where painted hair is replaced by forehead, a strip of 3 cm was turned over and over up the head, blotches, veins and all. The forehead's broad colour goes on upward now, and only the pores repeat.
 - **Rubber clothes** (`people.glsl people_cloth_close`, the near program only): a garment's picture has a texel of one or two millimetres. Yarn of a millimetre and crumples of two and five centimetres, in the rest pose's metres so
   that they sit still on the cloth; each goes out before a pixel is half its size. Shoes have none.
+- **A peak on the shoulder** (`drape.comp` stage 1, "ON THE SHOULDER"; seen with an arm folded across the chest in a jumper's wide mesh): what lies on the collarbone joint stands out from its neighbours no more
+  than a shallow crease, and no sharper over them than at rest. It was the simulated cloth: `VIBE_NO_DRAPE=1` had a round shoulder.
+- **Zigzag button strips, collars and hems** (`engine/cloth_lines.h`, as the mesh is read; `[clothlines]`): the raw garments' points lie 2 - 3 mm beside the line. Lines along which cloth turns sharply or ends are evened out along
+  themselves, 4 mm at most; corners stay. No file changed.
+- **Where a haircut begins** over the forehead and the temples the cards' roots come out hair by hair (`people.glsl`, near program).

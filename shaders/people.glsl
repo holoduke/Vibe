@@ -1369,10 +1369,16 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             beard = step(abs(q.x), 0.075) * step(q.z, -0.045) * step(q.y, 1.725);
             coverage *= mix(1.0, mix(0.72, 1.0, smoothstep(0.8, 3.0, lod)), beard);
             if (beard < 0.5) k = mix(k,0.5,smoothstep(1.0,4.0,lod)*0.58);
+#ifndef PEOPLE_FAR
+            // (2027-01-02: WHERE A HAIRCUT BEGINS over the forehead and the temples, hairs come out of the skin one by one, short and fine ones first. The
+            //  cards began there all at once with their full cover: the edge of a wig, in sawteeth)
+            float front = (1.0 - beard) * smoothstep(-0.015, -0.050, q.z) * smoothstep(1.735, 1.760, q.y) * (1.0 - smoothstep(1.5, 4.0, lod));
+            coverage *= mix(1.0, smoothstep(-0.05, 0.34, nm.a + 0.22 * (c.g - 0.5)), 0.9 * front);
+#endif
         }
         // (2026-12-24, the owner: "make the models super nice": close by the strands' soft edges are kept - with a narrow band of
         //  thresholds a lock was a slab cut out with scissors, a brow a black bar. Far off the band is the old one: calm.)
-        float soft = 0.15 * (1.0 - smoothstep(0.5, 2.5, lod));
+        float soft = 0.22 * (1.0 - smoothstep(1.0, 3.0, lod));
         if (part != 4 || beard > 0.5) soft = 0.23;      // (a beard's edge on the cheek: thin hairs, not black crumbs)
         if (clamp(coverage,0.0,1.0) * (part == 5 ? 0.54 : 1.0) < mix(0.25 - soft, 0.75 + soft, k)) discard;
         if (part == 4) {
