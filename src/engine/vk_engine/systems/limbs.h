@@ -17,6 +17,7 @@ template<> struct VulkanEngine::Sys<LimbsSysTag> : SysBase {
     void sway_shutdown();
     bool sway_ctx(uint32_t key, int build, uint32_t person, uint8_t dress, const glm::mat4& model, float dt, bool near_eye, struct SwayCtx& out) const;
     void sway_rows(int build, std::vector<glm::vec4>& rows);
+    float open_air(glm::vec3 feet) const;      // how much of the wind there is where somebody stands: 1 outside, next to none under a roof
 };
 
 } // namespace vibe

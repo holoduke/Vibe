@@ -1095,6 +1095,21 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         float sl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
         float lt = clamp((sl - 0.02) / 0.10, 0.0, 1.0);
         vec3 skin = c.rgb * (1.0 + 1.2 * pow(1.0 - lt, 1.5));
+        // (2027-01-01: HIS BEARD ON ANOTHER'S SKIN - engine/face_mix.h. Under the cards the cast's own skin has the beard painted; on a
+        //  smooth skin they were loose lines over a cheek. How much darker his own skin is there than its cheek: that much of the hair's
+        //  colour goes on. Row 0's w: the tile, and in its fraction 1/128 of (1 + his own tile).)
+        float owned = L0.a - float(id);
+        if (part == 0 && owned > 0.004) {
+            float chin = smoothstep(0.40, 0.46, uv.y) * (1.0 - smoothstep(0.165, 0.190, abs(uv.x - 0.25))) * smoothstep(0.75, 1.15, length((uv - vec2(0.25, 0.572)) / vec2(0.062, 0.034)));
+            if (chin > 0.0) {
+                int  own = int(owned * 128.0 + 0.5) - 1;
+                vec2 at = vec2(float(own % cols), float(own / cols));
+                vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+                float was = dot(textureGrad(u_albedo[kPeopleMhSlot], (at + uv) * s, pdu1 * s, pdu2 * s).rgb, lw);
+                float cheek = dot(textureLod(u_albedo[kPeopleMhSlot], (at + vec2(0.18, 0.42)) * s, 5.0).rgb, lw);
+                skin = mix(skin, people_hair_tone(L1.rgb) * 0.9, chin * clamp(1.35 * (0.92 - was / max(cheek, 1e-3)), 0.0, 0.78));
+            }
+        }
         if (L4.a > 0.0 && any(notEqual(L0.xyz, vec3(0)))) {
             float freckles = part == 0 ? mod(people_rows[base + kPeopleLookRow + 5].a, 2.0) : 0.0;      // (the rest of it is the shoes')
             skin = portrait_skin(skin, L1.a - 1.0, freckles, uv, max(length(pdu1),length(pdu2)), L4.a);

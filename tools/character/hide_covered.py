@@ -11,10 +11,10 @@ import os, struct, sys
 import numpy as np
 
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "people_mh")
-kList = ["asha_body", "ava_body", "ilse_body", "ilse_body_medic", "trey_body", "finn_body", "grace_body_pilot", "jurgen_body_pilot", "victor_body_pilot"]
+kList = ["asha_body", "ava_body", "ilse_body", "trey_body", "finn_body", "grace_body_pilot", "jurgen_body_pilot", "victor_body_pilot"]
 kOveralls = [f"{w}_body_overall" for w in ("orlando", "victor", "jurgen", "etta", "sanne")]; kList += kOveralls
 VT = np.dtype([("p", "<3f4"), ("n", "<3f4"), ("uv", "<2f4"), ("b", "4u1"), ("w", "4u1")])
-TUCKED = { "trey_body": (2, 3), "asha_body": (2, 3), "ava_body": (2, 10), "ilse_body": (10, 3), "ilse_body_medic": (10, 3) }      # a top worn in the trousers: (its region, theirs)
+TUCKED = { "trey_body": (2, 3), "asha_body": (2, 3), "ava_body": (2, 10), "ilse_body": (10, 3) }      # a top worn in the trousers: (its region, theirs)
 TUCKED.update({ k: (2, 3) for k in kOveralls })
 OVER = { k: (2, 3) for k in ("grace_body_pilot", "jurgen_body_pilot", "victor_body_pilot") }      # a shirt worn loose over the trousers: (its region, theirs)
 REACH, PUSH, CLOTH = 0.07, 0.012, (2, 3, 10, 12)      # how far outside the other garment may lie; the garments' regions (make_mh_people.py)

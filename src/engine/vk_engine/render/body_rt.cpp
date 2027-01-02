@@ -361,7 +361,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
             }
         }
         // (his own body, before he is drawn - or when he is not: behind the eye he still throws a shadow)
-        if (body_palette_map_) body_palette_map_[size_t(c.palette) + kFaceMixRow] = c.person && looks[k].face ? sys<FaceMixSys>().row(looks[k].mh, looks[k], 0) : glm::vec4(0.0f);
+        if (body_palette_map_) body_palette_map_[size_t(c.palette) + kFaceMixRow] = c.person && looks[k].mh >= 0 ? sys<FaceMixSys>().row(looks[k].mh, looks[k], 0) : glm::vec4(0.0f);
         kind[k] = kinds[ki];
         kind_no[k] = ki;
     }

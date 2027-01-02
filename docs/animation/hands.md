@@ -1,6 +1,61 @@
-# Hands on what is carried
+# Finger motion and grips
 
-The hands are not played from a capture: they are placed every frame on the weapon (`CharacterAnimator`, the hand block at the end of `character_animator.cpp`), so they stay on it whatever the body does.
+The animator fits the wrists to the action and any object in the hands. Free fingers can follow optional motion generated from a finished body take. Weapon placement, trigger contact, steering, explicit gestures and interaction targets remain in the game.
+
+## Local generation
+
+Both tools run offline after setup. Run the commands from the repository root. An existing game build can build the `vibe_hand_source` target. This smaller configuration only needs the CPU animation dependencies and works without the Vulkan SDK. On a multi-configuration generator use the executable under `Release`.
+
+```sh
+cmake -S . -B build/hands/cpu -DCMAKE_BUILD_TYPE=Release -DVIBE_GAIT_ONLY=ON
+cmake --build build/hands/cpu --target vibe_hand_source --config Release -j 3
+source_tool=build/hands/cpu/vibe_hand_source
+python3.11 -m venv build/hands/venv
+py=build/hands/venv/bin/python
+"$py" -m pip install numpy==2.3.5 scipy==1.17.1 torch==2.9.1 trimesh==5.2.5
+```
+
+### Free hands from body motion
+
+[HandPrior](https://github.com/AIGAnimation/HandPrior/tree/afa946a20f8a375bbc37692cf3085f0007aa9c6b) takes body motion as input. For a new text prompt, generate and cook the body clip first. The same hand step works on Kimodo clips and our other cooked takes. The generator uses the upstream TorchScript model on CPU. The pinned checkout includes the weights and templates. The Python tool verifies their digests and the upstream Python inputs before loading them. Keep the checkout and generated tracks local pending clarification of redistribution rights.
+
+```sh
+git clone https://github.com/AIGAnimation/HandPrior.git build/hands/prior
+git -C build/hands/prior checkout --detach afa946a20f8a375bbc37692cf3085f0007aa9c6b
+"$source_tool" assets/character/live_motion.qanim list
+"$py" tools/anim/handprior.py --source "$source_tool" --threads 2
+```
+
+The default writes `assets/character/soldier.qanim.hands` atomically. Restart the game to load it. Set `VIBE_NO_FINGER_TRACKS=1` before launch to compare with procedural fingers. A subset creates a new file and requires an explicit output path. Use this to test a take without replacing the installed table.
+
+```sh
+"$py" tools/anim/handprior.py --source "$source_tool" --threads 2 \
+  --clips st_wave kimodo_live_talk_e kimodo_walk_easy --out build/hands/test.hands
+```
+
+- `vibe_hand_source` samples the game's compressed poses at 30 Hz, including the final key. The converter changes the body axes, units, rest arms and spine chain for Persona. Only local finger turns enter the game. The model's predicted wrist is discarded.
+- `DEFAULT` in `tools/anim/handprior.py` selects gestures, conversation, seated poses and locomotion. `CYCLIC` covers the takes the NPC controller wraps even when the asset's loop bit is clear. Add new ambient takes there as appropriate and regenerate. Use `--packs` with the full set of desired input files to include other packs. The game must already load those takes.
+- One shared `FNG1` table stores a rig ID, per-take name, compressed animation ID, duration, key count and two sets of 19 quantized turns per key. A checksum covers the entire file. A missing pack or changed take leaves the other matching tracks usable. A damaged table disables the optional layer. A local LaFAN cook can use matching tracks next to the shipped packs.
+- Close characters interpolate the two keys around the active clip time and use an upper-body layer's own clock and arm mask when present. Mirroring swaps hands. LOD 2 and 3 skip learned tracks. The game runs no model inference and requires no Python installation.
+
+### Grips on objects
+
+[Handhold](https://github.com/Ozbrett/handhold/tree/3401ae6aff52ded1c08570676bfbb836872234c2) uses the skinned player and the item mesh. The batch command runs in a local headless browser. Use Node 22.12 or newer and Chrome. Set `E2E_CHANNEL` for another installed Playwright channel.
+
+```sh
+git clone https://github.com/Ozbrett/handhold.git build/hands/hold
+git -C build/hands/hold checkout --detach 3401ae6aff52ded1c08570676bfbb836872234c2
+(cd build/hands/hold && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+"$py" tools/anim/handhold.py --source "$source_tool" --shots
+"$py" tools/anim/cup_grip.py
+diff -u src/anim/cup_grip_data.h build/hands/cup_grip_data.h
+```
+
+Inspect `build/hands/grips/summary.json` and the contact images. Handhold can move a hand to clear skin even with search travel and turn set to zero. Weapon results are diagnostic. Applying a displaced wrist would invalidate trigger contact and aiming. The game continues to use the weapon fits below.
+
+The cup is the first shipped grip from this workflow. The converter projects a stable five-finger solution onto the Vibe joints. It solves five bends per body against the skinned mesh and tests the quantized result against the cup, sleeve and lid. Keep the dimensions in `handhold.py` and `carry::kCup` in sync. After changing the prop, rig or cast, regenerate and review the result. To accept it, copy the verified header into `src/anim/cup_grip_data.h` and rebuild. A hand closes before lifting. The object then follows the final drawn palm and returns to the authored path as it lands.
+
+Run `vibe_anim_tests "[tracks],[cup],[freearms],[standarms]"` from the full test build. The cup tests use the actual skinned vertices after body fitting and joint limits. The distance checks sample specific poses and surfaces. They cannot guarantee clearance for every triangle throughout a transition.
 
 ## Where a hand goes
 

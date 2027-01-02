@@ -19,6 +19,7 @@ set(VIBE_ANIM_SOURCES
     src/anim/types.cpp
     src/anim/skeleton_def.cpp
     src/anim/asset.cpp
+    src/anim/finger_tracks.cpp
     src/anim/ozz_runtime.cpp
     src/anim/motion_db.cpp
     src/anim/trajectory.cpp
@@ -45,6 +46,15 @@ set(VIBE_ANIM_SOURCES
 option(VIBE_GAIT_ONLY "Build the CPU animation report without Vulkan or the game" OFF)
 if(VIBE_GAIT_ONLY)
     include(tools/cmake/gait_only.cmake)
+    # Also allow a local hand bake on a machine without the Vulkan SDK. A static
+    # library pulls in just the animator, leaving the report's game harness out.
+    add_library(vibe_anim STATIC EXCLUDE_FROM_ALL ${VIBE_ANIM_SOURCES}
+        src/anim/mbricks_hook.cpp src/anim/mbricks_table.cpp src/game/physics.cpp)
+    target_include_directories(vibe_anim PUBLIC src)
+    target_compile_definitions(vibe_anim PUBLIC GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_ENABLE_EXPERIMENTAL)
+    target_link_libraries(vibe_anim PUBLIC glm::glm PRIVATE ozz_animation ozz_base)
+    add_executable(vibe_hand_source EXCLUDE_FROM_ALL tools/anim/hand_source.cpp)
+    target_link_libraries(vibe_hand_source PRIVATE vibe_anim)
     return()
 endif()
 
@@ -602,6 +612,7 @@ add_library(vibe_core STATIC
     src/engine/mh_people.cpp
     src/engine/face_mix.cpp
     src/engine/body_type.cpp
+    src/engine/drape.cpp
     src/engine/sway.cpp
     src/engine/build_fit.cpp
     src/engine/frustum.cpp
@@ -744,6 +755,9 @@ target_link_libraries(vibe_animcook PRIVATE vibe_anim_offline)
 add_executable(vibe_animbench tools/anim/bench_main.cpp)
 target_link_libraries(vibe_animbench PRIVATE vibe_anim)
 target_include_directories(vibe_animbench PRIVATE ${stb_SOURCE_DIR})   # (stb_image_write: the contact sheet)
+# Sample the final game skeleton for the optional offline finger and prop tools.
+add_executable(vibe_hand_source EXCLUDE_FROM_ALL tools/anim/hand_source.cpp)
+target_link_libraries(vibe_hand_source PRIVATE vibe_anim)
 # Is the gait upright? The capture against its retarget and the controller's posture, in numbers and stick figures
 # (tools/anim/gait_main.cpp; docs/animation/lafan.md "Posture").
 add_executable(vibe_animgait tools/anim/gait_main.cpp)
@@ -1039,6 +1053,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/talk.cpp
     src/engine/vk_engine/story/story_atlas.cpp
     src/engine/vk_engine/people/face_mix.cpp
+    src/engine/vk_engine/people/drape_people.cpp
     src/engine/vk_engine/people/works_world.cpp
     src/engine/vk_engine/places/residential.cpp
     src/engine/vk_engine/places/tier_pool.cpp

@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/terrain_noise.h"
-// THE NOISE TABLE (2027-01-01; shaders/noise_table.glsl, scene binding 92): the numbers a value noise stands on, one a cell, in a small
+// THE NOISE TABLE (2027-01-01; shaders/noise_table.glsl, scene binding 93): the numbers a value noise stands on, one a cell, in a small
 // picture instead of a formula. A program that draws water calls its noise some 120 times and every call was written out in full, forty
 // instructions each: the card spent its time fetching the program. One gather reads a cell's four corners.
 // The numbers are hash21's own (terrain_noise.h), so the patterns are those the formula gave round the origin; they repeat after kSide
@@ -12,7 +12,7 @@
 
 namespace vibe::noise_table {
 constexpr int kSide = 512;            // (shaders/noise_table.glsl kNoiseSide)
-constexpr unsigned kBinding = 92;
+constexpr unsigned kBinding = 93;
 
 inline float value(int x, int y) { return terrain_noise::rm_hash21(glm::vec2(float(x), float(y))); }
 inline std::vector<uint16_t> pixels() {

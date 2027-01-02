@@ -77,10 +77,13 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
     const IAnimationRuntime& rt = *set_.runtime;
     const Rig& rig = rt.rig();
     const float e = in.hold_halflife > 1e-4f ? 1.0f - std::exp(-dt * 0.69314718f / in.hold_halflife) : 1.0f;
+    // action() can mark the clip started before this layer receives its first target.
+    // A newly visible carrier already holds the item. Only ease an actual change of grip.
+    const bool first = !started_ || in.teleported || post_lod_ < 0 || post_lod_ == 3;
     bool any = false; hold_beyond_[0] = hold_beyond_[1] = glm::vec3(0.0f);
     for (int side = 0; side < 2; ++side) {
         const float want = (in.hold_hands >> side) & 1u ? 1.0f : 0.0f;
-        if (!started_ || in.teleported) hold_w_[side] = want;
+        if (first) hold_w_[side] = want;
         // (the grip is the caller's while the hand holds; letting go, the caller says nothing more of it -
         //  hold_grip was then the model's origin, and the arm was swung to the feet as it eased out: a
         //  hand 103 rad/s, a forearm 62 at a phone put away; 2026-12-02. It lets go from the last grip.)
@@ -88,7 +91,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         //  it in a jump - an item that changes, a cup that went from the mouth to the waist in one frame -
         //  moves the hand quickly, never in one frame)
         if (want > 0.0f) {
-            const bool fresh = hold_w_[side] <= 0.0f || !started_ || in.teleported || in.hold_exact || in.hold_point[side];      // (a pointing hand: the caller's path as it is - "press")
+            const bool fresh = first || hold_w_[side] <= 0.0f || in.hold_exact || in.hold_point[side];      // (a pointing hand: the caller's path as it is - "press")
             const float g = fresh ? 1.0f : 1.0f - std::exp(-dt * 0.69314718f / CharacterAnimationInput::kGripHalflife);
             auto dir = [&](glm::vec3 from, glm::vec3 to) { const glm::vec3 m = glm::mix(from, to, g); return glm::length(m) > 1e-4f ? glm::normalize(m) : to; };
             hold_grip_[side] = glm::mix(hold_grip_[side], in.hold_grip[side], g);
@@ -306,7 +309,12 @@ void CharacterAnimator::rest_layer(const CharacterAnimationInput& in) {
         //  wrist is taken back to where a forearm lies on it, the hands nearer each other)
         glm::vec3 t(std::clamp(w.x * sx, 0.10f, 0.26f) * sx, in.rest_top + in.rest_wrist_up,
                     -std::clamp(fwd, in.rest_edge + 0.06f, in.rest_edge + in.rest_reach));
-        for (int i = 0; i < 6 && glm::length(t - sh) > 0.80f * (l1 + l2) && -t.z > in.rest_edge - 0.02f; ++i) t.z += 0.03f;
+        // (by as much as it is too far. It went back in steps of 3 cm until 2027-01-02: with every breath the arm was one step nearer or further,
+        //  and who sat at a bar twitched at the elbow two or three times a second)
+        if (const glm::vec3 d = t - sh; glm::length(d) > 0.80f * (l1 + l2)) {
+            const float most = 0.80f * (l1 + l2), fits = std::sqrt(std::max(0.0f, most * most - d.x * d.x - d.y * d.y));
+            t.z = std::min({ sh.z - fits, t.z + 0.18f, std::max(t.z, -(in.rest_edge - 0.05f)) });
+        }
         const glm::vec3 target = glm::mix(w, t, k);
         const glm::quat r_hd = glm::quat_cast(glm::mat3(model_[size_t(hd)]));
         // (the elbow: the clip's own where the hand is the clip's, the counter's way out and down as it goes on

@@ -33,6 +33,21 @@ The generated file works offline in a WebGL 2 browser. Its 19 movements use the 
 
 Regenerate after changing animator code or assets. For a smaller file, pass `--only walk --only pose_level --only rotate360`. Use `--asset PATH` for another cook on the same rig. A URL ending in `?scene=pose_level&frame=90` pauses at frame 90. Use `--baseline` to disable the balance and pivot changes for a comparison.
 
+### MotionBricks in the tester
+
+The report can run NVIDIA's MotionBricks model as the game's player does (see [MotionBricks](motionbricks.md)). No Vulkan device is needed: the model runs on the CPU. Configure the report with the model, fetch the weights once (0.72 GB into `assets/mbricks`, needs `uv`) and add `--mbricks` to the tester.
+
+```sh
+cmake -S . -B build-gait -DVIBE_GAIT_ONLY=ON -DVIBE_GAIT_MBRICKS=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-gait --target vibe_gait_report --config Release -j 6
+bash tools/anim/mbricks_weights.sh build-gait
+python3 tools/anim/player_preview.py build-gait/vibe_gait_report build/player.html --mbricks
+```
+
+Each movement then has up to two more entries under Animation. "MotionBricks · Selective" is the game's default policy and only appears where the policy hands the body to the model, which in the 19 movements is the stairs. "MotionBricks · Every move" gives the model every move on foot. The readout shows the model's weight per frame. The scene walks are left to the matcher.
+
+The report itself takes `--mbricks[=DIR]` and `--mbricks-mode=1|2`, and its `--frames` file has the weight in the `mbricks` column. The planner runs without its worker thread here: every call is made inside the frame that asks for it, so a slow call never arrives late as it can in the game.
+
 For a synchronized before and after skeleton view, run the following. Repeat the last option with additional scenario names and trace pairs to add more replays. The inventory lists entry frames, support counts and integrated heading per clip. Long takes can contain several turns that cancel in the total.
 
 ```sh
@@ -485,3 +500,22 @@ knees). `soldier.qanim` was changed with it, so the LaFAN set is cooked again at
 | mean of all 105: pop, turn | 6.4 cm, 16.4 deg | 6.0, 15.1 |
 
 Nothing got worse by more than 0.1 cm. Test: `[sprint]` in `tests/anim/test_gait.cpp`.
+
+## Looking for odd movements in the game itself (2027-01-02)
+
+The owner: "No weird movements". `VIBE_LOG_ODD_MOVES=<metres>` (`vk_engine/people/odd_moves.h`) watches everybody within that distance as he is drawn, every picture: a joint that jumps (pop, cm), a foot that
+slides while it stands, a body that spins, a hand that whips. It reports per clip and joint, worst first; `VIBE_LOG_ODD_EACH=<n>` prints the first n with what was going on in him. Run at the bar, the club,
+the mall, the beach, the police station and the hospital. What it found, and the rule since:
+
+- **One pose cut to another** (stool to standing: knees 37-47 cm in one picture). `AnimTuning::carry_cuts`: whenever what makes the pose changes, the pose as it was SHOWN is carried over (half of it gone
+  in 0.16 s). Not with something in the hands, not in first person.
+- **Somebody who set off spun round** (53 degrees at once): the direction his body faces is now an offset from his path that eases, at most 3.2 rad/s (`npc_world.cpp face_off`).
+- **Sitting down and getting up** was a glide: he steps to the seat and back (`action_steps`). `VIBE_OLD_SIT=1`: as before. His place before the seat is at most 0.62 m from it.
+- **Feet on the real floor** also while he sits down, gets up, picks up or puts down (`npc_feet.h`): shoppers hopped 10 cm.
+- **Turning on the spot** has a least pace and ends where it should; who gets into a car turns to the door first; a barman's turn takes 0.8-1.3 s.
+- **Forearms on a bar** (`hold_layer.cpp rest_layer`): a hand too far away was taken back in steps of 3 cm, one more or one less with every breath, and the elbow twitched. It goes back by what it is too far:
+  26 twitches in 15 s at the service station's bar, now none.
+- **An elbow past its range, empty hands** (`joint_limits.h free_elbow`): the upper arm is rolled instead of the elbow turned over.
+
+Tests: `[npc][smooth]` (twelve minutes at 60 pictures a second: nobody is shown turning faster than 6 rad/s or put higher at once), `[seatsteps]`, `[limits]`.
+Still to do: bartenders' heads in a turn, quick hands of who talks in a group, short walks that slide, and eight recordings that twitch themselves (`[clip_twitch]` lists them).

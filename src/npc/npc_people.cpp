@@ -34,8 +34,15 @@ void World::Impl::plan_stay(Agent& a, std::vector<Task>& plan, bool is_seat, int
 glm::vec3 World::Impl::seat_stand_point(int idx) const {
     const Place& pl = seats[size_t(idx)];
     const glm::vec3 np = nodes[size_t(std::max(pl.node, 0))].p;
-    if (pl.kind != "desk" && pl.kind != "meet" && pl.kind != "bistro") return glm::mix(np, pl.p, 0.55f);      // (a bistro chair, at its table: from the side too)
     const glm::vec3 right(std::cos(pl.yaw), 0.0f, std::sin(pl.yaw)), fwd(std::sin(pl.yaw), 0.0f, -std::cos(pl.yaw));
+    if (pl.kind != "desk" && pl.kind != "meet" && pl.kind != "bistro") {      // (a bistro chair, at its table: from the side too)
+        // (2027-01-02: no further off than two steps - from a node three metres away he sat down, and got up, over a metre and a quarter)
+        const glm::vec3 to = np - pl.p;
+        const float d = glm::length(glm::vec2(to.x, to.z));
+        glm::vec3 p = pl.p + to * std::min(0.45f, 0.62f / std::max(d, 0.01f));
+        p.y = np.y;                            // (on the floor: with half the seat's height in it he stood, and set down what he carried, 10 - 20 cm up in the air)
+        return p;
+    }
     const float side = glm::dot(np - pl.p, right) < 0.0f ? -1.0f : 1.0f;
     glm::vec3 p = pl.p + right * (side * (pl.kind == "bistro" ? 0.62f : 0.56f)) - fwd * 0.12f;
     p.y = np.y;
@@ -1042,6 +1049,8 @@ glm::vec2 World::Impl::steer_clear(const Agent& a, glm::vec2 want, bool people) 
 void World::Impl::keep_apart(Agent& a) {
     const int me = int(&a - agents.data());
     const bool near_player=brain.watched(a.pos,125.f);
+    const glm::vec3 stood=a.pos;
+    bool went=false;
     // (several rounds: stepping clear of one body can be a step into the next - three in a doorway)
     for (int pass = 0; pass < 6; ++pass) {
         bool moved=false;
@@ -1071,10 +1080,26 @@ void World::Impl::keep_apart(Agent& a) {
             // (never out of the way of one body and into a counter: by a wall or a shelf he stands his ground, the other goes round;
             //  2026-12-26 - the station's shop, people pushed into the furniture)
             if (nav && (a.crowd || !a.zone) && !nav->raycast_walkable(a.pos, { p.x, a.pos.y, p.y })) continue;
-            moved=true;
+            moved=went=true;
             a.pos.x = p.x; a.pos.z = p.y;
         }
         if (!moved) break;
+        if (grid_ready) people_grid.move(me,a.pos);
+    }
+    if (!went) return;
+    // (2027-01-02: between a parked car and somebody who stands beside it there is no room for a third. Out of the one he was put into the other,
+    //  four metres a second sideways and a hand's breadth from his face: then he stays where he was and waits for a way.)
+    const auto next_to=[&](glm::vec3 at) {
+        float d=1e9f;
+        for (int i : nearby(at)) {
+            const Agent& o=agents[i];
+            if (int(i)==me || o.gone>0.f || o.kind!=Kind::Person || o.hidden || o.pose==Pose::Sit || std::abs(o.pos.y-at.y)>1.6f) continue;
+            d=std::min(d,glm::distance(glm::vec2(at.x,at.z),glm::vec2(o.pos.x,o.pos.z)));
+        }
+        return d;
+    };
+    if (const float now=next_to(a.pos); now<.32f && next_to(stood)>now) {
+        a.pos=stood;
         if (grid_ready) people_grid.move(me,a.pos);
     }
 }
@@ -1234,13 +1259,13 @@ bool World::Impl::turn_to(Agent& a, float yaw, float dt) {
     const float err = wrap_pi(yaw - a.yaw);
     if (a.civic.resident) {
         a.yaw=walkpath::steer_yaw(a.yaw,a.yaw_rate,yaw,dt,2.4f,8.f);
-        if (std::abs(wrap_pi(yaw-a.yaw))<.055f) { a.yaw_rate=0; return true; }
+        if (std::abs(wrap_pi(yaw-a.yaw))<.03f) { a.yaw_rate=0; return true; }
         return false;
     }
-    a.yaw_rate = std::clamp(err * 3.5f, -2.4f, 2.4f);      // (turning: the brain keeps him stepped until he is round - npc_step.cpp person_need)
-    a.yaw = wrap_pi(a.yaw + a.yaw_rate * dt);
-    if (std::abs(err) < 0.12f) a.yaw_rate = 0.0f;
-    return std::abs(err) < 0.12f;
+    a.yaw_rate = std::abs(err) < 0.02f ? 0.0f : std::copysign(std::clamp(std::abs(err) * 3.5f, 0.35f, 2.4f), err);      // (turning: the brain keeps him stepped until he is round - npc_step.cpp person_need)
+    a.yaw = std::abs(err) <= std::abs(a.yaw_rate * dt) ? yaw : wrap_pi(a.yaw + a.yaw_rate * dt);
+    if (std::abs(err) < 0.02f) a.yaw_rate = 0.0f;
+    return std::abs(err) < 0.02f;      // (0.12 until 2027-01-02: the last seven degrees were gone in one picture as he sat down)
 }
 
 void World::Impl::step_runner(Agent& a, float dt) {
@@ -2368,7 +2393,8 @@ void World::Impl::step_person(Agent& a, float dt) {
             }
             break;
         }
-        // (getting out of a car, or into one: it stands by the door meanwhile)
+        // (getting out of a car, or into one: it stands by the door meanwhile - and round to it first: he walked up to his car and stood the other way in the next picture)
+        if (a.act != uint8_t(t.a) && t.a != int(Act::CarExit) && a.act == 0 && !a.hidden && !turn_to(a, t.yaw, dt)) { a.pose = Pose::Stand; a.walk_v = 0.0f; a.speed = 0.0f; break; }
         if (a.act != uint8_t(t.a)) { a.act = uint8_t(t.a); a.act_t = 0.0f; a.aim = t.p; }
         a.pose = Pose::Stand; a.walk_v = 0.0f; a.speed = 0.0f; a.yaw = t.yaw;
         a.act_t += dt;

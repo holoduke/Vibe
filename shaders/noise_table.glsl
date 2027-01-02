@@ -2,7 +2,7 @@
 // place of forty instructions a call: for patterns that only the picture needs.
 #ifndef VIBE_NOISE_TABLE_GLSL
 #define VIBE_NOISE_TABLE_GLSL
-layout(set = 0, binding = 92) uniform sampler2D u_noise_table;
+layout(set = 0, binding = 93) uniform sampler2D u_noise_table;
 const float kNoiseSide = 512.0;
 // x the noise 0 .. 1, yz its slope a cell: road_field.glsl noised.
 vec3 noised_t(vec2 p) {

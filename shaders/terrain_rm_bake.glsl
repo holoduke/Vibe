@@ -28,7 +28,11 @@
 // Without them (VIBE_NO_GROUND_VT=1: t0 arrives with 4 added, terrain_raymarch.frag) g_bake_top
 // is 6 and the ground beyond 64 x t0 is worked out per pixel, as before.
 const int   kBakeLevels = 12;
+#ifdef VIBE_METAL      // (state/terrain_bake.h kSize)
+const int   kBakeSize   = 1024;
+#else
 const int   kBakeSize   = 2048;
+#endif
 const float kBakeTexel0 = 0.0075;
 // THE GROUND BEFORE THE FEET (2026-12-29): two levels finer than 0 - "-1" and "-2", 3.75 and 1.9 mm a texel - in the arrays' last
 // two layers, kept only while somebody looks at ground that near (src/engine/foot_ground.h, terrain_bake.cpp).

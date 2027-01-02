@@ -481,6 +481,7 @@ TEST_CASE("npc: nobody walks through a car or through somebody else", "[npc]") {
     w.populate(99);
     float deepest_in_car = 0.0f, nearest_pair = 1e9f;
     int walkers_seen = 0;
+    std::string pair_was;
     for (int i = 0; i < 10 * 60 * 40; ++i) {           // 40 minutes, step by step
         w.update(npc::kStep);
         const std::vector<npc::View>& v = w.state();
@@ -491,7 +492,11 @@ TEST_CASE("npc: nobody walks through a car or through somebody else", "[npc]") {
                 if (a == b) continue;
                 if (v[b].kind == npc::Kind::Person) {
                     if (v[b].hidden || v[b].pose == npc::Pose::Sit) continue;
-                    nearest_pair = std::min(nearest_pair, glm::distance(glm::vec2(v[a].pos.x, v[a].pos.z), glm::vec2(v[b].pos.x, v[b].pos.z)));
+                    if (const float d = glm::distance(glm::vec2(v[a].pos.x, v[a].pos.z), glm::vec2(v[b].pos.x, v[b].pos.z)); d < nearest_pair) {
+                        nearest_pair = d;
+                        pair_was = "step " + std::to_string(i) + ": " + std::to_string(a) + " walking at (" + std::to_string(v[a].pos.x) + ", " + std::to_string(v[a].pos.z) + "), " + std::to_string(b) + " pose " + std::to_string(int(v[b].pose)) + " act " +
+                                   std::to_string(int(v[b].act)) + " style " + std::to_string(int(v[b].style)) + " at (" + std::to_string(v[b].pos.x) + ", " + std::to_string(v[b].pos.z) + ")";
+                    }
                 } else if (size_t(v[a].car) != b && v[b].pose == npc::Pose::Park) {
                     // (a car that stands; its own people excepted. Inside its outline by how much?)
                     const glm::vec2 f(std::sin(v[b].yaw), -std::cos(v[b].yaw)), r(std::cos(v[b].yaw), std::sin(v[b].yaw));
@@ -504,8 +509,40 @@ TEST_CASE("npc: nobody walks through a car or through somebody else", "[npc]") {
     }
     REQUIRE(walkers_seen > 1000);
     REQUIRE(deepest_in_car <= 0.0f);                   // never inside a standing car's outline
+    INFO(pair_was);
     REQUIRE(nearest_pair > 0.30f);                     // never closer than two bodies side by side
     REQUIRE(w.sane());
+}
+
+TEST_CASE("npc: nobody is shown turning round, or put higher, from one picture to the next", "[npc][smooth]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
+    w.set_road(ring_road());
+    w.populate(99);
+    std::vector<npc::View> was, now;
+    float worst_turn = 0.0f, worst_hop = 0.0f;
+    std::string who;
+    std::map<std::string, int> many;
+    for (int i = 0; i < 60 * 60 * 12; ++i) {           // 12 minutes, picture by picture
+        w.update(1.0f / 60.0f);
+        w.views(now);
+        for (size_t k = 0; i > 600 && k < now.size() && k < was.size(); ++k) {
+            const npc::View &a = was[k], &b = now[k];
+            if (b.kind != npc::Kind::Person || a.hidden || b.hidden || (a.pose == npc::Pose::Sit) != (b.pose == npc::Pose::Sit) || glm::distance(a.pos, b.pos) > 2.0f) continue;
+            const float turn = std::abs(std::remainder(b.yaw - a.yaw, 6.2831853f)) * 60.0f, hop = std::abs(b.pos.y - a.pos.y);
+            if (turn > 6.0f) ++many["pose " + std::to_string(int(a.pose)) + " -> " + std::to_string(int(b.pose)) + ", act " + std::to_string(int(a.act)) + " -> " + std::to_string(int(b.act)) + ", style " + std::to_string(int(b.style))];
+            if (turn > worst_turn) {
+                worst_turn = turn;
+                who = "picture " + std::to_string(i) + ": " + std::to_string(k) + " pose " + std::to_string(int(a.pose)) + " -> " + std::to_string(int(b.pose)) + ", act " + std::to_string(int(a.act)) + " -> " + std::to_string(int(b.act)) + ", style " + std::to_string(int(b.style)) + ", yaw " + std::to_string(a.yaw) + " -> " + std::to_string(b.yaw);
+            }
+            worst_hop = std::max(worst_hop, hop);
+        }
+        was = now;
+    }
+    for (const auto& [what, n] : many) who += "\n  " + what + ": " + std::to_string(n) + " x";
+    INFO("the fastest turn " << worst_turn << " rad/s: " << who << "; the highest hop " << worst_hop << " m");
+    CHECK(worst_turn < 6.0f);
+    CHECK(worst_hop < 0.06f);
 }
 
 TEST_CASE("npc: somebody shot is gone, and later somebody new is there; the world stays whole", "[npc]") {

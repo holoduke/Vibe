@@ -88,6 +88,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/people/beach_play.h"      // (friends on the beach: their clips, the ball, the disc)
 #include "engine/vk_engine/people/tennis_pose.h"
 #include "engine/vk_engine/people/bowler_pose.h"
+#include "anim/cup_grip.h"
 #include "engine/vk_engine/people/party_play.h"      // (the party centre's guests and staff: their clips, the bowler's hand, the cue)
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
@@ -136,6 +137,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/npc_anim_log.h"
 #include "engine/vk_engine/npc_walk_trace.h"
 #include "engine/vk_engine/people/limb_world.h"
+#include "engine/vk_engine/people/odd_moves.h"
 #include "engine/vk_engine/people/talk_arms_log.h"
 #include "engine/talk_calm.h"
 #include "anim/limb_guard.h"
@@ -464,7 +466,7 @@ inline Hold carried(uint8_t item, glm::vec3 C, float drink, float look) {
         const glm::vec3 low = C + glm::vec3(0.17f, -0.30f, -0.23f), mouth = C + kCupAtMouth;
         const float d = drink * drink * (3.0f - 2.0f * drink);
         h.M = frame(glm::mix(low, mouth, d), 0.95f * d);
-        grip(h, 1, { 0.046f, -0.005f, 0.0f }, { -0.25f, 0.0f, -1.0f }, { -1.0f, 0.0f, 0.0f }, 0.9f);
+        grip(h, 1, anim::cup::kGrip, anim::cup::kForward, anim::cup::kPalm, .9f);
         break; }
     case npc::Item(kCigaretteItem): {      // (between two fingers: by the hip, up to the lips and down again; its filter end toward him)
         const glm::vec3 low = C + glm::vec3(0.27f, -0.36f, -0.15f), mouth = C + glm::vec3(0.022f, 0.292f, -0.178f);
@@ -2902,13 +2904,17 @@ void NpcsSys::npc_pose(float dt) {
         // where the NPC engine faces them when it is over; a hug's two step toward each other and back.
         const auto hug_env = [](float t) { return glm::smoothstep(0.0f, 0.6f, t) * (1.0f - glm::smoothstep(2.6f, 3.2f, t)); };
         { vibe::fn_part([&] {
-            static float face_yaw[kNpcBodies];
+            // (how far he is turned from the way he stands. It was the way itself, eased after his own: a barman's turn is done in half a
+            //  second, he was behind it by 53 degrees, and was round in one picture as he set off - 2027-01-02, people/odd_moves.h)
+            static float face_off[kNpcBodies];
             static uint32_t face_of[kNpcBodies] = {};
             const size_t fb = size_t(body_of[k]);
             const barcrowd::Role& R = bc_role[k];
-            if (a.fresh_pose || face_of[fb] != a.id || v.pose != npc::Pose::Stand) { face_of[fb] = a.id; face_yaw[fb] = v.yaw; }
+            float& off = face_off[fb];
+            if (a.fresh_pose || face_of[fb] != a.id || near_[k].car >= 0) { face_of[fb] = a.id; off = 0.0f; }
+            const bool stands = v.pose == npc::Pose::Stand;
             float want = v.yaw;
-            if (R.face) {
+            if (R.face && stands) {
                 const float dx = R.face_x - v.pos.x, dz = R.face_z - v.pos.z;
                 if (dx * dx + dz * dz > 0.04f) want = std::atan2(dx, -dz);
             }
@@ -2919,8 +2925,9 @@ void NpcsSys::npc_pose(float dt) {
             const bool watch = !kNoWatch && v.style == npc::kStyleGuard && npc::dress_of(v.look) == npc::Dress::Soldier && near_[k].car < 0 &&
                                glm::distance(glm::vec2(eng.player_.position.x, eng.player_.position.z), glm::vec2(v.pos.x, v.pos.z)) < kGuardWatch;
             if (watch) want = std::atan2(eng.player_.position.x - v.pos.x, -(eng.player_.position.z - v.pos.z));
-            face_yaw[fb] += std::remainder(want - face_yaw[fb], 6.2831853f) * std::min(1.0f, dt * (v.style == npc::kStyleGuard ? 1.6f : 2.5f));
-            if (R.doing != barcrowd::Doing::Alone || std::abs(std::remainder(face_yaw[fb] - v.yaw, 6.2831853f)) > 0.01f) s.yaw = face_yaw[fb];
+            const float go = std::remainder(std::remainder(want - v.yaw, 6.2831853f) - off, 6.2831853f), quick = stands ? (v.style == npc::kStyleGuard ? 1.6f : 2.5f) : 5.0f;
+            off = std::remainder(off + glm::clamp(go * std::min(1.0f, dt * quick), -3.2f * dt, 3.2f * dt), 6.2831853f);
+            if (std::abs(off) > 0.01f) s.yaw = v.yaw + off;
             if (R.doing == barcrowd::Doing::Hug && R.look >= 0) {
                 const glm::vec3 o = eng.npc_views_[size_t(near_[size_t(R.look)].view)].pos;
                 const glm::vec2 d(o.x - v.pos.x, o.z - v.pos.z);
@@ -3088,6 +3095,12 @@ void NpcsSys::npc_pose(float dt) {
             rf.eye += w; rf.view_inv[3] += glm::vec4(w, 0.0f);
         }
         in.body_rest = eng.people_ ? eng.people_->rest_of(a.build) : std::span<const glm::vec3>();      // (what he holds is held by HIS arms: character_animator.cpp arms "THE GUN COMES TO THE ARMS")
+        auto cup_pose = [&](float grasp) {
+            const int id = eng.people_ ? mh_of_build(a.build) : -1;
+            const std::string_view name = id >= 0 ? std::string_view(eng.people_->mh_name[id]) : std::string_view{};
+            in.hold_posed = true;
+            in.hold_pose[1] = anim::cup::pose(id, name, grasp);
+        };
         // (the soldiers on the run carry their rifles - only they: running is not being armed. A paramedic
         //  running to somebody wounded - npc/medic.h - had a rifle in his hands, 2026-12-01: the rifle went
         //  with the pose, not with who it is)
@@ -3391,6 +3404,8 @@ void NpcsSys::npc_pose(float dt) {
                 in.action_hips = glm::vec3(glm::inverse(rf.model) * glm::vec4(hips_at, 1.0f));
                 in.action_warp_from_start = v.act == npc::Act::StandUp || v.act == npc::Act::CarExit;
                 in.action_end_at_origin = in.action_warp_from_start;
+                static const bool kGlide = std::getenv("VIBE_OLD_SIT") != nullptr;      // VIBE_OLD_SIT=1: people are carried from where they stand to their seat and back, as before 2027-01-02 (to compare)
+                in.action_steps = !at_car && !kGlide;
                 in.has_look_at = false;
             }
             });
@@ -3569,6 +3584,8 @@ void NpcsSys::npc_pose(float dt) {
                     look = walking ? 0.0f : glm::clamp(std::min(ph / 0.6f, (up - ph) / 0.6f), 0.0f, 1.0f);
                 }
                 carry::Hold h = carry::carried(item, C, drink, look);
+                float cup_grasp = 1.f;
+                if (item == uint8_t(npc::Item::Cup)) sh.cup_lift = 1.f;
                 auto move = [](carry::Hold& x, const glm::mat4& D) {
                     x.M = D * x.M;
                     for (int s = 0; s < 2; ++s) {
@@ -3615,6 +3632,11 @@ void NpcsSys::npc_pose(float dt) {
                     const glm::vec3 place = glm::vec3(glm::inverse(rf.model) * glm::vec4(v.aim, 1.0f));
                     const glm::mat4 Md = carry::set_down(item, place);
                     const bool lies = v.act == npc::Act::PutDown ? u >= 0.5f : u < 0.5f;
+                    if (item == uint8_t(npc::Item::Cup)) {
+                        // Reach open, close on the stationary cup, then hand it to the moving palm.
+                        cup_grasp = lies ? glm::smoothstep(.72f, 1.f, reach) : 1.f;
+                        sh.cup_lift = lies ? 0.f : 1.f - glm::smoothstep(.82f, 1.f, reach);
+                    }
                     if (lies) { move(h, Md * glm::inverse(h.M)); if (reach < 0.3f) h.hands = 0; }
                     else {
                         glm::mat4 Mi = h.M;
@@ -3635,6 +3657,7 @@ void NpcsSys::npc_pose(float dt) {
                     move(h, M * glm::inverse(h.M)); h.read = u > 0.6f; in.hold_halflife = 0.17f;
                 }
                 in.hold_hands = h.hands;
+                if (item == uint8_t(npc::Item::Cup) && h.hands == 2) cup_pose(cup_grasp);
                 if (!act_item && (h.hands==1 || h.hands==2)) {
                     const float weight=item==uint8_t(npc::Item::Toolbox) ? .054f :
                                        item==uint8_t(npc::Item::Bag) ? .035f : 0.f;
@@ -3716,6 +3739,7 @@ void NpcsSys::npc_pose(float dt) {
         if (wounded || in.traffic.weight>0) a.lod = std::min(a.lod,2);
         if ((a.dress & (kDressGeneral | kDressEscort)) && near_[k].d < 26.f) a.lod = 0;
         else if (a.lod < 2 && eng.chr_occl_hidden(a.id)) a.lod = 2;
+        if (a.lod > 1 && oddmoves::radius() > near_[k].d) a.lod = 1;      // (everybody it watches is posed every frame)
         else if (a.lod == 2 && a.id == g_dj_id) a.lod = 1;      // (the DJ's fingers on the desk from anywhere on the floor)
         in.dt = dt;
         in.variation = who_id;
@@ -4312,7 +4336,8 @@ void NpcsSys::npc_pose(float dt) {
                 in.hold_tuck[1]=glm::smoothstep(.16f,.92f,q.lift);
                 carry::Hold h;
                 h.M=carry::frame(center,.72f*q.sip);
-                carry::grip(h,1,{.046f,-.005f,0},{-.25f,0,-1},{-1,0,0},.9f);
+                carry::grip(h,1,anim::cup::kGrip,anim::cup::kForward,anim::cup::kPalm,.9f);
+                cup_pose(q.grasp);
                 in.hold_hands=2; in.hold_grip[1]=glm::mix(handRest,h.grip[1],q.reach);
                 in.hold_grip[1].y+=.12f*std::sin(q.reach*3.14159265f);
                 in.hold_curl[1]=.17f+.73f*q.grasp;
@@ -4861,14 +4886,22 @@ void NpcsSys::npc_pose(float dt) {
                 // grip. Follow it through the final body fit. During pickup and
                 // set-down hold_lean is zero and the authored path owns the item.
                 const bool handle = r.in.hold_hands==2 && r.in.hold_lean!=0.f && carry::has_handle(sh.item);
-                const float follow = handle ? 1.f : sh.cup_lift;
-                if (follow > 0 && a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
+                if (handle && a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
                     const int wrist=eng.sys<BodySys>().body_bone("RightHand"), knuckle=eng.sys<BodySys>().body_bone("RightHandMiddle1");
                     if (wrist >= 0 && knuckle >= 0 && size_t(std::max(wrist,knuckle)) < eng.body_Pb_.size()) {
                         const glm::vec3 palm=glm::mix(eng.body_Pb_[size_t(wrist)],eng.body_Pb_[size_t(knuckle)],.8f);
                         const glm::vec3 target=palm+r.in.hold_palm[1]*.028f;
-                        sh.M[3] += glm::vec4((target-r.in.hold_grip[1])*follow,0);
+                        sh.M[3] += glm::vec4(target-r.in.hold_grip[1],0);
                     }
+                }
+                if (sh.item == uint8_t(npc::Item::Cup) && sh.cup_lift > 0 && r.in.hold_hands == 2 &&
+                    a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
+                    const auto& hand = eng.anim_set_.hand[1];
+                    const int w = eng.anim_set_.runtime->rig()[anim::Role::RightHand];
+                    const int m = hand.finger[1][0], i = hand.finger[0][0], l = hand.finger[3][0];
+                    const auto& P = eng.body_Pb_;
+                    if (std::min({w, m, i, l}) >= 0 && size_t(std::max({w, m, i, l})) < P.size())
+                        anim::cup::follow(sh.M, sh.cup_lift, P[size_t(w)], P[size_t(m)], P[size_t(i)], P[size_t(l)]);
                 }
                 // (a phone: as the drawn hand has it, place and turn - at its grip's own place it was in the air whenever the hand was still on its way)
                 if ((sh.item == uint8_t(npc::Item::Phone) || sh.item == carry::kPhoneAtEar) && r.in.hold_hands == 2 && a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
@@ -4993,6 +5026,22 @@ void NpcsSys::npc_pose(float dt) {
                 npc_walk_trace::body(a.id, eng.npc_views_[size_t(r.view)], r.in, r.rf.model, *a.animator, life_now);
             if (const float tr = talkarms::radius(); tr > 0.0f && !r.skip && a.lod <= 1 && r.in.dt > 1e-4f && !r.in.seated && glm::length(r.in.velocity) < 0.2f && glm::distance(glm::vec3(r.rf.model[3]), eng.player_.position) < tr)
                 talkarms::frame(a.id, *a.animator, r.in, a.fresh_pose, eng.frame_number_, glm::vec3(r.rf.model[3]));      // VIBE_LOG_TALK_ARMS=<metres>: arm joint speeds, clip changes and gestures per minute of who stands near (people/talk_arms_log.h)
+            if (const float odd_r = oddmoves::radius(); odd_r > 0.0f && !r.skip && a.lod <= 1 && !a.corpse && eng.people_ && glm::distance(glm::vec3(r.rf.model[3]), eng.current_frame_view_.eye_pos) < odd_r) {      // (people/odd_moves.h)
+                static const std::array<int, oddmoves::kJoints> bone = [&] { std::array<int, oddmoves::kJoints> b{}; for (size_t k = 0; k < b.size(); ++k) b[k] = eng.sys<BodySys>().body_bone(oddmoves::names()[k]); return b; }();
+                const npc::View* vv = r.view >= 0 && size_t(r.view) < eng.npc_views_.size() ? &eng.npc_views_[size_t(r.view)] : nullptr;
+                const float v = glm::length(r.in.velocity);
+                std::string what = r.in.action_clip >= 0 ? a.animator->set().runtime->clip(r.in.action_clip).name : v < 0.15f ? "(stand)" : v < 1.0f ? "(stroll)" : v < 2.2f ? "(walk)" : "(run)";
+                if (a.animator->standing_so()) what = "stance over " + what;
+                if (vv) what += " pose " + std::to_string(int(vv->pose)) + " style " + std::to_string(int(vv->style)) + " act " + std::to_string(int(vv->act));
+                const bool hurried = v > 2.5f || r.in.held != anim::HeldItem::None || r.in.aiming || what.find("dance") != what.npos || what.find("party") != what.npos;
+                oddmoves::person(a.id, a.pose_rows, eng.people_->rest_of(int(a.build)), bone, r.rf.model, r.in.dt, eng.frame_number_, what, hurried, r.in.seated || a.seated, [&] {
+                    char s[420];
+                    std::snprintf(s, sizeof s, "dt %.1f ms, %.1f m off, clip at %.2f s, v %.2f, wants %.2f, yaw %.2f, layer %d (%.2f), gesture %d (%.2f), y %.3f model %.3f, hold %d rest %d, stance %d, look id %u, calm %d, lod %d, fresh %d", double(r.in.dt * 1000.0f), double(glm::distance(glm::vec3(r.rf.model[3]), eng.current_frame_view_.eye_pos)),
+                                  double(r.in.action_time), double(v), double(glm::length(r.in.desired_velocity)), vv ? double(vv->yaw) : 0.0, int(r.in.layer_clip), double(a.animator->layer_weight()), int(a.animator->gesture()), double(a.animator->gesture_weight()), vv ? double(vv->pos.y) : 0.0, double(r.rf.model[3].y), int(r.in.hold_hands), int(r.in.rest_hands), int(a.animator->standing_so()), r.in.look_id, int(r.in.life_on_clip), a.lod, int(a.fresh_pose));
+                    return std::string(s);
+                });
+                oddmoves::report(eng.frame_number_);
+            }
             if (static const float arms_r = std::getenv("VIBE_LOG_NPC_ARMS") ? float(std::atof(std::getenv("VIBE_LOG_NPC_ARMS"))) : 0.0f;
                 arms_r > 0.0f && r.in.dt > 1e-4f && !r.in.seated && glm::length(r.in.velocity) < 0.2f && glm::distance(glm::vec3(r.rf.model[3]), eng.player_.position) < arms_r) {
                 static std::unordered_map<uint32_t, std::pair<glm::vec3, glm::vec3>> last;

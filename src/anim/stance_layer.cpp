@@ -139,11 +139,14 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
     const bool fresh = !started_ || in.teleported;
     if (fresh) { L.on = false; L.had = false; }
     bool moved = false;
-    if (!L.on || L.row != in.stance.row || L.left != in.stance.left || L.who != in.stance.who || L.rest != in.body_rest.data()) {
+    const bool same = L.on && L.row == in.stance.row && L.left == in.stance.left && L.who == in.stance.who && L.rest == in.body_rest.data();
+    // (the same posture on another body: his own belly and the clothes over it are worked out a moment after he appears. The hands were inside them.)
+    const bool refit = same && (L.flesh != in.stance.flesh || L.hull != in.stance.hull);
+    if (!same || refit) {
         Posed to; solve(own, *in.stance.row, in.stance.left, own_of(in.stance.who), nullptr, to);
         if (!to.ok) return false;
         Change& c = L.c; std::vector<Transform> shown;
-        const bool from_shown = !fresh && inert_.shown_from(Transform{}, shown);
+        const bool from_shown = !fresh && !refit && inert_.shown_from(Transform{}, shown);
         if (from_shown) {
             // from where his feet are DRAWN: the ankles at his own height over the ground as the pose has them over its own (engine/build_fit.h foot_target)
             Posed f; f.local = std::move(shown); glm::quat r0; glm::vec3 h; feet_of(own, f.local, f.ankle, f.yaw, f.pitch, f.hips, c.from_r);
@@ -166,7 +169,7 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
             const int A = L.now[k].to == Anchor::Pelvis ? rig[Role::Hips] : L.now[k].to == Anchor::Head ? rig[Role::Head] : rig[Role::Spine2], H = rig[kArm[k][3]];
             if (L.now[k].to != Anchor::None && A >= 0 && H >= 0) L.now[k].at = glm::inverse(model_[size_t(A)]) * model_[size_t(H)]; else L.now[k].to = Anchor::None;
         }
-        L.row = in.stance.row; L.left = in.stance.left; L.who = in.stance.who; L.rest = in.body_rest.data(); moved = !L.on || last_mode_ != 2; L.had = L.on; L.on = true;
+        L.row = in.stance.row; L.left = in.stance.left; L.who = in.stance.who; L.rest = in.body_rest.data(); L.flesh = in.stance.flesh; L.hull = in.stance.hull; moved = !L.on || refit || last_mode_ != 2; L.had = L.on; L.on = true;
     } else L.t += dt;
 
     const bool near = in.lod <= 1;
@@ -192,7 +195,7 @@ bool CharacterAnimator::stand(const CharacterAnimationInput& in) {
         if (L.clip != in.action_clip || went < -0.08f || went > std::max(0.25f, 3.0f * dt)) moved = true;
         L.clip = in.action_clip; L.clip_t = in.action_time;
     } else { if (L.clip != kNoClip) moved = true; L.clip = kNoClip; }
-    if (moved && started_ && !in.teleported) { inert_.transition_still(src_); calm_blend_ = 1.5f; }
+    if (moved && started_ && !in.teleported) { inert_.transition_still(src_); calm_blend_ = 1.5f; source_cut_ = true; }
     inert_.apply(src_, dt, calm_blend_ > 0.0f ? std::max(tuning.inertial_halflife, 0.3f) : tuning.inertial_halflife, pose_);
     calm_blend_ = std::max(0.0f, calm_blend_ - dt);
     action_clip_ = kNoClip; last_mode_ = 2; was_calm_ = true; rises_ = false; action_hopped_ = false; fade_left_ = 0.0f; warp_had_ = false; warp_carry_ = glm::vec3(0.0f);

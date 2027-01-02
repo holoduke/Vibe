@@ -2872,11 +2872,13 @@ void dl_main(ivec2 frag, float z_buf) {
     //  and the shade purple-grey, bluer than green; a cheek in a real street is some 5 : 1 and stays skin. More of it, for cloth a little so
     //  that a face is not lit apart from its shirt; and the light's colour on skin two thirds of the way from the sky's blue - or a
     //  painted court's green - to a warm white: blood under the skin takes the blue out, and an eye used to the shade sees it so.)
+    // (2027-01-01 late, the owner: "dark face, light arms". The colours of face and arms are the same; a face with the sun beside it had one cheek at a
+    //  sixth of the light on the forearm below it, and the half under the hair at a third. Now about a quarter and a half.)
     if (material_id == 4 || material_id == 9 || material_id == 10 || material_id == 11) {
         float day = smoothstep(0.10, 0.45, scene.sun_color.a * sun_gate) * smoothstep(0.02, 0.25, sky_factor);
         float out_of_sun = 1.0 - (1.0 - shadow) * smoothstep(-0.1, 0.35, ndl_raw);
         float dark = 1.0 - smoothstep(0.04, 0.22, dot(diff_albedo, vec3(0.2126, 0.7152, 0.0722)));
-        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 1.60 + 0.55 * dark : material_id == 9 ? 0.45 + 0.75 * dark : 0.35);      // (hair too, 2026-12-25: a lock's own shade made brown sideburns a black patch beside lit brown hair)
+        float k = 1.0 + day * out_of_sun * (material_id == 4 ? 2.70 + 0.80 * dark : material_id == 9 ? 0.75 + 0.95 * dark : 0.50);      // (hair too, 2026-12-25: a lock's own shade made brown sideburns a black patch beside lit brown hair)
         vec3 warm = mix(vec3(1.0), vec3(1.07, 1.0, 0.91), clamp(k - 1.0, 0.0, 1.0));      // (off sunlit ground: warmer than the sky)
         ambient_term *= k * warm;
         if (material_id == 4 || material_id == 9) {      // (hair: grey hair in the shade was sky blue)

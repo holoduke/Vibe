@@ -29,6 +29,7 @@
 #include "anim/footholds.h"
 #include "anim/airborne.h"
 #include "anim/finger_wrap.h"
+#include "anim/finger_tracks.h"
 #include "anim/hand_pose.h"
 #include "anim/hit_reaction.h"
 #include "anim/inertializer.h"
@@ -59,6 +60,7 @@ namespace vibe::anim {
 struct AnimationSet {
     std::unique_ptr<IAnimationRuntime> runtime;
     MotionDatabase                     db;
+    FingerTracks                       fingers;
     std::unique_ptr<DistantPoseCache> distant = std::make_unique<DistantPoseCache>();
     struct Hand {
         int       finger[4][3], thumb[3];     // index, middle, ring, pinky; -1 if absent
@@ -315,6 +317,11 @@ struct AnimTuning {
     float look_chest_from = 0.55f, look_chest_share = 0.35f;
     float layer_halflife = 0.16f;        // seconds: a clip over part of the body comes and goes this fast
     float lod_halflife = 0.12f;          // seconds: a change of the level of detail (feet, fingers, life layers on or off) is carried over this fast
+    // (2027-01-02: from the matched walk into a clip or a posture, out of a seat into getting up, the joints of the clip are carried over -
+    //  what was laid over them is not: the feet the lock held, the lean on a back rest, the feet on a stool's ring were gone in one picture,
+    //  9 - 47 cm. The pose as it was SHOWN is carried over then too. Empty hands only: a gun, a wheel is where it is.)
+    bool  carry_cuts = true;
+    float cut_halflife = 0.16f;
     float head_to_sights = 1.0f;         // seen from outside: the head leans to the stock (0 = stays upright)
     int aim_performer = 1;              // LaFAN1 stationary upper body, selected before playback
     float moving_aim = 0.f; // player-only moving torso layer
@@ -660,6 +667,9 @@ struct CharacterAnimationInput {
     // walked along its path). action_warp_full: the hips are at action_hips for the whole
     // clip, not carried there over it (somebody who sits, eating: every loop on the seat).
     bool      action_in_place = false, action_warp_full = false;
+    // action_steps (2027-01-02): what the warp adds over the ground is WALKED, a step of each foot while he is up - before he lets himself down on
+    // the seat, after he has risen from it. Without it hips and feet are carried over there together: a glide of up to a metre.
+    bool      action_steps = false;
     // THE BACK OF THE SEAT (seat_rest.h; with action_warp_full): how far behind the seat's point its back is at the seat's height (m) and
     // the tangent it leans back with; the trunk comes up to it, never through it. seat_rest.h kNoBack: nothing there to lean on. < 0: not known.
     float     back_rest_at = -1.0f, back_rest_lean = 0.0f;
@@ -970,6 +980,8 @@ private:
     float hill_ = 0.f, hill_v_ = 0.f;      // the slope along the way under the player, eased (rise over run): the trunk leans into it
     float travel_blend_ = 0.f;
     bool  travel_cut_ = false;           // another clip was laid over the body this frame: carried over at the end (post_)
+    bool  source_cut_ = false;           // what makes the pose changed this frame - the matched walk, a clip, a posture (AnimTuning::carry_cuts)
+    float post_half_ = 0.12f;            // how fast post_ lets go of what it carries now
     float motion_time_[2]{}, motion_weight_[2]{}, moving_blend_ = 0.f;
     float thigh_lead_ = 0.f;
     ClipId aim_clip_ = -2;                     // (-2: not looked up yet)
@@ -1016,7 +1028,9 @@ private:
     void wear_hand(int side, const HandPose& p, float w);
     void hold_rim(int side, const AnimationSet::Hand& own, const std::vector<Transform>& rest, glm::vec3 up);      // the fingers round a steering wheel's rim (anim/hand_wear.h rim_grip); up: along it, the hand's rest axes
     std::shared_ptr<const struct RimGrip> rim_[2];
-    void free_hand_at(const CharacterAnimationInput& in, int side, float dt);
+    void free_hand_at(const CharacterAnimationInput& in, int side, float dt, ClipId take = kNoClip,
+                      float seconds = 0.0f, bool mirror = false);
+    void layer_fingers(const CharacterAnimationInput& in, int side);
     bool stand(const CharacterAnimationInput& in);      // (a posture instead of a clip: stance_layer.cpp)
     void stand_over(float dt);
     void keep_hands(const CharacterAnimationInput& in, float dt);
@@ -1025,6 +1039,8 @@ private:
     void shaped_hand(const CharacterAnimationInput& in, int side, float dt);
     // (free_hands: a hand's way last frame, and how far its fingers trail behind it now)
     float free_say_[2]{};
+    HandPose finger_pose_[2]{};
+    float finger_weight_[2]{};
     bool hold_posed_ = false, hold_pointed_[2]{}; float hold_on_ = -1.0f; HandPose hold_pose_[2]{};      // (as the caller last gave them: a hand let go keeps its shape on the way down)
     glm::vec3 free_at_[2]{}; float free_drag_[2]{}; float free_t_[2]{ -9.0f, -9.0f };      // (and when it was last a free hand: time_)
   public:

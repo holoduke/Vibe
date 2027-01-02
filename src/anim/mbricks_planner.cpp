@@ -44,8 +44,8 @@ unsigned Planner::default_threads() {
     return std::max(1u, std::min(4u, hw / 4u));
 }
 
-Planner::Planner(const AnimationSet& set, std::string model_dir, unsigned threads, std::string targets)
-    : set_(set), dir_(std::move(model_dir)), targets_path_(std::move(targets)), threads_(std::max(1u, threads)) {}
+Planner::Planner(const AnimationSet& set, std::string model_dir, unsigned threads, std::string targets, bool synchronous)
+    : set_(set), dir_(std::move(model_dir)), targets_path_(std::move(targets)), threads_(std::max(1u, threads)), sync_(synchronous) {}
 
 Planner::Planner(const AnimationSet& set, GenerateFn gen, bool synchronous, std::string targets)
     : set_(set), targets_path_(std::move(targets)), gen_(std::move(gen)), sync_(synchronous) {}
@@ -213,19 +213,24 @@ bool Planner::run_job(const Job& j, Result& r) {
     return r.ok;
 }
 
+bool Planner::load_model(std::string* why) {
+    auto model = std::make_shared<Model>();
+    std::string w;
+    bool ok = Model::files_present(dir_) || (w = "the weights are not in " + dir_ + " (tools/anim/mbricks_weights.sh fetches them)", false);
+    ok = ok && model->load(dir_, threads_, &w) && model->set_skeleton(table_, &w);
+    if (ok) gen_ = [model](std::span<const Transform> c, std::span<const Transform> t, uint32_t n, std::vector<Transform>& o, std::vector<glm::vec4>& k) {
+        return model->generate(c, t, n, o, k, nullptr);
+    };
+    if (!ok && why) *why = w;
+    return ok;
+}
+
 void Planner::worker_main() {
     // load on first need: the model, the table and the targets, then one warm-up call (GGML's first graph)
     std::string why;
     const double t0 = ms_now();
-    auto model = std::make_shared<Model>();
     bool ok = prepare(&why);
-    if (ok && !gen_) {
-        ok = Model::files_present(dir_) || (why = "the weights are not in " + dir_ + " (tools/anim/mbricks_weights.sh fetches them)", false);
-        ok = ok && model->load(dir_, threads_, &why) && model->set_skeleton(table_, &why);
-        if (ok) gen_ = [model](std::span<const Transform> c, std::span<const Transform> t, uint32_t n, std::vector<Transform>& o, std::vector<glm::vec4>& k) {
-            return model->generate(c, t, n, o, k, nullptr);
-        };
-    }
+    if (ok && !gen_) ok = load_model(&why);
     load_ms_ = float(ms_now() - t0);
     if (ok) {
         Job warm;
@@ -266,7 +271,7 @@ void Planner::start() {
     state_ = PlannerStats::Loading;
     if (sync_) {
         std::string why;
-        const bool ok = prepare(&why) && gen_;
+        const bool ok = prepare(&why) && (gen_ || (!dir_.empty() && load_model(&why)));
         why_ = why;
         state_ = ok ? PlannerStats::Ready : PlannerStats::Failed;
         return;

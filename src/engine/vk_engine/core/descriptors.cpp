@@ -39,6 +39,7 @@
 #include "engine/noise_table.h"
 #include "engine/vk_engine/story/story_atlas.h"
 #include "engine/vk_engine/systems/face_mix.h"
+#include "engine/vk_engine/systems/drape.h"
 #include "engine/highway.h"
 #include "engine/vk_engine/state/join_shots.h"
 #include "npc/npc.h"
@@ -618,8 +619,10 @@ void VulkanEngine::init_descriptors() {
         x.descriptorCount = 1;
         x.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
         all_bindings.push_back(x);
+        x.binding = DrapeSys::kBinding;      // (people/drape_people.cpp: how far the nearest people's clothes are from where the bones lead them)
+        all_bindings.push_back(x);
     }
-    // Binding 92 (terrain/noise_table.cpp; shaders/noise_table.glsl): the numbers a value noise stands on.
+    // Binding 93 (terrain/noise_table.cpp; shaders/noise_table.glsl): the numbers a value noise stands on.
     {
         VkDescriptorSetLayoutBinding x{};
         x.binding = noise_table::kBinding;
@@ -784,7 +787,8 @@ void VulkanEngine::init_descriptors() {
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
         sys<FacesSys>().face_morph_create_output();       // (binding 77: face_morph.cpp)
         sys<FaceMixSys>().create();                       // (binding 91: face_mix.cpp)
-        sys<TerrainDataSys>().init_noise_table();         // (binding 92)
+        sys<DrapeSys>().create();                         // (binding 92: drape_people.cpp)
+        sys<TerrainDataSys>().init_noise_table();         // (binding 93)
     }
     if (VkBuffer lb = light_list_buffer(allocator_)) {      // (binding 65: the light list - lights.cpp)
         VkDescriptorBufferInfo bi{ lb, 0, VK_WHOLE_SIZE };
@@ -803,6 +807,7 @@ void VulkanEngine::init_descriptors() {
 void VulkanEngine::destroy_descriptors() {
     sys<OutdoorSys>().weather_shelter_destroy();
     sys<FacesSys>().face_morph_destroy_output();
+    sys<DrapeSys>().destroy();
     sys<FaceMixSys>().destroy();
     if (scene_desc_set_layout_) vkDestroyDescriptorSetLayout(device_, scene_desc_set_layout_, nullptr);
     if (scene_desc_pool_)       vkDestroyDescriptorPool(device_, scene_desc_pool_, nullptr);

@@ -437,7 +437,7 @@ void PartyCity::party_people_views(std::vector<npc::View>& views, float dt) {
             v.pos += glm::vec3(std::cos(c.yaw), 0.0f, std::sin(c.yaw)) * b.along; v.yaw = c.yaw + b.turn; v.act_t = b.t;
             v.aim = v.pos + glm::vec3(std::sin(v.yaw), 1.25f, -std::cos(v.yaw));
             if (b.doing == party::Bar::Walk) { v.pose = npc::Pose::Walk; v.speed = b.speed; v.style = 0; if (b.glass) v.item = uint8_t(npc::Item::Cup); }
-            else v.style = b.doing == party::Bar::Shake ? kShake : b.doing == party::Bar::Draw ? kTap : b.doing == party::Bar::Serve ? kServe : b.doing == party::Bar::Shelf ? kShelf : uint8_t(0);
+            else v.style = b.doing == party::Bar::Shake ? kShake : b.doing == party::Bar::Draw ? kTap : b.doing == party::Bar::Serve ? kServe : b.doing == party::Bar::Shelf ? kShelf : uint8_t(7);      // (7: on his way round he only looks where he is going - he took up a posture for that half second)
             if (b.doing == party::Bar::Serve) v.aim.y = v.pos.y + (b.t < 1.4f ? 1.1f : 1.45f);
             break; }
         case Role::Fresh: {      // (2026-12-24, the owner: "females at gents wc and males at women wc": a look drawn by chance; now the first of the 32 of the room's own sex, from the person's own on)

@@ -77,6 +77,19 @@ struct Frame {                                           // one drawn moment (st
     float ground[2]{}, angular_pop = 0.f;
     float moving_aim[2]{};
     int   clip = -1; float clip_time = 0.0f;              // (AnimDebug: the clip playing and its time)
+    float base_weight = 0.0f;                             // (Options::base_pose: the weight of the pose it gave, 0 = the matcher's)
+};
+
+// What Options::base_pose is given each frame, before the animator's update: this frame's input, the model matrices
+// the animator showed last frame, the body's frame (rigid x Player::kBodyScale, as net::player_body_frame makes it),
+// whether the policy lets the model in (Options::base_mode), and the ground under a target.
+struct BaseTick {
+    const CharacterAnimationInput& in;
+    std::span<const glm::mat4> shown;
+    glm::mat4 world_from_model{1.0f};
+    bool allowed = false;
+    float (*ground)(void* user, float x, float z, float reach_up) = nullptr;
+    void* ground_user = nullptr;
 };
 
 struct Options {
@@ -96,6 +109,10 @@ struct Options {
     bool  player_tuning = true;                          // ... and the rest of anim/player_tuning.h (false: the shared defaults)
     bool player_layers = false;     // the weight shifts, the hill's lean and the sprint carry of the game's own player (CharacterAnimationInput::player_motion)
     std::vector<std::pair<std::string, float>> tune;     // AnimTuning switches by name (gait_harness.cpp apply_tune)
+    // A base pose made elsewhere (MotionBricks: tools/anim/gait_report.cpp --mbricks; anim/mbricks_hook.h), as
+    // mbricks_player.cpp hands the player's to the animator. Empty: the matcher alone, and the policy only counted.
+    std::function<const BaseOverride*(const BaseTick&)> base_pose;
+    int   base_mode = 1;                                 // anim/mbricks_policy.h Mode: 1 selective (the game's default), 2 every move on foot
 };
 
 Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* frames = nullptr, const Options& opt = {});

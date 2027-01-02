@@ -25,6 +25,7 @@
 #include "engine/vk_engine/systems/sharks.h"
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/faces.h"
+#include "engine/vk_engine/systems/drape.h"
 #include "engine/vk_engine/systems/tower.h"
 #include "engine/vk_engine/systems/voxel.h"
 #include "engine/vk_engine/systems/outdoor.h"
@@ -500,6 +501,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
         sys<FacesSys>().face_morph_dispatch(frame.command_buffer);
         prof_mark(frame.command_buffer, "face_morph");
     }
+    if (sys<DrapeSys>().record(frame.command_buffer)) prof_mark(frame.command_buffer, "drape");      // (people/drape_people.cpp: the nearest people's clothes)
     // Where the camera is on the planet's map, the water level and the snow: for the ground seen from high up (compose.frag planet_surface).
     if (exposure_buf_) {
         // (the nearest site: the one the view from high up can show - compose.frag planet_surface)

@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1554 hooks.
+1563 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -126,6 +126,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_DL_ONE_DRAW` | `engine/vk_engine/render/deferred_lighting.cpp` |  | Sky and pre-lit pixels skip the lighting shader (2026-12-20, "rplay") |
 | `VIBE_DL_ONE_PROGRAM` | `engine/vk_engine/render/deferred_lighting.cpp` | VIBE_DL_ONE_PROGRAM=1: every surface lit by the whole program, as before (to compare) | One program a kind of surface (2027-01-01) |
 | `VIBE_DOF_DEBUG` | `engine/vk_engine/render/post_fx.cpp` | VIBE_DOF_DEBUG=1: the depth of field's circles as colours (dof_comb.comp) | Story and cutscenes (2026-12-10, agent "intro") |
+| `VIBE_DRAPE` | `engine/vk_engine/people/drape_people.cpp` | VIBE_DRAPE=<spring 1/s2>,<drag 1/s>,<squeeze 0..1>,<bend 0..1>,<rounds>: the simulated cloth's numbers (90,7,0.35,0.1,8) | Cloth that is simulated (2027-01-02) |
 | `VIBE_DUMP_BODIES` | `engine/vk_engine/npc_walk_trace.h` |  | "I want to change ..." -> open this |
 | `VIBE_DUMP_DEFAULTS` | `engine/vk_engine/core/settings.cpp` | VIBE_DUMP_DEFAULTS=<file>: writes what a new installation starts with (the code's defaults, before any settings file is read) | "I want to change ..." -> open this |
 | `VIBE_DUMP_DELTA` | `engine/vk_engine/terrain/terrain_textures.cpp` | VIBE_DUMP_DELTA=<x>,<z>: the land's height above its baseline round that place, 3 m apart (cm), to the log. | Grass mask: the slope is never the saved one (2026-11-25) |
@@ -307,6 +308,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_DANCE` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_DANCE=<frames>: every so many frames, a dancer's elbows and wrists after each step of the drawn pose |  |
 | `VIBE_LOG_DECALS` | `engine/vk_engine/render/gpu_decals.cpp` |  | Bullet impacts |
 | `VIBE_LOG_DOORS` | `engine/vk_engine/places/doors.cpp` | VIBE_LOG_DOORS: what every door near the eye does, who moved it, and the sound that starts | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
+| `VIBE_LOG_DRAPE` | `engine/vk_engine/people/drape_people.cpp` | VIBE_LOG_DRAPE=1: once a second whose clothes are simulated, how many particles, what the pass costs the card; which outfits' nets are there | Cloth that is simulated (2027-01-02) |
 | `VIBE_LOG_DRESS` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_DRESS=1: a line when a beach guest changes, where and why | The dress rules: who is seen where in what; the cast's self-check (2026-12-10, agent "castfix") |
 | `VIBE_LOG_DRIVE_ROAD` | `engine/vk_engine/jeep.cpp` |  | The trailer |
 | `VIBE_LOG_DUCKS` | `engine/vk_engine/places/ducks.cpp` | VIBE_LOG_DUCKS=1: the families near, every 2 s |  |
@@ -386,6 +388,8 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_NPC_SMOOTH` | `engine/vk_engine/npc_world.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_LOG_NPC_TURN` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_NPC_TURN=1: what the NPC bodies' way ahead costs, and a walker's whole animation update (every 600 frames) | Turning corners: a walker's way as a curve, and WalkAhead (2026-12-11, agent "turns") |
 | `VIBE_LOG_OBJECTS` | `engine/vk_engine/places/objects.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_LOG_ODD_EACH` | `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_EACH=<n>: the first n of them as they happen as well, each with what was going on in him (`why`) |  |
+| `VIBE_LOG_ODD_MOVES` | `engine/vk_engine/people/odd_moves.h` | VIBE_LOG_ODD_MOVES=<metres>: jerks, sliding feet, jumps of everybody that near, as drawn, by the clip that played (people/odd_moves.h) |  |
 | `VIBE_LOG_OFF_CPU` | `engine/thread_prio.cpp` | VIBE_LOG_OFF_CPU=<ms>: a watched stretch (tlas, +physics, the frame) that took that long logs how much of it its thread was running - the rest it waited or w... | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
 | `VIBE_LOG_OUTDOOR` | `engine/vk_engine/places/outdoor.cpp` | VIBE_LOG_OUTDOOR=1: every 300 frames the CPU time and the parts drawn |  |
 | `VIBE_LOG_OVERLAP` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/people/vehicle_space_world.cpp` |  | Tow trucks that ghost (item 26) |
@@ -444,6 +448,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_SHARKS` | `engine/vk_engine/people/sharks.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_SHELVES` | `engine/vk_engine/places/objects.cpp` |  |  |
 | `VIBE_LOG_SHOP` | `engine/vk_engine/places/shop_goods.cpp` |  | The mart's goods (2026-11-27) |
+| `VIBE_LOG_SHOULDERS` | `engine/vk_engine/people/stances.cpp` | VIBE_LOG_SHOULDERS=1: from where on every outfit covers the tops of the shoulders | Clothes that stay outside (2027-01-01) |
 | `VIBE_LOG_SIGNALS` | `engine/vk_engine/places/signals.cpp` |  | Traffic lights at the airfield's mouth (item 20) |
 | `VIBE_LOG_SIGNS` | `engine/vk_engine/places/highway_furniture.cpp` |  | Island destinations and road signs |
 | `VIBE_LOG_SIREN` | `engine/vk_engine/people/vehicle_space_world.cpp` |  | One space for every vehicle: no vehicle passes through another (2026-12-01) |
@@ -608,6 +613,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_DIRT_MOUTH` | `levels/city/code/city_roads.cpp`, `engine/highway.cpp` | ... and the race track's access road where it leaves its road (kDirtMouth, as the quarry's; VIBE_NO_DIRT_MOUTH=1: none). | Roads: low lamps, the roadside, the dirt road and its mouth (2026-12-03) |
 | `VIBE_NO_DOGS` | `engine/vk_engine/people/wildlife.cpp` | VIBE_NO_DOGS=1: no dogs on a lead |  |
 | `VIBE_NO_DOORS` | `engine/vk_engine/places/doors.cpp` |  | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
+| `VIBE_NO_DRAPE` | `engine/vk_engine/people/drape_people.cpp` | VIBE_NO_DRAPE=1: nobody's clothes are simulated on the card (as they are skinned) | Cloth that is simulated (2027-01-02) |
 | `VIBE_NO_DUCKS` | `engine/vk_engine/places/ducks.cpp` | VIBE_NO_DUCKS=1: none (places/ducks.cpp) | Ducks (2026-12-27) |
 | `VIBE_NO_EARLY_SHADERS` | `engine/vk_engine.cpp` | Set to defer shader preparation until the world assets are ready. | The first-ever start, second round: 64 s -> 52 s (2026-12-04) |
 | `VIBE_NO_ENTRY` | `engine/vk_engine/car_entry.cpp` |  | Getting in and out of a car; a passenger who shoots (2026-11-27) |
@@ -620,6 +626,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_FFT` | `engine/vk_engine/water/water_sim.cpp`, `engine/vk_engine/water/water_fx.cpp` |  | The water after the reference game, second round: one set of wave functions (2026-11-26, evening) |
 | `VIBE_NO_FIELD_TINT` | `engine/vk_engine/core/descriptors.cpp` | placement puts the meadow (plant_gpu.cpp: home's chart only). VIBE_NO_FIELD_TINT=1: none. | Levels of detail and shader builds |
 | `VIBE_NO_FINE_GROUND` | `engine/vk_engine/terrain/fine_ground.cpp` | VIBE_NO_FINE_GROUND=1: the small stones stand on the 1 m heights alone, most of them under the drawn ground on rough hills (to compare) | Small stones on every bare patch, on the ground as drawn (2026-12-28) |
+| `VIBE_NO_FINGER_TRACKS` | `anim/character_animator.cpp` |  |  |
 | `VIBE_NO_FINGER_WRAP` | `engine/vk_engine/player_body.cpp` | VIBE_NO_FINGER_WRAP=1: the support fingers as the animator closed them on the canonical skeleton, not again on the body's own fingers (as before 2026-12-10, ... | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
 | `VIBE_NO_FIREFLIES` | `engine/vk_engine/places/fireflies.cpp` | VIBE_NO_FIREFLIES=1: none (places/fireflies.cpp) | Fireflies (2026-12-27) |
 | `VIBE_NO_FLASH_SHADOWMAP` | `engine/vk_engine/core/descriptors.cpp` | A/B test hook |  |
@@ -970,7 +977,9 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_OLD_SEA_STRIPES` | `engine/vk_engine/water/water_wet.cpp` | VIBE_OLD_SEA_STRIPES=1: the sea as before 2026-12-04 - windrows to the horizon, slicks in hard bands (terrain_rm_water.glsl wt_windrows, terrain_rm_main_wate... | The render round of 2026-12-04 (night): sea stripes, dry patches in the grass, lamps in the rain, a change of season |
 | `VIBE_OLD_SEA_TILES` | `engine/vk_engine/water/water_wet.cpp` | VIBE_OLD_SEA_TILES=1: the sea from afar as before 2026-12-07 - the 41 m cascade's one pattern ruled to the horizon (water_waves.glsl ww_fft_slope_var_sea) | Distant sea waves |
 | `VIBE_OLD_SHOES` | `engine/vk_engine/player_body.cpp` | VIBE_OLD_SHOES=1: everybody's shoes in the colours of their build (to compare) | Shoes of one's own (2026-12-24) |
+| `VIBE_OLD_SHOULDERS` | `engine/vk_engine/people/face_mix.cpp` | VIBE_OLD_SHOULDERS=1: the skin on top of the shoulders stays where it is under a shirt (to compare) | Clothes that stay outside (2027-01-01) |
 | `VIBE_OLD_SIGN_CARDS` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_OLD_SIGN_CARDS=1: a self-lit picture on a far card at a light's day strength (0.12, not 0.45), as before 2026-12-12 (a before / after picture) |  |
+| `VIBE_OLD_SIT` | `engine/vk_engine/npc_world.cpp` | VIBE_OLD_SIT=1: people are carried from where they stand to their seat and back, as before 2027-01-02 (to compare) |  |
 | `VIBE_OLD_SLIDE` | `engine/cage_car.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_SLOPE` | `engine/cage_car.cpp`, `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_STANCES` | `engine/vk_engine/people/stances.cpp` | VIBE_OLD_STANCES=1: people stand as the standing clips have them (as before 2027-01-01, to compare) |  |

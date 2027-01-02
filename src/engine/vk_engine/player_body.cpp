@@ -24,6 +24,7 @@
 #include "engine/vk_engine/systems/injury.h"
 #include "engine/vk_engine/systems/faces.h"
 #include "engine/vk_engine/systems/face_mix.h"
+#include "engine/vk_engine/systems/drape.h"
 #include "engine/vk_engine/systems/pilot.h"
 #include "engine/vk_engine/systems/car_seats.h"
 #include "engine/vk_engine/systems/car_ground.h"
@@ -244,6 +245,7 @@ bool BodySys::load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, b
     if (rt_only) return true;
     out.index_count = ni;
     out.vertex_count = nv;
+    if (mh && eng.people_ && std::strstr(file, "_body") && std::strstr(file, "_lod0.") && !std::strstr(file, "_body_fp")) eng.people_->body_files[&out] = path;
     if (defer) {
         eng.people_->detail.push_back({&out, std::move(path), std::move(bytes)});
         out.detail_slot = uint32_t(eng.people_->detail.size());
@@ -1771,7 +1773,9 @@ int BodySys::body_push_pose(std::vector<glm::vec4>* keep, int build, bool on_bui
             for (int* x : { &j.hips, &j.spine[0], &j.spine[1], &j.spine[2], &j.neck, &j.head }) if (*x >= int(nb)) *x = -1;
             return j;
         }();
-        static const anim::limits::Table T = anim::limits::runtime_table();
+        static const anim::limits::Table kArmed = anim::limits::runtime_table();
+        static const anim::limits::Table kFree = [] { anim::limits::Table t = kArmed; t.free_elbow = true; return t; }();      // (no gun to line the forearms up with: joint_limits.h free_elbow)
+        const anim::limits::Table& T = t_build_fit && t_build_fit->inl[0] <= 0.0f && t_build_fit->inl[1] <= 0.0f ? kFree : kArmed;
         thread_local std::vector<glm::quat> q;
         thread_local std::vector<int> par;
         thread_local anim::limits::Scratch scratch;
@@ -2135,7 +2139,7 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     if (person) people_check(eng.mp_->draw->person, eng.mp_->draw->dress, look, pbuild);
     // the look block: six rows after the bones in this character's region (shaders/people.glsl)
     if (eng.body_palette_map_) std::memcpy(eng.body_palette_map_ + size_t(palette) + kLookRow, look.row, sizeof(look.row));
-    if (eng.body_palette_map_) eng.body_palette_map_[size_t(palette) + kFaceMixRow] = mh >= 0 && look.face ? eng.sys<FaceMixSys>().row(mh, look, lod) : glm::vec4(0.0f);
+    if (eng.body_palette_map_) eng.body_palette_map_[size_t(palette) + kFaceMixRow] = mh >= 0 ? eng.sys<FaceMixSys>().row(mh, look, lod) : glm::vec4(0.0f);
     // its wounds (avatar_wound): where each is now - its bone's row of this pose - and how old
     static_assert(kWoundRow + 6 <= kSkinBones * 3, "the palette region holds the wounds");
     if (eng.body_palette_map_) {
@@ -2224,8 +2228,11 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     pc.grass_params = glm::vec4(eng.mp_->draw && mh < 0 ? -eng.mp_->draw->face_pack : 0.0f,      // (a MetaHuman: no hand-made pushes - other landmarks; its jaw and lids are joints)
                                  float(palette), palette_prev >= 0 ? float(palette_prev + 1) : 0.0f, 0.0f);
     if (cap) pc.grass_params.x=float(body_bone("Head")+1);
+    // (his clothes simulated on the card, people/drape_people.cpp: .w says where how far they are from this pose)
+    pc.grass_params.w = mh >= 0 && !piece ? eng.sys<DrapeSys>().drawn(eng.mp_->draw, body) : 0.0f;
     vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     draw_mesh(*body, piece ? 4u : 0u);
+    if (pc.grass_params.w > 0.0f) { pc.grass_params.w = 0.0f; vkCmdPushConstants(cmd, eng.pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc); }
     // (a full-detail head among the nearest faces: its face shapes - .w = 1 + its first vec4 in the shapes' output; face_morph.cpp)
     // (the player's own head, seen in a talk: it speaks - its slot goes by kOwnFaceId, people/face_morph.cpp)
     const uint32_t face_id = eng.mp_->draw ? (eng.mp_->draw->own ? kOwnFaceId : (person ? eng.mp_->draw->id : 0u)) : 0u;
@@ -2706,7 +2713,7 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
                 if (facemix::Recipe r; mix->recipe(k, person, L.hat, r)) {
                     L.face = person;
                     if (const int s = mix->identity(r.skin); s >= 0 && s != k) {
-                        L.row[0].w = float(g_mh_tile[s]);
+                        L.row[0].w = float(g_mh_tile[s]) + (r.beard ? float(g_mh_tile[k] + 1) / 128.0f : 0.0f);      // (his beard's shade on that skin: people.glsl people_mh_surface)
                         L.row[1] = glm::vec4(g_mh_cast[s].hair * v.range(0.9f, 1.1f), 1.0f);
                     }
                     if (r.hair < 0) L.hair_of = (r.own >= 0 && mix->scalp(k, 0) > 0u) ? PersonLook::kCropped : PersonLook::kOwnHair;
@@ -3246,6 +3253,7 @@ void BodySys::init_people() {
     if (pending) P.workers=std::make_unique<startup::Queue>(std::thread::hardware_concurrency()>=8 ? 2 : 1,48);
     log::infof("[boot] character detail on demand: %u meshes, %.1f MiB deferred uploads",
                pending,double(deferred_bytes)/(1u<<20));
+    eng.sys<DrapeSys>().init();                     // (the nearest people's clothes, simulated: people/drape_people.cpp)
     eng.sys<FacesSys>().init_face_morph();          // (the full-detail heads' face shapes: people/face_morph.cpp)
     eng.sys<FaceMixSys>().init({ std::begin(g_mh_names), std::end(g_mh_names) });      // (everybody a face of his own: people/face_mix.cpp)
     eng.sys<StancesSys>().init();                   // (how people stand: people/stances.cpp)

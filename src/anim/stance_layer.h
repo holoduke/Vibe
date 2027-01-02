@@ -27,6 +27,7 @@ struct Change {
 
 struct Layer {
     const Stance* row = nullptr; bool left = false; uint32_t who = 0; const glm::vec3* rest = nullptr;
+    const void* flesh = nullptr; const void* hull = nullptr;      // (what his hands were laid on)
     Change c;
     float  t = 0.0f;                             // seconds since it began
     bool   on = false;

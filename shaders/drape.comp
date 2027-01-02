@@ -1,0 +1,201 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// CLOTH THAT IS SIMULATED (people/drape_people.cpp, engine/drape.h; docs/systems/characters.md "Cloth that is simulated"; 2027-01-01).
+// The garments of the nearest few people, a particle where their vertices meet. What the bones make of the cloth is where it is LED to; from
+// there it may go as far as there is room - in to the skin, out as loose as it is. Within that it has weight and inertia, and keeps its
+// lengths: pulled it holds, pushed together - an elbow, a lap, an armpit - it folds. An arm or a hand that lies on it presses it in.
+//   STAGE 0  where the bones lead each particle now, and where it would fly
+//   STAGE 1  (a few times) the lengths to its neighbours, the arms, its room
+//   STAGE 2  its speed for the next frame; how far it is from where it is led to, and how its surface turned: cube_skin.vert
+// All in the person's own space: his walk and his turns come in as accelerations, smoothed - a frame's jitter does not shake his shirt.
+
+layout(constant_id = 0) const int STAGE = 0;
+layout(local_size_x = 64) in;
+
+struct Particle { vec3 rest; uint room; vec3 normal; uint how; uint bones, weights, s0, s1; };
+layout(set = 0, binding = 0, std430) readonly buffer Net { Particle net[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Rings { uint rings[]; };                // (two 16-bit neighbours each; engine/drape.h kRing)
+layout(set = 0, binding = 2, std430) readonly buffer Palette { vec4 bone_rows[]; };
+#define FACE_MIX_BINDING 3
+#include "face_mix.glsl"
+layout(set = 0, binding = 4, std430) buffer State { vec4 s[]; };
+layout(set = 0, binding = 5, std430) buffer Scene { vec4 o[]; };                             // (cube_skin.vert's: engine/vk_engine/systems/drape.h)
+struct Slot {
+    vec4  turn[3];     // the person's space of the frame before -> this one's: the turn only
+    vec4  down;        // gravity there, m/s2; w: the time this frame took
+    vec4  push;        // what his own starts, stops and bends do to the cloth, m/s2; w: how much of it all is shown (0: too far off)
+    vec4  wind;        // m/s2 on cloth that stands square to it; w: the time
+    uvec4 at;          // first palette row, particles, the first one's place in `s`, its first vec4 in `o`
+    uvec4 how;         // 1: nothing from before; the arms' capsules (pairs of `arm`)
+    vec4  tune;        // spring 1/s2, drag 1/s, how hard it is to squeeze, how stiff it folds
+    vec4  arm[20];     // a capsule: a joint at rest and the radius, the next joint and (bone | its bone << 8 | whose arm << 16) as bits
+};
+layout(set = 0, binding = 6, std430) readonly buffer Slots { Slot slot[]; };
+layout(push_constant) uniform PC { uint which; uint from, to; } pc;       // the slot; stage 1: from which of the two places to which
+
+const uint N = 98304u;                                        // (DrapeSys::kParticles)
+const uint X = 0u, Y = 1u, TO = 2u, NRM = 3u, REST = 4u, BEFORE = 5u, SPEED = 6u;
+#define S(what, i) s[(what) * N + base + (i)]
+
+uint ring(uint i, uint k) { const uint v = rings[i * 6u + (k >> 1u)]; return (k & 1u) == 0u ? v & 0xFFFFu : v >> 16u; }
+
+uint oct(vec3 n) {
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    const vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    return packSnorm2x16(e);
+}
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x, base = slot[pc.which].at.z;
+    if (i >= slot[pc.which].at.y) return;
+    const uint how = net[i].how, count = how & 255u, kind = (how >> 8u) & 15u, part = (how >> 12u) & 15u;
+    const float dt = slot[pc.which].down.w;
+
+    if (STAGE == 0) {
+        const int pal = int(slot[pc.which].at.x);
+        vec3 rest = net[i].rest, n = net[i].normal;
+        const int shaped = int(bone_rows[pal + 93 * 3].y + 0.5) - 1;                         // (his own body: as cube_skin.vert)
+        const float scale = bone_rows[pal + 62 * 3 + 4].w;
+        if (shaped >= 0 && rest.y < 1.69 * scale) rest += field_shift(kBodyBox, shaped, rest / scale, n) * scale;
+        const vec4 w = unpackUnorm4x8(net[i].weights);
+        vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
+        for (uint k = 0u; k < 4u; ++k) {
+            if (w[k] <= 0.0) continue;
+            const int b = pal + int((net[i].bones >> (8u * k)) & 255u) * 3;
+            r0 += bone_rows[b] * w[k]; r1 += bone_rows[b + 1] * w[k]; r2 += bone_rows[b + 2] * w[k];
+        }
+        const vec4 q = vec4(rest, 1.0);
+        const vec3 to = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
+        const vec3 nn = normalize(vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)));
+        const mat3 back = transpose(mat3(slot[pc.which].turn[0].xyz, slot[pc.which].turn[1].xyz, slot[pc.which].turn[2].xyz));
+        vec3 was = back * S(X, i).xyz, led = back * S(TO, i).xyz, v = back * S(SPEED, i).xyz;
+        if (slot[pc.which].how.x != 0u || dot(to - led, to - led) > 0.16) { was = to; led = to; v = vec3(0.0); }
+        vec3 p = to;
+        if (kind == 0u) {
+            v += ((to - led) / dt - v) * (1.0 - exp(-slot[pc.which].tune.y * dt));
+            // It was made hanging: in the pose it is at rest in, its weight has done its work. What counts is how much further a limb turned.
+            const vec3 down = slot[pc.which].down.xyz;
+            const vec3 g = vec3(0.0, -length(down), 0.0), hung = vec3(dot(r0.xyz, g), dot(r1.xyz, g), dot(r2.xyz, g));
+            vec3 a = down - hung + slot[pc.which].push.xyz;
+            const vec3 wind = slot[pc.which].wind.xyz;
+            const float gust = 0.55 + 0.45 * sin(dot(rest, vec3(21.0, 13.0, 17.0)) - slot[pc.which].wind.w * 9.0);
+            a += nn * dot(nn, wind) * gust;
+            p = was + v * dt + a * (dt * dt);
+            p += (to - p) * min(slot[pc.which].tune.x * dt * dt, 0.5);
+        }
+        S(BEFORE, i) = vec4(was, 0.0);
+        S(TO, i) = vec4(to, uintBitsToFloat(net[i].room));
+        // (the arms that can come to lie on it this frame: the few that are near - each round asked all of them, of every thread)
+        uint arms = 0u;
+        for (uint c = 0u; c < slot[pc.which].how.y; ++c) {
+            const vec4 a = slot[pc.which].arm[2u * c], b = slot[pc.which].arm[2u * c + 1u];
+            const uint bits = floatBitsToUint(b.w);
+            if ((bits >> 16u) == part) continue;
+            const int ba = pal + int(bits & 255u) * 3, bb = pal + int((bits >> 8u) & 255u) * 3;
+            const vec4 qa = vec4(a.xyz, 1.0), qb = vec4(b.xyz, 1.0);
+            const vec3 pa = vec3(dot(bone_rows[ba], qa), dot(bone_rows[ba + 1], qa), dot(bone_rows[ba + 2], qa)), ab = vec3(dot(bone_rows[bb], qb), dot(bone_rows[bb + 1], qb), dot(bone_rows[bb + 2], qb)) - pa;
+            const vec3 d = to - pa - ab * clamp(dot(to - pa, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
+            const float near = a.w + 0.035;
+            if (dot(d, d) < near * near) arms |= 1u << c;
+        }
+        S(NRM, i) = vec4(nn, uintBitsToFloat(arms));
+        S(REST, i) = vec4(rest, 0.0);
+        S(X, i) = vec4(p, 0.0);
+        if (i == 0u)          // (the arms of this pose, for everybody)
+            for (uint c = 0u; c < slot[pc.which].how.y; ++c) {
+                const vec4 a = slot[pc.which].arm[2u * c], b = slot[pc.which].arm[2u * c + 1u];
+                const uint bits = floatBitsToUint(b.w);
+                const int ba = pal + int(bits & 255u) * 3, bb = pal + int((bits >> 8u) & 255u) * 3;
+                const vec4 qa = vec4(a.xyz, 1.0), qb = vec4(b.xyz, 1.0);
+                s[7u * N + pc.which * 20u + 2u * c] = vec4(dot(bone_rows[ba], qa), dot(bone_rows[ba + 1], qa), dot(bone_rows[ba + 2], qa), a.w);
+                s[7u * N + pc.which * 20u + 2u * c + 1u] = vec4(dot(bone_rows[bb], qb), dot(bone_rows[bb + 1], qb), dot(bone_rows[bb + 2], qb), float(bits >> 16u));
+            }
+        return;
+    }
+
+    const vec4 n_arms = S(NRM, i);
+    const vec3 to = S(TO, i).xyz, n = n_arms.xyz;
+    if (STAGE == 1) {
+        const uint from = pc.from, into = pc.to;
+        if (kind == 2u) { S(into, i) = vec4(to, 0.0); return; }
+        if (kind == 1u) {
+            vec3 d = vec3(0.0);
+            for (uint k = 0u; k < 3u; ++k) { const uint h = ring(i, k); d += (S(from, h).xyz - S(TO, h).xyz) * (float(ring(i, 3u + k)) / 65535.0); }
+            S(into, i) = vec4(to + d, 0.0);
+            return;
+        }
+        vec3 p = S(from, i).xyz;
+        const vec3 r = S(REST, i).xyz;
+        vec3 pull = vec3(0.0), others = vec3(0.0);
+        const float squeeze = slot[pc.which].tune.z;
+        for (uint k = 0u; k < count; ++k) {
+            const uint j = ring(i, k) & 0x7FFFu;
+            const vec3 q = S(from, j).xyz, d = p - q;
+            const float l = length(d), c = l - distance(r, S(REST, j).xyz);
+            pull -= d * (c * (c > 0.0 ? 1.0 : squeeze) / max(l, 1e-5));
+            others += q - S(TO, j).xyz;
+        }
+        if (count > 0u) {
+            p += pull * (0.7 / float(count));
+            p += (others / float(count) - (p - to)) * slot[pc.which].tune.w;
+        }
+        // its room, and the arms that lie on it
+        const vec2 room = unpackHalf2x16(floatBitsToUint(S(TO, i).w));
+        float deep = room.x;
+        for (uint arms = floatBitsToUint(n_arms.w); arms != 0u; arms &= arms - 1u) {
+            const uint c = uint(findLSB(arms));
+            const vec4 a = s[7u * N + pc.which * 20u + 2u * c], b = s[7u * N + pc.which * 20u + 2u * c + 1u];
+            const vec3 ab = b.xyz - a.xyz, at = a.xyz + ab * clamp(dot(to - a.xyz, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
+            const vec3 d = p - at;
+            const float in_ = a.w - length(d);
+            if (in_ <= 0.0 || dot(at - to, n) < -0.2 * a.w) continue;                       // (an arm that is inside him altogether: no help)
+            p -= n * in_; deep = max(deep, 0.012);
+        }
+        const vec3 e = p - to;
+        const float up = dot(e, n);
+        vec3 along = e - n * up;
+        const float most = min(0.003 + 0.5 * (room.x + room.y), 0.025), l = length(along);
+        if (l > most) along *= most / l;
+        S(into, i) = vec4(to + n * clamp(up, -deep, room.y) + along, 0.0);
+        return;
+    }
+
+    // STAGE 2
+    const vec3 p = S(X, i).xyz;
+    if (slot[pc.which].how.x == 0u && dt > 0.0) { vec3 v = (p - S(BEFORE, i).xyz) / dt; const float l = length(v); S(SPEED, i) = vec4(l > 12.0 ? v * (12.0 / l) : v, 0.0); }
+    else S(SPEED, i) = vec4(0.0);
+    vec3 n0 = vec3(0.0), n1 = vec3(0.0);
+    if (kind != 1u)
+        for (uint k = 0u; k < count; ++k) {
+            const uint a = ring(i, k);
+            if ((a & 0x8000u) == 0u) continue;
+            const uint j = a & 0x7FFFu, m = ring(i, k + 1u < count ? k + 1u : 0u) & 0x7FFFu;
+            n0 += cross(S(TO, j).xyz - to, S(TO, m).xyz - to);
+            n1 += cross(S(X, j).xyz - p, S(X, m).xyz - p);
+        }
+    else                       // (as the cloth it lies on)
+        for (uint k = 0u; k < 3u; ++k) {
+            const uint h = ring(i, k), hc = net[h].how & 255u;
+            const vec3 ht = S(TO, h).xyz, hx = S(X, h).xyz;
+            const float share = float(ring(i, 3u + k)) / 65535.0;
+            vec3 a0 = vec3(0.0), a1 = vec3(0.0);
+            for (uint q = 0u; q < hc; ++q) {
+                const uint a = ring(h, q);
+                if ((a & 0x8000u) == 0u) continue;
+                const uint j = a & 0x7FFFu, m = ring(h, q + 1u < hc ? q + 1u : 0u) & 0x7FFFu;
+                a0 += cross(S(TO, j).xyz - ht, S(TO, m).xyz - ht);
+                a1 += cross(S(X, j).xyz - hx, S(X, m).xyz - hx);
+            }
+            if (dot(a0, a0) > 1e-16 && dot(a1, a1) > 1e-16) { n0 += normalize(a0) * share; n1 += normalize(a1) * share; }
+        }
+    if (dot(n0, n0) < 1e-16 || dot(n1, n1) < 1e-16) { n0 = n; n1 = n; }
+    n0 = normalize(n0);
+    const float shown = slot[pc.which].push.w;
+    n1 = mix(n0, normalize(n1), shown);
+    n1 = dot(n1, n1) > 1e-6 ? normalize(n1) : n0;
+    const uint out_ = slot[pc.which].at.w + 2u * i;
+    const vec3 d = (p - to) * shown, last = slot[pc.which].how.x != 0u ? d : o[out_].xyz;
+    o[out_] = vec4(d, uintBitsToFloat(oct(n0)));
+    o[out_ + 1u] = vec4(last, uintBitsToFloat(oct(n1)));
+}

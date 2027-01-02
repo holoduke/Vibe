@@ -2041,6 +2041,51 @@ TEST_CASE("real asset: sitting down ends and the model is put on the seat - the 
     CHECK(told[3] < 0.03f);                    // (held on the seat: the clip's own drift taken out)
 }
 
+TEST_CASE("real asset: to a seat beside him and off it again he steps - a foot is down all the time (action_steps)", "[anim][animator][asset][life][seatsteps]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const Rig& rig = set.runtime->rig();
+    const ClipId down = first_clip(set, { "sit_down" }), up = first_clip(set, { "stand_up" });
+    if (down < 0 || up < 0) return;
+    const float dt = 1.0f / 60.0f;
+    const int j[7] = { rig[Role::LeftFoot], rig[Role::LeftToe], rig[Role::RightFoot], rig[Role::RightToe], rig[Role::Hips], rig[Role::LeftLeg], rig[Role::RightLeg] };
+    for (int q : j) if (q < 0) return;
+    for (const glm::vec2 over : { glm::vec2(0.6f, 0.05f), glm::vec2(-0.45f, 0.45f), glm::vec2(0.0f, 0.62f) }) for (const bool rise : { false, true }) {
+        const int n = rise ? 156 : 192;                                         // (npc.h kActTime)
+        const float dur = set.runtime->clip(rise ? up : down).duration;
+        auto run_it = [&](bool steps) {
+            CharacterAnimator a(set);
+            std::array<glm::vec3, 7> last{};
+            float slid = 0.0f, hips = 0.0f, knee = 0.0f, lift = 0.0f;
+            for (int i = 0; i < n; ++i) {
+                CharacterAnimationInput in = somebody(3, rise ? up : down, float(i) / float(n) * dur);
+                in.action_warp = true; in.action_warp_from_start = in.action_end_at_origin = rise; in.action_steps = steps;
+                in.action_hips = glm::vec3(over.x, 0.55f, over.y);
+                a.update(in);
+                std::array<glm::vec3, 7> p{};
+                for (size_t k = 0; k < 7; ++k) p[k] = glm::vec3(a.model()[size_t(j[k])][3]);
+                if (i > 20) {
+                    float least = 1e9f;
+                    for (size_t k = 0; k < 4; ++k) least = std::min(least, glm::length(glm::vec2(p[k].x - last[k].x, p[k].z - last[k].z)));
+                    slid += least;
+                    hips = std::max(hips, glm::distance(p[4], last[4]) / dt);
+                    knee = std::max({ knee, glm::distance(p[5], last[5]) / dt, glm::distance(p[6], last[6]) / dt });
+                    lift = std::max({ lift, p[1].y, p[3].y });
+                }
+                last = p;
+            }
+            return std::array<float, 4>{ slid, hips, knee, lift };
+        };
+        const auto walked = run_it(true), carried = run_it(false);
+        INFO((rise ? "up from" : "down to") << " a seat at (" << over.x << ", " << over.y << "): over the ground with no foot down " << walked[0] * 100.0f << " cm (carried: " << carried[0] * 100.0f << "), hips at most " << walked[1] << " m/s ("
+             << carried[1] << "), knees " << walked[2] << " (" << carried[2] << "), toes lifted to " << walked[3] << " m (" << carried[3] << ")");
+        CHECK(walked[0] < 0.075f);
+        CHECK(walked[0] <= carried[0] + 0.005f);
+        CHECK(walked[1] < 1.6f);
+        CHECK(walked[2] < 2.8f);
+    }
+}
+
 namespace {
 // The fastest a joint of the body turns (model space, rad/s) over `frames` frames of `make(i)` at `dt`; which joint, which frame.
 template <class F>
@@ -3353,4 +3398,40 @@ TEST_CASE("living hands: everybody's own, never quite still, never a jump, no fi
     }
     std::sort(middle.begin(), middle.end()); CHECK(middle[40] - middle[7] > 0.10f); CHECK(fiddled > 8);
     float last = 0.0f; for (float c = 0.0f; c <= 1.0f; c += 0.1f) { const HandPose p = closed_hand(c); CHECK(p.curl[3][1] > p.curl[0][1]); CHECK(p.curl[1][1] > last); last = p.curl[1][1]; }
+}
+
+// Every clip as it is sampled, 60 times a second: a joint that moves far in one picture and not in the ones beside it is a twitch in the
+// recording (people/odd_moves.h finds the same in the game). Run by hand: vibe_anim_tests "[clip_twitch]".
+TEST_CASE("real asset: the clips that twitch", "[.][clip_twitch]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const IAnimationRuntime& rt = *set.runtime; const Rig& rig = rt.rig();
+    const Role roles[] = { Role::Head, Role::LeftForeArm, Role::LeftHand, Role::RightForeArm, Role::RightHand, Role::LeftLeg, Role::LeftFoot, Role::LeftToe, Role::RightLeg, Role::RightFoot, Role::RightToe };
+    struct Row { float worst; int n; float s; int role; std::string name; float at; };
+    std::vector<Row> rows;
+    const auto ctx_own = rt.create_context(1); EvalContext& ctx = *ctx_own;
+    std::vector<Transform> p(rt.skeleton().size()); std::vector<glm::mat4> m(rt.skeleton().size());
+    for (int c = 0; c < rt.num_clips(); ++c) {
+        const float dur = rt.clip(c).duration;
+        std::array<std::array<glm::vec3, 11>, 4> w{};
+        Row r{ 0.0f, 0, dur, 0, rt.clip(c).name, 0.0f };
+        for (int i = 0; float(i) / 60.0f < dur - 0.02f; ++i) {
+            rt.sample(ctx, 0, c, float(i) / 60.0f, p); p[0] = Transform{};
+            rt.local_to_model(ctx, p, m);
+            std::rotate(w.begin(), w.begin() + 3, w.end());
+            const glm::vec3 chest(m[size_t(rig[Role::Spine2])][3]);
+            for (size_t k = 0; k < 11; ++k) { const int j = rig[roles[k]]; w[0][k] = j < 0 ? glm::vec3(0.0f) : glm::vec3(m[size_t(j)][3]) - (k > 0 && k < 5 ? chest : glm::vec3(0.0f)); }
+            if (i < 3) continue;
+            float worst = 0.0f; int who = 0;
+            for (size_t k = 0; k < 11; ++k) {
+                const float d0 = glm::distance(w[2][k], w[3][k]), d1 = glm::distance(w[1][k], w[2][k]), d2 = glm::distance(w[0][k], w[1][k]);
+                if (const float over = d1 - std::max(d0, d2); over > worst) { worst = over; who = int(k); }
+            }
+            if (worst > 0.012f) { ++r.n; if (worst > r.worst) { r.worst = worst; r.role = who; r.at = float(i) / 60.0f; } }
+        }
+        if (r.n) rows.push_back(r);
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return float(a.n) * a.worst / a.s > float(b.n) * b.worst / b.s; });
+    for (size_t i = 0; i < rows.size() && i < 70; ++i) std::printf("%-34s %5.1f s: %3d twitches, worst %4.1f cm at %5.2f s (joint %d)\n", rows[i].name.c_str(), double(rows[i].s), rows[i].n, double(rows[i].worst * 100.0f), double(rows[i].at), rows[i].role);
+    std::printf("%zu of %d clips twitch\n", rows.size(), rt.num_clips());
 }

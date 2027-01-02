@@ -77,7 +77,11 @@ bool sc_ground_colour(vec2 xz, float dist, out vec3 alb) {
     if (t0 <= 0.0) return false;
     float l0 = floor(max(log2(max(dist / t0, 1.0)), gfx.paste.z));
     if (l0 > 6.0) return false;
+#ifdef VIBE_METAL
+    float span0 = 1024.0 * 0.0075 * exp2(l0);
+#else
     float span0 = 2048.0 * 0.0075 * exp2(l0);
+#endif
     if (max(abs(xz.x - scene.camera_pos.x), abs(xz.y - scene.camera_pos.z)) > 0.47 * span0) return false;
     vec4 a = textureLod(u_gp_bake_a, vec3(xz / span0, l0), 0.0);
     alb = a.rgb * a.rgb;

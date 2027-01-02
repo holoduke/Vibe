@@ -31,7 +31,10 @@ public:
         const int limit = int(std::min(views.size(), history_.size()));
         for (int i = 0; i < limit; ++i) {
             const auto& v = views[i];
-            const bool walking = v.kind == npc::Kind::Person && !v.hidden && v.act == npc::Act::None &&
+            // (and who sits down, gets up, sets something down or picks it up: he stands on the same floor. Without it he was at the simulation's
+            //  height for as long as that took - the fuel station's shoppers hopped 10 cm up and down again at every thing they took off a shelf)
+            const bool on_floor = v.act == npc::Act::None || v.act == npc::Act::SitDown || v.act == npc::Act::StandUp || v.act == npc::Act::PutDown || v.act == npc::Act::PickUp;
+            const bool walking = v.kind == npc::Kind::Person && !v.hidden && on_floor &&
                 (v.pose == npc::Pose::Stand || v.pose == npc::Pose::Walk ||
                  v.pose == npc::Pose::Work || v.pose == npc::Pose::Run);
             const float distance = walking ? glm::distance(v.pos, eye) : 1e9f;

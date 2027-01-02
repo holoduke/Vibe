@@ -1837,6 +1837,9 @@ by day people were silhouettes before lit walls. In `shaders/deferred_lighting.f
 What stays dark is what the light really does not reach: with the floodlights behind them, faces on the court at night are against the light. To look: `VIBE_PEOPLE_CAPS_DEBUG=3` (the bounce alone, times four; skin is not to
 be read there, the blur of the skin adds to it).
 
+**A face in the shade, sunlit arms** (2027-01-02, `deferred_lighting.frag`): skin out of the sun by day gets more of the light that comes back from the ground and the walls. Measured on
+one person: a shaded cheek 0.059, now 0.096, beside a sunlit forearm of 0.45.
+
 ## Everybody a face of his own, in uniform too (2027-01-01)
 
 `player_body.cpp base_people_look`: the change of skin, brows, lips, nose and hair colour that made one identity into many (`mh_people.cpp portrait`) went only to people in their own clothes: two officers on a corner were twins. Now
@@ -1870,3 +1873,40 @@ by his number - the same on every machine and every time he is seen.
 - **Uniforms**: trousers under an officer's or a medic's shirt are dyed navy or green whatever cloth they are (`people.glsl`), with dark socks; six more
   of the cast wear a sewn police shirt (`wardrobe.json`).
 - To compare: `VIBE_OLD_FACE_MIX=1` (the cast as it is).
+
+## Clothes that stay outside (2027-01-01)
+
+The owner: "focus on making the clothing really fit correctly ... And no clipping". What came through a garment was mostly something nobody should have seen at all:
+
+- **Trousers under a loose shirt** (`tools/character/loose_tops.py --write`, every body): the button, the belt, the drawstring lay a few millimetres under the cloth and
+  showed as a dark triangle in a white shirt as soon as somebody breathed or had a belly. It finds the tops that hang over what is under them (220 of 493 files),
+  takes away what is further up than 4 cm inside the hem, by the way round, and lays the rest 4 mm inside the top. Running it again changes nothing.
+- **Skin under the cloth** (`tools/character/covered_skin.py --write`, every body but the player's own): the patches the cook had left on the shoulders and down the
+  thighs (329 files). 6 cm from an opening it is gone, 12 cm below the hip (one looks up a wide leg of somebody sitting). With `--shard=i/8` all of them take 4 s.
+- **The tops of the shoulders** belong to the HEAD's file, which every outfit shares. Under a shirt with sleeves that skin lies 3 cm deeper (`shaders/cube_skin.vert`; from
+  where on, in the palette's row 93 z: `people/stances.cpp` Ridge measures it per outfit; 0 for a dress with straps). `VIBE_OLD_SHOULDERS=1`: as it was; `VIBE_LOG_SHOULDERS=1`: the list.
+- **Hands on the clothes, not in them**: a shirt's hem hangs on joints of its own (`engine/sway.h`) and was left out of the surface the hands are laid on, so hands folded low went
+  under it. It counts now. And a posture is worked out again when the body's own shape and the clothes over it are known (`anim/stance_layer.cpp` refit): that is a moment after
+  somebody appears, and until then a heavy man's hands stayed in his belly. To see one posture on everybody: `VIBE_TEST_POSTURE=<row>,0,0`.
+- **A beard on another's skin** (`shaders/people.glsl people_mh_surface`): the cast's own skins have the beard painted under its cards. On a borrowed smooth skin the cards
+  were loose lines; the skin takes on the hair's colour where his own skin is darker than its own cheek.
+
+- **Holes** (`tools/character/close_holes.py --write`, 2027-01-02): a triangle or two missing in a garment was a dark spot on somebody's belly. It finds every ring of at most 14 edges
+  and 3.5 cm that belongs to one triangle only and closes it between the vertices that are there: 773 holes in 120 files. Small pieces that are open by themselves (a button's back) stay.
+
+After a cook (`tools/character/recook_bodies.sh`, with `PY` set) loose_tops, covered_skin and close_holes run by themselves; then `cloth_room.py` (below).
+
+## Cloth that is simulated (2027-01-02)
+
+The owner: "with advanced physics". The clothes of the nearest people hang, lag behind and fold, on the card: `src/engine/drape.h` (the net of one outfit: a particle where its
+vertices meet, the neighbours in order round it), `vk_engine/people/drape_people.cpp` and `systems/drape.h` (who, and the buffers), `shaders/drape.comp` (the work), `cube_skin.vert` (adds the result).
+
+- **Who**: up to eight people drawn with their finest mesh, higher than 300 px; it fades in up to 380 px. Everybody else's clothes are as they are skinned.
+- **How far cloth can go** is known per vertex (`assets/people_mh/cloth.room`, made by `tools/character/cloth_room.py --bodies=<dir> --write`): inward to the body or the shirt under it,
+  outward to what is worn over it. So a tight place stays where it is, a loose one moves, and nothing goes through the skin. What lies on a garment (a button, a pocket) goes along with it.
+  The whole body under the clothes is not in the cooked files; `tools/character/bare_body.py` makes it from the exports (never into git).
+- **A step**: 1. every particle is skinned (its target) and moved on by its own speed, its weight and the wind; 2. four rounds: edges keep their length (stretch stiff, squeeze soft: that makes folds),
+  neighbours resist bending, the room is kept, and the arms press the cloth in by up to 12 mm; 3. speed, normal and the move for the vertex shader.
+- **What it costs** (RTX 4080, five people close by, 23 000 particles): 0.19 ms; with nobody that near nothing. Each particle knows from step 1 which arms are near it. Eight rounds
+  look the same and cost 0.25 ms.
+- `VIBE_NO_DRAPE=1`: without. `VIBE_DRAPE=<spring>,<drag>,<squeeze>,<bend>,<rounds>`: its numbers. `VIBE_LOG_DRAPE=1`: who is in it, and its time. Tests: `tests/test_drape.cpp`.
